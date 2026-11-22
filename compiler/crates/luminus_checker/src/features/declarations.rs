@@ -18,6 +18,7 @@
 //! Time: an evaluation of each binder's type and a comparison of each
 //! parameter's; space: one variable for each binder.
 
+use luminus_rules::waits;
 use luminus_rules::{
     Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, rule,
 };
@@ -69,8 +70,9 @@ struct Telescope {
 }
 
 impl Telescope {
-    fn of(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Result<Telescope, Wrong> {
-        let whole = reader.weak_head(type_).driven(work)?;
+    #[waits]
+    fn of<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Telescope, Wrong> {
+        let whole = reader.weak_head(type_).await?;
         Ok(match reader.store().node(whole) {
             Node::FunctionType { kind, closure } => Telescope {
                 closure: Some((kind, closure)),
@@ -86,25 +88,25 @@ impl Telescope {
     }
 
     /// The type of binder `before.len()`, the binders before it given.
-    fn binder(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'_>,
-        before: &[Value],
+    #[waits]
+    fn binder<'w, 'b, 'a>(
+        self,
+        reader: Reader<'w, 'b>,
+        before: &'a [Value],
     ) -> Result<Value, Wrong> {
         let (_, closure) = self.closure.ok_or(Wrong::Malformed)?;
-        reader.binder_type_slice(closure, before).driven(work)
+        reader.binder_type_slice(closure, before).await
     }
 
     /// The result, every binder given.
-    fn result(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'_>,
-        binders: &[Value],
+    #[waits]
+    fn result<'w, 'b, 'a>(
+        self,
+        reader: Reader<'w, 'b>,
+        binders: &'a [Value],
     ) -> Result<Value, Wrong> {
         match self.closure {
-            Some((_, closure)) => reader.result_slice(closure, binders).driven(work),
+            Some((_, closure)) => reader.result_slice(closure, binders).await,
             None => Ok(self.whole),
         }
     }
@@ -143,7 +145,7 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
             .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, term)
             .driven(work)
             .map_err(refuse)?;
-        Telescope::of(reader, work, type_).map_err(refuse)
+        Telescope::of(reader, type_).driven(work).map_err(refuse)
     };
     let fault = at(Context::EMPTY);
     match declaration {
@@ -156,7 +158,10 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                     return Err(refuse(Wrong::FormerType));
                 }
                 let variables = variables_to(world, telescope.binders);
-                let result = telescope.result(reader, work, &variables).map_err(refuse)?;
+                let result = telescope
+                    .result(reader, &variables)
+                    .driven(work)
+                    .map_err(refuse)?;
                 let result = reader.weak_head(result).driven(work).map_err(refuse)?;
                 match world.store.node(result) {
                     Node::Sort { .. } => Ok(()),
@@ -189,8 +194,11 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                 let mut pairs = Vec::with_capacity(parameters);
                 for index in 0..parameters {
                     let before = &variables[..index];
-                    let expected = of_former.binder(reader, work, before).map_err(refuse)?;
-                    let found = own.binder(reader, work, before).map_err(refuse)?;
+                    let expected = of_former
+                        .binder(reader, before)
+                        .driven(work)
+                        .map_err(refuse)?;
+                    let found = own.binder(reader, before).driven(work).map_err(refuse)?;
                     pairs.push((context, found, expected));
                     context = world.bind(context, found, None);
                 }
@@ -212,7 +220,7 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                 }
             }
             let step = move |work: &mut Work<'_>| {
-                let result = own.result(reader, work, variables.read(world))?;
+                let result = own.result(reader, variables.read(world)).driven(work)?;
                 reader.weak_head(result).driven(work)
             };
             let (_, result) = settled(Some(fault), budget, step, world).await?;
@@ -255,7 +263,10 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                     let type_ = reader.weak_head(type_).driven(work).map_err(refuse)?;
                     Ok(matches!(world.store.node(type_), Node::Sort { .. }))
                 };
-                let result = telescope.result(reader, work, &variables).map_err(refuse)?;
+                let result = telescope
+                    .result(reader, &variables)
+                    .driven(work)
+                    .map_err(refuse)?;
                 if !is_sort(work, result)? {
                     return Err(refuse(Wrong::Attribute));
                 }
@@ -268,7 +279,8 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                         return Err(refuse(Wrong::Attribute));
                     }
                     let binder = telescope
-                        .binder(reader, work, &variables[..position])
+                        .binder(reader, &variables[..position])
+                        .driven(work)
                         .map_err(refuse)?;
                     if !is_sort(work, binder)? {
                         return Err(refuse(Wrong::Attribute));

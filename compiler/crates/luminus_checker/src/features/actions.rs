@@ -64,7 +64,9 @@
 //! functions it holds; at a member, the binders of its type. Space: one
 //! value for each answer.
 
+use crate::waiting::step;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
+use luminus_rules::{Owned, waits};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::World;
@@ -598,7 +600,11 @@ fn called<'b>(
                 Kind::Erased | Kind::Checked => true,
                 Kind::Tracked => false,
                 Kind::Runs => {
-                    let step = move |work: &mut Work<'_>| Ok(callee_known(here, work, callee));
+                    let step = move |work: &mut Work<'_>| {
+                        Ok(callee_known(here, callee)
+                            .driven(work)
+                            .map_err(|wrong| here.refuse(wrong)))
+                    };
                     let known;
                     (budget, known) = computed(asked, budget, step, world).await?;
                     known?
@@ -659,7 +665,11 @@ fn called<'b>(
         let value = given.value.ok_or_else(|| here.refuse(Wrong::Malformed))?;
         let mut known = !acting.open_at(depth) && acting.acts.is_none();
         if known {
-            let step = move |work: &mut Work<'_>| Ok(holds_action(here, work, value));
+            let step = move |work: &mut Work<'_>| {
+                Ok(holds_action(here, value)
+                    .driven(work)
+                    .map_err(|wrong| here.refuse(wrong)))
+            };
             let holds;
             (budget, holds) = computed(asked, budget, step, world).await?;
             known = !holds?;
@@ -686,14 +696,13 @@ fn called<'b>(
 /// declared function that is no action, a function written in place
 /// whose body mentions none, a variable that is no variable of the
 /// program, or a join point whose function mentions no action.
-fn callee_known(here: Here<'_, '_>, work: &mut Work<'_>, callee: Callee) -> Result<bool, Refusal> {
+#[waits]
+fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wrong> {
     let world = here.world;
     if let Some(index) = callee.join {
         return Ok(world.variable(here.asked.context, index).acts.is_none());
     }
-    let value = here
-        .weak_head(work, callee.value)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let value = here.weak_head(callee.value).await?;
     Ok(match world.store.node(value) {
         Node::Function { closure, .. } => match closure.source {
             // A function of another block is reached only through a
@@ -727,18 +736,21 @@ fn callee_known(here: Here<'_, '_>, work: &mut Work<'_>, callee: Callee) -> Resu
 /// one, in a part of a value built of constructors and tuples. A function
 /// written in place and a variable are read off the term, by what it
 /// mentions. One loop over the parts still to read.
-fn holds_action(here: Here<'_, '_>, work: &mut Work<'_>, value: Value) -> Result<bool, Refusal> {
+#[waits]
+fn holds_action<'w, 'b>(here: Here<'w, 'b>, value: Value) -> Result<bool, Wrong> {
     let world = here.world;
     let store = &world.store;
-    let mut stack = vec![value];
-    while let Some(value) = stack.pop() {
-        work.step().map_err(|wrong| here.refuse(wrong))?;
-        let value = here
-            .weak_head(work, value)
-            .map_err(|wrong| here.refuse(wrong))?;
+    let stack = Owned::new(run, vec![value]);
+    while let Some(value) = stack.with(run, Vec::pop) {
+        step(run)?;
+        let value = here.weak_head(value).await?;
         match store.node(value) {
-            Node::Rigid { arguments, .. } => stack.extend_from_slice(store.list(arguments)),
-            Node::Tuple(fields) => stack.extend_from_slice(store.list(fields)),
+            Node::Rigid { arguments, .. } => {
+                stack.with(run, |stack| stack.extend_from_slice(store.list(arguments)))
+            }
+            Node::Tuple(fields) => {
+                stack.with(run, |stack| stack.extend_from_slice(store.list(fields)))
+            }
             Node::Waits {
                 head: Head::Global(global, _),
                 spine,

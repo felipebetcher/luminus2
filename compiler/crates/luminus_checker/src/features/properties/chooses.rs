@@ -14,14 +14,14 @@ use luminus_terms::{Form, Kind, Read};
 
 use super::{Next, Shape, Walk};
 use crate::compile_time::chosen_type;
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
 use crate::world::Wrong;
+use luminus_rules::{Values, waits};
 
 impl Walk<'_, '_> {
     /// Whether a type the walk reads without its parts is a function type
     /// that runs with something chosen at compile time.
-    pub(super) fn chooses_leaf(&self, work: &mut Work<'_>, shape: Shape) -> Result<Next, Wrong> {
+    #[waits]
+    pub(super) fn chooses_leaf(self, shape: Shape) -> Result<Next, Wrong> {
         let Shape::Function {
             kind: Kind::Runs,
             closure,
@@ -35,14 +35,14 @@ impl Walk<'_, '_> {
         {
             return Ok(Next::Answer(1));
         }
-        let mut values = Vec::new();
+        let values = Values::new(run);
         let mut reader = self.reader;
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type_slice(closure, &values).driven(work)?;
-            if chosen_type(reader, work, binder)? {
+            let binder = reader.binder_type(closure, values).await?;
+            if chosen_type(reader, binder).await? {
                 return Ok(Next::Answer(1));
             }
-            values.push(self.store().variable(reader.depth));
+            values.push(run, self.store().variable(reader.depth));
             reader.depth += 1;
         }
         Ok(Next::Answer(0))

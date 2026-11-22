@@ -114,8 +114,8 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let typed = ask(world.infer(part)).await?;
         let typed_type = world.answer(typed).type_;
         let step = move |work: &mut Work<'_>| {
-            let level = here.sort_level(work, typed_type)?;
-            Ok((level, here.evaluate(work, context, binder.type_)?))
+            let level = here.sort_level(typed_type).driven(work)?;
+            Ok((level, here.evaluate(context, binder.type_).driven(work)?))
         };
         let (level, type_);
         (budget, (level, type_)) = computed(part, budget, step, world).await?;

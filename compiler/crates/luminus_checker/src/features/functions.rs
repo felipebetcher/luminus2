@@ -29,6 +29,8 @@
 //! (`decided_since`). A call of the member stated `outer` has the type
 //! memory answers (`OuterResult`).
 
+use crate::waiting::RefusingFromPlain;
+use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, SequenceStatement};
 
@@ -84,8 +86,8 @@ pub(crate) fn infer_function_type<'b>(
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         let step = move |work: &mut Work<'_>| {
-            let level = here.sort_level(work, type_type)?;
-            Ok((level, here.evaluate(work, context, binder.type_)?))
+            let level = here.sort_level(type_type).driven(work)?;
+            Ok((level, here.evaluate(context, binder.type_).driven(work)?))
         };
         let (level, type_);
         (budget, (level, type_)) = computed(asked, budget, step, world).await?;
@@ -99,7 +101,7 @@ pub(crate) fn infer_function_type<'b>(
             running.note(world, false);
         } else if keyed {
             let reader = here.reader_in(context);
-            let step = move |work: &mut Work<'_>| chosen_type(reader, work, type_);
+            let step = move |work: &mut Work<'_>| chosen_type(reader, type_).driven(work);
             let chosen;
             (budget, chosen) = computed(asked, budget, step, world).await?;
             let mut runs = !chosen;
@@ -274,19 +276,21 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
         let whole = of_member || joins;
         let step = move |work: &mut Work<'_>| {
-            here.sort_level(work, type_type)
+            here.sort_level(type_type)
+                .driven(work)
                 .map_err(|wrong| here.refuse(wrong))?;
             let type_ = here
-                .evaluate(work, context, binder.type_)
+                .evaluate(context, binder.type_)
+                .driven(work)
                 .map_err(|wrong| here.refuse(wrong))?;
             let closed = function_binder(
                 here,
-                work,
                 (binder.constant, asked_key),
                 (expected_kind, whole),
                 context,
                 type_,
-            )?;
+            )
+            .driven_refusing(work, move |wrong| here.refuse(wrong))?;
             Ok((type_, closed))
         };
         let (type_, closed);
@@ -538,9 +542,11 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         let given = values.read(world);
         let value = match join {
             true => world.store.variable(0),
-            false => here.evaluate(work, asked.context, function)?,
+            false => here.evaluate(asked.context, function).driven(work)?,
         };
-        let outer = world.outer_result(reader, work, asked, (value, given))?;
+        let outer = world
+            .outer_result(reader, asked, (value, given))
+            .driven(work)?;
         let result = match outer {
             Some(_) => None,
             None => Some(reader.result_slice(closure, given).driven(work)?),
@@ -572,8 +578,8 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     // runs (`constants.rs`).
     if kind == Kind::Checked && asked.standing == Standing::Runs {
         let step = move |work: &mut Work<'_>| {
-            let value = here.evaluate(work, asked.context, asked.term)?;
-            value_form(here.reader(), work, value, Some(result))
+            let value = here.evaluate(asked.context, asked.term).driven(work)?;
+            value_form(here.reader(), value, Some(result)).driven(work)
         };
         computed(asked, budget, step, world).await?;
     }
@@ -667,9 +673,9 @@ fn function_kind(here: Here<'_, '_>, kind: Kind, whole: bool) -> Result<(), Refu
 /// only on the whole value of a definition (`whole`), of `kind`. Says
 /// whether the binder is closed: a key, a binder chosen at compile time,
 /// or one of a function the checker runs.
-fn function_binder(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn function_binder<'w, 'b>(
+    here: Here<'w, 'b>,
     (written, asked): (bool, bool),
     (kind, whole): (Kind, bool),
     context: Context,
@@ -679,7 +685,9 @@ fn function_binder(
         return Err(here.refuse(Wrong::KeyOutOfPlace));
     }
     let chosen = kind == Kind::Runs
-        && chosen_type(here.reader_in(context), work, type_).map_err(|wrong| here.refuse(wrong))?;
+        && chosen_type(here.reader_in(context), type_)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
     if !whole && (written || chosen) {
         return Err(here.refuse(Wrong::KeyOutOfPlace));
     }

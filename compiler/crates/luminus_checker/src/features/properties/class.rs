@@ -37,10 +37,10 @@ use super::{Answered, Next, Shape, Walk};
 use crate::evaluate::Reader;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Wanted, Work};
+use crate::waiting::{Wanted, step};
 use crate::world::{Context, Wrong};
 use luminus_rules::Value as _;
+use luminus_rules::{Values, waits};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -216,15 +216,12 @@ impl TypeClass {
 
 impl Reader<'_, '_> {
     /// The class of `type_` read here, as its question answered.
-    pub(crate) fn class_answer(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-    ) -> Result<TypeClass, Wrong> {
+    #[waits]
+    pub(crate) fn class_answer(self, type_: Value) -> Result<TypeClass, Wrong> {
         let question = self
             .world
             .property(super::Property::Class, type_, self.context, self.clock);
-        let answer = self.answered(work, Wanted::Property(question))?;
+        let answer = self.reply(Wanted::Property(question)).await?;
         Ok(TypeClass::of_word(Answered::of(answer).0))
     }
 
@@ -232,15 +229,12 @@ impl Reader<'_, '_> {
     /// gives it; none also where the context does not reach the depth:
     /// the variables past it have no type known, and a question that
     /// reads one cannot be asked.
-    pub(crate) fn class_at_depth(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-    ) -> Result<Option<TypeClass>, Wrong> {
+    #[waits]
+    pub(crate) fn class_at_depth(self, type_: Value) -> Result<Option<TypeClass>, Wrong> {
         if self.world.depth(self.context) != self.depth {
             return Ok(None);
         }
-        self.class_answer(work, type_).map(Some)
+        self.class_answer(type_).await.map(Some)
     }
 }
 
@@ -308,9 +302,9 @@ fn held(mark: Option<Class>, in_program: bool, once: bool) -> (bool, bool) {
 /// Whether two constructors of a `type` may meet (`Walk::needs_tag`),
 /// read at `clock`: for the layout of a `type` of several constructors
 /// (`layout.rs`).
-pub(crate) fn needs_tag(
-    world: &crate::World<'_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn needs_tag<'w, 'b>(
+    world: &'w crate::World<'b>,
     clock: crate::world::Clock,
     (former, instance): (Global, Instance),
 ) -> Result<bool, Wrong> {
@@ -321,7 +315,7 @@ pub(crate) fn needs_tag(
         clock,
     );
     let walk = Walk::new(world, *world.properties.asked.get(asked.0));
-    walk.constructors_meet(work, former, instance)
+    walk.constructors_meet(former, instance).await
 }
 
 /// The class of a function type of a kind: one that runs is a value of
@@ -336,12 +330,8 @@ pub(super) fn kind_class(kind: Kind) -> TypeClass {
 
 impl Walk<'_, '_> {
     /// The class of a type the walk reads without its parts.
-    pub(super) fn class_leaf(
-        &self,
-        work: &mut Work<'_>,
-        type_: Value,
-        shape: Shape,
-    ) -> Result<Next, Wrong> {
+    #[waits]
+    pub(super) fn class_leaf(self, type_: Value, shape: Shape) -> Result<Next, Wrong> {
         let class = match shape {
             Shape::Sort => TypeClass::GHOST,
             Shape::Function { kind, closure } => {
@@ -349,21 +339,18 @@ impl Walk<'_, '_> {
                 // the class it states, so that no fields of a `type` that
                 // may not be whole are read, and anything else by its
                 // class.
-                let mut values = Vec::new();
+                let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self
-                        .reader
-                        .binder_type_slice(closure, &values)
-                        .driven(work)?;
-                    values.push(self.store().variable(self.world.depth(context)));
+                    let binder = self.reader.binder_type(closure, values).await?;
+                    values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_slice(closure, &values).driven(work)?;
-                let result = self.reader.weak_head(result).driven(work)?;
+                let result = self.reader.result(closure, values).await?;
+                let result = self.reader.weak_head(result).await?;
                 if let Node::Rigid { .. } = self.store().node(result) {
                     TypeClass {
-                        proposition: self.known_proposition(work, result, context)?,
+                        proposition: self.known_proposition(result, context).await?,
                         ..kind_class(kind)
                     }
                 } else {
@@ -382,9 +369,8 @@ impl Walk<'_, '_> {
                 if self.is_array(global)
                     && let [items, length] = list
                 {
-                    if let Node::Natural { magnitude, .. } = self
-                        .store()
-                        .node(self.reader.weak_head(*length).driven(work)?)
+                    if let Node::Natural { magnitude, .. } =
+                        self.store().node(self.reader.weak_head(*length).await?)
                         && self.store().words(magnitude).is_empty()
                     {
                         return Ok(Next::Answer(TypeClass::FREE.word()));
@@ -394,7 +380,8 @@ impl Walk<'_, '_> {
                         super::Then::Same,
                     ));
                 }
-                self.stated_class(work, global, instance, arguments)?
+                self.stated_class(global, instance, arguments)
+                    .await?
                     .map_or(TypeClass::UNKNOWN, TypeClass::stated)
             }
             Shape::Ahead {
@@ -402,10 +389,11 @@ impl Walk<'_, '_> {
                 instance,
                 arguments,
             } => self
-                .stated_class(work, global, instance, arguments)?
+                .stated_class(global, instance, arguments)
+                .await?
                 .map_or(TypeClass::UNKNOWN, TypeClass::stated),
             Shape::Waiting | Shape::Branches { .. } => {
-                match self.waiting_sort(work, type_, self.asked.context)? {
+                match self.waiting_sort(type_, self.asked.context).await? {
                     Some(sort) => TypeClass::selected(sort),
                     // Anything else not known counts as `linear`.
                     None => TypeClass::UNKNOWN,
@@ -423,50 +411,40 @@ impl Walk<'_, '_> {
     /// the class of a function type reads no fields of a `type` that may
     /// not be whole; a function type by its result, a tuple type by its
     /// fields.
-    pub(super) fn known_proposition(
-        &self,
-        work: &mut Work<'_>,
-        type_: Value,
-        context: Context,
-    ) -> Result<bool, Wrong> {
+    #[waits]
+    pub(super) fn known_proposition(self, type_: Value, context: Context) -> Result<bool, Wrong> {
         let mut type_ = type_;
         let mut context = context;
         loop {
-            work.step()?;
-            let head = self.reader.weak_head(type_).driven(work)?;
+            step(run)?;
+            let head = self.reader.weak_head(type_).await?;
             match self.store().node(head) {
                 Node::Rigid {
                     global,
                     instance,
                     arguments,
                 } => {
-                    return Ok(self.stated_class(work, global, instance, arguments)?
+                    return Ok(self.stated_class(global, instance, arguments).await?
                         == Some(Class::Proposition));
                 }
                 Node::FunctionType { closure, .. } => {
-                    let mut values = Vec::new();
+                    let values = Values::new(run);
                     for _ in 0..self.reader.binders(closure) {
-                        let binder = self
-                            .reader
-                            .binder_type_slice(closure, &values)
-                            .driven(work)?;
-                        values.push(self.store().variable(self.world.depth(context)));
+                        let binder = self.reader.binder_type(closure, values).await?;
+                        values.push(run, self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, binder, None);
                     }
-                    type_ = self.reader.result_slice(closure, &values).driven(work)?;
+                    type_ = self.reader.result(closure, values).await?;
                 }
                 // A tuple of propositions is one.
                 Node::TupleType(closure) => {
-                    let mut values = Vec::new();
+                    let values = Values::new(run);
                     for _ in 0..self.reader.binders(closure) {
-                        let field = self
-                            .reader
-                            .binder_type_slice(closure, &values)
-                            .driven(work)?;
-                        if !work.nested(|work| self.known_proposition(work, field, context))? {
+                        let field = self.reader.binder_type(closure, values).await?;
+                        if !self.known_proposition(field, context).await? {
                             return Ok(false);
                         }
-                        values.push(self.store().variable(self.world.depth(context)));
+                        values.push(run, self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, field, None);
                     }
                     return Ok(true);
@@ -477,15 +455,17 @@ impl Walk<'_, '_> {
                 } if matches!(
                     self.reader.declaration(global),
                     Some(Declaration::External { .. } | Declaration::Declared { .. })
-                ) && let Some((_, _, arguments)) = self.reader.applied(head) =>
+                ) && let Some(arguments) = self
+                    .reader
+                    .applied(head)
+                    .map(|(_, _, arguments)| self.store().values(&arguments)) =>
                 {
-                    let arguments = self.store().values(&arguments);
-                    return Ok(self.stated_class(work, global, instance, arguments)?
+                    return Ok(self.stated_class(global, instance, arguments).await?
                         == Some(Class::Proposition));
                 }
                 Node::Waits { .. } => {
                     return Ok(
-                        self.waiting_sort(work, head, context)? == Some(Some(Class::Proposition))
+                        self.waiting_sort(head, context).await? == Some(Some(Class::Proposition))
                     );
                 }
                 _ => return Ok(false),
@@ -496,12 +476,8 @@ impl Walk<'_, '_> {
     /// Whether two constructors of a `type` may meet: their result types,
     /// over new variables for the parameters and for the fields of both,
     /// unify. Read where no variable is in scope.
-    pub(super) fn needs_tag(
-        &self,
-        work: &mut Work<'_>,
-        former: Global,
-        instance: Instance,
-    ) -> Result<bool, Wrong> {
+    #[waits]
+    pub(super) fn needs_tag(self, former: Global, instance: Instance) -> Result<bool, Wrong> {
         let walk = Walk::new(
             self.world,
             super::PropertyAsked {
@@ -509,27 +485,20 @@ impl Walk<'_, '_> {
                 ..self.asked
             },
         );
-        walk.constructors_meet(work, former, instance)
+        walk.constructors_meet(former, instance).await
     }
 
-    fn constructors_meet(
-        &self,
-        work: &mut Work<'_>,
-        former: Global,
-        instance: Instance,
-    ) -> Result<bool, Wrong> {
-        let constructors = self.constructors(former);
+    #[waits]
+    fn constructors_meet(self, former: Global, instance: Instance) -> Result<bool, Wrong> {
+        let constructors = Values::of(run, &self.constructors(former));
         if constructors.len() < 2 {
             return Ok(false);
         }
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
             return Err(Wrong::Malformed);
         };
-        let declared = self.reader.declared_type(former, instance).driven(work)?;
-        let closure = match self
-            .store()
-            .node(self.reader.weak_head(declared).driven(work)?)
-        {
+        let declared = self.reader.declared_type(former, instance).await?;
+        let closure = match self.store().node(self.reader.weak_head(declared).await?) {
             Node::FunctionType { closure, .. } => closure,
             _ => return Ok(true),
         };
@@ -537,35 +506,36 @@ impl Walk<'_, '_> {
             return Ok(true);
         }
         let mut context = Context::EMPTY;
-        let mut variables = Vec::new();
+        let variables = Values::new(run);
         for _ in 0..parameters {
-            let binder = self
-                .reader
-                .binder_type_slice(closure, &variables)
-                .driven(work)?;
-            variables.push(self.store().variable(self.world.depth(context)));
+            let binder = self.reader.binder_type(closure, variables).await?;
+            variables.push(run, self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, binder, None);
         }
-        let mut results = Vec::with_capacity(constructors.len());
-        for constructor in &constructors {
-            let (_, inside) =
-                self.constructed(work, *constructor, instance, &variables, context)?;
+        let results = Values::new(run);
+        for constructor in constructors {
+            let (_, inside) = self
+                .constructed(constructor, instance, variables, context)
+                .await?;
             let fields = self.world.depth(inside) - self.world.depth(context);
             context = inside;
-            results.push(self.constructor_result(
-                work,
-                *constructor,
-                instance,
-                &variables,
-                (context, fields),
-            )?);
+            results.push(
+                run,
+                self.constructor_result(constructor, instance, variables, (context, fields))
+                    .await?,
+            );
         }
         for first in 0..results.len() {
             for second in first + 1..results.len() {
-                let equations =
-                    self.index_equations(work, closure, results[first], results[second])?;
+                let equations = Values::new(run);
+                self.index_equations(
+                    closure,
+                    (results.get(first), results.get(second)),
+                    equations,
+                )
+                .await?;
                 let unifying = Unifying::new(self.reader, context);
-                if unifying.unified(&equations).driven(work)?.is_some() {
+                if unifying.unify(equations, Values::new(run)).await?.is_some() {
                     return Ok(true);
                 }
             }
@@ -575,62 +545,62 @@ impl Walk<'_, '_> {
 
     /// The result type of a constructor at `parameters`, its fields the
     /// last `fields` variables of `context`.
+    #[waits]
     fn constructor_result(
-        &self,
-        work: &mut Work<'_>,
+        self,
         constructor: Global,
         instance: Instance,
-        parameters: &[Value],
+        parameters: Values<Value>,
         (context, fields): (Context, u32),
     ) -> Result<Value, Wrong> {
-        let Some(closure) = self.constructor_closure(work, constructor, instance)? else {
-            return self
-                .reader
-                .declared_type(constructor, instance)
-                .driven(work);
+        let Some(closure) = self.constructor_closure(constructor, instance).await? else {
+            return self.reader.declared_type(constructor, instance).await;
         };
         let depth = self.world.depth(context);
-        let mut values = parameters.to_vec();
+        let values = Values::of(run, parameters.read(&run));
         for at in 0..fields {
-            values.push(self.store().variable(depth - fields + at));
+            values.push(run, self.store().variable(depth - fields + at));
         }
-        self.reader.result_slice(closure, &values).driven(work)
+        self.reader.result(closure, values).await
     }
 
     /// The equations of the arguments of two applications of a `type`,
-    /// each at the type its binder has under the arguments before it.
+    /// each at the type its binder has under the arguments before it,
+    /// pushed to `equations`.
+    #[waits]
     fn index_equations(
-        &self,
-        work: &mut Work<'_>,
+        self,
         closure: crate::values::Closure,
-        left: Value,
-        right: Value,
-    ) -> Result<Vec<Equation>, Wrong> {
-        let mut arguments = |value| -> Result<Vec<Value>, Wrong> {
-            match self
-                .store()
-                .node(self.reader.weak_head(value).driven(work)?)
-            {
-                Node::Rigid { arguments, .. } => Ok(self.store().list(arguments).to_vec()),
-                _ => Err(Wrong::Malformed),
-            }
+        (left, right): (Value, Value),
+        equations: Values<Equation>,
+    ) -> Result<(), Wrong> {
+        let left = match self.store().node(self.reader.weak_head(left).await?) {
+            Node::Rigid { arguments, .. } => self.store().list(arguments),
+            _ => return Err(Wrong::Malformed),
         };
-        let (left, right) = (arguments(left)?, arguments(right)?);
-        let mut equations = Vec::new();
+        let right = match self.store().node(self.reader.weak_head(right).await?) {
+            Node::Rigid { arguments, .. } => self.store().list(arguments),
+            _ => return Err(Wrong::Malformed),
+        };
         for position in 0..left.len().min(right.len()) {
-            equations.push(Equation {
-                left: left[position],
-                right: right[position],
-                left_type: self
-                    .reader
-                    .binder_type_slice(closure, &left[..position])
-                    .driven(work)?,
-                right_type: self
-                    .reader
-                    .binder_type_slice(closure, &right[..position])
-                    .driven(work)?,
-            });
+            let left_type = self
+                .reader
+                .binder_type_slice(closure, &left[..position])
+                .await?;
+            let right_type = self
+                .reader
+                .binder_type_slice(closure, &right[..position])
+                .await?;
+            equations.push(
+                run,
+                Equation {
+                    left: left[position],
+                    right: right[position],
+                    left_type,
+                    right_type,
+                },
+            );
         }
-        Ok(equations)
+        Ok(())
     }
 }

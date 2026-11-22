@@ -81,16 +81,8 @@ impl Reader<'_, '_> {
             Head::Global(global, instance) => self.declared_type(global, instance).await?,
             Head::Cast(cast) => cast.to,
             Head::Join(_) => return Ok(None),
-            Head::Repeated(closure) => {
-                reader
-                    .plain(move |work| reader.repeated_type(work, closure))
-                    .await?
-            }
-            Head::Moved(closure) => {
-                reader
-                    .plain(move |work| reader.moved_type(work, closure))
-                    .await?
-            }
+            Head::Repeated(closure) => reader.repeated_type(closure).await?,
+            Head::Moved(closure) => reader.moved_type(closure).await?,
         };
         let mut at = store.value(Node::Waits {
             head,

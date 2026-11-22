@@ -276,8 +276,10 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
     if body_asked.standing == Standing::Erased {
         let here = Here::new(world, body_asked);
         let step = move |work: &mut Work<'_>| {
-            let value = here.evaluate(work, Context::EMPTY, body_asked.term)?;
-            value_form(here.reader(), work, value, body_asked.expected)
+            let value = here
+                .evaluate(Context::EMPTY, body_asked.term)
+                .driven(work)?;
+            value_form(here.reader(), value, body_asked.expected).driven(work)
         };
         computed(body_asked, Budget::new(), step, world).await?;
     }

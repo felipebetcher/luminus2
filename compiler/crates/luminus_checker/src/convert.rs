@@ -513,16 +513,9 @@ impl<'w, 'b> Comparing<'w, 'b> {
         // An array fits the list of its cells (`language/memory.md`,
         // Arrays).
         if comparison == Comparison::Fits
-            && let Some((array, instance, [held, _])) = reader
-                .plain(move |work| reader.array_parts(work, left))
-                .await?
-            && reader
-                .plain(move |work| reader.array_parts(work, right))
-                .await?
-                .is_none()
-            && let Some(cells) = reader
-                .plain(move |work| reader.cells_type(work, array, instance, held))
-                .await?
+            && let Some((array, instance, [held, _])) = reader.array_parts(left).await?
+            && reader.array_parts(right).await?.is_none()
+            && let Some(cells) = reader.cells_type(array, instance, held).await?
         {
             return self
                 .same(needs, rows, depth, (cells, right), Comparison::Same)
@@ -855,9 +848,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
             // Two marks are one where they hold a value of the type
             // alike, which the class of the type says.
             if marks.0 != marks.1 {
-                let class = reader
-                    .plain(move |work| reader.class_at_depth(work, left_type))
-                    .await?;
+                let class = reader.class_at_depth(left_type).await?;
                 if !class.is_some_and(|class| class.alike(marks.0, marks.1)) {
                     return Ok((false, reader));
                 }

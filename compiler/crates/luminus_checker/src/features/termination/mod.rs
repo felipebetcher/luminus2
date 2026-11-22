@@ -63,6 +63,9 @@
 pub(crate) mod held;
 pub(crate) mod instances;
 
+use crate::waiting::RefusingFromPlain;
+use luminus_rules::{Owned, waits};
+
 use luminus_rules::{Refusal, rule};
 use luminus_structures::{Array, Boxed, Handle, Set};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Read, Target, Term};
@@ -323,7 +326,9 @@ pub(crate) fn place<'b>(
                         .map_err(|wrong| here.refuse(wrong))?
                 {
                     let reached = match role {
-                        Role::Given => here.standing_where_ends(work, typed, at.type_)?,
+                        Role::Given => here
+                            .standing_where_ends(typed, at.type_)
+                            .driven_refusing(work, move |wrong| here.refuse(wrong))?,
                         _ => reached,
                     };
                     here.ends_here(reached)?;
@@ -343,7 +348,10 @@ pub(crate) fn place<'b>(
                 ending.add(world, answer.reached);
                 ending.bound = match ghost {
                     true => {
-                        here.ends_here(here.standing_where_ends(work, typed, type_)?)?;
+                        here.ends_here(
+                            here.standing_where_ends(typed, type_)
+                                .driven_refusing(work, move |wrong| here.refuse(wrong))?,
+                        )?;
                         Held::default()
                     }
                     false => {
@@ -388,7 +396,9 @@ pub(crate) fn place<'b>(
                 body.of_member,
             ) {
                 (false, _) => {
-                    let reached = here.standing_where_ends(work, typed, body.result)?;
+                    let reached = here
+                        .standing_where_ends(typed, body.result)
+                        .driven_refusing(work, move |wrong| here.refuse(wrong))?;
                     here.ends_here(reached)?;
                     ending.add(world, reached);
                 }
@@ -419,18 +429,19 @@ pub(crate) fn event<'b>(
             // A binding is transparent: its name holds what its value held.
             Event::Variable(index) => ending.held = world.variable(asked.context, index).held,
             Event::Mention { global, type_ } => {
-                let (reached, held) = mentioned(here, work, global, type_)?;
+                let (reached, held) = mentioned(here, global, type_)
+                    .driven_refusing(work, move |wrong| here.refuse(wrong))?;
                 ending.add(world, reached);
                 ending.held = held;
             }
             Event::Call(call) => {
                 let reached = called(
                     here,
-                    work,
                     (call.function, ending.callee.reached, call.join.is_some()),
                     call.type_,
                     call.values.read(world),
-                )?;
+                )
+                .driven_refusing(work, move |wrong| here.refuse(wrong))?;
                 ending.add(world, reached);
                 for &reached in ending.arguments.read(world) {
                     ending.add(world, reached);
@@ -583,10 +594,11 @@ impl Here<'_, '_> {
     }
 
     /// What an argument of `value` is, read where this question stands.
-    fn passed(self, work: &mut Work<'_>, value: Value) -> Result<Passed, Refusal> {
+    #[waits]
+    fn passed(self, value: Value) -> Result<Passed, Refusal> {
         let world = self.world;
         let store = &world.store;
-        let refuse = |wrong| self.refuse(wrong);
+        let refuse = move |wrong| self.refuse(wrong);
         // A variable a branch solved is still the variable: its pieces
         // are read off the refinements, not its head through them. What
         // waits on something else is read through them, as a call that
@@ -595,7 +607,7 @@ impl Here<'_, '_> {
             refinements: Refinements::NONE,
             ..self.reader()
         };
-        let made_of_variable = |value: Value| match store.node(value) {
+        let made_of_variable = move |value: Value| match store.node(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine,
@@ -610,18 +622,13 @@ impl Here<'_, '_> {
             }
             _ => None,
         };
-        let opened = plain.weak_head(value).driven(work).map_err(refuse)?;
-        let made = match made_of_variable(opened) {
-            Some(made) => Some(made),
-            None => {
-                let read = self
-                    .reader()
-                    .weak_head(opened)
-                    .driven(work)
-                    .map_err(refuse)?;
-                made_of_variable(read)
-            }
+        let opened = plain.weak_head(value).await.map_err(refuse)?;
+        let made_at_once = made_of_variable(opened).is_some();
+        let read = match made_at_once {
+            true => opened,
+            false => self.reader().weak_head(opened).await.map_err(refuse)?,
         };
+        let made = made_of_variable(read);
         let Some((level, eliminations)) = made else {
             return Ok(Passed(Box::default()));
         };
@@ -642,7 +649,7 @@ impl Here<'_, '_> {
             if !seen.insert((level, strict, applied)) {
                 continue;
             }
-            work.step().map_err(refuse)?;
+            crate::waiting::step(run).map_err(refuse)?;
             if !applied {
                 reads.push(Origin {
                     level,
@@ -661,26 +668,28 @@ impl Here<'_, '_> {
 /// stands: a mention of a member of the block in work whose cycle is not
 /// whole where it stands; and what it holds where the definition holds
 /// what may not end, which its rule takes or passes on (`held.rs`).
-pub(crate) fn mentioned(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn mentioned<'w, 'b>(
+    here: Here<'w, 'b>,
     global: Global,
     type_: Value,
 ) -> Result<(Reached, Held), Refusal> {
     let world = here.world;
     let block = world.source(global.source);
-    let mut reaching = Reaching::default();
-    let mut held = Held::default();
-    if block
+    let held = if block
         .termination(global.member)
         .is_some_and(|termination| !termination.holds.is_empty())
     {
         let head = here
-            .weak_head(work, type_)
+            .weak_head(type_)
+            .await
             .map_err(|wrong| here.refuse(wrong))?;
         let function = matches!(world.store.node(head), Node::FunctionType { .. });
-        held = world.mention_held(global, function);
-    }
+        world.mention_held(global, function)
+    } else {
+        Held::default()
+    };
+    let mut reaching = Reaching::default();
     // A `type` declared ahead reads as declared before its statement,
     // and the block holds it as the former it becomes.
     let of_cycle = global.source == Source::Work
@@ -708,12 +717,12 @@ pub(crate) fn mentioned(
 /// mention of the cycle in work, or the name of a join point where
 /// `join`, becomes a call with what each of `arguments` is, and what
 /// those of the instance binders of `function_type` name.
-pub(crate) fn called(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn called<'w, 'b, 'a>(
+    here: Here<'w, 'b>,
     (function, reached, join): (Term, Reached, bool),
     function_type: Value,
-    arguments: &[Value],
+    arguments: &'a [Value],
 ) -> Result<Reached, Refusal> {
     let world = here.world;
     let uncalled = |at: Reached| match at.0.map(|id| world.reached.get(id)) {
@@ -740,17 +749,18 @@ pub(crate) fn called(
         },
         _ => return Ok(reached),
     };
-    let mut passed = Vec::with_capacity(arguments.len());
-    for &argument in arguments {
-        passed.push(here.passed(work, argument)?);
+    let passed = Owned::new(run, Vec::with_capacity(arguments.len()));
+    for at in 0..arguments.len() {
+        let argument = here.passed(arguments[at]).await?;
+        passed.with(run, |passed| passed.push(argument));
     }
     let handed = match callee {
-        Callee::Member(_) => instances::handed(here, work, function_type, arguments, &passed)?,
+        Callee::Member(_) => instances::handed(here, function_type, arguments, passed).await?,
         Callee::Join(_) => Box::default(),
     };
     let call = world.reached_leaf(ReachedNode::Call(Call {
         callee,
-        arguments: Some(passed.into()),
+        arguments: Some(passed.with(run, std::mem::take).into()),
         handed,
     }));
     Ok(world.reached_both(kept, call))

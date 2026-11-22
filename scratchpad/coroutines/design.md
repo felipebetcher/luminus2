@@ -1,7 +1,7 @@
 # Computations as coroutines: the design
 
 Kept true as the conversion is built, on `explore/waits-4-8`. Steps 1
-to 5 of the order below are built.
+to 6 of the order below are built.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
@@ -564,6 +564,51 @@ the cycle are the features' steps, which are plain until step 7, so the
 nested runs left are theirs and those of step 6's files, and a stop
 under them is still taken again from the step's start: steps run again
 stay where they were.
+
+## Layouts, properties, cells and the features' computations (step 6)
+
+**Built.** `layout.rs`, `features/properties/`, `cells.rs`, `rep.rs`,
+`compile_time.rs` and every function of the features that took the
+work are waiting functions. What still takes the work is the rules'
+steps: the closures a rule hands `settled`, `computed` and `stepped`,
+which run its waiting functions as nested runs (`.driven(work)`).
+Nothing waiting calls plain code any more, so `Reader::plain` goes, and
+with it the plain read of an answer (`Reader::answered`): every answer
+is read by a waiting function (`Reader::reply`).
+
+- **A walk's visitor is one `Clone` enum in an `Owned`**
+  (`features/properties/canonical.rs`, `Visitor`): what was a trait
+  object lent as `&mut dyn Visitor` to a walk that now waits.
+- **A recursion's stack of what it is inside** (the `type`s met on the
+  way to a field, `layout.rs`, `held_among`) is a list each level copies
+  with one more, as the rows of a comparison are: no pop.
+- **A walk's stack of readers** keeps each reader as what it reads under
+  (`ReadUnder<()>`, which is `'static`), in an `Owned` stack
+  (`holds_inside`).
+- **Names.** `layout.rs`'s values left by the facts of a record were a
+  type named `Values`; they are `LeftValues`.
+- **A step that refuses** (`stepped`) runs a waiting function that
+  returns a `Refusal` through `driven_refusing`, which says what a stop
+  is refused as; `driven` is the same nested run for a `Wrong`.
+- **`caught` passes a refusal on** (`Wrong::Refused`), as it passes the
+  budget spent and a stop: a refusal of an answer is the rule's, never a
+  fault a comparison reads as "no".
+- **The work's growing stack goes** (`Work::nested`): no plain code
+  recurses any more. A function that only counts steps and has a step
+  for its one caller stays plain (`record_laid`).
+
+**Measured.**
+
+| | Test | Release | Nested runs | Steps run again | Waits in place |
+|---|---|---|---|---|---|
+| Step 5 | 364.87G | 243.98G | 29.0M | 5.42M | 18,267 |
+| Step 6 | 375.47G | 249.74G | 16.7M | 5.36M | 18,267 |
+
+Verdicts unchanged on the three nets; the engine's counts those of step
+3, block by block. The nested runs left are the rules' steps, one each
+time a step runs a computation (step 7). The cost grows by what was a
+plain call and is now a coroutine (the walks of properties visit each
+part of a type through a waiting call) more than the bridges saved.
 
 ## How it fits the engine
 

@@ -86,6 +86,8 @@ use luminus_rules::{Array, Feature, Question, Refusal, Value as _, ValueId, indi
 
 use crate::features::properties::Answered;
 use crate::waiting::RunFromPlain;
+use crate::waiting::step;
+use luminus_rules::{Owned, Values, waits};
 use luminus_structures::{Handle, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
@@ -212,17 +214,17 @@ impl Niche {
 /// field of `width` bytes: those from `lowest` to `highest`, but those
 /// in `out`.
 #[derive(Clone, Debug)]
-struct Values {
+struct LeftValues {
     width: u32,
     lowest: i128,
     highest: i128,
     out: Vec<i128>,
 }
 
-impl Values {
+impl LeftValues {
     /// Every value of the width.
-    fn all(width: u32) -> Values {
-        Values {
+    fn all(width: u32) -> LeftValues {
+        LeftValues {
             width,
             lowest: 0,
             highest: (1i128 << (8 * width)) - 1,
@@ -387,7 +389,7 @@ fn level<'b>(asked: LayoutAsked, world: &World<'b>) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let reader = Reader::of(world, asked.read);
     let call = asked.call;
-    let step = move |work: &mut Work<'_>| reader.layout_words(work, call);
+    let step = move |work: &mut Work<'_>| reader.layout_words(call).driven(work);
     let (budget, words) = settled(None, Budget::new(), step, world).await?;
     let Some(words) = words.map_err(fault)? else {
         return Ok(Err(Stuck));
@@ -454,7 +456,9 @@ fn former<'w, 'b>(
     match reader.known(global) {
         Some(Known::FixedInteger { .. }) => {
             let step = move |work: &mut Work<'_>| {
-                reader.fixed_integer(work, words, (global, instance), arguments.read(world))
+                reader
+                    .fixed_integer(words, (global, instance), arguments.read(world))
+                    .driven(work)
             };
             let (budget, laid) = settled(None, budget, step, world).await?;
             return Ok((budget, laid.map_err(fault)?));
@@ -523,12 +527,8 @@ fn former<'w, 'b>(
             }
             let clock = reader.clock;
             let step = move |work: &mut Work<'_>| {
-                crate::features::properties::class::needs_tag(
-                    world,
-                    work,
-                    clock,
-                    (global, instance),
-                )
+                crate::features::properties::class::needs_tag(world, clock, (global, instance))
+                    .driven(work)
             };
             let (budget, needs_tag) = settled(None, budget, step, world).await?;
             Ok((
@@ -682,7 +682,9 @@ fn constructor_record<'w, 'b>(
 ) -> Result<(Budget, Found), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let step = move |work: &mut Work<'_>| {
-        reader.declared_fields(work, former, constructor, arguments.read(world))
+        reader
+            .declared_fields(former, constructor, arguments.read(world))
+            .driven(work)
     };
     let (budget, declared) = settled(None, budget, step, world).await?;
     let declared = declared
@@ -747,8 +749,11 @@ fn record<'w, 'b>(
             && !matches!(mark, Some(Class::Ghost | Class::Tracked))
         {
             let inside = words.inside;
-            let step =
-                move |work: &mut Work<'_>| declared_reader.holds_inside(work, class_type, inside);
+            let step = move |work: &mut Work<'_>| {
+                declared_reader
+                    .holds_inside(class_type, inside)
+                    .driven(work)
+            };
             let holds;
             (budget, holds) = settled(None, budget, step, world).await?;
             if holds.map_err(fault)? {
@@ -807,7 +812,7 @@ fn record<'w, 'b>(
         let (facts, unsigned) = (facts.read(world), unsigned.read(world));
         let mut left = None;
         if unsigned.iter().any(Option::is_some) && !facts.is_empty() {
-            match inner.left_by_facts(work, facts, unsigned)? {
+            match inner.left_by_facts(facts, unsigned).driven(work)? {
                 Some(found) => left = Some(found),
                 None => return Ok(Err(Stuck)),
             }
@@ -845,23 +850,33 @@ impl World<'_> {
 impl<'w, 'b> Reader<'w, 'b> {
     /// A call of the member stated `layout` at `type_`, computed; none
     /// where it is stuck.
+    #[waits]
     pub(crate) fn layout_call(
         self,
-        work: &mut Work<'_>,
         call: (Global, Instance),
         type_: Value,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let Some(words) = self.layout_words(work, call)? else {
+        let Some(words) = self.layout_words(call).await? else {
             return Ok(None);
         };
-        let type_ = self.weak_head(type_).driven(work)?;
+        let type_ = self.weak_head(type_).await?;
         // An array and `Unaligned` hold the call at what they hold.
-        if let Some((_, _, Known::Former { table, .. }, arguments)) =
-            self.table_former(work, type_)?
-            && matches!(table, Some(Table::Array | Table::Unaligned))
-        {
-            match self.class_answer(work, type_)?.in_program {
+        let held =
+            self.table_former(type_)
+                .await?
+                .and_then(|(_, _, known, arguments)| match known {
+                    Known::Former { table, .. }
+                        if matches!(table, Some(Table::Array | Table::Unaligned)) =>
+                    {
+                        Some((table, Values::of(run, &arguments)))
+                    }
+                    _ => None,
+                });
+        if let Some((table, arguments)) = held {
+            let reader = self;
+            let class = reader.class_answer(type_).await?;
+            match class.in_program {
                 Answer::Maybe => return Ok(None),
                 Answer::No => return Ok(Some(self.empty(words, true).value)),
                 Answer::Yes => {}
@@ -872,7 +887,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     spine: store.extend(Spine::NONE, Elimination::Apply(store.values(&[of]))),
                 })
             };
-            match (table, &arguments[..]) {
+            match (table, arguments.read(&run)) {
                 (Some(Table::Array), [held, count]) => {
                     return Ok(Some(self.node(
                         words.layout,
@@ -891,7 +906,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         }
         Ok(self
-            .layout_answer(work, (call, Inside::NONE), type_)?
+            .layout_answer((call, Inside::NONE), type_)
+            .await?
             .ok()
             .map(|laid| laid.value))
     }
@@ -913,35 +929,35 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// The layout of `type_` inside a record, as its question answered.
+    #[waits]
     fn layout_answer(
         self,
-        work: &mut Work<'_>,
         (call, inside): ((Global, Instance), Inside),
         type_: Value,
     ) -> Result<Found, Wrong> {
-        let type_ = self.weak_head(type_).driven(work)?;
+        let type_ = self.weak_head(type_).await?;
         let question = self.laying(call, inside, type_);
-        let answer = self.answered(work, Wanted::Layout(question))?;
+        let answer = self.reply(Wanted::Layout(question)).await?;
         Ok(self.world.laid(answer))
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
     /// off the declared type of `layout` and the fields of `.Scalar`.
-    fn layout_words(
-        self,
-        work: &mut Work<'_>,
-        call: (Global, Instance),
-    ) -> Result<Option<Words<'w>>, Wrong> {
-        let declared = self.declared_type(call.0, call.1).driven(work)?;
-        let (_, result) = self.ends_in(declared).driven(work)?;
+    #[waits]
+    fn layout_words(self, call: (Global, Instance)) -> Result<Option<Words<'w>>, Wrong> {
+        let declared = self.declared_type(call.0, call.1).await?;
+        let (_, result) = self.ends_in(declared).await?;
         let Some(layout) = self.former_and_constructors(result) else {
             return Ok(None);
         };
-        let Some(scalar) = self.constructor_binders(work, layout, LayoutLink::Scalar as usize)?
+        let Some((kind, size)) = self
+            .constructor_binders(layout, LayoutLink::Scalar as usize)
+            .await?
+            .and_then(|scalar| match scalar[..] {
+                [kind, size, ..] => Some((kind, size)),
+                _ => None,
+            })
         else {
-            return Ok(None);
-        };
-        let [kind, size, ..] = scalar[..] else {
             return Ok(None);
         };
         let (Some(kind), Some(natural)) = (
@@ -950,13 +966,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         ) else {
             return Ok(None);
         };
-        let Some(number) = self.constructor_binders(work, kind, ScalarKind::Number as usize)?
-        else {
-            return Ok(None);
-        };
-        let Some(flag) = number
-            .first()
-            .and_then(|flag| self.former_and_constructors(*flag))
+        let Some(flag) = self
+            .constructor_binders(kind, ScalarKind::Number as usize)
+            .await?
+            .and_then(|number| {
+                number
+                    .first()
+                    .and_then(|flag| self.former_and_constructors(*flag))
+            })
         else {
             return Ok(None);
         };
@@ -988,10 +1005,10 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The types of the fields of a constructor of a `type` of no
     /// binder, each at its weak head, read where none names another.
+    #[waits]
     fn constructor_binders(
         self,
-        work: &mut Work<'_>,
-        (former, instance, constructors): (Global, Instance, &[Member]),
+        (former, instance, constructors): (Global, Instance, &'w [Member]),
         number: usize,
     ) -> Result<Option<Vec<Value>>, Wrong> {
         let Some(member) = constructors.get(number) else {
@@ -1001,18 +1018,18 @@ impl<'w, 'b> Reader<'w, 'b> {
             source: former.source,
             member: *member,
         };
-        let declared = self.declared_type(constructor, instance).driven(work)?;
+        let declared = self.declared_type(constructor, instance).await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         let unnamed = self.store().variable(u32::MAX);
-        let mut types = Vec::new();
+        let types = Values::new(run);
         for index in 0..self.binders(closure) {
-            let before = vec![unnamed; index];
-            let type_ = self.binder_type_slice(closure, &before).driven(work)?;
-            types.push(self.weak_head(type_).driven(work)?);
+            let before = Values::of(run, &vec![unnamed; index]);
+            let type_ = self.binder_type(closure, before).await?;
+            types.push(run, self.weak_head(type_).await?);
         }
-        Ok(Some(types))
+        Ok(Some(types.read(&run).to_vec()))
     }
 
     /// The constructor at `number` of a `type` of no binder applied.
@@ -1090,17 +1107,17 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The layout of an integer of closed sign and width: a number of
     /// its bytes.
-    fn fixed_integer(
+    #[waits]
+    fn fixed_integer<'a>(
         self,
-        work: &mut Work<'_>,
-        words: Words<'_>,
+        words: Words<'w>,
         (global, instance): (Global, Instance),
-        arguments: &[Value],
+        arguments: &'a [Value],
     ) -> Result<Found, Wrong> {
         let type_ = self
             .apply_slice(self.mention(global, instance)?, arguments)
-            .driven(work)?;
-        Ok(match self.number_type(type_).driven(work)? {
+            .await?;
+        Ok(match self.number_type(type_).await? {
             NumberType::Fixed { signed, bits } => Ok(self.scalar(
                 words,
                 ScalarKind::Number as usize,
@@ -1243,12 +1260,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A value of `Layout` at its weak head: the link it is and its
     /// fields; none where it is no link this module reads.
+    #[waits]
     pub(crate) fn layout_link(
         self,
-        work: &mut Work<'_>,
         value: Value,
     ) -> Result<Option<(LayoutLink, Vec<Value>)>, Wrong> {
-        let value = self.weak_head(value).driven(work)?;
+        let value = self.weak_head(value).await?;
         let Some((_, _, fields)) = self.rigid_parts(value) else {
             return Ok(None);
         };
@@ -1284,24 +1301,24 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// variables of the parameters as declared, the binders of the
     /// former's type. None for a constructor of no binder.
     #[allow(clippy::type_complexity)]
-    fn declared_fields(
+    #[waits]
+    fn declared_fields<'a>(
         self,
-        work: &mut Work<'_>,
         (former, instance, parameters): (Global, Instance, usize),
         constructor: Global,
-        arguments: &[Value],
+        arguments: &'a [Value],
     ) -> Result<Option<(Closure, Vec<Value>, (Reader<'w, 'b>, Vec<Value>))>, Wrong> {
-        let declared = self.declared_type(constructor, instance).driven(work)?;
+        let declared = self.declared_type(constructor, instance).await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         let Some(given) = arguments.get(..parameters) else {
             return Err(Wrong::Malformed);
         };
-        let former_type = self.declared_type(former, instance).driven(work)?;
-        let former_type = self.weak_head(former_type).driven(work)?;
+        let former_type = self.declared_type(former, instance).await?;
+        let former_type = self.weak_head(former_type).await?;
         let mut declared_reader = self;
-        let mut declared_values = Vec::with_capacity(parameters);
+        let declared_values = Values::new(run);
         if let Node::FunctionType {
             closure: former_closure,
             ..
@@ -1309,11 +1326,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         {
             for _ in 0..parameters {
                 let type_ = declared_reader
-                    .binder_type_slice(former_closure, &declared_values)
-                    .driven(work)?;
+                    .binder_type(former_closure, declared_values)
+                    .await?;
                 let (inside, variable) = declared_reader.bound(type_);
                 declared_reader = inside;
-                declared_values.push(variable);
+                declared_values.push(run, variable);
             }
         }
         if declared_values.len() != parameters {
@@ -1322,7 +1339,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(Some((
             closure,
             given.to_vec(),
-            (declared_reader, declared_values),
+            (declared_reader, declared_values.read(&run).to_vec()),
         )))
     }
 
@@ -1333,7 +1350,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         work: &mut Work<'_>,
         words: Words<'_>,
         mut fields: Vec<Option<Laid>>,
-        left: Option<Vec<Option<Values>>>,
+        left: Option<Vec<Option<LeftValues>>>,
     ) -> Result<Found, Wrong> {
         for (field, values) in fields.iter_mut().zip(left.into_iter().flatten()) {
             if let (Some(field), Some(values)) = (field.as_mut(), values) {
@@ -1405,30 +1422,29 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// one of the `type`s of `inside` at any depth of the arguments of
     /// its formers and of the fields of its tuple types, but behind an
     /// address. A loop over a stack of the types still to read.
-    fn holds_inside(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-        inside: Inside,
-    ) -> Result<bool, Wrong> {
+    #[waits]
+    fn holds_inside(self, type_: Value, inside: Inside) -> Result<bool, Wrong> {
         let Some(inside) = inside.0 else {
             return Ok(false);
         };
-        let formers = self.world.layouts.inside.get(inside);
+        let world = self.world;
+        let formers = world.layouts.inside.get(inside);
         let store = self.store();
-        let mut stack = vec![(self, type_)];
-        while let Some((reader, at)) = stack.pop() {
-            work.step()?;
-            let at = reader.weak_head(at).driven(work)?;
+        // The types still to read, each with where it is read.
+        let stack = Owned::new(run, vec![(self.under(()), type_)]);
+        while let Some((read, at)) = stack.with(run, Vec::pop) {
+            step(run)?;
+            let reader = Reader::of(world, read);
+            let at = reader.weak_head(at).await?;
             if let Node::TupleType(closure) = store.node(at) {
                 let mut inner = reader;
-                let mut values = Vec::new();
+                let values = Values::new(run);
                 for _ in 0..reader.binders(closure) {
-                    let field = inner.binder_type_slice(closure, &values).driven(work)?;
-                    stack.push((inner, field));
+                    let field = inner.binder_type(closure, values).await?;
+                    stack.with(run, |stack| stack.push((inner.under(()), field)));
                     let (inside, variable) = inner.bound(field);
                     inner = inside;
-                    values.push(variable);
+                    values.push(run, variable);
                 }
                 continue;
             }
@@ -1445,7 +1461,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     ..
                 })
             ) {
-                stack.extend(arguments.into_iter().map(|argument| (reader, argument)));
+                stack.with(run, |stack| {
+                    stack.extend(arguments.into_iter().map(|argument| (read, argument)));
+                });
             }
         }
         Ok(false)
@@ -1456,26 +1474,24 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// decided arithmetic, and an `Equal` at the field's own type of the
     /// field and a closed number, or its negation, as the comparison.
     /// None where the reading wants what a `depth` reaches.
-    fn left_by_facts(
+    #[waits]
+    fn left_by_facts<'a>(
         self,
-        work: &mut Work<'_>,
-        facts: &[Value],
-        unsigned: &[Option<(Value, u32)>],
-    ) -> Result<Option<Vec<Option<Values>>>, Wrong> {
-        let mut left: Vec<Option<Values>> = unsigned
-            .iter()
-            .map(|field| field.map(|(_, width)| Values::all(width)))
-            .collect();
-        let field_of = |value: Value| {
+        facts: &'a [Value],
+        unsigned: &'a [Option<(Value, u32)>],
+    ) -> Result<Option<Vec<Option<LeftValues>>>, Wrong> {
+        let left = Owned::new(
+            run,
             unsigned
                 .iter()
-                .position(|field| field.is_some_and(|(variable, _)| variable == value))
-        };
-        let mut read = Vec::new();
+                .map(|field| field.map(|(_, width)| LeftValues::all(width)))
+                .collect::<Vec<Option<LeftValues>>>(),
+        );
+        let read = Values::new(run);
         for fact in facts {
-            match self.relation(work, *fact)? {
-                Some((equal, side, number)) => {
-                    if let Some(field) = field_of(side)
+            match self.relation(*fact).await? {
+                Some((equal, side, number)) => left.with(run, |left| {
+                    if let Some(field) = field_of(unsigned, side)
                         && let Some(values) = left[field].as_mut()
                     {
                         if equal {
@@ -1485,69 +1501,82 @@ impl<'w, 'b> Reader<'w, 'b> {
                             values.out.push(number);
                         }
                     }
-                }
-                None => read.push(*fact),
+                }),
+                None => read.push(run, *fact),
             }
         }
         if read.is_empty() {
-            return Ok(Some(left));
+            return Ok(Some(left.with(run, std::mem::take)));
         }
-        let reading = match Hole::new(self).read_facts(&read).driven(work)? {
-            Ok(reading) => reading,
+        let reading = match Hole::new(self).read_facts(read).await? {
+            Ok(reading) => Owned::new(run, reading),
             Err(_) => return Ok(None),
         };
         // The field whose number each unknown is.
-        let mut fields = vec![None; reading.problem.unknowns as usize];
-        for (atom, unknown) in reading.atom_unknowns() {
-            if let Some(variable) = self.number_of(work, atom)?
-                && let Some(field) = field_of(variable)
-                && let Some(slot) = fields.get_mut(unknown as usize)
+        let (fields, atoms) = reading.with(run, |reading| {
+            (
+                Owned::new(run, vec![None; reading.problem.unknowns as usize]),
+                Values::of(run, &reading.atom_unknowns().collect::<Vec<_>>()),
+            )
+        });
+        for (atom, unknown) in atoms {
+            if let Some(variable) = self.number_of(atom).await?
+                && let Some(field) = field_of(unsigned, variable)
             {
-                *slot = Some(field);
+                fields.with(run, |fields| {
+                    if let Some(slot) = fields.get_mut(unknown as usize) {
+                        *slot = Some(field);
+                    }
+                });
             }
         }
-        let of_one = |form: &luminus_terms::arithmetic::Form| match form.terms[..] {
-            [(unknown, ref coefficient)] => fields
-                .get(unknown as usize)
-                .copied()
-                .flatten()
-                .map(|field| (field, saturated(coefficient), saturated(&form.constant))),
-            _ => None,
-        };
-        for (at, form) in reading.problem.facts.iter().enumerate() {
-            // `a·x + b >= 0`, or `> 0` where it is strict.
-            let strict = i128::from(reading.problem.is_strict(at));
-            if let Some((field, a, b)) = of_one(form)
-                && a != 0
-                && let Some(values) = left[field].as_mut()
-            {
-                let b = b - strict;
-                if a > 0 {
-                    values.lowest = values
-                        .lowest
-                        .max((-b).div_euclid(a) + i128::from((-b).rem_euclid(a) != 0));
-                } else {
-                    values.highest = values.highest.min(b.div_euclid(-a));
+        let fields = fields.with(run, std::mem::take);
+        let mut left = left.with(run, std::mem::take);
+        reading.with(run, |reading| {
+            let of_one = |form: &luminus_terms::arithmetic::Form| match form.terms[..] {
+                [(unknown, ref coefficient)] => fields
+                    .get(unknown as usize)
+                    .copied()
+                    .flatten()
+                    .map(|field| (field, saturated(coefficient), saturated(&form.constant))),
+                _ => None,
+            };
+            for (at, form) in reading.problem.facts.iter().enumerate() {
+                // `a·x + b >= 0`, or `> 0` where it is strict.
+                let strict = i128::from(reading.problem.is_strict(at));
+                if let Some((field, a, b)) = of_one(form)
+                    && a != 0
+                    && let Some(values) = left[field].as_mut()
+                {
+                    let b = b - strict;
+                    if a > 0 {
+                        values.lowest = values
+                            .lowest
+                            .max((-b).div_euclid(a) + i128::from((-b).rem_euclid(a) != 0));
+                    } else {
+                        values.highest = values.highest.min(b.div_euclid(-a));
+                    }
                 }
             }
-        }
-        for form in &reading.problem.differences {
-            // `a·x + b != 0`.
-            if let Some((field, a, b)) = of_one(form)
-                && a != 0
-                && let Some(values) = left[field].as_mut()
-                && (-b).rem_euclid(a) == 0
-            {
-                values.out.push((-b).div_euclid(a));
+            for form in &reading.problem.differences {
+                // `a·x + b != 0`.
+                if let Some((field, a, b)) = of_one(form)
+                    && a != 0
+                    && let Some(values) = left[field].as_mut()
+                    && (-b).rem_euclid(a) == 0
+                {
+                    values.out.push((-b).div_euclid(a));
+                }
             }
-        }
+        });
         Ok(Some(left))
     }
 
     /// The variable a number of a fixed integer reads, where `atom` is
     /// one: a call of the `natural` or the `integer` of a word on it.
-    fn number_of(self, work: &mut Work<'_>, atom: Value) -> Result<Option<Value>, Wrong> {
-        let atom = self.weak_head(atom).driven(work)?;
+    #[waits]
+    fn number_of(self, atom: Value) -> Result<Option<Value>, Wrong> {
+        let atom = self.weak_head(atom).await?;
         let store = self.store();
         let Node::Waits {
             head: Head::Global(global, _),
@@ -1572,30 +1601,27 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(read) = store.list(arguments).last() else {
             return Ok(None);
         };
-        Ok(Some(self.weak_head(*read).driven(work)?))
+        Ok(Some(self.weak_head(*read).await?))
     }
 
     /// An `Equal` of a value and a closed word at one type, or the
     /// negation of one: whether it is the equality, the value, and the
     /// number of the word. None for any other fact.
-    fn relation(
-        self,
-        work: &mut Work<'_>,
-        fact: Value,
-    ) -> Result<Option<(bool, Value, i128)>, Wrong> {
+    #[waits]
+    fn relation(self, fact: Value) -> Result<Option<(bool, Value, i128)>, Wrong> {
         let store = self.store();
-        let fact = self.weak_head(fact).driven(work)?;
+        let fact = self.weak_head(fact).await?;
         let (equal, equation) = match store.node(fact) {
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let binder = self.binder_type_slice(closure, &[]).driven(work)?;
+                let binder = self.binder_type(closure, Values::of(run, &[])).await?;
                 let (inside, variable) = self.bound(binder);
-                let result = inside.result_slice(closure, &[variable]).driven(work)?;
-                let result = inside.weak_head(result).driven(work)?;
+                let result = inside.result(closure, Values::of(run, &[variable])).await?;
+                let result = inside.weak_head(result).await?;
                 match store.node(result) {
                     Node::Rigid { global, .. }
                         if matches!(self.known(global), Some(Known::Empty)) =>
                     {
-                        (false, self.weak_head(binder).driven(work)?)
+                        (false, self.weak_head(binder).await?)
                     }
                     _ => return Ok(None),
                 }
@@ -1614,10 +1640,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let [_, left, right] = *store.list(arguments) else {
             return Ok(None);
         };
-        let (left, right) = (
-            self.weak_head(left).driven(work)?,
-            self.weak_head(right).driven(work)?,
-        );
+        let (left, right) = (self.weak_head(left).await?, self.weak_head(right).await?);
         for (side, other) in [(left, right), (right, left)] {
             if let Node::Word {
                 negative: false,
@@ -1634,28 +1657,18 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// How the values of a type are held (the module's head); none where
     /// it is not read here.
-    pub(crate) fn held_as(self, work: &mut Work<'_>, type_: Value) -> Result<Option<Held>, Wrong> {
-        self.held_among(work, type_, &mut Vec::new())
+    #[waits]
+    pub(crate) fn held_as(self, type_: Value) -> Result<Option<Held>, Wrong> {
+        self.held_among(type_, Values::new(run)).await
     }
 
-    fn held_among(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-        in_work: &mut Vec<Global>,
-    ) -> Result<Option<Held>, Wrong> {
-        work.nested(|work| self.held_here(work, type_, in_work))
-    }
-
-    fn held_here(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-        in_work: &mut Vec<Global>,
-    ) -> Result<Option<Held>, Wrong> {
-        work.step()?;
+    /// How the values of a type are held, the `type`s of `in_work` met
+    /// already on the way to it.
+    #[waits]
+    fn held_among(self, type_: Value, in_work: Values<Global>) -> Result<Option<Held>, Wrong> {
+        step(run)?;
         let store = self.store();
-        let type_ = self.weak_head(type_).driven(work)?;
+        let type_ = self.weak_head(type_).await?;
         match store.node(type_) {
             Node::Sort { .. } => Ok(Some(Held::Ghost)),
             Node::FunctionType { kind, .. } => Ok(Some(if kind == Kind::Runs {
@@ -1663,12 +1676,19 @@ impl<'w, 'b> Reader<'w, 'b> {
             } else {
                 Held::Ghost
             })),
-            Node::TupleType(closure) => self.held_by_fields(work, closure, &[], in_work),
+            Node::TupleType(closure) => {
+                self.held_by_fields(closure, Values::new(run), in_work)
+                    .await
+            }
             Node::Rigid { .. } | Node::Waits { .. } if self.held_by_former(type_) => {
-                let Some((global, instance, arguments)) = self.applied(type_) else {
+                let Some((global, instance, arguments)) =
+                    self.applied(type_).map(|(global, instance, arguments)| {
+                        (global, instance, Values::of(run, &arguments))
+                    })
+                else {
                     return Ok(None);
                 };
-                match (self.known(global), &arguments[..]) {
+                let table = match (self.known(global), arguments.read(&run)) {
                     (Some(Known::FixedInteger { .. }), _) => return Ok(Some(Held::Program)),
                     (
                         Some(Known::Former {
@@ -1676,43 +1696,45 @@ impl<'w, 'b> Reader<'w, 'b> {
                             ..
                         }),
                         [held, count],
-                    ) => {
-                        let count = self.weak_head(*count).driven(work)?;
-                        if let Node::Natural { magnitude, .. } = store.node(count)
-                            && store.words(magnitude).is_empty()
-                        {
-                            return Ok(Some(Held::Program));
-                        }
-                        return self.held_among(work, *held, in_work);
-                    }
+                    ) => Some((*held, *count)),
                     (Some(Known::Former { table: Some(_), .. }), _) => {
                         return Ok(Some(Held::Program));
                     }
-                    _ => {}
+                    _ => None,
+                };
+                if let Some((held, count)) = table {
+                    let count = self.weak_head(count).await?;
+                    if let Node::Natural { magnitude, .. } = store.node(count)
+                        && store.words(magnitude).is_empty()
+                    {
+                        return Ok(Some(Held::Program));
+                    }
+                    return self.held_among(held, in_work).await;
                 }
-                let declared = self.declared_type(global, instance).driven(work)?;
-                let (_, sort) = self.ends_in(declared).driven(work)?;
+                let declared = self.declared_type(global, instance).await?;
+                let (_, sort) = self.ends_in(declared).await?;
                 let Node::Sort { class, .. } = store.node(sort) else {
                     return Ok(None);
                 };
                 match (class, self.declaration(global)) {
                     (Some(class), _) => Ok(Some(held_of_class(class))),
-                    (None, Some(Declaration::Former { parameters, .. })) => self
-                        .held_by_constructors(
-                            work,
+                    (None, Some(Declaration::Former { parameters, .. })) => {
+                        self.held_by_constructors(
                             (global, instance),
-                            &arguments,
+                            arguments,
                             parameters,
                             in_work,
-                        ),
+                        )
+                        .await
+                    }
                     (None, _) => Ok(None),
                 }
             }
             Node::Waits { .. } => {
-                let Some(sort) = self.type_of(type_).driven(work)? else {
+                let Some(sort) = self.type_of(type_).await? else {
                     return Ok(None);
                 };
-                let sort = self.weak_head(sort).driven(work)?;
+                let sort = self.weak_head(sort).await?;
                 Ok(match store.node(sort) {
                     Node::Sort { class: None, .. } => Some(Held::Program),
                     Node::Sort {
@@ -1741,46 +1763,44 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// How a `type` of no mark is held, by the fields of its
     /// constructors at its arguments.
+    #[waits]
     fn held_by_constructors(
         self,
-        work: &mut Work<'_>,
         (former, instance): (Global, Instance),
-        arguments: &[Value],
+        arguments: Values<Value>,
         parameters: u32,
-        in_work: &mut Vec<Global>,
+        in_work: Values<Global>,
     ) -> Result<Option<Held>, Wrong> {
-        if in_work.contains(&former) {
+        if in_work.read(&run).contains(&former) {
             return Ok(Some(Held::Ghost));
         }
-        let Some(given) = arguments.get(..parameters as usize) else {
+        let Some(given) = arguments.read(&run).get(..parameters as usize) else {
             return Err(Wrong::Malformed);
         };
+        let given = Values::of(run, given);
         let constructors = self.world.source(former.source).constructors(former.member);
-        in_work.push(former);
+        // The `type`s met on the way, this one among them.
+        let inside = Values::of(run, in_work.read(&run));
+        inside.push(run, former);
         let mut held = Some(Held::Ghost);
         for member in constructors {
             let constructor = Global {
                 source: former.source,
                 member: *member,
             };
-            let declared = self.declared_type(constructor, instance).driven(work)?;
+            let declared = self.declared_type(constructor, instance).await?;
             // A constructor of no binder has no field.
             let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 continue;
             };
-            let fields = self.held_by_fields(work, closure, given, in_work);
+            let fields = self.held_by_fields(closure, given, inside).await?;
             held = match (held, fields) {
-                (_, Err(wrong)) => {
-                    in_work.pop();
-                    return Err(wrong);
-                }
-                (Some(Held::Program), _) | (_, Ok(Some(Held::Program))) => Some(Held::Program),
-                (None, _) | (_, Ok(None)) => None,
-                (Some(Held::Token), _) | (_, Ok(Some(Held::Token))) => Some(Held::Token),
-                (Some(Held::Ghost), Ok(Some(Held::Ghost))) => Some(Held::Ghost),
+                (Some(Held::Program), _) | (_, Some(Held::Program)) => Some(Held::Program),
+                (None, _) | (_, None) => None,
+                (Some(Held::Token), _) | (_, Some(Held::Token)) => Some(Held::Token),
+                (Some(Held::Ghost), Some(Held::Ghost)) => Some(Held::Ghost),
             };
         }
-        in_work.pop();
         // A token used once in a `type` of several constructors may need a
         // tag, which puts it in the program.
         if held == Some(Held::Token) && constructors.len() > 1 {
@@ -1792,29 +1812,35 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// How the binders of `closure` past `given` hold their values, each
     /// as its mark holds it: in the program where one is, a token where
     /// one is, and not at all otherwise.
+    #[waits]
     fn held_by_fields(
         self,
-        work: &mut Work<'_>,
         closure: Closure,
-        given: &[Value],
-        in_work: &mut Vec<Global>,
+        given: Values<Value>,
+        in_work: Values<Global>,
     ) -> Result<Option<Held>, Wrong> {
-        let marks: Vec<Option<Class>> = match self.world.source(closure.source).form(closure.term) {
-            luminus_terms::Form::FunctionType { binders, .. }
-            | luminus_terms::Form::TupleType { binders } => (0..binders.len())
-                .map(|index| binders.get(index).mark)
-                .collect(),
-            _ => return Err(Wrong::Malformed),
-        };
+        let marks: Values<Option<Class>> =
+            match self.world.source(closure.source).form(closure.term) {
+                luminus_terms::Form::FunctionType { binders, .. }
+                | luminus_terms::Form::TupleType { binders } => {
+                    let marks = Values::new(run);
+                    for index in 0..binders.len() {
+                        marks.push(run, binders.get(index).mark);
+                    }
+                    marks
+                }
+                _ => return Err(Wrong::Malformed),
+            };
         let mut reader = self;
-        let mut values = given.to_vec();
+        let values = Values::of(run, given.read(&run));
         let mut held = Some(Held::Ghost);
-        for mark in marks.iter().skip(given.len()) {
-            let type_ = reader.binder_type_slice(closure, &values).driven(work)?;
+        for index in given.len()..marks.len() {
+            let mark = marks.get(index);
+            let type_ = reader.binder_type(closure, values).await?;
             let field = match mark {
                 Some(Class::Ghost | Class::Proposition) => Some(Held::Ghost),
                 Some(Class::Tracked) => Some(Held::Token),
-                _ => reader.held_among(work, type_, in_work)?,
+                _ => reader.held_among(type_, in_work).await?,
             };
             held = match (held, field) {
                 (Some(Held::Program), _) | (_, Some(Held::Program)) => Some(Held::Program),
@@ -1824,10 +1850,17 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             let (inside, variable) = reader.bound(type_);
             reader = inside;
-            values.push(variable);
+            values.push(run, variable);
         }
         Ok(held)
     }
+}
+
+/// The field of `unsigned` whose variable is `value`.
+fn field_of(unsigned: &[Option<(Value, u32)>], value: Value) -> Option<usize> {
+    unsigned
+        .iter()
+        .position(|field| field.is_some_and(|(variable, _)| variable == value))
 }
 
 /// How a class marked on a sort holds its values.

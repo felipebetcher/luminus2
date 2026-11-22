@@ -265,10 +265,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let type_ = self.evaluate(source, instance, environment, type_).await?;
                 self.field_address(at, type_, field).await?
             }
-            Form::Array { .. } => {
-                self.plain(move |work| self.array_value(work, closure))
-                    .await?
-            }
+            Form::Array { .. } => self.array_value(closure).await?,
             // A list of cells seen as an array is the list.
             Form::Sized { cells, .. } => {
                 self.evaluate(source, instance, environment, cells).await?

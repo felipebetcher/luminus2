@@ -30,15 +30,14 @@
 //! Time: O(the facts) comparisons at each part, past the walk. Space:
 //! the answer, a word.
 
-use luminus_terms::{AtDeclared, Class, Form, Judgment, Known, Read, Target};
+use luminus_terms::{AtDeclared, Class, Form, Judgment, Known, Read, Target, Term};
 
 use super::{Next, Property, Shape, Then, Walk};
 use crate::convert::Comparison;
 use crate::propositions::judgment_goal;
-use crate::values::{Environment, Global, Instance, Node, Source, Value, Values};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::values::{Environment, Global, Instance, Node, Source, Value, Values as ValueList};
 use crate::world::Wrong;
+use luminus_rules::{Values, waits};
 
 /// Whether a judgment holds, and the facts it read: bit 0 says whether
 /// it holds, and bit `1 + n` that it read the fact `n`.
@@ -93,17 +92,17 @@ impl Judged {
 impl Walk<'_, '_> {
     /// The first fact that answers the judgment at a part: `J(X)` of the
     /// judgment, or of one that answers for it, with `X` the part.
+    #[waits]
     pub(super) fn fact_answering(
-        &self,
-        work: &mut Work<'_>,
+        self,
         judgment: Judgment,
         part: Value,
     ) -> Result<Option<usize>, Wrong> {
-        let facts = self.store().list(self.asked.facts).to_vec();
-        for (place, fact) in facts.into_iter().enumerate() {
-            if let Some((stated, of)) = judgment_goal(self.reader, fact).driven(work)?
+        let facts = self.store().list(self.asked.facts);
+        for place in 0..facts.len() {
+            if let Some((stated, of)) = judgment_goal(self.reader, facts[place]).await?
                 && judgment.answered_by(stated)
-                && self.same(work, of, part)?
+                && self.same(of, part).await?
             {
                 return Ok(Some(place));
             }
@@ -112,10 +111,11 @@ impl Walk<'_, '_> {
     }
 
     /// The first fact whose type is `premise`.
-    fn fact_of(&self, work: &mut Work<'_>, premise: Value) -> Result<Option<usize>, Wrong> {
-        let facts = self.store().list(self.asked.facts).to_vec();
-        for (place, fact) in facts.into_iter().enumerate() {
-            if self.same(work, fact, premise)? {
+    #[waits]
+    fn fact_of(self, premise: Value) -> Result<Option<usize>, Wrong> {
+        let facts = self.store().list(self.asked.facts);
+        for place in 0..facts.len() {
+            if self.same(facts[place], premise).await? {
                 return Ok(Some(place));
             }
         }
@@ -123,42 +123,43 @@ impl Walk<'_, '_> {
     }
 
     /// Whether two values convert, their levels aside.
-    fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
+    #[waits]
+    fn same(self, left: Value, right: Value) -> Result<bool, Wrong> {
         let same = self
             .reader
             .compare(self.depth(), left, right, Comparison::Same);
-        match same.driven(work) {
+        match same.await {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,
         }
     }
 
     /// A judgment of a type the walk reads without its parts.
+    #[waits]
     pub(super) fn judgment_leaf(
-        &self,
-        work: &mut Work<'_>,
+        self,
         judgment: Judgment,
         type_: Value,
         shape: Shape,
     ) -> Result<Next, Wrong> {
-        let holds = Ok(Next::Answer(Judged::HOLDS.word()));
-        let fails = Ok(Next::Answer(Judged::FAILS.word()));
         let of_memory = matches!(judgment, Judgment::NoSize | Judgment::Plain);
+        let holds = Judged::HOLDS.word();
+        let fails = Judged::FAILS.word();
         match shape {
             // A function value in the program is a code address, one
             // word, and no list of numbers: what is erased was answered
             // by its class.
-            Shape::Function { .. } if of_memory => fails,
-            Shape::Sort | Shape::Function { .. } => holds,
+            Shape::Function { .. } if of_memory => Ok(Next::Answer(fails)),
+            Shape::Sort | Shape::Function { .. } => Ok(Next::Answer(holds)),
             Shape::Declared {
                 global,
                 instance,
                 arguments,
-            } => self.declared(work, judgment, (global, instance, arguments)),
-            Shape::Ahead { .. } => fails,
+            } => self.declared(judgment, (global, instance, arguments)).await,
+            Shape::Ahead { .. } => Ok(Next::Answer(fails)),
             Shape::Waiting | Shape::Branches { .. } => {
-                let Some(sort) = self.waiting_sort(work, type_, self.asked.context)? else {
-                    return fails;
+                let Some(sort) = self.waiting_sort(type_, self.asked.context).await? else {
+                    return Ok(Next::Answer(fails));
                 };
                 let by_sort = match judgment {
                     Judgment::Objective | Judgment::Capturable => sort == Some(Class::Proposition),
@@ -177,7 +178,7 @@ impl Walk<'_, '_> {
                     ),
                     Judgment::Plain | Judgment::Depth => false,
                 };
-                if by_sort { holds } else { fails }
+                Ok(Next::Answer(if by_sort { holds } else { fails }))
             }
             Shape::Tuple(_) | Shape::Former { .. } | Shape::Standing(_) => Err(Wrong::Malformed),
         }
@@ -185,26 +186,26 @@ impl Walk<'_, '_> {
 
     /// A declared former: by its class, by the arguments the walk enters,
     /// or by the instance the block states it read, and its premises.
+    #[waits]
     fn declared(
-        &self,
-        work: &mut Work<'_>,
+        self,
         judgment: Judgment,
-        (global, instance, arguments): (Global, Instance, Values),
+        (global, instance, arguments): (Global, Instance, ValueList),
     ) -> Result<Next, Wrong> {
-        let class = self.stated_class(work, global, instance, arguments)?;
+        let class = self.stated_class(global, instance, arguments).await?;
         let asked = match judgment.at_declared(class) {
             AtDeclared::Holds => return Ok(Next::Answer(Judged::HOLDS.word())),
             AtDeclared::Fails => return Ok(Next::Answer(Judged::FAILS.word())),
-            AtDeclared::Arguments => return self.contained(work, global, instance, arguments),
+            AtDeclared::Arguments => return self.contained(global, instance, arguments).await,
             AtDeclared::Instance(asked) => asked,
         };
-        let Some(type_) = self.instance_type(work, asked, global)? else {
+        let Some(type_) = self.instance_type(asked, global).await? else {
             return Ok(Next::Answer(Judged::FAILS.word()));
         };
         // The instance at the arguments as they stand; each binder after
         // them is a premise.
-        let arguments = self.store().list(arguments).to_vec();
-        let head = self.reader.weak_head(type_).driven(work)?;
+        let arguments = self.store().list(arguments);
+        let head = self.reader.weak_head(type_).await?;
         let Node::FunctionType { closure, .. } = self.store().node(head) else {
             return if arguments.is_empty() {
                 Ok(Next::Answer(Judged::HOLDS.word()))
@@ -216,29 +217,27 @@ impl Walk<'_, '_> {
         if count < arguments.len() {
             return Err(Wrong::Malformed);
         }
-        let mut values = arguments;
+        let values = Values::of(run, arguments);
         let mut context = self.asked.context;
         let mut start = Judged::HOLDS;
-        let mut asks = Vec::new();
+        let asks = Values::new(run);
         for _ in values.len()..count {
-            let premise = self
-                .reader
-                .binder_type_slice(closure, &values)
-                .driven(work)?;
-            match judgment_goal(self.reader, premise).driven(work)? {
-                Some((premise_judgment, part)) => {
-                    asks.push(self.part(Property::Judgment(premise_judgment), part, context))
-                }
-                None => match self.fact_of(work, premise)? {
+            let premise = self.reader.binder_type(closure, values).await?;
+            match judgment_goal(self.reader, premise).await? {
+                Some((premise_judgment, part)) => asks.push(
+                    run,
+                    self.part(Property::Judgment(premise_judgment), part, context),
+                ),
+                None => match self.fact_of(premise).await? {
                     Some(place) => start = start.and(Judged::holds_by(place)?),
                     None => return Ok(Next::Answer(Judged::FAILS.word())),
                 },
             }
-            values.push(self.store().variable(self.world.depth(context)));
+            values.push(run, self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, premise, None);
         }
         Ok(Next::Ask(
-            asks,
+            asks.read(&run).to_vec(),
             Then::Premises {
                 start: start.word(),
             },
@@ -249,52 +248,54 @@ impl Walk<'_, '_> {
     /// `former` that the block in work states it read, where it states
     /// one: the mention of a member stated `Known::Instance` of that
     /// judgment at that former.
-    fn instance_type(
-        &self,
-        work: &mut Work<'_>,
-        judgment: Judgment,
-        former: Global,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn instance_type(self, judgment: Judgment, former: Global) -> Result<Option<Value>, Wrong> {
         let block = self.world.block;
-        let former_block = self.world.source(former.source);
-        for &mention in block.rules() {
-            let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
-                continue;
-            };
-            let (lemma, member) = block.imported(import);
-            let Some(Known::Instance {
-                judgment: stated,
-                former: target,
-            }) = lemma.known(member)
-            else {
-                continue;
-            };
-            let (of, named) = match target {
-                Target::Own(named) => (lemma, named),
-                Target::Imported(import) => lemma.imported(import),
-            };
-            if stated != judgment
-                || named != former.member
-                || !std::ptr::eq(std::sync::Arc::as_ptr(of), former_block)
-            {
+        let rules = block.rules();
+        for at in 0..rules.len() {
+            let mention = rules[at];
+            if !self.states_instance(mention, judgment, former) {
                 continue;
             }
             let value = self
                 .reader
                 .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, mention)
-                .driven(work)?;
-            let Some((global, instance, arguments)) = self.reader.applied(value) else {
+                .await?;
+            let Some((global, instance, true)) = self
+                .reader
+                .applied(value)
+                .map(|(global, instance, arguments)| (global, instance, arguments.is_empty()))
+            else {
                 return Err(Wrong::Malformed);
             };
-            if !arguments.is_empty() {
-                return Err(Wrong::Malformed);
-            }
-            return self
-                .reader
-                .declared_type(global, instance)
-                .driven(work)
-                .map(Some);
+            return self.reader.declared_type(global, instance).await.map(Some);
         }
         Ok(None)
+    }
+
+    /// Whether `mention`, a rule of the block in work, mentions a member
+    /// stated `Known::Instance` of `judgment` at the declared former
+    /// `former`.
+    fn states_instance(&self, mention: Term, judgment: Judgment, former: Global) -> bool {
+        let block = self.world.block;
+        let former_block = self.world.source(former.source);
+        let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
+            return false;
+        };
+        let (lemma, member) = block.imported(import);
+        let Some(Known::Instance {
+            judgment: stated,
+            former: target,
+        }) = lemma.known(member)
+        else {
+            return false;
+        };
+        let (of, named) = match target {
+            Target::Own(named) => (lemma, named),
+            Target::Imported(import) => lemma.imported(import),
+        };
+        stated == judgment
+            && named == former.member
+            && std::ptr::eq(std::sync::Arc::as_ptr(of), former_block)
     }
 }

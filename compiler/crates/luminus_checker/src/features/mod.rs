@@ -44,6 +44,7 @@ pub mod typing;
 pub mod uses;
 pub mod variables;
 
+use luminus_rules::waits;
 use luminus_rules::{Refusal, ask, rule};
 use luminus_terms::Term;
 
@@ -97,26 +98,24 @@ impl<'w, 'b> Here<'w, 'b> {
 
     /// The value of `term`, a term of the block in work read in
     /// `context`.
-    pub(crate) fn evaluate(
-        self,
-        work: &mut Work<'_>,
-        context: Context,
-        term: Term,
-    ) -> Result<Value, Wrong> {
+    #[waits]
+    pub(crate) fn evaluate(self, context: Context, term: Term) -> Result<Value, Wrong> {
         let environment = self.world.environment(context);
         self.reader_in(context)
             .evaluate(Source::Work, Instance::OWN, environment, term)
-            .driven(work)
+            .await
     }
 
     /// The weak head of `value`.
-    pub(crate) fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
-        self.reader().weak_head(value).driven(work)
+    #[waits]
+    pub(crate) fn weak_head(self, value: Value) -> Result<Value, Wrong> {
+        self.reader().weak_head(value).await
     }
 
     /// The level of a type's type, where it is a sort.
-    pub(crate) fn sort_level(self, work: &mut Work<'_>, type_: Value) -> Result<Level, Wrong> {
-        let type_ = self.weak_head(work, type_)?;
+    #[waits]
+    pub(crate) fn sort_level(self, type_: Value) -> Result<Level, Wrong> {
+        let type_ = self.weak_head(type_).await?;
         match self.world.store.node(type_) {
             Node::Sort { level, .. } => Ok(level),
             _ => Err(Wrong::NotAType),
@@ -225,7 +224,7 @@ pub(crate) fn sort_level<'b>(
     computed(
         asked,
         budget,
-        move |work: &mut Work<'_>| here.sort_level(work, type_),
+        move |work: &mut Work<'_>| here.sort_level(type_).driven(work),
         world,
     )
     .await

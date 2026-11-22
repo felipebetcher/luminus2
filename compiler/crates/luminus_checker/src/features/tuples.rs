@@ -7,6 +7,7 @@
 //! one constructor, its fields those of that constructor
 //! (`language/memory.md`, Records).
 
+use crate::waiting::RefusingFromPlain;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Read};
 
@@ -50,8 +51,8 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         let step = move |work: &mut Work<'_>| {
-            let level = here.sort_level(work, type_type)?;
-            Ok((level, here.evaluate(work, context, binder.type_)?))
+            let level = here.sort_level(type_type).driven(work)?;
+            Ok((level, here.evaluate(context, binder.type_).driven(work)?))
         };
         let (level, type_);
         (budget, (level, type_)) = computed(asked, budget, step, world).await?;
@@ -106,10 +107,10 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         Ok(match world.store.node(expected_head) {
             Node::TupleType(closure) => Some(Some((closure, Vec::new()))),
             _ if reader
-                .as_equality(here.weak_head(work, expected)?)
+                .as_equality(here.weak_head(expected).driven(work)?)
                 .is_some() =>
             {
-                Some(reader.record_closure(work, expected_head)?)
+                Some(reader.record_closure(expected_head).driven(work)?)
             }
             _ => None,
         })
@@ -212,10 +213,11 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
             let head = head_of(asked, (whole, Head::Weak), world).await?;
             let step = move |work: &mut Work<'_>| match reader.rigid_parts(head) {
                 Some((constructor, _, _)) if constructor_of(here, constructor) == Some(global) => {
-                    let arguments = world.store.list(arguments).to_vec();
-                    constructor_binders(here, work, constructor, instance, arguments)
+                    constructor_binders(here, constructor, instance, world.store.list(arguments))
+                        .driven_refusing(work, move |wrong| here.refuse(wrong))
                 }
-                _ => record_binders(here, work, global, instance, arguments),
+                _ => record_binders(here, global, instance, arguments)
+                    .driven_refusing(work, move |wrong| here.refuse(wrong)),
             };
             let (spent, (closure, before)) = stepped(asked, budget, step, world).await?;
             budget = spent;

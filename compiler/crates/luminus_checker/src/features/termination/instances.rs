@@ -28,6 +28,7 @@
 //! entry for each variable an instance argument names.
 
 use luminus_rules::Refusal;
+use luminus_rules::{Owned, Values, waits};
 use luminus_structures::{Map, strongly_connected};
 use luminus_terms::{Form, Kind, Kinded, Member, Read, Term};
 
@@ -36,8 +37,6 @@ use crate::compile_time::chosen_type;
 use crate::features::Here;
 use crate::features::termination::{Callee, Passed};
 use crate::values::{Closure, Node, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
 use crate::world::{Typed, Wrong};
 
 /// A variable the argument of an instance binder names, by its level;
@@ -53,12 +52,12 @@ pub struct Handed {
 /// What a call of a function of the type `function_type` hands on to its
 /// instance binders: `arguments`, each of which is `passed`. None where
 /// the function does not run.
-pub(crate) fn handed(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn handed<'w, 'b, 'a>(
+    here: Here<'w, 'b>,
     function_type: Value,
-    arguments: &[Value],
-    passed: &[Passed],
+    arguments: &'a [Value],
+    passed: Owned<Vec<Passed>>,
 ) -> Result<Box<[Handed]>, Refusal> {
     let world = here.world;
     let Node::FunctionType {
@@ -70,41 +69,54 @@ pub(crate) fn handed(
     };
     let refuse = move |wrong| here.refuse(wrong);
     let reader = here.reader();
-    let mut handed = Vec::new();
-    for (index, &argument) in arguments.iter().enumerate() {
+    let handed = Values::new(run);
+    for index in 0..arguments.len() {
+        let argument = arguments[index];
         let instance = key(world, closure, index) || {
             let type_ = reader
                 .binder_type_slice(closure, &arguments[..index])
-                .driven(work)
+                .await
                 .map_err(refuse)?;
-            chosen_type(here.reader(), work, type_).map_err(|wrong| here.refuse(wrong))?
+            chosen_type(here.reader(), type_)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?
         };
         if !instance {
             continue;
         }
         let to = index as u32;
-        let itself: Vec<u32> = passed
-            .get(index)
-            .map(|passed| passed.levels().collect())
-            .unwrap_or_default();
-        for &from in &itself {
-            handed.push(Handed {
-                from,
-                to,
-                grows: false,
-            });
-        }
-        for from in world.named(argument).driven(work).map_err(refuse)? {
-            if !itself.contains(&from) {
-                handed.push(Handed {
-                    from,
+        let itself = Values::new(run);
+        passed.with(run, |passed| {
+            if let Some(passed) = passed.get(index) {
+                for from in passed.levels() {
+                    itself.push(run, from);
+                }
+            }
+        });
+        for from in itself.read(&run) {
+            handed.push(
+                run,
+                Handed {
+                    from: *from,
                     to,
-                    grows: true,
-                });
+                    grows: false,
+                },
+            );
+        }
+        for from in world.named(argument).await.map_err(refuse)? {
+            if !itself.read(&run).contains(&from) {
+                handed.push(
+                    run,
+                    Handed {
+                        from,
+                        to,
+                        grows: true,
+                    },
+                );
             }
         }
     }
-    Ok(handed.into())
+    Ok(handed.read(&run).into())
 }
 
 /// Whether the binder `index` of the function type of `closure` is

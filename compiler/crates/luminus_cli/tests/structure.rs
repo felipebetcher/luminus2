@@ -1457,9 +1457,8 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_checker/src/waiting.rs",
-        &["STEPS", "STACK"],
-        "a bound: the steps the computations of one rule take and the bytes their stacks grow \
-         to; past either the rule refuses",
+        &["STEPS"],
+        "a bound: the steps the computations of one rule take; past it the rule refuses",
     ),
 ];
 

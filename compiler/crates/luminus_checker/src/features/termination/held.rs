@@ -44,6 +44,7 @@
 //! each join.
 
 use luminus_rules::Refusal;
+use luminus_rules::waits;
 use luminus_structures::{Handle, Set};
 use luminus_terms::{Block, Class, Declaration, Form, Kind, Kinded, Read, Target, Term};
 
@@ -51,7 +52,6 @@ use crate::World;
 use crate::features::Here;
 use crate::features::termination::Reached;
 use crate::values::{Global, Node, Source, Value};
-use crate::waiting::{RunFromPlain, Work};
 use crate::world::Typed;
 
 /// What a value holds that may not end: nothing, or a node.
@@ -313,19 +313,19 @@ impl Here<'_, '_> {
     /// declared of a function type that runs and takes or gives a value
     /// used once is never called there, and what a place holds through
     /// it counts for nothing.
+    #[waits]
     pub(crate) fn standing_where_ends(
         self,
-        work: &mut Work<'_>,
         typed: Typed,
         type_: Value,
     ) -> Result<Reached, Refusal> {
         let world = self.world;
         let answer = world.answer(typed).ends;
-        let places = world.places(answer.held);
-        if places.is_empty() {
+        if answer.held.0.is_none() {
             return Ok(answer.reached);
         }
-        let never = self.never_called(work, type_)?;
+        let never = self.never_called(type_).await?;
+        let places = world.places(answer.held);
         let counts = places.iter().any(|place| match (&never, place.at.first()) {
             (Some((_, never)), Some(first)) if never.contains(first) => false,
             (Some((count, never)), None) => match world.below(place.global, &place.path) {
@@ -353,16 +353,13 @@ impl Here<'_, '_> {
     /// so one of a parameter type is no such field; a value is used once
     /// where its binder is marked so or its type, as written, is a
     /// `type` declared `linear` or `tracked`. None for another type.
-    fn never_called(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-    ) -> Result<Option<(u32, Vec<u32>)>, Refusal> {
+    #[waits]
+    fn never_called(self, type_: Value) -> Result<Option<(u32, Vec<u32>)>, Refusal> {
         let world = self.world;
         let head = self
             .reader()
             .read_type(type_)
-            .driven(work)
+            .await
             .map_err(|wrong| self.refuse(wrong))?;
         let (source, binders, skip) = match world.store.node(head) {
             Node::TupleType(closure) => match world.source(closure.source).form(closure.term) {

@@ -6,6 +6,7 @@
 //!
 //! Time: that of taking the scrutinee apart, beside the parts.
 
+use crate::waiting::RefusingFromPlain;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, rule};
 use luminus_terms::{Form, Read};
 
@@ -49,7 +50,9 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let scrutinee_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
-    let step = move |work: &mut Work<'_>| taken_apart(here, work, scrutinee_type);
+    let step = move |work: &mut Work<'_>| {
+        taken_apart(here, scrutinee_type).driven_refusing(work, move |wrong| here.refuse(wrong))
+    };
     let (mut budget, mut taken) = stepped(asked, Budget::new(), step, world).await?;
     taken.fields = parts.bound().0;
     if branches
@@ -81,8 +84,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let runs = asked.standing == Standing::Runs;
     let step = move |work: &mut Work<'_>| {
-        let value = here.evaluate(work, asked.context, scrutinee)?;
-        Ok((value, runs && !decided(here.reader(), work, value)?))
+        let value = here.evaluate(asked.context, scrutinee).driven(work)?;
+        Ok((value, runs && !decided(here.reader(), value).driven(work)?))
     };
     let (scrutinee_value, undecided);
     (budget, (scrutinee_value, undecided)) = computed(asked, budget, step, world).await?;
@@ -159,7 +162,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }
-            let step = move |work: &mut Work<'_>| respected(here, work, &taken, motive);
+            let step = move |work: &mut Work<'_>| {
+                respected(here, &taken, motive)
+                    .driven_refusing(work, move |wrong| here.refuse(wrong))
+            };
             let (context, equation);
             (budget, (context, equation)) = stepped(asked, budget, step, world).await?;
             let typed = {
@@ -168,8 +174,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             };
             let stated = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-            let step =
-                move |work: &mut Work<'_>| states_equation(here, work, context, stated, equation);
+            let step = move |work: &mut Work<'_>| {
+                states_equation(here, context, stated, equation)
+                    .driven_refusing(work, move |wrong| here.refuse(wrong))
+            };
             let states;
             (budget, states) = stepped(asked, budget, step, world).await?;
             if !states {
@@ -178,7 +186,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         }
         (true, None) => {
             let step = move |work: &mut Work<'_>| {
-                let at = motive_at(here, work, motive, scrutinee_value)?;
+                let at = motive_at(here, motive, scrutinee_value)
+                    .driven_refusing(work, move |wrong| here.refuse(wrong))?;
                 here.reader()
                     .is_proposition(at)
                     .driven(work)
@@ -192,7 +201,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         }
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
-    let step = move |work: &mut Work<'_>| motive_at(here, work, motive, scrutinee_value);
+    let step = move |work: &mut Work<'_>| {
+        motive_at(here, motive, scrutinee_value)
+            .driven_refusing(work, move |wrong| here.refuse(wrong))
+    };
     let (_, type_) = stepped(asked, budget, step, world).await?;
     answer(asked, (parts, type_), world).await
 }

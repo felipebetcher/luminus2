@@ -136,9 +136,9 @@ fn stated_type<'b>(
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let step = move |work: &mut Work<'_>| {
-        here.sort_level(work, type_type)?;
-        let type_ = here.evaluate(work, here.asked.context, stated)?;
-        here.weak_head(work, type_)
+        here.sort_level(type_type).driven(work)?;
+        let type_ = here.evaluate(here.asked.context, stated).driven(work)?;
+        here.weak_head(type_).driven(work)
     };
     let (_, type_) = computed(asked, Budget::new(), step, world).await?;
     Ok((parts, type_))

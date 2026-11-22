@@ -113,6 +113,8 @@
 //! property `Frame`, each kept by the engine. Space: one interned node for each answer
 //! that uses something, one for each path.
 
+use crate::waiting::RefusingFromPlain;
+use luminus_rules::{Values, waits};
 use std::collections::BTreeMap;
 
 use luminus_rules::{Refusal, ask, indices, rule};
@@ -1379,19 +1381,19 @@ struct Field {
 
 /// The fields of `whole`, of `type_`, a tuple type or a record; none
 /// for another type.
-fn fields_of(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn fields_of<'w, 'b>(
+    here: Here<'w, 'b>,
     (type_, whole): (Value, Value),
 ) -> Result<Option<Vec<Field>>, Refusal> {
     let world = here.world;
     let head = here
         .reader()
         .read_type(type_)
-        .driven(work)
+        .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let (closure, mut values, skip) = match world.store.node(head) {
-        Node::TupleType(closure) => (closure, Vec::new(), 0),
+    let (closure, values, skip) = match world.store.node(head) {
+        Node::TupleType(closure) => (closure, Values::new(run), 0),
         Node::Rigid {
             global,
             instance,
@@ -1402,57 +1404,64 @@ fn fields_of(
             .len()
             == 1 =>
         {
-            let (closure, parameters) = record_binders(here, work, global, instance, arguments)?;
+            let (closure, parameters) = record_binders(here, global, instance, arguments)
+                .await
+                .map(|(closure, parameters)| (closure, Values::of(run, &parameters)))?;
             let skip = parameters.len();
             (closure, parameters, skip)
         }
         _ => return Ok(None),
     };
     let reader = here.reader();
-    let marks = world.binder_marks(closure);
+    let marks = Values::of(run, &world.binder_marks(closure));
     let count = reader.binders(closure).saturating_sub(skip);
-    let mut fields = Vec::with_capacity(count);
+    let fields = Values::new(run);
     for field in 0..count {
         let type_ = reader
-            .binder_type_slice(closure, &values)
-            .driven(work)
+            .binder_type(closure, values)
+            .await
             .map_err(|wrong| here.refuse(wrong))?;
         let value = reader
             .project(whole, field as u32)
-            .driven(work)
+            .await
             .map_err(|wrong| here.refuse(wrong))?;
-        fields.push(Field {
-            type_,
-            whole: value,
-            mark: marks.get(skip + field).copied().flatten(),
-        });
-        values.push(value);
+        fields.push(
+            run,
+            Field {
+                type_,
+                whole: value,
+                mark: marks.read(&run).get(skip + field).copied().flatten(),
+            },
+        );
+        values.push(run, value);
     }
-    Ok(Some(fields))
+    Ok(Some(fields.read(&run).to_vec()))
 }
 
 /// Each step of `fields` below a variable of `type_` whose value is
 /// `whole`; none where a step is no field of a tuple or a record.
-fn at_path(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn at_path<'w, 'b, 'a>(
+    here: Here<'w, 'b>,
     (type_, whole): (Value, Value),
-    fields: &[u32],
+    fields: &'a [u32],
 ) -> Result<Option<Vec<Field>>, Refusal> {
-    let mut steps: Vec<Field> = Vec::with_capacity(fields.len());
-    for &field in fields {
+    let steps = Values::new(run);
+    for at in 0..fields.len() {
+        let field = fields[at];
         let (type_, whole) = steps
+            .read(&run)
             .last()
-            .map_or((type_, whole), |step| (step.type_, step.whole));
-        let Some(all) = fields_of(here, work, (type_, whole))? else {
+            .map_or((type_, whole), |step: &Field| (step.type_, step.whole));
+        let Some(step) = fields_of(here, (type_, whole))
+            .await?
+            .and_then(|all| all.get(field as usize).copied())
+        else {
             return Ok(None);
         };
-        let Some(&step) = all.get(field as usize) else {
-            return Ok(None);
-        };
-        steps.push(step);
+        steps.push(run, step);
     }
-    Ok(Some(steps))
+    Ok(Some(steps.read(&run).to_vec()))
 }
 
 /// Closes `binders`, the last bound in `counting`'s scope: the uses of
@@ -1563,7 +1572,10 @@ pub(crate) fn close<'b>(
             let mut type_ = binder.type_;
             if !fields.is_empty() {
                 let read = (binder.type_, variable);
-                let step = move |work: &mut Work<'_>| at_path(inside, work, read, fields);
+                let step = move |work: &mut Work<'_>| {
+                    at_path(inside, read, fields)
+                        .driven_refusing(work, move |wrong| inside.refuse(wrong))
+                };
                 let steps = {
                     let (spent, steps) = stepped(inside.asked, budget, step, world).await?;
                     budget = spent;
@@ -1672,11 +1684,14 @@ pub(crate) fn close<'b>(
             }
             let read = (binder.type_, variable);
             let step = move |work: &mut Work<'_>| {
-                let Some(steps) = at_path(inside, work, read, fields)? else {
+                let Some(steps) = at_path(inside, read, fields)
+                    .driven_refusing(work, move |wrong| inside.refuse(wrong))?
+                else {
                     return Ok(None);
                 };
                 let (type_, whole) = steps.last().map_or(read, |step| (step.type_, step.whole));
-                fields_of(inside, work, (type_, whole))
+                fields_of(inside, (type_, whole))
+                    .driven_refusing(work, move |wrong| inside.refuse(wrong))
             };
             let all = {
                 let (spent, all) = stepped(inside.asked, budget, step, world).await?;
@@ -1944,7 +1959,9 @@ pub(crate) fn looks_at<'b>(
     world: &World<'b>,
 ) -> Result<Uses, Refusal> {
     let step = move |work: &mut Work<'_>| match path {
-        Some(path) => world.closed_variable(work, asked.context, world.path_node(path).level),
+        Some(path) => world
+            .closed_variable(asked.context, world.path_node(path).level)
+            .driven(work),
         None => Ok(false),
     };
     let (_, constant) = computed(asked, Budget::new(), step, world).await?;

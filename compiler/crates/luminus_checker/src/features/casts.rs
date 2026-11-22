@@ -11,6 +11,8 @@
 //!
 //! How a cast computes, and what an `Equal` stands for, is `equality.rs`.
 
+use crate::waiting::RefusingFromPlain;
+use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Form, Read};
 
@@ -54,8 +56,8 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         let side_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         let step = move |work: &mut Work<'_>| {
-            here.sort_level(work, side_type)?;
-            here.evaluate(work, context, side)
+            here.sort_level(side_type).driven(work)?;
+            here.evaluate(context, side).driven(work)
         };
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
@@ -70,7 +72,10 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let both = (sides[0], sides[1]);
-    let step = move |work: &mut Work<'_>| Ok(proves(here, work, context, proved, both));
+    let step = move |work: &mut Work<'_>| {
+        Ok(proves(here, context, proved, both)
+            .driven_refusing(work, move |wrong| here.refuse(wrong)))
+    };
     computed(asked, budget, step, world).await?.1?;
     // A cast is the value it casts.
     let typed = {
@@ -131,7 +136,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             parts.part(answered)
         };
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| here.evaluate(work, context, side);
+        let step = move |work: &mut Work<'_>| here.evaluate(context, side).driven(work);
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
         sides = sides.with(value, world);
@@ -140,7 +145,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let left_side = sides[0];
     let step = move |work: &mut Work<'_>| {
         let sort = reader.result_slice(closure, &[left_side]).driven(work)?;
-        here.sort_level(work, sort)?;
+        here.sort_level(sort).driven(work)?;
         Ok(sort)
     };
     let sort;
@@ -154,11 +159,13 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let both = (sides[0], sides[1]);
     let step = move |work: &mut Work<'_>| {
-        let equality = match proves(here, work, context, proved, both) {
+        let equality = match proves(here, context, proved, both)
+            .driven_refusing(work, move |wrong| here.refuse(wrong))
+        {
             Ok(equality) => equality,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let function = here.evaluate(work, context, family)?;
+        let function = here.evaluate(context, family).driven(work)?;
         let one = reader.apply_slice(function, &[both.0]).driven(work)?;
         let other = reader.apply_slice(function, &[both.1]).driven(work)?;
         Ok(Ok((equality, one, other)))
@@ -171,16 +178,16 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
 
 /// Refuses unless `proved` is an `Equal` of the two sides, in either
 /// order, their levels aside; the equality, where it is.
-fn proves(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn proves<'w, 'b>(
+    here: Here<'w, 'b>,
     context: Context,
     proved: Value,
     (left, right): (Value, Value),
 ) -> Result<Equality, Refusal> {
     let reader = here.reader_in(context);
     let refuse = move |wrong| here.refuse(wrong);
-    let proved = reader.weak_head(proved).driven(work).map_err(refuse)?;
+    let proved = reader.weak_head(proved).await.map_err(refuse)?;
     let Some(equality) = reader.as_equality(proved) else {
         return Err(refuse(Wrong::Mismatch {
             found: None,
@@ -193,7 +200,7 @@ fn proves(
         for (stated, side) in [(equality.left, one), (equality.right, other)] {
             if !reader
                 .compare(depth, stated, side, Comparison::Same)
-                .driven(work)
+                .await
                 .map_err(refuse)?
             {
                 same = false;

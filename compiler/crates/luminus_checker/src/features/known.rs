@@ -33,7 +33,9 @@
 //! shapes it reaches), once for each member stated, beside evaluation.
 //! Space: the companions of a row.
 
+use crate::waiting::step;
 use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, rule};
+use luminus_rules::{Values, waits};
 use luminus_terms::{
     Class, Declaration, Instruction, Judgment, Kind, Known, Member, MemoryFormer, NumberOf,
     Operation, Read, RepWord, Table, Target,
@@ -97,7 +99,11 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
         member,
     };
     let step = move |work: &mut Work<'_>| {
-        holds(reader, work, itself, known).and_then(|holds| match known {
+        let holds = match row(known) {
+            Some(row) => holds(reader, itself, &row).driven(work),
+            None => Ok(false),
+        };
+        holds.and_then(|holds| match known {
             // A law of a fraction type says what it states, read by decided
             // arithmetic (`reading.rs`).
             Known::FractionLaw { law, of } if holds => {
@@ -115,34 +121,28 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
     }
 }
 
-/// Whether `itself`, stated `known`, has the shape of its row.
-fn holds(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    itself: Global,
-    known: Known,
-) -> Result<bool, Wrong> {
-    let Some(row) = row(known) else {
-        return Ok(false);
-    };
-    let mut companions: Vec<Global> = Vec::with_capacity(row.companions.len());
+/// Whether `itself` has the shape of `row`, the row of what it is
+/// stated.
+#[waits]
+fn holds<'w, 'b, 'a>(reader: Reader<'w, 'b>, itself: Global, row: &'a Row) -> Result<bool, Wrong> {
+    let companions = Values::new(run);
     for companion in &row.companions {
         let global = match *companion {
             Companion::Stated(target) => {
                 reader.global(itself.source, Instance::OWN, target, None).0
             }
             Companion::Through(of, named) => {
-                let of = companions[usize::from(of)];
+                let of = companions.get(usize::from(of));
                 let Some(target) = reader.known(of).and_then(named) else {
                     return Ok(false);
                 };
                 reader.global(of.source, Instance::OWN, target, None).0
             }
         };
-        companions.push(global);
+        companions.push(run, global);
     }
     for (companion, name) in &row.names {
-        let global = companions[usize::from(*companion)];
+        let global = companions.get(usize::from(*companion));
         let Some(known) = reader.known(global) else {
             return Ok(false);
         };
@@ -150,22 +150,20 @@ fn holds(
             Name::Is(is) => is(known),
             Name::Naming(names, of) => names(known).is_some_and(|target| {
                 reader.global(global.source, Instance::OWN, target, None).0
-                    == companions[usize::from(of)]
+                    == companions.get(usize::from(of))
             }),
         };
         if !holds {
             return Ok(false);
         }
     }
-    let matching = Matching {
-        companions: &companions,
-    };
-    for (whose, shape) in &row.shapes {
+    for at in 0..row.shapes.len() {
+        let (whose, shape) = &row.shapes[at];
         let member = match whose {
             Whose::Itself => itself,
-            Whose::Companion(index) => companions[usize::from(*index)],
+            Whose::Companion(index) => companions.get(usize::from(*index)),
         };
-        if !matching.shaped(reader, work, member, shape)? {
+        if !has_shape(reader, companions, member, shape).await? {
             return Ok(false);
         }
     }
@@ -1050,383 +1048,416 @@ fn layout() -> Shape {
     )
 }
 
-/// The companions of a row, resolved, which its patterns name.
-struct Matching<'c> {
-    companions: &'c [Global],
+/// What `applied` asks of the member a value applies: that it is this
+/// one, that it is stated a name that holds, or that it has a shape.
+#[derive(Clone, Copy)]
+enum Is<'a> {
+    Member(Global),
+    Stated(fn(Known) -> bool),
+    Shaped(&'a Shape),
 }
 
-impl Matching<'_> {
-    /// Whether `member` has `shape`.
-    fn shaped(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'_>,
-        member: Global,
-        shape: &Shape,
-    ) -> Result<bool, Wrong> {
-        work.nested(|work| {
-            work.step()?;
-            let Some(declaration) = reader.declaration(member) else {
-                return Ok(false);
-            };
-            let kind = match declaration {
-                Declaration::External { .. } => Declared::External,
-                Declaration::Definition { .. } => Declared::Definition,
-                Declaration::Former { parameters, .. } => Declared::Former(parameters),
-                Declaration::Declared { .. } | Declaration::Constructor { .. } => Declared::Any,
-            };
-            if shape.declared != Declared::Any && shape.declared != kind {
-                return Ok(false);
-            }
-            let type_ = reader.declared_type(member, Instance::OWN).driven(work)?;
-            if !self.matches(reader, work, member, type_, &shape.type_)? {
-                return Ok(false);
-            }
-            if let Some(patterns) = &shape.constructors {
-                let constructors = reader
-                    .world
-                    .source(member.source)
-                    .constructors(member.member);
-                if constructors.len() != patterns.len() {
-                    return Ok(false);
-                }
-                for (constructor, pattern) in constructors.iter().zip(patterns) {
-                    let constructor = Global {
-                        source: member.source,
-                        member: *constructor,
-                    };
-                    let type_ = reader
-                        .declared_type(constructor, Instance::OWN)
-                        .driven(work)?;
-                    if !self.matches(reader, work, member, type_, pattern)? {
-                        return Ok(false);
-                    }
-                }
-            }
-            if let Some(pattern) = &shape.body {
-                let Declaration::Definition { body, .. } = declaration else {
-                    return Ok(false);
-                };
-                let function = reader
-                    .evaluate(member.source, Instance::OWN, Environment::EMPTY, body)
-                    .driven(work)?;
-                let mut inside = reader;
-                let mut variables = Vec::new();
-                if let Node::FunctionType { closure, .. } =
-                    reader.store().node(reader.weak_head(type_).driven(work)?)
-                {
-                    let (under, bound) = reader.under_binders(closure).driven(work)?;
-                    inside = under;
-                    variables = bound;
-                }
-                let at = inside.apply_slice(function, &variables).driven(work)?;
-                if !self.matches(inside, work, member, at, pattern)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })
+/// Whether `member` has `shape`; `companions` are those of the row,
+/// resolved, which its patterns name.
+#[waits]
+fn has_shape<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    companions: Values<Global>,
+    member: Global,
+    shape: &'a Shape,
+) -> Result<bool, Wrong> {
+    step(run)?;
+    let Some(declaration) = reader.declaration(member) else {
+        return Ok(false);
+    };
+    let kind = match declaration {
+        Declaration::External { .. } => Declared::External,
+        Declaration::Definition { .. } => Declared::Definition,
+        Declaration::Former { parameters, .. } => Declared::Former(parameters),
+        Declaration::Declared { .. } | Declaration::Constructor { .. } => Declared::Any,
+    };
+    if shape.declared != Declared::Any && shape.declared != kind {
+        return Ok(false);
     }
-
-    /// Whether `value`, read by `reader`, is of `pattern`; `itself` is
-    /// the member whose shape is read.
-    fn matches(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'_>,
-        itself: Global,
-        value: Value,
-        pattern: &Pattern,
-    ) -> Result<bool, Wrong> {
-        work.nested(|work| self.matches_at(reader, work, itself, value, pattern))
+    let type_ = reader.declared_type(member, Instance::OWN).await?;
+    if !matches(reader, companions, member, type_, &shape.type_).await? {
+        return Ok(false);
     }
+    if let Some(patterns) = &shape.constructors {
+        let constructors = reader
+            .world
+            .source(member.source)
+            .constructors(member.member);
+        if constructors.len() != patterns.len() {
+            return Ok(false);
+        }
+        for at in 0..constructors.len() {
+            let constructor = Global {
+                source: member.source,
+                member: constructors[at],
+            };
+            let type_ = reader.declared_type(constructor, Instance::OWN).await?;
+            if !matches(reader, companions, member, type_, &patterns[at]).await? {
+                return Ok(false);
+            }
+        }
+    }
+    if let Some(pattern) = &shape.body {
+        let Declaration::Definition { body, .. } = declaration else {
+            return Ok(false);
+        };
+        let function = reader
+            .evaluate(member.source, Instance::OWN, Environment::EMPTY, body)
+            .await?;
+        let mut inside = reader;
+        let mut variables = Values::new(run);
+        if let Node::FunctionType { closure, .. } =
+            reader.store().node(reader.weak_head(type_).await?)
+        {
+            let (under, bound) = reader
+                .under_binders(closure)
+                .await
+                .map(|(under, bound)| (under, Values::of(run, &bound)))?;
+            inside = under;
+            variables = bound;
+        }
+        let at = inside
+            .apply(function, Values::of(run, variables.read(&run)))
+            .await?;
+        if !matches(inside, companions, member, at, pattern).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 
-    fn matches_at(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'_>,
-        itself: Global,
-        value: Value,
-        pattern: &Pattern,
-    ) -> Result<bool, Wrong> {
-        work.step()?;
-        let store = reader.store();
-        let value = reader.weak_head(value).driven(work)?;
-        Ok(match pattern {
-            Pattern::Any => true,
-            Pattern::Sort(sorted) => match store.node(value) {
-                Node::Sort { class, .. } => match sorted {
-                    Sorted::Any => true,
-                    Sorted::Bare => class.is_none(),
-                    Sorted::Of(of) => class == Some(*of),
-                },
-                _ => false,
+/// Whether `value`, read by `reader`, is of `pattern`; `itself` is the
+/// member whose shape is read.
+#[waits]
+fn matches<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    companions: Values<Global>,
+    itself: Global,
+    value: Value,
+    pattern: &'a Pattern,
+) -> Result<bool, Wrong> {
+    step(run)?;
+    let store = reader.store();
+    let value = reader.weak_head(value).await?;
+    Ok(match pattern {
+        Pattern::Any => true,
+        Pattern::Sort(sorted) => match store.node(value) {
+            Node::Sort { class, .. } => match sorted {
+                Sorted::Any => true,
+                Sorted::Bare => class.is_none(),
+                Sorted::Of(of) => class == Some(*of),
             },
-            Pattern::Binder(level) => value == store.variable(*level),
-            Pattern::Own(given) => {
-                self.applied(reader, work, itself, value, given, |_, global| {
-                    Ok(global == itself)
-                })?
-            }
-            Pattern::Named(companion, given) => {
-                let named = self.companions[usize::from(*companion)];
-                self.applied(reader, work, itself, value, given, |_, global| {
-                    Ok(global == named)
-                })?
-            }
-            Pattern::Stated(is, given) => {
-                self.applied(reader, work, itself, value, given, |_, global| {
-                    Ok(reader.known(global).is_some_and(is))
-                })?
-            }
-            Pattern::Shaped(shape, given) => {
-                self.applied(reader, work, itself, value, given, |work, global| {
-                    // A shape is read in no context: its binders are its
-                    // own.
-                    let fresh = Reader {
-                        context: Context::EMPTY,
-                        depth: 0,
-                        ..reader
-                    };
-                    self.shaped(fresh, work, global, shape)
-                })?
-            }
-            Pattern::Constructor(companion, number) => {
-                let former = self.companions[usize::from(*companion)];
-                let constructors = reader
-                    .world
-                    .source(former.source)
-                    .constructors(former.member);
-                match (reader.applied(value), constructors.get(*number)) {
-                    (Some((global, _, arguments)), Some(member)) => {
-                        arguments.is_empty()
-                            && global
-                                == Global {
-                                    source: former.source,
-                                    member: *member,
-                                }
-                    }
-                    _ => false,
+            _ => false,
+        },
+        Pattern::Binder(level) => value == store.variable(*level),
+        Pattern::Own(given) => {
+            applied(
+                reader,
+                companions,
+                (itself, value),
+                given,
+                Is::Member(itself),
+            )
+            .await?
+        }
+        Pattern::Named(companion, given) => {
+            let named = companions.get(usize::from(*companion));
+            applied(
+                reader,
+                companions,
+                (itself, value),
+                given,
+                Is::Member(named),
+            )
+            .await?
+        }
+        Pattern::Stated(is, given) => {
+            applied(reader, companions, (itself, value), given, Is::Stated(*is)).await?
+        }
+        Pattern::Shaped(shape, given) => {
+            applied(
+                reader,
+                companions,
+                (itself, value),
+                given,
+                Is::Shaped(shape),
+            )
+            .await?
+        }
+        Pattern::Constructor(companion, number) => {
+            let former = companions.get(usize::from(*companion));
+            let constructors = reader
+                .world
+                .source(former.source)
+                .constructors(former.member);
+            match (reader.applied(value), constructors.get(*number)) {
+                (Some((global, _, arguments)), Some(member)) => {
+                    arguments.is_empty()
+                        && global
+                            == Global {
+                                source: former.source,
+                                member: *member,
+                            }
                 }
+                _ => false,
             }
-            Pattern::Function {
-                binders,
-                more,
-                runs,
-                result,
-            } => {
-                let Node::FunctionType { kind, closure } = store.node(value) else {
-                    return Ok(false);
-                };
-                let count = reader.binders(closure);
-                if (*runs && kind != Kind::Runs)
-                    || count < binders.len()
-                    || (!more && count != binders.len())
+        }
+        Pattern::Function {
+            binders,
+            more,
+            runs,
+            result,
+        } => {
+            let Node::FunctionType { kind, closure } = store.node(value) else {
+                return Ok(false);
+            };
+            let count = reader.binders(closure);
+            if (*runs && kind != Kind::Runs)
+                || count < binders.len()
+                || (!more && count != binders.len())
+            {
+                return Ok(false);
+            }
+            let mut inside = reader;
+            let variables = Values::new(run);
+            for index in 0..count {
+                let type_ = inside
+                    .binder_type(closure, Values::of(run, variables.read(&run)))
+                    .await?;
+                if let Some(binder) = binders.get(index)
+                    && !matches(inside, companions, itself, type_, binder).await?
                 {
                     return Ok(false);
                 }
-                let mut inside = reader;
-                let mut variables = Vec::with_capacity(count);
-                for index in 0..count {
-                    let type_ = inside.binder_type_slice(closure, &variables).driven(work)?;
-                    if let Some(binder) = binders.get(index)
-                        && !self.matches(inside, work, itself, type_, binder)?
-                    {
-                        return Ok(false);
-                    }
-                    let (under, variable) = inside.bound(type_);
-                    inside = under;
-                    variables.push(variable);
-                }
-                let returned = inside.result_slice(closure, &variables).driven(work)?;
-                self.matches(inside, work, itself, returned, result)?
+                let (under, variable) = inside.bound(type_);
+                inside = under;
+                variables.push(run, variable);
             }
-            Pattern::OneBinder { count, of, result } => {
-                let Node::FunctionType { closure, .. } = store.node(value) else {
-                    return Ok(false);
-                };
-                if reader.binders(closure) != *count {
-                    return Ok(false);
-                }
-                let mut inside = reader;
-                let mut variables = Vec::with_capacity(*count);
-                let mut found = 0;
-                for _ in 0..*count {
-                    let type_ = inside.binder_type_slice(closure, &variables).driven(work)?;
-                    if self.matches(inside, work, itself, type_, of)? {
-                        found += 1;
-                    }
-                    let (under, variable) = inside.bound(type_);
-                    inside = under;
-                    variables.push(variable);
-                }
-                let returned = inside.result_slice(closure, &variables).driven(work)?;
-                found == 1 && self.matches(inside, work, itself, returned, result)?
+            let returned = inside
+                .result(closure, Values::of(run, variables.read(&run)))
+                .await?;
+            matches(inside, companions, itself, returned, result).await?
+        }
+        Pattern::OneBinder { count, of, result } => {
+            let Node::FunctionType { closure, .. } = store.node(value) else {
+                return Ok(false);
+            };
+            if reader.binders(closure) != *count {
+                return Ok(false);
             }
-            Pattern::Ends(result) => {
-                let (inside, at) = reader.ends_in(value).driven(work)?;
-                self.matches(inside, work, itself, at, result)?
+            let mut inside = reader;
+            let variables = Values::new(run);
+            let mut found = 0;
+            for _ in 0..*count {
+                let type_ = inside
+                    .binder_type(closure, Values::of(run, variables.read(&run)))
+                    .await?;
+                if matches(inside, companions, itself, type_, of).await? {
+                    found += 1;
+                }
+                let (under, variable) = inside.bound(type_);
+                inside = under;
+                variables.push(run, variable);
             }
-            Pattern::Tuple { last, more } => {
-                let Node::TupleType(closure) = store.node(value) else {
-                    return Ok(false);
-                };
-                let count = reader.binders(closure);
-                if count < last.len() || (!more && count != last.len()) {
+            let returned = inside
+                .result(closure, Values::of(run, variables.read(&run)))
+                .await?;
+            found == 1 && matches(inside, companions, itself, returned, result).await?
+        }
+        Pattern::Ends(result) => {
+            let (inside, at) = reader.ends_in(value).await?;
+            matches(inside, companions, itself, at, result).await?
+        }
+        Pattern::Tuple { last, more } => {
+            let Node::TupleType(closure) = store.node(value) else {
+                return Ok(false);
+            };
+            let count = reader.binders(closure);
+            if count < last.len() || (!more && count != last.len()) {
+                return Ok(false);
+            }
+            let before = count - last.len();
+            let mut inside = reader;
+            let variables = Values::new(run);
+            for index in 0..count {
+                let type_ = inside
+                    .binder_type(closure, Values::of(run, variables.read(&run)))
+                    .await?;
+                if index >= before
+                    && !matches(inside, companions, itself, type_, &last[index - before]).await?
+                {
                     return Ok(false);
                 }
-                let before = count - last.len();
-                let mut inside = reader;
-                let mut variables = Vec::with_capacity(count);
-                for index in 0..count {
-                    let type_ = inside.binder_type_slice(closure, &variables).driven(work)?;
-                    if index >= before
-                        && !self.matches(inside, work, itself, type_, &last[index - before])?
-                    {
-                        return Ok(false);
-                    }
-                    let (under, variable) = inside.bound(type_);
-                    inside = under;
-                    variables.push(variable);
-                }
-                true
+                let (under, variable) = inside.bound(type_);
+                inside = under;
+                variables.push(run, variable);
             }
-            Pattern::Applied(level, given) => match store.node(value) {
+            true
+        }
+        Pattern::Applied(level, given) => {
+            let arguments = match store.node(value) {
                 Node::Waits {
                     head: Head::Variable(head),
                     spine,
                 } if head == *level => match store.eliminations(spine)[..] {
-                    [Elimination::Apply(arguments)] => {
-                        let arguments = store.list(arguments).to_vec();
-                        self.all(reader, work, itself, &arguments, given)?
-                    }
-                    _ => false,
-                },
-                _ => false,
-            },
-            Pattern::BinderOf {
-                companion,
-                index,
-                given,
-            } => {
-                let of = self.companions[usize::from(*companion)];
-                let declared = reader.declared_type(of, Instance::OWN).driven(work)?;
-                let Node::FunctionType { closure, .. } =
-                    store.node(reader.weak_head(declared).driven(work)?)
-                else {
-                    return Ok(false);
-                };
-                if reader.binders(closure) <= *index || given.len() != *index {
-                    return Ok(false);
-                }
-                let before: Vec<Value> = given.iter().map(|level| store.variable(*level)).collect();
-                let asked = reader.binder_type_slice(closure, &before).driven(work)?;
-                same(reader, work, value, asked)?
-            }
-            Pattern::Over { companion, result } => {
-                let of = self.companions[usize::from(*companion)];
-                let declared = reader.declared_type(of, Instance::OWN).driven(work)?;
-                // A former of no binder is given no argument.
-                let theirs = match store.node(reader.weak_head(declared).driven(work)?) {
-                    Node::FunctionType { closure, .. } if reader.binders(closure) > 0 => {
-                        Some(closure)
-                    }
+                    [Elimination::Apply(arguments)] => Some(arguments),
                     _ => None,
-                };
-                let Some(theirs) = theirs else {
-                    return self.matches(reader, work, itself, value, result);
-                };
-                let Node::FunctionType { closure: ours, .. } = store.node(value) else {
-                    return Ok(false);
-                };
-                let count = reader.binders(theirs);
-                if reader.binders(ours) != count {
-                    return Ok(false);
+                },
+                _ => None,
+            };
+            match arguments {
+                Some(arguments) => {
+                    let arguments = Values::of(run, store.list(arguments));
+                    all(reader, companions, itself, arguments, given).await?
                 }
-                let mut inside = reader;
-                let mut variables = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let type_ = inside.binder_type_slice(ours, &variables).driven(work)?;
-                    let asked = inside.binder_type_slice(theirs, &variables).driven(work)?;
-                    if !same(inside, work, type_, asked)? {
-                        return Ok(false);
-                    }
-                    let (under, variable) = inside.bound(type_);
-                    inside = under;
-                    variables.push(variable);
-                }
-                let returned = inside.result_slice(ours, &variables).driven(work)?;
-                self.matches(inside, work, itself, returned, result)?
-            }
-        })
-    }
-
-    /// Whether `value` is a member that `is` holds of, applied to what
-    /// `given` asks.
-    fn applied<'a>(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'a>,
-        itself: Global,
-        value: Value,
-        given: &Given,
-        is: impl FnOnce(&mut Work<'a>, Global) -> Result<bool, Wrong>,
-    ) -> Result<bool, Wrong> {
-        let Some((global, _, arguments)) = reader.applied(value) else {
-            return Ok(false);
-        };
-        if !is(work, global)? {
-            return Ok(false);
-        }
-        match given {
-            Given::Any => Ok(true),
-            Given::Exactly(patterns) => self.all(reader, work, itself, &arguments, patterns),
-            Given::Bound => {
-                if arguments.len() != reader.depth as usize {
-                    return Ok(false);
-                }
-                for (level, argument) in arguments.iter().enumerate() {
-                    if reader.weak_head(*argument).driven(work)?
-                        != reader.store().variable(level as u32)
-                    {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
+                None => false,
             }
         }
-    }
-
-    fn all(
-        &self,
-        reader: Reader<'_, '_>,
-        work: &mut Work<'_>,
-        itself: Global,
-        values: &[Value],
-        patterns: &[Pattern],
-    ) -> Result<bool, Wrong> {
-        if values.len() != patterns.len() {
-            return Ok(false);
-        }
-        for (value, pattern) in values.iter().zip(patterns) {
-            if !self.matches(reader, work, itself, *value, pattern)? {
+        Pattern::BinderOf {
+            companion,
+            index,
+            given,
+        } => {
+            let of = companions.get(usize::from(*companion));
+            let declared = reader.declared_type(of, Instance::OWN).await?;
+            let Node::FunctionType { closure, .. } = store.node(reader.weak_head(declared).await?)
+            else {
+                return Ok(false);
+            };
+            if reader.binders(closure) <= *index || given.len() != *index {
                 return Ok(false);
             }
+            let before = Values::new(run);
+            for level in given {
+                before.push(run, store.variable(*level));
+            }
+            let asked = reader.binder_type(closure, before).await?;
+            same(reader, value, asked).await?
         }
-        Ok(true)
+        Pattern::Over { companion, result } => {
+            let of = companions.get(usize::from(*companion));
+            let declared = reader.declared_type(of, Instance::OWN).await?;
+            // A former of no binder is given no argument.
+            let theirs = match store.node(reader.weak_head(declared).await?) {
+                Node::FunctionType { closure, .. } if reader.binders(closure) > 0 => Some(closure),
+                _ => None,
+            };
+            let Some(theirs) = theirs else {
+                return matches(reader, companions, itself, value, result).await;
+            };
+            let Node::FunctionType { closure: ours, .. } = store.node(value) else {
+                return Ok(false);
+            };
+            let count = reader.binders(theirs);
+            if reader.binders(ours) != count {
+                return Ok(false);
+            }
+            let mut inside = reader;
+            let variables = Values::new(run);
+            for _ in 0..count {
+                let type_ = inside
+                    .binder_type(ours, Values::of(run, variables.read(&run)))
+                    .await?;
+                let asked = inside
+                    .binder_type(theirs, Values::of(run, variables.read(&run)))
+                    .await?;
+                if !same(inside, type_, asked).await? {
+                    return Ok(false);
+                }
+                let (under, variable) = inside.bound(type_);
+                inside = under;
+                variables.push(run, variable);
+            }
+            let returned = inside
+                .result(ours, Values::of(run, variables.read(&run)))
+                .await?;
+            matches(inside, companions, itself, returned, result).await?
+        }
+    })
+}
+
+/// Whether `value` is a member that `is` holds of, applied to what
+/// `given` asks; `itself` is the member whose shape is read.
+#[waits]
+fn applied<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    companions: Values<Global>,
+    (itself, value): (Global, Value),
+    given: &'a Given,
+    is: Is<'a>,
+) -> Result<bool, Wrong> {
+    let Some((global, arguments)) = reader
+        .applied(value)
+        .map(|(global, _, arguments)| (global, Values::of(run, &arguments)))
+    else {
+        return Ok(false);
+    };
+    let holds = match is {
+        Is::Member(member) => global == member,
+        Is::Stated(is) => reader.known(global).is_some_and(is),
+        Is::Shaped(shape) => {
+            // A shape is read in no context: its binders are its own.
+            let fresh = Reader {
+                context: Context::EMPTY,
+                depth: 0,
+                ..reader
+            };
+            has_shape(fresh, companions, global, shape).await?
+        }
+    };
+    if !holds {
+        return Ok(false);
+    }
+    match given {
+        Given::Any => Ok(true),
+        Given::Exactly(patterns) => all(reader, companions, itself, arguments, patterns).await,
+        Given::Bound => {
+            if arguments.len() != reader.depth as usize {
+                return Ok(false);
+            }
+            for level in 0..arguments.len() {
+                if reader.weak_head(arguments.get(level)).await?
+                    != reader.store().variable(level as u32)
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
     }
 }
 
-/// Whether two types are one, their levels aside.
-fn same(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    left: Value,
-    right: Value,
+/// Whether each of `values` is of the pattern at its place.
+#[waits]
+fn all<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    companions: Values<Global>,
+    itself: Global,
+    values: Values<Value>,
+    patterns: &'a [Pattern],
 ) -> Result<bool, Wrong> {
+    if values.len() != patterns.len() {
+        return Ok(false);
+    }
+    for at in 0..values.len() {
+        if !matches(reader, companions, itself, values.get(at), &patterns[at]).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether two types are one, their levels aside.
+#[waits]
+fn same<'w, 'b>(reader: Reader<'w, 'b>, left: Value, right: Value) -> Result<bool, Wrong> {
     reader
         .compare(reader.depth, left, right, Comparison::Same)
-        .driven(work)
+        .await
 }
 
 #[cfg(test)]

@@ -24,32 +24,24 @@ use luminus_terms::{Class, Declaration};
 
 use super::{Next, Property, Shape, Then, Walk};
 use crate::values::{Global, Instance, Node, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
 use crate::world::Wrong;
+use luminus_rules::{Values, waits};
 
 impl Walk<'_, '_> {
     /// Whether a type the walk reads without its parts has one value.
-    pub(super) fn one_value_leaf(
-        &self,
-        work: &mut Work<'_>,
-        type_: Value,
-        shape: Shape,
-    ) -> Result<Next, Wrong> {
+    #[waits]
+    pub(super) fn one_value_leaf(self, type_: Value, shape: Shape) -> Result<Next, Wrong> {
         let one = match shape {
             Shape::Sort => false,
             Shape::Function { closure, .. } => {
-                let mut values = Vec::new();
+                let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self
-                        .reader
-                        .binder_type_slice(closure, &values)
-                        .driven(work)?;
-                    values.push(self.store().variable(self.world.depth(context)));
+                    let binder = self.reader.binder_type(closure, values).await?;
+                    values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_slice(closure, &values).driven(work)?;
+                let result = self.reader.result(closure, values).await?;
                 return Ok(Next::Ask(
                     vec![self.part(Property::OneValue, result, context)],
                     Then::Same,
@@ -59,18 +51,18 @@ impl Walk<'_, '_> {
                 global,
                 instance,
                 arguments,
-            } => match self.stated_class(work, global, instance, arguments)? {
+            } => match self.stated_class(global, instance, arguments).await? {
                 Some(Class::Proposition) => true,
-                Some(Class::Tracked) => self.token_former(work, global, instance)?,
+                Some(Class::Tracked) => self.token_former(global, instance).await?,
                 _ => false,
             },
             Shape::Ahead {
                 global,
                 instance,
                 arguments,
-            } => self.stated_class(work, global, instance, arguments)? == Some(Class::Proposition),
+            } => self.stated_class(global, instance, arguments).await? == Some(Class::Proposition),
             Shape::Waiting | Shape::Branches { .. } => {
-                self.waiting_sort(work, type_, self.asked.context)?
+                self.waiting_sort(type_, self.asked.context).await?
                     == Some(Some(Class::Proposition))
             }
             Shape::Tuple(_) | Shape::Former { .. } | Shape::Standing(_) => {
@@ -97,39 +89,34 @@ impl Walk<'_, '_> {
     /// Whether a declared former is an `external` none of whose binders
     /// has the sort `tracked Type`: its values, of `tracked Type`, are
     /// tokens of one value.
-    fn token_former(
-        &self,
-        work: &mut Work<'_>,
-        global: Global,
-        instance: Instance,
-    ) -> Result<bool, Wrong> {
+    #[waits]
+    fn token_former(self, global: Global, instance: Instance) -> Result<bool, Wrong> {
         if !matches!(
             self.reader.declaration(global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let declared = self.reader.declared_type(global, instance).driven(work)?;
-        let Node::FunctionType { closure, .. } = self
-            .store()
-            .node(self.reader.weak_head(declared).driven(work)?)
+        let declared = self.reader.declared_type(global, instance).await?;
+        let Node::FunctionType { closure, .. } =
+            self.store().node(self.reader.weak_head(declared).await?)
         else {
             return Ok(true);
         };
         let mut reader = self.reader;
-        let mut values = Vec::new();
+        let values = Values::new(run);
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type_slice(closure, &values).driven(work)?;
+            let binder = reader.binder_type(closure, values).await?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
-            } = self.store().node(reader.weak_head(binder).driven(work)?)
+            } = self.store().node(reader.weak_head(binder).await?)
             {
                 return Ok(false);
             }
             let (inside, variable) = reader.bound(binder);
             reader = inside;
-            values.push(variable);
+            values.push(run, variable);
         }
         Ok(true)
     }

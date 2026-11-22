@@ -26,6 +26,7 @@
 //! Time: the goal's binders, the reading, once more for each round of
 //! `depth`s it wants, and the check of the certificate. Space: the problem read.
 
+use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_structures::Map;
 use luminus_terms::arithmetic::Certificate;
@@ -71,9 +72,9 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader_in(Context::EMPTY);
     let step = move |work: &mut Work<'_>| {
-        here.sort_level(work, goal_type)?;
-        let goal = here.evaluate(work, Context::EMPTY, goal)?;
-        let opened = opened(reader, work, goal, locals)?;
+        here.sort_level(goal_type).driven(work)?;
+        let goal = here.evaluate(Context::EMPTY, goal).driven(work)?;
+        let opened = opened(reader, goal, locals).driven(work)?;
         let judgment = judgment_goal(reader, opened.proved).driven(work)?;
         Ok((goal, opened, judgment))
     };
@@ -90,7 +91,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
                 for &(of, word) in depths.read(world) {
                     reaches.insert(of, world.reach(word));
                 }
-                refuted(reader, work, &opened, certificate, &reaches)
+                refuted(reader, &opened, certificate, &reaches).driven(work)
             };
             let wanted = {
                 let (spent, wanted) = computed(asked, budget, step, world).await?;
@@ -147,49 +148,46 @@ struct Opened {
     proved: Value,
 }
 
-fn opened(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    goal: Value,
-    locals: u32,
-) -> Result<Opened, Wrong> {
+#[waits]
+fn opened<'w, 'b>(reader: Reader<'w, 'b>, goal: Value, locals: u32) -> Result<Opened, Wrong> {
     let world = reader.world;
     let store = reader.store();
-    let Node::FunctionType { closure, .. } = store.node(reader.weak_head(goal).driven(work)?)
-    else {
+    let Node::FunctionType { closure, .. } = store.node(reader.weak_head(goal).await?) else {
         return Err(Wrong::Malformed);
     };
     let count = reader.binders(closure);
     if count < locals as usize {
         return Err(Wrong::Malformed);
     }
-    let mut values = Vec::with_capacity(count);
-    let mut hypotheses = Vec::with_capacity(count - locals as usize);
+    let values = luminus_rules::Values::new(run);
+    let hypotheses = luminus_rules::Values::new(run);
     let mut context = reader.context;
     for place in 0..count {
-        let type_ = reader.binder_type_slice(closure, &values).driven(work)?;
+        let type_ = reader.binder_type(closure, values).await?;
         if place >= locals as usize {
-            hypotheses.push(type_);
+            hypotheses.push(run, type_);
         }
-        values.push(store.variable(place as u32));
+        values.push(run, store.variable(place as u32));
         context = world.bind(context, type_, None);
     }
+    let hypotheses = store.values(hypotheses.read(&run));
+    let proved = reader.result(closure, values).await?;
     Ok(Opened {
         context,
-        hypotheses: store.values(&hypotheses),
-        proved: reader.result_slice(closure, &values).driven(work)?,
+        hypotheses,
+        proved,
     })
 }
 
 /// Whether `certificate` refutes what the hypotheses and the result of
 /// the opened goal read, and reads every hypothesis, given what the
 /// types a `depth` reads reach; or the types the reading wants.
-fn refuted(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    opened: &Opened,
-    certificate: &[u32],
-    depths: &Map<Value, Reach>,
+#[waits]
+fn refuted<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    opened: &'a Opened,
+    certificate: &'a [u32],
+    depths: &'a Map<Value, Reach>,
 ) -> Result<Vec<Wanted>, Wrong> {
     let (hypotheses, proved) = (reader.store().list(opened.hypotheses), opened.proved);
     let count = reader.world.depth(opened.context);
@@ -201,7 +199,7 @@ fn refuted(
         ..reader
     };
     let read = Hole::new(reader).read_hole((count, depths), hypotheses, proved);
-    let reading = match read.driven(work)? {
+    let reading = match read.await? {
         Ok(reading) => reading.ok_or(Wrong::Unrefuted)?,
         Err(wanted) => return Ok(wanted),
     };

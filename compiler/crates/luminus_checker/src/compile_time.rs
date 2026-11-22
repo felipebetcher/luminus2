@@ -25,28 +25,26 @@ use luminus_terms::{Class, Declaration, Form, Known, Read};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::{Bound, Context, Wrong};
+use luminus_rules::{Owned, Values, waits};
 
 /// Whether a binder of `type_`, read by `reader`, is chosen at compile
 /// time where its function runs: its type is a sort, or a function type
 /// whose result is one.
-pub(crate) fn chosen_type(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    type_: Value,
-) -> Result<bool, Wrong> {
+#[waits]
+pub(crate) fn chosen_type<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wrong> {
     let store = reader.store();
-    let head = reader.weak_head(type_).driven(work)?;
+    let head = reader.weak_head(type_).await?;
     match store.node(head) {
         Node::Sort { .. } => Ok(true),
         Node::FunctionType { closure, .. } => {
-            let variables: Vec<Value> = (0..reader.binders(closure) as u32)
-                .map(|index| store.variable(reader.depth + index))
-                .collect();
-            let result = reader.result_slice(closure, &variables).driven(work)?;
-            let result = reader.weak_head(result).driven(work)?;
+            let variables = Values::new(run);
+            for index in 0..reader.binders(closure) as u32 {
+                variables.push(run, store.variable(reader.depth + index));
+            }
+            let result = reader.result(closure, variables).await?;
+            let result = reader.weak_head(result).await?;
             Ok(matches!(store.node(result), Node::Sort { .. }))
         }
         _ => Ok(false),
@@ -58,84 +56,92 @@ impl World<'_> {
     /// of the program: the context says it is a constant (`Bound`), it
     /// is bound to a value whose every variable is closed, or it is a
     /// piece of a closed one by what the branches around learned.
-    pub(crate) fn closed_variable(
-        &self,
-        work: &mut Work<'_>,
+    #[waits]
+    pub(crate) fn closed_variable<'w>(
+        &'w self,
         context: Context,
         level: u32,
     ) -> Result<bool, Wrong> {
-        work.nested(|work| {
-            work.step()?;
-            let Some(node) = self.variable_node(context, level) else {
-                return Ok(false);
-            };
-            if node.variable.bound == Bound::Constant {
-                return Ok(true);
-            }
-            let value = self
-                .store
-                .lookup(node.environment, 0)
-                .ok_or(Wrong::Malformed)?;
-            if value != self.store.variable(level) {
-                for name in self.named(value).driven(work)? {
-                    if !self.closed_variable(work, context, name)? {
-                        return Ok(false);
-                    }
-                }
-                return Ok(true);
-            }
-            for whole in self.taken_from(self.refinements(context), level) {
-                if self.closed_variable(work, context, whole)? {
-                    return Ok(true);
+        step(run)?;
+        let Some(node) = self.variable_node(context, level) else {
+            return Ok(false);
+        };
+        if node.variable.bound == Bound::Constant {
+            return Ok(true);
+        }
+        let value = self
+            .store
+            .lookup(node.environment, 0)
+            .ok_or(Wrong::Malformed)?;
+        if value != self.store.variable(level) {
+            let names = Values::of(run, &self.named(value).await?);
+            for name in names {
+                if !self.closed_variable(context, name).await? {
+                    return Ok(false);
                 }
             }
-            Ok(false)
-        })
+            return Ok(true);
+        }
+        let wholes = Values::of(run, &self.taken_from(self.refinements(context), level));
+        for whole in wholes {
+            if self.closed_variable(context, whole).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether every variable of `levels`, read in `context`, is closed.
-    pub(crate) fn all_closed(
-        &self,
-        work: &mut Work<'_>,
+    #[waits]
+    pub(crate) fn all_closed<'w>(
+        &'w self,
         context: Context,
-        levels: impl IntoIterator<Item = u32>,
+        levels: Values<u32>,
     ) -> Result<bool, Wrong> {
         for level in levels {
-            if !self.closed_variable(work, context, level)? {
+            if !self.closed_variable(context, level).await? {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// `all_closed`, with `levels` a slice its caller holds.
+    #[waits]
+    pub(crate) fn all_closed_slice<'w, 'a>(
+        &'w self,
+        context: Context,
+        levels: &'a [u32],
+    ) -> Result<bool, Wrong> {
+        let list = Values::of(run, levels);
+        self.all_closed(context, list).await
     }
 }
 
 /// Whether the checker computes `value`, the subject of a branch read by
 /// `reader`, in each copy: it comes to a constructor, or stops only at
 /// constants of the definition.
-pub(crate) fn decided(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    value: Value,
-) -> Result<bool, Wrong> {
+#[waits]
+pub(crate) fn decided<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<bool, Wrong> {
     let world = reader.world;
     let whole = Reader {
         clock: world.whole_clock(),
         ..reader
     };
-    let value = whole.weak_head(value).driven(work)?;
+    let value = whole.weak_head(value).await?;
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
-    let names = world.named(value).driven(work)?;
-    Ok(!names.is_empty() && world.all_closed(work, reader.context, names)?)
+    let names = Values::of(run, &world.named(value).await?);
+    Ok(!names.is_empty() && world.all_closed(reader.context, names).await?)
 }
 
 /// Reads `value`, of `type_` where it is known, to a normal form part by
 /// part: a value form, or stopped only at constants of the definition.
 /// A loop over a stack of the parts still to read.
-pub(crate) fn value_form(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn value_form<'w, 'b>(
+    reader: Reader<'w, 'b>,
     value: Value,
     type_: Option<Value>,
 ) -> Result<(), Wrong> {
@@ -148,10 +154,10 @@ pub(crate) fn value_form(
         clock: world.whole_clock(),
         ..reader
     };
-    let mut stack = vec![(value, type_)];
-    while let Some((value, type_)) = stack.pop() {
-        work.step()?;
-        let value = reader.weak_head(value).driven(work)?;
+    let stack = Owned::new(run, vec![(value, type_)]);
+    while let Some((value, type_)) = stack.with(run, Vec::pop) {
+        step(run)?;
+        let value = reader.weak_head(value).await?;
         match store.node(value) {
             Node::Sort { .. }
             | Node::FunctionType { .. }
@@ -163,11 +169,12 @@ pub(crate) fn value_form(
             | Node::Natural { .. }
             | Node::Word { .. } => {}
             Node::Allocated { .. } => return Err(Wrong::CheckerMemoryEscapes),
-            Node::Offset { rest, .. } => stack.push((rest, None)),
+            Node::Offset { rest, .. } => stack.with(run, |stack| stack.push((rest, None))),
             Node::Tuple(fields) => {
-                let read = type_
-                    .map(|type_| reader.read_type(type_).driven(work))
-                    .transpose()?;
+                let read = match type_ {
+                    Some(type_) => Some(reader.read_type(type_).await?),
+                    None => None,
+                };
                 let marks = match read {
                     Some(read) => match store.node(read) {
                         Node::TupleType(closure) => world.binder_marks(closure),
@@ -175,11 +182,13 @@ pub(crate) fn value_form(
                     },
                     None => Vec::new(),
                 };
-                for (index, &field) in store.list(fields).iter().enumerate() {
-                    if !erased_mark(marks.get(index).copied().flatten()) {
-                        stack.push((field, None));
+                stack.with(run, |stack| {
+                    for (index, &field) in store.list(fields).iter().enumerate() {
+                        if !erased_mark(marks.get(index).copied().flatten()) {
+                            stack.push((field, None));
+                        }
                     }
-                }
+                });
             }
             Node::Rigid {
                 global, arguments, ..
@@ -200,44 +209,57 @@ pub(crate) fn value_form(
                                 .collect(),
                             _ => Vec::new(),
                         };
-                        for (index, &argument) in arguments.iter().enumerate().skip(parameters) {
-                            if !erased_mark(marks.get(index).copied().flatten()) {
-                                stack.push((argument, None));
+                        stack.with(run, |stack| {
+                            for (index, &argument) in arguments.iter().enumerate().skip(parameters)
+                            {
+                                if !erased_mark(marks.get(index).copied().flatten()) {
+                                    stack.push((argument, None));
+                                }
                             }
-                        }
+                        });
                     }
                     // A type is compared by its arguments.
-                    _ => stack.extend(arguments.iter().map(|&argument| (argument, None))),
+                    _ => stack.with(run, |stack| {
+                        stack.extend(arguments.iter().map(|&argument| (argument, None)));
+                    }),
                 }
             }
             Node::Waits { head, spine } => {
-                let eliminations = store.eliminations(spine);
+                let eliminations = Values::of(run, &store.eliminations(spine));
                 if eliminations.is_empty() && matches!(head, Head::Global(..) | Head::Join(_)) {
                     // The name of a definition, or of a join point.
                     continue;
                 }
-                if let (Head::Global(global, instance), [Elimination::Apply(arguments), rest @ ..]) =
-                    (head, eliminations.as_slice())
-                    && value_form_call(reader, work, (global, instance), rest)?
+                let call = match (head, eliminations.read(&run)) {
+                    (
+                        Head::Global(global, instance),
+                        [Elimination::Apply(arguments), rest @ ..],
+                    ) => Some((global, instance, *arguments, Values::of(run, rest))),
+                    _ => None,
+                };
+                if let Some((global, instance, arguments, rest)) = call
+                    && value_form_call(reader, (global, instance), rest).await?
                 {
-                    stack.extend(store.list(*arguments).iter().map(|&part| (part, None)));
+                    stack.with(run, |stack| {
+                        stack.extend(store.list(arguments).iter().map(|&part| (part, None)));
+                    });
                     continue;
                 }
                 // A proof nothing reads.
                 if let Head::Variable(level) = head
                     && let Some(node) = world.variable_node(context, level)
-                    && reader.is_proposition(node.type_).driven(work)?
+                    && reader.is_proposition(node.type_).await?
                 {
                     continue;
                 }
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
-                let names = world.named(value).driven(work)?;
-                let constants = !names.is_empty() && world.all_closed(work, context, names)?;
+                let names = Values::of(run, &world.named(value).await?);
+                let constants = !names.is_empty() && world.all_closed(context, names).await?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;
                 }
-                let branches = eliminations.iter().any(|elimination| {
+                let branches = eliminations.read(&run).iter().any(|elimination| {
                     matches!(elimination, Elimination::Match(_) | Elimination::Take(_))
                 });
                 return Err(match branches {
@@ -256,11 +278,11 @@ pub(crate) fn value_form(
 /// address, or an address at an offset, and the address of a field inside
 /// it; a declared function that gives a type, which is compared by its
 /// arguments.
-fn value_form_call(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn value_form_call<'w, 'b>(
+    reader: Reader<'w, 'b>,
     (global, instance): (Global, Instance),
-    rest: &[Elimination],
+    rest: Values<Elimination>,
 ) -> Result<bool, Wrong> {
     let world = reader.world;
     let block = world.source(global.source);
@@ -269,9 +291,11 @@ fn value_form_call(
     }
     Ok(match reader.known(global) {
         Some(Known::FromBits { .. }) => rest
+            .read(&run)
             .iter()
             .all(|elimination| matches!(elimination, Elimination::Project(_))),
         Some(Known::StaticAddress | Known::AddressAtOffset) => rest
+            .read(&run)
             .iter()
             .all(|elimination| matches!(elimination, Elimination::Field { .. })),
         _ => {
@@ -291,11 +315,11 @@ fn value_form_call(
                             Environment::EMPTY,
                             declaration.type_(),
                         )
-                        .driven(work)?;
+                        .await?;
                     matches!(
-                        world.store.node(reader.weak_head(type_).driven(work)?),
+                        world.store.node(reader.weak_head(type_).await?),
                         Node::FunctionType { .. }
-                    ) && chosen_type(reader, work, type_)?
+                    ) && chosen_type(reader, type_).await?
                 }
         }
     })

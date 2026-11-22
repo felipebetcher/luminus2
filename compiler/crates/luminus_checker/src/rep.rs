@@ -33,60 +33,96 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::Wrong;
+use luminus_rules::{Values, waits};
+
+/// The next link of the layout of a record, as `rep` reads it.
+#[derive(Clone, Copy)]
+enum Next {
+    End,
+    Erased(Value),
+    Field(Value),
+    Other,
+}
+
+/// The next link of a chain of choices, as `rep` reads it.
+#[derive(Clone, Copy)]
+enum Choice {
+    Last(Value),
+    Pair(Value, Value),
+    Other,
+}
 
 impl<'w, 'b> Reader<'w, 'b> {
     /// A call of the member stated `rep` at a type and a value, computed;
     /// none where it is stuck.
+    #[waits]
     pub(crate) fn rep_call(
         self,
-        work: &mut Work<'_>,
         rep: (Global, Instance),
         layout: Target,
         [type_, value]: [Value; 2],
     ) -> Result<Option<Value>, Wrong> {
         let layout = self.global(rep.0.source, rep.1, layout, None);
-        let Some(laid) = self.layout_call(work, layout, type_)? else {
+        let Some(laid) = self.layout_call(layout, type_).await? else {
             return Ok(None);
         };
-        let declared = self.declared_type(rep.0, rep.1).driven(work)?;
-        let Node::FunctionType { closure, .. } =
-            self.store().node(self.weak_head(declared).driven(work)?)
+        let declared = self.declared_type(rep.0, rep.1).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
         else {
             return Ok(None);
         };
-        let result = self.result_slice(closure, &[type_, value]).driven(work)?;
-        let type_ = self.weak_head(type_).driven(work)?;
-        let applied = self.applied(type_);
+        let result = self
+            .result(closure, Values::of(run, &[type_, value]))
+            .await?;
+        let type_ = self.weak_head(type_).await?;
+        let applied = self
+            .applied(type_)
+            .map(|(former, instance, arguments)| (former, instance, Values::of(run, &arguments)));
         let table = applied
             .as_ref()
             .and_then(|(former, _, _)| match self.known(*former) {
                 Some(Known::Former { table, .. }) => table,
                 _ => None,
             });
-        let Some((link, fields)) = self.layout_link(work, laid)? else {
+        let Some((link, fields)) = self
+            .layout_link(laid)
+            .await?
+            .map(|(link, fields)| (link, Values::of(run, &fields)))
+        else {
             return Ok(None);
         };
         match (link, table, applied) {
             (LayoutLink::Scalar, None, Some((former, _, arguments)))
                 if matches!(self.known(former), Some(Known::FixedInteger { .. })) =>
             {
-                let [sign, width] = arguments[..] else {
+                let [sign, width] = *arguments.read(&run) else {
                     return Ok(None);
                 };
-                self.rep_word(work, rep, RepWord::Integer, &[sign, width, value], result)
+                self.rep_word(
+                    rep,
+                    RepWord::Integer,
+                    Values::of(run, &[sign, width, value]),
+                    result,
+                )
+                .await
             }
             (LayoutLink::Scalar, Some(Table::Address), Some((_, _, arguments))) => {
-                let [pointed] = arguments[..] else {
+                let [pointed] = *arguments.read(&run) else {
                     return Ok(None);
                 };
-                self.rep_word(work, rep, RepWord::Address, &[pointed, value], result)
+                self.rep_word(
+                    rep,
+                    RepWord::Address,
+                    Values::of(run, &[pointed, value]),
+                    result,
+                )
+                .await
             }
             (LayoutLink::Scalar, Some(Table::Byte), _) => {
                 // `List(Byte)`: the list of the byte alone.
-                let result = self.weak_head(result).driven(work)?;
+                let result = self.weak_head(result).await?;
                 let Some((list, instance, items)) = self.rigid_parts(result) else {
                     return Ok(None);
                 };
@@ -96,25 +132,32 @@ impl<'w, 'b> Reader<'w, 'b> {
                 else {
                     return Ok(None);
                 };
+                let byte = *byte;
                 let at = |member| Global {
                     source: list.source,
                     member,
                 };
-                let end = self.constructed(at(*empty), instance, &[*byte]);
+                let end = self.constructed(at(*empty), instance, &[byte]);
                 Ok(Some(self.constructed(
                     at(*prepend),
                     instance,
-                    &[*byte, value, end],
+                    &[byte, value, end],
                 )))
             }
             (LayoutLink::Array, Some(Table::Array), Some((_, _, arguments))) => {
-                let [element, _] = arguments[..] else {
+                let [element, _] = *arguments.read(&run) else {
                     return Ok(None);
                 };
-                self.rep_word(work, rep, RepWord::Cells, &[element, value], result)
+                self.rep_word(
+                    rep,
+                    RepWord::Cells,
+                    Values::of(run, &[element, value]),
+                    result,
+                )
+                .await
             }
             (LayoutLink::Unaligned, Some(Table::Unaligned), Some((former, _, arguments))) => {
-                let [inner] = arguments[..] else {
+                let [inner] = *arguments.read(&run) else {
                     return Ok(None);
                 };
                 let Some((unpack, instance)) = self.world.rules.as_ref().ok().and_then(|rules| {
@@ -123,21 +166,24 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 };
                 let unpacked = self
-                    .apply_slice(self.mention(unpack, instance)?, &[inner, value])
-                    .driven(work)?;
+                    .apply(
+                        self.mention(unpack, instance)?,
+                        Values::of(run, &[inner, value]),
+                    )
+                    .await?;
                 Ok(Some(self.rep_at(rep, inner, unpacked)))
             }
             (LayoutLink::Record, _, _) => {
-                let [chain, ..] = fields[..] else {
+                let [chain, ..] = *fields.read(&run) else {
                     return Err(Wrong::Malformed);
                 };
-                self.record_rep(work, rep, type_, value, chain, result)
+                self.record_rep(rep, type_, value, chain, result).await
             }
             (LayoutLink::Tagged | LayoutLink::Untagged | LayoutLink::Niche, _, _) => {
-                let Some(chain) = fields.first() else {
+                let Some(&chain) = fields.read(&run).first() else {
                     return Err(Wrong::Malformed);
                 };
-                self.choice_rep(work, rep, type_, value, *chain, result)
+                self.choice_rep(rep, type_, value, chain, result).await
             }
             _ => Ok(None),
         }
@@ -157,30 +203,43 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// `rep` of a record: the tuple of `rep` of each field with bytes,
     /// along the links of its layout, read in a loop.
+    #[waits]
     fn record_rep(
         self,
-        work: &mut Work<'_>,
         rep: (Global, Instance),
         type_: Value,
         value: Value,
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let Some((closure, mut given)) = self.record_closure_at(work, type_, Some(value))? else {
+        let Some((closure, given)) = self
+            .record_closure_at(type_, Some(value))
+            .await?
+            .map(|(closure, given)| (closure, Values::of(run, &given)))
+        else {
             return Ok(None);
         };
-        let mut heads = Vec::new();
+        let heads = Values::new(run);
         let mut chain = chain;
         let mut result = result;
         let mut position = 0;
         let unit = loop {
-            work.step()?;
-            let Some((link, links)) = self.layout_link(work, chain)? else {
+            step(run)?;
+            let Some(next) =
+                self.layout_link(chain)
+                    .await?
+                    .map(|(link, links)| match (link, &links[..]) {
+                        (LayoutLink::End, []) => Next::End,
+                        (LayoutLink::Erased, [rest]) => Next::Erased(*rest),
+                        (LayoutLink::Field, [_, _, rest]) => Next::Field(*rest),
+                        _ => Next::Other,
+                    })
+            else {
                 return Ok(None);
             };
-            match (link, &links[..]) {
-                (LayoutLink::End, []) => {
-                    let result = self.weak_head(result).driven(work)?;
+            match next {
+                Next::End => {
+                    let result = self.weak_head(result).await?;
                     let Some((unit, instance, _)) = self.rigid_parts(result) else {
                         return Ok(None);
                     };
@@ -196,36 +255,35 @@ impl<'w, 'b> Reader<'w, 'b> {
                     };
                     break self.constructed(constructor, instance, &[]);
                 }
-                (LayoutLink::Erased, [rest]) => {
-                    given.push(self.project(value, position).driven(work)?);
+                Next::Erased(rest) => {
+                    given.push(run, self.project(value, position).await?);
                     position += 1;
-                    chain = *rest;
+                    chain = rest;
                 }
-                (LayoutLink::Field, [_, _, rest]) => {
-                    let field_type = self.binder_type_slice(closure, &given).driven(work)?;
-                    let field = self.project(value, position).driven(work)?;
-                    given.push(field);
+                Next::Field(rest) => {
+                    let field_type = self.binder_type(closure, given).await?;
+                    let field = self.project(value, position).await?;
+                    given.push(run, field);
                     let head = self.rep_at(rep, field_type, field);
-                    heads.push(head);
+                    heads.push(run, head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Node::TupleType(pair) =
-                        self.store().node(self.weak_head(result).driven(work)?)
+                    let Node::TupleType(pair) = self.store().node(self.weak_head(result).await?)
                     else {
                         return Ok(None);
                     };
                     if self.binders(pair) != 2 {
                         return Ok(None);
                     }
-                    result = self.binder_type_slice(pair, &[head]).driven(work)?;
+                    result = self.binder_type(pair, Values::of(run, &[head])).await?;
                     position += 1;
-                    chain = *rest;
+                    chain = rest;
                 }
-                _ => return Ok(None),
+                Next::Other => return Ok(None),
             }
         };
         let store = self.store();
         let mut tuple = unit;
-        for head in heads.into_iter().rev() {
+        for head in heads.read(&run).iter().rev().copied() {
             tuple = store.value(Node::Tuple(store.values(&[head, tuple])));
         }
         Ok(Some(tuple))
@@ -236,51 +294,60 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `.Error` for each record before it, and `.Ok` of its own record
     /// but for the last, which stands alone. None where the value is no
     /// constructor or the type `rep` states is no such chain.
+    #[waits]
     fn choice_rep(
         self,
-        work: &mut Work<'_>,
         rep: (Global, Instance),
         type_: Value,
         value: Value,
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let value = self.weak_head(value).driven(work)?;
+        let value = self.weak_head(value).await?;
         let Some(number) = self.constructor_number(value) else {
             return Ok(None);
         };
         // The `Result`s around the record, from the outside in.
-        let mut around: Vec<(Global, Instance, [Value; 2])> = Vec::new();
+        let around: Values<(Global, Instance, [Value; 2])> = Values::new(run);
         let mut chain = chain;
         let mut result = result;
         let mut at = 0;
         let inner = loop {
-            work.step()?;
-            let Some((link, links)) = self.layout_link(work, chain)? else {
+            step(run)?;
+            let Some(next) =
+                self.layout_link(chain)
+                    .await?
+                    .map(|(link, links)| match (link, &links[..]) {
+                        (LayoutLink::Last, [record]) => Choice::Last(*record),
+                        (LayoutLink::Choice, [record, rest]) => Choice::Pair(*record, *rest),
+                        _ => Choice::Other,
+                    })
+            else {
                 return Ok(None);
             };
-            match (link, &links[..]) {
-                (LayoutLink::Last, [record]) if at == number => {
-                    break self.chosen_rep(work, rep, (type_, value), *record, result)?;
+            match next {
+                Choice::Last(record) if at == number => {
+                    break self.chosen_rep(rep, (type_, value), record, result).await?;
                 }
-                (LayoutLink::Choice, [record, rest]) => {
-                    let result_head = self.weak_head(result).driven(work)?;
-                    let Some((sides, instance, sided)) = self.rigid_parts(result_head) else {
-                        return Ok(None);
-                    };
-                    let [this, other] = sided[..] else {
+                Choice::Pair(record, rest) => {
+                    let result_head = self.weak_head(result).await?;
+                    let Some((sides, instance, [this, other])) = self
+                        .rigid_parts(result_head)
+                        .and_then(|(sides, instance, sided)| {
+                            Some((sides, instance, <[Value; 2]>::try_from(sided).ok()?))
+                        })
+                    else {
                         return Ok(None);
                     };
                     if at == number {
-                        let Some(own) =
-                            self.chosen_rep(work, rep, (type_, value), *record, this)?
+                        let Some(own) = self.chosen_rep(rep, (type_, value), record, this).await?
                         else {
                             return Ok(None);
                         };
                         break Some(self.side((sides, instance), 0, [this, other], own));
                     }
-                    around.push((sides, instance, [this, other]));
-                    chain = *rest;
+                    around.push(run, (sides, instance, [this, other]));
+                    chain = rest;
                     result = other;
                     at += 1;
                 }
@@ -290,7 +357,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(mut inner) = inner else {
             return Ok(None);
         };
-        for (sides, instance, types) in around.into_iter().rev() {
+        for &(sides, instance, types) in around.read(&run).iter().rev() {
             inner = self.side((sides, instance), 1, types, inner);
         }
         Ok(Some(inner))
@@ -298,19 +365,23 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// `rep` of the record of the constructor a value is, laid out as
     /// `record`, a `.Record`.
+    #[waits]
     fn chosen_rep(
         self,
-        work: &mut Work<'_>,
         rep: (Global, Instance),
         (type_, value): (Value, Value),
         record: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
-        match self.layout_link(work, record)? {
-            Some((LayoutLink::Record, fields)) => match fields.first() {
-                Some(chain) => self.record_rep(work, rep, type_, value, *chain, result),
-                None => Ok(None),
-            },
+        let chain = self
+            .layout_link(record)
+            .await?
+            .and_then(|(link, fields)| match link {
+                LayoutLink::Record => Some(fields.first().copied()),
+                _ => None,
+            });
+        match chain {
+            Some(Some(chain)) => self.record_rep(rep, type_, value, chain, result).await,
             _ => Ok(None),
         }
     }
@@ -333,12 +404,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A word of `rep` at its arguments, where the block states it reads
     /// one and its type there is the one `rep` states.
+    #[waits]
     fn rep_word(
         self,
-        work: &mut Work<'_>,
         (rep, _): (Global, Instance),
         word: RepWord,
-        arguments: &[Value],
+        arguments: Values<Value>,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let Some((read, instance)) = self
@@ -350,26 +421,25 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let declared = self.declared_type(read, instance).driven(work)?;
-        let Node::FunctionType { closure, .. } =
-            self.store().node(self.weak_head(declared).driven(work)?)
+        let declared = self.declared_type(read, instance).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
         else {
             return Ok(None);
         };
         if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let gives = self.result_slice(closure, arguments).driven(work)?;
+        let gives = self.result(closure, arguments).await?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
         if !self
             .compare(self.depth, gives, result, Comparison::Same)
-            .driven(work)?
+            .await?
         {
             return Ok(None);
         }
-        self.apply_slice(self.mention(read, instance)?, arguments)
-            .driven(work)
+        self.apply(self.mention(read, instance)?, arguments)
+            .await
             .map(Some)
     }
 }

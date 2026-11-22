@@ -16,7 +16,7 @@
 //! Time: the class of the proof's type, and of each field of its one
 //! constructor where it has one, past the class of what is read.
 
-use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
+use luminus_rules::{Array, Owned, Question, Refusal, ValueId, Values, ask, indices, rule, waits};
 use luminus_structures::Handle;
 use luminus_terms::Declaration;
 
@@ -24,9 +24,9 @@ use super::canonical::Visitor;
 use super::class::TypeClass;
 use super::{Properties, Property, PropertyAsked, Walk};
 use crate::World;
-use crate::values::{Global, Node, Value, Values};
+use crate::values::{Node, Value, Values as ValueList};
 use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work, settled};
+use crate::waiting::{Budget, Work, settled, step};
 use crate::world::{Asked, Context, Wrong};
 
 /// What a term reads out of a value: of the type `whole` read in
@@ -105,13 +105,16 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
             type_: read.whole,
             context: read.context,
             clock: at.clock,
-            facts: Values::NONE,
+            facts: ValueList::NONE,
             standing: super::Standing::NONE,
             inside: None,
             matching: super::Matching::NONE,
         },
     );
-    let step = move |work: &mut Work<'_>| walk.known_proposition(work, read.whole, read.context);
+    let step = move |work: &mut Work<'_>| {
+        walk.known_proposition(read.whole, read.context)
+            .driven(work)
+    };
     let (budget, proof) = settled(Some(at), budget, step, world).await?;
     let proof = proof.map_err(|wrong| world.fault(at, wrong))?;
     if !proof {
@@ -119,7 +122,7 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
     }
     if read.taken_apart {
         // The fields of its one constructor, where it has at most one.
-        let step = move |work: &mut Work<'_>| walk.singleton_fields(work, read.whole);
+        let step = move |work: &mut Work<'_>| walk.singleton_fields(read.whole).driven(work);
         let fields = {
             let (_, fields) = settled(Some(at), budget, step, world).await?;
             let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
@@ -161,149 +164,131 @@ struct Held {
     fixed: bool,
 }
 
-/// Whether a visit meets a member.
-struct Names {
-    member: Global,
-    found: bool,
-}
-
-impl Visitor for Names {
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
-        Ok(level)
-    }
-    fn global(&mut self, global: Global) {
-        self.found |= global == self.member;
-    }
-}
-
 impl Walk<'_, '_> {
     /// The fields of the one constructor of a `type` of a proposition, at
     /// its arguments, or of a tuple type, each with its context and
     /// whether an index of the result fixes it: none where it has more
     /// than one constructor, or a field names the `type`. A `type` of no
     /// constructor has no field.
-    fn singleton_fields(
-        &self,
-        work: &mut Work<'_>,
-        type_: Value,
-    ) -> Result<Option<Vec<Held>>, Wrong> {
+    #[waits]
+    fn singleton_fields(self, type_: Value) -> Result<Option<Vec<Held>>, Wrong> {
         let store = self.store();
-        let (global, instance, arguments) =
-            match store.node(self.reader.weak_head(type_).driven(work)?) {
-                Node::Rigid {
-                    global,
-                    instance,
-                    arguments,
-                } => (global, instance, arguments),
-                // A tuple type is one constructor, whose fields no index fixes.
-                Node::TupleType(closure) => {
-                    let mut values = Vec::new();
-                    let mut context = self.asked.context;
-                    let mut fields = Vec::new();
-                    for _ in 0..self.reader.binders(closure) {
-                        let type_ = self
-                            .reader
-                            .binder_type_slice(closure, &values)
-                            .driven(work)?;
-                        fields.push(Held {
+        let (global, instance, arguments) = match store.node(self.reader.weak_head(type_).await?) {
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => (global, instance, arguments),
+            // A tuple type is one constructor, whose fields no index fixes.
+            Node::TupleType(closure) => {
+                let values = Values::new(run);
+                let mut context = self.asked.context;
+                let fields = Values::new(run);
+                for _ in 0..self.reader.binders(closure) {
+                    let type_ = self.reader.binder_type(closure, values).await?;
+                    fields.push(
+                        run,
+                        Held {
                             type_,
                             context,
                             fixed: false,
-                        });
-                        values.push(store.variable(self.world.depth(context)));
-                        context = self.world.bind(context, type_, None);
-                    }
-                    return Ok(Some(fields));
+                        },
+                    );
+                    values.push(run, store.variable(self.world.depth(context)));
+                    context = self.world.bind(context, type_, None);
                 }
-                _ => return Ok(None),
-            };
+                return Ok(Some(fields.read(&run).to_vec()));
+            }
+            _ => return Ok(None),
+        };
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
             return Ok(None);
         };
-        let constructors = self.constructors(global);
-        let constructor = match constructors[..] {
+        let constructor = match self.constructors(global)[..] {
             [] => return Ok(Some(Vec::new())),
             [constructor] => constructor,
             _ => return Ok(None),
         };
-        let Some(closure) = self.constructor_closure(work, constructor, instance)? else {
+        let Some(closure) = self.constructor_closure(constructor, instance).await? else {
             return Ok(Some(Vec::new()));
         };
-        let arguments = store.list(arguments).to_vec();
-        let mut values = arguments[..(parameters as usize).min(arguments.len())].to_vec();
+        let arguments = store.list(arguments);
+        let values = Values::of(
+            run,
+            &arguments[..(parameters as usize).min(arguments.len())],
+        );
         let mut context = self.asked.context;
-        let mut fields = Vec::new();
+        let fields = Values::new(run);
         for _ in values.len()..self.reader.binders(closure) {
-            let type_ = self
-                .reader
-                .binder_type_slice(closure, &values)
-                .driven(work)?;
-            let mut names = Names {
-                member: global,
-                found: false,
-            };
-            self.visit(work, type_, &mut names)?;
-            if names.found {
+            let type_ = self.reader.binder_type(closure, values).await?;
+            let names = Owned::new(
+                run,
+                Visitor::Names {
+                    member: global,
+                    found: false,
+                },
+            );
+            self.visit(type_, names).await?;
+            if names.with(run, |names| names.found()) {
                 return Ok(None);
             }
             let variable = store.variable(self.world.depth(context));
-            fields.push((type_, context, variable));
-            values.push(variable);
+            fields.push(run, (type_, context, variable));
+            values.push(run, variable);
             context = self.world.bind(context, type_, None);
         }
-        let result = self.reader.result_slice(closure, &values).driven(work)?;
-        let indices = match store.node(self.reader.weak_head(result).driven(work)?) {
-            Node::Rigid { arguments, .. } => store
-                .list(arguments)
-                .iter()
-                .skip(parameters as usize)
-                .copied()
-                .collect(),
-            _ => Vec::new(),
+        let result = self.reader.result(closure, values).await?;
+        let indices = match store.node(self.reader.weak_head(result).await?) {
+            Node::Rigid { arguments, .. } => Values::of(
+                run,
+                &store.list(arguments)[(parameters as usize).min(store.list(arguments).len())..],
+            ),
+            _ => Values::new(run),
         };
-        let mut read = Vec::with_capacity(fields.len());
+        let read = Values::new(run);
         for (type_, context, variable) in fields {
             let mut fixed = false;
-            for index in &indices {
-                fixed |= self.under_constructors(work, *index, variable)?;
+            for index in indices {
+                fixed |= self.under_constructors(index, variable).await?;
             }
-            read.push(Held {
-                type_,
-                context,
-                fixed,
-            });
+            read.push(
+                run,
+                Held {
+                    type_,
+                    context,
+                    fixed,
+                },
+            );
         }
-        Ok(Some(read))
+        Ok(Some(read.read(&run).to_vec()))
     }
 
     /// Whether `value` is `variable`, or holds it under constructors only.
-    pub(super) fn under_constructors(
-        &self,
-        work: &mut Work<'_>,
-        value: Value,
-        variable: Value,
-    ) -> Result<bool, Wrong> {
-        work.nested(|work| {
-            work.step()?;
-            let value = self.reader.weak_head(value).driven(work)?;
-            if value == variable {
+    #[waits]
+    pub(super) fn under_constructors(self, value: Value, variable: Value) -> Result<bool, Wrong> {
+        step(run)?;
+        let value = self.reader.weak_head(value).await?;
+        if value == variable {
+            return Ok(true);
+        }
+        let Some((global, arguments)) = self
+            .reader
+            .rigid_parts(value)
+            .map(|(global, _, arguments)| (global, Values::of(run, &arguments)))
+        else {
+            return Ok(false);
+        };
+        if !matches!(
+            self.reader.declaration(global),
+            Some(Declaration::Constructor { .. })
+        ) {
+            return Ok(false);
+        }
+        for argument in arguments {
+            if self.under_constructors(argument, variable).await? {
                 return Ok(true);
             }
-            let Some((global, _, arguments)) = self.reader.rigid_parts(value) else {
-                return Ok(false);
-            };
-            if !matches!(
-                self.reader.declaration(global),
-                Some(Declaration::Constructor { .. })
-            ) {
-                return Ok(false);
-            }
-            for argument in arguments {
-                if self.under_constructors(work, argument, variable)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })
+        }
+        Ok(false)
     }
 }

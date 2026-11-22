@@ -27,12 +27,12 @@
 use luminus_rules::Value as _;
 use luminus_terms::{Class, Declaration, Kind, Known};
 
+use luminus_rules::{Owned, Values, waits};
+
 use super::canonical::Visitor;
 use super::{Ending, Next, Parts, Property, Shape, Walk};
 use crate::World;
-use crate::values::{Global, Instance, Node, Value, Values};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::values::{Global, Instance, Node, Value, Values as ValueList};
 use crate::world::Wrong;
 
 /// A bound a type reaches.
@@ -95,32 +95,6 @@ impl World<'_> {
     }
 }
 
-/// Whether a visit meets a variable at or above a level.
-struct Above {
-    level: u32,
-    found: bool,
-}
-
-impl Visitor for Above {
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
-        self.found |= level >= self.level;
-        Ok(level)
-    }
-}
-
-/// Each variable read at the level a list of pairs gives back.
-struct Back<'a>(&'a [(u32, u32)]);
-
-impl Visitor for Back<'_> {
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
-        self.0
-            .iter()
-            .find(|(_, new)| *new == level)
-            .map(|(old, _)| *old)
-            .ok_or(Wrong::Malformed)
-    }
-}
-
 fn value_of(bound: Bound) -> Value {
     match bound {
         Bound::Number(value) | Bound::Part(value) => value,
@@ -136,42 +110,42 @@ fn with_value(bound: Bound, value: Value) -> Bound {
 
 impl Walk<'_, '_> {
     /// What a type the walk reads without its parts reaches.
-    pub(super) fn depth_leaf(
-        &self,
-        work: &mut Work<'_>,
-        type_: Value,
-        shape: Shape,
-    ) -> Result<Next, Wrong> {
+    #[waits]
+    pub(super) fn depth_leaf(self, type_: Value, shape: Shape) -> Result<Next, Wrong> {
         match shape {
             Shape::Sort
             | Shape::Function {
                 kind: Kind::Runs, ..
             } => Ok(Next::Answer(NOTHING)),
             Shape::Function { closure, .. } => {
-                let mut next = Parts::new(vec![NOTHING]);
-                let mut values = Vec::new();
+                let next = Owned::new(run, Parts::new(vec![NOTHING]));
+                let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self
-                        .reader
-                        .binder_type_slice(closure, &values)
-                        .driven(work)?;
-                    next.ask(self.part(Property::Depth, binder, context), 0, None);
-                    values.push(self.store().variable(self.world.depth(context)));
+                    let binder = self.reader.binder_type(closure, values).await?;
+                    next.with(run, |next| {
+                        next.ask(self.part(Property::Depth, binder, context), 0, None)
+                    });
+                    values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_slice(closure, &values).driven(work)?;
-                next.ask(self.part(Property::Depth, result, context), 0, None);
-                Ok(next.then(false, Ending::Nothing))
+                let result = self.reader.result(closure, values).await?;
+                next.with(run, |next| {
+                    next.ask(self.part(Property::Depth, result, context), 0, None)
+                });
+                Ok(next.with(run, std::mem::take).then(false, Ending::Nothing))
             }
             Shape::Declared {
                 global,
                 instance,
                 arguments,
-            } => self.declared_reach(work, (global, instance, arguments), type_),
+            } => {
+                self.declared_reach((global, instance, arguments), type_)
+                    .await
+            }
             Shape::Ahead { .. } => Err(Wrong::NotAType),
             Shape::Waiting | Shape::Branches { .. } => {
-                match self.waiting_sort(work, type_, self.asked.context)? {
+                match self.waiting_sort(type_, self.asked.context).await? {
                     None => Err(Wrong::NotAType),
                     Some(Some(Class::Proposition)) => Ok(Next::Answer(NOTHING)),
                     Some(_) => Ok(Next::Answer(
@@ -186,14 +160,14 @@ impl Walk<'_, '_> {
 
     /// What a declared former reaches: the level of the binder its
     /// declaration names, then what the arguments the walk enters reach.
+    #[waits]
     fn declared_reach(
-        &self,
-        work: &mut Work<'_>,
-        (global, instance, arguments): (Global, Instance, Values),
+        self,
+        (global, instance, arguments): (Global, Instance, ValueList),
         type_: Value,
     ) -> Result<Next, Wrong> {
-        let list = self.store().list(arguments).to_vec();
-        let mut bounds = Vec::new();
+        let list = self.store().list(arguments);
+        let bounds = Values::new(run);
         if let Some(Declaration::External {
             depth: Some(position),
             ..
@@ -201,27 +175,26 @@ impl Walk<'_, '_> {
         {
             let position = usize::from(position);
             let bound = *list.get(position).ok_or(Wrong::Malformed)?;
-            let declared = self.reader.declared_type(global, instance).driven(work)?;
-            let Node::FunctionType { closure, .. } = self
-                .store()
-                .node(self.reader.weak_head(declared).driven(work)?)
+            let declared = self.reader.declared_type(global, instance).await?;
+            let Node::FunctionType { closure, .. } =
+                self.store().node(self.reader.weak_head(declared).await?)
             else {
                 return Err(Wrong::Malformed);
             };
             let binder = self
                 .reader
                 .binder_type_slice(closure, &list[..position])
-                .driven(work)?;
-            let binder = self.reader.weak_head(binder).driven(work)?;
+                .await?;
+            let binder = self.reader.weak_head(binder).await?;
             let natural = self
                 .reader
                 .applied(binder)
                 .is_some_and(|(head, ..)| self.reader.known(head) == Some(Known::Natural));
             if natural {
-                bounds.push(Bound::Number(bound));
+                bounds.push(run, Bound::Number(bound));
             } else {
                 // The bound of a mask: `.Top`, of no field, or `.At(b)`.
-                let bound = self.reader.weak_head(bound).driven(work)?;
+                let bound = self.reader.weak_head(bound).await?;
                 match self.reader.rigid_parts(bound) {
                     Some((constructor, _, fields)) => {
                         let Some(Declaration::Constructor { number, .. }) =
@@ -231,24 +204,31 @@ impl Walk<'_, '_> {
                         };
                         match (number, &fields[..]) {
                             (0, []) => return Ok(Next::Answer(ATOM)),
-                            (1, [level]) => bounds.push(Bound::Number(*level)),
+                            (1, [level]) => bounds.push(run, Bound::Number(*level)),
                             _ => return Err(Wrong::Malformed),
                         }
                     }
-                    None => bounds.push(Bound::Part(type_)),
+                    None => bounds.push(run, Bound::Part(type_)),
                 }
             }
         }
-        let mut next = Parts::new(vec![self.world.reach_word(&Reach::Bounds(bounds))]);
-        let class = self.stated_class(work, global, instance, arguments)?;
-        if !matches!(class, Some(Class::Ghost | Class::Proposition)) {
-            let sorts = self.sort_binders(work, global, instance, &list)?;
+        let start = self
+            .world
+            .reach_word(&Reach::Bounds(bounds.read(&run).to_vec()));
+        let class = self.stated_class(global, instance, arguments).await?;
+        let enters = !matches!(class, Some(Class::Ghost | Class::Proposition));
+        let sorts = Values::new(run);
+        if enters {
+            self.sort_binders(global, instance, list, sorts).await?;
+        }
+        let mut next = Parts::new(vec![start]);
+        if enters {
             let Some(Declaration::External { polarities, .. }) = self.reader.declaration(global)
             else {
                 return Err(Wrong::Malformed);
             };
             for (position, argument) in list.iter().enumerate() {
-                let of_a_sort = sorts.get(position).copied().unwrap_or(false);
+                let of_a_sort = position < sorts.len() && sorts.get(position);
                 if of_a_sort && polarities.of(position as u32) != luminus_terms::Polarity::Unused {
                     next.ask(
                         self.part(Property::Depth, *argument, self.asked.context),
@@ -263,17 +243,22 @@ impl Walk<'_, '_> {
 
     /// The answer of this question, `Atom` where a bound names a variable
     /// it bound itself: one past its context.
-    pub(super) fn reach_inside(&self, work: &mut Work<'_>, answer: u64) -> Result<u64, Wrong> {
-        let Reach::Bounds(bounds) = self.world.reach(answer) else {
-            return Ok(answer);
+    #[waits]
+    pub(super) fn reach_inside(self, answer: u64) -> Result<u64, Wrong> {
+        let bounds = match self.world.reach(answer) {
+            Reach::Bounds(bounds) => Values::of(run, &bounds),
+            Reach::Atom => return Ok(answer),
         };
-        let mut above = Above {
-            level: self.depth(),
-            found: false,
-        };
+        let above = Owned::new(
+            run,
+            Visitor::Above {
+                level: self.depth(),
+                found: false,
+            },
+        );
         for bound in bounds {
-            self.visit(work, value_of(bound), &mut above)?;
-            if above.found {
+            self.visit(value_of(bound), above).await?;
+            if above.with(run, |above| above.found()) {
                 return Ok(ATOM);
             }
         }
@@ -283,20 +268,24 @@ impl Walk<'_, '_> {
     /// The answer of a `type` asked at its key, read again where it was
     /// asked: each variable of the key at the level `renaming` renamed it
     /// from.
-    pub(super) fn reach_back(
-        &self,
-        work: &mut Work<'_>,
+    #[waits]
+    pub(super) fn reach_back<'a>(
+        self,
         answer: u64,
-        renaming: &[(u32, u32)],
+        renaming: &'a [(u32, u32)],
     ) -> Result<u64, Wrong> {
-        let Reach::Bounds(bounds) = self.world.reach(answer) else {
-            return Ok(answer);
+        let bounds = match self.world.reach(answer) {
+            Reach::Bounds(bounds) => Values::of(run, &bounds),
+            Reach::Atom => return Ok(answer),
         };
-        let mut back = Vec::with_capacity(bounds.len());
+        let back_visitor = Owned::new(run, Visitor::Back(renaming.to_vec()));
+        let back = Values::new(run);
         for bound in bounds {
-            let value = self.visit(work, value_of(bound), &mut Back(renaming))?;
-            back.push(with_value(bound, value));
+            let value = self.visit(value_of(bound), back_visitor).await?;
+            back.push(run, with_value(bound, value));
         }
-        Ok(self.world.reach_word(&Reach::Bounds(back)))
+        Ok(self
+            .world
+            .reach_word(&Reach::Bounds(back.read(&run).to_vec())))
     }
 }

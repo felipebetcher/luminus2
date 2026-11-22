@@ -59,6 +59,7 @@
 //! copies asked, each a value of the store, and a stack of the parts of
 //! a body still to read.
 
+use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Handle;
 use luminus_terms::{
@@ -176,17 +177,17 @@ impl Reading {
     }
 
     /// The value of `term` in `context`.
-    fn evaluate(
+    #[waits]
+    fn evaluate<'w, 'b>(
         self,
-        here: Here<'_, '_>,
-        work: &mut Work<'_>,
+        here: Here<'w, 'b>,
         context: Context,
         term: Term,
     ) -> Result<Value, Wrong> {
         let environment = here.world.environment(context);
         here.reader_in(context)
             .evaluate(self.source, self.instance, environment, term)
-            .driven(work)
+            .await
     }
 }
 
@@ -260,11 +261,11 @@ fn laid_out<'b>(
             Node::Waits {
                 head: Head::Variable(level),
                 ..
-            } => world.closed_variable(work, context, level)?,
+            } => world.closed_variable(context, level).driven(work)?,
             _ => false,
         };
         let names = world.named(type_).driven(work)?;
-        Ok(through || !names.is_empty() && world.all_closed(work, context, names)?)
+        Ok(through || !names.is_empty() && world.all_closed_slice(context, &names).driven(work)?)
     };
     let (_, waits) = computed(asked, budget, step, world).await?;
     match waits {
@@ -325,9 +326,11 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
         let binder = binders.get(index);
         let here = Here::new(world, reading.at(world, binder.type_, context));
         let step = move |work: &mut Work<'_>| {
-            let type_ = reading.evaluate(here, work, context, binder.type_)?;
-            let declared_type = reading.evaluate(here, work, declared, binder.type_)?;
-            let chosen = chosen_type(here.reader_in(context), work, type_)?;
+            let type_ = reading.evaluate(here, context, binder.type_).driven(work)?;
+            let declared_type = reading
+                .evaluate(here, declared, binder.type_)
+                .driven(work)?;
+            let chosen = chosen_type(here.reader_in(context), type_).driven(work)?;
             Ok((type_, declared_type, chosen))
         };
         let (type_, declared_type, chosen);
@@ -383,7 +386,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     let binder = binders.get(index);
                     let here = Here::new(world, reading.at(world, binder.type_, inner));
                     let step = move |work: &mut Work<'_>| {
-                        reading.evaluate(here, work, inner, binder.type_)
+                        reading.evaluate(here, inner, binder.type_).driven(work)
                     };
                     let type_;
                     (budget, type_) = computed(here.asked, budget, step, world).await?;
@@ -411,11 +414,11 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 // The definition the callee names, as written: its head
                 // opened would be the function it is.
                 let step = move |work: &mut Work<'_>| {
-                    let written = reading.evaluate(here, work, context, function)?;
+                    let written = reading.evaluate(here, context, function).driven(work)?;
                     let callee = reader.weak_head(written).driven(work)?;
                     let mut values = Vec::with_capacity(arguments.len());
                     for argument in arguments.iter() {
-                        values.push(reading.evaluate(here, work, context, argument)?);
+                        values.push(reading.evaluate(here, context, argument).driven(work)?);
                     }
                     Ok((written, callee, values))
                 };
@@ -486,8 +489,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     Kind::Checked => {
                         if !own {
                             let step = move |work: &mut Work<'_>| {
-                                let call = reading.evaluate(here, work, context, term)?;
-                                value_form(here.reader(), work, call, None)
+                                let call = reading.evaluate(here, context, term).driven(work)?;
+                                value_form(here.reader(), call, None).driven(work)
                             };
                             (budget, ()) = computed(here.asked, budget, step, world).await?;
                         }
@@ -512,9 +515,9 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         let type_ = reader
                             .binder_type_slice(closure, &before[..index])
                             .driven(work)?;
-                        let chosen = key || chosen_type(reader, work, type_)?;
+                        let chosen = key || chosen_type(reader, type_).driven(work)?;
                         if chosen && !own {
-                            value_form(here.reader(), work, before[index], Some(type_))?;
+                            value_form(here.reader(), before[index], Some(type_)).driven(work)?;
                         }
                         Ok((type_, chosen))
                     };
@@ -628,7 +631,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 let reader = here.reader_in(context);
                 let refuse = move |wrong| here.refuse(wrong);
                 let step = move |work: &mut Work<'_>| {
-                    let value = reading.evaluate(here, work, context, scrutinee)?;
+                    let value = reading.evaluate(here, context, scrutinee).driven(work)?;
                     reader.weak_head(value).driven(work)
                 };
                 let value;
@@ -658,10 +661,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     }
                     continue;
                 }
-                let step = move |work: &mut Work<'_>| {
-                    let names = world.named(value).driven(work)?;
-                    Ok(!names.is_empty() && world.all_closed(work, context, names)?)
-                };
+                let step =
+                    move |work: &mut Work<'_>| {
+                        let names = world.named(value).driven(work)?;
+                        Ok(!names.is_empty()
+                            && world.all_closed_slice(context, &names).driven(work)?)
+                    };
                 let closed;
                 (budget, closed) = computed(here.asked, budget, step, world).await?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
@@ -688,8 +693,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         } => {
                             let here = Here::new(world, reading.at(world, type_, inner));
                             let step = move |work: &mut Work<'_>| {
-                                let declared = reading.evaluate(here, work, inner, type_)?;
-                                let bound = reading.evaluate(here, work, inner, value)?;
+                                let declared = reading.evaluate(here, inner, type_).driven(work)?;
+                                let bound = reading.evaluate(here, inner, value).driven(work)?;
                                 Ok((declared, bound))
                             };
                             let (declared, bound);
@@ -699,7 +704,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                 if !own {
                                     let at = Here::new(world, reading.at(world, value, inner));
                                     let step = move |work: &mut Work<'_>| {
-                                        value_form(at.reader(), work, bound, Some(declared))
+                                        value_form(at.reader(), bound, Some(declared)).driven(work)
                                     };
                                     (budget, ()) = computed(at.asked, budget, step, world).await?;
                                 }
@@ -723,7 +728,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             parts = parts.with((value, inner), world);
                             let count = names.len();
                             let step = move |work: &mut Work<'_>| {
-                                let opened = reading.evaluate(here, work, inner, value)?;
+                                let opened = reading.evaluate(here, inner, value).driven(work)?;
                                 let mut fields = Vec::with_capacity(count);
                                 for field in 0..count {
                                     fields.push(reader.project(opened, field as u32).driven(work)?);
@@ -745,7 +750,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         } => {
                             parts = parts.with((value, inner), world);
                             let step = move |work: &mut Work<'_>| {
-                                let taken = reading.evaluate(here, work, inner, value)?;
+                                let taken = reading.evaluate(here, inner, value).driven(work)?;
                                 reader.weak_head(taken).driven(work)
                             };
                             let taken;
@@ -795,7 +800,9 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                     let step = move |work: &mut Work<'_>| {
                                         let named = world.named(taken).driven(work)?;
                                         Ok(!named.is_empty()
-                                            && world.all_closed(work, inner, named)?)
+                                            && world
+                                                .all_closed_slice(inner, &named)
+                                                .driven(work)?)
                                     };
                                     let closed;
                                     (budget, closed) =
@@ -817,7 +824,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         } => {
                             let outer = inner;
                             let step = move |work: &mut Work<'_>| {
-                                let joined = reading.evaluate(here, work, outer, type_)?;
+                                let joined = reading.evaluate(here, outer, type_).driven(work)?;
                                 let mut inner = world.bind(outer, joined, None);
                                 let at_value = inner;
                                 // A label: its parameters are names of the

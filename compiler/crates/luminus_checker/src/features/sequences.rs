@@ -53,6 +53,8 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
+use crate::waiting::RefusingFromPlain;
+use luminus_rules::waits;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 
@@ -234,18 +236,20 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let at_context = context;
                 let step = move |work: &mut Work<'_>| {
                     let whole = inside
-                        .evaluate(work, at_context, value)
+                        .evaluate(at_context, value)
+                        .driven(work)
                         .map_err(|wrong| inside.refuse(wrong))?;
                     let context = opened(
                         inside,
-                        work,
                         (whole, value_type, variable),
                         count,
                         (refines, new_value),
-                    )?;
+                    )
+                    .driven_refusing(work, move |wrong| inside.refuse(wrong))?;
                     // The names of a value that is no path are new
                     // binders, the value taken apart (`uses.rs`).
-                    let record = record_constructor(world, inside, work, value_type)?;
+                    let record = record_constructor(world, inside, value_type)
+                        .driven_refusing(work, move |wrong| inside.refuse(wrong))?;
                     Ok((context, record))
                 };
                 let (after, record);
@@ -419,9 +423,12 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let at_context = context;
                 let step = move |work: &mut Work<'_>| {
-                    let whole = inside.evaluate(work, at_context, value)?;
+                    let whole = inside.evaluate(at_context, value).driven(work)?;
                     let runs = standing == Standing::Runs;
-                    Ok((whole, runs && !decided(inside.reader(), work, whole)?))
+                    Ok((
+                        whole,
+                        runs && !decided(inside.reader(), whole).driven(work)?,
+                    ))
                 };
                 let (whole, undecided);
                 (budget, (whole, undecided)) = computed(inside.asked, budget, step, world).await?;
@@ -453,7 +460,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     taken_apart: true,
                 };
                 ask(world.reads_proof(inside.asked, reading)).await?;
-                let step = move |work: &mut Work<'_>| taken_apart(inside, work, value_type);
+                let step = move |work: &mut Work<'_>| {
+                    taken_apart(inside, value_type)
+                        .driven_refusing(work, move |wrong| inside.refuse(wrong))
+                };
                 let taken;
                 (budget, taken) = stepped(inside.asked, budget, step, world).await?;
                 let count = taken.constructor_count(world) as u32;
@@ -514,8 +524,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     rest: true,
                 };
                 parts = event(statement_asked, (parts, met), world).await?;
-                let step =
-                    move |work: &mut Work<'_>| enter(inside, work, &taken, constructor, scrutinee);
+                let step = move |work: &mut Work<'_>| {
+                    enter(inside, &taken, constructor, scrutinee)
+                        .driven_refusing(work, move |wrong| inside.refuse(wrong))
+                };
                 let entry;
                 (budget, entry) = stepped(inside.asked, budget, step, world).await?;
                 let Entry::Fits(entered) = entry else {
@@ -599,16 +611,16 @@ struct Frame {
 }
 
 /// The constructor of the record `type_` is, where it is one.
-fn record_constructor(
-    world: &World<'_>,
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn record_constructor<'w, 'b>(
+    world: &'w World<'b>,
+    here: Here<'w, 'b>,
     type_: Value,
 ) -> Result<Option<(Global, usize)>, Refusal> {
     let head = here
         .reader()
         .read_type(type_)
-        .driven(work)
+        .await
         .map_err(|wrong| here.refuse(wrong))?;
     let Node::Rigid { global, .. } = world.store.node(head) else {
         return Ok(None);
@@ -645,8 +657,8 @@ fn a_type<'b>(
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let step = move |work: &mut Work<'_>| {
-        here.sort_level(work, type_type)?;
-        here.evaluate(work, here.asked.context, term)
+        here.sort_level(type_type).driven(work)?;
+        here.evaluate(here.asked.context, term).driven(work)
     };
     let (_, value) = computed(asked, Budget::new(), step, world).await?;
     Ok((value, parts))
@@ -655,9 +667,9 @@ fn a_type<'b>(
 /// The context after a statement that opens `whole`, of `type_`, into
 /// `names` fields. `refines` says whether a variable opened is the
 /// constructor of new variables, or each name the projection of it.
-fn opened(
-    here: Here<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+fn opened<'w, 'b>(
+    here: Here<'w, 'b>,
     (whole, type_, facts): (Value, Value, Variable),
     names: usize,
     (refines, opaque): (bool, bool),
@@ -670,12 +682,12 @@ fn opened(
     let head = here
         .reader()
         .read_type(type_)
-        .driven(work)
+        .await
         .map_err(|wrong| here.refuse(wrong))?;
     // The binders of the fields, the values read before the first, and
     // the value of a constructor applied to the fields.
     let (closure, parameters, constructor) = match store.node(head) {
-        Node::TupleType(closure) => (closure, Vec::new(), None),
+        Node::TupleType(closure) => (closure, luminus_rules::Values::new(run), None),
         Node::Rigid {
             global,
             instance,
@@ -695,7 +707,11 @@ fn opened(
                     _ => Err(refuse(Wrong::Malformed)),
                 };
             }
-            let (closure, parameters) = record_binders(here, work, global, instance, arguments)?;
+            let (closure, parameters) = record_binders(here, global, instance, arguments)
+                .await
+                .map(|(closure, parameters)| {
+                    (closure, luminus_rules::Values::of(run, &parameters))
+                })?;
             (closure, parameters, Some((constructor, instance)))
         }
         _ => return Err(refuse(Wrong::Malformed)),
@@ -704,7 +720,8 @@ fn opened(
         return Err(refuse(Wrong::Malformed));
     }
     let variable = match store.node(
-        here.weak_head(work, whole)
+        here.weak_head(whole)
+            .await
             .map_err(|wrong| here.refuse(wrong))?,
     ) {
         Node::Waits {
@@ -717,30 +734,28 @@ fn opened(
     // new variable.
     let fresh = variable.is_some() || opaque;
     let mut context = here.asked.context;
-    let mut values = parameters;
+    let values = parameters;
     let first = values.len();
     for field in 0..names as u32 {
-        let field_type = reader
-            .binder_type_slice(closure, &values)
-            .driven(work)
-            .map_err(refuse)?;
+        let field_type = reader.binder_type(closure, values).await.map_err(refuse)?;
         let value = match fresh {
             true => store.variable(world.depth(context)),
-            false => reader.project(whole, field).driven(work).map_err(refuse)?,
+            false => reader.project(whole, field).await.map_err(refuse)?,
         };
         let given = (!fresh).then_some(value);
         context = world.bind_variable(context, (field_type, given), facts.field(world, field));
-        values.push(value);
+        values.push(run, value);
     }
     let Some(level) = variable else {
         return Ok(context);
     };
+    let values = values.read(&run);
     let constructed = match constructor {
         None => store.value(Node::Tuple(store.values(&values[first..]))),
         Some((global, instance)) => store.value(Node::Rigid {
             global,
             instance,
-            arguments: store.values(&values),
+            arguments: store.values(values),
         }),
     };
     let refinements = store.refine(world.refinements(context), level, constructed);

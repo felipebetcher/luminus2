@@ -22,25 +22,27 @@
 use luminus_terms::{Declaration, Form, Read, Target, Term};
 
 use super::class::TypeClass;
+use luminus_rules::{Owned, Run, Values, waits};
+
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Source, Spine,
-    StatementClosure, Value, Values,
+    StatementClosure, Value, Values as ValueList,
 };
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::{Context, Wrong};
 
 /// The variables a term reads of the scope around it, by their index
 /// from the innermost, in order.
 fn free_indices(
-    work: &mut Work<'_>,
+    run: Run<'_, '_>,
     block: &luminus_terms::Block,
     term: Term,
 ) -> Result<Vec<u32>, Wrong> {
     let mut read = Vec::new();
     let mut stack = vec![(term, 0)];
     while let Some((term, under)) = stack.pop() {
-        work.step()?;
+        step(run)?;
         let form = block.form(term);
         if let Form::Variable(index) = form
             && index >= under
@@ -56,38 +58,112 @@ fn free_indices(
     Ok(read)
 }
 
-/// What a visit of a value does at what it meets.
-pub(super) trait Visitor {
-    /// The level a variable is read at.
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong>;
-    /// A member a value names.
-    fn global(&mut self, _: Global) {}
-    /// The term of a closure, read under the values the visit gives it.
-    fn term(&mut self, _: Source, _: Term) {}
+/// What a visit of a value does at what it meets, and what it found: the
+/// run owns it while the visit waits (`Owned`).
+#[derive(Clone)]
+pub(super) enum Visitor {
+    /// The variables met, their levels kept.
+    Collected(Vec<u32>),
+    /// Each variable renamed as the pairs, old level to new, say.
+    Renamed(Vec<(u32, u32)>),
+    /// Each variable read at the level the pairs renamed it from.
+    Back(Vec<(u32, u32)>),
+    /// Whether a variable at or above `level` is met.
+    Above { level: u32, found: bool },
+    /// Whether `member` is met.
+    Names { member: Global, found: bool },
+    /// Whether a `type` being declared is met, or a variable that
+    /// stands for a type that holds one.
+    Declared { found: bool },
 }
 
-/// The variables a visit meets, their levels kept.
-struct Collected(Vec<u32>);
-
-impl Visitor for Collected {
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
-        if !self.0.contains(&level) {
-            self.0.push(level);
+impl Visitor {
+    /// Whether the visit found what it looks for.
+    pub(super) fn found(&self) -> bool {
+        match self {
+            Visitor::Above { found, .. }
+            | Visitor::Names { found, .. }
+            | Visitor::Declared { found } => *found,
+            Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => false,
         }
-        Ok(level)
     }
-}
 
-/// Each variable renamed as a list of pairs says.
-struct Renamed<'a>(&'a [(u32, u32)]);
+    /// The level a variable is read at.
+    fn variable(&mut self, walk: &Walk<'_, '_>, level: u32) -> Result<u32, Wrong> {
+        match self {
+            Visitor::Collected(levels) => {
+                if !levels.contains(&level) {
+                    levels.push(level);
+                }
+                Ok(level)
+            }
+            Visitor::Renamed(renaming) => renaming
+                .iter()
+                .find(|(old, _)| *old == level)
+                .map(|(_, new)| *new)
+                .ok_or(Wrong::Malformed),
+            Visitor::Back(renaming) => renaming
+                .iter()
+                .find(|(_, new)| *new == level)
+                .map(|(old, _)| *old)
+                .ok_or(Wrong::Malformed),
+            Visitor::Above {
+                level: above,
+                found,
+            } => {
+                *found |= level >= *above;
+                Ok(level)
+            }
+            Visitor::Names { .. } => Ok(level),
+            Visitor::Declared { found } => {
+                let stands = walk.world.stands(walk.asked.standing);
+                if stands
+                    .iter()
+                    .any(|stand| stand.level == level && stand.answer == 1)
+                {
+                    *found = true;
+                }
+                Ok(level)
+            }
+        }
+    }
 
-impl Visitor for Renamed<'_> {
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
-        self.0
-            .iter()
-            .find(|(old, _)| *old == level)
-            .map(|(_, new)| *new)
-            .ok_or(Wrong::Malformed)
+    /// A member a value names.
+    fn global(&mut self, walk: &Walk<'_, '_>, global: Global) {
+        match self {
+            Visitor::Names { member, found } => *found |= global == *member,
+            Visitor::Declared { found } => *found |= walk.names_declared(global),
+            _ => {}
+        }
+    }
+
+    /// The term of a closure, read under the values the visit gives it:
+    /// a term of the block in work names a `type` being declared where it
+    /// mentions it.
+    fn term(&mut self, walk: &Walk<'_, '_>, source: Source, term: Term) {
+        let Visitor::Declared { found } = self else {
+            return;
+        };
+        if source != Source::Work || *found {
+            return;
+        }
+        let block = walk.world.block;
+        let mut stack = vec![term];
+        while let Some(term) = stack.pop() {
+            let form = block.form(term);
+            if let Form::Mention(Target::Own(member), _) = form
+                && walk.names_declared(Global {
+                    source: Source::Work,
+                    member,
+                })
+            {
+                *found = true;
+                return;
+            }
+            form.parts(|branch| block.branch_form(branch), &mut |part, _| {
+                stack.push(part)
+            });
+        }
     }
 }
 
@@ -103,62 +179,49 @@ struct Key {
     renaming: Vec<(u32, u32)>,
 }
 
-impl Walk<'_, '_> {
+impl<'w, 'b> Walk<'w, 'b> {
     /// `value` with each variable read at the level `visitor` gives it,
     /// each closure keeping of its environment what its term sees.
-    pub(super) fn visit(
-        &self,
-        work: &mut Work<'_>,
-        value: Value,
-        visitor: &mut dyn Visitor,
-    ) -> Result<Value, Wrong> {
-        work.nested(|work| self.visit_node(work, value, visitor))
-    }
-
-    fn visit_node(
-        &self,
-        work: &mut Work<'_>,
-        value: Value,
-        visitor: &mut dyn Visitor,
-    ) -> Result<Value, Wrong> {
-        work.step()?;
+    #[waits]
+    pub(super) fn visit(self, value: Value, visitor: Owned<Visitor>) -> Result<Value, Wrong> {
+        step(run)?;
         let store = self.store();
         let node = match store.node(value) {
             Node::Sort { .. } | Node::Natural { .. } => return Ok(value),
             Node::FunctionType { kind, closure } => Node::FunctionType {
                 kind,
-                closure: self.visit_closure(work, closure, 0, visitor)?,
+                closure: self.visit_closure(closure, 0, visitor).await?,
             },
             Node::Function { kind, closure } => Node::Function {
                 kind,
-                closure: self.visit_closure(work, closure, 0, visitor)?,
+                closure: self.visit_closure(closure, 0, visitor).await?,
             },
             Node::TupleType(closure) => {
-                Node::TupleType(self.visit_closure(work, closure, 0, visitor)?)
+                Node::TupleType(self.visit_closure(closure, 0, visitor).await?)
             }
-            Node::Tuple(fields) => Node::Tuple(self.visit_values(work, fields, visitor)?),
+            Node::Tuple(fields) => Node::Tuple(self.visit_values(fields, visitor).await?),
             Node::Rigid {
                 global,
                 instance,
                 arguments,
             } => {
-                visitor.global(global);
+                visitor.with(run, |visitor| visitor.global(&self, global));
                 Node::Rigid {
                     global,
                     instance,
-                    arguments: self.visit_values(work, arguments, visitor)?,
+                    arguments: self.visit_values(arguments, visitor).await?,
                 }
             }
             Node::Proof { proposition } => Node::Proof {
-                proposition: self.visit(work, proposition, visitor)?,
+                proposition: self.visit(proposition, visitor).await?,
             },
             Node::Offset { natural, by, rest } => Node::Offset {
                 natural,
                 by,
-                rest: self.visit(work, rest, visitor)?,
+                rest: self.visit(rest, visitor).await?,
             },
             Node::Allocated { call, part } => Node::Allocated {
-                call: self.visit(work, call, visitor)?,
+                call: self.visit(call, visitor).await?,
                 part,
             },
             Node::Word {
@@ -166,7 +229,7 @@ impl Walk<'_, '_> {
                 negative,
                 magnitude,
             } => Node::Word {
-                type_: self.visit(work, type_, visitor)?,
+                type_: self.visit(type_, visitor).await?,
                 negative,
                 magnitude,
             },
@@ -175,9 +238,9 @@ impl Walk<'_, '_> {
                 left,
                 right,
             } => Node::Ap {
-                family: self.visit(work, family, visitor)?,
-                left: self.visit(work, left, visitor)?,
-                right: self.visit(work, right, visitor)?,
+                family: self.visit(family, visitor).await?,
+                left: self.visit(left, visitor).await?,
+                right: self.visit(right, visitor).await?,
             },
             Node::Family(id) => {
                 let family = match store.family_of(id) {
@@ -186,8 +249,8 @@ impl Walk<'_, '_> {
                         given,
                         index,
                     } => Family::Binder {
-                        closure: self.visit_closure(work, closure, 0, visitor)?,
-                        given: self.visit_values(work, given, visitor)?,
+                        closure: self.visit_closure(closure, 0, visitor).await?,
+                        given: self.visit_values(given, visitor).await?,
                         index,
                     },
                     Family::Pointwise {
@@ -196,12 +259,12 @@ impl Walk<'_, '_> {
                         left,
                         right,
                     } => {
-                        visitor.global(equal.0);
+                        visitor.with(run, |visitor| visitor.global(&self, equal.0));
                         Family::Pointwise {
                             equal,
-                            closure: self.visit_closure(work, closure, 0, visitor)?,
-                            left: self.visit(work, left, visitor)?,
-                            right: self.visit(work, right, visitor)?,
+                            closure: self.visit_closure(closure, 0, visitor).await?,
+                            left: self.visit(left, visitor).await?,
+                            right: self.visit(right, visitor).await?,
                         }
                     }
                     Family::Part {
@@ -211,17 +274,17 @@ impl Walk<'_, '_> {
                         right,
                         index,
                     } => {
-                        visitor.global(equal.0);
+                        visitor.with(run, |visitor| visitor.global(&self, equal.0));
                         Family::Part {
                             equal,
-                            sort: self.visit(work, sort, visitor)?,
+                            sort: self.visit(sort, visitor).await?,
                             left: (
-                                self.visit_closure(work, left.0, 0, visitor)?,
-                                self.visit_values(work, left.1, visitor)?,
+                                self.visit_closure(left.0, 0, visitor).await?,
+                                self.visit_values(left.1, visitor).await?,
                             ),
                             right: (
-                                self.visit_closure(work, right.0, 0, visitor)?,
-                                self.visit_values(work, right.1, visitor)?,
+                                self.visit_closure(right.0, 0, visitor).await?,
+                                self.visit_values(right.1, visitor).await?,
                             ),
                             index,
                         }
@@ -231,41 +294,44 @@ impl Walk<'_, '_> {
             }
             Node::Waits { head, spine } => {
                 let head = match head {
-                    Head::Variable(level) => Head::Variable(visitor.variable(level)?),
+                    Head::Variable(level) => {
+                        Head::Variable(visitor.with(run, |visitor| visitor.variable(&self, level))?)
+                    }
                     Head::Global(global, instance) => {
-                        visitor.global(global);
+                        visitor.with(run, |visitor| visitor.global(&self, global));
                         Head::Global(global, instance)
                     }
                     Head::Join(statement) => {
-                        Head::Join(self.visit_statement(work, statement, visitor)?)
+                        Head::Join(self.visit_statement(statement, visitor).await?)
                     }
                     Head::Cast(cast) => Head::Cast(Cast {
-                        from: self.visit(work, cast.from, visitor)?,
-                        to: self.visit(work, cast.to, visitor)?,
-                        value: self.visit(work, cast.value, visitor)?,
+                        from: self.visit(cast.from, visitor).await?,
+                        to: self.visit(cast.to, visitor).await?,
+                        value: self.visit(cast.value, visitor).await?,
                     }),
                     Head::Moved(closure) => {
-                        Head::Moved(self.visit_closure(work, closure, 0, visitor)?)
+                        Head::Moved(self.visit_closure(closure, 0, visitor).await?)
                     }
                     Head::Repeated(closure) => {
-                        Head::Repeated(self.visit_closure(work, closure, 0, visitor)?)
+                        Head::Repeated(self.visit_closure(closure, 0, visitor).await?)
                     }
                 };
+                let eliminations = Values::of(run, &store.eliminations(spine));
                 let mut rebuilt = Spine::NONE;
-                for elimination in store.eliminations(spine) {
-                    let elimination = match elimination {
+                for at in 0..eliminations.len() {
+                    let elimination = match eliminations.get(at) {
                         Elimination::Apply(arguments) => {
-                            Elimination::Apply(self.visit_values(work, arguments, visitor)?)
+                            Elimination::Apply(self.visit_values(arguments, visitor).await?)
                         }
                         Elimination::Project(field) => Elimination::Project(field),
                         Elimination::Match(closure) => {
-                            Elimination::Match(self.visit_closure(work, closure, 0, visitor)?)
+                            Elimination::Match(self.visit_closure(closure, 0, visitor).await?)
                         }
                         Elimination::Take(statement) => {
-                            Elimination::Take(self.visit_statement(work, statement, visitor)?)
+                            Elimination::Take(self.visit_statement(statement, visitor).await?)
                         }
                         Elimination::Field { type_, field } => Elimination::Field {
-                            type_: self.visit(work, type_, visitor)?,
+                            type_: self.visit(type_, visitor).await?,
                             field,
                         },
                     };
@@ -280,57 +346,58 @@ impl Walk<'_, '_> {
         Ok(store.value(node))
     }
 
-    fn visit_values(
-        &self,
-        work: &mut Work<'_>,
-        values: Values,
-        visitor: &mut dyn Visitor,
-    ) -> Result<Values, Wrong> {
-        let mut visited = Vec::new();
-        for value in self.store().list(values).to_vec() {
-            visited.push(self.visit(work, value, visitor)?);
+    #[waits]
+    fn visit_values(self, values: ValueList, visitor: Owned<Visitor>) -> Result<ValueList, Wrong> {
+        let list = self.store().list(values);
+        let visited = Values::new(run);
+        for at in 0..list.len() {
+            visited.push(run, self.visit(list[at], visitor).await?);
         }
-        Ok(self.store().values(&visited))
+        Ok(self.store().values(visited.read(&run)))
     }
 
     /// A closure, keeping of its environment the values its term reads,
     /// and the first `more` beyond its free range: each value it does
     /// not read is the lowest sort, which stands for nothing.
+    #[waits]
     fn visit_closure(
-        &self,
-        work: &mut Work<'_>,
+        self,
         closure: Closure,
         more: u32,
-        visitor: &mut dyn Visitor,
+        visitor: Owned<Visitor>,
     ) -> Result<Closure, Wrong> {
         let store = self.store();
-        visitor.term(closure.source, closure.term);
+        visitor.with(run, |visitor| {
+            visitor.term(&self, closure.source, closure.term)
+        });
         let block = self.world.source(closure.source);
         let range = block.free_range(closure.term) + more;
         let read = if more == 0 {
-            free_indices(work, block, closure.term)?
+            Values::of(run, &free_indices(run, block, closure.term)?)
         } else {
-            (0..range).collect()
+            Values::of(run, &(0..range).collect::<Vec<u32>>())
         };
         let unread = store.value(Node::Sort {
             class: None,
             level: store.lowest(),
         });
-        let mut values = Vec::with_capacity(range as usize);
-        for index in (0..range).rev() {
-            if read.binary_search(&index).is_err() {
-                values.push(unread);
+        let values = Values::new(run);
+        for back in 0..range {
+            let index = range - 1 - back;
+            if read.read(&run).binary_search(&index).is_err() {
+                values.push(run, unread);
                 continue;
             }
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            values.push(self.visit(work, value, visitor)?);
+            values.push(run, self.visit(value, visitor).await?);
         }
         let environment = values
-            .into_iter()
+            .read(&run)
+            .iter()
             .fold(Environment::EMPTY, |environment, value| {
-                store.push(environment, value)
+                store.push(environment, *value)
             });
         Ok(Closure {
             environment,
@@ -338,26 +405,28 @@ impl Walk<'_, '_> {
         })
     }
 
+    #[waits]
     fn visit_statement(
-        &self,
-        work: &mut Work<'_>,
+        self,
         statement: crate::values::Statement,
-        visitor: &mut dyn Visitor,
+        visitor: Owned<Visitor>,
     ) -> Result<crate::values::Statement, Wrong> {
         let store = self.store();
         let read = store.statement_closure(statement);
-        let closure = self.visit_closure(work, read.closure, read.before, visitor)?;
+        let closure = self
+            .visit_closure(read.closure, read.before, visitor)
+            .await?;
         Ok(store.statement(StatementClosure { closure, ..read }))
     }
 
     /// A `type` at its arguments asked at its key, the answers of its
     /// arguments that are types given.
-    pub(super) fn former_key(
-        &self,
-        work: &mut Work<'_>,
+    #[waits]
+    pub(super) fn former_key<'a>(
+        self,
         node: Value,
-        types: &[(usize, Option<u64>)],
-        answers: &[u64],
+        types: &'a [(usize, Option<u64>)],
+        answers: &'a [u64],
     ) -> Result<Next, Wrong> {
         let property = self.asked.property;
         let store = self.store();
@@ -369,47 +438,53 @@ impl Walk<'_, '_> {
         else {
             return Err(Wrong::Malformed);
         };
-        let arguments = store.list(arguments).to_vec();
+        let arguments = store.list(arguments);
         // Each argument that is a type, by its answer.
-        let mut answers = answers.iter();
-        let mut standing: Vec<(usize, u64)> = Vec::new();
-        for (position, known) in types {
-            let answer = match known {
-                Some(answer) => *answer,
-                None => *answers.next().ok_or(Wrong::Malformed)?,
-            };
-            let stands = match property {
-                // A type that does not stand where it is read gives the
-                // whole its failure.
-                Property::Positive if answer == 0 && known.is_none() => {
-                    return Ok(Next::Answer(0));
+        let standing = Values::new(run);
+        let (rest, answers) = {
+            let mut answers = answers.iter();
+            for (position, known) in types {
+                let answer = match known {
+                    Some(answer) => *answer,
+                    None => *answers.next().ok_or(Wrong::Malformed)?,
+                };
+                let stands = match property {
+                    // A type that does not stand where it is read gives the
+                    // whole its failure.
+                    Property::Positive if answer == 0 && known.is_none() => {
+                        return Ok(Next::Answer(0));
+                    }
+                    Property::Class | Property::Fields => TypeClass::of_word(answer).known(),
+                    _ => true,
+                };
+                if stands {
+                    standing.push(run, (*position, answer));
                 }
-                Property::Class | Property::Fields => TypeClass::of_word(answer).known(),
-                _ => true,
-            };
-            if stands {
-                standing.push((*position, answer));
             }
-        }
-        let stood = |position: usize| standing.iter().find(|(at, _)| *at == position);
-        let rest: Vec<Value> = arguments
-            .iter()
-            .enumerate()
-            .filter(|(position, _)| stood(*position).is_none())
-            .map(|(_, argument)| *argument)
-            .collect();
-        let answers: Vec<u64> = standing.iter().map(|(_, answer)| *answer).collect();
+            let standing = standing.read(&run);
+            let stood = |position: usize| standing.iter().any(|(at, _)| *at == position);
+            let rest: Vec<Value> = arguments
+                .iter()
+                .enumerate()
+                .filter(|(position, _)| !stood(*position))
+                .map(|(_, argument)| *argument)
+                .collect();
+            let answers: Vec<u64> = standing.iter().map(|(_, answer)| *answer).collect();
+            (Values::of(run, &rest), Values::of(run, &answers))
+        };
         let Key {
             renamed,
             standing: stands,
             asked: key,
             renaming,
-        } = self.keyed(work, &rest, &answers)?;
+        } = self.keyed(rest, answers).await?;
+        let standing = standing.read(&run);
+        let stood = |position: usize| standing.iter().any(|(at, _)| *at == position);
         let (mut renamed, mut stands) = (renamed.into_iter(), stands.into_iter());
         let arguments: Vec<Value> = (0..arguments.len())
             .map(|position| match stood(position) {
-                Some(_) => stands.next(),
-                None => renamed.next(),
+                true => stands.next(),
+                false => renamed.next(),
             })
             .collect::<Option<_>>()
             .ok_or(Wrong::Malformed)?;
@@ -431,37 +506,46 @@ impl Walk<'_, '_> {
 
     /// The key that reads `values` and the facts, and one variable more
     /// for each of `answers`, that stands for a type of that answer.
-    fn keyed(&self, work: &mut Work<'_>, values: &[Value], answers: &[u64]) -> Result<Key, Wrong> {
+    #[waits]
+    fn keyed(self, values: Values<Value>, answers: Values<u64>) -> Result<Key, Wrong> {
         let store = self.store();
         // The variables the values mention, and those their types
         // mention, which stand as variables of no known type.
-        let mut collected = Collected(Vec::new());
+        let collected = Owned::new(run, Visitor::Collected(Vec::new()));
         for value in values {
-            self.visit(work, *value, &mut collected)?;
+            self.visit(value, collected).await?;
         }
-        for fact in store.list(self.asked.facts).to_vec() {
-            self.visit(work, fact, &mut collected)?;
+        let facts = store.list(self.asked.facts);
+        for at in 0..facts.len() {
+            self.visit(facts[at], collected).await?;
         }
         let depth = self.depth();
-        let direct = collected.0.len();
-        let mut types = Vec::with_capacity(direct);
+        let levels = Values::of(run, &collected_levels(collected.get(run)));
+        let direct = levels.len();
+        let types = Values::new(run);
         for at in 0..direct {
-            let level = collected.0[at];
+            let level = levels.get(at);
             let index = depth.checked_sub(level + 1).ok_or(Wrong::Malformed)?;
             let type_ = self
                 .world
                 .type_of(self.asked.context, index)
                 .ok_or(Wrong::Malformed)?;
-            self.visit(work, type_, &mut collected)?;
-            types.push((level, type_));
+            self.visit(type_, collected).await?;
+            types.push(run, (level, type_));
         }
-        let mut levels = collected.0;
-        levels.sort_unstable();
-        let renaming: Vec<(u32, u32)> = levels
-            .iter()
-            .enumerate()
-            .map(|(new, old)| (*old, new as u32))
-            .collect();
+        let (renamed_visitor, renaming_list) = {
+            let mut levels = collected_levels(collected.get(run));
+            levels.sort_unstable();
+            let renaming: Vec<(u32, u32)> = levels
+                .iter()
+                .enumerate()
+                .map(|(new, old)| (*old, new as u32))
+                .collect();
+            (
+                Owned::new(run, Visitor::Renamed(renaming.clone())),
+                Values::of(run, &renaming),
+            )
+        };
         let sort = store.value(Node::Sort {
             class: None,
             level: store.lowest(),
@@ -469,54 +553,66 @@ impl Walk<'_, '_> {
         // The context of the key: the variables renamed, then one for
         // each type that stands by its answer.
         let mut context = Context::EMPTY;
-        let mut stands = Vec::new();
+        let stands = Values::new(run);
         let outer = self.world.stands(self.asked.standing);
-        for (old, new) in &renaming {
-            let type_ = match types.iter().find(|(level, _)| level == old) {
-                Some((_, type_)) => self.visit(work, *type_, &mut Renamed(&renaming))?,
+        for at in 0..renaming_list.len() {
+            let (old, new) = renaming_list.get(at);
+            let found = types
+                .read(&run)
+                .iter()
+                .find(|(level, _)| *level == old)
+                .map(|(_, type_)| *type_);
+            let type_ = match found {
+                Some(type_) => self.visit(type_, renamed_visitor).await?,
                 None => sort,
             };
             context = self.world.bind(context, type_, None);
-            if let Some(stand) = outer.iter().find(|stand| stand.level == *old) {
-                stands.push(Stand {
-                    level: *new,
-                    answer: stand.answer,
-                });
+            if let Some(stand) = outer.iter().find(|stand| stand.level == old) {
+                stands.push(
+                    run,
+                    Stand {
+                        level: new,
+                        answer: stand.answer,
+                    },
+                );
             }
         }
-        let mut standing = Vec::with_capacity(answers.len());
-        for answer in answers {
+        let standing = Values::new(run);
+        for answer in answers.read(&run) {
             let level = self.world.depth(context);
-            standing.push(store.variable(level));
-            stands.push(Stand {
-                level,
-                answer: *answer,
-            });
+            standing.push(run, store.variable(level));
+            stands.push(
+                run,
+                Stand {
+                    level,
+                    answer: *answer,
+                },
+            );
             context = self.world.bind(context, sort, None);
         }
-        let mut renamed = Vec::with_capacity(values.len());
+        let renamed = Values::new(run);
         for value in values {
-            renamed.push(self.visit(work, *value, &mut Renamed(&renaming))?);
+            renamed.push(run, self.visit(value, renamed_visitor).await?);
         }
-        let mut facts = Vec::new();
-        for fact in store.list(self.asked.facts).to_vec() {
-            facts.push(self.visit(work, fact, &mut Renamed(&renaming))?);
+        let renamed_facts = Values::new(run);
+        for at in 0..facts.len() {
+            renamed_facts.push(run, self.visit(facts[at], renamed_visitor).await?);
         }
         let key = PropertyAsked {
             property: self.asked.property,
             type_: self.asked.type_,
             context,
             clock: self.asked.clock,
-            facts: store.values(&facts),
-            standing: self.world.standing_of(stands),
+            facts: store.values(renamed_facts.read(&run)),
+            standing: self.world.standing_of(stands.read(&run).to_vec()),
             inside: None,
             matching: super::Matching::NONE,
         };
         Ok(Key {
-            renamed,
-            standing,
+            renamed: renamed.read(&run).to_vec(),
+            standing: standing.read(&run).to_vec(),
             asked: key,
-            renaming,
+            renaming: renaming_list.read(&run).to_vec(),
         })
     }
 
@@ -573,63 +669,18 @@ impl Walk<'_, '_> {
 
     /// Whether a value names a `type` being declared, or a variable that
     /// stands for a type that holds one.
-    pub(super) fn mentions_declared(
-        &self,
-        work: &mut Work<'_>,
-        value: Value,
-    ) -> Result<bool, Wrong> {
-        let mut seen = Declared {
-            walk: self,
-            found: false,
-        };
-        self.visit(work, value, &mut seen)?;
-        Ok(seen.found)
+    #[waits]
+    pub(super) fn mentions_declared(self, value: Value) -> Result<bool, Wrong> {
+        let seen = Owned::new(run, Visitor::Declared { found: false });
+        self.visit(value, seen).await?;
+        Ok(seen.with(run, |seen| seen.found()))
     }
 }
 
-/// Whether a visit meets a `type` being declared.
-struct Declared<'a, 'w, 'b> {
-    walk: &'a Walk<'w, 'b>,
-    found: bool,
-}
-
-impl Visitor for Declared<'_, '_, '_> {
-    fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
-        let stands = self.walk.world.stands(self.walk.asked.standing);
-        if stands
-            .iter()
-            .any(|stand| stand.level == level && stand.answer == 1)
-        {
-            self.found = true;
-        }
-        Ok(level)
-    }
-
-    fn global(&mut self, global: Global) {
-        self.found |= self.walk.names_declared(global);
-    }
-
-    // A term of the block in work names one where it mentions it.
-    fn term(&mut self, source: Source, term: Term) {
-        if source != Source::Work || self.found {
-            return;
-        }
-        let block = self.walk.world.block;
-        let mut stack = vec![term];
-        while let Some(term) = stack.pop() {
-            let form = block.form(term);
-            if let Form::Mention(Target::Own(member), _) = form
-                && self.walk.names_declared(Global {
-                    source: Source::Work,
-                    member,
-                })
-            {
-                self.found = true;
-                return;
-            }
-            form.parts(|branch| block.branch_form(branch), &mut |part, _| {
-                stack.push(part)
-            });
-        }
+/// The levels a visit that collects them met, in the order met.
+fn collected_levels(visitor: Visitor) -> Vec<u32> {
+    match visitor {
+        Visitor::Collected(levels) => levels,
+        _ => Vec::new(),
     }
 }

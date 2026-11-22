@@ -62,7 +62,7 @@ use crate::World;
 use crate::compile_time::value_form;
 use crate::features::answers::{Hold, hold_of};
 use crate::features::{self, Here};
-use crate::waiting::{Budget, Work};
+use crate::waiting::{Budget, RunFromPlain, Work};
 use crate::world::{Asked, Standing, Wrong};
 
 pub struct Constants;
@@ -119,7 +119,7 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
             continue;
         }
         let context = asked.context;
-        let step = move |work: &mut Work<'_>| world.closed_variable(work, context, level);
+        let step = move |work: &mut Work<'_>| world.closed_variable(context, level).driven(work);
         let closed;
         (budget, closed) = features::computed(asked, budget, step, world).await?;
         if closed {
@@ -146,8 +146,8 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
     }
     let type_ = world.answer(typed).type_;
     let step = move |work: &mut Work<'_>| {
-        let value = here.evaluate(work, asked.context, asked.term)?;
-        value_form(here.reader(), work, value, Some(type_))
+        let value = here.evaluate(asked.context, asked.term).driven(work)?;
+        value_form(here.reader(), value, Some(type_)).driven(work)
     };
     features::computed(asked, budget, step, world).await?;
     Ok(())

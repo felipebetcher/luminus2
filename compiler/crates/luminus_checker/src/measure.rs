@@ -23,8 +23,8 @@
 //! - `waited_in_place`, `trials`, `trial_instructions`: the waits of runs
 //!   in place, the trials of test builds, which take each pause up twice
 //!   from copies, and the instructions they took (`waiting.rs`, `waited`);
-//! - `nested_runs`, `plain_levels`: waiting computations run from plain
-//!   code, and plain levels run from waiting ones (`waiting.rs`).
+//! - `nested_runs`: waiting computations run from plain code
+//!   (`waiting.rs`).
 //!
 //! The totals of a run, with the programs net as the example:
 //!
@@ -66,7 +66,7 @@ pub(crate) fn measure(
          steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tsteps_again={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
          waited_in_place={}\ttrials={}\ttrial_instructions={}\t\
-         nested_runs={}\tplain_levels={}\n",
+         nested_runs={}\n",
         computed.computations.total(),
         computed.stopped.total(),
         computed.taken_again.total(),
@@ -77,7 +77,6 @@ pub(crate) fn measure(
         computed.trials.total(),
         computed.trial_instructions.total(),
         computed.nested_runs.total(),
-        computed.plain_levels.total(),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

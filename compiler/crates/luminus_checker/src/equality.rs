@@ -350,12 +350,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             let other_type = self.binder_type(other, variables).await?;
             let (one_mark, other_mark) = marks(index);
             if one_mark != other_mark {
-                let one_class = one_reader
-                    .plain(move |work| one_reader.class_at_depth(work, one_type))
-                    .await?;
-                let other_class = other_reader
-                    .plain(move |work| other_reader.class_at_depth(work, other_type))
-                    .await?;
+                let one_class = one_reader.class_at_depth(one_type).await?;
+                let other_class = other_reader.class_at_depth(other_type).await?;
                 let apart = match (one_class, other_class) {
                     (Some(one_class), Some(other_class)) => {
                         TypeClass::apart((one_mark, one_class), (other_mark, other_class))

@@ -127,6 +127,7 @@ enum Said {
 
 /// A hole read: the problem, and where each of its statements comes
 /// from.
+#[derive(Clone)]
 pub(crate) struct Reading {
     pub(crate) problem: Problem,
     /// The atoms read, in order, each with its first unknown.
@@ -429,14 +430,14 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// of a record leave its fields (`layout.rs`). A reading that wants
     /// what a type reaches says what it wants.
     #[waits]
-    pub(crate) fn read_facts<'a>(
+    pub(crate) fn read_facts(
         self,
-        facts: &'a [Value],
+        facts: Values<Value>,
     ) -> Result<Result<Reading, Vec<Wanted>>, Wrong> {
         let state = Owned::new(run, State::new(self.reader.depth, Map::default()));
         for place in 0..facts.len() {
             state.with(run, |state| state.source = Source::Hypothesis(place));
-            let said = self.proposition(state, facts[place]).await?;
+            let said = self.proposition(state, facts.get(place)).await?;
             state.with(run, |state| state.say(said));
         }
         Ok(state.with(run, State::finished))

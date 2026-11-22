@@ -367,19 +367,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             Some(Known::FromBits { .. }) => None,
             Some(Known::Layout) => match *arguments.read(&run) {
-                [type_] => {
-                    reader
-                        .plain(move |work| reader.layout_call(work, (global, instance), type_))
-                        .await?
-                }
+                [type_] => reader.layout_call((global, instance), type_).await?,
                 _ => None,
             },
             Some(Known::Rep { layout }) => match *arguments.read(&run) {
                 [type_, value] => {
                     reader
-                        .plain(move |work| {
-                            reader.rep_call(work, (global, instance), layout, [type_, value])
-                        })
+                        .rep_call((global, instance), layout, [type_, value])
                         .await?
                 }
                 _ => None,
