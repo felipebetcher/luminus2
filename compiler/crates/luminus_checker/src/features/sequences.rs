@@ -58,7 +58,7 @@ use luminus_rules::waits;
 use luminus_rules::{
     Array, Boxed, Feature, InRun, Refusal, ask, indices, require, require_that, rule,
 };
-use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
+use luminus_terms::{Ends, Form, SequenceStatement, Term};
 
 use crate::World;
 use crate::compile_time::decided;
@@ -73,9 +73,7 @@ use crate::features::taking_apart::{
 };
 use crate::features::{self, Here, computed, never_built, stepped};
 use crate::questions::{Check, Infer};
-use crate::values::{
-    Closure, Global, Head, Instance, Node, Source, Spine, StatementClosure, Value,
-};
+use crate::values::{Closure, Global, Head, Instance, Node, Spine, StatementClosure, Value};
 use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Typed, Variable, Wrong};
 
@@ -120,7 +118,7 @@ fn at(asked: Asked, context: Context) -> Asked {
 #[rule]
 fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let here = Here::new(world, asked);
-    let Form::Sequence { statements, result } = world.block.form(asked.term) else {
+    let Form::Sequence { statements, result } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let store = &world.store;
@@ -279,7 +277,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 let name = store.value(Node::Waits {
                     head: Head::Join(store.statement(StatementClosure {
                         closure: Closure {
-                            source: Source::Work,
+                            source: asked.source,
                             instance: Instance::OWN,
                             term: asked.term,
                             environment: world.environment(context),

@@ -482,6 +482,7 @@ mod tests {
             .expect("the block in work declares one member");
         Asked {
             term: declaration.type_(),
+            source: Source::Work,
             context: Context::EMPTY,
             expected: None,
             member,

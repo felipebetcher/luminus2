@@ -66,7 +66,7 @@ pub(crate) fn infer_function_type<'w, 'b>(
         kind,
         binders,
         result,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -225,7 +225,7 @@ pub(crate) fn check_function<'w, 'b>(
         kind,
         binders,
         body,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -437,13 +437,13 @@ pub(crate) fn infer_application<'w, 'b>(
     let Form::Application {
         function,
         arguments,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
     // A join point's name is no value: its type is read only here.
     let mut parts = Parts::default();
-    let (function_type, join) = match world.join_point(asked.context, function) {
+    let (function_type, join) = match world.join_point(asked.context, (asked.source, function)) {
         Some(type_) => (type_, true),
         None => {
             let typed = {
@@ -457,7 +457,7 @@ pub(crate) fn infer_application<'w, 'b>(
     };
     let builds = builds(here, function);
     // The level of the name of the join point called.
-    let join_level = match (join, world.block.form(function)) {
+    let join_level = match (join, world.source(asked.source).form(function)) {
         (true, Form::Variable(index)) => Some(world.depth(asked.context) - 1 - index),
         _ => None,
     };
@@ -572,7 +572,7 @@ pub(crate) fn infer_application<'w, 'b>(
         value,
         type_: function_type,
         kind,
-        join: match (join, world.block.form(function)) {
+        join: match (join, world.source(asked.source).form(function)) {
             (true, Form::Variable(index)) => Some(index),
             _ => None,
         },
@@ -596,15 +596,13 @@ pub(crate) fn infer_application<'w, 'b>(
 /// What a call of `function` builds.
 fn builds<R: Copy>(here: Here<'_, '_, R>, function: luminus_terms::Term) -> Builds {
     let world = here.world;
-    let Form::Mention(target, site) = world.block.form(function) else {
+    let source = here.asked.source;
+    let Form::Mention(target, site) = world.source(source).form(function) else {
         return Builds::Nothing;
     };
-    let (global, _) = here.reader().global(
-        crate::values::Source::Work,
-        crate::values::Instance::OWN,
-        target,
-        site,
-    );
+    let (global, _) = here
+        .reader()
+        .global(source, crate::values::Instance::OWN, target, site);
     let block = world.source(global.source);
     match block.declaration(global.member) {
         Some(Declaration::Former { .. }) => Builds::Former,
@@ -653,7 +651,7 @@ impl Running {
         (binders, index): (Binders<'_>, usize),
     ) -> Result<(), Refusal> {
         let named = parameters_named(
-            here.world.source(Source::Work),
+            here.world.source(here.asked.source),
             binders.get(index).type_,
             index as u32,
         );

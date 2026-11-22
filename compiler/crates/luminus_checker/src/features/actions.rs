@@ -655,7 +655,11 @@ fn called<'w, 'b>(
             }
             false => {
                 here.bound_in_front(acting)?;
-                match callee.builds && matches!(world.block.form(given.term), Form::Mention(..)) {
+                match callee.builds
+                    && matches!(
+                        world.source(asked.source).form(given.term),
+                        Form::Mention(..)
+                    ) {
                     true => acting.held_as_name(),
                     false => acting,
                 }

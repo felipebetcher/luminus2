@@ -120,7 +120,7 @@ use std::collections::BTreeMap;
 
 use luminus_rules::{Refusal, ask, indices, rule};
 use luminus_structures::{Array, Dictionary, Handle};
-use luminus_terms::{Class, Form, Judgment, Kind, Known, Read, Term};
+use luminus_terms::{Class, Form, Judgment, Kind, Known, Term};
 
 use crate::World;
 use crate::features::answers::{Binder, Body, Builds, Event, Hold, Holding, Role, Stands, hold_of};
@@ -131,7 +131,7 @@ use crate::features::properties::{
 use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
 use crate::features::{Here, computed, never_built, stepped, weak_head};
 use crate::propositions::judgment_goal;
-use crate::values::{Global, Instance, Node, Source, Value};
+use crate::values::{Global, Instance, Node, Value};
 use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
@@ -893,14 +893,16 @@ impl Counting {
 /// `EndCell`. O(1).
 fn calls_end_of_cell<R: Copy>(here: Here<'_, '_, R>) -> bool {
     let world = here.world;
-    let Form::Application { function, .. } = world.block.form(here.asked.term) else {
+    let Form::Application { function, .. } = world.source(here.asked.source).form(here.asked.term)
+    else {
         return false;
     };
-    let Form::Mention(target, site) = world.block.form(function) else {
+    let source = here.asked.source;
+    let Form::Mention(target, site) = world.source(source).form(function) else {
         return false;
     };
     let reader = here.reader();
-    let (global, _) = reader.global(Source::Work, Instance::OWN, target, site);
+    let (global, _) = reader.global(source, Instance::OWN, target, site);
     reader.known(global) == Some(Known::EndCell)
 }
 

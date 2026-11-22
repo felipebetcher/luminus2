@@ -30,7 +30,7 @@ use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_rules::{Chain, FrozenMap, InRun, waits};
 use luminus_terms::arithmetic::Certificate;
-use luminus_terms::{Form, Judgment, Read, Term};
+use luminus_terms::{Form, Judgment, Term};
 
 use crate::World;
 use crate::certificate::refutes;
@@ -60,7 +60,7 @@ pub(crate) fn infer_decided<'w, 'b>(
         goal,
         locals,
         certificate,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };

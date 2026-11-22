@@ -4,13 +4,13 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Feature, Refusal, rule};
-use luminus_terms::{Form, Read};
+use luminus_terms::Form;
 
 use crate::World;
 use crate::features::answers::{Event, Parts, answer, event};
 use crate::features::{Here, computed};
 use crate::questions::Infer;
-use crate::values::{Environment, Instance, Source};
+use crate::values::{Environment, Instance};
 use crate::waiting::Budget;
 use crate::world::{Typed, Wrong};
 
@@ -24,11 +24,11 @@ pub(crate) fn infer_mention<'w, 'b>(
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let Form::Mention(target, site) = world.block.form(asked.term) else {
+    let Form::Mention(target, site) = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let reader = here.reader();
-    let (global, instance) = reader.global(Source::Work, Instance::OWN, target, site);
+    let (global, instance) = reader.global(asked.source, Instance::OWN, target, site);
     let declaration = reader
         .declaration(global)
         .ok_or_else(|| here.refuse(Wrong::Undeclared))?;

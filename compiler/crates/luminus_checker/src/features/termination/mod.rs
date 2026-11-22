@@ -751,7 +751,7 @@ pub(crate) fn called<'w, 'b, 'a>(
         _ => None,
     };
     // A mention reaches its call last, after what may not end.
-    let (kept, callee) = match world.block.form(function) {
+    let (kept, callee) = match world.source(here.asked.source).form(function) {
         Form::Variable(index) if join => (
             reached,
             Callee::Join(world.depth(here.asked.context) - 1 - index),
@@ -815,8 +815,8 @@ fn step(passed: &[Passed], (first, count): (u32, u32), given: u32, own: u32) -> 
 }
 
 /// The binders of the function or function type `term` is as written.
-fn written_binders(world: &World<'_>, term: Term) -> u32 {
-    match world.block.form(term) {
+fn written_binders(world: &World<'_>, (source, term): (Source, Term)) -> u32 {
+    match world.source(source).form(term) {
         Form::Function { binders, .. } | Form::FunctionType { binders, .. } => binders.len() as u32,
         _ => 0,
     }
@@ -843,7 +843,7 @@ pub(crate) fn member_ends(
         return Err(refuse(Wrong::Position));
     }
     for (term, typed) in [declared, body] {
-        let parameters = written_binders(world, term);
+        let parameters = written_binders(world, (Source::Work, term));
         world
             .each_call(
                 world.answer(typed).ends.reached,
@@ -927,7 +927,7 @@ pub(crate) fn join_ends<R: Copy>(
 ) -> Result<(), Refusal> {
     let world = here.world;
     let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
-    let parameters = written_binders(world, value);
+    let parameters = written_binders(world, (here.asked.source, value));
     world
         .each_call(
             world.answer(typed).ends.reached,

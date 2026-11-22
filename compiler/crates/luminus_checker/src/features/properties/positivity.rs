@@ -174,6 +174,7 @@ pub(crate) fn constructed<'w, 'b>(
     };
     let at = move |term| Asked {
         term,
+        source: Source::Work,
         context: Context::EMPTY,
         expected: None,
         member,

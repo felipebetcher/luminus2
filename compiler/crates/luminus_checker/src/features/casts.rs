@@ -14,7 +14,7 @@
 use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_rules::{InRun, waits};
-use luminus_terms::{Form, Read, Term};
+use luminus_terms::{Form, Term};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -39,7 +39,7 @@ pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
         to,
         proof,
         value,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -95,7 +95,7 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
         left,
         right,
         proof,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };

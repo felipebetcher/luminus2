@@ -29,7 +29,7 @@ use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, re
 use luminus_rules::{InRun, waits};
 use luminus_structures::Handle;
 use luminus_terms::Term;
-use luminus_terms::{Class, Form, Known, Read};
+use luminus_terms::{Class, Form, Known};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -48,7 +48,7 @@ impl Feature for Memory {}
 pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let Form::Field { at, type_, field } = world.block.form(asked.term) else {
+    let Form::Field { at, type_, field } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut parts = Parts::default();
@@ -205,7 +205,7 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         cells,
         items,
         repeated,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -310,7 +310,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         cells,
         length,
         statement,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };

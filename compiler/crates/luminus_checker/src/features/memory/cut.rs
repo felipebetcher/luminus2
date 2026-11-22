@@ -38,7 +38,7 @@ use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, require_that, rule};
 use luminus_rules::{Chain, InRun, waits};
 use luminus_terms::Term;
-use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Operation, Read};
+use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Operation};
 
 use super::cell_stands;
 use crate::World;
@@ -84,7 +84,7 @@ enum Piece {
 pub(crate) fn infer_cut<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let Form::Cut { access, pieces } = world.block.form(asked.term) else {
+    let Form::Cut { access, pieces } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let refuse = move |wrong| here.refuse(wrong);
@@ -251,7 +251,7 @@ pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
         type_,
         shell,
         pieces,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };

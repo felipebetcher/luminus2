@@ -73,9 +73,10 @@ use crate::world::{Asked, Wrong};
 const STEPS: u64 = 1 << 22;
 
 /// Where the question that needed a fact stands, which a fault names.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Blame {
     pub(crate) member: Member,
+    pub(crate) source: crate::values::Source,
     pub(crate) term: Term,
 }
 
@@ -83,6 +84,7 @@ impl Blame {
     pub(crate) fn of(asked: &Asked) -> Blame {
         Blame {
             member: asked.member,
+            source: asked.source,
             term: asked.term,
         }
     }
@@ -204,7 +206,8 @@ impl World<'_> {
                         upper: other_upper,
                         at: other_at,
                     },
-                ) => levels([(lower, other_lower), (upper, other_upper)]).then(at.cmp(&other_at)),
+                ) => levels([(lower, other_lower), (upper, other_upper)])
+                    .then_with(|| self.blame_order(at, other_at)),
                 (
                     Told::Field { sort, lower, at },
                     Told::Field {
@@ -212,7 +215,8 @@ impl World<'_> {
                         lower: other_lower,
                         at: other_at,
                     },
-                ) => levels([(sort, other_sort), (lower, other_lower)]).then(at.cmp(&other_at)),
+                ) => levels([(sort, other_sort), (lower, other_lower)])
+                    .then_with(|| self.blame_order(at, other_at)),
                 (
                     Told::One {
                         global,
@@ -234,9 +238,19 @@ impl World<'_> {
                     .then_with(|| self.instance_order(left, other_left))
                     .then_with(|| self.instance_order(right, other_right))
                     .then(kind.cmp(&other_kind))
-                    .then(at.cmp(&other_at)),
+                    .then_with(|| self.blame_order(at, other_at)),
                 _ => Ordering::Equal,
             })
+    }
+
+    /// Where two questions stand, by their members, then their sources,
+    /// then their terms.
+    fn blame_order(&self, first: Blame, second: Blame) -> Ordering {
+        first
+            .member
+            .cmp(&second.member)
+            .then_with(|| self.source_order(first.source, second.source))
+            .then(first.term.cmp(&second.term))
     }
 
     /// What the needs of the comparison `asked` asks tell, where they tell

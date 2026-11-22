@@ -8,7 +8,7 @@
 
 use luminus_rules::{Refusal, Value as _, ValueId};
 use luminus_structures::{Arena, Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
-use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
+use luminus_terms::{Block, Class, Declaration, Form, Member, Term};
 
 use crate::computation::Rules;
 use crate::features::actions::{Acting, Reason};
@@ -285,7 +285,7 @@ impl<'b> World<'b> {
     pub(crate) fn fault_at(&self, at: &Asked, wrong: Wrong) -> Fault {
         Fault {
             member: Some(at.member),
-            term: Some(at.term),
+            term: Some((at.source, at.term)),
             wrong,
         }
     }
@@ -294,7 +294,7 @@ impl<'b> World<'b> {
     pub(crate) fn blamed(&self, at: crate::table::Blame, wrong: Wrong) -> Refusal {
         self.refusal(Fault {
             member: Some(at.member),
-            term: Some(at.term),
+            term: Some((at.source, at.term)),
             wrong,
         })
     }
@@ -320,8 +320,8 @@ impl<'b> World<'b> {
         }
     }
 
-    pub(crate) fn tag(&self, term: Term) -> luminus_terms::Tag {
-        self.block.tag(term)
+    pub(crate) fn tag(&self, source: crate::values::Source, term: Term) -> luminus_terms::Tag {
+        self.source(source).tag(term)
     }
 }
 
@@ -443,6 +443,8 @@ pub enum Standing {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Asked {
     pub(crate) term: Term,
+    /// The terms `term` is read in: a part has its whole's.
+    pub(crate) source: crate::values::Source,
     pub(crate) context: Context,
     /// The type a term is checked against; none where it is inferred.
     pub(crate) expected: Option<Value>,
@@ -730,11 +732,11 @@ pub enum Missing {
 }
 
 /// A fault: the member where one is named, the term where one is named,
-/// and what is wrong.
+/// with the source it is read in, and what is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fault {
     pub member: Option<Member>,
-    pub term: Option<Term>,
+    pub(crate) term: Option<(crate::values::Source, Term)>,
     pub wrong: Wrong,
 }
 
@@ -865,8 +867,12 @@ impl World<'_> {
     /// The type of a join point's name where `term` is one, read in
     /// `context`: a variable whose value is a join point. Its name stands only
     /// as the function of a call, which asks this in place of its type.
-    pub(crate) fn join_point(&self, context: Context, term: Term) -> Option<Value> {
-        let Form::Variable(index) = self.block.form(term) else {
+    pub(crate) fn join_point(
+        &self,
+        context: Context,
+        (source, term): (crate::values::Source, Term),
+    ) -> Option<Value> {
+        let Form::Variable(index) = self.source(source).form(term) else {
             return None;
         };
         let value = self.store.lookup(self.environment(context), index)?;

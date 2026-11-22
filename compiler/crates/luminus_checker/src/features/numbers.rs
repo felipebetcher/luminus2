@@ -17,7 +17,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Feature, Refusal, ask, indices, rule, waits};
-use luminus_terms::{Form, Known, Read, Term};
+use luminus_terms::{Form, Known, Term};
 
 use crate::World;
 use crate::features::answers::{At, Part, Parts, Stands, answer, place};
@@ -39,7 +39,7 @@ pub(crate) fn infer_number<'w, 'b>(
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let (stated, negative, magnitude, rest) = match world.block.form(asked.term) {
+    let (stated, negative, magnitude, rest) = match world.source(asked.source).form(asked.term) {
         Form::Number {
             type_,
             negative,
@@ -93,7 +93,7 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let Form::List {
         type_: stated,
         items,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };

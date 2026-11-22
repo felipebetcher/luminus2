@@ -63,6 +63,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
     };
     let at = Asked {
         term: declaration.type_(),
+        source: Source::Work,
         context: Context::EMPTY,
         expected: None,
         member,

@@ -14,7 +14,7 @@ use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, require, rule};
-use luminus_terms::{Class, Declaration, Default, Form, Read};
+use luminus_terms::{Class, Declaration, Default, Form};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -38,7 +38,7 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let Form::TupleType { binders } = world.block.form(asked.term) else {
+    let Form::TupleType { binders } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
@@ -99,7 +99,7 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let expected = asked.expected.expect("a question to check names a type");
-    let Form::Tuple { fields } = world.block.form(asked.term) else {
+    let Form::Tuple { fields } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let expected_head = head_of(asked, (expected, Head::Type), world).await?;
@@ -199,7 +199,7 @@ pub(crate) fn infer_projection<'w, 'b>(
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let Form::Projection { value, field } = world.block.form(asked.term) else {
+    let Form::Projection { value, field } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut parts = Parts::default();
