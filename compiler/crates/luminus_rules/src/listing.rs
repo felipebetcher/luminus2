@@ -299,13 +299,13 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     /// Which of two block's facts a space freezes first: the kind listed
     /// first, and of one kind the fact's own order (`Fact`).
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering;
-    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
+    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
 
     /// The question that takes apart `first = second`, where the language
     /// declares one (`Equation`).
     fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked>;
     /// The value that refers to `hole`.
-    fn hole_value(&self, hole: Cell) -> ValueId;
+    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
     /// What the store of holes reads of `value`, its arguments pushed onto
     /// `parts`: a head of its own where the language declares no equation.
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
@@ -494,6 +494,7 @@ fn a_block<Q: Question>() {
 /// # impl<W: ?Sized> Join<W> for Seen {
 /// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
 /// #     fn is_final(self, _: bool, _: &W) -> bool { false }
+/// #     fn holds_a_hole(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -529,6 +530,7 @@ fn a_block<Q: Question>() {
 /// # impl<W: ?Sized> Join<W> for Seen {
 /// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
 /// #     fn is_final(self, _: bool, _: &W) -> bool { false }
+/// #     fn holds_a_hole(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -564,6 +566,7 @@ fn a_block<Q: Question>() {
 /// # impl<W: ?Sized> Join<W> for Seen {
 /// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
 /// #     fn is_final(self, _: bool, _: &W) -> bool { false }
+/// #     fn holds_a_hole(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -602,6 +605,7 @@ fn a_block<Q: Question>() {
 /// # impl<W: ?Sized> Join<W> for Seen {
 /// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
 /// #     fn is_final(self, _: bool, _: &W) -> bool { false }
+/// #     fn holds_a_hole(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -680,6 +684,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # impl<W: ?Sized> Join<W> for Seen {
     /// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
     /// #     fn is_final(self, _: bool, _: &W) -> bool { false }
+    /// #     fn holds_a_hole(self, _: bool, _: &W) -> bool { false }
     /// # }
     /// # #[rule]
     /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -810,13 +815,13 @@ impl<'w> Rules<'w, ()> for Nothing {
     fn freezing_order(&self, _: (TypeId, ValueId), _: (TypeId, ValueId)) -> Ordering {
         Ordering::Equal
     }
-    fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
+    fn holds_a_hole(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w ()) -> bool {
         false
     }
     fn equating(&self, _: ValueId, _: ValueId) -> Option<Asked> {
         None
     }
-    fn hole_value(&self, hole: Cell) -> ValueId {
+    fn hole_value(&self, hole: Cell, _: &'w ()) -> ValueId {
         hole.id()
     }
     fn shape(&self, value: ValueId, _: &'w (), _: &mut Vec<ValueId>) -> Shape {
@@ -862,13 +867,13 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
     fn freezing_order(&self, _: (TypeId, ValueId), _: (TypeId, ValueId)) -> Ordering {
         Ordering::Equal
     }
-    fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
+    fn holds_a_hole(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w W) -> bool {
         false
     }
     fn equating(&self, _: ValueId, _: ValueId) -> Option<Asked> {
         None
     }
-    fn hole_value(&self, hole: Cell) -> ValueId {
+    fn hole_value(&self, hole: Cell, _: &'w W) -> ValueId {
         hole.id()
     }
     fn shape(&self, value: ValueId, _: &'w W, _: &mut Vec<ValueId>) -> Shape {
@@ -1191,14 +1196,14 @@ impl<
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
         self.rest.freezing_order(one, other)
     }
-    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
-        self.rest.holds_a_hole(fact, value)
+    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
+        self.rest.holds_a_hole(fact, form, value, world)
     }
     fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
         self.rest.equating(first, second)
     }
-    fn hole_value(&self, hole: Cell) -> ValueId {
-        self.rest.hole_value(hole)
+    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
+        self.rest.hole_value(hole, world)
     }
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         self.rest.shape(value, world, parts)
@@ -1302,17 +1307,17 @@ impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for Fac
             (false, false) => self.rest.freezing_order(one, other),
         }
     }
-    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
+    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
         if !Self::mine(fact) {
-            return self.rest.holds_a_hole(fact, value);
+            return self.rest.holds_a_hole(fact, form, value, world);
         }
-        F::Holds::of(value).holds_a_hole()
+        F::of(form).holds_a_hole(F::Holds::of(value), world)
     }
     fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
         self.rest.equating(first, second)
     }
-    fn hole_value(&self, hole: Cell) -> ValueId {
-        self.rest.hole_value(hole)
+    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
+        self.rest.hole_value(hole, world)
     }
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         self.rest.shape(value, world, parts)
@@ -1386,16 +1391,17 @@ impl<'w, W: Shareable + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W>
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
         self.rest.freezing_order(one, other)
     }
-    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
-        self.rest.holds_a_hole(fact, value)
+    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
+        self.rest.holds_a_hole(fact, form, value, world)
     }
     fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
         Some(asked(E::equating(first, second)))
     }
-    fn hole_value(&self, hole: Cell) -> ValueId {
-        E::hole(hole)
+    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
+        E::hole(hole, world)
     }
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         E::shape(value, world, parts)
     }
 }
+

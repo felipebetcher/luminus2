@@ -85,8 +85,13 @@ pub enum Failure {
     /// What a task of a space refused as stuck waited on, where it waited
     /// on a fact, or a hole its script waited for the store around to bind.
     Stuck(Option<Fact>),
-    /// An equation of two values the language's rule found apart.
-    Unequal(ValueId, ValueId),
+    /// An equation of two values told of `hole` that the language's rule
+    /// found apart.
+    Unequal {
+        hole: Cell,
+        first: ValueId,
+        second: ValueId,
+    },
     /// A binding whose value reaches its own hole.
     Cycle(Cell, ValueId),
 }
@@ -885,7 +890,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A block's fact holds no hole.
     pub(crate) fn holds_no_hole(&self, fact: Fact, value: ValueId) -> bool {
         match fact {
-            Fact::Owned { kind, .. } => !self.rules.holds_a_hole(kind, value),
+            Fact::Owned { kind, form, .. } => {
+                !self.rules.holds_a_hole(kind, form, value, self.world)
+            }
             Fact::Made(_) | Fact::Unmade(_) => true,
         }
     }

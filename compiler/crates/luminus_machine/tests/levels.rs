@@ -166,6 +166,9 @@ impl<W: ?Sized> Join<W> for Joined {
     fn is_final(self, _: bool, _: &W) -> bool {
         true
     }
+    fn holds_a_hole(self, _: bool, _: &W) -> bool {
+        false
+    }
 }
 
 /// A block: its program, and its number.
@@ -386,6 +389,9 @@ impl<W: ?Sized> Join<W> for RanksOf {
     }
     fn is_final(self, _: Ranks, _: &W) -> bool {
         true
+    }
+    fn holds_a_hole(self, _: Ranks, _: &W) -> bool {
+        false
     }
 }
 

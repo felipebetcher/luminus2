@@ -103,6 +103,9 @@ pub trait Join<W: ?Sized>: Fact {
     /// The fact told `old`, then `new`; `None` refuses.
     fn join(self, old: Self::Holds, new: Self::Holds, world: &W) -> Option<Self::Holds>;
     fn is_final(self, value: Self::Holds, world: &W) -> bool;
+    /// Whether `value` mentions a hole, read in the world, where a
+    /// handle's content is: a block's fact may hold none.
+    fn holds_a_hole(self, value: Self::Holds, world: &W) -> bool;
 }
 
 /// What the engine reads of a question's declaration.
@@ -135,9 +138,9 @@ pub enum Shape {
 pub trait Equation<W: ?Sized>: Question {
     /// The question of `first = second`.
     fn equating(first: crate::ValueId, second: crate::ValueId) -> Self;
-    /// The value that refers to `hole`: a value that refers to a hole is
-    /// that hole.
-    fn hole(hole: crate::values::Cell) -> crate::ValueId;
+    /// The value that refers to `hole`, made in the world: a value that
+    /// refers to a hole is that hole.
+    fn hole(hole: crate::values::Cell, world: &W) -> crate::ValueId;
     /// What the store reads of `value`: the hole it refers to, or its head,
     /// with its arguments pushed onto `parts` in order.
     fn shape(value: crate::ValueId, world: &W, parts: &mut Vec<crate::ValueId>) -> Shape;

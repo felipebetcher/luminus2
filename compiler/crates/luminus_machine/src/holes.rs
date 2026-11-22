@@ -216,7 +216,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.within(made_a, made_b)
                 };
                 let (bound, to) = if a_deeper { (a, b) } else { (b, a) };
-                let to = self.rules.hole_value(to);
+                let to = self.rules.hole_value(to, self.world);
                 self.bound_in(space, bound, to, None);
             }
             (Lead::Hole(a), Lead::Term(term)) | (Lead::Term(term), Lead::Hole(a)) => {
@@ -224,7 +224,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             (Lead::Term(a), Lead::Term(b)) => {
                 if a != b {
-                    self.add_equation(space, a, b);
+                    self.add_equation(space, hole, a, b);
                 }
             }
         }
@@ -289,15 +289,22 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .layer
                 .get(fact)
                 .expect("a holder binds the hole");
-            self.add_equation(holder, own, value);
+            self.add_equation(holder, hole, own, value);
         }
         self.wake(fact);
     }
 
     /// A task in `space` that asks the language's equation of `first` and
-    /// `second` (Machine.v `equating`): a refusal of it fails the attempt
-    /// the space is in. Where the language declares none, the task refuses.
-    pub(crate) fn add_equation(&mut self, space: SpaceId, first: ValueId, second: ValueId) {
+    /// `second`, two values told of `hole` (Machine.v `equating`): a
+    /// refusal of it fails the attempt the space is in, naming the hole.
+    /// Where the language declares none, the task refuses.
+    pub(crate) fn add_equation(
+        &mut self,
+        space: SpaceId,
+        hole: Cell,
+        first: ValueId,
+        second: ValueId,
+    ) {
         let context = Context {
             scope: None,
             forces: None,
@@ -305,7 +312,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             place: self.space(space).name,
             stage: luminus_rules::Stage::PROPAGATION,
         };
-        let bottom = Bottom::Equation { first, second };
+        let bottom = Bottom::Equation {
+            hole,
+            first,
+            second,
+        };
         let mut task = Task::asking(luminus_rules::Verb::Leave, bottom, context, space);
         let started = self.rules.equating(first, second).and_then(|question| {
             let declared = self.rules.declared(question)?;
@@ -335,6 +346,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn equation_ended(
         &mut self,
         id: TaskId,
+        hole: Cell,
         first: ValueId,
         second: ValueId,
         answer: luminus_rules::Answer,
@@ -342,7 +354,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let space = self.task(id).space;
         self.remove_task(id);
         if answer.is_err() {
-            self.conflict(space, Failure::Unequal(first, second));
+            self.conflict(
+                space,
+                Failure::Unequal {
+                    hole,
+                    first,
+                    second,
+                },
+            );
         }
     }
 

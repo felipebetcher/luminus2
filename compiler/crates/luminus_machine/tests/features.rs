@@ -284,6 +284,9 @@ impl<W: ?Sized> Join<W> for Large {
     fn is_final(self, _: bool, _: &W) -> bool {
         true
     }
+    fn holds_a_hole(self, _: bool, _: &W) -> bool {
+        false
+    }
 }
 
 #[rule]

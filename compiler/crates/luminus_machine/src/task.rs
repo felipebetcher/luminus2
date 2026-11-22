@@ -97,7 +97,11 @@ pub enum Bottom {
     Body(SpaceId),
     /// The equation of two values, asked of the language's rule: a refusal
     /// fails the attempt its space is in (`holes.rs`).
-    Equation { first: ValueId, second: ValueId },
+    Equation {
+        hole: Cell,
+        first: ValueId,
+        second: ValueId,
+    },
 }
 
 /// A bracket the top frame is inside.
@@ -925,7 +929,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.wake_block(self.block_key_of(block));
                 self.keep(space, ().id());
             }
-            Bottom::Equation { first, second } => self.equation_ended(id, first, second, answer),
+            Bottom::Equation {
+                hole,
+                first,
+                second,
+            } => self.equation_ended(id, hole, first, second, answer),
             Bottom::Computation => {
                 unreachable!("a computation's task ends where its body does")
             }

@@ -41,11 +41,6 @@ pub const fn ValueId(word: u64) -> ValueId {
 pub trait Value: Copy + Eq + Hash + 'static {
     fn id(self) -> ValueId;
     fn of(id: ValueId) -> Self;
-    /// Whether the value mentions a hole: a block's fact may hold none
-    /// (`holds_no_hole`).
-    fn holds_a_hole(self) -> bool {
-        false
-    }
 }
 
 impl Value for u64 {
@@ -143,9 +138,6 @@ impl<A: Value, B: Value> Value for (A, B) {
             }),
         )
     }
-    fn holds_a_hole(self) -> bool {
-        self.0.holds_a_hole() || self.1.holds_a_hole()
-    }
 }
 
 /// A cell the engine made: a hole, filled once, or a name, an identity
@@ -188,9 +180,6 @@ impl Value for Cell {
     }
     fn of(id: ValueId) -> Cell {
         Cell(id.word)
-    }
-    fn holds_a_hole(self) -> bool {
-        self.is_hole()
     }
 }
 

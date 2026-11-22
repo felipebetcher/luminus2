@@ -137,6 +137,9 @@ impl<W: ?Sized> Join<W> for Total {
     fn is_final(self, _: u32, _: &W) -> bool {
         true
     }
+    fn holds_a_hole(self, _: u32, _: &W) -> bool {
+        false
+    }
 }
 
 // ------------------------------------------------------------ a block

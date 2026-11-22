@@ -69,6 +69,9 @@ impl<W: ?Sized> Join<W> for Count {
     fn is_final(self, _: u32, _: &W) -> bool {
         false
     }
+    fn holds_a_hole(self, _: u32, _: &W) -> bool {
+        false
+    }
 }
 
 /// The attempts still to open under the block, with the reads at the

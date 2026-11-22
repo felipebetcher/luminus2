@@ -14,9 +14,9 @@ What a feature is written against, and all it sees of the engine:
   value of a hole: a language declares one with `equation`) and `Fact` (what it holds, and where it is read
   whole, the value it starts from, and its order, by which a space
   freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
-  a fact joins and when it is final, given the language's shared state:
-  a fact's value may be a handle to what is interned there by its
-  content.
+  a fact joins, when it is final and whether it holds a hole, given the
+  language's shared state: a fact's value may be a handle to what is
+  interned there by its content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
   `require`, `require_that` (a requirement of a computation: its body
   runs in place, and a refusal of it is a conflict), `at_least`, `final_value`, `hole`, `fill`, `symbol`,

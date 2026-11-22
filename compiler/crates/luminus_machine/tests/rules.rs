@@ -2,7 +2,7 @@
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
-use luminus_machine::{Ending, Machine};
+use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
     Cell, Question, Refusal, Rules, ScopeChange, Stage, Value, ValueId, ask, asked, attempt, fill,
     final_value, hole, require, require_that, rule, under, variable_type,
@@ -808,3 +808,60 @@ fn a_put_refused_inside_an_attempt_is_a_refusal_of_the_put() {
     assert_eq!(verdict_of!(refused_put_in_attempt), Some(Ok(30u32.id())));
 }
 
+/// A block whose try tells its one hole two values.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct TellsTwice;
+
+impl Value for TellsTwice {
+    fn id(self) -> ValueId {
+        ().id()
+    }
+    fn of(_: ValueId) -> Self {
+        TellsTwice
+    }
+}
+
+impl Question for TellsTwice {
+    type Answer = u32;
+    const BLOCK: bool = true;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[rule]
+fn tells_twice(_: TellsTwice) -> Result<u32, Refusal> {
+    let cell = hole().await;
+    fill(cell, 2u32).await;
+    fill(cell, 4u32).await;
+    Ok(0)
+}
+
+#[test]
+fn two_values_apart_name_the_hole_they_were_told_of() {
+    let world = ();
+    let language = luminus_rules::Nothing.block(tells_twice);
+    let block = asked(TellsTwice);
+    let mut machine = Machine::conduct(language, &world, &[block]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    let unequal: Vec<_> = machine
+        .failures()
+        .iter()
+        .filter_map(|(_, failure)| match *failure {
+            Failure::Unequal {
+                hole,
+                first,
+                second,
+            } => Some((hole.is_hole(), first, second)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        unequal,
+        [(true, 2u32.id(), 4u32.id())],
+        "the conflict names the hole the block made"
+    );
+}

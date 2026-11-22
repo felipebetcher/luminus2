@@ -157,10 +157,13 @@ impl Value for Code {
     fn of(id: ValueId) -> Code {
         Code(Id::from_index(u64::of(id) as usize))
     }
+}
+
+impl Code {
     /// A hole, or a term over one (lang.ml `cells_of`).
     fn holds_a_hole(self) -> bool {
         match self.parts() {
-            Some((_, parts)) => parts.into_iter().any(Value::holds_a_hole),
+            Some((_, parts)) => parts.into_iter().any(Code::holds_a_hole),
             None => self.hole().is_some(),
         }
     }
@@ -261,6 +264,9 @@ impl<W: ?Sized> luminus_rules::Join<W> for Numbered {
             }
             _ => self.0 != 1,
         }
+    }
+    fn holds_a_hole(self, value: Code, _: &W) -> bool {
+        value.holds_a_hole()
     }
 }
 
@@ -775,7 +781,7 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     fn equating(first: ValueId, second: ValueId) -> Equate {
         Equate(Code::of(first), Code::of(second))
     }
-    fn hole(hole: Cell) -> ValueId {
+    fn hole(hole: Cell, _: &W) -> ValueId {
         Code::of_tree(Tree::Cell(hole)).id()
     }
     /// A term, a hole, or an atom of its own (`lang.ml`, `shape_of`).
@@ -961,7 +967,7 @@ pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
             }
             // The two values in the order of their text, as the corpus
             // writes them.
-            Failure::Unequal(first, second) => {
+            Failure::Unequal { first, second, .. } => {
                 let mut values = [
                     tree(machine, Code::of(*first)),
                     tree(machine, Code::of(*second)),

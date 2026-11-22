@@ -146,6 +146,11 @@ impl<'b> Join<World<'b>> for LevelsTold {
     fn is_final(self, _: ToldSet, _: &World<'b>) -> bool {
         false
     }
+    /// What is told names levels, mentions and sites, never a value, so
+    /// it mentions no hole.
+    fn holds_a_hole(self, _: ToldSet, _: &World<'b>) -> bool {
+        false
+    }
 }
 
 /// A set of what was told of the block's levels, one handle for equal
