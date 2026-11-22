@@ -61,6 +61,7 @@
 #![allow(unsafe_code)]
 
 mod kept;
+mod trie;
 
 use std::cell::UnsafeCell;
 use std::fmt;
@@ -68,6 +69,7 @@ use std::hash::Hasher;
 use std::sync::Arc;
 
 pub use kept::{Array, Boxed, Dictionary, Kept};
+pub use trie::{Slot, Trie, TrieNode, Writer};
 
 use std::hash::{BuildHasher, Hash};
 

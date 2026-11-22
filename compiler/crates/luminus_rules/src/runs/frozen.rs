@@ -5,13 +5,12 @@
 //! a `Copy` handle: each change freezes the nodes on one path, and every
 //! version stays readable until the run gives its region back.
 //!
-//! `FrozenMap` is a hash array mapped trie (Bagwell, "Ideal hash trees",
-//! 2001), as `luminus_structures::Dictionary` is, with its nodes frozen in
-//! the region: a node is a bitmap of which of 32 slots of five bits of
-//! the hash are taken, and the slots taken, each an entry or a node.
-//! Past the 64 bits of the hash a node holds keys of one hash, in no
-//! order of slots. `FrozenList` is the same trie keyed by the index, so a
-//! list reads, sets and pushes at any index in O(log32 of its length).
+//! `FrozenMap` is the trie of `luminus_structures::Trie` (a hash array
+//! mapped trie; its algorithm, as `Dictionary` runs it, is written there
+//! once), with its nodes frozen in the region: the slots of a node are a
+//! slice the region freezes. `FrozenList` is the same trie keyed by the
+//! index, so a list reads, sets and pushes at any index in O(log32 of its
+//! length).
 //!
 //! Neither has an order of entries: a map is read by key, a list by
 //! index.
@@ -21,34 +20,63 @@
 //! the nodes on its path, in the region, freed with the run or with the
 //! call that made it.
 
-use std::hash::{BuildHasher, Hash};
+use std::hash::Hash;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-use luminus_structures::{Shareable, WordBuildHasher};
+use luminus_structures::{Shareable, Slot, Trie, TrieNode, Writer};
 
 use super::region::InRun;
 
-/// The bits of the hash a node reads.
-const BITS: u32 = 5;
-
 /// A map from `K` to `V` frozen in the region of the run of lifetime
 /// `'run`: an insert gives another map.
-pub struct FrozenMap<'run, K, V> {
-    root: Node<'run, K, V>,
-    length: u32,
-}
+pub struct FrozenMap<'run, K, V>(Trie<FrozenNode<'run, K, V>>);
 
-struct Node<'run, K, V> {
-    /// Which of the 32 slots are taken; a node past the 64 bits of the
-    /// hash holds keys of one hash, with no bitmap.
+/// A node of a frozen map: its slots are a slice frozen in the region.
+struct FrozenNode<'run, K, V> {
     bitmap: u32,
-    children: &'run [Slot<'run, K, V>],
+    children: &'run [Slot<K, V, FrozenNode<'run, K, V>>],
 }
 
-enum Slot<'run, K, V> {
-    Entry { hash: u64, key: K, value: V },
-    Node(Node<'run, K, V>),
+impl<K, V> Clone for FrozenNode<'_, K, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<K, V> Copy for FrozenNode<'_, K, V> {}
+
+impl<'run, K: Copy, V: Copy> TrieNode for FrozenNode<'run, K, V> {
+    type Key = K;
+    type Value = V;
+    type Slice = &'run [Slot<K, V, FrozenNode<'run, K, V>>];
+    type Reader = ();
+
+    #[inline]
+    fn empty() -> Self {
+        FrozenNode {
+            bitmap: 0,
+            children: &[],
+        }
+    }
+
+    #[inline]
+    fn with(bitmap: u32, children: Self::Slice) -> Self {
+        FrozenNode { bitmap, children }
+    }
+
+    #[inline]
+    fn bitmap(self) -> u32 {
+        self.bitmap
+    }
+
+    #[inline]
+    fn slice(self) -> Self::Slice {
+        self.children
+    }
+
+    fn children(self, (): &()) -> &[Slot<K, V, Self>] {
+        self.children
+    }
 }
 
 impl<K, V> Clone for FrozenMap<'_, K, V> {
@@ -57,34 +85,52 @@ impl<K, V> Clone for FrozenMap<'_, K, V> {
     }
 }
 impl<K, V> Copy for FrozenMap<'_, K, V> {}
-impl<K, V> Clone for Node<'_, K, V> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<K, V> Copy for Node<'_, K, V> {}
-impl<K: Copy, V: Copy> Clone for Slot<'_, K, V> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<K: Copy, V: Copy> Copy for Slot<'_, K, V> {}
 
 impl<K, V> std::fmt::Debug for FrozenMap<'_, K, V> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "FrozenMap({})", self.length)
+        write!(formatter, "FrozenMap({})", self.0.len())
     }
 }
 
-impl<K, V> Default for FrozenMap<'_, K, V> {
+impl<K: Copy, V: Copy> Default for FrozenMap<'_, K, V> {
     fn default() -> Self {
-        FrozenMap {
-            root: Node {
-                bitmap: 0,
-                children: &[],
-            },
-            length: 0,
-        }
+        FrozenMap(Trie::default())
+    }
+}
+
+/// What makes the slices of a frozen map: the run's region.
+struct InRegion<R>(R);
+
+impl<R: Copy> Clone for InRegion<R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<R: Copy> Copy for InRegion<R> {}
+
+impl<'run, K: Copy + Shareable, V: Copy + Shareable, R: InRun<'run>> Writer<FrozenNode<'run, K, V>>
+    for InRegion<R>
+{
+    #[inline]
+    fn reader(&self) -> &() {
+        &()
+    }
+
+    #[inline]
+    fn make(
+        self,
+        slots: impl IntoIterator<Item = Slot<K, V, FrozenNode<'run, K, V>>>,
+    ) -> &'run [Slot<K, V, FrozenNode<'run, K, V>>] {
+        self.0.freeze_each(slots)
+    }
+
+    #[inline]
+    fn appended(
+        self,
+        slice: &'run [Slot<K, V, FrozenNode<'run, K, V>>],
+        slot: Slot<K, V, FrozenNode<'run, K, V>>,
+    ) -> &'run [Slot<K, V, FrozenNode<'run, K, V>>] {
+        self.0.with(slice, slot)
     }
 }
 
@@ -97,162 +143,27 @@ impl<'run, K: Copy + Eq + Hash + Shareable, V: Copy + Shareable> FrozenMap<'run,
 
     #[must_use]
     pub fn len(self) -> usize {
-        self.length as usize
+        self.0.len()
     }
 
     #[must_use]
     pub fn is_empty(self) -> bool {
-        self.length == 0
+        self.0.is_empty()
     }
 
     /// The value of `key`, where it has one.
+    #[inline]
     pub fn get(self, key: &K) -> Option<V> {
-        self.get_hashed(hash_of(key), key)
+        self.0.get(&(), key)
     }
 
     /// The map with `value` for `key`, in place of any it had, frozen
     /// where `run` reads.
     #[must_use]
+    #[inline]
     pub fn insert(self, run: impl InRun<'run>, key: K, value: V) -> Self {
-        self.insert_hashed(run, hash_of(&key), key, value)
+        FrozenMap(self.0.insert(InRegion(run), key, value))
     }
-
-    fn get_hashed(self, hash: u64, key: &K) -> Option<V> {
-        let mut node = self.root;
-        let mut shift = 0;
-        loop {
-            let slot = if shift >= u64::BITS {
-                node.children
-                    .iter()
-                    .find(|slot| matches!(slot, Slot::Entry { key: kept, .. } if kept == key))?
-            } else {
-                let bit = 1u32 << ((hash >> shift) & 31);
-                if node.bitmap & bit == 0 {
-                    return None;
-                }
-                &node.children[(node.bitmap & (bit - 1)).count_ones() as usize]
-            };
-            match *slot {
-                Slot::Entry {
-                    key: kept, value, ..
-                } => return (kept == *key).then_some(value),
-                Slot::Node(below) => {
-                    node = below;
-                    shift += BITS;
-                }
-            }
-        }
-    }
-
-    fn insert_hashed(self, run: impl InRun<'run>, hash: u64, key: K, value: V) -> Self {
-        let (root, added) = Self::inserted(run, self.root, 0, (hash, key, value));
-        FrozenMap {
-            root,
-            length: self.length + u32::from(added),
-        }
-    }
-
-    /// `node` at `shift` with the entry in, and whether its key is new.
-    /// Recursion: one level for each five bits of the hash, at most 14.
-    fn inserted(
-        run: impl InRun<'run>,
-        node: Node<'run, K, V>,
-        shift: u32,
-        (hash, key, value): (u64, K, V),
-    ) -> (Node<'run, K, V>, bool) {
-        let entry = Slot::Entry { hash, key, value };
-        let children = node.children;
-        if shift >= u64::BITS {
-            let found = children
-                .iter()
-                .position(|slot| matches!(slot, Slot::Entry { key: kept, .. } if *kept == key));
-            return match found {
-                Some(at) => (
-                    Node {
-                        children: replaced(run, children, at, entry),
-                        ..node
-                    },
-                    false,
-                ),
-                None => (
-                    Node {
-                        children: run.with(children, entry),
-                        ..node
-                    },
-                    true,
-                ),
-            };
-        }
-        let bit = 1u32 << ((hash >> shift) & 31);
-        let at = (node.bitmap & (bit - 1)).count_ones() as usize;
-        if node.bitmap & bit == 0 {
-            let slots = (children[..at].iter().copied())
-                .chain(std::iter::once(entry))
-                .chain(children[at..].iter().copied());
-            return (
-                Node {
-                    bitmap: node.bitmap | bit,
-                    children: run.freeze_each(slots),
-                },
-                true,
-            );
-        }
-        let (below, added) = match children[at] {
-            Slot::Entry { key: kept, .. } if kept == key => {
-                return (
-                    Node {
-                        children: replaced(run, children, at, entry),
-                        ..node
-                    },
-                    false,
-                );
-            }
-            Slot::Entry {
-                hash: other_hash,
-                key: other_key,
-                value: other_value,
-            } => {
-                let alone = Node {
-                    bitmap: 0,
-                    children: &[],
-                };
-                let (one, _) = Self::inserted(
-                    run,
-                    alone,
-                    shift + BITS,
-                    (other_hash, other_key, other_value),
-                );
-                Self::inserted(run, one, shift + BITS, (hash, key, value))
-            }
-            Slot::Node(below) => Self::inserted(run, below, shift + BITS, (hash, key, value)),
-        };
-        (
-            Node {
-                children: replaced(run, children, at, Slot::Node(below)),
-                ..node
-            },
-            added,
-        )
-    }
-}
-
-/// `slots` with `slot` at `at`, frozen.
-fn replaced<'run, T: Copy + Shareable>(
-    run: impl InRun<'run>,
-    slots: &[T],
-    at: usize,
-    slot: T,
-) -> &'run [T] {
-    run.freeze_each(
-        slots
-            .iter()
-            .enumerate()
-            .map(|(index, &kept)| if index == at { slot } else { kept }),
-    )
-}
-
-fn hash_of<K: Hash>(key: &K) -> u64 {
-    WordBuildHasher::default().hash_one(key)
 }
 
 /// A list of `T` frozen in the region of the run of lifetime `'run`: a
@@ -269,7 +180,7 @@ impl<T> Clone for FrozenList<'_, T> {
 }
 impl<T> Copy for FrozenList<'_, T> {}
 
-impl<T> Default for FrozenList<'_, T> {
+impl<T: Copy> Default for FrozenList<'_, T> {
     fn default() -> Self {
         FrozenList {
             items: FrozenMap::default(),
@@ -279,7 +190,7 @@ impl<T> Default for FrozenList<'_, T> {
 
 impl<T> std::fmt::Debug for FrozenList<'_, T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "FrozenList({})", self.items.length)
+        write!(formatter, "FrozenList({})", self.items.0.len())
     }
 }
 
@@ -301,17 +212,23 @@ impl<'run, T: Copy + Shareable> FrozenList<'run, T> {
     }
 
     /// The item at `index`, where the list is longer.
+    #[inline]
     pub fn get(self, index: usize) -> Option<T> {
         let index = u32::try_from(index).ok()?;
-        self.items.get_hashed(u64::from(index), &index)
+        self.items.0.get_hashed(&(), u64::from(index), &index)
     }
 
     /// The list then `item`, frozen where `run` reads.
     #[must_use]
     pub fn push(self, run: impl InRun<'run>, item: T) -> Self {
-        let index = self.items.length;
+        let index = self.items.len() as u32;
         FrozenList {
-            items: self.items.insert_hashed(run, u64::from(index), index, item),
+            items: FrozenMap(self.items.0.insert_hashed(
+                InRegion(run),
+                u64::from(index),
+                index,
+                item,
+            )),
         }
     }
 
@@ -325,7 +242,12 @@ impl<'run, T: Copy + Shareable> FrozenList<'run, T> {
         assert!(index < self.len(), "an item set is in the list");
         let index = index as u32;
         FrozenList {
-            items: self.items.insert_hashed(run, u64::from(index), index, item),
+            items: FrozenMap(self.items.0.insert_hashed(
+                InRegion(run),
+                u64::from(index),
+                index,
+                item,
+            )),
         }
     }
 

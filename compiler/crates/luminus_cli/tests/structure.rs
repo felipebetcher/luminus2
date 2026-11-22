@@ -125,15 +125,11 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each five bits of a hash of 64, and one past them",
     ),
     (
-        "luminus_structures/src/shareable/kept.rs inserted",
+        "luminus_structures/src/shareable/trie.rs inserted",
         "one level for each five bits of a hash of 64, and one past them",
     ),
     (
         "luminus_structures/src/shareable/kept.rs removed",
-        "one level for each five bits of a hash of 64, and one past them",
-    ),
-    (
-        "luminus_rules/src/runs/frozen.rs inserted",
         "one level for each five bits of a hash of 64, and one past them",
     ),
     (
@@ -1187,7 +1183,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          the arena holds",
     ),
     (
-        "luminus_structures/src/shareable/kept.rs",
+        "luminus_structures/src/shareable/trie.rs",
         &["BITS"],
         "the bits of a hash read at each level of a trie: its shape, not what it holds",
     ),
@@ -1437,11 +1433,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["STEPS"],
         "a bound: the steps the relaxation of the ranks of the block's levels takes; past it \
          the block is refused",
-    ),
-    (
-        "luminus_rules/src/runs/frozen.rs",
-        &["BITS"],
-        "the bits of a hash read at each level of a trie: its shape, not what it holds",
     ),
     (
         "luminus_rules/src/runs/region.rs",

@@ -67,7 +67,8 @@ What a feature is written against, and all it sees of the engine:
   the run's region (`runs/region.rs`, `InRun`: `freeze`, `keep`, `own`,
   `with`, `freeze_each`), as `&'run T`, which no type outside the run
   can name; a list grown or a map changed across waits is persistent
-  there (`runs/frozen.rs`: `FrozenArray`, `FrozenList`, `FrozenMap`;
+  there (`runs/frozen.rs`: `FrozenArray`, `FrozenList`, `FrozenMap`, the trie of
+  `luminus_structures::Trie` with its nodes in the region;
   `Chain`). A call whose result holds no borrow gives back what it froze
   where it ends (`runs/gives_back.rs`), decided by the types; the
   region of a run is dropped where it ends, and moves into the `Kept`

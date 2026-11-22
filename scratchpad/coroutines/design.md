@@ -731,8 +731,9 @@ those types are gone.
   `Kept`'s `Array`: each array has room of its own and a count of what
   is written in it, so a push writes in place where the array is the
   longest of its line, and copies otherwise), `FrozenList` and
-  `FrozenMap` (one hash array mapped trie, O(log32 n) a read or a
-  change), and `Chain` (a persistent stack, O(1) a push or a pop). The
+  `FrozenMap` (the hash array mapped trie of `luminus_structures::Trie`,
+  which the world's `Dictionary` is too, generic over where its nodes
+  live; O(log32 n) a read or a change), and `Chain` (a persistent stack, O(1) a push or a pop). The
   run's state is read through the region, which holds the thread's
   address: no thread-local is looked up.
 - **The lifetime.** `'run` is fresh for each run (`for<'run>` in

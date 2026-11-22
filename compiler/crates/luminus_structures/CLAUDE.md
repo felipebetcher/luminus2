@@ -40,6 +40,9 @@ uses it. Nothing here knows a term or a rule.
   number follows the order of the steps; `Kept`, what a rule
   keeps of its own across its steps: `Array`, `Dictionary` and `Boxed`,
   never changed once made, each by a `Copy` handle with no equality;
+  `Trie`, the one hash array mapped trie that `Dictionary` and a run's
+  `FrozenMap` (`luminus_rules`) both are, generic over a `TrieNode`, which
+  says where the slices of its nodes live;
   and `Tally`, a count rules add to and none reads, for a measure.
   Their module is the one place of the compiler with `unsafe`.
 - `Numbering`: how an arena numbers its handles and the machine its

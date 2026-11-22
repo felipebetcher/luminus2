@@ -19,8 +19,9 @@
 //! holds a handle has no equality either, so it cannot be a question, an
 //! answer or a key.
 //!
-//! `Dictionary` is a map in the same store: a hash array mapped trie
-//! (Bagwell, "Ideal hash trees", 2001) whose nodes are arrays. An insert
+//! `Dictionary` is a map in the same store: the hash array mapped trie of
+//! `trie.rs` (Bagwell, "Ideal hash trees", 2001) whose nodes are arrays
+//! (`KeptNode`). An insert
 //! copies the nodes on the path to its key and no other. Its entries are
 //! read only sorted by key: the order of the trie follows the hashes,
 //! which may follow the numbering of handles.
@@ -44,12 +45,13 @@ use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::any::{Any, TypeId};
 use std::cell::UnsafeCell;
 use std::fmt;
-use std::hash::{BuildHasher, Hash};
+use std::hash::Hash;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
+use super::trie::{self, BITS, Slot, Trie, TrieNode, Writer};
 use super::{Arena, Handle};
-use crate::{Shareable, WordBuildHasher};
+use crate::Shareable;
 
 /// Room for values of one type, filled from the start.
 struct Chunk {
@@ -165,6 +167,7 @@ impl<T: Copy + 'static> Array<T> {
     /// # Panics
     ///
     /// Where the array was made by another store.
+    #[inline]
     pub fn read(self, kept: &(impl AsRef<Kept> + ?Sized)) -> &[T] {
         if self.chunk == 0 {
             return &[];
@@ -193,6 +196,7 @@ impl<T: Copy + 'static> Array<T> {
     /// Where the array was made by another store, or would hold 2^32
     /// values or more.
     #[must_use]
+    #[inline]
     pub fn with(self, value: T, kept: &(impl AsRef<Kept> + ?Sized)) -> Self {
         let kept = kept.as_ref();
         // SAFETY: an `Kept` is not `Sync`, and this reference to the
@@ -378,6 +382,7 @@ impl<T: Any + Shareable> Boxed<T> {
     /// # Panics
     ///
     /// Where it was kept by another store.
+    #[inline]
     pub fn read(self, kept: &(impl AsRef<Kept> + ?Sized)) -> &T {
         let value: &dyn Any = &**kept.as_ref().boxes.get(self.id);
         value
@@ -388,61 +393,98 @@ impl<T: Any + Shareable> Boxed<T> {
 
 /// A map from `K` to `V` in a store of `Kept`, never changed: an
 /// insert gives another dictionary.
-pub struct Dictionary<K, V> {
-    root: Node<K, V>,
-    length: u32,
-}
+pub struct Dictionary<K: Copy + 'static, V: Copy + 'static>(Trie<KeptNode<K, V>>);
 
-struct Node<K, V> {
-    /// Which of the 32 slots of five bits of the hash are taken; a node
-    /// past the 64 bits holds keys of one hash, in no order of slots.
+/// A node of a dictionary: its slots are an array of the store.
+pub struct KeptNode<K, V> {
     bitmap: u32,
-    children: Array<Slot<K, V>>,
+    children: Array<Slot<K, V, KeptNode<K, V>>>,
 }
 
-enum Slot<K, V> {
-    Entry { hash: u64, key: K, value: V },
-    Node(Node<K, V>),
-}
-
-impl<K, V> Clone for Dictionary<K, V> {
+impl<K, V> Clone for KeptNode<K, V> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<K, V> Copy for Dictionary<K, V> {}
-impl<K, V> Clone for Node<K, V> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<K, V> Copy for Node<K, V> {}
-impl<K: Copy, V: Copy> Clone for Slot<K, V> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<K: Copy, V: Copy> Copy for Slot<K, V> {}
+impl<K, V> Copy for KeptNode<K, V> {}
 
-impl<K, V> Default for Dictionary<K, V> {
-    fn default() -> Self {
-        Dictionary {
-            root: Node {
-                bitmap: 0,
-                children: Array::default(),
-            },
-            length: 0,
+impl<K: Copy + 'static, V: Copy + 'static> TrieNode for KeptNode<K, V> {
+    type Key = K;
+    type Value = V;
+    type Slice = Array<Slot<K, V, KeptNode<K, V>>>;
+    type Reader = Kept;
+
+    #[inline]
+    fn empty() -> Self {
+        KeptNode {
+            bitmap: 0,
+            children: Array::default(),
         }
     }
-}
 
-impl<K, V> fmt::Debug for Dictionary<K, V> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Dictionary({})", self.length)
+    #[inline]
+    fn with(bitmap: u32, children: Self::Slice) -> Self {
+        KeptNode { bitmap, children }
+    }
+
+    #[inline]
+    fn bitmap(self) -> u32 {
+        self.bitmap
+    }
+
+    #[inline]
+    fn slice(self) -> Self::Slice {
+        self.children
+    }
+
+    #[inline]
+    fn children(self, kept: &Kept) -> &[Slot<K, V, Self>] {
+        self.children.read(kept)
     }
 }
 
-const BITS: u32 = 5;
+impl<K: Copy + 'static, V: Copy + 'static> Writer<KeptNode<K, V>> for &Kept {
+    #[inline]
+    fn reader(&self) -> &Kept {
+        self
+    }
+
+    #[inline]
+    fn make(
+        self,
+        slots: impl IntoIterator<Item = Slot<K, V, KeptNode<K, V>>>,
+    ) -> Array<Slot<K, V, KeptNode<K, V>>> {
+        Array::of(slots, self)
+    }
+
+    #[inline]
+    fn appended(
+        self,
+        slice: Array<Slot<K, V, KeptNode<K, V>>>,
+        slot: Slot<K, V, KeptNode<K, V>>,
+    ) -> Array<Slot<K, V, KeptNode<K, V>>> {
+        slice.with(slot, self)
+    }
+}
+
+impl<K: Copy + 'static, V: Copy + 'static> Clone for Dictionary<K, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<K: Copy + 'static, V: Copy + 'static> Copy for Dictionary<K, V> {}
+
+impl<K: Copy + 'static, V: Copy + 'static> Default for Dictionary<K, V> {
+    fn default() -> Self {
+        Dictionary(Trie::default())
+    }
+}
+
+impl<K: Copy + 'static, V: Copy + 'static> fmt::Debug for Dictionary<K, V> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Dictionary({})", self.0.length)
+    }
+}
 
 impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
     #[must_use]
@@ -462,18 +504,18 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
     ) -> Self {
         let mut hashed: Vec<(u64, K, V)> = entries
             .into_iter()
-            .map(|(key, value)| (WordBuildHasher::default().hash_one(key), key, value))
+            .map(|(key, value)| (trie::hash_of(&key), key, value))
             .collect();
         let length = u32::try_from(hashed.len()).expect("fewer than 2^32 keys");
-        Dictionary {
+        Dictionary(Trie {
             root: Self::built(&mut hashed, 0, kept.as_ref()),
             length,
-        }
+        })
     }
 
     /// The node at `shift` of `entries`, whose hashes agree below it.
-    /// Recursion: as `inserted`.
-    fn built(entries: &mut [(u64, K, V)], shift: u32, kept: &Kept) -> Node<K, V> {
+    /// Recursion: one level for each five bits of the hash, at most 14.
+    fn built(entries: &mut [(u64, K, V)], shift: u32, kept: &Kept) -> KeptNode<K, V> {
         let entry = |&(hash, key, value): &(u64, K, V)| Slot::Entry { hash, key, value };
         if shift >= u64::BITS {
             // Equal keys have equal hashes, so they meet here.
@@ -483,7 +525,7 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
                     "the keys of a dictionary built are distinct"
                 );
             }
-            return Node {
+            return KeptNode {
                 bitmap: 0,
                 children: Array::of(entries.iter().map(entry), kept),
             };
@@ -507,7 +549,7 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
             });
             start = end;
         }
-        Node {
+        KeptNode {
             bitmap,
             children: Array::of(slots, kept),
         }
@@ -515,80 +557,51 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
 
     #[must_use]
     pub fn len(self) -> usize {
-        self.length as usize
+        self.0.len()
     }
 
     #[must_use]
     pub fn is_empty(self) -> bool {
-        self.length == 0
+        self.0.is_empty()
     }
 
     /// The value of `key`, where it has one.
+    #[inline]
     pub fn get(self, key: &K, kept: &(impl AsRef<Kept> + ?Sized)) -> Option<V> {
-        let hash = WordBuildHasher::default().hash_one(key);
-        let mut node = self.root;
-        let mut shift = 0;
-        loop {
-            let children = node.children.read(kept);
-            let slot = if shift >= u64::BITS {
-                children
-                    .iter()
-                    .find(|slot| matches!(slot, Slot::Entry { key: kept, .. } if kept == key))?
-            } else {
-                let bit = 1u32 << ((hash >> shift) & 31);
-                if node.bitmap & bit == 0 {
-                    return None;
-                }
-                &children[(node.bitmap & (bit - 1)).count_ones() as usize]
-            };
-            match *slot {
-                Slot::Entry {
-                    key: kept, value, ..
-                } => return (kept == *key).then_some(value),
-                Slot::Node(below) => {
-                    node = below;
-                    shift += BITS;
-                }
-            }
-        }
+        self.0.get(kept.as_ref(), key)
     }
 
     /// The dictionary with `value` for `key`, in place of any it had.
     #[must_use]
+    #[inline]
     pub fn insert(self, key: K, value: V, kept: &(impl AsRef<Kept> + ?Sized)) -> Self {
-        let kept = kept.as_ref();
-        let hash = WordBuildHasher::default().hash_one(key);
-        let (root, added) = Self::inserted(self.root, 0, (hash, key, value), kept);
-        Dictionary {
-            root,
-            length: self.length + u32::from(added),
-        }
+        Dictionary(self.0.insert(kept.as_ref(), key, value))
     }
 
     /// The dictionary without `key`.
     #[must_use]
     pub fn remove(self, key: &K, kept: &(impl AsRef<Kept> + ?Sized)) -> Self {
         let kept = kept.as_ref();
-        let hash = WordBuildHasher::default().hash_one(key);
-        match Self::removed(self.root, 0, hash, key, kept) {
-            Some(root) => Dictionary {
+        let hash = trie::hash_of(key);
+        match Self::removed(self.0.root, 0, hash, key, kept) {
+            Some(root) => Dictionary(Trie {
                 root,
-                length: self.length - 1,
-            },
+                length: self.0.length - 1,
+            }),
             None => self,
         }
     }
 
     /// `node` at `shift` without `key`; none where it has no such key.
     /// A node left empty stays, and reads as holding nothing. Recursion:
-    /// as `inserted`.
+    /// one level for each five bits of the hash, at most 14.
     fn removed(
-        node: Node<K, V>,
+        node: KeptNode<K, V>,
         shift: u32,
         hash: u64,
         key: &K,
         kept: &Kept,
-    ) -> Option<Node<K, V>> {
+    ) -> Option<KeptNode<K, V>> {
         let children = node.children.read(kept);
         let without = |at: usize| {
             Array::of(
@@ -600,7 +613,7 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
             let at = children
                 .iter()
                 .position(|slot| matches!(slot, Slot::Entry { key: kept, .. } if kept == key))?;
-            return Some(Node {
+            return Some(KeptNode {
                 children: without(at),
                 ..node
             });
@@ -616,11 +629,11 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
             Slot::Node(below) => Some(Self::removed(below, shift + BITS, hash, key, kept)?),
         };
         Some(match below {
-            Some(below) if !below.children.is_empty() => Node {
-                children: Self::replaced(node.children, at, Slot::Node(below), kept),
+            Some(below) if !below.children.is_empty() => KeptNode {
+                children: trie::replaced(kept, node, at, Slot::Node(below)),
                 ..node
             },
-            _ => Node {
+            _ => KeptNode {
                 bitmap: node.bitmap & !bit,
                 children: without(at),
             },
@@ -647,7 +660,7 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
     ) -> Vec<(K, V)> {
         let mut entries = Vec::with_capacity(self.len());
         // Nodes are at most 14 deep: the stack is a node for each level.
-        let mut nodes = vec![self.root];
+        let mut nodes = vec![self.0.root];
         while let Some(node) = nodes.pop() {
             for slot in node.children.read(kept) {
                 match *slot {
@@ -664,106 +677,6 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
             "an order that ties two keys of a dictionary"
         );
         entries
-    }
-
-    /// `node` at `shift` with the entry in, and whether its key is new.
-    /// Recursion: one level for each five bits of the hash, at most 14.
-    fn inserted(
-        node: Node<K, V>,
-        shift: u32,
-        (hash, key, value): (u64, K, V),
-        kept: &Kept,
-    ) -> (Node<K, V>, bool) {
-        let entry = Slot::Entry { hash, key, value };
-        let children = node.children.read(kept);
-        if shift >= u64::BITS {
-            let found = children
-                .iter()
-                .position(|slot| matches!(slot, Slot::Entry { key: kept, .. } if *kept == key));
-            return match found {
-                Some(at) => (
-                    Node {
-                        children: Dictionary::replaced(node.children, at, entry, kept),
-                        ..node
-                    },
-                    false,
-                ),
-                None => (
-                    Node {
-                        children: node.children.with(entry, kept),
-                        ..node
-                    },
-                    true,
-                ),
-            };
-        }
-        let bit = 1u32 << ((hash >> shift) & 31);
-        let at = (node.bitmap & (bit - 1)).count_ones() as usize;
-        if node.bitmap & bit == 0 {
-            let children = if at == children.len() {
-                node.children.with(entry, kept)
-            } else {
-                Array::of(
-                    children[..at]
-                        .iter()
-                        .copied()
-                        .chain([entry])
-                        .chain(children[at..].iter().copied()),
-                    kept,
-                )
-            };
-            return (
-                Node {
-                    bitmap: node.bitmap | bit,
-                    children,
-                },
-                true,
-            );
-        }
-        let (slot, added) = match children[at] {
-            Slot::Entry { key: kept, .. } if kept == key => (entry, false),
-            Slot::Entry {
-                hash: other_hash,
-                key: other,
-                value: other_value,
-            } => {
-                let empty = Node {
-                    bitmap: 0,
-                    children: Array::new(),
-                };
-                let (below, _) =
-                    Self::inserted(empty, shift + BITS, (other_hash, other, other_value), kept);
-                let (below, _) = Self::inserted(below, shift + BITS, (hash, key, value), kept);
-                (Slot::Node(below), true)
-            }
-            Slot::Node(below) => {
-                let (below, added) = Self::inserted(below, shift + BITS, (hash, key, value), kept);
-                (Slot::Node(below), added)
-            }
-        };
-        (
-            Node {
-                children: Dictionary::replaced(node.children, at, slot, kept),
-                ..node
-            },
-            added,
-        )
-    }
-
-    fn replaced(
-        children: Array<Slot<K, V>>,
-        at: usize,
-        slot: Slot<K, V>,
-        kept: &Kept,
-    ) -> Array<Slot<K, V>> {
-        Array::of(
-            children
-                .read(kept)
-                .iter()
-                .enumerate()
-                .map(|(index, kept)| if index == at { slot } else { *kept }),
-            kept,
-        )
     }
 }
 

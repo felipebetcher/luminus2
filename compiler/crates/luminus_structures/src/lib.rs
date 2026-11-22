@@ -46,7 +46,8 @@ pub use persistent_maps::{MapNode, MapRoot, PersistentMaps};
 pub use queue::Queue;
 pub use sets::{InternedSet, InternedSets, TreapNode};
 pub use shareable::{
-    Arena, Array, Boxed, Dictionary, Filled, Handle, Interned, Kept, Shareable, Tally,
+    Arena, Array, Boxed, Dictionary, Filled, Handle, Interned, Kept, Shareable, Slot, Tally, Trie,
+    TrieNode, Writer,
 };
 pub use slots::Slots;
 pub use stack::{CROSSINGS, GrowingStack, Stacks, deeper, here, native_floor, thread_counts};
