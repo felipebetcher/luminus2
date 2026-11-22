@@ -38,6 +38,7 @@ use luminus_terms::{Declaration, Ends, Form, Kinded, Known, SequenceStatement, T
 
 use crate::World;
 use crate::holes::{Holes, keeps};
+use crate::member_facts::Now;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
@@ -332,11 +333,26 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// constructor is a value of its own; anything else waits on it.
     #[waits]
     pub fn mention(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
-        let (declaration, _) = self.declaration(global).await?.ok_or(Wrong::Undeclared)?;
+        let (declaration, natural) = loop {
+            let read = self.declaration_now(global).and_then(|declared| {
+                Ok(match declared {
+                    Ok(Some((declaration @ Declaration::Constructor { .. }, _))) => self
+                        .natural_now(global)?
+                        .map(|natural| (declaration, natural)),
+                    Ok(Some((declaration, _))) => Ok((declaration, None)),
+                    Ok(None) => Err(Wrong::Undeclared),
+                    Err(wrong) => Err(wrong),
+                })
+            });
+            match read {
+                Ok(read) => break read?,
+                Err(fact) => self.wait_for(fact).await?,
+            }
+        };
         let store = self.store();
         Ok(match declaration {
             Declaration::Former { .. } | Declaration::Constructor { .. } => {
-                self.constructed(global, instance, &[]).await?
+                self.built(global, instance, &[], natural)
             }
             _ => store.value(Node::Waits {
                 head: Head::Global(global, instance),
@@ -372,12 +388,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 instance,
                 arguments: given,
             } => {
-                let all = {
-                    let mut all = store.list(given).to_vec();
-                    all.extend_from_slice(arguments);
-                    self.freeze(&all)
+                let natural = loop {
+                    match self.natural_now(global) {
+                        Ok(natural) => break natural?,
+                        Err(fact) => self.wait_for(fact).await?,
+                    }
                 };
-                self.constructed(global, instance, all).await?
+                let mut all = store.list(given).to_vec();
+                all.extend_from_slice(arguments);
+                self.built(global, instance, &all, natural)
             }
             Node::Waits { head, spine } => store.value(Node::Waits {
                 head,
@@ -418,7 +437,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::Rigid {
                 global, arguments, ..
             } => {
-                let parameters = self.parameters_of_constructor(global).await?;
+                let parameters = loop {
+                    match self.parameters_now(global) {
+                        Ok(parameters) => break parameters?,
+                        Err(fact) => self.wait_for(fact).await?,
+                    }
+                };
                 *store
                     .list(arguments)
                     .get(parameters as usize + field as usize)
@@ -473,19 +497,28 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// arguments of a value of it that are no fields.
     #[waits]
     pub fn parameters_of_constructor(self, constructor: Global) -> Result<u32, Wrong> {
-        let Some((Declaration::Constructor { former, .. }, _)) =
-            self.declaration_whole(constructor).await?
+        loop {
+            match self.parameters_now(constructor) {
+                Ok(parameters) => return parameters,
+                Err(fact) => self.wait_for(fact).await?,
+            }
+        }
+    }
+
+    /// `parameters_of_constructor`, read at once (`Now`).
+    pub(crate) fn parameters_now(self, constructor: Global) -> Now<u32> {
+        let Ok(Some((Declaration::Constructor { former, .. }, _))) = self.whole_now(constructor)?
         else {
-            return Err(Wrong::Malformed);
+            return Ok(Err(Wrong::Malformed));
         };
         let former = Global {
             source: constructor.source,
             member: former,
         };
-        match self.declaration_whole(former).await? {
-            Some((Declaration::Former { parameters, .. }, _)) => Ok(parameters),
+        Ok(match self.whole_now(former)? {
+            Ok(Some((Declaration::Former { parameters, .. }, _))) => Ok(parameters),
             _ => Err(Wrong::Malformed),
-        }
+        })
     }
 
     /// The `match` of `closure` on `scrutinee`: the branch of its
@@ -499,9 +532,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             .rigid_parts(scrutinee)
             .map(|(global, _, arguments)| (global, self.freeze(&arguments)));
         if let Some((global, arguments)) = parts {
-            let Some((Declaration::Constructor { number, .. }, _)) =
-                self.declaration_whole(global).await?
-            else {
+            let declared = loop {
+                match self.whole_now(global) {
+                    Ok(declared) => break declared?,
+                    Err(fact) => self.wait_for(fact).await?,
+                }
+            };
+            let Some((Declaration::Constructor { number, .. }, _)) = declared else {
                 return Err(Wrong::Malformed);
             };
             return self.branch_value(closure, number, arguments).await;
@@ -718,8 +755,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                             .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
                         {
                             Some((global, arguments)) => {
-                                let Some((Declaration::Constructor { number, .. }, _)) =
-                                    self.declaration_whole(global).await?
+                                let declared = loop {
+                                    match self.whole_now(global) {
+                                        Ok(declared) => break declared?,
+                                        Err(fact) => self.wait_for(fact).await?,
+                                    }
+                                };
+                                let Some((Declaration::Constructor { number, .. }, _)) = declared
                                 else {
                                     return Err(Wrong::Malformed);
                                 };

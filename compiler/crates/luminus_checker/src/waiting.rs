@@ -191,6 +191,17 @@ impl Reader<'_, '_> {
         READS.with(|reads| first_reads(&self.world.store, &reads.borrow()[floor + mark..]))
     }
 
+    /// The answer of `wanted` where the rule has received it, read as
+    /// `reply` reads it; none where it has not.
+    pub(crate) fn held(self, wanted: Wanted) -> Option<ValueId> {
+        let world = self.world;
+        let held = self
+            .region
+            .state(|computing: &mut Computing| computing.replies.get(&wanted, &world.kept))?;
+        READS.with(|reads| reads.borrow_mut().push(wanted));
+        Some(held)
+    }
+
     /// The answer of `wanted`, in a run: as the rule received it, or, where
     /// it holds no reply to it, asked, and waited for in place. A refusal
     /// of it is the rule's (`Wrong::Refused`).

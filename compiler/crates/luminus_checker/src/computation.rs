@@ -142,7 +142,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         spine: Spine,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let body = match self.declaration(global).await? {
+        let declared = loop {
+            match self.declaration_now(global) {
+                Ok(declared) => break declared?,
+                Err(fact) => self.wait_for(fact).await?,
+            }
+        };
+        let body = match declared {
             Some((Declaration::Definition { body, .. }, source)) if self.unfolds(global) => {
                 Some((body, source))
             }

@@ -35,7 +35,7 @@ use luminus_terms::{Declaration, Form, Known, NumberOf, Operation};
 use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
 use crate::evaluate::Reader;
-use crate::member_facts::{MemberFact, Reading};
+use crate::member_facts::Now;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
 use crate::world::Wrong;
 
@@ -89,12 +89,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         global: Global,
     ) -> Result<Option<(Global, u32)>, Wrong> {
-        let declared = match self.world.reading_whole(global, MemberFact::Signature) {
-            Reading::Read(read) => read,
-            Reading::Waits(fact) => self.world.told_whole(self.region, global, fact).await?,
+        loop {
+            match self.natural_now(global) {
+                Ok(natural) => return natural,
+                Err(fact) => self.wait_for(fact).await?,
+            }
+        }
+    }
+
+    /// `natural_of_constructor`, read at once (`Now`).
+    pub(crate) fn natural_now(self, global: Global) -> Now<Option<(Global, u32)>> {
+        let declared = match self.whole_now(global)? {
+            Ok(declared) => declared,
+            Err(wrong) => return Ok(Err(wrong)),
         };
         let block = self.world.source(global.source);
-        Ok(match declared {
+        Ok(Ok(match declared {
             Some((Declaration::Constructor { former, number, .. }, _))
                 if block.known(former) == Some(Known::Natural) =>
             {
@@ -105,7 +115,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Some((natural, number))
             }
             _ => None,
-        })
+        }))
     }
 
     /// `global` applied to `arguments`, where `natural` is what

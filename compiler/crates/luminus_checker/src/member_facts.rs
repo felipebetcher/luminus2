@@ -192,21 +192,79 @@ impl World<'_> {
     }
 }
 
+/// What a read gives at once, with no waiting call: its answer, or the
+/// fact of the block it waits on. A waiting caller waits on the fact
+/// (`Reader::wait_for`) and reads again, which then finds the fact among
+/// the replies of its rule: a block whose terms are all written spends no
+/// waiting call on what it reads of its declarations.
+pub(crate) type Now<T> = Result<Result<T, Wrong>, MemberFact>;
+
 impl<'w, 'b> Reader<'w, 'b> {
     /// The declaration of a member, as the clock lets the reader see it,
     /// with the source its terms are in: none for a member not declared
     /// yet. In a run, waiting on the fact where `World::reading` says so.
     #[luminus_rules::waits]
     pub fn declaration(self, global: Global) -> Result<Option<(Declaration, Source)>, Wrong> {
-        match self.world.reading(self.clock, global) {
-            Reading::Read(read) => Ok(read),
-            Reading::Waits(fact) => {
-                let told = Told::of(self.reply(crate::waiting::Wanted::Member(fact)).await?);
-                self.world
-                    .seen(global.member, self.clock, self.world.told(told))
-                    .map(Some)
+        loop {
+            match self.declaration_now(global) {
+                Ok(read) => return read,
+                Err(fact) => self.wait_for(fact).await?,
             }
         }
+    }
+
+    /// `declaration`, read at once (`Now`).
+    pub(crate) fn declaration_now(self, global: Global) -> Now<Option<(Declaration, Source)>> {
+        match self.world.reading(self.clock, global) {
+            Reading::Read(read) => Ok(Ok(read)),
+            Reading::Waits(fact) => {
+                let told = self.held_fact(fact)?;
+                Ok(self.world.seen(global.member, self.clock, told).map(Some))
+            }
+        }
+    }
+
+    /// All a block states of a member, past the clock, with the source
+    /// its terms are in, waiting on its signature where it waits
+    /// (`World::reading_whole`).
+    #[luminus_rules::waits]
+    pub(crate) fn declaration_whole(
+        self,
+        global: Global,
+    ) -> Result<Option<(Declaration, Source)>, Wrong> {
+        loop {
+            match self.whole_now(global) {
+                Ok(read) => return read,
+                Err(fact) => self.wait_for(fact).await?,
+            }
+        }
+    }
+
+    /// `declaration_whole`, read at once (`Now`).
+    pub(crate) fn whole_now(self, global: Global) -> Now<Option<(Declaration, Source)>> {
+        match self.world.reading_whole(global, MemberFact::Signature) {
+            Reading::Read(read) => Ok(Ok(read)),
+            Reading::Waits(fact) => Ok(self
+                .held_fact(fact)?
+                .ok_or(Wrong::RestsOn(global.member))
+                .map(Some)),
+        }
+    }
+
+    /// What `fact` holds, where the rule has received it; the fact
+    /// otherwise.
+    fn held_fact(self, fact: MemberFact) -> Result<Option<(Declaration, Source)>, MemberFact> {
+        match self.held(crate::waiting::Wanted::Member(fact)) {
+            Some(told) => Ok(self.world.told(Told::of(told))),
+            None => Err(fact),
+        }
+    }
+
+    /// Waits for `fact`, which the rule then holds among its replies.
+    #[luminus_rules::waits]
+    pub(crate) fn wait_for(self, fact: MemberFact) -> Result<(), Wrong> {
+        self.reply(crate::waiting::Wanted::Member(fact)).await?;
+        Ok(())
     }
 }
 
@@ -232,22 +290,6 @@ impl World<'_> {
             return Reading::Waits(fact(global.member));
         }
         Reading::Read(self.source(global.source).table_declaration(global.member))
-    }
-}
-
-impl<'w, 'b> Reader<'w, 'b> {
-    /// All a block states of a member, past the clock, with the source
-    /// its terms are in, waiting on its signature where it waits
-    /// (`World::reading_whole`).
-    #[luminus_rules::waits]
-    pub(crate) fn declaration_whole(
-        self,
-        global: Global,
-    ) -> Result<Option<(Declaration, Source)>, Wrong> {
-        match self.world.reading_whole(global, MemberFact::Signature) {
-            Reading::Read(read) => Ok(read),
-            Reading::Waits(fact) => self.world.told_whole(self.region, global, fact).await,
-        }
     }
 }
 
