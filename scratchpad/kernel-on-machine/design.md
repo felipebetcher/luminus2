@@ -246,9 +246,10 @@ the call turns around.
     errata show the general rule has been wrong in print;
   - of two holes, the one made deeper is solved.
 
-  Anything else waits on the holes that block it. It is ported from
-  `luminus_elaborator/src/unify.rs`, which has each of these
-  (`holes.md`).
+  Anything else waits on the holes that block it. It is written from
+  the language (`language/syntax.md`, Unification) and the research
+  (`holes.md`). `luminus_elaborator/src/unify.rs` has each of these, and
+  is one reading of them, not the one to copy.
 - **A comparison either restricts or tests.** `fits` and `same`
   require: a mismatch is a conflict of the attempt, which no rule sees;
   only an attempt turns it into a refusal, and it drops what it told. A
@@ -290,6 +291,29 @@ the call turns around.
 - **A hole is read by its head.** A rule that would ask whether a hole
   is at least a value reads its head with `Final` and compares by the
   language's rule.
+
+### The store of terms that grows
+
+- **Where the terms are written.** The elaborator writes terms into a
+  store of the block's world that grows: term nodes kept once by shape
+  (`luminus_structures::Interned`), pushed through `&`, as the store of
+  values is. A term once written never changes. A hole stands in it as
+  `Form::Unknown { unknown, under }`, its `unknown` a cell of the engine.
+- **How the checker reads it.** It reads it as it reads a block, through
+  a source of its own beside the block in work and the blocks imported.
+  There is one `Form` for every source, whose unknown is a cell; a frozen
+  block holds none, by type (`Read for Block` has `Unknown = Never`).
+- **What is kept beside each hole.** The node of the source it stands
+  for, which faults read. The term holds no place.
+- **Freezing.** Once the block's work has settled, every hole is bound,
+  and the block is frozen: each definition's term is written again into
+  a `TermBuilder`, every hole read through. Reading a hole through is
+  the quote of its value, which glued evaluation keeps folded, so it
+  gives the term as it was written. The frozen `Block` has
+  `Unknown = Never` by type, and is what the blocks after it read.
+  - **Cost:** the size of the terms, and of the values read through.
+  - A hole still open is a stuck group the engine has refused, so
+    freezing never meets one.
 
 ### Nothing reads what is not known yet
 
@@ -487,9 +511,11 @@ member. The suite's programs and the oracle's mutants are the blocks.
 
 The elaborator is measured the same way against the elaborator of
 today: for each definition, the code and place of its fault, or that it
-stands, and the block it writes admitted by the checker. A difference
-the language's two decisions make on purpose is listed per program; any
-other is a defect of the new one.
+stands, and the block it writes admitted by the checker. The elaborator
+of today is read for what it found, and copied in nothing: where the two
+differ, the language decides. A difference is a defect of the new one,
+or of the old one, whose test then changes, and each is listed per
+program with the rule that decides it.
 
 ## The order of the work
 
@@ -528,7 +554,7 @@ kernel of today:
       `luminus_elaboration`, beside the elaborator of today:
       - a rule for each kind of node, which reads the node against the
         type asked, writes its term and requires the hole to be it;
-      - the rule for `Unify`, ported from `luminus_elaborator/src/unify.rs`;
+      - the rule for `Unify`;
       - the node of each hole, kept beside it, for faults;
       - a definition that fails run again in the order of the source.
 
