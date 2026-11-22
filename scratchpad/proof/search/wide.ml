@@ -1282,6 +1282,16 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
     [ (10, try_ (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
       (22, on (fun a _ r -> Ask (AtLeast (Made a, lst nat), fun _ -> tell r 1 (ret 0))));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun _ u _ -> tell u nat)) ], Answers 1;
+    "7. a reducible part kept as the producer's hole: ?a = List(?r), ?r = f(?y), f(Bool) = Nat; ?a = List(Nat), ?y = Bool",
+    [ (10, try_ (giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret)));
+      (20, eq (fun a r _ -> tell a (lst r)));
+      (21, on (fun _ r y -> head y (fun h -> tell r (if h = bool then nat else bool) (ret 0))));
+      (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y bool)) ], Answers nat;
+    "7b. the same, ?y = Nat, so f(?y) = Bool: refused against List(Nat)",
+    [ (10, try_ (giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret)));
+      (20, eq (fun a r _ -> tell a (lst r)));
+      (21, on (fun _ r y -> head y (fun h -> tell r (if h = bool then nat else bool) (ret 0))));
+      (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y nat)) ], Refuses;
     "6a. in an attempt, ?l made in it = List(?a) and = List(Nat): waits for ?a = Nat outside",
     [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
        Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret))),

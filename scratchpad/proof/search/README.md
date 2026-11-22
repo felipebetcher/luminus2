@@ -159,6 +159,7 @@ is the finding, and is made smaller, not given longer. It runs:
     the commit that fixes it.
   - each family below, cut to its share, checking criteria 3, 4 and 5
     and the invariants, with local confluence on `bare` and `witness`;
+  - the programs of the holes' store, by hand and 60 at random (below);
   - a random search, seed 1, 200 draws: every verb, a try or none,
     rounds, holes made by the frame, checks beside, rules that go on
     after a refusal. Each draw is run in every order, with every check, up
@@ -365,6 +366,35 @@ The orders of items are where B3 shows. M takes items by the text, so
 the first and second B3 programs differ only by the text: answer, then
 refused. Under B3 the order would be the order the checks were kept. In
 the third program that follows the schedule, so the verdict would too.
+
+## The holes' store (`wide holes`)
+
+`./wide holes` runs, on the machine in every order, with local
+confluence and the invariants, the programs of the holes as a store of
+equations joined by unification (`../Machine.v`, "the holes"). Values
+are terms: a head over arguments, one number for each term
+(`codes.ml`). The holes are given to checks, each a task beside the
+others, through slot 0 of the scope. By hand, each with its verdict:
+two producers that agree below the head (`?a = List(?U)`, `?a =
+List(Nat)`), clashes at and below the head, chains of holes, cycles of
+one, two and three holes, a reader of the head of `?a.0` and `?a.1`
+before anything is known, entailment read by `AtLeast`, a part kept as
+the producer's own hole and reduced once the holes it reads have heads,
+and attempts: holes made in them against holes made outside, kept,
+refused, refused as stuck, producers inside on holes made inside or
+outside. At random (`DRAWS`, 400 by default, seed 7): three holes, two
+producers of one or two equations of atoms, `List`, `Pair` and the
+holes; half read a head after them, against a reference unifier; half
+add a hole made in an attempt and two producers inside it, with no
+verdict asked but one in every order.
+
+On the commit of this text, 1,000 random programs and the 26 by hand:
+one verdict in every order and the expected one, 5.9 million pairs of
+steps each meeting within one step each, the invariants on 1.04
+million states, 12 programs cut short at 5,000 states. The checks fail
+where they should: a `Final` of a hole that gives the value it is bound
+to in place of its head ends two ways on "the reader of `?a`"; without
+the occurs check the cycles do not end.
 
 ## `Asks` against its derived form (`asks.ml`)
 
