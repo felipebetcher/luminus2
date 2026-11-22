@@ -124,6 +124,12 @@ let rec conv mode env sd p =
   | PDefine (v, body, k) ->
       Put (Define (0, value env v), go env (sd + 1) body, fun r -> go ((match r with Ok x -> x | Refused d -> d) :: env) sd k)
   | PCheckIn (q, v, k) -> Check (q, [ 0 ], value env v, go env sd k)
+  | PGive v -> Ret (Ok (value env v))
+  | PRefuseOf v -> Ret (Refused (value env v))
+  | PSame (a, b, yes, no) -> if value env a = value env b then go env sd yes else go env sd no
+  | PCheckAt (q, l, v, k) -> Check (q, [ l ], value env v, go env sd k)
+  | PDefineOr (v, body, ok, no) ->
+      Put (Define (0, value env v), go env (sd + 1) body, fun r -> match r with Ok x -> go (x :: env) sd ok | Refused d -> go (d :: env) sd no)
   | PPut (pe, body, k) ->
       Put ((match pe with PBind -> Bind 0 | PContext -> Context (0, Some 1)), go env (match pe with PBind -> sd + 1 | PContext -> sd) body,
            fun r -> go ((match r with Ok x -> x | Refused d -> d) :: env) sd k)
@@ -411,9 +417,10 @@ let sweeps = [
      questions each of two *)
   "blocks", (fun () -> [ (block_kind 0, List.filter (fun p -> let rec has = function
                              | PAsk (QRuled k, a, b) -> k >= 60 || has a || has b
-                             | PAsk (_, a, b) | PAttempt (a, _, b) | PPut (_, a, b) | PDefine (_, a, b) -> has a || has b
-                             | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) -> has c
-                             | PRet _ | PRefuse _ -> false in has p) (up_to { wide with kinds = [ 60; 61; 62; 63 ] } 3));
+                             | PAsk (_, a, b) | PAttempt (a, _, b) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> has a || has b
+                             | PDefineOr (_, a, b, c) -> has a || has b || has c
+                             | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) | PCheckAt (_, _, _, c) -> has c
+                             | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> false in has p) (up_to { wide with kinds = [ 60; 61; 62; 63 ] } 3));
                          (6, up_to { wide with kinds = [ 0 ] } 2); (7, [ PTell (Own (0, 0), Lit 1, ok 1); PAsk (QAtLeast (Own (0, 1), Lit 1), ok 1, PRet None) ]);
                          (2, [ ok 1 ]) ]);
   (* two questions asked at once: the first every program of up to three

@@ -36,9 +36,13 @@ let final f v = match fact_of_code f with Owned (_, 1) -> v = 3 | Owned _ -> v >
 let decl ?assumed ?(law = One) stage = { law_of = law; join_of = (fun a b -> note_codes ~bits:false a b; Some (max a b)); passes = (fun _ -> true); assumed; stage }
 (* 0 propagates; 1 and 4 are of stage 1; 2 asks itself, assuming 0; 3 is
    every contribution of 0 and 2, joined; 5 propagates, and its answers
-   join only where equal. *)
+   join only where equal. The programs of the holes' store ask 25, 26 and
+   40 to 49, which ask themselves, assuming 0, and 30 and 50 to 59, of
+   stage 1. *)
 let declare k = match k with
-  | 1 | 4 -> decl 1 | 2 -> decl ~assumed:0 0 | 3 -> decl ~law:Every 0
+  | 1 | 4 | 30 -> decl 1 | 2 | 25 | 26 -> decl ~assumed:0 0 | 3 -> decl ~law:Every 0
+  | k when k >= 40 && k < 50 -> decl ~assumed:0 0
+  | k when k >= 50 && k < 60 -> decl 1
   | 5 -> { (decl 0) with join_of = (fun a b -> if a = b then Some a else None) }
   | _ -> decl 0
 (* A contribution's question is checked with the join's unit first, then
@@ -51,8 +55,8 @@ type system = (int * p) list
    block's rule is its work, with no try around it. *)
 let bare = 99
 let rule_of (sys : system) k = match List.assoc_opt k sys with
-  | Some w when k >= 10 && List.assoc_opt bare sys = Some (PRet None) -> prog [] w
-  | Some w when k >= 10 -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
+  | Some w when is_block k && List.assoc_opt bare sys = Some (PRet None) -> prog [] w
+  | Some w when is_block k -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
   | Some w -> prog [] w
   | None -> if k = 3 then every else Ret (Ok 0)
 let lang sys = { improve; final; whole = (fun _ -> None); rule = rule_of sys; declare }
@@ -64,7 +68,7 @@ let show_fact f = match fact_of_code f with
   | Made n -> Printf.sprintf "cell%d" n
 let show_facts fs = "{" ^ String.concat ", " (List.map (fun (f, v) -> show_fact f ^ "=" ^ string_of_int v) fs) ^ "}"
 let show_sys sys = String.concat "; " (List.map (fun (k, w) -> Printf.sprintf "%s := %s"
-    (if k = 99 then "bare" else if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (show w)) sys)
+    (if k = 99 then "bare" else if is_block k then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (show w)) sys)
 
 (* How a run ended: each block's verdict, the blocks' facts, and the log. *)
 type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list;
@@ -801,7 +805,15 @@ let check_invariants ?l name (m : machine) =
 let dump : out_channel option ref = ref None
 let rec tree v =
   let code = Hashtbl.find_opt Codes.back in
-  if v < Codes.offset then string_of_int v
+  let term v = Codes.parts v <> None in
+  if v >= Codes.term_base then
+    match Codes.parts v with
+    | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ tree a) args))
+    (* a few more than a term: terms are 16 apart *)
+    | None -> match List.find_opt (fun k -> term (v - k)) (List.init 15 (fun k -> k + 1)) with
+      | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (tree (v - k)) (List.init k Fun.id)
+      | None -> by_codes := true; Printf.sprintf "(raw %d)" v
+  else if v < Codes.offset then string_of_int v
   else match code v with
     (* a code is made after its parts; one that is not came from a value
        that met a code by chance *)
@@ -817,12 +829,15 @@ let dump_fact f = match fact_of_code f with
   | Made c -> Printf.sprintf "(cell %s)" (tree c)
 let rec sv = function
   | Lit n -> Printf.sprintf "(lit %d)" n | Var i -> Printf.sprintf "(var %d)" i
-  | Term (h, args) -> Printf.sprintf "(term %d %s)" h (String.concat " " (List.map sv args))
+  | Term (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ sv a) args))
+  | Part (i, j) -> Printf.sprintf "(part %d %d)" i j
 let sf = function Own (b, n) -> Printf.sprintf "(own %d %d)" b n | Cell i -> Printf.sprintf "(cell %d)" i | Coded i -> Printf.sprintf "(coded %d)" i
+  | Named v -> Printf.sprintf "(named %s)" (sv v)
 let sq = function
   | QFinal f -> "(final " ^ sf f ^ ")" | QAtLeast (f, v) -> Printf.sprintf "(at-least %s %s)" (sf f) (sv v)
   | QHole -> "hole" | QName -> "name" | QRuled k -> Printf.sprintf "(ruled %d)" k
   | QDepth -> "depth" | QForce -> "force" | QValue -> "value" | QRuledIn k -> Printf.sprintf "(ruled-in %d)" k
+  | QRuledAt (k, l) -> Printf.sprintf "(ruled-at %d %d)" k l
 let rec sp = function
   | PRet (Some v) -> Printf.sprintf "(ok %d)" v | PRet None -> "refused" | PRefuse d -> Printf.sprintf "(refuse %d)" d
   | PAsk (q, a, b) -> Printf.sprintf "(ask %s %s %s)" (sq q) (sp a) (sp b)
@@ -832,6 +847,11 @@ let rec sp = function
   | PAttempt (b, a, c) -> Printf.sprintf "(attempt %s %s %s)" (sp b) (sp a) (sp c)
   | PDefine (v, b, k) -> Printf.sprintf "(define %s %s %s)" (sv v) (sp b) (sp k)
   | PPut (pe, b, k) -> Printf.sprintf "(put %s %s %s)" (match pe with PBind -> "bind" | PContext -> "context") (sp b) (sp k)
+  | PGive v -> Printf.sprintf "(give %s)" (sv v)
+  | PRefuseOf v -> Printf.sprintf "(refuse-of %s)" (sv v)
+  | PSame (a, b, y, n) -> Printf.sprintf "(same %s %s %s %s)" (sv a) (sv b) (sp y) (sp n)
+  | PCheckAt (q, l, v, k) -> Printf.sprintf "(check-at %d %d %s %s)" q l (sv v) (sp k)
+  | PDefineOr (v, b, y, n) -> Printf.sprintf "(define-or %s %s %s %s)" (sv v) (sp b) (sp y) (sp n)
 (* How a machine ended: the verdicts and the blocks' facts in Root; the
    facts waited on; what the tries met. *)
 let dump_ending blocks (m : machine) =
@@ -847,8 +867,10 @@ let dump_ending blocks (m : machine) =
       | Clash (f, v) -> Some (Printf.sprintf "clash %s %s" (dump_fact f) (tree v))
       | Unmet (q, a) -> Some (Printf.sprintf "unmet %d %s" q (tree a))
       | Gave d -> Some (Printf.sprintf "gave %s" (tree d)) | Waited _ -> None
-      | Unequal (a, b) -> Some (Printf.sprintf "unequal %s %s" (tree a) (tree b))
-      | Cycle (x, v) -> Some (Printf.sprintf "cycle %d %s" x (tree v))
+      (* an equation's two values in the order of their text: the machine
+         orders them by codes the table gave out *)
+      | Unequal (a, b) -> let a, b = tree a, tree b in Some (Printf.sprintf "unequal %s %s" (min a b) (max a b))
+      | Cycle (x, v) -> Some (Printf.sprintf "cycle %s %s" (tree x) (tree v))
       | FedBack (f, _, _) -> Some (Printf.sprintf "fed-back %s" (dump_fact f))) in
   let list name items = "(" ^ String.concat " " (name :: items) ^ ")" in
   (list "verdicts" (List.map verdict blocks) ^ " " ^ list "owned" (List.sort compare owned), list "waited" waited, list "met" met)
@@ -976,15 +998,17 @@ let by_design = ref false
    in Design.v as in the machine, and are left undecided. *)
 let rec owned_read = function
   | PAsk ((QFinal (Own (c, _)) | QAtLeast (Own (c, _), _)), a, b) -> c :: owned_read a @ owned_read b
-  | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) -> owned_read a @ owned_read b
-  | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) -> owned_read c
-  | PRet _ | PRefuse _ -> []
+  | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> owned_read a @ owned_read b
+  | PDefineOr (_, a, b, c) -> owned_read a @ owned_read b @ owned_read c
+  | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) | PCheckAt (_, _, _, c) -> owned_read c
+  | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> []
 let rec kinds_asked = function
-  | PAsk ((QRuled k | QRuledIn k), a, b) -> k :: kinds_asked a @ kinds_asked b
-  | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) -> kinds_asked a @ kinds_asked b
+  | PAsk ((QRuled k | QRuledIn k | QRuledAt (k, _)), a, b) -> k :: kinds_asked a @ kinds_asked b
+  | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> kinds_asked a @ kinds_asked b
+  | PDefineOr (_, a, b, c) -> kinds_asked a @ kinds_asked b @ kinds_asked c
   | PTell (_, _, c) -> kinds_asked c
-  | PCheck (k, _, c) | PCheckIn (k, _, c) -> k :: kinds_asked c
-  | PRet _ | PRefuse _ -> []
+  | PCheck (k, _, c) | PCheckIn (k, _, c) | PCheckAt (k, _, _, c) -> k :: kinds_asked c
+  | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> []
 let blocks_read (sys : system) b =
   let rec reach seen = function
     | [] -> seen
@@ -1372,221 +1396,220 @@ let freezing : (string * lang * expected) list =
 (* ------------------------------------------------------------ holes as a store of equations *)
 
 (* Programs of the holes' store (Machine.v, "the holes"), each run in every
-   order of its steps. A block's try makes holes and gives them, as a term
-   over them in slot 0 of its scope, to checks: each a task of its own,
-   beside the others. The try then reads what it reads; its verdict is
-   that answer, or a refusal. *)
+   order of its steps. A block makes holes and gives them, as a term over
+   them in slot 0 of its scope, to checks: each a task of its own, beside
+   the others. The block then reads what it reads; its verdict is that
+   answer, or a refusal.
+
+   The programs are data (lang.ml), so the corpus holds them as it holds
+   every system. Each is built at a depth of results: a hole or a value is
+   a function of the depth where it is read, which names a result by its
+   level, and a continuation is handed the level of the result it gets. *)
 let list_ = 7 and pair = 8 and nat = 3 and bool = 4 and holds = 9
-let t h args = Codes.make h args
-let ret v = Ret (Ok v)
-let rec holes n k = if n = 0 then k [] else
-    Ask (NewCell Hole, fun r -> match r with Ok h -> holes (n - 1) (fun hs -> k (h :: hs)) | Refused d -> Ret (Refused d))
-let given k = Ask (ValueAt 0, fun r -> match r with
-    | Ok c -> (match Codes.parts (c - 1) with Some (_, hs) -> k hs | None -> Ret (Refused 7))
-    | Refused d -> Ret (Refused d))
-let tell x v k = Tell (Made x, v, k)
-let head x k = Ask (Final (Made x), fun r -> match r with Ok h -> k h | Refused d -> Ret (Refused d))
+type built = int -> p
+type named = int -> value
+let at l : named = fun d -> Var (d - 1 - l)
+let lit n : named = fun _ -> Lit n
+let t h (args : named list) : named = fun d -> Term (h, List.map (fun a -> a d) args)
+let lst x = t list_ [ x ]
+let ask q (ok : named -> built) (no : named -> built) : built = fun d -> PAsk (q d, ok (at d) (d + 1), no (at d) (d + 1))
+let ret (x : named) : built = fun d -> PGive (x d)
+let retn n : built = fun _ -> PRet (Some n)
+let refuse n : built = fun _ -> PRefuse n
+let refuse_of (x : named) : built = fun d -> PRefuseOf (x d)
+let same (a : named) (b : named) (yes : built) (no : built) : built = fun d -> PSame (a d, b d, yes d, no d)
+let attempt (body : built) ok no : built = fun d -> PAttempt (body d, ok (at d) (d + 1), no (at d) (d + 1))
+let define_or (x : named) (body : built) ok no : built = fun d -> PDefineOr (x d, body d, ok (at d) (d + 1), no (at d) (d + 1))
+let check_at q l (k : built) : built = fun d -> PCheckAt (q, l, Lit 0, k d)
+let tell (x : named) (v : named) (k : built) : built = fun d -> PTell (Named (x d), v d, k d)
+let head (x : named) k = ask (fun d -> QFinal (Named (x d))) k refuse_of
+let at_least (x : named) (v : named) k = ask (fun d -> QAtLeast (Named (x d), v d)) k (fun _ -> k (lit 0))
+let ruled_at q l k no = ask (fun _ -> QRuledAt (q, l)) k no
+let rec holes n k = if n = 0 then k [] else ask (fun _ -> QHole) (fun h -> holes (n - 1) (fun hs -> k (h :: hs))) refuse_of
+(* The [n] holes given in slot 0 of the scope: the parts of the term there. *)
+let given n (k : named list -> built) : built = fun d ->
+  PAsk (QValue, k (List.init n (fun j d' -> Part (d' - 1 - d, j))) (d + 1), PRefuseOf (Var 0))
 (* The head at a path: each head read, then its arguments read through
    holes of the reader's own, which a tell of the head over them binds. *)
 let rec head_at x path k = match path with
   | [] -> head x k
   | i :: rest -> head x (fun h ->
-      let arity = if h = pair then 2 else if h = list_ then 1 else 0 in
-      if i >= arity then Ret (Refused 8)
-      else holes arity (fun xs -> tell x (t h xs) (head_at (List.nth xs i) rest k)))
+      let go h' arity = if i >= arity then refuse 8 else holes arity (fun xs -> tell x (t h' xs) (head_at (List.nth xs i) rest k)) in
+      same h (lit pair) (go pair 2) (same h (lit list_) (go list_ 1) (refuse 8)))
 (* [n] holes given to the checks of [qs], then [last] on them. *)
 let giving n qs last = holes n (fun hs ->
-    Put (Define (0, t holds hs), List.fold_right (fun q k -> Check (q, [0], 0, k)) qs (last hs), fun r -> Ret r))
-let try_ body = Attempt (body, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
-let on k = given (fun hs -> k (List.nth hs 0) (List.nth hs (min 1 (List.length hs - 1))) (List.nth hs (min 2 (List.length hs - 1))))
-(* q25 asks itself, assuming 0. *)
-(* q30 is of stage 1: a rule of it opens trials. *)
-let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun q -> if q = 25 || q = 26 then decl ~assumed:0 0 else if q = 30 then decl 1 else decl 0);
-                         rule = (fun q -> match List.assoc_opt q rules with Some p -> p | None -> ret 0) }
+    define_or (t holds hs) (List.fold_right (fun q k -> check_at q 0 k) qs (last hs)) ret refuse_of)
+(* The first three holes given, of those of a term of three or fewer: a
+   rule names only as many as it is given. *)
+let on k = given 3 (fun hs -> k (List.nth hs 0) (List.nth hs 1) (List.nth hs 2))
+(* A question that asks itself: its first run, from 0, and the next. *)
+let round q first again = ruled_at q 0 (fun r -> same r (lit 0) first (again r)) refuse_of
+let asks q k = ruled_at q 0 k refuse_of
+(* q25 and q26 ask themselves, assuming 0; q30 is of stage 1: a rule of it
+   opens trials (`declare`). *)
 type holes_expect = Answers of int | Refuses
-let holes_programs : (string * (int * prog) list * holes_expect) list =
-  let lst x = t list_ [ x ] in
-  let eq f = on (fun a b c -> f a b c (ret 0)) in
+let holes_programs : (string * (int * built) list * holes_expect) list =
+  let eq f = on (fun a b c -> f a b c (retn 0)) in
+  let nat = lit nat and bool = lit bool in
+  let or_99 body = attempt body ret (fun _ -> retn 99) in
   [ "T1. a trial of a later stage decides ?a, made in its frame, and nothing else does",
-    [ (10, try_ (giving 1 [ 24; 30 ] (fun _ -> ret 5)));
-      (24, on (fun a _ _ -> head a (fun h -> if h = nat then ret 0 else Ret (Refused 3))));
-      (30, on (fun a _ _ -> Attempt (tell a nat (ret 0), fun _ -> ret 0))) ], Answers 5;
+    [ (10, giving 1 [ 24; 30 ] (fun _ -> retn 5));
+      (24, on (fun a _ _ -> head a (fun h -> same h nat (retn 0) (refuse 3))));
+      (30, on (fun a _ _ -> attempt (tell a nat (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 5;
     "T2. a search of two trials: ?a = Bool is refused by a check of the frame, ?a = Nat is kept",
-    [ (10, try_ (giving 1 [ 24; 30 ] (fun _ -> ret 5)));
-      (24, on (fun a _ _ -> head a (fun h -> if h = nat then ret 0 else Ret (Refused 3))));
-      (30, on (fun a _ _ -> Attempt (tell a bool (ret 0), fun r -> match r with
-                 | Ok _ -> ret 0 | Refused _ -> Attempt (tell a nat (ret 0), fun _ -> ret 0)))) ], Answers 5;
+    [ (10, giving 1 [ 24; 30 ] (fun _ -> retn 5));
+      (24, on (fun a _ _ -> head a (fun h -> same h nat (retn 0) (refuse 3))));
+      (30, on (fun a _ _ -> attempt (tell a bool (retn 0)) (fun _ -> retn 0)
+                 (fun _ -> attempt (tell a nat (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)))) ], Answers 5;
     "1. two producers, ?a = List(?U) and ?a = List(Nat): ?U = Nat",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret)));
-      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers nat;
+    [ (10, giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers 3;
     "1b. the same, the reader of ?U a check beside them",
-    [ (10, try_ (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
+    [ (10, giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)));
-      (22, on (fun _ u r -> head u (fun h -> tell r h (ret 0)))) ], Answers nat;
+      (22, on (fun _ u r -> head u (fun h -> tell r h (retn 0)))) ], Answers 3;
     "1c. the same, the reader of ?a: its head, List",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret)));
+    [ (10, giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers list_;
     "2. a clash, ?a = List(?U) and ?a = Nat: refused",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret)));
+    [ (10, giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a nat)) ], Refuses;
     "2b. a clash below the head, ?a = List(Bool) and ?a = List(Nat): refused",
-    [ (10, try_ (giving 1 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret)));
+    [ (10, giving 1 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret));
       (20, eq (fun a _ _ -> tell a (lst bool))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Refuses;
     "3. a chain, ?a = ?b, ?b = ?c, ?c = Nat: ?a = Nat",
-    [ (10, try_ (giving 3 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret)));
-      (20, eq (fun a b _ -> tell a b)); (21, eq (fun _ b c -> tell b c)); (22, eq (fun _ _ c -> tell c nat)) ], Answers nat;
+    [ (10, giving 3 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret));
+      (20, eq (fun a b _ -> tell a b)); (21, eq (fun _ b c -> tell b c)); (22, eq (fun _ _ c -> tell c nat)) ], Answers 3;
     "3b. a chain told the other way, ?b = ?a, ?c = ?b, Nat = ?c told as ?c = Nat",
-    [ (10, try_ (giving 3 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret)));
-      (20, eq (fun a b _ -> tell b a)); (21, eq (fun _ b c -> tell c b)); (22, eq (fun _ _ c -> tell c nat)) ], Answers nat;
+    [ (10, giving 3 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret));
+      (20, eq (fun a b _ -> tell b a)); (21, eq (fun _ b c -> tell c b)); (22, eq (fun _ _ c -> tell c nat)) ], Answers 3;
     "4. a cycle, ?a = List(?b) and ?b = ?a: refused",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret)));
+    [ (10, giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret));
       (20, eq (fun a b _ -> tell a (lst b))); (21, eq (fun a b _ -> tell b a)) ], Refuses;
     "4b. a cycle through three, ?a = List(?b), ?b = ?c, ?c = ?a: refused",
-    [ (10, try_ (giving 3 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret)));
+    [ (10, giving 3 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret));
       (20, eq (fun a b _ -> tell a (lst b))); (21, eq (fun _ b c -> tell b c)); (22, eq (fun a _ c -> tell c a)) ], Refuses;
     "4c. a cycle of one, ?a = List(?a): refused",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> head (List.nth hs 0) ret))); (20, eq (fun a _ _ -> tell a (lst a))) ], Refuses;
+    [ (10, giving 1 [ 20 ] (fun hs -> head (List.nth hs 0) ret)); (20, eq (fun a _ _ -> tell a (lst a))) ], Refuses;
     "5. a reader of the head of ?a.0 before anything is known, woken by ?a = List(?U), then ?U = Nat",
-    [ (10, try_ (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
-      (22, on (fun a _ r -> head_at a [ 0 ] (fun h -> tell r h (ret 0))));
-      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun _ u _ -> tell u nat)) ], Answers nat;
+    [ (10, giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret));
+      (22, on (fun a _ r -> head_at a [ 0 ] (fun h -> tell r h (retn 0))));
+      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun _ u _ -> tell u nat)) ], Answers 3;
     "5b. the head of ?a.1, ?a = Pair(Bool, ?U), ?U = Nat",
-    [ (10, try_ (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
-      (22, on (fun a _ r -> head_at a [ 1 ] (fun h -> tell r h (ret 0))));
-      (20, eq (fun a u _ -> tell a (t pair [ bool; u ]))); (21, eq (fun _ u _ -> tell u nat)) ], Answers nat;
+    [ (10, giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret));
+      (22, on (fun a _ r -> head_at a [ 1 ] (fun h -> tell r h (retn 0))));
+      (20, eq (fun a u _ -> tell a (t pair [ bool; u ]))); (21, eq (fun _ u _ -> tell u nat)) ], Answers 3;
     "5c. AtLeast ?a List(Nat): woken once the store entails it",
-    [ (10, try_ (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
-      (22, on (fun a _ r -> Ask (AtLeast (Made a, lst nat), fun _ -> tell r 1 (ret 0))));
+    [ (10, giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret));
+      (22, on (fun a _ r -> at_least a (lst nat) (fun _ -> tell r (lit 1) (retn 0))));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun _ u _ -> tell u nat)) ], Answers 1;
     "7. a reducible part kept as the producer's hole: ?a = List(?r), ?r = f(?y), f(Bool) = Nat; ?a = List(Nat), ?y = Bool",
-    [ (10, try_ (giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret)));
+    [ (10, giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret));
       (20, eq (fun a r _ -> tell a (lst r)));
-      (21, on (fun _ r y -> head y (fun h -> tell r (if h = bool then nat else bool) (ret 0))));
-      (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y bool)) ], Answers nat;
+      (21, on (fun _ r y -> head y (fun h -> same h bool (tell r nat (retn 0)) (tell r bool (retn 0)))));
+      (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y bool)) ], Answers 3;
     "7b. the same, ?y = Nat, so f(?y) = Bool: refused against List(Nat)",
-    [ (10, try_ (giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret)));
+    [ (10, giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret));
       (20, eq (fun a r _ -> tell a (lst r)));
-      (21, on (fun _ r y -> head y (fun h -> tell r (if h = bool then nat else bool) (ret 0))));
+      (21, on (fun _ r y -> head y (fun h -> same h bool (tell r nat (retn 0)) (tell r bool (retn 0)))));
       (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y nat)) ], Refuses;
     "6a. in an attempt, ?l made in it = List(?a) and = List(Nat): waits for ?a = Nat outside",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret))),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
-      (20, eq (fun a _ _ -> tell a nat)) ], Answers nat;
+    [ (10, giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret))))));
+      (20, eq (fun a _ _ -> tell a nat)) ], Answers 3;
     "6b. the same, nothing told outside: the attempt is refused as stuck",
-    [ (10, try_ (giving 1 [] (fun hs -> let a = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret))),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99)))) ], Answers 99;
+    [ (10, giving 1 [] (fun hs -> let a = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret)))))) ], Answers 99;
     "6c. the same, ?a = Bool outside: the attempt fails",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret))),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
+    [ (10, giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret))))));
       (20, eq (fun a _ _ -> tell a bool)) ], Answers 99;
     "6d. a hole made in a kept attempt joins its frame: ?l = List(Nat) inside, ?a = ?l after",
-    [ (10, try_ (giving 1 [] (fun hs -> let a = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst nat) (ret l)),
-                fun r -> match r with Ok l -> tell a l (head_at a [ 0 ] ret) | Refused _ -> ret 99)))) ], Answers nat;
+    [ (10, giving 1 [] (fun hs -> let a = List.nth hs 0 in
+       attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst nat) (ret l)))
+         (fun l -> tell a l (head_at a [ 0 ] ret)) (fun _ -> retn 99))) ], Answers 3;
     "6e. what a refused attempt bound goes with it: ?a = Bool inside, refused; ?a = Nat outside",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst bool) (Ret (Refused 1))),
-                fun _ -> head a ret))));
-      (20, eq (fun a _ _ -> tell a nat)) ], Answers nat;
+    [ (10, giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst bool) (refuse 1)))
+         (fun _ -> head a ret) (fun _ -> head a ret)));
+      (20, eq (fun a _ _ -> tell a nat)) ], Answers 3;
     "6f. inside an attempt, ?a made outside = List(?l): the attempt is kept once ?a = List(Nat) outside entails it",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in tell a (lst l) (head l ret)),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
-      (20, eq (fun a _ _ -> tell a (lst nat))) ], Answers nat;
+    [ (10, giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in tell a (lst l) (head l ret)))));
+      (20, eq (fun a _ _ -> tell a (lst nat))) ], Answers 3;
     "6g. two producers side by side inside an attempt, on holes made in it",
-    [ (10, try_ (Attempt (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret),
-                         fun r -> match r with Ok h -> ret h | Refused _ -> ret 99)));
-      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers nat;
+    [ (10, or_99 (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret)));
+      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers 3;
     "6h. two producers inside an attempt, on a hole made outside, nothing told outside: refused as stuck",
-    [ (10, try_ (giving 2 [] (fun hs ->
-       Attempt (Put (Define (0, t holds hs), Check (20, [ 0 ], 0, Check (21, [ 0 ], 0, head (List.nth hs 1) ret)), fun r -> Ret r),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
+    [ (10, giving 2 [] (fun hs ->
+       or_99 (define_or (t holds hs) (check_at 20 0 (check_at 21 0 (head (List.nth hs 1) ret))) ret refuse_of)));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers 99;
     "6i. in an attempt, ?l = ?U (made outside) and ?l = Nat: neither alone binds ?U, both do; ?U = Nat outside",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let u = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in
-                  Put (Define (0, t holds [ l; u ]), Check (23, [ 1 ], 0, tell l nat (head l ret)), fun r -> Ret r)),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
-      (20, eq (fun u _ _ -> tell u nat)); (23, eq (fun l u _ -> tell l u)) ], Answers nat;
+    [ (10, giving 1 [ 20 ] (fun hs -> let u = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in
+                define_or (t holds [ l; u ]) (check_at 23 1 (tell l nat (head l ret))) ret refuse_of))));
+      (20, eq (fun u _ _ -> tell u nat)); (23, eq (fun l u _ -> tell l u)) ], Answers 3;
     "6j. the same, nothing told outside: refused as stuck",
-    [ (10, try_ (giving 1 [] (fun hs -> let u = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in
-                  Put (Define (0, t holds [ l; u ]), Check (23, [ 1 ], 0, tell l nat (head l ret)), fun r -> Ret r)),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
+    [ (10, giving 1 [] (fun hs -> let u = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in
+                define_or (t holds [ l; u ]) (check_at 23 1 (tell l nat (head l ret))) ret refuse_of))));
       (23, eq (fun l u _ -> tell l u)) ], Answers 99;
     "6k. the same, ?U = Bool outside: the attempt fails",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let u = List.nth hs 0 in
-       Attempt (holes 1 (fun ls -> let l = List.hd ls in
-                  Put (Define (0, t holds [ l; u ]), Check (23, [ 1 ], 0, tell l nat (head l ret)), fun r -> Ret r)),
-                fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
+    [ (10, giving 1 [ 20 ] (fun hs -> let u = List.nth hs 0 in
+       or_99 (holes 1 (fun ls -> let l = List.hd ls in
+                define_or (t holds [ l; u ]) (check_at 23 1 (tell l nat (head l ret))) ret refuse_of))));
       (20, eq (fun u _ _ -> tell u bool)); (23, eq (fun l u _ -> tell l u)) ], Answers 99;
     "8. ?w = ?z told in a frame that made ?z, read in a frame inside it; ?w = Nat outside",
-    [ (10, try_ (holes 1 (fun ws -> let w = List.hd ws in
-       Put (Define (0, t holds [ w ]), Check (23, [ 0 ], 0,
-         Attempt (holes 1 (fun zs -> tell w (List.hd zs) (Attempt (head w ret, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))),
-                  fun r -> match r with Ok h -> ret h | Refused _ -> ret 98)), fun r -> Ret r))));
-      (23, eq (fun w _ _ -> tell w nat)) ], Answers nat;
+    [ (10, holes 1 (fun ws -> let w = List.hd ws in
+       define_or (t holds [ w ]) (check_at 23 0
+         (attempt (holes 1 (fun zs -> tell w (List.hd zs) (or_99 (head w ret)))) ret (fun _ -> retn 98))) ret refuse_of));
+      (23, eq (fun w _ _ -> tell w nat)) ], Answers 3;
     "8b. ?y = ?z and ?y = ?w told side by side in a frame that made ?z, ?y = ?w outside it, ?y read in a frame inside it; ?w = Nat outside",
-    [ (10, try_ (holes 2 (fun hs -> let y = List.nth hs 0 and w = List.nth hs 1 in
-       tell y w (Put (Define (0, t holds [ y; w ]), Check (23, [ 0 ], 0,
-         Attempt (holes 1 (fun zs -> let z = List.hd zs in
-           Put (Define (0, t holds [ y; w; z ]), Check (21, [ 1 ], 0, Check (22, [ 1 ], 0,
-             Attempt (head y ret, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))), fun r -> Ret r)),
-           fun r -> match r with Ok h -> ret h | Refused _ -> ret 98)), fun r -> Ret r)))));
-      (21, on (fun y _ z -> tell y z (ret 0))); (22, on (fun y w _ -> tell y w (ret 0))); (23, on (fun _ w _ -> tell w nat (ret 0))) ], Answers nat;
+    [ (10, holes 2 (fun hs -> let y = List.nth hs 0 and w = List.nth hs 1 in
+       tell y w (define_or (t holds [ y; w ]) (check_at 23 0
+         (attempt (holes 1 (fun zs -> let z = List.hd zs in
+            define_or (t holds [ y; w; z ]) (check_at 21 1 (check_at 22 1 (or_99 (head y ret)))) ret refuse_of))
+            ret (fun _ -> retn 98))) ret refuse_of)));
+      (21, on (fun y _ z -> tell y z (retn 0))); (22, on (fun y w _ -> tell y w (retn 0))); (23, on (fun _ w _ -> tell w nat (retn 0))) ], Answers 3;
     "10. a trial tells ?a = List(Bool) of a hole made outside its frame, ?a = Nat beside the frame: the trial fails, the frame is kept",
-    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
-       Attempt (Put (Define (0, t holds [ a ]), Check (30, [ 0 ], 0, ret 5), fun r -> Ret r),
-                fun r -> match r with Ok v -> ret v | Refused _ -> ret 99))));
+    [ (10, giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       or_99 (define_or (t holds [ a ]) (check_at 30 0 (retn 5)) ret refuse_of)));
       (20, eq (fun a _ _ -> tell a nat));
-      (30, on (fun a _ _ -> Attempt (tell a (lst bool) (ret 0), fun _ -> ret 0))) ], Answers 5;
+      (30, on (fun a _ _ -> attempt (tell a (lst bool) (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 5;
     (* A question that asks itself (q25) runs in a round, which tells
        ?y = Bool of a hole made outside it and reads, through ?x = ?u, a
        hole of its own; its frame tells of ?u beside it. *)
     "9. a round's ?y = Bool, which its frame refutes by ?u = ?y and ?u = Nat beside it: refused, as Design.v refuses it",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+    [ (10, giving 2 [ 20; 21 ] (fun _ -> asks 25 ret));
       (20, eq (fun u y _ -> tell u y)); (21, eq (fun u _ _ -> tell u nat));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun u y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))))
-         | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
+      (25, round 25 (on (fun u y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))))) ret) ], Refuses;
     "9b. a round tells ?y = Bool of a hole made outside it that nothing else binds, and runs again: refused as stuck, since the store around never entails it; Design.v answers Bool",
-    [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok _ -> on (fun _ y _ -> tell y bool (ret 4)) | Refused d -> Ret (Refused d))) ], Refuses;
+    [ (10, giving 2 [] (fun hs -> ruled_at 25 0 (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret)));
+      (25, asks 25 (fun _ -> on (fun _ y _ -> tell y bool (retn 4)))) ], Refuses;
     "9h. the same, and ?y = Bool beside the round: it runs again once the store around entails what it told, Bool",
-    [ (10, try_ (giving 2 [ 21 ] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
+    [ (10, giving 2 [ 21 ] (fun hs -> ruled_at 25 0 (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret)));
       (21, eq (fun _ y _ -> tell y bool));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok _ -> on (fun _ y _ -> tell y bool (ret 4)) | Refused d -> Ret (Refused d))) ], Answers bool;
+      (25, asks 25 (fun _ -> on (fun _ y _ -> tell y bool (retn 4)))) ], Answers 4;
     "9c. a round's first run tells ?y = Bool of a hole made outside it, its second ?y = Nat: refused as stuck, the first run waiting for the store around; Design.v answers Nat",
-    [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun _ y _ -> tell y bool (ret 4))
-         | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+    [ (10, giving 2 [] (fun hs -> ruled_at 25 0 (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret)));
+      (25, round 25 (on (fun _ y _ -> tell y bool (retn 4))) (fun x -> on (fun _ y _ -> tell y nat (ret x)))) ], Refuses;
     "9g. the same, the first run reading ?y = Bool through ?x = ?y of its own ?x: refused as stuck; Design.v forgets the first run and answers Nat",
-    [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun _ y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x y (head x ret))))
-         | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+    [ (10, giving 2 [] (fun hs -> ruled_at 25 0 (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret)));
+      (25, round 25 (on (fun _ y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x y (head x ret)))))
+             (fun x -> on (fun _ y _ -> tell y nat (ret x)))) ], Refuses;
     "9d. a first run tells ?x = ?u and ?x = Bool of its own ?x, which bind ?u, the second ?x = Nat of its own ?x at the same place: refused as stuck; Design.v keeps the round",
-    [ (10, try_ (giving 2 [] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (ret 4))))
-         | Ok x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+    [ (10, giving 2 [] (fun _ -> asks 25 ret));
+      (25, round 25 (on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (retn 4)))))
+             (fun x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)))) ], Refuses;
     "9e. the same, and ?u = Nat beside the round, which refutes what its first run told: refused",
-    [ (10, try_ (giving 2 [ 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+    [ (10, giving 2 [ 21 ] (fun _ -> asks 25 ret));
       (21, eq (fun u _ _ -> tell u nat));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (ret 4))))
-         | Ok x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+      (25, round 25 (on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (retn 4)))))
+             (fun x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)))) ], Refuses;
     "9f. a round reads its own ?x through ?x = ?u, and ?u = Nat beside it: Nat, as in Design.v",
-    [ (10, try_ (giving 2 [ 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+    [ (10, giving 2 [ 21 ] (fun _ -> asks 25 ret));
       (21, eq (fun u _ _ -> tell u nat));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok _ -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))) | Refused d -> Ret (Refused d))) ], Answers nat;
+      (25, asks 25 (fun _ -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))))) ], Answers 3;
     (* q26 asks itself too: a round inside q25's. Its read of ?x joins
        q25's layer, since ?x is made inside q25, and so sees ?y = Bool,
        which q25 told of a hole made outside it and does not answer for.
@@ -1594,22 +1617,16 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
        the read joins and the read holds; told the other way, it never
        does. *)
     "11. a round tells ?y = Bool, its frame ?y = ?w and ?w = Nat; a round inside it reads its own ?x = List(?w) at least List(Bool), which no read may see hold: refused",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+    [ (10, giving 2 [ 20; 21 ] (fun _ -> asks 25 ret));
       (20, eq (fun y w _ -> tell y w)); (21, eq (fun _ w _ -> tell w nat));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun y _ _ -> tell y bool (Ask (Ruled (26, [ 0 ]), fun r -> match r with Ok v -> ret v | Refused _ -> ret 0)))
-         | Ok x -> ret x | Refused d -> Ret (Refused d)));
-      (26, Ask (Ruled (26, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun _ w _ -> holes 1 (fun xs -> let x = List.hd xs in
-                     tell x (lst w) (Ask (AtLeast (Made x, lst bool), fun _ -> ret 1))))
-         | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
+      (25, round 25 (on (fun y _ _ -> tell y bool (ruled_at 26 0 ret (fun _ -> retn 0)))) ret);
+      (26, round 26 (on (fun _ w _ -> holes 1 (fun xs -> let x = List.hd xs in
+                     tell x (lst w) (at_least x (lst bool) (fun _ -> retn 1))))) ret) ], Refuses;
     "11b. the same, an attempt in place of the round inside: refused",
-    [ (10, try_ (giving 2 [ 20; 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+    [ (10, giving 2 [ 20; 21 ] (fun _ -> asks 25 ret));
       (20, eq (fun y w _ -> tell y w)); (21, eq (fun _ w _ -> tell w nat));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun y w _ -> tell y bool (Attempt (holes 1 (fun xs -> let x = List.hd xs in
-                     tell x (lst w) (Ask (AtLeast (Made x, lst bool), fun _ -> ret 1))), fun r -> match r with Ok v -> ret v | Refused _ -> ret 0)))
-         | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
+      (25, round 25 (on (fun y w _ -> tell y bool (attempt (holes 1 (fun xs -> let x = List.hd xs in
+                     tell x (lst w) (at_least x (lst bool) (fun _ -> retn 1)))) ret (fun _ -> retn 0)))) ret) ], Refuses;
     (* A round whose own tells bind a hole made outside it only together:
        ?x = ?u and ?x = Bool, side by side, of its own ?x. It reads ?x at
        least Bool and answers what it assumed, so it is kept as it
@@ -1617,18 +1634,15 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
        second of the two tells wait for the store around would let the
        read through in one order and not the other. *)
     "12. a round tells ?x = ?u and ?x = Bool side by side, of its own ?x, reads ?x at least Bool and is kept: ?u = Bool",
-    [ (10, try_ (giving 1 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 0) ret))));
-      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
-         | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in
-                     Put (Define (0, t holds [ x; u ]), Check (27, [ 1 ], 0, Check (28, [ 1 ], 0,
-                       Ask (AtLeast (Made x, bool), fun _ -> ret 0))), fun r -> Ret r)))
-         | Ok x -> ret x | Refused d -> Ret (Refused d)));
-      (27, on (fun x u _ -> tell x u (ret 0))); (28, on (fun x _ _ -> tell x bool (ret 0))) ], Answers bool;
+    [ (10, giving 1 [] (fun hs -> ruled_at 25 0 (fun _ -> head (List.nth hs 0) ret) (fun _ -> head (List.nth hs 0) ret)));
+      (25, round 25 (on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in
+                     define_or (t holds [ x; u ]) (check_at 27 1 (check_at 28 1 (at_least x bool (fun _ -> retn 0)))) ret refuse_of))) ret);
+      (27, on (fun x u _ -> tell x u (retn 0))); (28, on (fun x _ _ -> tell x bool (retn 0))) ], Answers 4;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
    producers beside each other, each telling one or two equations of
-   atoms, List, Pair and the holes; the try reads the head of one hole.
+   atoms, List, Pair and the holes; the block reads the head of one hole.
    The verdict expected is an independent unifier's (below), over all
    the equations at once: a clash or a cycle refuses, a hole left unbound
    is refused as stuck. With an attempt, a fourth hole is made in it,
@@ -1636,8 +1650,8 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
    head: no verdict is expected but the same in every order. *)
 type spec = Hole_ of int | Atom of int | List_ of spec | Pair_ of spec * spec
 let rec build hs = function
-  | Hole_ i -> List.nth hs i | Atom n -> n
-  | List_ s -> t list_ [ build hs s ] | Pair_ (a, b) -> t pair [ build hs a; build hs b ]
+  | Hole_ i -> List.nth hs i | Atom n -> lit n
+  | List_ s -> lst (build hs s) | Pair_ (a, b) -> t pair [ build hs a; build hs b ]
 let rec show_spec = function
   | Hole_ i -> "?" ^ String.make 1 (Char.chr (97 + i)) | Atom n -> if n = nat then "Nat" else "Bool"
   | List_ s -> "List(" ^ show_spec s ^ ")" | Pair_ (a, b) -> "Pair(" ^ show_spec a ^ "," ^ show_spec b ^ ")"
@@ -1662,36 +1676,39 @@ let reference_head eqs target =
     | _ -> false in
   if not (List.for_all (fun (i, x) -> unify (Hole_ i) x) eqs) then Refuses
   else match walk (Hole_ target) with Hole_ _ -> Refuses | Atom n -> Answers n | List_ _ -> Answers list_ | Pair_ _ -> Answers pair
+let tells hs eqs k = List.fold_right (fun (i, x) k -> tell (List.nth hs i) (build hs x) k) eqs k
 let random_holes st inner =
   let outer = 3 and all = if inner then 4 else 3 in
   let eqs_of n = List.init (1 + Random.State.int st 2) (fun _ -> (Random.State.int st n, random_spec st n 2)) in
   let producers n = List.init 2 (fun _ -> eqs_of n) in
-  let tells hs eqs = List.fold_right (fun (i, x) k -> tell (List.nth hs i) (build hs x) k) eqs (ret 0) in
-  let rule eqs = given (fun hs -> tells hs eqs) in
   let out = producers outer in
-  let rules = List.mapi (fun i eqs -> (20 + i, rule eqs)) out in
+  let rules = List.mapi (fun i eqs -> (20 + i, given outer (fun hs -> tells hs eqs (retn 0)))) out in
   let show ps = String.concat " | " (List.map (fun eqs -> String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ show_spec x) eqs)) ps) in
   if not inner then begin
     let target = Random.State.int st outer in
     let name = Printf.sprintf "beside: %s; read %s" (show out) (show_spec (Hole_ target)) in
-    (name, (10, try_ (giving outer (List.map fst rules) (fun hs -> head (List.nth hs target) ret))) :: rules,
+    (name, (10, giving outer (List.map fst rules) (fun hs -> head (List.nth hs target) ret)) :: rules,
      Some (reference_head (List.concat out) target))
   end else begin
     let ins = producers all in
-    let inner_rules = List.mapi (fun i eqs -> (30 + i, rule eqs)) ins in
+    let inner_rules = List.mapi (fun i eqs -> (30 + i, given all (fun hs -> tells hs eqs (retn 0)))) ins in
     let target = Random.State.int st all in
     let name = Printf.sprintf "outside: %s; in an attempt: %s; read %s" (show out) (show ins) (show_spec (Hole_ target)) in
-    let body hs = Attempt (holes 1 (fun ls -> let hs' = hs @ ls in
-        Put (Define (0, t holds hs'), List.fold_right (fun (q, _) k -> Check (q, [ 1 ], 0, k)) inner_rules (head (List.nth hs' target) ret),
-             fun r -> Ret r)),
-      fun r -> match r with Ok h -> ret h | Refused _ -> ret 99) in
-    (name, (10, try_ (giving outer (List.map fst rules) body)) :: rules @ inner_rules, None)
+    let body hs = attempt (holes 1 (fun ls -> let hs' = hs @ ls in
+        define_or (t holds hs') (List.fold_right (fun (q, _) k -> check_at q 1 k) inner_rules (head (List.nth hs' target) ret))
+          ret refuse_of)) ret (fun _ -> retn 99) in
+    (name, (10, giving outer (List.map fst rules) body) :: rules @ inner_rules, None)
   end
 
+(* A program of the holes' store as a system, and a check of it: every
+   order ends alike, decided, and as expected where something is. *)
+let holes_system rules : system = List.map (fun (k, b) -> (k, b 0)) rules
 let rec check_holes (name, rules, expected) = check_holes_opt (name, rules, Some expected)
 and check_holes_opt (name, rules, expected) =
-  let l = holes_lang rules in
-  let ends, was_cut, n = explore_with l (lazy name) [] [0] [0] [] in
+  let sys = holes_system rules in
+  by_codes := false;
+  let ends, was_cut, n = explore_with (lang sys) (lazy name) sys [0] [0] [] in
+  dump_system sys was_cut;
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
   if Sys.getenv_opt "SHOW" <> None then Printf.printf "%s (%d states)\n      %s\n%!" name n (String.concat "\n      " (List.map show_ending ends));
@@ -1744,14 +1761,8 @@ let rec random_level st seen depth =
       | 1 -> Some (In_round (if Random.State.bool st then Some (eqs ()) else None), random_level st n (depth - 1))
       | _ -> None else None in
   { fresh; producers; trial; inner; read = Random.State.int st n }
-(* The rules of a level, numbered from [q]: producers from 60, trials'
-   questions (stage 1) from 50, rounds from 40. *)
-let nest_lang rules = { improve; final; whole = (fun _ -> None);
-                        declare = (fun q -> if q >= 40 && q < 50 then decl ~assumed:0 0 else if q >= 50 && q < 60 then decl 1 else decl 0);
-                        rule = (fun q -> match List.assoc_opt q rules with Some p -> p | None -> ret 0) }
-(* A level with its questions numbered: its producers', its trial's and
-   its round's. The programs hold only data, so a state is fingerprinted
-   by what its closures hold, with no cycle through a table of rules. *)
+(* The rules of a level, numbered: producers from 60, trials' questions
+   (stage 1) from 50, rounds (asking themselves) from 40 (`declare`). *)
 type numbered = { lvl : level; prods : int list; trial_q : (int * numbered) option; inner_q : (wrap * int * numbered) option }
 let rec number (p, t, r) l =
   let prods = List.mapi (fun i _ -> p + i) l.producers in
@@ -1763,30 +1774,33 @@ let rec number (p, t, r) l =
     | Some (w, i) -> let ni, nx = number (p, t, r + 1) i in Some (w, r, ni), nx
     | None -> None, (p, t, r) in
   { lvl = l; prods; trial_q; inner_q }, nx
-let tells hs eqs k = List.fold_right (fun (i, x) k -> tell (List.nth hs i) (build hs x) k) eqs k
 (* [len]: the length of the scope the level runs in *)
 let rec nest_prog hs len n =
   holes n.lvl.fresh (fun ls -> let hs' = hs @ ls in
     let checks = n.prods @ (match n.trial_q with Some (q, _) -> [ q ] | None -> []) in
     let body = match n.inner_q with
       | None -> head (List.nth hs' n.lvl.read) ret
-      | Some (In_attempt, _, i) -> Attempt (nest_prog hs' (len + 1) i, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99)
-      | Some (In_round _, q, _) -> Ask (Ruled (q, [ len ]), fun r -> match r with Ok v -> ret v | Refused _ -> ret 98) in
-    Put (Define (0, t holds hs'), List.fold_right (fun q k -> Check (q, [ len ], 0, k)) checks body, fun r -> Ret r))
-let rec nest_rules n =
-  List.map2 (fun q e -> (q, given (fun hs -> tells hs e (ret 0)))) n.prods n.lvl.producers
-  @ (match n.trial_q with Some (q, tn) -> (q, given (fun hs -> Attempt (nest_prog hs 1 tn, fun _ -> ret 0))) :: nest_rules tn | None -> [])
+      | Some (In_attempt, _, i) -> attempt (nest_prog hs' (len + 1) i) ret (fun _ -> retn 99)
+      | Some (In_round _, q, _) -> ruled_at q len ret (fun _ -> retn 98) in
+    define_or (t holds hs') (List.fold_right (fun q k -> check_at q len k) checks body) ret refuse_of)
+(* [seen]: how many holes the levels around made *)
+let rec nest_rules seen n =
+  let given k = given (seen + n.lvl.fresh) k in
+  let inner = nest_rules (seen + n.lvl.fresh) in
+  List.map2 (fun q e -> (q, given (fun hs -> tells hs e (retn 0)))) n.prods n.lvl.producers
+  @ (match n.trial_q with
+     | Some (q, tn) -> (q, given (fun hs -> attempt (nest_prog hs 1 tn) (fun _ -> retn 0) (fun _ -> retn 0))) :: inner tn
+     | None -> [])
   @ (match n.inner_q with
      | Some (In_round again, q, i) ->
-         (q, Ask (Ruled (q, [ 0 ]), fun r -> match r with
-            | Ok 0 -> given (fun hs -> nest_prog hs 1 i)
-            | Ok x -> (match again with Some e -> given (fun hs -> tells hs e (ret x)) | None -> ret x)
-            | Refused d -> Ret (Refused d))) :: nest_rules i
-     | Some (In_attempt, _, i) -> nest_rules i
+         (q, round q (given (fun hs -> nest_prog hs 1 i))
+               (fun x -> match again with Some e -> given (fun hs -> tells hs e (ret x)) | None -> ret x)) :: inner i
+     | Some (In_attempt, _, i) -> inner i
      | None -> [])
 let nest_program top =
   let n, _ = number (60, 50, 40) top in
-  (show_level top, (10, try_ (nest_prog [] 0 n)) :: nest_rules n, None)
+  (show_level top, (10, nest_prog [] 0 n) :: nest_rules 0 n, None)
+
 (* Smaller levels: a part dropped or made plainer. *)
 let rec smaller l =
   let drop i xs = List.filteri (fun j _ -> j <> i) xs in
@@ -1808,9 +1822,11 @@ let rec smaller l =
     @ (if l.fresh > 0 then [ { l with fresh = l.fresh - 1 } ] else []))
 let nest_failures () = let (_, f, _) = !confluence and (_, a, _) = !alike_steps and (_, b, _) = !broken in c3.fails + c5.fails + f + a + b
 let check_nest l = let (name, rules, _) = nest_program l in
-  let lang = nest_lang rules in
+  let sys = holes_system rules in
   let before = nest_failures () in
-  let ends, was_cut, n = explore_with lang (lazy name) [] [0] [0] [] in
+  by_codes := false;
+  let ends, was_cut, n = explore_with (lang sys) (lazy name) sys [0] [0] [] in
+  dump_system sys was_cut;
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
   note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false) all;
@@ -1834,7 +1850,8 @@ let random_nest_part seed count =
        let (name, _, _) = nest_program l' in
        Printf.printf "  FAILED; smallest: %s\n" name;
        if Sys.getenv_opt "SHOW" <> None then ignore (let (_, rules, _) = nest_program l' in
-         let ends, _, _ = explore_with (nest_lang rules) (lazy name) [] [0] [0] [] in
+         let sys = holes_system rules in
+         let ends, _, _ = explore_with (lang sys) (lazy name) sys [0] [0] [] in
          List.iter (fun e -> Printf.printf "      %s\n" (show_ending e)) ends)
    | None -> ());
   cut := cuts; cap := saved;
@@ -1901,15 +1918,17 @@ let run_named () =
 
 let rec mentions k = function
   | PAsk (QRuled j, a, b) -> j = k || mentions k a || mentions k b
-  | PAsk (_, a, b) | PAttempt (a, _, b) | PPut (_, a, b) | PDefine (_, a, b) -> mentions k a || mentions k b
+  | PAsk (_, a, b) | PAttempt (a, _, b) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> mentions k a || mentions k b
+  | PDefineOr (_, a, b, c) -> mentions k a || mentions k b || mentions k c
   | PTell (_, _, c) -> mentions k c
-  | PCheck (j, _, c) | PCheckIn (j, _, c) -> j = k || mentions k c
-  | PRet _ | PRefuse _ -> false
+  | PCheck (j, _, c) | PCheckIn (j, _, c) | PCheckAt (j, _, _, c) -> j = k || mentions k c
+  | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> false
 let rec mentions_attempt k = function
   | PAttempt (b, c, d) -> mentions k b || mentions_attempt k c || mentions_attempt k d
-  | PAsk (_, a, b) | PPut (_, a, b) | PDefine (_, a, b) -> mentions_attempt k a || mentions_attempt k b
-  | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) -> mentions_attempt k c
-  | PRet _ | PRefuse _ -> false
+  | PAsk (_, a, b) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> mentions_attempt k a || mentions_attempt k b
+  | PDefineOr (_, a, b, c) -> mentions_attempt k a || mentions_attempt k b || mentions_attempt k c
+  | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) | PCheckAt (_, _, _, c) -> mentions_attempt k c
+  | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> false
 
 (* Each sweep: the programs of each role. Roles not named are [Ok 0]. *)
 let wide = { blocks = 2; owned = 2; values = 3; kinds = [0; 1; 2; 3]; cells = true; wide = true }
@@ -2038,9 +2057,10 @@ let random_system st : system =
 (* Smaller programs to try in place of [w]: a leaf, or a part of it. *)
 let smaller w =
   let parts = match w with
-    | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) -> [ a; b ]
-    | PTell (_, _, k) | PCheck (_, _, k) | PCheckIn (_, _, k) -> [ k ]
-    | PRet _ | PRefuse _ -> [] in
+    | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> [ a; b ]
+    | PDefineOr (_, a, b, c) -> [ a; b; c ]
+    | PTell (_, _, k) | PCheck (_, _, k) | PCheckIn (_, _, k) | PCheckAt (_, _, _, k) -> [ k ]
+    | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> [] in
   List.filter (fun x -> size x < size w) ([ PRet (Some 0); PRet None ] @ parts)
 
 (* Whether checking [sys] adds a failure; the counts are put back. *)
@@ -2164,7 +2184,7 @@ let () =
           (2, [ PRet (Some 0) ]); (4, [ PRet (Some 0) ]) ] in
     let roles = roles @ defaults in
     Printf.printf "%s: %s\n%!" name (String.concat ", " (List.map (fun (k, ws) ->
-        Printf.sprintf "%s %d" (if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (List.length ws)) roles));
+        Printf.sprintf "%s %d" (if is_block k then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (List.length ws)) roles));
     if Array.length Sys.argv > 2 && Sys.argv.(2) = "count" then
       Printf.printf "%d systems\n" (List.fold_left (fun n (_, ws) -> n * List.length ws) 1 roles)
     else begin

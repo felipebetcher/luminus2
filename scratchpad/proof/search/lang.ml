@@ -5,9 +5,11 @@ open Engine
 
 (* A value: a literal, or the result of an ask so far (0 the latest). *)
 type value = Lit of int | Var of int | Term of int * value list   (* a head over arguments *)
+  | Part of int * int   (* argument j of the term whose code result i holds, as `Coded` reads a cell; 0 where it has none *)
 (* A fact: owned by a block (its index) with a number, or a cell held
    (a result of an ask, a cell's name). *)
 type fact_e = Own of int * int | Cell of int | Coded of int   (* Coded: a cell read from a scope's value *)
+  | Named of value                      (* the cell a value is *)
 
 type question_e =
   | QFinal of fact_e
@@ -19,6 +21,7 @@ type question_e =
   | QForce                              (* the context in force in slot 0 *)
   | QValue                              (* the value of slot 0 of the scope, as its code *)
   | QRuledIn of int                     (* a question asked on the view of slot 0 *)
+  | QRuledAt of int * int               (* a question asked on the view of the variable at a level *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -33,15 +36,23 @@ type p =
   | PPut of put_e * p * p               (* the body under the put; then its answer or refusal (pushed) *)
   | PDefine of value * p * p            (* the body with a value in slot 0 of its scope *)
   | PCheckIn of int * value * p         (* a check on the view of slot 0 *)
+  | PGive of value                      (* Ok of a value *)
+  | PRefuseOf of value                  (* a refusal that carries a value *)
+  | PSame of value * value * p * p      (* where two values are one, else *)
+  | PCheckAt of int * int * value * p   (* a check on the view of the variable at a level *)
+  | PDefineOr of value * p * p * p      (* the body with a value in slot 0; then on Ok x, on a refusal d *)
 
 (* The key of a block's question: blocks are questions [block_kind i]
    asked with no variable. *)
 let block_kind i = 10 + i
+let is_block k = k >= 10 && k < 20
 let block_key i = key_of (block_kind i) []
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
   | Term (h, args) -> Codes.make h (List.map (value env) args)
+  | Part (i, j) -> (match Codes.parts ((try List.nth env i with _ -> 0) - 1) with
+      | Some (_, a) -> (try List.nth a j with _ -> 0) | None -> 0)
 (* A value as the holes' store reads it: a term, a hole, or an atom. *)
 let shape_of v =
   if v >= Codes.term_base then (match Codes.parts v with Some (h, a) -> Rigid (h, a) | None -> Rigid (v, []))
@@ -71,6 +82,7 @@ let fact env = function
   | Own (b, n) -> Owned (block_key b, n)
   | Cell i -> Made (try List.nth env i with _ -> 0)
   | Coded i -> Made ((try List.nth env i with _ -> 0) - 1)
+  | Named v -> Made (value env v)
 
 let question env = function
   | QFinal f -> Final (fact env f)
@@ -82,6 +94,7 @@ let question env = function
   | QForce -> InForce 0
   | QValue -> ValueAt 0
   | QRuledIn k -> Ruled (k, [0])
+  | QRuledAt (k, l) -> Ruled (k, [l])
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -96,27 +109,37 @@ let rec prog env = function
   | PDefine (v, body, k) ->
       Put (Define (0, value env v), prog env body, fun r -> prog ((match r with Ok x -> x | Refused d -> d) :: env) k)
   | PCheckIn (q, v, k) -> Check (q, [0], value env v, prog env k)
+  | PGive v -> Ret (Ok (value env v))
+  | PRefuseOf v -> Ret (Refused (value env v))
+  | PSame (a, b, yes, no) -> if value env a = value env b then prog env yes else prog env no
+  | PCheckAt (q, l, v, k) -> Check (q, [l], value env v, prog env k)
+  | PDefineOr (v, body, ok, no) ->
+      Put (Define (0, value env v), prog env body, fun r -> match r with Ok x -> prog (x :: env) ok | Refused d -> prog (d :: env) no)
   | PPut (pe, body, k) ->
       Put ((match pe with PBind -> Bind 0 | PContext -> Context (0, Some 1)), prog env body,
            fun r -> prog ((match r with Ok x -> x | Refused d -> d) :: env) k)
 
 let rec size = function
-  | PRet _ | PRefuse _ -> 1
-  | PAsk (_, a, b) | PAttempt (_ , a, b) | PPut (_, a, b) | PDefine (_, a, b) -> 1 + size a + size b
-  | PTell (_, _, k) | PCheck (_, _, k) | PCheckIn (_, _, k) -> 1 + size k
+  | PRet _ | PRefuse _ | PGive _ | PRefuseOf _ -> 1
+  | PAsk (_, a, b) | PAttempt (_ , a, b) | PPut (_, a, b) | PDefine (_, a, b) | PSame (_, _, a, b) -> 1 + size a + size b
+  | PTell (_, _, k) | PCheck (_, _, k) | PCheckIn (_, _, k) | PCheckAt (_, _, _, k) -> 1 + size k
+  | PDefineOr (_, b, ok, no) -> 1 + size b + size ok + size no
 
 (* ------------------------------------------------------------ printing *)
 
 let rec pv = function
   | Lit n -> string_of_int n | Var i -> "x" ^ string_of_int i
   | Term (h, args) -> Printf.sprintf "t%d(%s)" h (String.concat "," (List.map pv args))
+  | Part (i, j) -> Printf.sprintf "x%d.%d" i j
 let pf = function Own (b, n) -> Printf.sprintf "own%d.%d" b n | Cell i -> "cell x" ^ string_of_int i | Coded i -> "cell (x" ^ string_of_int i ^ " - 1)"
+  | Named v -> "cell " ^ pv v
 let pq = function
   | QFinal f -> "Final " ^ pf f
   | QAtLeast (f, v) -> Printf.sprintf "AtLeast %s %s" (pf f) (pv v)
   | QHole -> "NewCell Hole" | QName -> "NewCell Name"
   | QRuled k -> "q" ^ string_of_int k
   | QDepth -> "Depth" | QForce -> "InForce 0" | QValue -> "ValueAt 0" | QRuledIn k -> Printf.sprintf "q%d [slot 0]" k
+  | QRuledAt (k, l) -> Printf.sprintf "q%d [slot %d]" k l
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"
@@ -127,6 +150,11 @@ let rec show = function
   | PRefuse d -> Printf.sprintf "Refused %d" d
   | PDefine (v, b, k) -> Printf.sprintf "define %s {%s}; %s" (pv v) (show b) (show k)
   | PCheckIn (q, v, k) -> Printf.sprintf "check q%d [slot 0] %s; %s" q (pv v) (show k)
+  | PGive v -> "Ok " ^ pv v
+  | PRefuseOf v -> "Refused " ^ pv v
+  | PSame (a, b, y, n) -> Printf.sprintf "if %s = %s {%s} else {%s}" (pv a) (pv b) (show y) (show n)
+  | PCheckAt (q, l, v, k) -> Printf.sprintf "check q%d [slot %d] %s; %s" q l (pv v) (show k)
+  | PDefineOr (v, b, a, c) -> Printf.sprintf "define %s {%s} (ok -> %s | no -> %s)" (pv v) (show b) (show a) (show c)
   | PPut (pe, b, k) -> Printf.sprintf "put %s {%s}; %s" (match pe with PBind -> "Bind" | PContext -> "Context") (show b) (show k)
 
 (* ------------------------------------------------------------ enumeration *)
