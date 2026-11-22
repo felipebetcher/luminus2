@@ -92,7 +92,9 @@ pub enum Need {
         kind: OneKind,
     },
     /// That two values, one at least a hole whose head was not read, are
-    /// one where the comparison met them (`holes.rs`).
+    /// one where the comparison met them (`holes.rs`): each as it stands,
+    /// so that what is written of it keeps its folded form; the reader
+    /// opens it as the comparison did, by the clock it carries.
     Unify(ReadUnder<(Value, Value)>),
 }
 
@@ -253,7 +255,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 )
             };
             if at_hole(opened.0) || at_hole(opened.1) {
-                let need = Need::Unify(reader.under(opened));
+                let need = Need::Unify(reader.under((left, right)));
                 return Ok(Some(needs.with(need, &reader.world.kept)));
             }
         }

@@ -46,13 +46,18 @@ it is, and says where it replaces a scan of the machine by a structure
   earlier place takes it first, judged by Machine.v's scan, since tasks
   queued elsewhere are counted nowhere (`lib.rs`). It is a choice of the
   next step, so it changes no verdict, only which conflict is met first.
+  Such an attempt logs the conflict that fails it, under the block whose
+  work it is, as a try does (`ending.rs`); its refusal stays the one
+  fixed refusal.
 - A hole is bound at most once in each layer, to a value or to another
   hole, and a space reads the holes through its own layer first, then the
   layers around it (`holes.rs`). The engine never unifies: where a tell
   meets two values that are not one, a task in the teller's space asks
   the language's equation of the two (`luminus_rules::Equation`), and a
   refusal fails the attempt it is in; a language that declares none
-  reads each value as a head of its own, so two values conflict. What a
+  reads each value as a head of its own, so two values conflict. The
+  task works for the block whose work the space is, so it reads that
+  block's facts as every task in the space does. What a
   space binds of holes made outside it that the view around leaves
   unbound is its script, which keeps it from being stable, and a binding
   around of one of them gives the space an equation of the two values. A

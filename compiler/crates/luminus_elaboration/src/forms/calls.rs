@@ -15,7 +15,7 @@
 use luminus_checker::{Value, Wrong, type_former};
 use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, rule};
 use luminus_syntax::{Expression, Node, NodeKind, Postfix, Token};
-use luminus_terms::{Declaration, Member, Read as _, Target, Term};
+use luminus_terms::{Declaration, Read as _, Target, Term};
 
 use crate::forms::{At, left_out, node_kinds, part};
 use crate::holes::{NodeTerm, Reading, TypeOfHole, Written};
@@ -165,24 +165,10 @@ fn constructor_of<'w, 'b>(
             else {
                 return Err(world.node_fault(Wrong::Malformed));
             };
-            let found = frame.members.iter().position(|laid| match laid.kind {
-                Laying::Constructor {
-                    former: of, node, ..
-                } if of == former.member => world.syntax.statements[laid.statement as usize]
-                    .constructor(node)
-                    .name
-                    .is_some_and(|written| {
-                        world.syntax.statements[laid.statement as usize].token_text(written) == text
-                    }),
-                _ => false,
-            });
-            let member = found.ok_or_else(|| {
+            let member = frame.constructor(former.member, text).ok_or_else(|| {
                 world.node_fault(Wrong::Unwritten("a constructor its type has not"))
             })?;
-            Ok((
-                written.mention_at(Target::Own(Member::of_index(member)), None),
-                parameters,
-            ))
+            Ok((written.mention_at(Target::Own(member), None), parameters))
         }
         Some(block) => {
             let Some(Declaration::Former { parameters, .. }) = block.declaration(former.member)

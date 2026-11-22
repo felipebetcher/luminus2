@@ -297,7 +297,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A task in `space` that asks the language's equation of `first` and
     /// `second`, two values told of `hole` (Machine.v `equating`): a
     /// refusal of it fails the attempt the space is in, naming the hole.
-    /// Where the language declares none, the task refuses.
+    /// Where the language declares none, the task refuses. It works for
+    /// the block whose work `space` is, as every task in it does, so it
+    /// reads that block's facts: its question is open, assuming nothing.
     pub(crate) fn add_equation(
         &mut self,
         space: SpaceId,
@@ -305,10 +307,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         first: ValueId,
         second: ValueId,
     ) {
+        let open = match self.block_around(space) {
+            Some(block) => self.names.open(crate::Open::NONE, block, None),
+            None => crate::Open::NONE,
+        };
         let context = Context {
             scope: None,
             forces: None,
-            open: crate::Open::NONE,
+            open,
             place: self.space(space).name,
             stage: luminus_rules::Stage::PROPAGATION,
         };

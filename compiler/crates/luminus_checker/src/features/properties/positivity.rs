@@ -194,6 +194,7 @@ pub(crate) fn constructed<'w, 'b>(
         member,
         clock,
         standing: crate::world::Standing::Erased,
+        body: None,
     };
     let reader = Reader {
         world,

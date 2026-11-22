@@ -223,7 +223,9 @@ the call turns around.
   engine keeps one binding per hole in each layer, the deeper hole bound
   to the outer one; where a tell meets two values that are not one
   handle, it makes a task in the teller's group that runs the language's
-  rule `equate` on them (`../proof/Machine.v`, "the holes"). The order
+  rule `equate` on them (`../proof/Machine.v`, "the holes"). The task
+  works for the block of that group, so it reads the block's facts, as
+  `equate` must to unfold a member of the block (`block_open`). The order
   the restrictions come in changes no verdict: the search's hole
   programs end alike in every order (`../proof/search/`). The occurs
   check through the bindings is the engine's, since no rule can ask
@@ -452,14 +454,12 @@ scope)`, interned.
   - A reader of the member it checks never reads that member's facts:
     waiting on its own `Body` would wait for ever. What it needs is a
     property of where it is asked, carried by the question. Whether a
-    function is its member's whole body (`check_function`) compares
-    today the declaration's body with the term asked; in the core the
-    body is the hole `?b` and the term asked is the one written for
-    it, so the two never match. Where the body rule asks of the body,
-    the question says it is the whole body, and the question asked of
-    the term written for a hole keeps it (`Asked::of_term`). What a
-    member declares (`names_declared`) reads its own member the same
-    way.
+    function is its member's whole body (`check_function`): the
+    question holds the term that is its member's whole body
+    (`Asked::body`), which the body rule gives; every part keeps it,
+    and no part is its whole, so it says "whole" only of the body. The
+    question asked of the term written for a hole moves it to that term
+    where the hole was the body (`Asked::of_term`).
   - Three reads never wait: the rules of computation read as the world
     is made (imported lemmas only), the words of a fault, and one test
     helper (`declaration_at_once`).
@@ -528,15 +528,19 @@ question's subject: both sides it came from are well typed, as in the
 elaboration-zoo. Under the measure the frozen block is admitted by the
 checker as any block is, so an ill-typed solution shows as a difference.
 
-**The rule for `Unify`.** It reads each side at its weak head and reads
-no hole. A side whose head is `Head::Hole { cell, scope }` with a spine
-is flexible.
+**The rule for `Unify`.** The comparison gives it the pair as it met
+it, each side as it stands, with the clock it read under, which says
+what unfolds. The rule reads each side at its weak head and reads no
+hole. A side whose head is `Head::Hole { cell, scope }` with a spine is
+flexible.
 - **Pattern.** The values of the scope and the spine are distinct
   variables. `invert` maps each to its place: O(n log n).
-- **`rename`.** The other side is written into the growing store under
-  the hole's scope, with one binder for each spine argument, by that
-  map.
-  - It writes the folded form: a mention's neutral as the mention.
+- **`rename`.** The other side, as it stands, is written into the
+  growing store under the hole's scope, with one binder for each spine
+  argument, by that map.
+  - It writes the folded form: a mention's neutral as the mention. A
+    side opened at its weak head would have lost the mention already
+    (`g: Natural = .Successor(two)` would write `two` unfolded).
   - A variable the map lacks is a conflict where it stands rigid.
   - A hole `?c` met is written as its mention, with each variable of
     `?c`'s scope sent through the map. A mention carries a variable for
@@ -567,8 +571,11 @@ is flexible.
   may tell, the hole at the head of each scope value or spine argument
   that is no variable, and a hole met in the other side whose scope
   holds one. Each requirement waits on its hole with `Final`, then reads
-  the pair again with every hole it waited on read through; no other
-  hole is read, and nothing waits in place. What the later ones tell
+  the pair again with every hole it waited on read through, a set; no
+  other hole is read, and nothing waits in place. Where both sides then
+  have a head, the two as they then read are compared again: the pair as
+  given would meet its hole again and require the same `Unify`, which
+  asks itself. What the later ones tell
   the store already holds, and a pair told again changes nothing. The
   engine needs no change.
 - Inversion of a function defined by `match` and the last try of two
@@ -674,27 +681,46 @@ The section adds four:
     whose part declares one is refused when the listing is built, where
     today the one over the whole hides the part's (`Lifted`,
     `luminus_rules`).
-14. Found by the first measure (`explore/core-first-program`). Each is
-    a defect of the core that every form written on it would meet, so
-    each comes before the forms of 8.4:
-    - **A fault inside an attempt is lost.** A conflict ends an attempt
-      with one fixed refusal (`ending.rs`, `fail`; Machine.v `drop`),
-      and only a try logs what it met. A member run again in the order
-      of the source fails with no fault (207 definitions of the
-      programs net). An attempt that steps in the order of the source
-      meets its conflicts in one order, so its refusal can be the first
-      one's.
-    - **`four` and `sum` of `naturals.lus` never settle.** A required
-      `Again` asks itself while a `Unify` waits on the callee hole and
-      the argument hole of `Sized(.Successor(..))`.
-    - **`rename` writes the unfolded form.** `Unify` is given the pair
-      opened at its weak head, so a mention's neutral is gone before
-      `rename` meets it (`g: Natural = .Successor(two)` writes `two`
-      unfolded). Given the pair as it stands, `Unify` opens it under a
-      reader that may not unfold a member the asker may.
-    - **The whole body of a member** is read by where it is asked
-      (above, members read each other through facts).
-    - **Levels**: below, with the question they leave.
+14. Found by the first measure (`explore/core-first-program`), each a
+    defect of the core that every form written on it would meet, so
+    each comes before the forms of 8.4. Left, and decided:
+    - **A conflict at a term written for a node has no place.** A fault
+      is placed at a node only where its term is a hole's mention. A
+      conflict a checker's rule meets on the term `NodeTerm` wrote for a
+      node names that term, and a term does not say its node: it is
+      interned by shape, so one term serves every node of that shape
+      (every mention of `two`). 138 of the 139 `Mismatch` of the programs
+      net name no node. The log of a conflict keeps the questions it was
+      asked under: from the task that failed, the question it works for,
+      its first asker and the question that one works for, out to the
+      attempt. The elaborator places the fault at the innermost question
+      of a hole that stands for a node. The questions stay shared by
+      shape; where a question was asked is the run's, kept beside it, as
+      Lean keeps the syntax it elaborates beside its terms (`withRef`).
+      In the order of the source the first asker of a shared question is
+      the earliest node that asks it, so the fault is the first in the
+      text. Carrying the hole in the question would share no question
+      between two nodes of one shape; asking each node's question in an
+      attempt of its own decides a hole made outside it, and waits for
+      ever.
+    - **Positivity runs at the block's end.** `names_declared` reads the
+      block's definitions through their bodies, and a constructor's
+      `Declare` sees only their `Signature`; reading `Body` there would
+      make a signature wait on a body of its own cycle. The language
+      makes the check over every type of a cycle, through the
+      definitions they call (`syntax.md`, Positivity), so it is one of
+      the block's analyses (The block), asked in `BlockEnds` once every
+      `Body` is told. Its fault, LUS5004, is placed at the field and is
+      the one error of the `type` whose constructor holds it.
+    - **The first conflict in the order of the source.** An attempt in
+      that order steps its earliest task. While that task waits on a fact
+      made outside the attempt (a member's `Signature`), no later task
+      steps: no task of the attempt tells such a fact before the attempt
+      is kept, so the wait ends, or the group is stuck as a whole and
+      that is its fault. A wait on a fact made inside the attempt lets
+      the next task step, as now, since a later task may be its teller.
+    - **Every task works for the block of its space.** A stuck task is
+      logged under that block, as an equation task is now.
 
 **Levels in the store that grows.** A level of a block is a site
 (`luminus_terms/src/levels.rs`).
@@ -785,17 +811,25 @@ crate.
 - A definition with a node no rule reads yet is counted apart.
 
 The programs net, run with the variable set, gives the table, each
-definition counted once (its first line). At `explore/core-levels`, of
-5449 definitions: 334 the same, 4768 counted apart, 156 refused by the
-core where today stands (145 of them `Malformed`, mostly a call that
-leaves out a binder with a default), 129 stopped with no fault (127 of
-them a conflict), 44 where both stand and the terms part (most a type
-where today writes a mention and the core its body, unfolded), 12
-refused by both, 6 standing where today refuses, and one definition
-whose frozen block the checker does not admit (`Digit` of
-`tests/memory/layouts.lus`, `Unread(Function)`, as before levels).
-Counted apart the most: a function read as its signature (2778), a
-definition with no written type (1575).
+definition counted once (its first line). Of 5447 definitions, at
+`explore/core-defects` (at `explore/core-first-program` in brackets):
+
+| | |
+|---|---|
+| the same | 384 (331) |
+| counted apart | 4716 (4700) |
+| refused by the core where today stands | 293 (149) |
+| refused with no fault | 5 (207) |
+| both stand, the terms part | 2 (44) |
+| frozen blocks the checker does not admit | 47 (47) |
+
+Of those the core refuses where today stands, 143 are `Malformed`
+(mostly a call that leaves out a binder with a default) and 139
+`Mismatch`, 1 of them at a node (task 14). `explore/core-levels` alone
+left one frozen block not admitted (`Digit` of
+`tests/memory/layouts.lus`, `Unread(Function)`). Counted apart the
+most: a function read as its signature (2778), a definition with no
+written type (1575).
 
 ### Nothing reads what is not known yet
 

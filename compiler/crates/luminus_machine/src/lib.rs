@@ -387,6 +387,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
+    /// Whether `space` was opened in the order of the source.
+    pub(crate) fn opened_in_order(&self, space: SpaceId) -> bool {
+        let born = self.space(space).born;
+        self.in_order.contains(&(space, born))
+    }
+
     /// Whether `space` is inside a space opened in the order of the source.
     fn stands_in_order(&self, space: SpaceId) -> bool {
         self.in_order.iter().any(|(ordered, born)| {

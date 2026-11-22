@@ -26,58 +26,6 @@ pub(crate) mod matches;
 pub(crate) mod mentions;
 pub(crate) mod types;
 
-/// The name of each kind of node, in the order of `NodeKind`.
-const NODE_NAMES: [&str; NodeKind::COUNT] = [
-    "Error",
-    "Definition",
-    "Declaration",
-    "External",
-    "Binding",
-    "Write",
-    "Path",
-    "Attributes",
-    "Attribute",
-    "Name",
-    "Number",
-    "Float",
-    "String",
-    "Hole",
-    "Sort",
-    "SelfValue",
-    "SelfType",
-    "Constructor",
-    "Marked",
-    "Operand",
-    "Call",
-    "Field",
-    "Dereference",
-    "Pointer",
-    "Break",
-    "Index",
-    "UnnamedConstructor",
-    "Entry",
-    "Binders",
-    "Binder",
-    "Given",
-    "Variadic",
-    "Tuple",
-    "List",
-    "Array",
-    "Block",
-    "Type",
-    "ConstructorDeclaration",
-    "Function",
-    "Lambda",
-    "Match",
-    "Branch",
-    "Loop",
-    "Product",
-    "Sum",
-    "Comparison",
-    "Alternatives",
-    "As",
-];
-
 /// The form of a node: its kind, and how it is read.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeForm {
@@ -91,10 +39,7 @@ impl NodeForm {
     }
 
     pub(crate) fn of_word(word: u32) -> NodeForm {
-        let kind = (0..NodeKind::COUNT)
-            .map(|index| node_kind(index as u8))
-            .find(|kind| u32::from(*kind as u8) == word / 2)
-            .expect("the word of a node form");
+        let kind = NodeKind::ALL[(word / 2) as usize];
         NodeForm {
             kind,
             reading: match word % 2 {
@@ -107,7 +52,7 @@ impl NodeForm {
     /// The name a definition counted apart is reported by.
     pub fn name(self) -> &'static str {
         match self.reading {
-            Reading::Value => NODE_NAMES[self.kind as usize],
+            Reading::Value => self.kind.name(),
             Reading::Signature => match self.kind {
                 NodeKind::Function => "Function as a signature",
                 NodeKind::Type => "Type as a signature",
@@ -136,62 +81,6 @@ impl NodeForm {
             _ => TypeId::of::<UnwrittenForm>(),
         }
     }
-}
-
-/// The node kind of a number, read back.
-fn node_kind(word: u8) -> NodeKind {
-    use NodeKind as K;
-    const ALL: [NodeKind; NodeKind::COUNT] = [
-        K::Error,
-        K::Definition,
-        K::Declaration,
-        K::External,
-        K::Binding,
-        K::Write,
-        K::Path,
-        K::Attributes,
-        K::Attribute,
-        K::Name,
-        K::Number,
-        K::Float,
-        K::String,
-        K::Hole,
-        K::Sort,
-        K::SelfValue,
-        K::SelfType,
-        K::Constructor,
-        K::Marked,
-        K::Operand,
-        K::Call,
-        K::Field,
-        K::Dereference,
-        K::Pointer,
-        K::Break,
-        K::Index,
-        K::UnnamedConstructor,
-        K::Entry,
-        K::Binders,
-        K::Binder,
-        K::Given,
-        K::Variadic,
-        K::Tuple,
-        K::List,
-        K::Array,
-        K::Block,
-        K::Type,
-        K::ConstructorDeclaration,
-        K::Function,
-        K::Lambda,
-        K::Match,
-        K::Branch,
-        K::Loop,
-        K::Product,
-        K::Sum,
-        K::Comparison,
-        K::Alternatives,
-        K::As,
-    ];
-    ALL[word as usize]
 }
 
 /// The feature that owns `NodeTerm`: what a node is written as.

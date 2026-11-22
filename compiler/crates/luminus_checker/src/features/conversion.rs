@@ -129,15 +129,20 @@ impl World<'_> {
     }
 }
 
-/// The two sides of a `Unify`, where both have a head now: compared again
-/// as the comparison that required it compares, and what that needs is
-/// told and required as there.
+/// The two sides of a `Unify`, `left` and `right`, where both have a head
+/// now, as they read with the holes known told read through: compared
+/// again as the comparison that required it compares, and what that needs
+/// is told and required as there. The pair as it was given would meet its
+/// hole again, and require this `Unify` again.
 #[rule]
-pub fn unify_rigid<'w, 'b>(question: Unify, world: &'w World<'b>) -> Result<(), Refusal> {
+pub fn unify_rigid<'w, 'b>(
+    question: Unify,
+    (left, right): (Valued, Valued),
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let pair = world.unified(question);
     let member = world.unify_member(question);
     let reader = Reader::of(world, pair);
-    let (left, right) = pair.subject;
     let compared = move |root: Root<'_, 'w>| {
         let region = root.region();
         root.begin(held(

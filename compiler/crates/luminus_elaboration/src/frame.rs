@@ -19,8 +19,13 @@
 //! declaration is told by the try. The members of other blocks the terms
 //! mention are imported by the store that grows, as they are written.
 //!
-//! Time: O(the members of the block).
+//! - **The names.** The member a statement names, and each constructor of
+//!   a `type` of the block by its name, are kept in maps made with the
+//!   frame, so a rule finds either by one lookup.
+//!
+//! Time: O(the members of the block) to make; a lookup O(1) expected.
 
+use luminus_structures::Map;
 use luminus_syntax::{Expression, Node, Statement, StatementForm};
 use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
 
@@ -31,6 +36,10 @@ pub struct Frame {
     pub block: Block,
     /// Each member, in the order of the block.
     pub members: Vec<Laid>,
+    /// The member each statement names: its definition or its former.
+    named: Map<u32, Member>,
+    /// The constructors of each former of the block, by name.
+    constructors: Map<Member, Map<Box<str>, Member>>,
 }
 
 /// A member of the block in work, as the syntax gives it.
@@ -160,17 +169,48 @@ impl Frame {
             }
         }
         let block = builder.freeze().expect("a frame of placeholders");
-        Frame { block, members }
+        Frame::new(block, members, statements)
+    }
+
+    /// The frame of `block`, whose members are `members`, written by
+    /// `statements`, the statements of the file: its maps of names made.
+    pub fn new(block: Block, members: Vec<Laid>, statements: &[Statement<'_>]) -> Frame {
+        let mut named = Map::new();
+        let mut constructors: Map<Member, Map<Box<str>, Member>> = Map::new();
+        for (index, laid) in members.iter().enumerate() {
+            let member = Member::of_index(index);
+            match laid.kind {
+                Laying::Constructor { former, node, .. } => {
+                    let statement = statements[laid.statement as usize];
+                    if let Some(name) = statement.constructor(node).name {
+                        constructors
+                            .entry(former)
+                            .or_default()
+                            .entry(statement.token_text(name).into())
+                            .or_insert(member);
+                    }
+                }
+                Laying::Definition | Laying::Former { .. } => {
+                    named.entry(laid.statement).or_insert(member);
+                }
+            }
+        }
+        Frame {
+            block,
+            members,
+            named,
+            constructors,
+        }
     }
 
     /// The member of the block a statement gives its name, where it gives
     /// one: its definition or its former.
     pub fn named(&self, statement: u32) -> Option<Member> {
-        self.members
-            .iter()
-            .position(|laid| {
-                laid.statement == statement && !matches!(laid.kind, Laying::Constructor { .. })
-            })
-            .map(Member::of_index)
+        self.named.get(&statement).copied()
+    }
+
+    /// The constructor of `former`, a `type` of the block, named `name`.
+    pub fn constructor(&self, former: Member, name: &str) -> Option<Member> {
+        self.constructors.get(&former)?.get(name).copied()
     }
 }
