@@ -1347,6 +1347,20 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
                   Put (Define (0, t holds [ l; u ]), Check (23, [ 1 ], 0, tell l nat (head l ret)), fun r -> Ret r)),
                 fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
       (20, eq (fun u _ _ -> tell u bool)); (23, eq (fun l u _ -> tell l u)) ], Answers 99;
+    "8. ?w = ?z told in a frame that made ?z, read in a frame inside it; ?w = Nat outside",
+    [ (10, try_ (holes 1 (fun ws -> let w = List.hd ws in
+       Put (Define (0, t holds [ w ]), Check (23, [ 0 ], 0,
+         Attempt (holes 1 (fun zs -> tell w (List.hd zs) (Attempt (head w ret, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))),
+                  fun r -> match r with Ok h -> ret h | Refused _ -> ret 98)), fun r -> Ret r))));
+      (23, eq (fun w _ _ -> tell w nat)) ], Answers nat;
+    "8b. ?y = ?z and ?y = ?w told side by side in a frame that made ?z, ?y = ?w outside it, ?y read in a frame inside it; ?w = Nat outside",
+    [ (10, try_ (holes 2 (fun hs -> let y = List.nth hs 0 and w = List.nth hs 1 in
+       tell y w (Put (Define (0, t holds [ y; w ]), Check (23, [ 0 ], 0,
+         Attempt (holes 1 (fun zs -> let z = List.hd zs in
+           Put (Define (0, t holds [ y; w; z ]), Check (21, [ 1 ], 0, Check (22, [ 1 ], 0,
+             Attempt (head y ret, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))), fun r -> Ret r)),
+           fun r -> match r with Ok h -> ret h | Refused _ -> ret 98)), fun r -> Ret r)))));
+      (21, on (fun y _ z -> tell y z (ret 0))); (22, on (fun y w _ -> tell y w (ret 0))); (23, on (fun _ w _ -> tell w nat (ret 0))) ], Answers nat;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
@@ -1731,7 +1745,10 @@ let () =
     let (_, f1, _) = !confluence in
     Printf.printf "  random: %d programs, %d pairs apart, %d failures of verdict\n" draws (f1 - f0) (c3.fails + ch.fails - c0);
     List.iter (fun ((name, _, _) as h) -> let (_, f0, _) = !confluence in check_holes h;
-                let (_, f1, _) = !confluence in if f1 > f0 then Printf.printf "  %d pairs apart in: %s\n" (f1 - f0) name) holes_programs;
+                let (_, f1, _) = !confluence in if f1 > f0 then Printf.printf "  %d pairs apart in: %s\n" (f1 - f0) name)
+      (match Sys.getenv_opt "HOLE" with
+       | Some p -> List.filter (fun (n, _, _) -> String.length n >= String.length p && String.sub n 0 (String.length p) = p) holes_programs
+       | None -> holes_programs);
     Array.iteri (fun k n -> if n > 0 then Printf.printf "  %d pairs meet within %d steps each\n" n k) farther;
     Hashtbl.iter (fun k v -> Printf.printf "  broken: %s, first in %s\n" k v) broken_why;
     Hashtbl.iter (fun (k1, k2, rel) (counts, _) -> if counts.(3) > 0 then

@@ -382,19 +382,25 @@ before anything is known, entailment read by `AtLeast`, a part kept as
 the producer's own hole and reduced once the holes it reads have heads,
 and attempts: holes made in them against holes made outside, kept,
 refused, refused as stuck, producers inside on holes made inside or
-outside. At random (`DRAWS`, 400 by default, seed 7): three holes, two
+outside; a reader in a frame inside the frame that made a hole bound to
+it, beside a tell outside of the hole it is bound to (8, 8b). At random (`DRAWS`, 400 by default, seed 7): three holes, two
 producers of one or two equations of atoms, `List`, `Pair` and the
 holes; half read a head after them, against a reference unifier; half
 add a hole made in an attempt and two producers inside it, with no
 verdict asked but one in every order.
 
 On 1,000 random programs and those by hand:
-one verdict in every order and the expected one, 5.9 million pairs of
-steps each meeting within one step each, the invariants on 1.04
+one verdict in every order and the expected one, 6.0 million pairs of
+steps each meeting within one step each, the invariants on 1.05
 million states, 12 programs cut short at 5,000 states. The checks fail
 where they should: a `Final` of a hole that gives the value it is bound
 to in place of its head ends two ways on "the reader of `?a`"; without
-the occurs check the cycles do not end.
+the occurs check the cycles do not end. Two orientations end two ways:
+binding the hole local to the reader's frame where Machine.v binds the
+one made deeper, 8 and 8b answer in one order and are refused as stuck
+in another (the read waited on a hole made inside the frame while the
+hole bound to it, made outside, could still be told). `HOLE=8` runs
+only the programs whose name starts so.
 
 ## `Asks` against its derived form (`asks.ml`)
 

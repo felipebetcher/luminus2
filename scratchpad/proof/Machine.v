@@ -465,6 +465,13 @@ Definition view_layer (l : list (nat * nat)) : list (nat * nat) :=
    where two layers disagree (a round's and its frame's) the inner one is
    seen, as a join that refuses keeps the inner value.
 
+   Of two holes, the one made deeper is bound to the other, as Oz binds
+   the variable of the more local space: a chain of bindings leads to a
+   hole made outermost of those it passes. A read that waits waits on
+   that hole, so whether it waits on a hole made inside a group does not
+   follow the order the equations were told in: it does exactly where no
+   hole bound to the one it reads is made outside the group.
+
    A tell of an equation stands in the teller's group, whichever holes it
    binds: a conflict with what the group sees is a conflict there. What a
    frame says of the holes made outside it, its script, is entailed or
@@ -528,9 +535,9 @@ Fixpoint occurs (fuel : nat) (s : list (nat * bound)) (x : nat) (v : side) : opt
 Inductive unified := Solved (s : list (nat * bound)) | Clashes | Spent.
 
 (* [s] with the equations [eqs] solved into it; a binding is added at the
-   head, so what equations add is a prefix. Of two holes, a [local] one is
-   bound. *)
-Fixpoint unify (fuel : nat) (local : nat -> bool) (s : list (nat * bound)) (eqs : list (side * side)) : unified :=
+   head, so what equations add is a prefix. Of two holes, the one made
+   deeper ([depth]) is bound. *)
+Fixpoint unify (fuel : nat) (depth : nat -> nat) (s : list (nat * bound)) (eqs : list (side * side)) : unified :=
   match fuel with
   | 0 => Spent
   | S n =>
@@ -538,18 +545,18 @@ Fixpoint unify (fuel : nat) (local : nat -> bool) (s : list (nat * bound)) (eqs 
       | [] => Solved s
       | (a, b) :: rest =>
           let bind x to := match occurs n s x (match to with To_hole c => Of_hole c | To_value v => Of_value v end) with
-                           | Some false => unify n local ((x, to) :: s) rest
+                           | Some false => unify n depth ((x, to) :: s) rest
                            | Some true => Clashes
                            | None => Spent
                            end in
           match resolve s a, resolve s b with
-          | At_hole x, At_hole y => if Nat.eqb x y then unify n local s rest
-                                   else if local x || negb (local y) then bind x (To_hole y) else bind y (To_hole x)
+          | At_hole x, At_hole y => if Nat.eqb x y then unify n depth s rest
+                                   else if Nat.leb (depth y) (depth x) then bind x (To_hole y) else bind y (To_hole x)
           | At_hole x, At_term v _ _ => bind x (To_value v)
           | At_term v _ _, At_hole y => bind y (To_value v)
           | At_term _ h xs, At_term _ k ys =>
               if Nat.eqb h k && Nat.eqb (length xs) (length ys)
-              then unify n local s (map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys) ++ rest)
+              then unify n depth s (map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys) ++ rest)
               else Clashes
           end
       end
@@ -563,8 +570,8 @@ Global Opaque unify_fuel unify.
 Definition equation (x v : nat) : side * side := (Of_hole x, Of_value v).
 
 (* The bindings equations add to [s]. *)
-Definition added (local : nat -> bool) (s : list (nat * bound)) (eqs : list (nat * nat)) : unified :=
-  match unify unify_fuel local s (map (fun e => equation (fst e) (snd e)) eqs) with
+Definition added (depth : nat -> nat) (s : list (nat * bound)) (eqs : list (nat * nat)) : unified :=
+  match unify unify_fuel depth s (map (fun e => equation (fst e) (snd e)) eqs) with
   | Solved s' => Solved (firstn (length s' - length s) s')
   | u => u
   end.
@@ -578,17 +585,18 @@ Definition owned_part (l : list (nat * nat)) : list (nat * nat) :=
 
 (* The unifier of the layers of [gs], innermost first; an equation the
    layers inside it refuse is passed over. *)
-Definition store_of (m : machine) (local : nat -> bool) (gs : list (list nat)) : list (nat * bound) :=
-  fold_left (fun s g => fold_left (fun s e => match unify unify_fuel local s [equation (fst e) (snd e)] with Solved s' => s' | _ => s end)
+Definition store_of (m : machine) (depth : nat -> nat) (gs : list (list nat)) : list (nat * bound) :=
+  fold_left (fun s g => fold_left (fun s e => match unify unify_fuel depth s [equation (fst e) (snd e)] with Solved s' => s' | _ => s end)
                                   (equations (layer_of m g)) s) gs [].
 
-(* Made in the frame of [g]. *)
-Definition local_of (m : machine) g (y : nat) : bool := made_here m g (hole_key y).
+(* How deep the group that made hole [y] is: the length of its chain. *)
+Definition depth_of (m : machine) (y : nat) : nat :=
+  match List.find (fun h => existsb (Nat.eqb y) (made h)) (groups m) with Some h => length (chain m (gid h)) | None => 0 end.
 (* What a tell in [g] is judged against: out to the innermost round. *)
-Definition tell_store (m : machine) g := store_of m (local_of m g) (upto_round m (chain m g)).
+Definition tell_store (m : machine) g := store_of m (depth_of m) (upto_round m (chain m g)).
 (* What a read in [g] of hole [x] sees: the layers [held] sees of it. *)
 Definition read_store (m : machine) g (x : nat) :=
-  store_of m (local_of m g)
+  store_of m (depth_of m)
     (filter (fun h => match round_around m h with Some r => made_inside m r (hole_key x) | None => true end) (chain m g)).
 
 (* The rigid head of hole [x], once it has one. *)
@@ -597,10 +605,10 @@ Definition hole_head (m : machine) g (x : nat) : option nat :=
   match walk (S (length (read_store m g x))) (read_store m g x) x with At_term _ h _ => Some h | At_hole _ => None end.
 (* Whether the store entails [x = v]. *)
 Definition hole_entails (m : machine) g (x v : nat) : bool :=
-  is_hole x && match added (local_of m g) (read_store m g x) [(x, v)] with Solved [] => true | _ => false end.
+  is_hole x && match added (depth_of m) (read_store m g x) [(x, v)] with Solved [] => true | _ => false end.
 (* What a read of [x] waits on: the hole it would bind first. *)
 Definition hole_waits (m : machine) g (x v : nat) : nat :=
-  match added (local_of m g) (read_store m g x) [(x, v)] with
+  match added (depth_of m) (read_store m g x) [(x, v)] with
   | Solved d => match rev d with e :: _ => hole_key (fst e) | [] => hole_key x end
   | _ => hole_key x
   end.
@@ -620,7 +628,7 @@ Definition script_of (m : machine) g : script :=
       let ours h := within m (gid h) g && same_path (frame_of m (gid h)) g && negb (in_round h) in
       let inside y := existsb (fun h => ours h && existsb (Nat.eqb y) (made h)) (groups m) in
       let eqs := flat_map (fun h => if ours h then equations (layer h) else []) (groups m) in
-      match added inside (tell_store m (up_of m g)) eqs with
+      match added (depth_of m) (tell_store m (up_of m g)) eqs with
       | Solved d => match filter (fun e => negb (inside (fst e))) d with
                     | e :: _ => Pending (hole_key (fst e))
                     | [] => Entailed
@@ -640,7 +648,7 @@ Definition script_waits (m : machine) (h : group) : option nat :=
    tells and the groups around came in. *)
 Definition told_in (m : machine) g (f v : nat) : option machine :=
   match fact_of_code f with
-  | Made x => match unify unify_fuel (local_of m g) (tell_store m g) [equation x v] with Solved _ => Some (tell_in m g f v) | _ => None end
+  | Made x => match unify unify_fuel (depth_of m) (tell_store m g) [equation x v] with Solved _ => Some (tell_in m g f v) | _ => None end
   | Owned _ _ =>
   let fits := match held_in m (upto_round m (chain m g)) f with
               | Some w => match improve f w v with Some _ => true | None => false end
@@ -947,7 +955,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       else if negb (made_around m g (hole_key x)) then None
       else match told_in m g (hole_key x) v with
            | Some m1 => Some (replace m1 i [stays t k])
-           | None => match unify unify_fuel (local_of m g) (tell_store m g) [equation x v] with Spent => None | _ => fails end
+           | None => match unify unify_fuel (depth_of m) (tell_store m g) [equation x v] with Spent => None | _ => fails end
            end
   | Tell f v k =>
       let c := fact_code f in
