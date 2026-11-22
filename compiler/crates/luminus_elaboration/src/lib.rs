@@ -5,7 +5,8 @@
 //! added to it. It writes nothing a rule of the checker writes.
 //!
 //! - **The world** (`Elaborating`): the checker's `World`, the statements
-//!   of the block, and the entry of each hole (`holes.rs`), in a store
+//!   of the block with the names of its file and the modules of the run,
+//!   and the entry of each hole (`holes.rs`), in a store
 //!   that only grows. The checker's rules are listed lifted, each given
 //!   the checker's part.
 //! - **A hole** has an entry, written by the rule that makes it: what it
@@ -28,8 +29,9 @@ mod holes;
 mod unify;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
+use luminus_elaborator::{Names, Program};
 use luminus_rules::{Cell, Kept, Rules};
-use luminus_structures::Filled;
+use luminus_structures::{Filled, Interned};
 use luminus_syntax::Statement;
 
 pub use crate::block::block_question;
@@ -42,15 +44,22 @@ pub struct Elaborating<'b> {
     world: World<'b>,
     syntax: Syntax<'b>,
     holes: Filled<Cell, Hole>,
+    /// What each `Again` reads again.
+    agains: Interned<(luminus_checker::Unify, Cell, Box<[Cell]>)>,
 }
 
 /// The statements of the block in work: the statements of its file, and
 /// the index of each of the block's among them, one for each member, in
-/// the order of the text.
+/// the order of the text; and what a name of the block stands for, which
+/// reads only the syntax and the modules: the names of its file, given
+/// by the blocks before it, and the modules of the run. Each is complete
+/// before the run, and is read by lookups.
 #[derive(Clone, Copy)]
 pub struct Syntax<'b> {
     pub statements: &'b [Statement<'b>],
     pub members: &'b [u32],
+    pub names: &'b Names,
+    pub program: &'b Program,
 }
 
 impl<'b> Elaborating<'b> {
@@ -61,6 +70,7 @@ impl<'b> Elaborating<'b> {
             world,
             syntax,
             holes: Filled::new(),
+            agains: Interned::new(),
         }
     }
 
@@ -98,6 +108,7 @@ pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
                 .rule_for::<UnknownForm, _, _, _>(holes::check_hole)
         })
         .feature::<Conversion, _>(|conversion| conversion.rule(unify::unify).rule(unify::prune))
+        .rule(unify::again)
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating.equation::<Equate>().rule(unify::equate)
 }

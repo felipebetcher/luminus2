@@ -12,6 +12,10 @@ nothing.
   language's equation. No rule of typing is written here: what the
   elaborator adds is the reading of the source, the holes it opens and
   its searches.
+- **The names** are those of today's elaborator (`luminus_elaborator`,
+  `names.rs`): the names of the file the blocks before give, and the
+  modules of the run, each complete before the run and read by
+  lookups, which the world holds (`Syntax`).
 - **What a value is** is the checker's: the walks over values
   (`luminus_checker::unification`, `pruned_scope`, `rename`) are its, and
   this crate makes holes, keeps their entries and tells them.
