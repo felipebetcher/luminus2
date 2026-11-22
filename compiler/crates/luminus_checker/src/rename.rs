@@ -521,12 +521,13 @@ mod tests {
     //! where two or three variables stand, and renames one by the
     //! inversion of some of them.
 
-    use luminus_rules::{Cell, Value as _, waits};
+    use luminus_rules::{Cell, waits};
     use luminus_terms::{Binder, Class, Default, Kind, Member, Target, Term, TermBuilder};
 
     use super::Unrenamed;
     use crate::World;
     use crate::evaluate::Reader;
+    use crate::values::tests::cell;
     use crate::values::{
         Closure, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
         Values,
@@ -590,10 +591,6 @@ mod tests {
         let sort = builder.sort(Some(Class::Free), None);
         builder.external(member, sort);
         builder.freeze().expect("a block of one member")
-    }
-
-    fn cell(word: u32) -> Cell {
-        Cell::of(word.id())
     }
 
     /// What renaming `value`, where `around` variables stand, by the

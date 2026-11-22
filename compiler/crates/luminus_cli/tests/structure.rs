@@ -2413,7 +2413,7 @@ fn the_checker_depends_on_the_crates_listed() {
 /// elaborator moves onto the checker, so nothing is built on it. A change
 /// made only to keep it compiling against a crate it reads writes the new
 /// fingerprint here, and its commit says so.
-const OLD_KERNEL: u64 = 0x9275_baf2_209d_66cb;
+const OLD_KERNEL: u64 = 0x4a55_7e6f_8e0c_c09b;
 
 #[test]
 fn the_old_kernel_does_not_change() {
@@ -3095,6 +3095,10 @@ const READ_ACROSS: &[(&str, &str)] = &[
     (
         "luminus_checker/src/features/properties/depth.rs match Option::of(word.id()) {",
         "`reach` reads back the bounds `reach_word` wrote",
+    ),
+    (
+        "luminus_checker/src/values.rs Cell::of(word.id())",
+        "a test that reads values with holes and runs no rule names a cell no engine made",
     ),
 ];
 

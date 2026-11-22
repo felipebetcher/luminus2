@@ -993,7 +993,7 @@ impl Default for Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! Whether a value mentions a hole is kept with it, from its parts
     //! and from the terms of the store that grows its closures read.
 
@@ -1001,6 +1001,12 @@ mod tests {
     use luminus_terms::{Binder, Default, Kind};
 
     use super::{Closure, Elimination, Environment, Head, Instance, Node, Source, Spine, Store};
+
+    /// A cell no engine made, for a test that reads values with holes and
+    /// runs no rule.
+    pub(crate) fn cell(word: u32) -> Cell {
+        Cell::of(word.id())
+    }
 
     fn closure(term: luminus_terms::Term, environment: Environment) -> Closure {
         Closure {
@@ -1015,7 +1021,7 @@ mod tests {
     fn a_value_mentions_a_hole_through_its_parts_and_its_terms() {
         let store = Store::new();
         let written = &store.written;
-        let cell = Cell::of(7_u32.id());
+        let cell = cell(7);
         let sort = written.sort(None, None);
         let binder = Binder {
             type_: sort,
