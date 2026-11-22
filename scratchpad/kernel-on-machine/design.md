@@ -408,28 +408,35 @@ scope)`, interned.
   of its own, then each body in another, once every signature has
   ended. Each attempt makes the holes it decides: a hole is decided in
   the attempt that makes it.
-- **Members read each other through the table of declarations, which
-  the block's try writes in two phases, in an order the text fixes.**
-  1. Every signature, each in an attempt of its own. Once one is kept,
-     its declaration is written into the table; the holes it made are
-     bound in the try's layer, so whoever reads it inside the block
-     reads them through, and nothing is written again with no hole.
-  2. Every body, each in an attempt of its own, in the order of the
-     positions of the definitions (`rewrite_body` can move a body's
-     position past members after it), each written into the table once
-     kept.
-
-  A body unfolds the body of another member of its block only once that
-  member's cycle has closed before the body's position (`Reader::unfolds`,
-  `evaluate.rs`; `call_opened`, `computation.rs`), and a cycle closes
-  after its bodies are written, so a body unfolds only bodies of
-  positions before its own. By then they are written, and so is every
-  signature. A read of the table is a lookup, as the checker reads it
-  today through `World::declaration`, and no reader of the checker
-  changes. The block's rule alone writes the table, so a read of an
-  entry not yet written is a fault of the compiler, never an answer.
-  The block runs on one worker, so taking the bodies one after another
-  costs no time of the clock.
+- **Members read each other through facts of the block.** Once a
+  member's signature attempt is kept, every hole it made is bound. The
+  block's try writes the signature into the store that grows with those
+  holes read through, a term with no hole, as freezing does
+  (`GrowingTerms::write_into` writes the same walk into a `TermBuilder`;
+  one walk serves both), and tells it as a fact of the block,
+  `Signature(member)`, once. A body the same way, `Body(member)`: its
+  definition, or only its declared type where the body failed.
+  - **A reader waits on the fact.** Every read of a declaration of the
+    block in work goes through `World::declaration`, and that read waits:
+    a `Wanted` where a computation reads it, `Final` where a rule does.
+    About twenty functions that read it are no waiting functions
+    (`mention`, `former_of`, `constructor_of`, `shape_at_head`, `whole`,
+    `is_constructor`, ...), and about fifteen read the table past
+    `Reader::declaration` and its clock (`copies.rs`, `layout.rs`,
+    `computation.rs`, `evaluate.rs`, `equality.rs`, `held.rs`,
+    `properties/`). Each becomes a waiting read through the one read of
+    a declaration. The kernel's world, made from a frozen block, answers
+    it at once.
+  - **Which fact a reader waits on** is fixed before it runs: a body
+    unfolds the body of another member of its block only once that
+    member's cycle has closed before the body's position
+    (`Reader::unfolds`, `evaluate.rs`; `call_opened`, `computation.rs`),
+    where it waits on `Body`; anywhere else it reads the signature. A
+    cycle closes after its bodies are written, so no two bodies wait on
+    each other; one that did would be a group the engine refuses as
+    stuck.
+  - So no order of the members is kept by any rule: the engine makes
+    every reader wait for what it reads, and nothing runs twice.
 - **What a body sees of a member whose signature failed**: the
   question's refusal. The member binds its name to nothing
   (`language/errors.md`, What a run reports), and a body that mentions
