@@ -95,7 +95,7 @@ fn plain_f<'run, 'call, 'given.., ..>(RECEIVER, entry: Entry<'run, 'call, L>, ar
 {
     let (run, (LISTS,)) = entry.open();
     let (PARAMETERS,) = arguments;
-    begin(run, mark, move || #[coroutine] move |mut run: Run<'run, '_>| -> R { BODY })
+    begin(run, mark, move || #[coroutine] move |run: Run<'run, '_>| -> R { BODY })
 }
 ```
 
@@ -107,7 +107,7 @@ and each `EXPRESSION.await` in BODY becomes
         Start::Done(value) => break 'awaited value,
         Start::Waits(waiting) => waiting,
     };
-    run = yield Pushed;
+    yield Pushed;
     taken(run, waiting)
 }
 ```
@@ -133,11 +133,8 @@ and each `EXPRESSION.await` in BODY becomes
   starts the expression, goes on with its value where it ended, and
   where it waits yields, then reads its value (`taken`). It means the
   same for a call and for a request.
-- **`Run<'run, 'call>`** holds the address of the stacks and state of
-  the thread it is handed on, and two lifetimes. The yield gives the
-  `Run` of the thread that resumes the coroutine, and the macro writes it
-  to `run` (`run = yield`), so `run` is always the one of the thread the
-  frame runs on. `'run` is the
+- **`Run<'run, 'call>`** holds the address of its thread's stacks and
+  state, and two lifetimes. `'run` is the
   run's, the same for every call of it. `'call` is the call's own: the
   plain function is a function for every `'call`, and rustc infers
   `'run: 'call` from `Run`'s fields. The macro binds it as `run`, which
@@ -158,12 +155,10 @@ and each `EXPRESSION.await` in BODY becomes
     the call cannot store its own lists in them.
   - `elided_lifetimes_in_paths` is denied on `f`: a lifetime hidden in a
     path cannot be named in the type of the call.
-- **Loops.** A `for` whose body awaits walks `loop_over(E)`: a range
-  its `Indices`, a slice a `Slice`, a `Values` its `Items`, all `Copy`
-  and none holding a `Run`. The macro writes it as `while let
-  Some(item) = Walk::next(&mut walk, run) { let PATTERN = item; BODY }`, so each step is handed the
-  run anew. Anything else is refused by the trait `LoopOver`, whose
-  message names the remedy.
+- **Loops.** A `for` whose body awaits goes over `loop_over(E)`: a range
+  goes over its `Indices`, a slice over a `Slice`, a `Values` over its
+  items, all `Copy`. Any other iterator is refused by the trait
+  `LoopOver`, whose message names the remedy.
 - **`begin`** reserves the coroutine's frame at the top of the frame
   stack, and runs it at once, in place, in a native frame of its own
   (`inline(never)`). It writes the frame only where it yields. Past 48
@@ -198,26 +193,6 @@ Each is **built** and tested by a program of
   types … expected `u32`, found `Call<_>`". Dropped: "error: unused
   `Call` that must be used … a waiting call runs only where it is
   awaited" (the project's lints make it an error).
-- **No `Run` crosses a wait.** `begin` requires `C: Frame`, and `Frame`
-  requires `HoldsNoRun`, an auto trait `Run` does not implement: a frame
-  that keeps a `Run` across a yield, in a local, in a value or behind a
-  reference, is refused. The coroutine's own `run` is written anew after
-  each yield, so the one from before is not live across it and rustc
-  does not keep it. A request awaited in a run is `HoldsNoRun` too, and
-  the macro bounds each type parameter of a waiting function by it.
-  - A copy kept across an `.await`: "error[E0277]: a `Run` is not kept
-    across an `.await`: `luminus_rules::Run<'_, '_>` holds one", with "has
-    type `luminus_rules::Run<'_, '_>` which does not implement
-    `HoldsNoRun`" at the copy and "yield occurs here, with `before` maybe
-    used later" at the `.await`, and the note "each `.await` hands `run`
-    anew: name `run` after it, and keep no copy of it, in a local or in a
-    value, from before it".
-  - `run` read before an `.await` in the same expression,
-    `list.push(run, f().await)`: the argument is a copy made before the
-    wait. The same error, with "yield occurs here, with `run` maybe used
-    later". The writer awaits first, into a local, then pushes; where the
-    value is an owner, in a block, so it drops where the temporary did
-    (40 such places in the checker).
 - **A loop whose body waits keeps a `Copy` iterator.** Over `iter()`:
   "error[E0277]: a loop whose body waits goes over a range, a slice, an
   array or `indices`: `std::slice::Iter<'_, u32>` is none of them", with "go over
@@ -339,8 +314,7 @@ top of the module.
     grow.
   - A frame holds no address of the stacks or of another frame. Offsets
     count from the run's floor, so a paused run is taken up at any height
-    of any thread's stacks (tested at another height, and on other
-    threads).
+    of any thread's stacks (tested at another height).
   - A frame that ends leaves its result in the result slot, marked with
     its serial; the frame under it reads it there, and a read of the
     wrong serial panics. Serials are never reused on a thread's stacks,
@@ -348,12 +322,17 @@ top of the module.
 - **`Run` carries the address of the thread's stacks.** Each thread's
   stacks and state are one thread-local (`THREAD`). The driver reads its
   address once, and hands it to every call in its `Run<'run, 'call>`, so
-  no operation of a call looks the thread-local up. A resume hands the
-  coroutine the `Run` of the thread that resumes it, which the macro
-  writes to its `run` at each `.await`; no frame keeps a `Run` across a
-  yield, which the types refuse (`HoldsNoRun`, above). So every `Run` a
-  frame reads is the one of the thread it runs on, whichever thread
-  paused it. `Run` itself is neither `Send` nor `Sync`.
+  no operation of a call looks the thread-local up. rustc keeps a
+  coroutine's local at every yield once it has been borrowed, so the
+  `Run` is in every frame, with the address of the stacks it began on.
+  That address is right wherever the frame resumes, because a run is
+  taken up on the thread that paused it: `Run` and `Paused` are neither
+  `Send` nor `Sync`, and the `Kept` that holds a paused run's bytes is
+  neither. Taking a run up on another thread would need every `Run` a
+  frame keeps to be handed anew at each resume: the coroutine's `run`
+  could be, as the value of each `yield`, but a copy the writer makes,
+  or a loop's `Items`, could not, and rustc cannot refuse a `Run` kept
+  across a yield while it keeps `run` there once borrowed.
 - **The value stack.** `Values<'call, T>`, a `Copy` handle, the index of
   an entry counted from the run's floor (`runs/lists.rs`). Freed when
   the call that made it ends; a callee may grow its caller's list.
@@ -378,14 +357,9 @@ top of the module.
   state; copying it is O(1), and each copy is taken up on its own
   (tested: one pause taken up three times with two replies, each ending
   as its reply says).
-- **Another thread.** Nothing in a paused run is bound to its thread: its
-  frames hold no `Run` and no address, its lists and owned values are
-  saved as bytes and values in the `Kept`, and its state is a value.
-  `Paused` is `Send` where its state is, and `Kept` is `Send`, as every
-  value it keeps is (`Array`, `Dictionary`, `Boxed` and an owned value
-  ask it); it is not `Sync`. Tested: a run paused on a thread that ends,
-  each copy of the pause taken up on threads of its own, each pause after
-  on another, ending as the same trial on one thread, under Miri too.
+- **Another thread.** Nothing in a paused run is bound to its thread. A
+  `Kept` is not `Send` today, so the tests take a pause up at another
+  height of the stacks, and not on another thread.
 
 **The cost of a call** (**measured** before the changes of "The cost
 of a call, part by part", release, a recursion of 2^21 calls that end
@@ -738,14 +712,13 @@ engine's counts unchanged at each.
 | One stack for lists and owned values, one mark | 225.00G |
 | `Owned<T>` written typed on the stack | 223.39G |
 | `here` reads the stack pointer | 222.22G |
-| No frame keeps a `Run`: a run is taken up on any thread | 221.66G |
 
 - **`Run` carries the address.** The thread's stacks and its state are
   one thread-local, looked up once by the driver (`drive`, `take_up`)
   and handed to every call in its `Run`. A list's `len` and `get` take
-  the run, as its other operations did, and a loop over a list is
-  handed it at each step. −9.3G, about the 8G the lookups were measured
-  at.
+  the run, as its other operations did, and a loop over a list keeps
+  the address in its `Items`. −9.3G, about the 8G the lookups were
+  measured at.
 - **One stack, one mark.** A value a run owns is an entry of the value
   stack, among the lists, so a call's mark is one number, the stack's
   entries, in a register. A call that ends at once and made nothing
@@ -762,11 +735,6 @@ engine's counts unchanged at each.
   stacks), where it took the address of a local through `black_box`,
   which wrote it to the stack and read it back. Under Miri, which runs
   no assembly, it is still the address of a local. −1.2G.
-- **No frame keeps a `Run`.** The coroutine's `run` is written anew at
-  each yield, and a frame that keeps one is refused (`HoldsNoRun`), so a
-  paused run is taken up on any thread. A walk over a list is handed the
-  run at each step, where it kept the address. −0.56G, within the spread
-  of one run: the lookups stay gone.
 
 In all, 18.5G less, about 83 instructions for each of the 223M calls:
 the lookups about 41, the one stack and its mark about 29, the typed
@@ -1083,9 +1051,7 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
   alike.
 - The one computation no rule drives is the words of a fault
   (`for_words`), which writes `?` where its run would wait.
-- A paused run is taken up on any thread: no frame keeps a `Run`
-  across a yield, and `Paused` and `Kept` are `Send`.
-- Release is 221.66G on the programs net, under the 228.41G of the
+- Release is 222.22G on the programs net, under the 228.41G of the
   base with replay (the cost of a call, part by part). Steps 9
   (`GrowingStack` and `deeper` out of the computations) and 10 (rules'
   bodies on the frame stack) are not built.

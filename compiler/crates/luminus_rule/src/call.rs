@@ -657,11 +657,9 @@ fn types_of_impl_trait(sig: &mut syn::Signature) {
     }
 }
 
-/// Each lifetime and type parameter outlives `'run`, and each type
-/// parameter holds no `Run` (`HoldsNoRun`): a frame may keep it across a
-/// yield. The bounds are added where the writer bounds the parameter, in
-/// its `where` clause or in its declaration, so that its bounds stay in
-/// one place.
+/// Each lifetime and type parameter outlives `'run`: the bound is added
+/// where the writer bounds the parameter, in its `where` clause or in its
+/// declaration, so that its bounds stay in one place.
 fn outlive_run(generics: &mut syn::Generics, run: &Lifetime) {
     let mut predicates = generics
         .where_clause
@@ -692,13 +690,10 @@ fn outlive_run(generics: &mut syn::Generics, run: &Lifetime) {
                     }
                     _ => None,
                 });
-                let bounds: [TypeParamBound; 2] = [
-                    TypeParamBound::Lifetime(run.clone()),
-                    parse_quote!(::luminus_rules::HoldsNoRun),
-                ];
+                let bound = TypeParamBound::Lifetime(run.clone());
                 match in_clause {
-                    Some(bounded) => bounded.bounds.extend(bounds),
-                    None => declared.bounds.extend(bounds),
+                    Some(bounded) => bounded.bounds.push(bound),
+                    None => declared.bounds.push(bound),
                 }
             }
             GenericParam::Const(_) => {}

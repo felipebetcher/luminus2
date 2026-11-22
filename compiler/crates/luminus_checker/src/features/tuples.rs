@@ -311,8 +311,7 @@ fn field_type<'w, 'b>(
 ) -> Result<Value, Wrong> {
     let before = Values::of(run, before.read(reader.world));
     for index in 0..field {
-        let projected = reader.project(whole, index).await?;
-        before.push(run, projected);
+        before.push(run, reader.project(whole, index).await?);
     }
     reader
         .binder_type(closure, Values::of(run, before.read(&run)))

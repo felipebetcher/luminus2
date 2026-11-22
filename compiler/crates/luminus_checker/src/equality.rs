@@ -249,8 +249,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // Two numbers that compute to closed ones, read past
                     // the successors each step gives.
                     let closed = {
-                        let left = self.closed_number(left).await?;
-                        let left = Owned::new(run, left);
+                        let left = Owned::new(run, self.closed_number(left).await?);
                         let right = self.closed_number(right).await?;
                         match (left.with(run, Option::take), right) {
                             (Some(left), Some(right)) => Some(left == right),
@@ -418,8 +417,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let side = [equality.left, equality.right][index];
             let given = Values::of(run, &arguments.read(&run)[skipped..]);
             given.push(run, side);
-            let number = self.apply(function, given).await?;
-            numbers.push(run, number);
+            numbers.push(run, self.apply(function, given).await?);
         }
         let (left, right) = (numbers.get(run, 0), numbers.get(run, 1));
         Ok(Some(self.equal_at(equality.former, system, left, right)))
@@ -496,8 +494,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         let count = self.binders(closure) as u32;
         let parts = Values::new(run);
         for index in 0..count {
-            let family = self.binder_family(closure, ValueList::NONE, index).await?;
-            parts.push(run, family);
+            parts.push(
+                run,
+                self.binder_family(closure, ValueList::NONE, index).await?,
+            );
         }
         parts.push(
             run,
@@ -731,8 +731,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 let over = Values::new(run);
                 for binder in first..index {
-                    let family = self.binder_family(left, left_given, binder).await?;
-                    over.push(run, family);
+                    over.push(run, self.binder_family(left, left_given, binder).await?);
                 }
                 over.push(
                     run,
@@ -744,10 +743,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                         index,
                     }),
                 );
-                let shaped = self
-                    .shaped(Shape::Over(Kind::Erased, index - first), over)
-                    .await?;
-                parts.push(run, shaped);
+                parts.push(
+                    run,
+                    self.shaped(Shape::Over(Kind::Erased, index - first), over)
+                        .await?,
+                );
             }
         }
         self.shaped(Shape::Fields(parts.len(run) as u32), parts)
@@ -1122,8 +1122,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .saturating_sub(parameters);
                 let fields = Values::new(run);
                 for field in 0..count {
-                    let projected = self.project(value, field as u32).await?;
-                    fields.push(run, projected);
+                    fields.push(run, self.project(value, field as u32).await?);
                 }
                 (constructor, fields)
             }

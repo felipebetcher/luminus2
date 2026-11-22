@@ -63,10 +63,8 @@ impl Walk<'_, '_> {
                 instance,
                 arguments,
             } => {
-                let polarities = {
-                    let polarities = self.polarities(global, instance, arguments).await?;
-                    Values::of(run, &polarities)
-                };
+                let polarities =
+                    Values::of(run, &self.polarities(global, instance, arguments).await?);
                 let next = Owned::new(run, Parts::new(vec![1]));
                 for (argument, polarity) in polarities {
                     match polarity {

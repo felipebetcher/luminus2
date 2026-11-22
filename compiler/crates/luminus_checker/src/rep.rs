@@ -256,8 +256,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     break self.constructed(constructor, instance, &[]);
                 }
                 Next::Erased(rest) => {
-                    let projected = self.project(value, position).await?;
-                    given.push(run, projected);
+                    given.push(run, self.project(value, position).await?);
                     position += 1;
                     chain = rest;
                 }

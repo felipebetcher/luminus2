@@ -29,10 +29,6 @@
 //! finished but not `Copy`, as the tree of a comparison in work. To
 //! change it is to keep another.
 //!
-//! Every value a store keeps is `Send`, so a store is: it moves to
-//! another thread with what it keeps, the paused runs of the computations
-//! among them (`luminus_rules`, `runs.rs`). It is not `Sync`.
-//!
 //! Time: O(1) to read an array, O(1) amortized to add to the latest
 //! version, O(length) to add to another. A dictionary reads and inserts in
 //! O(log32 of its keys) nodes, an insert or a removal copying up to 32
@@ -68,18 +64,13 @@ struct Chunk {
 /// for themselves.
 pub struct Kept {
     chunks: UnsafeCell<Vec<Chunk>>,
-    boxes: Arena<Box<dyn Any + Shareable + Send>>,
+    boxes: Arena<Box<dyn Any + Shareable>>,
 }
 
 // SAFETY: a write adds a value past the end of every array that reads its
 // chunk (`Array::with`), so no value an array reads ever changes; and a
 // reading hands out a slice of a chunk, which no later write moves.
 unsafe impl Shareable for Kept {}
-
-// SAFETY: every value written in a chunk or a box is `Send` (`Array`,
-// `Dictionary`, `Boxed`), the chunks are allocations the store owns, and
-// no reference into them outlives a borrow of the store.
-unsafe impl Send for Kept {}
 
 impl Kept {
     #[must_use]
@@ -148,7 +139,7 @@ impl<T> Default for Array<T> {
     }
 }
 
-impl<T: Copy + Send + 'static> Array<T> {
+impl<T: Copy + 'static> Array<T> {
     #[must_use]
     pub fn new() -> Self {
         Array::default()
@@ -355,7 +346,7 @@ impl<T: Copy + Send + 'static> Array<T> {
 
 /// A value of type `T` kept whole in a store of `Kept`, never changed.
 pub struct Boxed<T> {
-    id: Handle<Box<dyn Any + Shareable + Send>>,
+    id: Handle<Box<dyn Any + Shareable>>,
     of: PhantomData<fn() -> T>,
 }
 
@@ -373,7 +364,7 @@ impl<T> fmt::Debug for Boxed<T> {
     }
 }
 
-impl<T: Any + Shareable + Send> Boxed<T> {
+impl<T: Any + Shareable> Boxed<T> {
     /// `value`, kept.
     pub fn new(value: T, kept: &(impl AsRef<Kept> + ?Sized)) -> Self {
         Boxed {
@@ -453,7 +444,7 @@ impl<K, V> fmt::Debug for Dictionary<K, V> {
 
 const BITS: u32 = 5;
 
-impl<K: Copy + Eq + Hash + Send + 'static, V: Copy + Send + 'static> Dictionary<K, V> {
+impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
     #[must_use]
     pub fn new() -> Self {
         Dictionary::default()

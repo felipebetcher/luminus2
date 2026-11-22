@@ -601,8 +601,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                     let Some([low, high]) = operands else {
                         return Ok(None);
                     };
-                    let low = self.read_number(state, low, sort).await?;
-                    let low = Owned::new(run, low);
+                    let low = Owned::new(run, self.read_number(state, low, sort).await?);
                     let mut high = self.read_number(state, high, sort).await?;
                     add(&mut high, low.with(run, std::mem::take), &Integer::from(-1));
                     return Ok(Some(Said::Facts(vec![
@@ -726,8 +725,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             },
             _ => return Ok(Said::Nothing),
         };
-        let left = self.read_number(state, left, sort).await?;
-        let left = Owned::new(run, left);
+        let left = Owned::new(run, self.read_number(state, left, sort).await?);
         let right = self.read_number(state, right, sort).await?;
         let mut left = left.with(run, std::mem::take);
         add(&mut left, right, &Integer::from(-1));

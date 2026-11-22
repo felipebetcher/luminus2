@@ -136,16 +136,16 @@ pub(crate) fn cell_stands<'w, 'b>(
         None => return Err(refuse(Wrong::Missing(Missing::Judgment))),
     }
     let context = reader.context;
-    let mentioned = {
-        let mentioned = crate::cells::mentioned_before(
+    let mentioned = luminus_rules::Values::of(
+        run,
+        &crate::cells::mentioned_before(
             reader,
             luminus_rules::Values::of(run, binders.read(&run)),
             position,
         )
         .await
-        .map_err(refuse)?;
-        luminus_rules::Values::of(run, &mentioned)
-    };
+        .map_err(refuse)?,
+    );
     if mentioned.is_empty(run) {
         return Ok(vec![(context, binder.type_, cell)]);
     }

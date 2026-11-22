@@ -186,8 +186,7 @@ impl Reader<'_, '_> {
             return Ok(None);
         }
         for index in 0..field {
-            let projected = self.project(whole, index).await?;
-            before.push(run, projected);
+            before.push(run, self.project(whole, index).await?);
         }
         self.binder_type(closure, before).await.map(Some)
     }
@@ -394,8 +393,7 @@ impl Reader<'_, '_> {
             return Ok(false);
         }
         for variable in variables {
-            let binder_type = self.binder_type(closure, values).await?;
-            types.push(run, binder_type);
+            types.push(run, self.binder_type(closure, values).await?);
             values.push(run, variable);
         }
         Ok(true)

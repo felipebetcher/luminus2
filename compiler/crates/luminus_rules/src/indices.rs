@@ -5,10 +5,9 @@
 //! and reads each.
 //!
 //! In a `#[waits]` function, the macro makes each loop whose body awaits
-//! walk `loop_over` of what it was written over: a range walks its
-//! `indices`, a slice a `Slice`, an array of `Copy` items its `Array`,
-//! which holds them, and a list its `Items`. A walk is handed the run at
-//! each step (`Walk`), so it keeps no copy of it across the wait.
+//! go over `loop_over` of what it was written over: a range goes over its
+//! `indices`, a slice over a `Slice`, an array of `Copy` items over its
+//! `Array`, which holds them.
 //!
 //! Time: O(1) a step.
 
@@ -87,72 +86,40 @@ impl<T: Copy, const N: usize> Iterator for Array<T, N> {
     }
 }
 
-/// What a loop whose body waits walks: its items, one a step. Each step
-/// is handed the run, which the loop keeps no copy of across the wait.
-pub trait Walk {
-    type Item;
-
-    /// The next item, in the run `run` runs.
-    fn next(&mut self, run: Run<'_, '_>) -> Option<Self::Item>;
-}
-
-impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> Walk for Indices<T> {
-    type Item = T;
-
-    fn next(&mut self, _: Run<'_, '_>) -> Option<T> {
-        Iterator::next(self)
-    }
-}
-
-impl<'a, T> Walk for Slice<'a, T> {
-    type Item = &'a T;
-
-    fn next(&mut self, _: Run<'_, '_>) -> Option<&'a T> {
-        Iterator::next(self)
-    }
-}
-
-impl<T: Copy, const N: usize> Walk for Array<T, N> {
-    type Item = T;
-
-    fn next(&mut self, _: Run<'_, '_>) -> Option<T> {
-        Iterator::next(self)
-    }
-}
-
-/// What a loop whose body waits may go over: what gives a `Copy` walk.
+/// What a loop whose body waits may go over: what gives a `Copy`
+/// iterator.
 #[diagnostic::on_unimplemented(
     message = "a loop whose body waits goes over a range, a slice, an array or `indices`: `{Self}` is none of them",
     label = "the loop keeps its iterator across the wait, so the iterator is `Copy`",
     note = "go over the indices of the items, or over a slice of them"
 )]
 pub trait LoopOver {
-    type Walk: Walk + Copy;
+    type Iterator: Iterator + Copy;
 
-    /// The walk over its items.
-    fn loop_over(self) -> Self::Walk;
+    /// The iterator, in the run `run` runs.
+    fn loop_over(self, run: Run<'_, '_>) -> Self::Iterator;
 }
 
 impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Range<T> {
-    type Walk = Indices<T>;
+    type Iterator = Indices<T>;
 
-    fn loop_over(self) -> Indices<T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Indices<T> {
         indices(self)
     }
 }
 
 impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Indices<T> {
-    type Walk = Indices<T>;
+    type Iterator = Indices<T>;
 
-    fn loop_over(self) -> Indices<T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Indices<T> {
         self
     }
 }
 
 impl<'a, T> LoopOver for &'a [T] {
-    type Walk = Slice<'a, T>;
+    type Iterator = Slice<'a, T>;
 
-    fn loop_over(self) -> Slice<'a, T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Slice<'a, T> {
         Slice {
             items: self,
             next: 0,
@@ -161,9 +128,9 @@ impl<'a, T> LoopOver for &'a [T] {
 }
 
 impl<'a, T, const N: usize> LoopOver for &'a [T; N] {
-    type Walk = Slice<'a, T>;
+    type Iterator = Slice<'a, T>;
 
-    fn loop_over(self) -> Slice<'a, T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Slice<'a, T> {
         Slice {
             items: self,
             next: 0,
@@ -172,9 +139,9 @@ impl<'a, T, const N: usize> LoopOver for &'a [T; N] {
 }
 
 impl<T: Copy, const N: usize> LoopOver for [T; N] {
-    type Walk = Array<T, N>;
+    type Iterator = Array<T, N>;
 
-    fn loop_over(self) -> Array<T, N> {
+    fn loop_over(self, _: Run<'_, '_>) -> Array<T, N> {
         Array {
             items: self,
             next: 0,
@@ -184,6 +151,6 @@ impl<T: Copy, const N: usize> LoopOver for [T; N] {
 
 /// What a loop whose body waits goes over in a `#[waits]` function.
 #[doc(hidden)]
-pub fn loop_over<T: LoopOver>(over: T) -> T::Walk {
-    over.loop_over()
+pub fn loop_over<T: LoopOver>(over: T, run: Run<'_, '_>) -> T::Iterator {
+    over.loop_over(run)
 }

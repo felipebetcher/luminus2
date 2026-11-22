@@ -41,16 +41,13 @@
 //! Each thread has its stacks and its state (`THREAD`), and a run is
 //! driven on those of the thread that drives it. The driver reads their
 //! address once, and every call of the run is handed it in its `Run`, so
-//! no operation of a call looks the thread-local up. A coroutine is
-//! resumed with the `Run` of the thread that resumes it, and the macro
-//! writes it to the coroutine's `run` at each `.await` (`run = yield`):
-//! the `run` from before the yield is then not live across it, and rustc
-//! keeps no local in a frame that is not. A frame that keeps a `Run`
-//! across a yield anyway, as a copy in a local or in a value, is refused
-//! (`HoldsNoRun`). So a frame holds no address of the stacks or of
-//! another frame, offsets count from the floor of the run, and a paused
-//! run is taken up at any height of the stacks of any thread (`Paused`
-//! is `Send` where its state is).
+//! no operation of a call looks the thread-local up. A frame holds no
+//! address of another frame, and offsets count from the floor of the
+//! run, so a paused run is taken up at any height of the stacks. rustc
+//! keeps a borrowed local of a coroutine at every yield, so a frame holds
+//! a `Run`, with the address of the stacks it began on: a run is taken
+//! up on the thread that paused it, whose stacks have that one address
+//! for the thread's life (`Paused` is neither `Send` nor `Sync`).
 //!
 //! What the types force:
 //!
@@ -84,10 +81,9 @@
 //! - A borrow of a thread's stacks lasts one operation that runs no
 //!   frame (`stacks`), so two are never alive at once.
 //! - Every `Run` holds the address of the stacks of the thread it is
-//!   used on: the driver makes it there, a call hands it on, a resume
-//!   hands it anew, no frame or request keeps one across a yield
-//!   (`HoldsNoRun`), and a `Run` crosses no thread (it is neither `Send`
-//!   nor `Sync`).
+//!   used on: the driver makes it there, a call hands it on, and a frame
+//!   is resumed only on the thread that paused it, as `Run` and `Paused`
+//!   cross no thread.
 //! - A paused run is taken up only within `'run`, which outlives every
 //!   borrow its frames hold.
 //!
@@ -128,36 +124,17 @@ const DEPTH: u32 = 48;
 pub struct Pushed;
 
 /// A coroutine that may be kept in a frame: `Copy`, so it holds no owner
-/// (a `Vec`, a `Box`), and `HoldsNoRun`, so it keeps no `Run` across a
-/// yield. A list kept across an `.await` is a `Values`, on the run's
-/// value stack.
-pub trait Frame: Copy + HoldsNoRun {}
+/// (a `Vec`, a `Box`) and no `Run`. A list kept across an `.await` is a
+/// `Values`, on the run's value stack.
+pub trait Frame: Copy {}
 
-impl<T: Copy + HoldsNoRun> Frame for T {}
-
-/// What holds no `Run`: a frame, across each yield, and a request. A run
-/// that waits may be taken up on another thread, and a `Run` holds the
-/// address of the stacks of the thread it was handed on: so a frame
-/// keeps none, and each `.await` hands the coroutine's `run` anew.
-#[diagnostic::on_unimplemented(
-    message = "a `Run` is not kept across an `.await`: `{Self}` holds one",
-    label = "a run may go on on another thread after the `.await`",
-    note = "each `.await` hands `run` anew: name `run` after it, and keep no copy of it, in a local or in a value, from before it"
-)]
-pub auto trait HoldsNoRun {}
-
-impl !HoldsNoRun for Run<'_, '_> {}
-
-/// What a `Kept` boxes is a `dyn Any`, which is `'static`, and no `Run`
-/// is: its `'frame` is the call's own. So a `Kept` holds none, though its
-/// boxes hide their types.
-impl HoldsNoRun for Kept {}
+impl<T: Copy> Frame for T {}
 
 /// What a call holds of its run, passed to every call by the macro
-/// (`run`): the address of the stacks and the state of the thread it
-/// works on. It is handed anew at each resume, and no frame keeps one
-/// across a yield (`HoldsNoRun`), so every `Run` reaches the stacks of
-/// the thread that resumed the frame. It is neither `Send` nor `Sync`.
+/// (`run`): the address of the stacks and the state of its thread. It is
+/// neither `Send` nor `Sync`, and a paused run is taken up on its thread,
+/// so a `Run` kept in a frame, or copied, reaches the stacks the run is
+/// on.
 ///
 /// `'run` is the lifetime of the run, the same for every call of it, and
 /// `'frame` the call's own, shorter (`'run: 'frame`, which rustc infers
@@ -477,7 +454,7 @@ impl<'run, 'frame, L> Entry<'run, 'frame, L> {
 /// waits for the reply.
 impl<'run, C> Waitable<'run> for C
 where
-    C: Coroutine<Reply, Yield = Verb> + Copy + HoldsNoRun + Unpin + 'run,
+    C: Coroutine<Reply, Yield = Verb> + Copy + Unpin + 'run,
 {
     type Output = C::Return;
 
@@ -713,6 +690,9 @@ pub struct Paused<'run, T, S = ()> {
     root: Waiting<T>,
     state: S,
     lifetime: PhantomData<fn(&'run ()) -> &'run ()>,
+    /// Neither `Send` nor `Sync`: its frames hold the address of the
+    /// stacks of the thread they ran on (`Run`), so it is taken up there.
+    thread: PhantomData<*const ()>,
 }
 
 impl<T, S: Copy> Paused<'_, T, S> {
@@ -992,6 +972,7 @@ fn go_on<'run, T, S: Copy + 'static>(
                 root,
                 state: state_now(thread),
                 lifetime: PhantomData,
+                thread: PhantomData,
             };
             return Driven::Waits(verb, paused);
         }

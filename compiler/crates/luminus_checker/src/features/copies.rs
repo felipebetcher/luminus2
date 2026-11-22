@@ -224,8 +224,7 @@ impl Reading {
         let callee = reader.weak_head(written).await?;
         let values = Values::new(run);
         for at in 0..arguments.len() {
-            let evaluated = self.evaluate(here, context, arguments.get(at)).await?;
-            values.push(run, evaluated);
+            values.push(run, self.evaluate(here, context, arguments.get(at)).await?);
         }
         Ok((written, callee, values.read(&run).to_vec()))
     }
@@ -280,8 +279,7 @@ impl Reading {
         let opened = self.evaluate(here, context, value).await?;
         let fields = Values::new(run);
         for field in 0..count {
-            let projected = reader.project(opened, field as u32).await?;
-            fields.push(run, projected);
+            fields.push(run, reader.project(opened, field as u32).await?);
         }
         Ok(fields.read(&run).to_vec())
     }
@@ -353,10 +351,7 @@ fn waits_for_copies<'w, 'b>(
         } => world.closed_variable(context, level).await?,
         _ => false,
     };
-    let names = {
-        let named = world.named(type_).await?;
-        Values::of(run, &named)
-    };
+    let names = Values::of(run, &world.named(type_).await?);
     Ok(through || !names.is_empty(run) && world.all_closed(context, names).await?)
 }
 
@@ -367,10 +362,7 @@ fn named_closed<'w, 'b>(
     context: Context,
     value: Value,
 ) -> Result<bool, Wrong> {
-    let names = {
-        let named = world.named(value).await?;
-        Values::of(run, &named)
-    };
+    let names = Values::of(run, &world.named(value).await?);
     Ok(!names.is_empty(run) && world.all_closed(context, names).await?)
 }
 

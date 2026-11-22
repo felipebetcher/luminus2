@@ -57,18 +57,16 @@ What a feature is written against, and all it sees of the engine:
   the frame stack of its thread; a request of the engine awaited in a run
   pauses it, and `drive` gives its verb with the run saved as bytes in a
   `Kept` (`Paused`), which `take_up` resumes with the reply, as often as
-  it is copied, on any thread. A frame is `Copy`, keeps no `Run` across
-  a yield and lives for its call (`Frame`, `HoldsNoRun`, `Run<'run,
-  'frame>`), so it holds no owner, no address of a thread's stacks and
-  no borrow of a local: each `.await` hands `run` anew. A
+  it is copied. A frame is `Copy` and lives for its call (`Frame`,
+  `Run<'run, 'frame>`), so it holds no owner and no borrow of a local; a
   list it keeps across an `.await` is a `Values` (`runs/lists.rs`),
   freed when the call that made it ends, which the types forbid to return
   or to store past it. A value that is not `Copy` and is kept across an
   `.await` is owned by the run (`Owned`, `runs/owned.rs`), changed in
   place by a closure that cannot wait, dropped with the call that made
   it, moved into the `Kept` where the run pauses and cloned for each copy
-  taken up. A loop whose body waits walks `loop_over`, a `Copy` walk
-  handed the run at each step (`indices.rs`). A run carries one `Copy` value of its
+  taken up. A loop whose body waits goes over `loop_over`, a
+  `Copy` iterator (`indices.rs`). A run carries one `Copy` value of its
   driver's, its state (`Run::state`), saved with it where it waits.
 
 What is refused when a language is compiled, each with a `compile_fail`
