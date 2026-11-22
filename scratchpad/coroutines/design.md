@@ -142,8 +142,10 @@ and each `EXPRESSION.await` in BODY becomes
   state, and two lifetimes. `'run` is the
   run's, the same for every call of it. `'call` is the call's own: the
   plain function is a function for every `'call`, and rustc infers
-  `'run: 'call` from `Run`'s fields. The macro binds it as `run`, which
-  the writer may name.
+  `'run: 'call` from `Run`'s fields. The macro binds it as `run`, an
+  identifier only its own code can name (hygienic): a body that writes
+  `run` does not compile (`tests/refused/run_named.rs`), and reaches the
+  run's state through its region.
 - **The parameters' lifetimes.**
   - Each named lifetime and type parameter of `f` outlives `'run`: a
     frame may keep it. So does `Self` where the receiver is taken by

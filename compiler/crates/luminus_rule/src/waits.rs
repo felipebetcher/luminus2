@@ -51,7 +51,7 @@ pub(crate) fn body(
     returns: &Type,
     lifetime: &syn::Lifetime,
 ) -> syn::Result<TokenStream> {
-    let run = Ident::new("run", Span::call_site());
+    let run = Ident::new("run", Span::mixed_site());
     let mark = Ident::new("mark", Span::mixed_site());
     let mut waits = Waits {
         run: run.clone(),

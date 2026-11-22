@@ -607,27 +607,37 @@ fn a_panic_in_a_frame_leaves_the_stacks_as_they_were() {
     }
 }
 
-/// A count kept in the run's state: each call adds its number before it
-/// waits, and what it was answered after.
-#[waits]
-fn counted(number: u32, waits: bool) -> u32 {
-    run.state(|count: &mut u32| *count += number);
-    let asked = tenfold(number, waits).await;
-    run.state(|count: &mut u32| *count += asked);
-    asked
+/// What the tests of the state read through: the region of their run,
+/// which gives the state.
+#[derive(Clone, Copy)]
+struct Counting<'run> {
+    region: Region<'run>,
 }
 
-/// A run with a nested run of its own state between two counts.
-#[waits]
-fn counted_around<'k>(kept: &'k Kept, waits: bool) -> u32 {
-    let first = counted(1, waits).await;
-    let Driven::Done(inner, inner_count, _) = drive(kept, 100_u32, u64::MAX, |root| {
-        root.begin(counted(2, false))
-    }) else {
-        panic!("a run that does not wait ends")
-    };
-    let second = counted(3, waits).await;
-    first + inner + inner_count + second + run.state(|count: &mut u32| *count)
+impl<'run> Counting<'run> {
+    /// A count kept in the run's state: each call adds its number before
+    /// it waits, and what it was answered after.
+    #[waits]
+    fn counted(self, number: u32, waits: bool) -> u32 {
+        self.region.state(|count: &mut u32| *count += number);
+        let asked = tenfold(number, waits).await;
+        self.region.state(|count: &mut u32| *count += asked);
+        asked
+    }
+
+    /// A run with a nested run of its own state between two counts.
+    #[waits]
+    fn counted_around<'k>(self, kept: &'k Kept, waits: bool) -> u32 {
+        let first = self.counted(1, waits).await;
+        let Driven::Done(inner, inner_count, _) = drive(kept, 100_u32, u64::MAX, |root| {
+            let region = root.region();
+            root.begin(Counting { region }.counted(2, false))
+        }) else {
+            panic!("a run that does not wait ends")
+        };
+        let second = self.counted(3, waits).await;
+        first + inner + inner_count + second + self.region.state(|count: &mut u32| *count)
+    }
 }
 
 /// What a run with a count comes to, each verb replied to: its value and
@@ -648,13 +658,17 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
     assert_eq!(
         counted_to(
             &kept,
-            drive(&kept, 5_u32, u64::MAX, |root| root.begin(counted(1, false)))
+            drive(&kept, 5_u32, u64::MAX, |root| {
+                let region = root.region();
+                root.begin(Counting { region }.counted(1, false))
+            })
         ),
         (10, 16)
     );
-    let Driven::Waits(_, paused) =
-        drive(&kept, 5_u32, u64::MAX, |root| root.begin(counted(1, true)))
-    else {
+    let Driven::Waits(_, paused) = drive(&kept, 5_u32, u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Counting { region }.counted(1, true))
+    }) else {
         panic!("the run waits on its question")
     };
     assert_eq!(paused.state(), 6, "the state is saved with the run");
@@ -672,8 +686,10 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
         assert_eq!(
             counted_to(
                 &kept,
-                drive(&kept, 0_u32, u64::MAX, |root| root
-                    .begin(counted_around(&kept, waits)))
+                drive(&kept, 0_u32, u64::MAX, |root| {
+                    let region = root.region();
+                    root.begin(Counting { region }.counted_around(&kept, waits))
+                })
             ),
             (10 + 20 + 122 + 30 + count, count),
             "a nested run has its own state, and the run's is back after it"

@@ -73,7 +73,7 @@ What a feature is written against, and all it sees of the engine:
   region of a run is dropped where it ends, and moves into the `Kept`
   where it pauses. A loop whose body waits
   goes over `loop_over`, a `Copy` iterator (`indices.rs`). A run carries
-  one `Copy` value of its driver's, its state (`Run::state`), saved with
+  one `Copy` value of its driver's, its state (`Region::state`), saved with
   it where it waits, and its fuel, one for each waiting call it begins:
   past it the run is ended (`Driven::Spent`), whatever its frames do.
 

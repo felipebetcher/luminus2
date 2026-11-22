@@ -146,8 +146,8 @@ pub trait Frame: Copy + Shareable {}
 
 impl<T: Copy + Shareable> Frame for T {}
 
-/// What a call holds of its run, passed to every call by the macro
-/// (`run`): the address of the stacks and the state of its thread. It is
+/// What a call holds of its run, passed to every call by the macro, in
+/// a binding no writer can name: the address of the stacks and the state of its thread. It is
 /// neither `Send` nor `Sync`, and a paused run is taken up on its thread,
 /// so a `Run` kept in a frame, or copied, reaches the stacks the run is
 /// on.
@@ -194,7 +194,7 @@ impl Run<'_, '_> {
     /// Where the run's state is not an `S`, or where `change` reaches the
     /// state again: through `state`, or by driving a run.
     #[inline]
-    pub fn state<S: Copy + 'static, R>(self, change: impl FnOnce(&mut S) -> R) -> R {
+    pub(crate) fn state<S: Copy + 'static, R>(self, change: impl FnOnce(&mut S) -> R) -> R {
         let place = state_of(self.thread);
         // SAFETY: the state is reached only through its place, and no
         // reference into it is alive but the one lent here (`lent`).

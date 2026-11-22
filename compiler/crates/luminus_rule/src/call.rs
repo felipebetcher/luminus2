@@ -21,7 +21,9 @@
 //!
 //! A call is a value: `f(arguments)` keeps the arguments and runs
 //! nothing. `EXPRESSION.await` runs it. `run` is the run's token, which
-//! the writer may name.
+//! only the macro's code names: the identifier is hygienic
+//! (`Span::mixed_site`), so a body that writes `run` does not compile, and
+//! reaches the run through `self`.
 //!
 //! The plain function is a function and not a closure, so a call names
 //! no opaque type: a recursive call is a call like any other, whatever the
@@ -203,7 +205,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     let entry = Ident::new("entry", Span::mixed_site());
     let arguments_name = Ident::new("arguments", Span::mixed_site());
     let mark = Ident::new("mark", Span::mixed_site());
-    let run_name = Ident::new("run", Span::call_site());
+    let run_name = Ident::new("run", Span::mixed_site());
     let argument_patterns: Vec<&Pat> = arguments
         .iter()
         .map(|parameter| &parameter.pattern)
