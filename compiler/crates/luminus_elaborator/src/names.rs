@@ -465,6 +465,15 @@ impl Names {
             .map(|(reach, text)| (*reach, text.as_str()))
     }
 
+    /// The constructors of a `type` of another block, by its block and
+    /// its member, as the file reads them. O(1) expected.
+    #[must_use]
+    pub fn constructors(&self, block: &Arc<Block>, member: Member) -> &[Constructor] {
+        self.types
+            .get(&(Arc::as_ptr(block) as usize, member))
+            .map_or(&[], Vec::as_slice)
+    }
+
     /// What a name of the file stands for where the statement `before`
     /// stands: a name a statement before it gives, or a `public` name of
     /// a module bare in the file. O(the modules bare in it) expected.

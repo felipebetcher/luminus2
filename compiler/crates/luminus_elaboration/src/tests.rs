@@ -15,7 +15,6 @@ use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, Te
 use crate::forms::Forms;
 use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, made};
 use crate::{Elaborating, Frame, Laid, Laying, Syntax, block_question, core};
-use luminus_structures::Map;
 
 /// The core with `node_term` for every node.
 fn by_hand<'w, 'b: 'w, R: luminus_rules::Rule<Written> + 'w>(
@@ -375,12 +374,7 @@ fn framed(block: luminus_terms::Block) -> Frame {
             kind: Laying::Definition,
         })
         .collect();
-    Frame {
-        block,
-        members,
-        imports: Map::default(),
-        imported: Vec::new(),
-    }
+    Frame { block, members }
 }
 
 fn frame_block(count: usize) -> luminus_terms::Block {

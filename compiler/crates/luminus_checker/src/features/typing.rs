@@ -114,3 +114,32 @@ pub fn same_solutions<'w, 'b>(
         _ => Err(apart()),
     }
 }
+
+/// The member at the head of `type_`, read at its weak head where `at`
+/// stands, with the source it is of, where the head is a `type` applied
+/// to its arguments; none otherwise. A head that is a hole waits on it.
+#[rule]
+pub fn type_former<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Option<crate::values::Global>, Refusal> {
+    let (_, head) = crate::features::weak_head(at, Budget::new(), type_, world).await?;
+    Ok(match world.store.node(head) {
+        Node::Rigid { global, .. } => Some(global),
+        _ => None,
+    })
+}
+
+impl World<'_> {
+    /// The block a source of another block reads, where it is one.
+    pub fn imported_block(
+        &self,
+        source: crate::values::Source,
+    ) -> Option<&std::sync::Arc<luminus_terms::Block>> {
+        match source {
+            crate::values::Source::Imported(held) => Some(self.store.held(held)),
+            _ => None,
+        }
+    }
+}

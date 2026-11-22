@@ -9,8 +9,6 @@
 //!
 //! Time: O(the variables of the scope) for a name, and a lookup.
 
-use std::sync::Arc;
-
 use luminus_checker::Wrong;
 use luminus_elaborator::Stands;
 use luminus_rules::{Feature, Refusal, Rules, Within, rule};
@@ -78,11 +76,9 @@ impl Elaborating<'_> {
             return Ok(written.mention(Target::Own(luminus_terms::Member::of_index(index)), None));
         }
         match self.syntax.names.stands(text, statement) {
-            Some(Stands::Member(block, member)) => frame
-                .imports
-                .get(&(Arc::as_ptr(block) as usize, *member))
-                .map(|target| written.mention(*target, None))
-                .ok_or_else(|| self.node_fault(Wrong::Malformed)),
+            Some(Stands::Member(block, member)) => {
+                Ok(written.mention(written.import(block, *member), None))
+            }
             Some(Stands::Module(_)) => Err(self.node_fault(Wrong::Unwritten("a module"))),
             Some(Stands::Failed(_)) => {
                 Err(self.node_fault(Wrong::Unwritten("a name of a failed definition")))

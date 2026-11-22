@@ -42,7 +42,9 @@
 //! `unknowns`: O(the nodes that mention an unknown). Space: each distinct
 //! node once.
 
-use luminus_structures::{GrowingStack, Handle, Id, Interned, Name, Shareable, Stacks, deeper};
+use luminus_structures::{
+    Filled, GrowingStack, Handle, Id, Interned, Name, Shareable, Stacks, deeper,
+};
 
 use crate::builder::{Bound, JoinEnds, TermBuilder, Variable};
 use crate::encode::{Encoded, Encoder, Ranges};
@@ -59,6 +61,31 @@ pub struct GrowingTerms<U> {
     nodes: Interned<Kept>,
     unknowns: Interned<U>,
     names: Interned<Box<str>>,
+    /// The members of other blocks its terms mention, each once, and the
+    /// number of each in the order first imported: a mention's
+    /// `Target::Imported` is that number. It grows with the terms, so a
+    /// term written reaches any member a value it writes again reaches.
+    imports: Interned<Imported>,
+    numbers: Filled<Handle<Imported>, u32>,
+    numbered: Filled<u32, Handle<Imported>>,
+}
+
+/// A member of another block, by the address of its block.
+struct Imported(std::sync::Arc<crate::Block>, crate::Member);
+
+impl PartialEq for Imported {
+    fn eq(&self, other: &Imported) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
+    }
+}
+
+impl Eq for Imported {}
+
+impl std::hash::Hash for Imported {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::sync::Arc::as_ptr(&self.0).hash(state);
+        self.1.hash(state);
+    }
 }
 
 /// The words of a node before those of its parts: its head and its
@@ -80,7 +107,41 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             nodes: Interned::new(),
             unknowns: Interned::new(),
             names: Interned::new(),
+            imports: Interned::new(),
+            numbers: Filled::new(),
+            numbered: Filled::new(),
         }
+    }
+
+    /// The target that mentions `member` of `block`, another block.
+    pub fn import(&self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target {
+        let handle = self
+            .imports
+            .intern(Imported(std::sync::Arc::clone(block), member));
+        let number = self.numbers.get(&handle).unwrap_or_else(|| {
+            // A new import takes the first number not taken: O(the
+            // imports), once for each member imported.
+            let number = (0..)
+                .find(|number| self.numbered.get(number).is_none())
+                .expect("a number not taken");
+            self.numbers.fill(handle, number);
+            self.numbered.fill(number, handle);
+            number
+        });
+        Target::Imported(crate::form::Import(number))
+    }
+
+    /// The block and the member an import of this store names.
+    pub fn imported(
+        &self,
+        import: crate::form::Import,
+    ) -> (&std::sync::Arc<crate::Block>, crate::Member) {
+        let handle = self
+            .numbered
+            .get(&import.0)
+            .expect("an import of this store");
+        let Imported(block, member) = self.imports.get(handle);
+        (block, *member)
     }
 
     fn words(&self, node: Id<Node>) -> &[u32] {
@@ -537,6 +598,8 @@ trait Writes {
     fn at(&mut self, level: u32) -> Term;
     fn name(&mut self, text: &str) -> Name;
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term;
+    /// The target that mentions `member` of `block`, another block.
+    fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target;
     fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term;
     /// The node whose words `encode` writes.
     fn encoded(
@@ -679,6 +742,9 @@ impl Writes for TermBuilder {
     fn name(&mut self, text: &str) -> Name {
         TermBuilder::name(self, text)
     }
+    fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target {
+        TermBuilder::import(self, block, member)
+    }
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
         TermBuilder::mention(self, target, site)
     }
@@ -718,6 +784,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> Writes for Growing<'_, U> {
     }
     fn name(&mut self, text: &str) -> Name {
         self.terms.name(text)
+    }
+    fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target {
+        self.terms.import(block, member)
     }
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
         self.terms.mention(target, site)
@@ -905,7 +974,16 @@ where
     fn level<T: Writes>(&mut self, builder: &mut T, term: Term) -> Result<Term, WriteError<U>> {
         Ok(match self.from.form(term) {
             Form::Variable(index) => builder.at(self.scope.level(index)),
-            Form::Mention(named, site) => builder.mention(named, site),
+            Form::Mention(named, site) => {
+                let named = match named {
+                    Target::Imported(import) => {
+                        let (block, member) = self.from.imported(import);
+                        builder.import(block, member)
+                    }
+                    own => own,
+                };
+                builder.mention(named, site)
+            }
             Form::Sort(class, site) => builder.sort(class, site),
             Form::Unknown { unknown, renaming } => self.unknown(builder, unknown, renaming)?,
             Form::FunctionType {

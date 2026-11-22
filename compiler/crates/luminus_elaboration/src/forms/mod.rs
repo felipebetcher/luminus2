@@ -390,3 +390,29 @@ pub(crate) fn kind_hole<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Cell, Refu
     let _ = world;
     Ok(luminus_rules::hole().await)
 }
+
+/// A hole for the binder `binder` a call written by `call` of `at`'s
+/// statement leaves out, at `scope` with the names `locals`, with a type
+/// hole made with it; and its mention where it stands. Unification
+/// decides it.
+#[rule]
+pub(crate) fn left_out<'w, 'b>(
+    at: At<'b>,
+    (call, binder): (Node, u32),
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let stands = Stands::LeftOut {
+        statement: at.index,
+        call,
+        binder,
+    };
+    let cell = made(stands, (scope, TypeOfHole::Made), world).await?;
+    let depth = world.locals(locals).len() as u32;
+    let renaming: Vec<u32> = (0..depth).map(|level| depth - 1 - level).collect();
+    world
+        .world
+        .growing()
+        .unknown(depth, cell, &renaming)
+        .map_err(|_| world.node_fault(Wrong::Malformed))
+}

@@ -63,7 +63,7 @@ pub fn measure(
 ) -> Vec<Measured> {
     // The list each definition goes down by is found by a search the core
     // does not run yet: it is today's.
-    let today_frame = today.map(|_| Frame::of(statements, block, names, &|_| Vec::new()));
+    let today_frame = today.map(|_| Frame::of(statements, block, &|_| Vec::new()));
     let order = |statement: u32| -> Vec<Measure> {
         let (Some(today), Some(frame)) = (today, &today_frame) else {
             return Vec::new();
@@ -79,7 +79,7 @@ pub fn measure(
             .map(|termination| termination.order.to_vec())
             .unwrap_or_default()
     };
-    let frame = Frame::of(statements, block, names, &order);
+    let frame = Frame::of(statements, block, &order);
     let world = Elaborating::new(
         World::in_work(&frame.block, Order::Any),
         Syntax {
@@ -243,9 +243,6 @@ fn freeze(
     let mut builder = TermBuilder::new();
     for _ in &frame.members {
         builder.reserve();
-    }
-    for (block, member) in &frame.imported {
-        builder.import(block, *member);
     }
     let declarations: Vec<Declaration> = (0..frame.members.len())
         .map(|index| world.frozen(Member::of_index(index)))

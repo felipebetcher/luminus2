@@ -52,10 +52,6 @@ impl<'w> Frozen<'w> {
         self.block.imported(import)
     }
 
-    pub(crate) fn import_of(self, block: &std::sync::Arc<Block>, member: Member) -> Option<Import> {
-        self.block.import_of(block, member)
-    }
-
     pub(crate) fn path_site(self, parent: Site, inner: Site) -> Option<Site> {
         self.block.path_site(parent, inner)
     }
@@ -234,7 +230,12 @@ impl<'w> SourceTerms<'w> {
         self.members.defined(site)
     }
 
+    /// The member an import of these terms names: the store that grows
+    /// keeps its own.
     pub(crate) fn imported(self, import: Import) -> (&'w std::sync::Arc<Block>, Member) {
-        self.members.imported(import)
+        match self.terms {
+            Terms::Growing(growing) => growing.imported(import),
+            Terms::Block(_) => self.members.imported(import),
+        }
     }
 }

@@ -577,8 +577,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// The mention of `global` read under `instance`, where the store of
-    /// terms that grows writes one: a member of the block in work, or one
-    /// it imports, read under no mention.
+    /// terms that grows writes one: a member of the block in work read
+    /// under no mention, or a member of another block, which the store
+    /// imports.
     fn mention_written(self, global: Global, instance: Instance) -> Option<Term> {
         let store = self.store();
         let target = match global.source {
@@ -586,11 +587,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                 (instance == Instance::OWN).then_some(Target::Own(global.member))?
             }
             crate::values::Source::Imported(held) => {
-                if instance != store.instance(Instance::OWN, None) {
-                    return None;
-                }
-                let block = store.held(held);
-                Target::Imported(self.world.block.import_of(block, global.member)?)
+                // The store that grows writes no site: a mention read
+                // under the instance of another block's mention is
+                // written with none, as the elaborator writes every
+                // mention, and the check of the block it freezes judges
+                // its levels.
+                let _ = instance;
+                store.written.import(store.held(held), global.member)
             }
         };
         Some(store.written.mention(target, None))
