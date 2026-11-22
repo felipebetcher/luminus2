@@ -819,10 +819,27 @@ those types are gone.
   A node read by value cost `Dictionary` two instructions at each level
   (7% of a read); read by reference it costs none. The programs net is
   220.11G after, against 220.18G before, with the engine counts equal.
-- The coefficients of the linear forms are interned in the store for
-  each change, so the store keeps each distinct one until the block's
-  check ends; the needs of a comparison are an array of the world's
-  `Kept`, kept as long.
+- What the world holds until the block ends that a run could hold,
+  measured on the programs net in release, per block (max / p99 /
+  median), with the region's peak beside:
+
+  | | max | p99 | median |
+  |---|---|---|---|
+  | Region peak (`most_region_held`) | 4.19 MB | 32 KB | 896 B |
+  | Coefficients interned in the store, as it was | 100,002 distinct, about 7.5 MB | 4 distinct, about 300 B | none |
+  | Needs of comparisons, arrays of the world's `Kept` | 68 KB | 9.8 KB | 160 B |
+  | All arrays of the world's `Kept`, for scale | 16.7 MB | 721 KB | 7.8 KB |
+
+  The coefficients were one block's: `length([0; 100000])` makes a
+  distinct constant for each step. A coefficient is now a `Copy` value in
+  the form while its numerator and denominator fit 32 bits, and the
+  rational frozen in the region past them, so the store keeps none.
+  Instructions are 220.27G (220.11G before), the engine counts as they
+  were, and that block's region peak is 8.39 MB where it was 4.19 MB and
+  7.5 MB of the store: the form's atoms are 24 bytes each where they were
+  8, and a chunk of the region doubles. The needs are not changed: a
+  block holds 160 B of them at the median and 10 KB at p99, a
+  fiftieth of what its arrays of the `Kept` hold at p99.
 
 **The budget.** The most waiting calls one rule's computations began is
 6,700,100 on the net (6,900,103 in the prototype), past 2^22

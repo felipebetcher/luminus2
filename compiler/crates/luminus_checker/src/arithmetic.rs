@@ -20,7 +20,11 @@
 //! Time: O(the nodes read, each opened at the cost of its weak head),
 //! with O(atoms) for each atom added, then O(atoms²) comparisons of
 //! atoms. Space: the atoms, frozen in the run's region again at each atom
-//! added, and each coefficient met interned in the store.
+//! added. A coefficient is held in the form while its numerator and
+//! denominator fit 32 bits, and in the region past them, so no coefficient
+//! outlives the comparison that read it.
+
+use std::borrow::Cow;
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
@@ -29,32 +33,76 @@ use luminus_rules::{Array, Chain, FrozenArray, InRun, waits};
 
 use crate::convert::{Comparing, Comparison, Need};
 use crate::evaluate::Reader;
-use crate::values::{Coefficient, Global, Head, Node, Store, Value};
+use crate::values::{Global, Head, Node, Value};
 use crate::world::Wrong;
 
-/// A constant plus atoms with coefficients, each interned in the store,
-/// the atoms frozen in the run's region: a form is held across waits.
+/// A rational number a frame keeps: its numerator and its denominator
+/// where each fits 32 bits, and the rational frozen in the run's region
+/// where one does not.
+#[derive(Clone, Copy)]
+enum Coefficient<'w> {
+    Small(i32, u32),
+    Large(&'w Rational),
+}
+
+impl<'w> Coefficient<'w> {
+    const ONE: Self = Coefficient::Small(1, 1);
+    const MINUS_ONE: Self = Coefficient::Small(-1, 1);
+    const ZERO: Self = Coefficient::Small(0, 1);
+
+    /// `rational`, frozen where `run` reads unless it is words.
+    fn of(run: impl InRun<'w>, rational: Rational) -> Self {
+        match (rational.numerator().small(), rational.denominator().small()) {
+            (Some(numerator), Some(denominator)) => {
+                match (i32::try_from(numerator), u32::try_from(denominator)) {
+                    (Ok(numerator), Ok(denominator)) => Coefficient::Small(numerator, denominator),
+                    _ => Coefficient::Large(run.own(rational)),
+                }
+            }
+            _ => Coefficient::Large(run.own(rational)),
+        }
+    }
+
+    fn rational(self) -> Cow<'w, Rational> {
+        match self {
+            Coefficient::Small(numerator, denominator) => Cow::Owned(Rational::new(
+                Integer::Small(i64::from(numerator)),
+                Integer::Small(i64::from(denominator)),
+            )),
+            Coefficient::Large(rational) => Cow::Borrowed(rational),
+        }
+    }
+
+    fn is_zero(self) -> bool {
+        match self {
+            Coefficient::Small(numerator, _) => numerator == 0,
+            Coefficient::Large(rational) => rational.is_zero(),
+        }
+    }
+}
+
+/// A constant plus atoms with coefficients: a form is held across waits,
+/// its atoms frozen in the run's region.
 #[derive(Clone, Copy)]
 struct Linear<'w> {
-    constant: Coefficient,
+    constant: Coefficient<'w>,
     /// Each atom once, by its handle.
-    atoms: &'w [(Value, Coefficient)],
+    atoms: &'w [(Value, Coefficient<'w>)],
 }
 
 impl<'w> Linear<'w> {
     /// The form of no atom and the constant zero.
-    fn zero(store: &Store) -> Self {
+    fn zero() -> Self {
         Linear {
-            constant: store.coefficient(Rational::ZERO),
+            constant: Coefficient::ZERO,
             atoms: &[],
         }
     }
 
     /// This form plus `constant`.
-    fn plus(self, store: &Store, constant: &Rational) -> Self {
-        let sum = store.rational(self.constant).plus(constant);
+    fn plus(self, run: impl InRun<'w>, constant: &Rational) -> Self {
         Linear {
-            constant: store.coefficient(sum),
+            constant: Coefficient::of(run, self.constant.rational().plus(constant)),
             ..self
         }
     }
@@ -62,17 +110,11 @@ impl<'w> Linear<'w> {
     /// This form plus `atom` times `coefficient`: the atom's coefficient
     /// changed where it is met already, the atom after the others where
     /// it is not. O(atoms), frozen where `run` reads.
-    fn add_atom(
-        self,
-        run: impl InRun<'w>,
-        store: &Store,
-        atom: Value,
-        coefficient: &Rational,
-    ) -> Self {
+    fn add_atom(self, run: impl InRun<'w>, atom: Value, coefficient: Coefficient<'w>) -> Self {
         let atoms = match self.atoms.iter().position(|(at, _)| *at == atom) {
             Some(index) => {
-                let sum = store.rational(self.atoms[index].1).plus(coefficient);
-                let sum = store.coefficient(sum);
+                let sum = self.atoms[index].1.rational().plus(&coefficient.rational());
+                let sum = Coefficient::of(run, sum);
                 run.freeze_each(
                     self.atoms
                         .iter()
@@ -80,16 +122,16 @@ impl<'w> Linear<'w> {
                         .map(|(at, &(value, kept))| (value, if at == index { sum } else { kept })),
                 )
             }
-            None => run.with(self.atoms, (atom, store.coefficient(coefficient.clone()))),
+            None => run.with(self.atoms, (atom, coefficient)),
         };
         Linear { atoms, ..self }
     }
 
     /// The constant, where there is no atom.
-    fn closed(self, store: &Store) -> Option<Coefficient> {
+    fn closed(self) -> Option<Coefficient<'w>> {
         self.atoms
             .iter()
-            .all(|(_, coefficient)| store.rational(*coefficient).is_zero())
+            .all(|(_, coefficient)| coefficient.is_zero())
             .then_some(self.constant)
     }
 }
@@ -238,20 +280,19 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn read_linear(
         self,
         value: Value,
-        scale: Coefficient,
+        scale: Coefficient<'w>,
         form: Linear<'w>,
     ) -> Result<Linear<'w>, Wrong> {
-        let store = self.store();
         let mut form = form;
         let mut pending = Chain::EMPTY.with(self, (value, scale));
         while let Some(((value, scale), rest)) = pending.pop() {
             pending = rest;
             let product = match self.linear_head(value) {
                 Read::Parts(constant, parts) => {
-                    let scale = store.rational(scale);
-                    form = form.plus(store, &constant.times(scale));
+                    let scale = scale.rational();
+                    form = form.plus(self, &constant.times(&scale));
                     for (part, coefficient) in parts {
-                        let coefficient = store.coefficient(coefficient.times(scale));
+                        let coefficient = Coefficient::of(self, coefficient.times(&scale));
                         pending = pending.with(self, (part, coefficient));
                     }
                     continue;
@@ -270,26 +311,27 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 match next {
                     Some(next) => pending = pending.with(self, (next, scale)),
-                    None => form = form.add_atom(self, store, value, store.rational(scale)),
+                    None => form = form.add_atom(self, value, scale),
                 }
                 continue;
             };
             let mut by = None;
             for index in 0..2 {
                 let (factor, other) = [(a, b), (b, a)][index];
-                let one = store.coefficient(Rational::whole(Integer::ONE));
-                let alone = self.read_linear(factor, one, Linear::zero(store)).await?;
-                if let Some(constant) = alone.closed(store) {
+                let alone = self
+                    .read_linear(factor, Coefficient::ONE, Linear::zero())
+                    .await?;
+                if let Some(constant) = alone.closed() {
                     by = Some((constant, other));
                     break;
                 }
             }
             match by {
                 Some((constant, other)) => {
-                    let scaled = store.rational(constant).times(store.rational(scale));
-                    pending = pending.with(self, (other, store.coefficient(scaled)));
+                    let scaled = constant.rational().times(&scale.rational());
+                    pending = pending.with(self, (other, Coefficient::of(self, scaled)));
                 }
-                None => form = form.add_atom(self, store, value, store.rational(scale)),
+                None => form = form.add_atom(self, value, scale),
             }
         }
         Ok(form)
@@ -301,12 +343,12 @@ impl Reader<'_, '_> {
     /// atom.
     #[waits]
     pub fn closed_number(self, value: Value) -> Result<Option<Rational>, Wrong> {
-        let store = self.store();
-        let one = store.coefficient(Rational::whole(Integer::ONE));
-        let form = self.read_linear(value, one, Linear::zero(store)).await?;
+        let form = self
+            .read_linear(value, Coefficient::ONE, Linear::zero())
+            .await?;
         Ok(form
-            .closed(store)
-            .map(|constant| store.rational(constant).clone()))
+            .closed()
+            .map(|constant| constant.rational().into_owned()))
     }
 }
 
@@ -333,19 +375,20 @@ impl<'w> Comparing<'w, '_> {
                 return Ok(None);
             }
         }
-        let store = reader.store();
-        let one = store.coefficient(Rational::whole(Integer::ONE));
-        let form = reader.read_linear(left, one, Linear::zero(store)).await?;
-        let minus_one = store.coefficient(Rational::whole(Integer::ONE).negated());
-        let form = reader.read_linear(right, minus_one, form).await?;
-        if !store.rational(form.constant).is_zero() {
+        let form = reader
+            .read_linear(left, Coefficient::ONE, Linear::zero())
+            .await?;
+        let form = reader
+            .read_linear(right, Coefficient::MINUS_ONE, form)
+            .await?;
+        if !form.constant.is_zero() {
             return Ok(None);
         }
         let atoms = self.freeze_each(
             form.atoms
                 .iter()
                 .copied()
-                .filter(|(_, coefficient)| !store.rational(*coefficient).is_zero()),
+                .filter(|(_, coefficient)| !coefficient.is_zero()),
         );
         let mut needs = needs;
         // Each atom taken by one before it, by their indices.
@@ -374,10 +417,10 @@ impl<'w> Comparing<'w, '_> {
                     taken = taken.push(self, (at, other));
                 }
             }
-            let mut sum = store.rational(atoms[at].1).clone();
+            let mut sum = atoms[at].1.rational().into_owned();
             for (by, atom) in taken.iter() {
                 if *by == at {
-                    sum = sum.plus(store.rational(atoms[*atom].1));
+                    sum = sum.plus(&atoms[*atom].1.rational());
                 }
             }
             if !sum.is_zero() {

@@ -45,7 +45,7 @@ use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use luminus_structures::{Filled, Handle, Interned, Queue, Rational, Set};
+use luminus_structures::{Filled, Handle, Interned, Queue, Set};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
 use crate::World;
@@ -375,11 +375,6 @@ pub enum Node {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Magnitude(pub(crate) Option<Handle<Box<[u32]>>>);
 
-/// A rational number, interned: a coefficient of a linear form
-/// (`arithmetic.rs`), which a frame keeps.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Coefficient(Handle<Rational>);
-
 /// What the branches around a term learned of its variables: each
 /// variable a unification solved, with its value (`language/syntax.md`,
 /// `match`, Refinement). A variable is read through it wherever the head
@@ -439,7 +434,6 @@ pub struct Store {
     pub(crate) refinements: Interned<RefinementNode>,
     pub(crate) statements: Interned<StatementClosure>,
     pub(crate) magnitudes: Interned<Box<[u32]>>,
-    rationals: Interned<Rational>,
     pub(crate) families: Interned<Family>,
     /// The value of each closure evaluated so far whose form computes,
     /// by what it was read under (`evaluate.rs`, `evaluate`), with the
@@ -464,7 +458,6 @@ impl Store {
             refinements: Interned::new(),
             statements: Interned::new(),
             magnitudes: Interned::new(),
-            rationals: Interned::new(),
             families: Interned::new(),
             evaluations: Filled::new(),
             heads: Filled::new(),
@@ -496,14 +489,6 @@ impl Store {
 
     pub fn list(&self, values: Values) -> &[Value] {
         values.0.map_or(&[], |id| self.lists.get(id))
-    }
-
-    pub fn coefficient(&self, rational: Rational) -> Coefficient {
-        Coefficient(self.rationals.intern(rational))
-    }
-
-    pub fn rational(&self, coefficient: Coefficient) -> &Rational {
-        self.rationals.get(coefficient.0)
     }
 
     pub fn magnitude(&self, words: &[u32]) -> Magnitude {
