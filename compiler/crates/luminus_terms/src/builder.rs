@@ -946,6 +946,7 @@ impl TermBuilder {
         let (tag, range) = encode(&mut Encoder {
             ranges: &self.store.nodes,
             out: &mut self.store.extra,
+            mentions_unknown: false,
         });
         self.large(tag, range, start)
     }

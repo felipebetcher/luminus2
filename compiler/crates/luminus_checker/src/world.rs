@@ -25,11 +25,6 @@ pub struct World<'b> {
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
     pub(crate) store: Store,
-    /// The store of terms that grows, read as `Source::Written`
-    /// (`sources.rs`).
-    pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
-    /// Whether each value asked mentions a hole (`holes.rs`).
-    pub(crate) hole_mentions: crate::holes::Mentions,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
@@ -90,8 +85,6 @@ impl<'b> World<'b> {
             block,
             order,
             store: Store::new(),
-            written: luminus_terms::GrowingTerms::new(),
-            hole_mentions: crate::holes::Mentions::default(),
             contexts: Interned::new(),
             asked: Interned::new(),
             unifies: Interned::new(),

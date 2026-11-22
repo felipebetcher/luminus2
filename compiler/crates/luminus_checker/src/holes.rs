@@ -22,23 +22,19 @@
 //!   as a question `Unify` (`features/conversion.rs`). In the mode that
 //!   tells nothing (`Holes::Wait`), it reads the hole's head and waits.
 //!   Two calls of one definition are compared as written only where
-//!   neither mentions a hole (`mentions_hole`), so that shortcut never
-//!   decides one.
+//!   neither mentions a hole (`mentions_hole`, a bit the store keeps with
+//!   each value, `values.rs`), so that shortcut never decides one.
 //!
 //! Time: O(the values of a hole's scope and the variables between the
 //! outermost one its mention names and the mention) to read one where it
-//! is mentioned; `mentions_hole` O(the parts of a value) once for each
-//! value, kept. Space: one entry for each value asked.
+//! is mentioned; `mentions_hole` O(1).
 
 use luminus_rules::{Cell, Value as RuleValue, ValueId, waits};
-use luminus_structures::Filled;
-use luminus_terms::{Form, GrowingTerms, Renaming, Term};
+use luminus_terms::{GrowingTerms, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{
-    Closure, Elimination, Environment, Family, Head, Instance, Node, Source, Spine, Value,
-};
+use crate::values::{Environment, Head, Instance, Node, Source, Spine, Value};
 use crate::waiting::{Reads, Wanted};
 use crate::world::Wrong;
 
@@ -77,13 +73,6 @@ pub(crate) fn keeps(world: &World<'_>, reads: Reads) -> bool {
         .reads_of(reads)
         .iter()
         .any(|wanted| matches!(wanted, Wanted::Hole(_)))
-}
-
-/// Whether each value mentions a hole, kept once asked.
-#[derive(Default)]
-pub(crate) struct Mentions {
-    values: Filled<Value, bool>,
-    terms: Filled<Term, bool>,
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -134,130 +123,9 @@ impl<'w, 'b> Reader<'w, 'b> {
 }
 
 impl World<'_> {
-    /// Whether `value` mentions a hole: at a head, in a value it holds,
-    /// or in a term of the store that grows it reads. One loop over the
-    /// parts still to read; kept for each value asked.
+    /// Whether `value` mentions a hole: kept with it in the store. O(1).
     pub(crate) fn mentions_hole(&self, value: Value) -> bool {
-        let mentions = &self.hole_mentions;
-        if let Some(found) = mentions.values.get(&value) {
-            return found;
-        }
-        let store = &self.store;
-        let mut values = vec![value];
-        let mut closures: Vec<Closure> = Vec::new();
-        let found = 'found: loop {
-            if let Some(closure) = closures.pop() {
-                if closure.source == Source::Written && self.term_mentions_hole(closure.term) {
-                    break 'found true;
-                }
-                values.extend(store.environment_values(closure.environment));
-                continue;
-            }
-            let Some(at) = values.pop() else {
-                break 'found false;
-            };
-            if let Some(found) = mentions.values.get(&at) {
-                if found {
-                    break 'found true;
-                }
-                continue;
-            }
-            match store.node(at) {
-                Node::Sort { .. } | Node::Natural { .. } => {}
-                Node::FunctionType { closure, .. }
-                | Node::Function { closure, .. }
-                | Node::TupleType(closure) => closures.push(closure),
-                Node::Tuple(parts)
-                | Node::Rigid {
-                    arguments: parts, ..
-                } => {
-                    values.extend_from_slice(store.list(parts));
-                }
-                Node::Proof { proposition } => values.push(proposition),
-                Node::Ap {
-                    family,
-                    left,
-                    right,
-                } => values.extend([family, left, right]),
-                Node::Family(family) => match store.family_of(family) {
-                    Family::Binder { closure, given, .. } => {
-                        closures.push(closure);
-                        values.extend_from_slice(store.list(given));
-                    }
-                    Family::Pointwise {
-                        closure,
-                        left,
-                        right,
-                        ..
-                    } => {
-                        closures.push(closure);
-                        values.extend([left, right]);
-                    }
-                    Family::Part {
-                        sort, left, right, ..
-                    } => {
-                        values.push(sort);
-                        for (closure, given) in [left, right] {
-                            closures.push(closure);
-                            values.extend_from_slice(store.list(given));
-                        }
-                    }
-                },
-                Node::Offset { rest, .. } => values.push(rest),
-                Node::Allocated { call, .. } => values.push(call),
-                Node::Word { type_, .. } => values.push(type_),
-                Node::Waits { head, spine } => {
-                    match head {
-                        Head::Hole { .. } => break 'found true,
-                        Head::Variable(_) | Head::Global(..) => {}
-                        Head::Join(statement) => {
-                            closures.push(store.statement_closure(statement).closure);
-                        }
-                        Head::Cast(cast) => values.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
-                    }
-                    for elimination in store.eliminations(spine) {
-                        match elimination {
-                            Elimination::Apply(arguments) => {
-                                values.extend_from_slice(store.list(arguments));
-                            }
-                            Elimination::Project(_) => {}
-                            Elimination::Field { type_, .. } => values.push(type_),
-                            Elimination::Match(closure) => closures.push(closure),
-                            Elimination::Take(statement) => {
-                                closures.push(store.statement_closure(statement).closure);
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        mentions.values.fill(value, found);
-        found
-    }
-
-    /// Whether a term of the store that grows mentions a hole. One loop
-    /// over the parts still to read; kept for each term asked.
-    fn term_mentions_hole(&self, term: Term) -> bool {
-        let mentions = &self.hole_mentions;
-        if let Some(found) = mentions.terms.get(&term) {
-            return found;
-        }
-        let written = self.source(Source::Written);
-        let mut pending = vec![term];
-        let mut found = false;
-        while let Some(at) = pending.pop() {
-            let form = written.form(at);
-            if let Form::Unknown { .. } = form {
-                found = true;
-                break;
-            }
-            form.parts(|branch| written.branch_form(branch), &mut |part, _| {
-                pending.push(part);
-            });
-        }
-        mentions.terms.fill(term, found);
-        found
+        self.store.mentions_hole(value)
     }
 }
 
@@ -474,7 +342,7 @@ mod tests {
     #[rule]
     fn unify_by_telling<'w, 'b>(question: Unify, world: &'w World<'b>) -> Result<(), Refusal> {
         let pair = world.unified(question);
-        let sort = world.written.sort(None, None);
+        let sort = world.store.written.sort(None, None);
         let (left, right) = pair.subject;
         for index in luminus_rules::indices(0..2) {
             if let Node::Waits {
@@ -507,7 +375,7 @@ mod tests {
 
     #[rule]
     fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
-        let written = &world.written;
+        let written = &world.store.written;
         let cell: Cell = hole().await;
         let sort = written.sort(None, None);
         let told = HoleTerm(sort);
@@ -651,7 +519,7 @@ mod tests {
         let Some(Ok(word)) = told(&world, Scenario::Freezes) else {
             panic!("the try gives back its term");
         };
-        let written = &world.written;
+        let written = &world.store.written;
         let type_ = luminus_terms::GrowingTerms::<Cell>::term_of(word).expect("a term");
         let Form::FunctionType { result, .. } = written.form(type_) else {
             panic!("a function type");

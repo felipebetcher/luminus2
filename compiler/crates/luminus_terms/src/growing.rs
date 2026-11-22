@@ -29,7 +29,11 @@
 //! written for: what a mention names, and what a site states, is read
 //! there.
 //!
-//! Time: O(the words of a node) expected to write one, O(1) to read one.
+//! Whether a term mentions an unknown is kept beside its node when it is
+//! written, from its parts (`mentions_unknown`).
+//!
+//! Time: O(the words of a node) expected to write one, O(1) to read one
+//! or whether it mentions an unknown.
 //! `write_into`: O(the nodes written again, the terms of the unknowns
 //! read through counted at each mention). Space: each distinct node once.
 
@@ -47,7 +51,7 @@ use crate::store::{
 
 /// The store of terms that grows, whose unknowns are `U`.
 pub struct GrowingTerms<U> {
-    nodes: Interned<Box<[u32]>>,
+    nodes: Interned<Kept>,
     unknowns: Interned<U>,
     names: Interned<Box<str>>,
 }
@@ -55,6 +59,14 @@ pub struct GrowingTerms<U> {
 /// The words of a node before those of its parts: its head and its
 /// payload.
 const HEAD: usize = 2;
+
+/// A node: its words, and whether it mentions an unknown, which its
+/// words determine: it is a mention of one, or a part mentions one.
+#[derive(PartialEq, Eq, Hash)]
+struct Kept {
+    words: Box<[u32]>,
+    mentions_unknown: bool,
+}
 
 impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     #[must_use]
@@ -67,7 +79,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     }
 
     fn words(&self, node: Id<Node>) -> &[u32] {
-        self.nodes.get(handle_of(node.word()))
+        &self.nodes.get(handle_of(node.word())).words
     }
 
     fn node(&self, node: Id<Node>) -> Node {
@@ -79,25 +91,33 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     }
 
     /// The node of `words` after its head, kept once.
-    fn keep(&self, node: Node, parts: &[u32]) -> Id<Node> {
+    fn keep(&self, node: Node, parts: &[u32], mentions_unknown: bool) -> Id<Node> {
         let mut words = Vec::with_capacity(HEAD + parts.len());
         words.extend([node.head, node.payload]);
         words.extend_from_slice(parts);
-        Id::from_word(word_of(self.nodes.intern(words.into()))).expect("a handle is no zero")
+        let kept = Kept {
+            words: words.into(),
+            mentions_unknown,
+        };
+        Id::from_word(word_of(self.nodes.intern(kept))).expect("a handle is no zero")
     }
 
+    /// A node with no part that mentions no unknown.
     fn small(&self, tag: Tag, field: u32, payload: u32) -> Term {
-        Term(self.keep(new_node(tag, field, payload), &[]), 0)
+        Term(self.keep(new_node(tag, field, payload), &[], false), 0)
     }
 
     /// The node whose words `encode` writes.
     fn encoded(&self, encode: impl FnOnce(&mut Encoder<'_, Self>) -> Encoded) -> Id<Node> {
         let mut parts = Vec::new();
-        let (tag, range) = encode(&mut Encoder {
+        let mut encoder = Encoder {
             ranges: self,
             out: &mut parts,
-        });
-        self.keep(new_node(tag, range, 0), &parts)
+            mentions_unknown: false,
+        };
+        let (tag, range) = encode(&mut encoder);
+        let mentions_unknown = encoder.mentions_unknown;
+        self.keep(new_node(tag, range, 0), &parts, mentions_unknown)
     }
 
     fn term(&self, encode: impl FnOnce(&mut Encoder<'_, Self>) -> Encoded) -> Term {
@@ -152,6 +172,12 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         self.node(term.0).tag()
     }
 
+    /// Whether a term mentions an unknown: kept with its node. O(1).
+    #[must_use]
+    pub fn mentions_unknown(&self, term: Term) -> bool {
+        Ranges::mentions_unknown(self, term.0)
+    }
+
     // The writes: each gives the term of its form, made where none is.
 
     /// The binder `index` binders out, counted from the innermost,
@@ -198,7 +224,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         }
         let handle = word_of(self.unknowns.intern(unknown));
         Ok(Term(
-            self.keep(new_node(Tag::Unknown, range, handle), renaming),
+            self.keep(new_node(Tag::Unknown, range, handle), renaming, true),
             0,
         ))
     }
@@ -360,6 +386,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> std::default::Default for Growi
 impl<U: Copy + Eq + std::hash::Hash + Shareable> Ranges for GrowingTerms<U> {
     fn free_range(&self, node: Id<Node>) -> u32 {
         range_of(self.node(node))
+    }
+    fn mentions_unknown(&self, node: Id<Node>) -> bool {
+        self.nodes.get(handle_of(node.word())).mentions_unknown
     }
 }
 

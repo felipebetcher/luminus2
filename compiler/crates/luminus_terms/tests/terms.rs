@@ -678,3 +678,23 @@ fn a_write_of_the_store_that_grows_refuses_past_its_binders() {
     assert_eq!(growing.unknown(1 << 24, 7, &[0]), Err(Unwritten::TooDeep));
     assert!(growing.variable(1, 0).is_ok());
 }
+
+/// Whether a term of the store that grows mentions a hole is kept with
+/// it when it is written: a mention of one, or a term with a part that
+/// mentions one, at any depth.
+#[test]
+fn a_term_that_grows_says_whether_it_mentions_a_hole() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let type_ = growing.sort(None, None);
+    let hole = growing.unknown(1, 7, &[0]).unwrap();
+    let a = growing.variable(1, 0).unwrap();
+    assert!(growing.mentions_unknown(hole));
+    assert!(!growing.mentions_unknown(a));
+    let open = growing.function_type(Kind::Runs, &[binder(type_)], hole);
+    let closed = growing.function_type(Kind::Runs, &[binder(type_)], a);
+    assert!(growing.mentions_unknown(open));
+    assert!(!growing.mentions_unknown(closed));
+    let tuple = growing.tuple(&[type_, open]);
+    assert!(growing.mentions_unknown(tuple));
+    assert!(!growing.mentions_unknown(growing.tuple(&[type_, closed])));
+}
