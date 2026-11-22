@@ -5,6 +5,7 @@ mod block;
 mod builder;
 mod encode;
 mod form;
+mod growing;
 mod levels;
 mod share;
 mod store;
@@ -19,6 +20,7 @@ pub use form::{
     Site, Stated, StatementCursor, Statements, Stating, Table, Target, Term, Termination, Terms,
     Unknown, Written,
 };
+pub use growing::GrowingTerms;
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
 pub use store::Tag;

@@ -2,8 +2,8 @@
 
 use luminus_structures::Set;
 use luminus_terms::{
-    Atom, Binder, Declaration, Default, Edge, Form, FreezeError, Kind, Levels, One, OneKind, Place,
-    Read, Target, TermBuilder, Variance,
+    Atom, Binder, Declaration, Default, Edge, Form, FreezeError, GrowingTerms, Kind, Levels, One,
+    OneKind, Place, Read, Target, TermBuilder, Variance,
 };
 
 fn binder(type_: luminus_terms::Term) -> Binder {
@@ -554,4 +554,77 @@ fn a_term_under_more_binders_than_a_block_holds_is_refused_at_freeze() {
     let _ = deep;
     builder.external(member, sort);
     assert!(matches!(builder.freeze(), Err(FreezeError::TooLarge)));
+}
+
+/// `function (A: Type, x: A) -> R`, in a builder, with `R` given the
+/// two binders.
+fn under_a_and_x(
+    builder: &mut TermBuilder,
+    result: impl FnOnce(&mut TermBuilder, luminus_terms::Variable) -> luminus_terms::Term,
+) -> luminus_terms::Term {
+    let type_ = builder.sort(None, None);
+    let a = builder.bind();
+    let a_term = builder.variable(a);
+    let x = builder.bind();
+    let result = result(builder, a);
+    builder.function_type(
+        Kind::Runs,
+        &[(a, binder(type_)), (x, binder(a_term))],
+        result,
+    )
+}
+
+/// A term of the store that grows is kept once by its shape, read by
+/// its form, and written into a builder with each hole read through by
+/// the term it stands for: the block frozen is the one written with no
+/// hole.
+#[test]
+fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let type_ = growing.sort(None, None);
+    let a = growing.variable(0);
+    // The hole `7`, of the scope of `A`, read under `x`.
+    let hole = growing.unknown(7, 1, 1);
+    let written = growing.function_type(Kind::Runs, &[binder(type_), binder(a)], hole);
+    let again = growing.function_type(Kind::Runs, &[binder(type_), binder(a)], hole);
+    assert_eq!(written, again);
+    assert_eq!(growing.free_range(written), 0);
+    assert_eq!(growing.free_range(hole), 2);
+    let Form::FunctionType {
+        binders, result, ..
+    } = growing.form(written)
+    else {
+        panic!("a function type is read as one");
+    };
+    assert_eq!(binders.len(), 2);
+    assert!(matches!(
+        growing.form(result),
+        Form::Unknown {
+            unknown: 7,
+            under: 1
+        }
+    ));
+
+    let freeze = |type_: luminus_terms::Term, mut builder: TermBuilder| {
+        let member = builder.reserve();
+        builder.external(member, type_);
+        builder.freeze().unwrap().shape()
+    };
+    let mut builder = TermBuilder::new();
+    let solution = growing.variable(0);
+    let read_through = growing
+        .write_into(&mut builder, written, &mut |hole| {
+            (hole == 7).then_some(solution)
+        })
+        .unwrap();
+    let mut direct = TermBuilder::new();
+    let expected = under_a_and_x(&mut direct, |builder, a| builder.variable(a));
+    assert!(freeze(read_through, builder) == freeze(expected, direct));
+
+    // A hole with no term is said.
+    let mut builder = TermBuilder::new();
+    assert_eq!(
+        growing.write_into(&mut builder, written, &mut |_| None),
+        Err(7)
+    );
 }

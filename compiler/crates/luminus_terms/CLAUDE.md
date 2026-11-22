@@ -143,6 +143,14 @@ only way to make one, and the block a finished one is frozen into.
   block, or a slot of the block's imports, which holds the other block. So
   there is no signature here: a block reaches all it mentions, and which
   blocks stand is the kernel's to say (`Admitted`).
+- `GrowingTerms` is the store of terms that grows: terms written while
+  rules run, each node kept once by its shape and pushed through `&`,
+  whose unknowns are whatever its writer names them by (the checker's
+  cells). It names the members and sites of the block it is written
+  for, states every kind, and leaves through `write_into`, which writes
+  a term again into a builder with each unknown read through by the
+  term it stands for. It and the builder read and write one layout:
+  `store.rs` reads it (`decode`), `encode.rs` writes it.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more: a
