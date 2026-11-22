@@ -199,6 +199,15 @@ pub(crate) fn statement_kind(word: u32) -> StatementKind {
     }
 }
 
+/// The free range of a node: its field, but for a mention and a sort,
+/// whose field is no range and which are closed.
+pub(crate) fn range_of(node: Node) -> u32 {
+    match node.tag() {
+        Tag::Mention | Tag::Sort => 0,
+        _ => node.field(),
+    }
+}
+
 /// The greatest value of the field of a node: a block has fewer
 /// members and imports than this, and no term of it stands under more
 /// binders.
@@ -432,218 +441,32 @@ impl Store {
 
     pub(crate) fn form(&self, term: Term) -> Form<'_, Unknown> {
         let node = self.nodes[term.0];
-        let start = node.payload as usize;
-        let offsets = self.offsets_of(term.0, term.1);
-        let term_at =
-            |offset: usize, ordinal: usize| offsets.term(self.extra[start + offset], ordinal);
-        match node.tag() {
-            Tag::Variable => Form::Variable(node.payload),
-            Tag::Mention => Form::Mention(
-                unpack_target(node.field()),
-                Id::from_word(self.site_word(node, term.1)).map(Site),
-            ),
-            Tag::Sort => Form::Sort(
-                unpack_class(node.field()),
-                Id::from_word(self.site_word(node, term.1)).map(Site),
-            ),
-            Tag::Unknown => Form::Unknown {
+        if node.tag() == Tag::Unknown {
+            return Form::Unknown {
                 unknown: Unknown(node.payload),
                 under: node.field() - self.unknowns[node.payload as usize],
-            },
-            Tag::Application => {
-                let count = self.extra[start + 1] as usize;
-                Form::Application {
-                    function: term_at(0, 0),
-                    arguments: Terms {
-                        words: &self.extra[start + 2..start + 2 + count],
-                        offsets: offsets.from(1),
-                    },
-                }
-            }
-            tag @ (Tag::FunctionType | Tag::Function) => {
-                let count = head_count(self.extra[start]) as usize;
-                let kind = match head_kind(self.extra[start]) {
-                    WAITS => Kinded::Waits(Unknown(self.extra[start + 2 + 3 * count])),
-                    stated => Kinded::Is(unpack_kind(stated)),
-                };
-                let binders = Binders {
-                    words: &self.extra[start + 2..start + 2 + 3 * count],
-                    offsets: offsets.from(1),
-                };
-                if tag == Tag::FunctionType {
-                    Form::FunctionType {
-                        kind,
-                        binders,
-                        result: term_at(1, 0),
-                    }
-                } else {
-                    Form::Function {
-                        kind,
-                        binders,
-                        body: term_at(1, 0),
-                    }
-                }
-            }
-            Tag::Match => {
-                let count = self.extra[start + 4] as usize;
-                Form::Match {
-                    scrutinee: term_at(0, 0),
-                    motive: offsets
-                        .branch(self.extra[start + 1], 1)
-                        .expect("a match has a motive"),
-                    branches: Branches {
-                        words: &self.extra[start + 5..start + 5 + 2 * count],
-                        offsets: offsets.from(4),
-                        stride: 1,
-                    },
-                    default: offsets.branch(self.extra[start + 2], 2),
-                    respects: offsets.branch(self.extra[start + 3], 3),
-                }
-            }
-            Tag::Sequence => Form::Sequence {
-                statements: Statements {
-                    words: &self.extra[start + 4..start + 4 + self.extra[start + 3] as usize],
-                    count: self.extra[start + 2],
-                    slots: self.extra[start],
-                    offsets: offsets.from(1),
-                },
-                result: term_at(1, 0),
-            },
-            Tag::TupleType => {
-                let count = head_count(self.extra[start]) as usize;
-                Form::TupleType {
-                    binders: Binders {
-                        words: &self.extra[start + 2..start + 2 + 3 * count],
-                        offsets: offsets.from(1),
-                    },
-                }
-            }
-            Tag::Tuple => {
-                let count = self.extra[start] as usize;
-                Form::Tuple {
-                    fields: Terms {
-                        words: &self.extra[start + 1..start + 1 + count],
-                        offsets,
-                    },
-                }
-            }
-            Tag::Projection => Form::Projection {
-                value: term_at(0, 0),
-                field: self.extra[start + 1],
-            },
-            Tag::Cut => Form::Cut {
-                access: term_at(0, 0),
-                pieces: term_at(1, 1),
-            },
-            Tag::Mend => {
-                let count = self.extra[start + 2] as usize;
-                Form::Mend {
-                    type_: term_at(0, 0),
-                    shell: term_at(1, 1),
-                    pieces: Terms {
-                        words: &self.extra[start + 3..start + 3 + count],
-                        offsets: offsets.from(2),
-                    },
-                }
-            }
-            Tag::Field => Form::Field {
-                at: term_at(0, 0),
-                type_: term_at(1, 1),
-                field: self.extra[start + 2],
-            },
-            Tag::Cast => Form::Cast {
-                from: term_at(0, 0),
-                to: term_at(1, 1),
-                proof: term_at(2, 2),
-                value: term_at(3, 3),
-            },
-            Tag::Ap => Form::Ap {
-                family: term_at(0, 0),
-                left: term_at(1, 1),
-                right: term_at(2, 2),
-                proof: term_at(3, 3),
-            },
-            Tag::Number => {
-                let count = self.extra[start + 2] as usize;
-                Form::Number {
-                    type_: term_at(0, 0),
-                    negative: self.extra[start + 1] != 0,
-                    magnitude: &self.extra[start + 3..start + 3 + count],
-                }
-            }
-            Tag::Offset => {
-                let count = self.extra[start + 2] as usize;
-                Form::Offset {
-                    type_: term_at(0, 0),
-                    rest: term_at(1, 1),
-                    by: &self.extra[start + 3..start + 3 + count],
-                }
-            }
-            Tag::List => {
-                let count = self.extra[start + 1] as usize;
-                Form::List {
-                    type_: term_at(0, 0),
-                    items: Terms {
-                        words: &self.extra[start + 2..start + 2 + count],
-                        offsets: offsets.from(1),
-                    },
-                }
-            }
-            Tag::Array => {
-                let head = self.extra[start + 2];
-                let count = (head >> 1) as usize;
-                Form::Array {
-                    type_: term_at(0, 0),
-                    cells: term_at(1, 1),
-                    items: Terms {
-                        words: &self.extra[start + 3..start + 3 + count],
-                        offsets: offsets.from(2),
-                    },
-                    repeated: head & 1 != 0,
-                }
-            }
-            Tag::Sized => Form::Sized {
-                type_: term_at(0, 0),
-                cells: term_at(1, 1),
-                length: term_at(2, 2),
-                statement: term_at(3, 3),
-            },
-            Tag::Decided => {
-                let words = start + 2;
-                Form::Decided {
-                    goal: term_at(0, 0),
-                    locals: self.extra[start + 1],
-                    certificate: &self.extra[words + 1..words + 1 + self.extra[words] as usize],
-                }
-            }
-            _ => unreachable!("a branch is no term"),
+            };
         }
+        decode(
+            node,
+            self.words(node),
+            self.offsets_of(term.0, term.1),
+            match node.tag() {
+                Tag::Mention | Tag::Sort => self.site_word(node, term.1),
+                _ => 0,
+            },
+            Unknown,
+        )
     }
 
     pub(crate) fn branch(&self, branch: Branch) -> BranchForm<'_> {
-        let start = self.nodes[branch.0].payload as usize;
-        let offsets = self.offsets_of(branch.0, branch.1);
-        let count = self.extra[start] as usize;
-        let hypotheses = self.extra[start + 1] as usize;
-        BranchForm {
-            names: BranchNames {
-                words: &self.extra[start + 3..start + 3 + count],
-            },
-            hypotheses: Terms {
-                words: &self.extra[start + 3 + count..start + 3 + count + hypotheses],
-                offsets: offsets.from(1),
-            },
-            body: offsets.term(self.extra[start + 2], 0),
-        }
+        let node = self.nodes[branch.0];
+        decode_branch(self.words(node), self.offsets_of(branch.0, branch.1))
     }
 
     /// The free range of a term or of a branch.
     pub(crate) fn free_range(&self, node: Id<Node>) -> u32 {
-        let node = self.nodes[node];
-        match node.tag() {
-            Tag::Mention | Tag::Sort => 0,
-            _ => node.field(),
-        }
+        range_of(self.nodes[node])
     }
 
     /// The words of a node from where its parts start; none for a node
@@ -751,5 +574,209 @@ impl Read for Block {
 
     fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]> {
         self.levels.defined(site)
+    }
+}
+
+/// The form of a node, its words from where its parts start being
+/// `extra`, the sites of its children starting at `offsets`, and its own
+/// site `site` where it is a mention or a sort: the one reading of the
+/// layout, for every store that holds it (a builder, a block, the store
+/// of terms that grows). An unknown each store reads itself; `kind`
+/// reads the word of a kind that waits (`waiting_kind`).
+pub(crate) fn decode<'t, U>(
+    node: Node,
+    extra: &'t [u32],
+    offsets: Offsets<'t>,
+    site: u32,
+    waiting_kind: impl FnOnce(u32) -> U,
+) -> Form<'t, U> {
+    let term_at = |offset: usize, ordinal: usize| offsets.term(extra[offset], ordinal);
+    match node.tag() {
+        Tag::Variable => Form::Variable(node.payload),
+        Tag::Mention => Form::Mention(unpack_target(node.field()), Id::from_word(site).map(Site)),
+        Tag::Sort => Form::Sort(unpack_class(node.field()), Id::from_word(site).map(Site)),
+        Tag::Application => {
+            let count = extra[1] as usize;
+            Form::Application {
+                function: term_at(0, 0),
+                arguments: Terms {
+                    words: &extra[2..2 + count],
+                    offsets: offsets.from(1),
+                },
+            }
+        }
+        tag @ (Tag::FunctionType | Tag::Function) => {
+            let count = head_count(extra[0]) as usize;
+            let kind = match head_kind(extra[0]) {
+                WAITS => Kinded::Waits(waiting_kind(extra[2 + 3 * count])),
+                stated => Kinded::Is(unpack_kind(stated)),
+            };
+            let binders = Binders {
+                words: &extra[2..2 + 3 * count],
+                offsets: offsets.from(1),
+            };
+            if tag == Tag::FunctionType {
+                Form::FunctionType {
+                    kind,
+                    binders,
+                    result: term_at(1, 0),
+                }
+            } else {
+                Form::Function {
+                    kind,
+                    binders,
+                    body: term_at(1, 0),
+                }
+            }
+        }
+        Tag::Match => {
+            let count = extra[4] as usize;
+            Form::Match {
+                scrutinee: term_at(0, 0),
+                motive: offsets.branch(extra[1], 1).expect("a match has a motive"),
+                branches: Branches {
+                    words: &extra[5..5 + 2 * count],
+                    offsets: offsets.from(4),
+                    stride: 1,
+                },
+                default: offsets.branch(extra[2], 2),
+                respects: offsets.branch(extra[3], 3),
+            }
+        }
+        Tag::Sequence => Form::Sequence {
+            statements: Statements {
+                words: &extra[4..4 + extra[3] as usize],
+                count: extra[2],
+                slots: extra[0],
+                offsets: offsets.from(1),
+            },
+            result: term_at(1, 0),
+        },
+        Tag::TupleType => {
+            let count = head_count(extra[0]) as usize;
+            Form::TupleType {
+                binders: Binders {
+                    words: &extra[2..2 + 3 * count],
+                    offsets: offsets.from(1),
+                },
+            }
+        }
+        Tag::Tuple => {
+            let count = extra[0] as usize;
+            Form::Tuple {
+                fields: Terms {
+                    words: &extra[1..1 + count],
+                    offsets,
+                },
+            }
+        }
+        Tag::Projection => Form::Projection {
+            value: term_at(0, 0),
+            field: extra[1],
+        },
+        Tag::Cut => Form::Cut {
+            access: term_at(0, 0),
+            pieces: term_at(1, 1),
+        },
+        Tag::Mend => {
+            let count = extra[2] as usize;
+            Form::Mend {
+                type_: term_at(0, 0),
+                shell: term_at(1, 1),
+                pieces: Terms {
+                    words: &extra[3..3 + count],
+                    offsets: offsets.from(2),
+                },
+            }
+        }
+        Tag::Field => Form::Field {
+            at: term_at(0, 0),
+            type_: term_at(1, 1),
+            field: extra[2],
+        },
+        Tag::Cast => Form::Cast {
+            from: term_at(0, 0),
+            to: term_at(1, 1),
+            proof: term_at(2, 2),
+            value: term_at(3, 3),
+        },
+        Tag::Ap => Form::Ap {
+            family: term_at(0, 0),
+            left: term_at(1, 1),
+            right: term_at(2, 2),
+            proof: term_at(3, 3),
+        },
+        Tag::Number => {
+            let count = extra[2] as usize;
+            Form::Number {
+                type_: term_at(0, 0),
+                negative: extra[1] != 0,
+                magnitude: &extra[3..3 + count],
+            }
+        }
+        Tag::Offset => {
+            let count = extra[2] as usize;
+            Form::Offset {
+                type_: term_at(0, 0),
+                rest: term_at(1, 1),
+                by: &extra[3..3 + count],
+            }
+        }
+        Tag::List => {
+            let count = extra[1] as usize;
+            Form::List {
+                type_: term_at(0, 0),
+                items: Terms {
+                    words: &extra[2..2 + count],
+                    offsets: offsets.from(1),
+                },
+            }
+        }
+        Tag::Array => {
+            let head = extra[2];
+            let count = (head >> 1) as usize;
+            Form::Array {
+                type_: term_at(0, 0),
+                cells: term_at(1, 1),
+                items: Terms {
+                    words: &extra[3..3 + count],
+                    offsets: offsets.from(2),
+                },
+                repeated: head & 1 != 0,
+            }
+        }
+        Tag::Sized => Form::Sized {
+            type_: term_at(0, 0),
+            cells: term_at(1, 1),
+            length: term_at(2, 2),
+            statement: term_at(3, 3),
+        },
+        Tag::Decided => {
+            let words = 2;
+            Form::Decided {
+                goal: term_at(0, 0),
+                locals: extra[1],
+                certificate: &extra[words + 1..words + 1 + extra[words] as usize],
+            }
+        }
+        Tag::Unknown => unreachable!("each store reads an unknown itself"),
+        Tag::Branch => unreachable!("a branch is no term"),
+    }
+}
+
+/// The form of a branch whose words are `extra`, as `decode` reads a
+/// term.
+pub(crate) fn decode_branch<'t>(extra: &'t [u32], offsets: Offsets<'t>) -> BranchForm<'t> {
+    let count = extra[0] as usize;
+    let hypotheses = extra[1] as usize;
+    BranchForm {
+        names: BranchNames {
+            words: &extra[3..3 + count],
+        },
+        hypotheses: Terms {
+            words: &extra[3 + count..3 + count + hypotheses],
+            offsets: offsets.from(1),
+        },
+        body: offsets.term(extra[2], 0),
     }
 }
