@@ -46,6 +46,22 @@ let rec value env = function
 let shape_of v =
   if v >= Codes.term_base then (match Codes.parts v with Some (h, a) -> Rigid (h, a) | None -> Rigid (v, []))
   else if Engine.is_hole v then Refers v else Rigid (v, [])
+(* The rule that takes an equation of two values apart (Machine.v,
+   `equate`), as the checker's conversion does: a hole on either side is
+   told the other side, two values alike are passed, two heads apart
+   refuse, and two values with one head are taken apart argument by
+   argument. It reads no hole: what a hole holds the engine meets when
+   the hole is told. *)
+let equate a b =
+  let rec go = function
+    | [] -> Ret (Ok 0)
+    | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when Engine.is_hole a -> Tell (Made a, b, go rest)
+    | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
+    | (a, b) :: rest -> (match shape_of a, shape_of b with
+        | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | _ -> Ret (Refused 1)) in
+  go [ (a, b) ]
 (* The cells a value mentions: a cell's name, or those of a term's
    arguments. *)
 let rec cells_of v =
