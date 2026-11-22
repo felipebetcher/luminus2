@@ -67,6 +67,10 @@ pub trait Question: Value {
     /// block's fact (`owned`): so no tell of one can be written outside
     /// the try.
     const BLOCK: bool = false;
+    /// Where it is a block's question, the order of the block's try.
+    fn order(self) -> crate::Order {
+        crate::Order::Any
+    }
 }
 
 /// A fact a block owns, by its form. Its order is by what the form is:

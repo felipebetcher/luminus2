@@ -146,11 +146,24 @@ pub enum Verb {
     Enter(ScopeChange),
     /// The put's body has answered.
     Leave,
-    /// An attempt begins; the engine replies `Run` to the body, and later
-    /// `Ended` to the frame as it was when it opened.
-    Open,
+    /// An attempt begins, its steps taken in this order; the engine
+    /// replies `Run` to the body, and later `Ended` to the frame as it was
+    /// when it opened.
+    Open(Order),
     /// The attempt's body has answered.
     Close(Answer),
+}
+
+/// The order the steps inside an attempt are taken in. Every order ends
+/// alike (`luminus_machine`), so it changes no answer; it changes which of
+/// two conflicts is met first, which the engine logs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Order {
+    /// The engine's own.
+    Any,
+    /// The source's: of the tasks inside that can step, the one at the
+    /// earliest place steps first, one step at a time.
+    Source,
 }
 
 /// What the engine hands a rule back.

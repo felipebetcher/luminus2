@@ -16,8 +16,9 @@ What a feature is written against, and all it sees of the engine:
   content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
   `require`, `at_least`, `final_value`, `hole`, `fill`, `symbol`,
-  `under`, `attempt`, and `Tells`, the capability to tell one kind of
-  fact.
+  `under`, `attempt` (`attempt_in` names the `Order` its steps are
+  taken in; a block's question names its try's, `Question::order`), and
+  `Tells`, the capability to tell one kind of fact.
 - What a language's rules share, `W`: handed to each rule by `&` as a
   parameter `world`, and `Shareable` (`luminus_structures`), so it holds
   nothing that changes behind a shared reference but an `Arena` or a

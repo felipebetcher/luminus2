@@ -487,7 +487,7 @@ impl Interpreter<'_> {
             Waiting::BlockOpened { body } => match reply {
                 Reply::Start => {
                     self.now = Now::Wait(Waiting::BlockOpened { body });
-                    return Some(Verb::Open);
+                    return Some(Verb::Open(luminus_rules::Order::Any));
                 }
                 Reply::Run => {
                     self.push(Work::AttemptBody);
@@ -611,7 +611,7 @@ impl Interpreter<'_> {
                 )
             }
             Program::Attempt(body, then, otherwise) => (
-                Verb::Open,
+                Verb::Open(luminus_rules::Order::Any),
                 Waiting::Opened {
                     body,
                     then,

@@ -78,6 +78,9 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     /// Where the tasks that may step are taken in a drawn order, the state
     /// of the draw.
     drawn: Option<u64>,
+    /// The spaces opened in the order of the source, each with when it was
+    /// made; one gone is passed over and dropped where they are read.
+    in_order: Vec<(SpaceId, u64)>,
     root: SpaceId,
     /// Each block's answer: a block with one has left.
     verdicts: Vec<(Asked, Answer)>,
@@ -197,6 +200,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             written: Vec::new(),
             fault: None,
             drawn: None,
+            in_order: Vec::new(),
             root,
             verdicts: Vec::new(),
             failures: Vec::new(),
@@ -260,9 +264,17 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             if self.steps >= limit {
                 return Ok(Ending::Stopped);
             }
-            let stepped = match self.next_runnable() {
-                Some(id) => self.take_up(id),
-                None => self.step_any_space(),
+            let stepped = match self.earliest_in_order() {
+                Some((index, place)) => {
+                    self.step_space_before(place) || {
+                        let id = self.runnable.take(index).expect("a task queued");
+                        self.take_up(id)
+                    }
+                }
+                None => match self.next_runnable() {
+                    Some(id) => self.take_up(id),
+                    None => self.step_any_space(),
+                },
             };
             if !stepped && self.runnable.is_empty() {
                 return Ok(Ending::Done);
@@ -288,6 +300,87 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         let index = self.draw(self.runnable.len() as u64)? as usize;
         self.runnable.take(index)
+    }
+
+    /// Of the tasks that may step inside a space opened in the order of
+    /// the source, the one at the earliest place: where it is queued, and
+    /// its place. Time: O(the tasks queued · the depth of a place), where
+    /// such a space is open; O(1) where none is.
+    fn earliest_in_order(&mut self) -> Option<(usize, Place)> {
+        if self.in_order.is_empty() {
+            return None;
+        }
+        let live: Vec<(SpaceId, u64)> = self
+            .in_order
+            .iter()
+            .copied()
+            .filter(|(space, born)| self.spaces.get(*space).is_some_and(|it| it.born == *born))
+            .collect();
+        self.in_order = live;
+        let mut earliest: Option<(usize, Place)> = None;
+        for (index, id) in self.runnable.iter().enumerate() {
+            let Some(task) = self.tasks.get(*id) else {
+                continue;
+            };
+            let place = task.context.place;
+            if self.stands_in_order(task.space)
+                && earliest.is_none_or(|(_, before)| self.names.earlier(place, before))
+            {
+                earliest = Some((index, place));
+            }
+        }
+        earliest
+    }
+
+    /// In the order of the source, the step of a space inside a space
+    /// opened in that order, at a place before `before`, the earliest of
+    /// those that may step (Machine.v's `pick`, of a group's step): a round
+    /// takes up its answer there before the steps after the question.
+    /// Time: O(the spaces inside · the tasks and spaces inside each), paid
+    /// only where such a space is open.
+    fn step_space_before(&mut self, before: Place) -> bool {
+        let mut earliest: Option<(SpaceId, Place)> = None;
+        for (ordered, _) in self.in_order.clone() {
+            for space in self.subtree(ordered) {
+                let name = self.space(space).name;
+                if self.names.earlier(name, before)
+                    && earliest.is_none_or(|(_, first)| self.names.earlier(name, first))
+                    && self.may_step_by_scan(space)
+                {
+                    earliest = Some((space, name));
+                }
+            }
+        }
+        let Some((space, _)) = earliest else {
+            return false;
+        };
+        if !self.take_space_step(space) {
+            return false;
+        }
+        self.steps += 1;
+        self.check_frozen();
+        true
+    }
+
+    /// Whether the task stands inside a space opened in the order of the
+    /// source.
+    fn steps_in_order(&self, id: TaskId) -> bool {
+        !self.in_order.is_empty() && self.stands_in_order(self.task(id).space)
+    }
+
+    /// A space opened in `order`.
+    pub(crate) fn opened_in(&mut self, space: SpaceId, order: luminus_rules::Order) {
+        if order == luminus_rules::Order::Source {
+            self.in_order.push((space, self.space(space).born));
+        }
+    }
+
+    /// Whether `space` is inside a space opened in the order of the source.
+    fn stands_in_order(&self, space: SpaceId) -> bool {
+        self.in_order.iter().any(|(ordered, born)| {
+            self.spaces.get(*ordered).is_some_and(|it| it.born == *born)
+                && self.within(space, *ordered)
+        })
     }
 
     /// A number below `count` drawn from the order's seed, where the order
@@ -316,6 +409,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         loop {
             match self.waits(id) {
                 None if taken == quantum || self.fault.is_some() => break,
+                // In the order of the source the next step is chosen anew
+                // after each.
+                None if taken > 0 && self.steps_in_order(id) => break,
                 None => {
                     self.steps += 1;
                     taken += 1;

@@ -318,7 +318,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 Verb::Tell(fact, value) => self
                     .tell_waits(id, self.fact_seen(fact), value)
                     .map(Wait::Fact),
-                Verb::Open if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
+                Verb::Open(_) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
                 _ => None,
             },
         }
@@ -885,7 +885,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 };
                 task.state = State::Resume(Reply::Done);
             }
-            Verb::Open => self.open(id),
+            Verb::Open(order) => self.open(id, order),
             Verb::Close(answer) => self.close(id, answer),
         }
     }
@@ -1199,7 +1199,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// An attempt of the task opens a space: its body runs in it, at the
     /// next place, and the task as it was waits for it (Machine.v
     /// `attempted`).
-    fn open(&mut self, id: TaskId) {
+    fn open(&mut self, id: TaskId, order: luminus_rules::Order) {
         self.note(id, Event::Unkept);
         let task = self.task(id);
         assert_eq!(
@@ -1223,6 +1223,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         };
         let space = self.add_space(name, around, kind);
         self.index_space(space);
+        self.opened_in(space, order);
         let caller = self.task(id).frames.len() - 1;
         let live = self.task(id).frames[caller].rule;
         let snapshot = self.rules.copy(&mut self.frames, live);

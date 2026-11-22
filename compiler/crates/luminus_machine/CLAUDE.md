@@ -38,6 +38,12 @@ it is, and says where it replaces a scan of the machine by a structure
   it. A write that moves
   it after is a fault of the rules: the run ends there, naming the
   fact and the two spaces (`freezing.rs`).
+- An attempt opened in the order of the source (`Order::Source`) takes,
+  of the tasks inside it that can step, the one at the earliest place,
+  one step at a time; a space inside it that may take its step at an
+  earlier place takes it first, judged by Machine.v's scan, since tasks
+  queued elsewhere are counted nowhere (`lib.rs`). It is a choice of the
+  next step, so it changes no verdict, only which conflict is met first.
 - A trial gives its frame back by a trail (`trail.rs`), and the memory
   takes an answer again where what its run read still holds
   (`memory.rs`).

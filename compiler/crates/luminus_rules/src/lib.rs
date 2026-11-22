@@ -34,9 +34,9 @@ pub use listing::{
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
-    Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value,
-    handed, hole, in_force, owned, refusal, refused, require, symbol, tells, under, variable_type,
-    variable_value,
+    Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, attempt_in, depth, fill,
+    final_value, handed, hole, in_force, owned, refusal, refused, require, symbol, tells, under,
+    variable_type, variable_value,
 };
 pub use runs::{
     Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, HELD_BUCKETS,
@@ -45,4 +45,4 @@ pub use runs::{
     take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
-pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};
+pub use verbs::{Asked, Asking, FactRef, Order, Reply, Rule, ScopeChange, Uses, Verb};

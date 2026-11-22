@@ -25,6 +25,11 @@ impl<T> Queue<T> {
         self.0.swap_remove_back(index)
     }
 
+    /// What is queued, from the front.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.0.iter()
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }

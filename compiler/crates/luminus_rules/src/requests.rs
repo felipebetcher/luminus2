@@ -11,7 +11,7 @@ use std::pin::Pin;
 
 use crate::declared::{Fact, Question};
 use crate::values::{Answer, Cell, CellKind, Reason, Refusal, Value};
-use crate::verbs::{Asked, Asking, FactRef, Reply, ScopeChange, Uses, Verb};
+use crate::verbs::{Asked, Asking, FactRef, Order, Reply, ScopeChange, Uses, Verb};
 
 /// A request of one verb, read back as `A`.
 pub struct Once<A> {
@@ -301,6 +301,7 @@ impl<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Unpin>
 pub struct Attempt<B, T> {
     body: Option<B>,
     opened: bool,
+    order: Order,
     answer: PhantomData<fn() -> T>,
 }
 
@@ -310,9 +311,21 @@ pub fn attempt<
 >(
     body: B,
 ) -> Attempt<B, T> {
+    attempt_in(Order::Any, body)
+}
+
+/// `attempt`, its steps taken in `order`.
+pub fn attempt_in<
+    T: Value,
+    B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Copy + Unpin,
+>(
+    order: Order,
+    body: B,
+) -> Attempt<B, T> {
     Attempt {
         body: Some(body),
         opened: false,
+        order,
         answer: PhantomData,
     }
 }
@@ -327,7 +340,7 @@ impl<T: Value, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + 
         let this = self.get_mut();
         if !this.opened {
             this.opened = true;
-            return CoroutineState::Yielded(Verb::Open);
+            return CoroutineState::Yielded(Verb::Open(this.order));
         }
         let reply = match reply {
             Reply::Ended(answer) => return CoroutineState::Complete(answer.map(T::of)),

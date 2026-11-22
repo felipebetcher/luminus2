@@ -29,7 +29,7 @@ use std::pin::Pin;
 use luminus_structures::{Id, Slots};
 
 use crate::declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Unowned};
-use crate::requests::{Attempt, Tells, asked, attempt, owned};
+use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
 use crate::values::{Answer, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Shareable;
@@ -332,7 +332,7 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     {
         a_block::<Q>();
         RuleOf::new(
-            move |question, world| attempt(body(question, world)),
+            move |question: Q, world| attempt_in(question.order(), body(question, world)),
             Unguarded,
             self,
         )
@@ -621,7 +621,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     > {
         a_block::<Q>();
         Within::of(RuleOf::new(
-            move |question, world| attempt(body(question, world)),
+            move |question: Q, world| attempt_in(question.order(), body(question, world)),
             Unguarded,
             self.rules,
         ))

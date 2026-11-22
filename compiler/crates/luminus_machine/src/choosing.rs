@@ -149,6 +149,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// its answer throws its work away while a fact of its frame could
     /// still wake that work.
     pub(crate) fn deferring(&self, space: SpaceId) -> bool {
+        self.deferring_by(space, Self::stable)
+    }
+
+    /// `deferring`, with the stability of the spaces inside read by
+    /// `stable`.
+    fn deferring_by(&self, space: SpaceId, stable: fn(&Self, SpaceId) -> bool) -> bool {
         match (self.space(space).kind, self.space(space).answer) {
             (SpaceKind::Round { .. }, None) => true,
             (SpaceKind::Round { .. }, Some(_)) => {
@@ -158,10 +164,21 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                             .subtree(space)
                             .into_iter()
                             .skip(1)
-                            .all(|inner| !self.stable(inner)))
+                            .all(|inner| !stable(self, inner)))
             }
             _ => false,
         }
+    }
+
+    /// Settled and not deferring, as Machine.v says it, by a scan of every
+    /// task and space inside: whether `space` may take its step while tasks
+    /// outside it can step, which are counted nowhere.
+    pub(crate) fn may_step_by_scan(&self, space: SpaceId) -> bool {
+        self.stable_by_scan(space)
+            && !self.deferring_by(space, Self::stable_by_scan)
+            && self.subtree(space).into_iter().skip(1).all(|inner| {
+                !self.stable_by_scan(inner) || self.deferring_by(inner, Self::stable_by_scan)
+            })
     }
 
     /// Stable, with no stable space inside it but a round that defers:
@@ -224,6 +241,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if !self.settled(space, blocking) || self.deferring(space) {
             return false;
         }
+        self.take_space_step(space)
+    }
+
+    /// The step of `space`, settled; false where it has none.
+    pub(crate) fn take_space_step(&mut self, space: SpaceId) -> bool {
         if let Some(opener) = self.least_opener(space) {
             self.open_trial(opener);
             return true;
@@ -410,6 +432,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
         let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial);
+        if let State::Perform(luminus_rules::Verb::Open(order)) = self.task(opener).state {
+            self.opened_in(trial, order);
+        }
         // What was inside the frame is inside the trial.
         let inside: Vec<TaskId> = self
             .tasks_within(frame)
