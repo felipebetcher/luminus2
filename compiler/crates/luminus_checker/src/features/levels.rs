@@ -8,14 +8,13 @@ use crate::values::Level;
 use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule, tells};
+use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
 use luminus_terms::Term;
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::{Here, computed};
-use crate::table::LevelsTold;
 use crate::values::{Environment, Instance, Node, Refinements, Source};
 use crate::waiting::Budget;
 use crate::world::{Asked, Clock, Context, Wrong};
@@ -110,13 +109,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
         let (level, type_);
         (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {
-            tells::<LevelsTold>()
-                .tell(
-                    world.admitting(),
-                    LevelsTold,
-                    world.told_field(part, sort, level),
-                )
-                .await;
+            world.tell_levels(world.told_field(part, sort, level)).await;
         }
         context = world.bind(context, type_, None);
     }

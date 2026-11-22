@@ -74,6 +74,64 @@ impl Question for AdmitBlock {
     }
 }
 
+/// The block in work as the elaborator writes it, with the order its try
+/// takes its steps in. The checker gives it no rule: the elaborator's
+/// language does, its terms written as its try runs (`World::in_work`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ElaborateBlock(pub Order);
+
+impl Value for ElaborateBlock {
+    fn id(self) -> ValueId {
+        (self.0 == Order::Source).id()
+    }
+    fn of(id: ValueId) -> ElaborateBlock {
+        ElaborateBlock(if bool::of(id) {
+            Order::Source
+        } else {
+            Order::Any
+        })
+    }
+}
+
+impl Question for ElaborateBlock {
+    type Answer = Elaborated;
+    type Owner = Blocks;
+    const BLOCK: bool = true;
+    fn order(self) -> Order {
+        self.0
+    }
+    fn join(self, first: Elaborated, second: Elaborated) -> Option<Elaborated> {
+        (first == second).then_some(first)
+    }
+}
+
+/// What the elaborator's block says of each member, in the order of the
+/// text: that it stands, or its refusal; and the table of its levels.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Elaborated(Handle<(Box<[Option<Refusal>]>, Handle<Table>)>);
+
+impl Value for Elaborated {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Elaborated {
+        Elaborated(Handle::of(id))
+    }
+}
+
+impl World<'_> {
+    /// What the elaborator's block answers: each member's refusal, where
+    /// it has one, and its levels.
+    pub fn elaborated(&self, members: &[Option<Refusal>], levels: Settled) -> Elaborated {
+        Elaborated(self.elaborations.intern((members.into(), levels.0)))
+    }
+
+    /// Each member's refusal, where it has one, in the order of the text.
+    pub fn members_said(&self, elaborated: Elaborated) -> &[Option<Refusal>] {
+        &self.elaborations.get(elaborated.0).0
+    }
+}
+
 /// The table of the levels of a block that stands (`table.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Settled(pub(crate) Handle<Table>);
@@ -148,7 +206,7 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     }
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
     ask(ends).await?;
-    let told: ToldSet = final_value(owned(world.admitting(), LevelsTold)).await;
+    let told: ToldSet = final_value(world.levels_fact()).await;
     settle(world, told)
 }
 
@@ -225,9 +283,29 @@ pub fn settle(world: &World<'_>, told: ToldSet) -> Result<Settled, Refusal> {
     }
 }
 
+impl World<'_> {
+    /// Tells the block's levels `told`, in the block's try: the fact of
+    /// the block's question, the checker's or the elaborator's.
+    pub(crate) fn tell_levels(&self, told: ToldSet) -> luminus_rules::Once<()> {
+        let tells = luminus_rules::tells::<LevelsTold>();
+        match self.elaborating() {
+            true => tells.tell(ElaborateBlock(self.order), LevelsTold, told),
+            false => tells.tell(self.admitting(), LevelsTold, told),
+        }
+    }
+}
+
 /// The fact of `block`'s levels, which its try reads whole.
-pub fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
+pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
     owned(block, LevelsTold)
+}
+
+/// The table of the block's levels, read whole once its try settles: what
+/// a block's rule reads after its ends.
+#[rule]
+pub fn levels_settled<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
+    let told: ToldSet = final_value(world.levels_fact()).await;
+    settle(world, told)
 }
 
 /// The declaration of `member`, with the source its terms are in.

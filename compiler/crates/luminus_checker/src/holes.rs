@@ -64,10 +64,11 @@ pub enum Solution {
 }
 
 /// Where a hole is read: the context, the clock, the refinements in force
-/// and the depth, interned (`ReadUnder<()>`). Two solutions are one only
-/// where their scopes are one.
+/// and the depth (`ReadUnder<()>`), with the member whose question made
+/// it, which a fact of the levels its solutions need names; interned. Two
+/// solutions are one only where their scopes are one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Scope(Handle<ReadUnder<()>>);
+pub struct Scope(Handle<(ReadUnder<()>, luminus_terms::Member)>);
 
 /// A solution, as the engine holds it: the handle of its interned case.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -95,17 +96,29 @@ impl World<'_> {
 
     /// The scope of a hole made where `asked` stands.
     pub fn scope_at(&self, asked: Asked) -> Scope {
-        Scope(self.scopes.intern(ReadUnder {
+        let under = ReadUnder {
             subject: (),
             clock: asked.clock,
             refinements: self.refinements(asked.context),
             context: asked.context,
             depth: self.depth(asked.context),
-        }))
+        };
+        Scope(self.scopes.intern((under, asked.member)))
     }
 
-    pub(crate) fn scope(&self, scope: Scope) -> ReadUnder<()> {
-        *self.scopes.get(scope.0)
+    /// The question of `term`, a term of the store that grows, where a hole
+    /// of `scope` is read: as a type, where nothing is counted.
+    pub fn asked_at(&self, scope: Scope, term: Term) -> Asked {
+        let (under, member) = *self.scopes.get(scope.0);
+        Asked {
+            term,
+            source: Source::Written,
+            context: under.context,
+            expected: None,
+            member,
+            clock: under.clock,
+            standing: crate::world::Standing::Erased,
+        }
     }
 
     /// What the store of holes reads of a solution (`Equation::shape`): a

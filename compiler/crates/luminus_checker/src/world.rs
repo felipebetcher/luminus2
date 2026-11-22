@@ -29,17 +29,24 @@ pub struct World<'b> {
     declarations: Filled<Member, (Declaration, crate::values::Source)>,
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
+    /// Whether the block's question is the checker's or the elaborator's:
+    /// the block's facts are its.
+    elaborating: bool,
     pub(crate) store: Store,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
-    pub(crate) unifies: Interned<crate::values::ReadUnder<(Value, Value)>>,
+    pub(crate) unifies: Interned<(crate::values::ReadUnder<(Value, Value)>, Member)>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
     pub(crate) solutions: Interned<crate::holes::Solution>,
-    pub(crate) scopes: Interned<crate::values::ReadUnder<()>>,
+    pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
+    /// The holes pruned (`rename.rs`).
+    pub(crate) prunings: Interned<crate::rename::Pruning>,
     pub(crate) typed: Interned<TypedNode>,
     /// The members a block's ends are asked over (`features/block.rs`).
     pub(crate) stood: Interned<Box<[Member]>>,
+    /// What the elaborator's blocks answer (`features/block.rs`).
+    pub(crate) elaborations: Interned<(Box<[Option<Refusal>]>, Handle<crate::table::Table>)>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
     pub(crate) reached: Interned<ReachedNode>,
@@ -93,7 +100,8 @@ impl<'b> World<'b> {
     /// The world of a block whose terms are all written: each member's
     /// declaration is the block's.
     pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        let world = World::in_work(block, order);
+        let mut world = World::in_work(block, order);
+        world.elaborating = false;
         for member in block.members() {
             if let Some(declaration) = block.declaration(member) {
                 world.declare(member, declaration, crate::values::Source::Work);
@@ -103,10 +111,12 @@ impl<'b> World<'b> {
     }
 
     /// The world of a block whose members `block` gives and whose
-    /// declarations are written as its try runs (`declare`).
+    /// declarations are written as its try runs (`declare`): the
+    /// elaborator's, whose block's question is `ElaborateBlock`.
     pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
         let mut world = World {
             block,
+            elaborating: true,
             declarations: Filled::new(),
             order,
             store: Store::new(),
@@ -115,8 +125,10 @@ impl<'b> World<'b> {
             unifies: Interned::new(),
             solutions: Interned::new(),
             scopes: Interned::new(),
+            prunings: Interned::new(),
             typed: Interned::new(),
             stood: Interned::new(),
+            elaborations: Interned::new(),
             reached: Interned::new(),
             held: Interned::new(),
             uses: Interned::new(),
@@ -148,6 +160,21 @@ impl<'b> World<'b> {
     /// member is declared once.
     pub fn declare(&self, member: Member, declaration: Declaration, source: crate::values::Source) {
         self.declarations.fill(member, (declaration, source));
+    }
+
+    /// The fact of the block's levels, which its rules tell and its try
+    /// reads whole: the block's question's.
+    pub(crate) fn levels_fact(&self) -> luminus_rules::FactRef {
+        use crate::features::block::{ElaborateBlock, levels_told};
+        match self.elaborating() {
+            true => levels_told(ElaborateBlock(self.order)),
+            false => levels_told(self.admitting()),
+        }
+    }
+
+    /// Whether the block's question is the elaborator's.
+    pub(crate) fn elaborating(&self) -> bool {
+        self.elaborating
     }
 
     /// The question of the block in work.
@@ -448,6 +475,38 @@ pub struct ContextNode {
 pub struct Clock {
     pub(crate) declared: u32,
     pub(crate) position: u32,
+}
+
+impl Asked {
+    pub fn term(&self) -> Term {
+        self.term
+    }
+    pub fn source(&self) -> crate::values::Source {
+        self.source
+    }
+    pub fn context(&self) -> Context {
+        self.context
+    }
+    /// The type asked, where the term is checked.
+    pub fn expected(&self) -> Option<Value> {
+        self.expected
+    }
+    pub fn member(&self) -> Member {
+        self.member
+    }
+    /// The same question of `term`, in `source`: a term that stands where
+    /// this one does.
+    pub fn of_term(self, term: Term, source: crate::values::Source) -> Asked {
+        Asked {
+            term,
+            source,
+            ..self
+        }
+    }
+    /// The same question, checked against `expected` or inferred.
+    pub fn expecting(self, expected: Option<Value>) -> Asked {
+        Asked { expected, ..self }
+    }
 }
 
 impl Clock {

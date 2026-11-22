@@ -50,13 +50,6 @@ mod number_values;
 mod propositions;
 mod questions;
 mod reading;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the rule for `Unify`, of the elaborator's core, calls it"
-    )
-)]
 mod rename;
 mod rep;
 mod sources;
@@ -72,7 +65,6 @@ use luminus_rules::{NothingIn, Order, Reason, Refusal, Rules as _, Value as _, a
 use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
-use crate::features::block::{Blocks, Settled};
 use crate::features::{
     block, casts, constants, copies, decided, declarations, functions, known, levels, matches,
     memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
@@ -80,13 +72,21 @@ use crate::features::{
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
     FunctionTypeForm, ListForm, MatchForm, MendForm, MentionForm, NumberForm, OffsetForm,
-    ProjectionForm, SequenceForm, SizedForm, SortForm, TupleForm, TupleTypeForm, Typing,
-    VariableForm,
+    ProjectionForm, SequenceForm, SizedForm, SortForm, TupleForm, TupleTypeForm, VariableForm,
 };
 use crate::table::LevelsTold;
 
+pub use crate::features::block::{
+    BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, Settled, levels_settled,
+};
+pub use crate::features::conversion::{Conversion, Unify, unify_rigid};
+pub use crate::features::typing::{same_at, same_solutions, typed_alone, value_at};
+pub use crate::holes::{Scope, Solution, Solved};
+pub use crate::questions::{Check, Infer, Typing, UnknownForm};
+pub use crate::rename::{Prune, Pruning, Unification, unification};
 pub use crate::table::Table;
-pub use crate::world::{Fault, World, Wrong};
+pub use crate::values::{Source, Value};
+pub use crate::world::{Asked, Context, Fault, Typed, World, Wrong};
 
 /// What the checker says of a block.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,7 +184,7 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
 /// no rule to `Unify` (`features/conversion.rs`): a language that reads
 /// holes lists these lifted (`luminus_rules::Rules::lifted`) and adds its
 /// own.
-pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
+pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> + luminus_rules::Listing {
     NothingIn::new()
         .fact::<LevelsTold>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))

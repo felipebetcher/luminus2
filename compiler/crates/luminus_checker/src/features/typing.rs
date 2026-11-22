@@ -56,3 +56,61 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     let parts = place(asked, (parts, found, Stands::Value), world).await?;
     answer(asked, (parts, expected), world).await
 }
+
+/// The value of `term`, in the source and the context of `at`: for the
+/// rules a language that reads holes adds (`luminus_elaboration`).
+#[rule]
+pub fn value_at<'w, 'b>(
+    at: Asked,
+    term: luminus_terms::Term,
+    world: &'w World<'b>,
+) -> Result<crate::values::Value, Refusal> {
+    let (_, value) = evaluated(at, Budget::new(), (at.context, term), world).await?;
+    Ok(value)
+}
+
+/// What `at` answers where its term is of `type_` and uses nothing: a part
+/// that stands where nothing runs.
+#[rule]
+pub fn typed_alone<'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &World<'b>,
+) -> Result<Typed, Refusal> {
+    answer(at, (Parts::default(), type_), world).await
+}
+
+/// That `left` and `right` are one, at the context of `at`: a computation
+/// its caller requires (`require_that`), whose faults are placed at `at`.
+pub fn same_at<'w>(
+    world: &'w World<'_>,
+    at: Asked,
+    (left, right): (crate::values::Value, crate::values::Value),
+) -> impl luminus_rules::Rule<()> + 'w {
+    world.same_as(at, (at.context, left, right))
+}
+
+/// That two solutions of one hole are one (`luminus_rules::Equation`):
+/// two terms at one scope, read there, are the same value; two kinds are
+/// one kind. Two scopes apart, or a term and a kind, refuse.
+#[rule]
+pub fn same_solutions<'w, 'b>(
+    (first, second): (crate::holes::Solved, crate::holes::Solved),
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
+    use crate::holes::Solution;
+    let apart = || world.block_fault(None, Wrong::Malformed);
+    match (world.solution(first), world.solution(second)) {
+        (Solution::Kind(one), Solution::Kind(other)) if one == other => Ok(()),
+        (Solution::Scoped(one, scope), Solution::Scoped(other, other_scope))
+            if scope == other_scope =>
+        {
+            let at = world.asked_at(scope, one);
+            let one = value_at(at, one, world).await?;
+            let other = value_at(at, other, world).await?;
+            require_that(same_at(world, at, (one, other))).await;
+            Ok(())
+        }
+        _ => Err(apart()),
+    }
+}

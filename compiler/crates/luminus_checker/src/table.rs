@@ -247,8 +247,8 @@ impl World<'_> {
     /// What the needs of the comparison `asked` asks tell, where they tell
     /// anything: nothing of a fact whose lower level's atoms are each
     /// named as high by the upper one.
-    pub(crate) fn told_of(&self, asked: Asked, needs: &[Need]) -> Option<ToldSet> {
-        let at = || Blame::of(&asked);
+    pub(crate) fn told_of(&self, member: Member, needs: &[Need]) -> Option<ToldSet> {
+        let at = || Blame { member };
         let told: Vec<Told> = needs
             .iter()
             .filter_map(|need| match *need {

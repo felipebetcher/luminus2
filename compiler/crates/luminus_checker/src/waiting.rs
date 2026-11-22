@@ -75,6 +75,8 @@ pub(crate) enum Wanted {
     Property(OfType),
     /// What a hole stands for, once it is told (`holes.rs`).
     Hole(luminus_rules::Cell),
+    /// The hole a hole is pruned to (`rename.rs`).
+    Prune(crate::rename::Prune),
 }
 
 /// The answers a kept value read, in the order it read them, each once.
@@ -442,6 +444,7 @@ pub(crate) fn answer_of<'b>(
                 .await
                 .id()
         }
+        Wanted::Prune(prune) => ask(prune).await?.id(),
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer
