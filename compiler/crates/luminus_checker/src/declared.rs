@@ -88,16 +88,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         instance: Instance,
         arguments: &'w [Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Some(declaration) = self.declaration(global) else {
+        let Some((declaration, source)) = self.declaration(global) else {
             return Ok(None);
         };
         let declared = self
-            .evaluate(
-                global.source,
-                instance,
-                Environment::EMPTY,
-                declaration.type_(),
-            )
+            .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
         let declared = self.weak_head(declared).await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
@@ -247,16 +242,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !self.world.named(call).await?.is_empty() {
             return Ok(None);
         }
-        let Some(declaration) = self.declaration(global) else {
+        let Some((declaration, source)) = self.declaration(global) else {
             return Ok(None);
         };
         let declared = self
-            .evaluate(
-                global.source,
-                instance,
-                Environment::EMPTY,
-                declaration.type_(),
-            )
+            .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
         let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?) else {
             return Ok(None);
@@ -364,7 +354,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         if !matches!(
             self.declaration(from_bits),
-            Some(Declaration::External { .. })
+            Some((Declaration::External { .. }, _))
         ) {
             return Ok(None);
         }
@@ -533,9 +523,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let block = self.world.source(former.source);
-        let Some(Declaration::Former {
-            parameters: count, ..
-        }) = block.declaration(former.member)
+        let Some((
+            Declaration::Former {
+                parameters: count, ..
+            },
+            _,
+        )) = block.declaration(former.member)
         else {
             return Ok(None);
         };
@@ -548,16 +541,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 source: former.source,
                 member: *member,
             };
-            let Some(declaration) = block.declaration(*member) else {
+            let Some((declaration, source)) = block.declaration(*member) else {
                 return Ok(None);
             };
             let declared = self
-                .evaluate(
-                    former.source,
-                    instance,
-                    Environment::EMPTY,
-                    declaration.type_(),
-                )
+                .evaluate(source, instance, Environment::EMPTY, declaration.type_())
                 .await?;
             let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 return Ok(None);

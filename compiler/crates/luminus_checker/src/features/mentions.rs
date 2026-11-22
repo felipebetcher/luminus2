@@ -29,14 +29,14 @@ pub(crate) fn infer_mention<'w, 'b>(
     };
     let reader = here.reader();
     let (global, instance) = reader.global(asked.source, Instance::OWN, target, site);
-    let declaration = reader
+    let (declaration, source) = reader
         .declaration(global)
         .ok_or_else(|| here.refuse(Wrong::Undeclared))?;
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
         root.begin({
             reader.in_run(region).evaluate(
-                global.source,
+                source,
                 instance,
                 Environment::EMPTY,
                 declaration.type_(),

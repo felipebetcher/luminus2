@@ -164,10 +164,13 @@ impl<'w> Walk<'w, '_> {
     ) -> Result<Next, Wrong> {
         let list = self.store().list(arguments);
         let mut bounds: Option<Bound> = None;
-        if let Some(Declaration::External {
-            depth: Some(position),
-            ..
-        }) = self.reader.declaration(global)
+        if let Some((
+            Declaration::External {
+                depth: Some(position),
+                ..
+            },
+            _,
+        )) = self.reader.declaration(global)
         {
             let position = usize::from(position);
             let bound = *list.get(position).ok_or(Wrong::Malformed)?;
@@ -190,7 +193,7 @@ impl<'w> Walk<'w, '_> {
                 let bound = self.reader.weak_head(bound).await?;
                 match self.reader.rigid_parts(bound) {
                     Some((constructor, _, fields)) => {
-                        let Some(Declaration::Constructor { number, .. }) =
+                        let Some((Declaration::Constructor { number, .. }, _)) =
                             self.reader.declaration(constructor)
                         else {
                             return Err(Wrong::Malformed);
@@ -216,7 +219,8 @@ impl<'w> Walk<'w, '_> {
         };
         let mut next = Parts::new(self, &[start]);
         if enters {
-            let Some(Declaration::External { polarities, .. }) = self.reader.declaration(global)
+            let Some((Declaration::External { polarities, .. }, _)) =
+                self.reader.declaration(global)
             else {
                 return Err(Wrong::Malformed);
             };

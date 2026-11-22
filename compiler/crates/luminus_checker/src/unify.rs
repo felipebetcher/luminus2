@@ -227,17 +227,17 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     return Ok(Step::Never);
                 }
                 let parameters = self.reader.parameters_of_constructor(one)? as usize;
-                let declared = self
+                let (declared, declared_in) = self
                     .world()
                     .source(one.source)
                     .declaration(one.member)
-                    .ok_or(Wrong::Malformed)?
-                    .type_();
+                    .ok_or(Wrong::Malformed)?;
+                let declared = declared.type_();
                 let left_closure = self
-                    .declared_closure((one.source, instance, declared))
+                    .declared_closure((declared_in, instance, declared))
                     .await?;
                 let right_closure = self
-                    .declared_closure((one.source, other_instance, declared))
+                    .declared_closure((declared_in, other_instance, declared))
                     .await?;
                 let (Some(left_closure), Some(right_closure)) = (left_closure, right_closure)
                 else {
@@ -276,7 +276,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             .source(global.source)
             .declaration(global.member)
         {
-            Some(Declaration::Constructor { former, .. }) => Some(former),
+            Some((Declaration::Constructor { former, .. }, _)) => Some(former),
             _ => None,
         }
     }

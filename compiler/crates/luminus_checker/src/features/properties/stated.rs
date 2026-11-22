@@ -22,7 +22,7 @@ use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, require, rule};
-use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
+use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Table};
 
 use super::class::{Answer, TypeClass};
 use super::{Fit, Properties, Property, Sought};
@@ -57,13 +57,14 @@ impl Question for Stated {
 pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let block = world.block;
-    let (Some(declaration), Some(written)) = (block.declaration(member), block.written(member))
+    let (Some((declaration, source)), Some(written)) =
+        (world.declaration(member), block.written(member))
     else {
         return Err(world.member_fault(member, Wrong::Malformed));
     };
     let at = Asked {
         term: declaration.type_(),
-        source: Source::Work,
+        source,
         context: Context::EMPTY,
         expected: None,
         member,

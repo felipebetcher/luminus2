@@ -67,7 +67,7 @@
 use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_rules::{Chain, waits};
-use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
+use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
 
 use crate::World;
 use crate::computation::calls_through;
@@ -355,7 +355,10 @@ impl World<'_> {
         let block = self.source(global.source);
         matches!(
             block.declaration(global.member),
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. })
+            Some((
+                Declaration::Definition { .. } | Declaration::Declared { .. },
+                _
+            ))
         ) && block.acts(global.member).is_action()
     }
 }
@@ -406,13 +409,13 @@ fn mentioned<'w, 'b>(
     let block = world.source(global.source);
     let reason = match (block.declaration(global.member), block.acts(global.member)) {
         (
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. }),
+            Some((Declaration::Definition { .. } | Declaration::Declared { .. }, _)),
             luminus_terms::Acts::Yes { rank },
         ) => Some(match global.source {
             Source::Work | Source::Written => Reason::Rank(rank),
             Source::Imported(_) => Reason::Own,
         }),
-        (Some(Declaration::External { .. }), _) => {
+        (Some((Declaration::External { .. }, _)), _) => {
             takes_or_gives(asked, (type_, Context::EMPTY), world)
                 .await?
                 .then_some(Reason::Own)

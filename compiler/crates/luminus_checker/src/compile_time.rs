@@ -189,9 +189,11 @@ pub(crate) fn value_form<'w, 'b>(
                 match block.declaration(global.member) {
                     // A constructor holds its fields in the program, past
                     // its parameters, which are types.
-                    Some(Declaration::Constructor { type_, former, .. }) => {
+                    Some((Declaration::Constructor { type_, former, .. }, _)) => {
                         let parameters = match block.declaration(former) {
-                            Some(Declaration::Former { parameters, .. }) => parameters as usize,
+                            Some((Declaration::Former { parameters, .. }, _)) => {
+                                parameters as usize
+                            }
                             _ => return Err(Wrong::Malformed),
                         };
                         let marks = match block.form(type_) {
@@ -291,19 +293,14 @@ fn value_form_call<'w, 'b>(
             rest.is_empty()
                 && matches!(
                     block.declaration(global.member),
-                    Some(Declaration::External { .. })
+                    Some((Declaration::External { .. }, _))
                 )
                 && {
-                    let Some(declaration) = reader.declaration(global) else {
+                    let Some((declaration, source)) = reader.declaration(global) else {
                         return Ok(false);
                     };
                     let type_ = reader
-                        .evaluate(
-                            global.source,
-                            instance,
-                            Environment::EMPTY,
-                            declaration.type_(),
-                        )
+                        .evaluate(source, instance, Environment::EMPTY, declaration.type_())
                         .await?;
                     matches!(
                         world.store.node(reader.weak_head(type_).await?),

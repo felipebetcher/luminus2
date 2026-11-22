@@ -456,7 +456,10 @@ impl<'w> Walk<'w, '_> {
                     ..
                 } if matches!(
                     self.reader.declaration(global),
-                    Some(Declaration::External { .. } | Declaration::Declared { .. })
+                    Some((
+                        Declaration::External { .. } | Declaration::Declared { .. },
+                        _
+                    ))
                 ) && let Some(arguments) = self
                     .reader
                     .applied(head)
@@ -497,7 +500,8 @@ impl<'w> Walk<'w, '_> {
         if constructors.len() < 2 {
             return Ok(false);
         }
-        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(former)
+        else {
             return Err(Wrong::Malformed);
         };
         let declared = self.reader.declared_type(former, instance).await?;

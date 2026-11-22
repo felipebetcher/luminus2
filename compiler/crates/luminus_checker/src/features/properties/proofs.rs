@@ -212,7 +212,8 @@ impl<'w> Walk<'w, '_> {
             }
             _ => return Ok(None),
         };
-        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(global)
+        else {
             return Ok(None);
         };
         let constructor = match self.constructors(global)[..] {
@@ -286,7 +287,7 @@ impl<'w> Walk<'w, '_> {
         };
         if !matches!(
             self.reader.declaration(global),
-            Some(Declaration::Constructor { .. })
+            Some((Declaration::Constructor { .. }, _))
         ) {
             return Ok(false);
         }

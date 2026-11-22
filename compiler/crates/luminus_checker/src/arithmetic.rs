@@ -214,7 +214,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return None;
         };
         let block = self.world.source(global.source);
-        let Some(Declaration::Constructor { former, number, .. }) =
+        let Some((Declaration::Constructor { former, number, .. }, _)) =
             block.declaration(global.member)
         else {
             return None;

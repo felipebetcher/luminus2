@@ -625,7 +625,7 @@ fn record_constructor<'w, 'b>(
         return Ok(None);
     };
     let block = world.source(global.source);
-    let (Some(luminus_terms::Declaration::Former { parameters, .. }), [member]) = (
+    let (Some((luminus_terms::Declaration::Former { parameters, .. }, _)), [member]) = (
         block.declaration(global.member),
         block.constructors(global.member),
     ) else {

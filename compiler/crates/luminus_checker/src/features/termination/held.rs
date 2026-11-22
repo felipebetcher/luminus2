@@ -368,19 +368,17 @@ impl Here<'_, '_> {
             },
             Node::Rigid { global, .. } => {
                 let block = world.source(global.source);
-                let (Some(Declaration::Former { parameters, .. }), [constructor]) = (
+                let (Some((Declaration::Former { parameters, .. }, _)), [constructor]) = (
                     block.declaration(global.member),
                     block.constructors(global.member),
                 ) else {
                     return Ok(None);
                 };
-                let Some(declaration) = block.declaration(*constructor) else {
+                let Some((declaration, source)) = block.declaration(*constructor) else {
                     return Ok(None);
                 };
-                match block.form(declaration.type_()) {
-                    Form::FunctionType { binders, .. } => {
-                        (global.source, binders, parameters as usize)
-                    }
+                match world.source(source).form(declaration.type_()) {
+                    Form::FunctionType { binders, .. } => (source, binders, parameters as usize),
                     _ => return Ok(Some((0, Vec::new()))),
                 }
             }
@@ -425,7 +423,8 @@ fn takes_or_gives_used_once(
         };
         let global = world.resolved(source, former);
         let declared = world.source(global.source);
-        let Some(Declaration::Former { type_, .. }) = declared.declaration(global.member) else {
+        let Some((Declaration::Former { type_, .. }, _)) = declared.declaration(global.member)
+        else {
             return false;
         };
         let sort = match declared.form(type_) {

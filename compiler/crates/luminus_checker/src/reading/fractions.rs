@@ -328,7 +328,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         match self.store().node(value) {
             Node::Rigid { global, .. } => matches!(
                 self.reader.declaration(global),
-                Some(luminus_terms::Declaration::Constructor { .. })
+                Some((luminus_terms::Declaration::Constructor { .. }, _))
             ),
             _ => false,
         }
@@ -388,17 +388,12 @@ impl<'w, 'b> Hole<'w, 'b> {
         else {
             return Ok((state, None));
         };
-        let Some(declaration) = reader.declaration(constructor) else {
+        let Some((declaration, source)) = reader.declaration(constructor) else {
             return Ok((state, None));
         };
         let parameters = reader.parameters_of_constructor(constructor)? as usize;
         let declared = reader
-            .evaluate(
-                constructor.source,
-                instance,
-                Environment::EMPTY,
-                declaration.type_(),
-            )
+            .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok((state, None));

@@ -10,7 +10,7 @@ use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
 use luminus_terms::Term;
-use luminus_terms::{Declaration, Form, Member, Read};
+use luminus_terms::{Declaration, Form, Member};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -49,16 +49,19 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     let member = question.0;
     let block = world.block;
     let malformed = || world.member_fault(member, Wrong::Malformed);
-    let (Some(Declaration::Constructor { type_, former, .. }), Some(written)) =
-        (block.declaration(member), block.written(member))
+    let (Some((Declaration::Constructor { type_, former, .. }, source)), Some(written)) =
+        (world.declaration(member), block.written(member))
     else {
         return Err(malformed());
     };
-    let Some(Declaration::Former {
-        type_: former_type,
-        parameters,
-        ..
-    }) = block.declaration(former)
+    let Some((
+        Declaration::Former {
+            type_: former_type,
+            parameters,
+            ..
+        },
+        _,
+    )) = world.declaration(former)
     else {
         return Err(malformed());
     };
@@ -68,7 +71,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     };
     let at = move |term, context| Asked {
         term,
-        source: Source::Work,
+        source,
         context,
         expected: None,
         member,
@@ -89,7 +92,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     };
     let (mut budget, sort) =
         computed(at(type_, Context::EMPTY), Budget::new(), step, world).await?;
-    let Form::FunctionType { binders, .. } = block.form(type_) else {
+    let Form::FunctionType { binders, .. } = world.source(source).form(type_) else {
         return Ok(());
     };
     let mut context = Context::EMPTY;

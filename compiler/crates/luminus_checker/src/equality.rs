@@ -173,7 +173,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     (Some(TypeHead::Former(former)), Some(_))
                         if !matches!(
                             self.declaration(former),
-                            Some(Declaration::Former { .. })
+                            Some((Declaration::Former { .. }, _))
                         ) =>
                     {
                         Ok(None)
@@ -270,7 +270,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::Waits {
                 head: Head::Global(global, _),
                 ..
-            } if matches!(self.declaration(global), Some(Declaration::External { .. })) => {
+            } if matches!(
+                self.declaration(global),
+                Some((Declaration::External { .. }, _))
+            ) =>
+            {
                 // Two float literals are one where their bits are
                 // (`language/memory.md`, Floats).
                 if matches!(
@@ -599,7 +603,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::Waits {
                 head: Head::Global(global, _),
                 ..
-            } if matches!(self.declaration(global), Some(Declaration::External { .. })) => {
+            } if matches!(
+                self.declaration(global),
+                Some((Declaration::External { .. }, _))
+            ) =>
+            {
                 Some(TypeHead::Former(global))
             }
             _ => None,
@@ -651,7 +659,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                     ..
                 },
             ) => {
-                let Some(Declaration::Former { parameters, .. }) = self.declaration(global) else {
+                let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(global)
+                else {
                     return Ok(None);
                 };
                 let block = self.world.source(global.source);
@@ -737,7 +746,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         empty: Value,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former) else {
             return Ok(None);
         };
         let parameters = parameters as usize;
@@ -820,9 +829,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 .source(constructor.source)
                 .declaration(constructor.member)
             {
-                Some(Declaration::Constructor {
-                    former: of, number, ..
-                }) if constructor.source == former.source && of == former.member => {
+                Some((
+                    Declaration::Constructor {
+                        former: of, number, ..
+                    },
+                    _,
+                )) if constructor.source == former.source && of == former.member => {
                     Some((number, store.values(&arguments)))
                 }
                 _ => None,
@@ -872,10 +884,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         while let Some(at) = pending.pop() {
             let block = self.world.source(at.source);
             for &constructor in block.constructors(at.member) {
-                let Some(declaration) = block.declaration(constructor) else {
+                let Some((declaration, source)) = block.declaration(constructor) else {
                     continue;
                 };
-                let fields = match block.form(declaration.type_()) {
+                let fields = match self.world.source(source).form(declaration.type_()) {
                     Form::FunctionType { binders, .. } => (0..binders.len())
                         .map(|index| binders.get(index).type_)
                         .collect::<Vec<_>>(),
@@ -1040,7 +1052,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if former != other {
             return Ok(None);
         }
-        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former) else {
             return Ok(None);
         };
         let parameters = parameters as usize;
@@ -1052,7 +1064,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             .and_then(|(constructor, _, arguments)| {
                 matches!(
                     self.world.source(constructor.source).declaration(constructor.member),
-                    Some(Declaration::Constructor { former: of, .. })
+                    Some((Declaration::Constructor { former: of, .. }, _))
                         if constructor.source == former.source && of == former.member
                 )
                 .then(|| {
@@ -1151,7 +1163,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former) else {
             return Ok(None);
         };
         let parameters = parameters as usize;
@@ -1242,7 +1254,7 @@ fn mentioned_formers<R: Copy>(
                         .world
                         .source(global.source)
                         .declaration(global.member),
-                    Some(Declaration::Former { .. })
+                    Some((Declaration::Former { .. }, _))
                 ) && !found.contains(&global)
                 {
                     found.push(global);

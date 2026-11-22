@@ -298,6 +298,6 @@ impl Walk<'_, '_> {
         };
         stated == judgment
             && named == former.member
-            && std::ptr::eq(std::sync::Arc::as_ptr(of), former_block)
+            && former_block.is(crate::sources::Frozen::of(of))
     }
 }

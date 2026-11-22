@@ -196,8 +196,8 @@ impl World<'_> {
                         let form = self
                             .source(global.source)
                             .declaration(global.member)
-                            .map(|declaration| {
-                                match self.source(global.source).form(declaration.type_()) {
+                            .map(|(declaration, source)| {
+                                match self.source(source).form(declaration.type_()) {
                                     Form::FunctionType { .. } => "fn",
                                     _ => "",
                                 }

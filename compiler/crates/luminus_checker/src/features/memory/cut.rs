@@ -856,7 +856,7 @@ fn constructed<'w, 'b>(
         return Ok(None);
     };
     Ok(match reader.declaration(global) {
-        Some(Declaration::Constructor { number, .. }) => Some((number, arguments)),
+        Some((Declaration::Constructor { number, .. }, _)) => Some((number, arguments)),
         _ => None,
     })
 }
@@ -912,15 +912,17 @@ fn named_pieces<'w, 'b>(
 #[waits]
 fn is_whole<'w, 'b>(reader: Reader<'w, 'b>, access: Value, part: Value) -> Result<bool, Wrong> {
     let access = reader.weak_head(access).await?;
-    let (former, environment, instance, default) = {
+    let (source, environment, instance, default) = {
         let Some((former, instance, arguments)) = reader.applied(access) else {
             return Ok(false);
         };
         let block = reader.world.source(former.source);
-        let Some(declaration) = block.declaration(former.member) else {
+        let Some((declaration, source)) = block.declaration(former.member) else {
             return Ok(false);
         };
-        let Form::FunctionType { binders, .. } = block.form(declaration.type_()) else {
+        let Form::FunctionType { binders, .. } =
+            reader.world.source(source).form(declaration.type_())
+        else {
             return Ok(false);
         };
         let position = arguments.len().saturating_sub(1);
@@ -931,10 +933,10 @@ fn is_whole<'w, 'b>(reader: Reader<'w, 'b>, access: Value, part: Value) -> Resul
             return Ok(false);
         };
         let environment = reader.extended(Environment::EMPTY, &arguments[..position]);
-        (former, environment, instance, default)
+        (source, environment, instance, default)
     };
     let whole = reader
-        .evaluate(former.source, instance, environment, default)
+        .evaluate(source, instance, environment, default)
         .await?;
     as_it_stands(reader, part, whole).await
 }
@@ -1011,7 +1013,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
     };
     if !matches!(
         reader.declaration(former),
-        Some(Declaration::External { .. })
+        Some((Declaration::External { .. }, _))
     ) {
         return Ok(false);
     }

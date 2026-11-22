@@ -505,7 +505,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 instance,
                 arguments,
             } => {
-                let Some(Declaration::Former { parameters, .. }) = self.declaration(global) else {
+                let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(global)
+                else {
                     return Ok(None);
                 };
                 let block = self.world.source(global.source);
@@ -520,7 +521,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                             return Ok(None);
                         };
                         match self.declaration(constructor) {
-                            Some(Declaration::Constructor { former, .. })
+                            Some((Declaration::Constructor { former, .. }, _))
                                 if constructor.source == global.source
                                     && former == global.member => {}
                             _ => return Ok(None),

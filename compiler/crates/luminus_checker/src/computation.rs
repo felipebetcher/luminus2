@@ -33,7 +33,7 @@
 
 use luminus_structures::{Map, Set};
 
-use luminus_terms::{Declaration, Form, Known, Read, Stating, Target, Term, Terms};
+use luminus_terms::{Declaration, Form, Known, Stating, Target, Term, Terms};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -143,7 +143,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let body = match self.declaration(global) {
-            Some(Declaration::Definition { body, .. }) if self.unfolds(global) => Some(body),
+            Some((Declaration::Definition { body, .. }, _)) if self.unfolds(global) => Some(body),
             _ => None,
         };
         let (eliminations, called) = {
@@ -384,7 +384,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The number of a constructor of the `List`.
     fn list_constructor(self, constructor: Global) -> Option<u32> {
         let block = self.world.source(constructor.source);
-        let Some(Declaration::Constructor { former, number, .. }) =
+        let Some((Declaration::Constructor { former, number, .. }, _)) =
             block.declaration(constructor.member)
         else {
             return None;
@@ -409,8 +409,9 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     /// `Computes`, where the left side is no call of a definition or a
     /// declared member, or where a binder is a condition.
     fn rule(self, lemma: Global, instance: Instance) -> Option<(Global, Rule)> {
-        let block = self.world.source(lemma.source);
-        let type_ = block.declaration(lemma.member)?.type_();
+        let (declaration, source) = self.world.source(lemma.source).declaration(lemma.member)?;
+        let block = self.world.source(source);
+        let type_ = declaration.type_();
         let (binders, stated) = match block.form(type_) {
             Form::FunctionType {
                 binders, result, ..
@@ -427,7 +428,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         let Form::Mention(computes, site) = block.form(function) else {
             return None;
         };
-        let (computes, _) = self.global(lemma.source, instance, computes, site);
+        let (computes, _) = self.global(source, instance, computes, site);
         if !matches!(self.known(computes), Some(Known::Computes { .. })) || arguments.len() != 3 {
             return None;
         }
@@ -442,14 +443,15 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         let Form::Mention(target, site) = block.form(head) else {
             return None;
         };
-        let (head, _) = self.global(lemma.source, instance, target, site);
+        let (head, _) = self.global(source, instance, target, site);
         if !matches!(
             self.world.source(head.source).declaration(head.member),
-            Some(
+            Some((
                 Declaration::Definition { .. }
                     | Declaration::External { .. }
-                    | Declaration::Declared { .. }
-            )
+                    | Declaration::Declared { .. },
+                _
+            ))
         ) {
             return None;
         }

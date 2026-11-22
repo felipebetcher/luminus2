@@ -22,11 +22,11 @@ use crate::values::{
 /// The block in work, and what the rules share.
 pub struct World<'b> {
     /// The members of the block in work, their names, sites and imports.
-    pub(crate) block: &'b Block,
+    pub(crate) block: crate::sources::Frozen<'b>,
     /// The declaration of each member of the block in work, with the
     /// source its terms are in: filled from the block, or written by the
     /// block's try where its terms are written as it runs.
-    declarations: Filled<Member, (Declaration, crate::values::Source)>,
+    pub(crate) declarations: Filled<Member, (Declaration, crate::values::Source)>,
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
     /// Whether the block's question is the checker's or the elaborator's:
@@ -119,7 +119,7 @@ impl<'b> World<'b> {
     /// elaborator's, whose block's question is `ElaborateBlock`.
     pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
         let mut world = World {
-            block,
+            block: crate::sources::Frozen::of(block),
             elaborating: true,
             declarations: Filled::new(),
             order,
@@ -957,9 +957,11 @@ impl World<'_> {
                 } => {
                     let block = self.source(global.source);
                     let parameters = match block.declaration(global.member) {
-                        Some(Declaration::Constructor { former, .. }) => {
+                        Some((Declaration::Constructor { former, .. }, _)) => {
                             match block.declaration(former) {
-                                Some(Declaration::Former { parameters, .. }) => parameters as usize,
+                                Some((Declaration::Former { parameters, .. }, _)) => {
+                                    parameters as usize
+                                }
                                 _ => continue,
                             }
                         }

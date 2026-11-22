@@ -494,9 +494,12 @@ fn former<'w, 'b>(
         }
         _ => {}
     }
-    let Some(Declaration::Former {
-        parameters, tag, ..
-    }) = reader.declaration(global)
+    let Some((
+        Declaration::Former {
+            parameters, tag, ..
+        },
+        _,
+    )) = reader.declaration(global)
     else {
         // A declared type the table does not hold.
         return Ok((budget, Err(Stuck)));
@@ -1574,7 +1577,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 match (class, self.declaration(global)) {
                     (Some(class), _) => Ok(Some(held_of_class(class))),
-                    (None, Some(Declaration::Former { parameters, .. })) => {
+                    (None, Some((Declaration::Former { parameters, .. }, _))) => {
                         self.held_by_constructors(
                             (global, instance),
                             arguments,
@@ -1839,7 +1842,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     pub(crate) fn constructor_number(self, value: Value) -> Option<u32> {
         let (global, _, _) = self.rigid_parts(value)?;
         match self.world.source(global.source).declaration(global.member) {
-            Some(Declaration::Constructor { number, .. }) => Some(number),
+            Some((Declaration::Constructor { number, .. }, _)) => Some(number),
             _ => None,
         }
     }

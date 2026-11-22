@@ -9,9 +9,16 @@
 //! the block whose members it names: its own, and for a term of the
 //! store that grows, the block in work.
 //!
+//! The declaration of a member of the block in work is the world's
+//! (`World::declaration`), with the source its terms are in. The block in
+//! work is held as a `Frozen` block, which gives all it states but its
+//! declarations; an imported block's declarations are its own and are read
+//! here.
+//!
 //! Time: O(1) for each read.
 
 use luminus_rules::Cell;
+use luminus_structures::Filled;
 use luminus_terms::{
     Acts, Block, Branch, BranchForm, Declaration, Form, GrowingTerms, Import, Known, Member,
     Read as _, Site, Tag, Term, Termination, Written,
@@ -20,11 +27,102 @@ use luminus_terms::{
 use crate::World;
 use crate::values::Source;
 
+/// A frozen block, read for what it gives beside its declarations: its
+/// members, sites, clocks, imports and levels. Its declarations are read
+/// by `World::declaration` and `SourceTerms::declaration` alone, so that
+/// the block in work, whose declarations may not be the block's, is read
+/// one way. The field is private to this module, which is the one place
+/// a frozen block's declaration is read.
+#[derive(Clone, Copy)]
+pub(crate) struct Frozen<'w> {
+    block: &'w Block,
+}
+
+impl<'w> Frozen<'w> {
+    pub(crate) fn of(block: &'w Block) -> Frozen<'w> {
+        Frozen { block }
+    }
+
+    pub(crate) fn members(self) -> impl Iterator<Item = Member> + use<> {
+        self.block.members()
+    }
+
+    pub(crate) fn imported(self, import: Import) -> (&'w std::sync::Arc<Block>, Member) {
+        self.block.imported(import)
+    }
+
+    pub(crate) fn import_of(self, block: &std::sync::Arc<Block>, member: Member) -> Option<Import> {
+        self.block.import_of(block, member)
+    }
+
+    pub(crate) fn path_site(self, parent: Site, inner: Site) -> Option<Site> {
+        self.block.path_site(parent, inner)
+    }
+
+    pub(crate) fn rules(self) -> &'w [Term] {
+        self.block.rules()
+    }
+
+    pub(crate) fn levels(self) -> &'w luminus_terms::Levels {
+        self.block.levels()
+    }
+
+    pub(crate) fn has_levels(self) -> bool {
+        self.block.has_levels()
+    }
+
+    pub(crate) fn imports(self) -> impl Iterator<Item = &'w std::sync::Arc<Block>> {
+        self.block.imports()
+    }
+
+    pub(crate) fn sites(self) -> u32 {
+        self.block.sites()
+    }
+
+    pub(crate) fn form(self, term: Term) -> Form<'w, <Block as luminus_terms::Read>::Unknown> {
+        self.block.form(term)
+    }
+
+    pub(crate) fn acts(self, member: Member) -> Acts {
+        self.block.acts(member)
+    }
+
+    pub(crate) fn termination(self, member: Member) -> Option<&'w Termination> {
+        self.block.termination(member)
+    }
+
+    pub(crate) fn written(self, member: Member) -> Option<Written> {
+        self.block.written(member)
+    }
+
+    pub(crate) fn gives_proof(self, member: Member) -> bool {
+        self.block.gives_proof(member)
+    }
+
+    pub(crate) fn known(self, member: Member) -> Option<Known> {
+        self.block.known(member)
+    }
+
+    /// What the block states of a site beside its terms.
+    pub(crate) fn of_site(self, site: Site) -> luminus_terms::OfSite {
+        self.block.of_site(site)
+    }
+
+    /// Whether `other` is the block itself.
+    pub(crate) fn is(self, other: Frozen<'_>) -> bool {
+        std::ptr::eq(self.block, other.block)
+    }
+}
+
 /// The terms of a source, and the block whose members they name.
 #[derive(Clone, Copy)]
 pub(crate) struct SourceTerms<'w> {
     terms: Terms<'w>,
     members: &'w Block,
+    /// The source of `members`: the block in work or an imported block.
+    members_source: Source,
+    /// The declarations of the block in work.
+    work: &'w Filled<Member, (Declaration, Source)>,
 }
 
 #[derive(Clone, Copy)]
@@ -37,14 +135,19 @@ impl<'b> World<'b> {
     /// The terms of a source.
     pub(crate) fn source(&self, source: Source) -> SourceTerms<'_> {
         let (terms, members) = match source {
-            Source::Work => (Terms::Block(self.block), self.block),
+            Source::Work => (Terms::Block(self.block.block), self.block.block),
             Source::Imported(held) => {
                 let block = &**self.store.held(held);
                 (Terms::Block(block), block)
             }
-            Source::Written => (Terms::Growing(&self.store.written), self.block),
+            Source::Written => (Terms::Growing(&self.store.written), self.block.block),
         };
-        SourceTerms { terms, members }
+        SourceTerms {
+            terms,
+            members,
+            members_source: source.members(),
+            work: &self.declarations,
+        }
     }
 }
 
@@ -86,12 +189,18 @@ impl<'w> SourceTerms<'w> {
     }
 
     /// The block whose members the terms name.
-    pub(crate) fn members(self) -> &'w Block {
-        self.members
+    pub(crate) fn members(self) -> Frozen<'w> {
+        Frozen::of(self.members)
     }
 
-    pub(crate) fn declaration(self, member: Member) -> Option<Declaration> {
-        self.members.declaration(member)
+    /// The declaration of a member of the block whose members the terms
+    /// name, with the source its terms are in. The block in work's is
+    /// `World::declaration`'s; an imported block's is the block's own.
+    pub(crate) fn declaration(self, member: Member) -> Option<(Declaration, Source)> {
+        match self.members_source {
+            Source::Imported(_) => Some((self.members.declaration(member)?, self.members_source)),
+            Source::Work | Source::Written => self.work.get(&member),
+        }
     }
 
     pub(crate) fn constructors(self, former: Member) -> &'w [Member] {

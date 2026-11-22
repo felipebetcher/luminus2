@@ -84,7 +84,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let (of, _) = self.global(global.source, instance, of, None);
                     let argument = self.weak_head(arguments[position]).await?;
                     if let Some((constructor, _, _)) = self.rigid_parts(argument)
-                        && let Some(Declaration::Constructor { former, number, .. }) = self
+                        && let Some((Declaration::Constructor { former, number, .. }, _)) = self
                             .world
                             .source(constructor.source)
                             .declaration(constructor.member)
@@ -193,7 +193,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         spine: Spine,
     ) -> Result<Option<Value>, Wrong> {
         let known = self.known(global);
-        let declared = matches!(self.declaration(global), Some(Declaration::External { .. }));
+        let declared = matches!(
+            self.declaration(global),
+            Some((Declaration::External { .. }, _))
+        );
         if !declared && !matches!(known, Some(Known::Operation { .. })) {
             return Ok(None);
         }
@@ -610,7 +613,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     pub fn constructed(self, global: Global, instance: Instance, arguments: &[Value]) -> Value {
         let store = self.store();
         let block = self.world.source(global.source);
-        if let Some(Declaration::Constructor { former, number, .. }) =
+        if let Some((Declaration::Constructor { former, number, .. }, _)) =
             block.declaration(global.member)
             && block.known(former) == Some(Known::Natural)
         {

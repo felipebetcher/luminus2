@@ -821,7 +821,9 @@ impl<'w, 'b> Walk<'w, 'b> {
                 instance,
                 arguments,
             } => match self.reader.declaration(global) {
-                Some(Declaration::Former { .. }) => self.former_shape(global, instance, arguments),
+                Some((Declaration::Former { .. }, _)) => {
+                    self.former_shape(global, instance, arguments)
+                }
                 _ => return Err(Wrong::NotAType),
             },
             Node::Waits {
@@ -835,14 +837,16 @@ impl<'w, 'b> Walk<'w, 'b> {
                 };
                 let whole = self.world.source(global.source).declaration(global.member);
                 match (self.reader.declaration(global), whole, arguments) {
-                    (Some(Declaration::External { .. }), _, Some(arguments)) => Shape::Declared {
-                        global,
-                        instance,
-                        arguments,
-                    },
+                    (Some((Declaration::External { .. }, _)), _, Some(arguments)) => {
+                        Shape::Declared {
+                            global,
+                            instance,
+                            arguments,
+                        }
+                    }
                     (
-                        Some(Declaration::Declared { .. }),
-                        Some(Declaration::Former { .. }),
+                        Some((Declaration::Declared { .. }, _)),
+                        Some((Declaration::Former { .. }, _)),
                         Some(arguments),
                     ) => Shape::Ahead {
                         global,
@@ -851,7 +855,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                     },
                     // A mention read before its `type` was declared, read
                     // where it is.
-                    (Some(Declaration::Former { .. }), _, Some(arguments)) => {
+                    (Some((Declaration::Former { .. }, _)), _, Some(arguments)) => {
                         type_ = store.value(Node::Rigid {
                             global,
                             instance,
@@ -1101,7 +1105,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         else {
             return self.waiting_leaf(type_).await;
         };
-        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(global)
+        else {
             return self.waiting_leaf(type_).await;
         };
         let arguments = self.store().list(arguments);
@@ -1346,7 +1351,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         instance: Instance,
         arguments: ValueList,
     ) -> Result<Vec<(Value, Polarity)>, Wrong> {
-        let Some(Declaration::External { polarities, .. }) = self.reader.declaration(global) else {
+        let Some((Declaration::External { polarities, .. }, _)) = self.reader.declaration(global)
+        else {
             return Err(Wrong::Malformed);
         };
         let arguments = self.store().list(arguments);
@@ -1602,7 +1608,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         (each, built): (Each, &'w [bool]),
     ) -> Result<Parts<'w>, Wrong> {
         let property = self.asked.property;
-        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(former)
+        else {
             return Err(Wrong::Malformed);
         };
         let arguments = self.store().list(arguments);

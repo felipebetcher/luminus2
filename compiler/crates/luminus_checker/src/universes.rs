@@ -34,7 +34,8 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Member, OneKind, Place, Read, Site, Variance};
+use crate::sources::Frozen;
+use luminus_terms::{Block, Member, OneKind, Place, Site, Variance};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -101,7 +102,7 @@ impl<R: Copy> Reader<'_, '_, R> {
         let store = self.store();
         source = source.members();
         for mention in sites {
-            let (read, _) = block_at(self.world.source(source).members(), *mention)?;
+            let (read, _) = import_at(self.world.source(source).members(), *mention)?;
             instance = store.instance(instance, Some(*mention));
             source = store.source(read);
         }
@@ -135,11 +136,11 @@ impl World<'_> {
     pub(crate) fn path(&self, (source, instance, site): At) -> Option<Vec<Site>> {
         let mut sites = self.instance_sites(instance)?;
         sites.push(site);
-        let mut block: &Block = self.block;
+        let mut block = self.block;
         for mention in &sites[..sites.len() - 1] {
             block = block_at(block, *mention).ok()?.0;
         }
-        std::ptr::eq(block, self.source(source).members()).then_some(sites)
+        block.is(self.source(source).members()).then_some(sites)
     }
 
     /// The sites of the mentions from the block in work down to an
@@ -207,15 +208,25 @@ pub(crate) enum Pairing {
 }
 
 /// The block the mention at a site of a block reads, and the member.
-pub(crate) fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
+pub(crate) fn import_at<'b>(
+    block: Frozen<'b>,
+    site: Site,
+) -> Result<(&'b Arc<Block>, Member), Wrong> {
     let import = block.of_site(site).mentioned.ok_or(Wrong::Malformed)?;
     Ok(block.imported(import))
+}
+
+/// The block the mention at a site of a block reads, read as a frozen
+/// block, and the member.
+pub(crate) fn block_at<'b>(block: Frozen<'b>, site: Site) -> Result<(Frozen<'b>, Member), Wrong> {
+    let (block, member) = import_at(block, site)?;
+    Ok((Frozen::of(block), member))
 }
 
 /// The path a site of a block is: the sites of the mentions it stands
 /// under, then the site read there. `Malformed` for a path that stands
 /// under itself, longer than the sites the block has.
-fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
+fn sites_of(block: Frozen<'_>, mut site: Site) -> Result<Vec<Site>, Wrong> {
     let mut sites = Vec::new();
     let most = block.sites() as usize;
     while let Some((parent, inner)) = block.of_site(site).path {
@@ -231,7 +242,7 @@ fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
 }
 
 /// The site of a block that names a path, where the block names it.
-fn site_of(block: &Block, sites: &[Site]) -> Option<Site> {
+fn site_of(block: Frozen<'_>, sites: &[Site]) -> Option<Site> {
     let (first, rest) = sites.split_first()?;
     rest.iter()
         .try_fold(*first, |parent, inner| block.path_site(parent, *inner))
@@ -240,7 +251,7 @@ fn site_of(block: &Block, sites: &[Site]) -> Option<Site> {
 /// The rank of a path in a block: the rank the block gave it where it
 /// raised it, and otherwise the rank in the block read under its first
 /// site; zero for a sort of the block it did not raise.
-pub(crate) fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wrong> {
+pub(crate) fn rank_at(mut block: Frozen<'_>, mut sites: &[Site]) -> Result<u32, Wrong> {
     loop {
         if let Some(rank) = site_of(block, sites).and_then(|site| block.levels().rank(site)) {
             return Ok(rank);
@@ -307,15 +318,15 @@ fn under_mention(place: Place, target: Member, inner: Variance) -> Variance {
 /// that names a part of the path. Each is the variance of a suffix of the
 /// path, read in the block the path reaches there, so they are found once
 /// each, from the last site back: O(depth squared) lookups.
-pub(crate) fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
+pub(crate) fn variance(block: Frozen<'_>, sites: &[Site]) -> Result<Variance, Wrong> {
     if sites.is_empty() {
         return Err(Wrong::Malformed);
     }
-    let mut blocks: Vec<&Block> = vec![block];
+    let mut blocks: Vec<Frozen<'_>> = vec![block];
     let mut targets = Vec::with_capacity(sites.len());
     for site in &sites[..sites.len() - 1] {
         let (next, target) = block_at(blocks[blocks.len() - 1], *site)?;
-        blocks.push(next.as_ref());
+        blocks.push(next);
         targets.push(target);
     }
     let mut suffixes = vec![Variance::Irrelevant; sites.len()];
@@ -355,14 +366,14 @@ pub(crate) fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong>
 /// mention on it there. The block in work's own edges are not read: its
 /// table is found from what its rules tell (`table.rs`).
 pub(crate) fn leaving_below(
-    block: &Block,
+    block: Frozen<'_>,
     sites: &[Site],
     edge: &mut impl FnMut(Option<Vec<Site>>, u32) -> Result<(), Wrong>,
 ) -> Result<(), Wrong> {
     let [first, _, ..] = sites else {
         return Ok(());
     };
-    let (mut block, mut before) = (block_at(block, *first)?.0.as_ref(), 1);
+    let (mut block, mut before) = (block_at(block, *first)?.0, 1);
     loop {
         let below = &sites[before..];
         let under = |target: Vec<Site>| -> Vec<Site> {
@@ -416,9 +427,9 @@ pub(crate) fn leaving_below(
 /// path below it that one of those blocks gave a rank, with the block the
 /// mention reads. None for a mention of the block itself.
 pub(crate) fn raised_under<'b>(
-    block: &'b Block,
+    block: Frozen<'b>,
     mention: &[Site],
-) -> Result<Vec<(&'b Block, Vec<Site>)>, Wrong> {
+) -> Result<Vec<(Frozen<'b>, Vec<Site>)>, Wrong> {
     let mut raised = Vec::new();
     let mut through = block;
     for depth in 1..mention.len() {

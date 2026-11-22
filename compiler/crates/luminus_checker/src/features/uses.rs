@@ -2039,7 +2039,7 @@ pub(crate) fn branch_binders<'w, 'b>(
         let block = world.source(constructor.source);
         match block
             .declaration(constructor.member)
-            .map(|declared| block.form(declared.type_()))
+            .map(|(declared, source)| world.source(source).form(declared.type_()))
         {
             Some(Form::FunctionType { binders, .. }) => Array::of(
                 (0..binders.len()).map(|index| binders.get(index).mark),

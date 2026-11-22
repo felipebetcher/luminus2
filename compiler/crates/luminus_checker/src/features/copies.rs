@@ -67,8 +67,8 @@ use luminus_rules::{InRun, Region};
 use luminus_structures::Handle;
 use luminus_terms::Terms;
 use luminus_terms::{
-    BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Read, Role,
-    SequenceStatement, Stating, Term,
+    BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Role, SequenceStatement,
+    Stating, Term,
 };
 
 use crate::World;
@@ -125,7 +125,7 @@ fn copy_of(
 /// The body of a definition whose value is a function that runs.
 fn runs(world: &World<'_>, global: Global) -> Option<Term> {
     let block = world.source(global.source);
-    let Some(Declaration::Definition { body, .. }) = block.declaration(global.member) else {
+    let Some((Declaration::Definition { body, .. }, _)) = block.declaration(global.member) else {
         return None;
     };
     matches!(
@@ -775,7 +775,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 };
                 let declaration = world.source(named.0.source).declaration(named.0.member);
                 match declaration {
-                    Some(Declaration::Definition { .. })
+                    Some((Declaration::Definition { .. }, _))
                         if instances.read(world).iter().any(Option::is_some)
                             && runs(world, named.0).is_some() =>
                     {
@@ -808,7 +808,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     }
                     // A declared function erases at the copy no binder in
                     // the program as declared.
-                    Some(Declaration::External { .. }) if !own => {
+                    Some((Declaration::External { .. }, _)) if !own => {
                         let mut as_declared = Context::EMPTY;
                         let mut variables = Array::new();
                         let given = values.len().min(count);
@@ -883,7 +883,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     return Err(refuse(Wrong::CopyFails));
                 }
                 if let Some((constructor, _, arguments)) = reader.rigid_parts(value)
-                    && let Some(Declaration::Constructor { number, .. }) = world
+                    && let Some((Declaration::Constructor { number, .. }, _)) = world
                         .source(constructor.source)
                         .declaration(constructor.member)
                 {
@@ -1008,7 +1008,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                     .and_then(|(global, _, arguments)| {
                                         match world.source(global.source).declaration(global.member)
                                         {
-                                            Some(Declaration::Constructor { number, .. }) => {
+                                            Some((Declaration::Constructor { number, .. }, _)) => {
                                                 Some((number, Array::of(arguments, world)))
                                             }
                                             _ => None,

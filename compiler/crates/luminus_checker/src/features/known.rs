@@ -39,7 +39,7 @@ use luminus_rules::{InRun, waits};
 use luminus_structures::Interned;
 use luminus_terms::{
     Class, Declaration, Instruction, Judgment, Kind, Known, Member, MemoryFormer, NumberOf,
-    Operation, Read, RepWord, Table, Target,
+    Operation, RepWord, Table, Target,
 };
 
 use crate::World;
@@ -1123,7 +1123,7 @@ fn has_shape<'w, 'b, 'a>(
     member: Global,
     shape: &'a Shape,
 ) -> Result<bool, Wrong> {
-    let Some(declaration) = reader.declaration(member) else {
+    let Some((declaration, source)) = reader.declaration(member) else {
         return Ok(false);
     };
     let kind = match declaration {
@@ -1163,7 +1163,7 @@ fn has_shape<'w, 'b, 'a>(
             return Ok(false);
         };
         let function = reader
-            .evaluate(member.source, Instance::OWN, Environment::EMPTY, body)
+            .evaluate(source, Instance::OWN, Environment::EMPTY, body)
             .await?;
         let mut inside = reader;
         let mut variables: &[Value] = &[];

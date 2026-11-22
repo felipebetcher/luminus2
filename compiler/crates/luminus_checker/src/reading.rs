@@ -730,7 +730,8 @@ impl<'w, 'b> Hole<'w, 'b> {
             } => (global, instance, store.list(arguments)),
             _ => return Ok(None),
         };
-        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(global)
+        else {
             return Ok(None);
         };
         let block = self.reader.world.source(global.source);
@@ -740,11 +741,11 @@ impl<'w, 'b> Hole<'w, 'b> {
         if arguments.len() != parameters as usize {
             return Ok(None);
         }
-        let declaration = block.declaration(constructor).ok_or(Wrong::Malformed)?;
+        let (declaration, source) = block.declaration(constructor).ok_or(Wrong::Malformed)?;
         let declared = self
             .reader
             .evaluate(
-                global.source,
+                source,
                 instance,
                 crate::values::Environment::EMPTY,
                 declaration.type_(),
@@ -1058,8 +1059,10 @@ impl<'w, 'b> Hole<'w, 'b> {
         let Node::Rigid { global: former, .. } = store.node(of) else {
             return Ok((state, None));
         };
-        if !matches!(reader.declaration(former), Some(Declaration::Former { .. }))
-            || matches!(reader.known(former), Some(Known::Quotient { .. }))
+        if !matches!(
+            reader.declaration(former),
+            Some((Declaration::Former { .. }, _))
+        ) || matches!(reader.known(former), Some(Known::Quotient { .. }))
             || reader.is_proposition(of).await?
         {
             return Ok((state, None));
@@ -1100,9 +1103,12 @@ impl<'w, 'b> Hole<'w, 'b> {
         else {
             return Ok((state, None));
         };
-        let Some(Declaration::Constructor {
-            former: of_former, ..
-        }) = reader.declaration(constructor)
+        let Some((
+            Declaration::Constructor {
+                former: of_former, ..
+            },
+            _,
+        )) = reader.declaration(constructor)
         else {
             return Ok((state, None));
         };

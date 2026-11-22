@@ -271,7 +271,7 @@ fn constructor_of<R: Copy>(here: Here<'_, '_, R>, constructor: Global) -> Option
         .source(constructor.source)
         .declaration(constructor.member)
     {
-        Some(Declaration::Constructor { former, .. }) => Some(Global {
+        Some((Declaration::Constructor { former, .. }, _)) => Some(Global {
             source: constructor.source,
             member: former,
         }),

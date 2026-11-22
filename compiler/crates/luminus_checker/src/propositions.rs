@@ -42,14 +42,9 @@ impl<'w> Reader<'w, '_> {
     /// The declared type of a member, read under `instance`.
     #[waits]
     pub(crate) fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
-        let declaration = self.declaration(global).ok_or(Wrong::Undeclared)?;
-        self.evaluate(
-            global.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )
-        .await
+        let (declaration, source) = self.declaration(global).ok_or(Wrong::Undeclared)?;
+        self.evaluate(source, instance, Environment::EMPTY, declaration.type_())
+            .await
     }
 
     /// The type of a value, where it is known with no type inferred: a
@@ -155,7 +150,8 @@ impl<'w> Reader<'w, '_> {
                 instance,
                 arguments,
             } => {
-                let Some(Declaration::Former { parameters, .. }) = self.declaration(global) else {
+                let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(global)
+                else {
                     return Ok(None);
                 };
                 let block = self.world.source(global.source);
@@ -335,7 +331,8 @@ impl<'w> Reader<'w, '_> {
         let Some((constructor, instance, values)) =
             self.rigid_parts(type_)
                 .and_then(|(former, instance, arguments)| {
-                    let Some(Declaration::Former { parameters, .. }) = self.declaration(former)
+                    let Some((Declaration::Former { parameters, .. }, _)) =
+                        self.declaration(former)
                     else {
                         return None;
                     };

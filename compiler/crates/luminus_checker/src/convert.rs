@@ -745,7 +745,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                         .world
                         .source(left_global.source)
                         .declaration(left_global.member),
-                    Some(Declaration::Former { .. })
+                    Some((Declaration::Former { .. }, _))
                 );
                 let kind = if comparison == Comparison::Fits && former {
                     OneKind::Fits

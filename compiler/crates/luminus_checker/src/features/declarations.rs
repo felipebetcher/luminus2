@@ -23,7 +23,7 @@ use luminus_rules::{
     Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, require_that, rule,
 };
 use luminus_rules::{InRun, waits};
-use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Read, Term};
+use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -109,7 +109,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
     let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
     let written = block.written(member).ok_or_else(malformed)?;
-    let declaration = block.declaration(member).ok_or_else(malformed)?;
+    let (declaration, source) = world.declaration(member).ok_or_else(malformed)?;
     let clock = Clock {
         declared: member.index() as u32,
         position: written.declared,
@@ -117,7 +117,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
     // A declared type is read where nothing runs.
     let at = move |context| Asked {
         term: declaration.type_(),
-        source: Source::Work,
+        source,
         context,
         expected: None,
         member,
@@ -151,11 +151,14 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
             Ok(())
         }
         Declaration::Constructor { type_, former, .. } => {
-            let Some(Declaration::Former {
-                type_: former_type,
-                parameters,
-                ..
-            }) = block.declaration(former)
+            let Some((
+                Declaration::Former {
+                    type_: former_type,
+                    parameters,
+                    ..
+                },
+                _,
+            )) = world.declaration(former)
             else {
                 return Err(malformed());
             };

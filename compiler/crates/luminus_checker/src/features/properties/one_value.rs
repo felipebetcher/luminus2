@@ -95,7 +95,7 @@ impl Walk<'_, '_> {
     fn token_former(self, global: Global, instance: Instance) -> Result<bool, Wrong> {
         if !matches!(
             self.reader.declaration(global),
-            Some(Declaration::External { .. })
+            Some((Declaration::External { .. }, _))
         ) {
             return Ok(false);
         }

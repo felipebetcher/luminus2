@@ -998,7 +998,7 @@ impl World<'_> {
                         return Ok::<_, Infallible>(Some(self.import_ways.intern(further.into())));
                     }
                     if seen.insert(Arc::as_ptr(import)) {
-                        queue.push((&**import, further));
+                        queue.push((crate::sources::Frozen::of(import), further));
                     }
                 }
             }

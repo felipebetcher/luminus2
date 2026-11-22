@@ -38,9 +38,7 @@ use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, require, require_that, rule};
 use luminus_terms::Term;
-use luminus_terms::{
-    Binders, Class, Declaration, Default, Form, Kind, Kinded, Read, SequenceStatement,
-};
+use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Kinded, SequenceStatement};
 
 use crate::World;
 use crate::compile_time::chosen_type;
@@ -243,12 +241,12 @@ fn defaults_stand<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let here = Here::new(world, asked);
-    let parameters = match world.block.declaration(asked.member) {
-        Some(Declaration::Constructor { type_, former, .. })
+    let parameters = match world.declaration(asked.member) {
+        Some((Declaration::Constructor { type_, former, .. }, _))
             if type_ == asked.term && asked.context == Context::EMPTY =>
         {
-            match world.block.declaration(former) {
-                Some(Declaration::Former { parameters, .. }) => Some(parameters as usize),
+            match world.declaration(former) {
+                Some((Declaration::Former { parameters, .. }, _)) => Some(parameters as usize),
                 _ => return Err(here.refuse(Wrong::Malformed)),
             }
         }
@@ -341,8 +339,8 @@ pub(crate) fn check_function<'w, 'b>(
     let bounds = Array::of(parameters(world, closure), world);
     let of_member = asked.context == crate::world::Context::EMPTY
         && matches!(
-            world.block.declaration(asked.member),
-            Some(luminus_terms::Declaration::Definition { body: whole, .. }) if whole == asked.term
+            world.declaration(asked.member),
+            Some((luminus_terms::Declaration::Definition { body: whole, .. }, _)) if whole == asked.term
         );
     function_kind(here, expected_kind, of_member)?;
     // A join point is code of the definition around it, compiled in its
@@ -690,9 +688,9 @@ fn builds<R: Copy>(here: Here<'_, '_, R>, function: luminus_terms::Term) -> Buil
         .global(source, crate::values::Instance::OWN, target, site);
     let block = world.source(global.source);
     match block.declaration(global.member) {
-        Some(Declaration::Former { .. }) => Builds::Former,
-        Some(Declaration::Constructor { former, .. }) => match block.declaration(former) {
-            Some(Declaration::Former { parameters, .. }) => Builds::Constructor { parameters },
+        Some((Declaration::Former { .. }, _)) => Builds::Former,
+        Some((Declaration::Constructor { former, .. }, _)) => match block.declaration(former) {
+            Some((Declaration::Former { parameters, .. }, _)) => Builds::Constructor { parameters },
             _ => Builds::Nothing,
         },
         _ => Builds::Nothing,

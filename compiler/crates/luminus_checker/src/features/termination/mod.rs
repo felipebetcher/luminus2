@@ -68,7 +68,7 @@ use luminus_rules::{InRun, waits};
 
 use luminus_rules::{Refusal, rule};
 use luminus_structures::{Array, Boxed, Handle, Set};
-use luminus_terms::{Declaration, Form, Kind, Measure, Member, Read, Target, Term};
+use luminus_terms::{Declaration, Form, Kind, Measure, Member, Target, Term};
 
 use self::held::{Below, Held};
 use self::instances::Handed;
@@ -712,7 +712,10 @@ pub(crate) fn mentioned<'w, 'b>(
     let of_cycle = global.source == Source::Work
         && matches!(
             block.declaration(global.member),
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. })
+            Some((
+                Declaration::Definition { .. } | Declaration::Declared { .. },
+                _
+            ))
         )
         && !block
             .termination(global.member)

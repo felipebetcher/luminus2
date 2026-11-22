@@ -19,7 +19,7 @@
 //! Time: one visit of each part of the arguments, the facts and the
 //! types of the variables they mention. Space: the values renamed.
 
-use luminus_terms::{Declaration, Form, Read, Target, Term};
+use luminus_terms::{Declaration, Form, Target, Term};
 
 use super::class::TypeClass;
 use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
@@ -709,8 +709,8 @@ impl<'w, 'b> Walk<'w, 'b> {
     pub(super) fn being_declared(&self, global: Global) -> bool {
         global.source == Source::Work
             && matches!(
-                self.world.block.declaration(global.member),
-                Some(Declaration::Former { .. })
+                self.world.declaration(global.member),
+                Some((Declaration::Former { .. }, _))
             )
     }
 
@@ -724,13 +724,15 @@ impl<'w, 'b> Walk<'w, 'b> {
         if global.source != Source::Work {
             return false;
         }
-        let block = self.world.block;
         let mut seen = vec![global.member];
         let mut members = vec![global.member];
         while let Some(member) = members.pop() {
-            let Some(Declaration::Definition { type_, body }) = block.declaration(member) else {
+            let Some((Declaration::Definition { type_, body }, source)) =
+                self.world.declaration(member)
+            else {
                 continue;
             };
+            let block = self.world.source(source);
             let mut terms = vec![type_, body];
             while let Some(term) = terms.pop() {
                 let form = block.form(term);

@@ -467,7 +467,7 @@ struct Link {
 /// The system of the block's levels in work.
 struct Settling<'w, 'b> {
     world: &'w World<'b>,
-    block: &'b Block,
+    block: crate::sources::Frozen<'b>,
     /// The sorts of the block's `type`s: each the `max` of its parts.
     definable: Vec<Site>,
     parts: BTreeMap<Site, Vec<(Level, Blame)>>,
@@ -497,8 +497,10 @@ impl<'w, 'b> Settling<'w, 'b> {
         let block = world.block;
         let definable = block
             .members()
-            .filter_map(|member| match block.declaration(member)? {
-                Declaration::Former { type_, .. } => former_sort(block, type_),
+            .filter_map(|member| match world.declaration(member)? {
+                (Declaration::Former { type_, .. }, source) => {
+                    former_sort(world.source(source), type_)
+                }
                 _ => None,
             })
             .collect();
@@ -867,9 +869,9 @@ impl<'w, 'b> Settling<'w, 'b> {
 }
 
 /// The site of the sort a former's type ends in, where it is written so.
-fn former_sort(block: &Block, mut type_: Term) -> Option<Site> {
+fn former_sort(terms: crate::sources::SourceTerms<'_>, mut type_: Term) -> Option<Site> {
     loop {
-        match block.form(type_) {
+        match terms.form(type_) {
             Form::FunctionType { result, .. } => type_ = result,
             Form::Sort(_, site) => return site,
             _ => return None,
