@@ -256,6 +256,8 @@ pub trait Listing {
     const RULES: u32;
     /// The key of each rule.
     const KEYS: &'static Keys;
+    /// Whether it declares the language's equation (`Equation`).
+    const EQUATION: bool;
 }
 
 /// A listing whose rules share the state `W`, handed to each rule as it
@@ -390,11 +392,13 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     }
 
     /// The language with the question that takes apart an equation of two
-    /// values of holes; its rule is given as any other's.
+    /// values of holes; its rule is given as any other's. A language has
+    /// one (`one_equation`).
     fn equation<E: Equation<W, Owner = Unowned>>(self) -> EquationOf<E, Self>
     where
         Self: Sized,
     {
+        one_equation::<Self>();
         EquationOf {
             rest: self,
             equation: PhantomData,
@@ -459,6 +463,40 @@ fn no_block<Q: Question>() {
         assert!(
             !Q::BLOCK,
             "a block's question has one rule, its try: it is given by `block`"
+        )
+    };
+}
+
+/// Refused when the language is compiled: a second equation, here over a
+/// lifted listing whose part declares one, where one would hide the other.
+///
+/// ```compile_fail,E0080
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Equate;
+/// impl Value for Equate { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Equate { Equate } }
+/// impl Question for Equate {
+///     type Answer = ();
+///     fn join(self, (): (), (): ()) -> Option<()> { Some(()) }
+/// }
+/// impl<W> Equation<W> for Equate {
+///     fn equating(_: ValueId, _: ValueId) -> Equate { Equate }
+///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
+///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
+/// }
+/// struct Whole(());
+/// impl AsRef<()> for Whole { fn as_ref(&self) -> &() { &self.0 } }
+/// fn language<'w>() -> impl Rules<'w, Whole> {
+///     Nothing.equation::<Equate>().lifted::<Whole>().equation::<Equate>()
+/// }
+/// let _ = language();
+/// ```
+fn one_equation<L: Listing>() {
+    const {
+        assert!(
+            !L::EQUATION,
+            "a language has one equation: the listing declares one already"
         )
     };
 }
@@ -782,12 +820,14 @@ impl Listing for Nothing {
     type Frames = ();
     const RULES: u32 = 0;
     const KEYS: &'static Keys = &Keys::End;
+    const EQUATION: bool = false;
 }
 
 impl<W> Listing for NothingIn<W> {
     type Frames = ();
     const RULES: u32 = 0;
     const KEYS: &'static Keys = &Keys::End;
+    const EQUATION: bool = false;
 }
 
 impl<'w> Rules<'w, ()> for Nothing {
@@ -1058,6 +1098,7 @@ impl<Q: Question, P: Pattern, Gd: Guard<Q>, F, R: Rule<Q::Answer>, Rest: Listing
         overrides: matches!(Q::LAW, Law::Override),
         rest: Rest::KEYS,
     };
+    const EQUATION: bool = Rest::EQUATION;
 }
 
 impl<
@@ -1248,6 +1289,7 @@ impl<F: Fact, Rest: Listing> Listing for FactOf<F, Rest> {
     type Frames = Rest::Frames;
     const RULES: u32 = Rest::RULES;
     const KEYS: &'static Keys = Rest::KEYS;
+    const EQUATION: bool = Rest::EQUATION;
 }
 
 impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
@@ -1347,6 +1389,7 @@ impl<E, Rest: Listing> Listing for EquationOf<E, Rest> {
     type Frames = Rest::Frames;
     const RULES: u32 = Rest::RULES;
     const KEYS: &'static Keys = Rest::KEYS;
+    const EQUATION: bool = true;
 }
 
 impl<'w, W: Shareable + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W>
@@ -1429,6 +1472,7 @@ impl<Rs: Listing, Part, Whole> Listing for Lifted<Rs, Part, Whole> {
     type Frames = Rs::Frames;
     const RULES: u32 = Rs::RULES;
     const KEYS: &'static Keys = Rs::KEYS;
+    const EQUATION: bool = Rs::EQUATION;
 }
 
 impl<'w, Part: Shareable + 'w, Whole: AsRef<Part> + Shareable + 'w, Rs: Rules<'w, Part>>
