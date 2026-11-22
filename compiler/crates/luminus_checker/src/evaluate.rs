@@ -1049,17 +1049,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(value)
     }
 
-    /// `value` given `eliminations`, a slice its caller holds, in order.
-    #[waits]
-    pub fn eliminate_slice<'a>(
-        self,
-        value: Value,
-        eliminations: &'a [Elimination],
-    ) -> Result<Value, Wrong> {
-        let list = Values::of(run, eliminations);
-        self.eliminate(value, list).await
-    }
-
     /// The type of binder `index` of a function type or a tuple type, with
     /// `before` the values of the binders before it.
     #[waits]

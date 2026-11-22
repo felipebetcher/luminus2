@@ -33,8 +33,7 @@ use super::{Next, Parts, Properties, Property, Shape, Walk};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Environment, Instance, Node, Refinements, Source, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work, settled};
+use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 impl Walk<'_, '_> {
@@ -181,9 +180,9 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         depth: 0,
     };
     let refuse = move |term, wrong| world.fault(at(term), wrong);
-    let step = move |work: &mut Work<'_>| fields_of(reader, type_).driven(work);
+    let step = move || fields_of(reader, type_);
     let (budget, fields, parameters_bound, result) = {
-        let (budget, read) = settled(Some(at(type_)), Budget::new(), step, world).await?;
+        let (budget, read) = driven(Some(at(type_)), Budget::new(), step, world).await?;
         let (fields, result) = read.map_err(|wrong| refuse(type_, wrong))?;
         let bound = (parameters as usize).min(fields.len());
         let parameters_bound = Array::of(fields[..bound].iter().copied(), world);
@@ -221,41 +220,23 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
             matching: super::Matching::NONE,
         },
     );
-    let step = move |work: &mut Work<'_>| {
-        if let Some(arguments) = walk.indices(result, parameters).driven(work)? {
-            for index in arguments {
-                if walk.mentions_declared(index).driven(work)? {
-                    return Ok(Err(Wrong::NotPositive));
-                }
-            }
-        }
-        Ok(Ok(stated_sort(reader, former_type).driven(work)?))
-    };
-    let (budget, stated) = settled(Some(at(type_)), budget, step, world).await?;
+    let step = move || indices_then_sort(walk, reader, (result, parameters), former_type);
+    let (budget, stated) = driven(Some(at(type_)), budget, step, world).await?;
     let stated = stated
         .map_err(|wrong| refuse(type_, wrong))?
         .map_err(|wrong| refuse(type_, wrong))?;
     // A proposition holds a proposition, a value its indices fix, or a
     // value of a parameter whose `Objective` another parameter is.
     if stated == Some(Class::Proposition) {
-        let step = move |work: &mut Work<'_>| {
-            let indices = match walk.indices(result, parameters).driven(work) {
-                Ok(indices) => indices.unwrap_or_default(),
-                Err(wrong) => return Err((type_, wrong)),
-            };
-            let bound = parameters_bound.read(world);
-            let mut held = Vec::with_capacity(fields.len());
-            for field in fields.read(world) {
-                let fixed = walk
-                    .fixed_or_objective((field.variable, field.type_), &indices, bound)
-                    .driven(work)
-                    .map_err(|wrong| (field.term, wrong))?;
-                held.push(fixed);
-            }
-            Ok(held)
+        let step = move || {
+            fields_fixed(
+                walk,
+                (result, parameters),
+                (type_, fields, parameters_bound),
+            )
         };
         let held = {
-            let (_, held) = settled(Some(at(type_)), budget, step, world).await?;
+            let (_, held) = driven(Some(at(type_)), budget, step, world).await?;
             Array::of(held.map_err(|(term, wrong)| refuse(term, wrong))?, world)
         };
         for at_field in indices(0..fields.len().min(held.len())) {
@@ -295,6 +276,59 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         }
     }
     Ok(())
+}
+
+/// `Err(NotPositive)` where a `type` being declared stands in an index of
+/// `result`, the result of a constructor of `parameters` parameters; else
+/// the class the sort that ends `former_type`, the declared type of its
+/// `type`, writes.
+#[waits]
+fn indices_then_sort<'w, 'b>(
+    walk: Walk<'w, 'b>,
+    reader: Reader<'w, 'b>,
+    (result, parameters): (Value, u32),
+    former_type: luminus_terms::Term,
+) -> Result<Result<Option<Class>, Wrong>, Wrong> {
+    let arguments = walk
+        .indices(result, parameters)
+        .await?
+        .map(|arguments| Values::of(run, &arguments));
+    if let Some(arguments) = arguments {
+        for index in arguments {
+            if walk.mentions_declared(index).await? {
+                return Ok(Err(Wrong::NotPositive));
+            }
+        }
+    }
+    Ok(Ok(stated_sort(reader, former_type).await?))
+}
+
+/// Whether each of `fields`, of a constructor of a proof, is a value an
+/// index of its result fixes, or of a parameter whose `Objective` another
+/// of `parameters` is; a fault at the term of the field, or at `type_`.
+#[waits]
+fn fields_fixed<'w, 'b>(
+    walk: Walk<'w, 'b>,
+    (result, parameters): (Value, u32),
+    (type_, fields, bound): (luminus_terms::Term, Array<Field>, Array<Field>),
+) -> Result<Vec<bool>, (luminus_terms::Term, Wrong)> {
+    let world = walk.world;
+    let indices = match walk.indices(result, parameters).await {
+        Ok(indices) => Values::of(run, &indices.unwrap_or_default()),
+        Err(wrong) => return Err((type_, wrong)),
+    };
+    let bound = bound.read(world);
+    let fields = fields.read(world);
+    let held = Values::new(run);
+    for at in 0..fields.len() {
+        let field = fields[at];
+        let fixed = walk
+            .fixed_or_objective((field.variable, field.type_), indices, bound)
+            .await
+            .map_err(|wrong| (field.term, wrong))?;
+        held.push(run, fixed);
+    }
+    Ok(held.read(&run).to_vec())
 }
 
 /// The binders of a constructor of the declared type `type_`, its
@@ -376,11 +410,11 @@ impl Walk<'_, '_> {
     fn fixed_or_objective<'a>(
         self,
         (variable, type_): (Value, Value),
-        indices: &'a [Value],
+        indices: Values<Value>,
         parameters: &'a [Field],
     ) -> Result<bool, Wrong> {
         for at in 0..indices.len() {
-            if self.under_constructors(indices[at], variable).await? {
+            if self.under_constructors(indices.get(at), variable).await? {
                 return Ok(true);
             }
         }

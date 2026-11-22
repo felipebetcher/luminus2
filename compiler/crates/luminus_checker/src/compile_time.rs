@@ -105,17 +105,6 @@ impl World<'_> {
         }
         Ok(true)
     }
-
-    /// `all_closed`, with `levels` a slice its caller holds.
-    #[waits]
-    pub(crate) fn all_closed_slice<'w, 'a>(
-        &'w self,
-        context: Context,
-        levels: &'a [u32],
-    ) -> Result<bool, Wrong> {
-        let list = Values::of(run, levels);
-        self.all_closed(context, list).await
-    }
 }
 
 /// Whether the checker computes `value`, the subject of a branch read by

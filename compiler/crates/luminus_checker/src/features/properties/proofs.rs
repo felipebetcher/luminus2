@@ -25,8 +25,7 @@ use super::class::TypeClass;
 use super::{Properties, Property, PropertyAsked, Walk};
 use crate::World;
 use crate::values::{Node, Value, Values as ValueList};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work, settled, step};
+use crate::waiting::{Budget, driven, step};
 use crate::world::{Asked, Context, Wrong};
 
 /// What a term reads out of a value: of the type `whole` read in
@@ -111,20 +110,17 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
             matching: super::Matching::NONE,
         },
     );
-    let step = move |work: &mut Work<'_>| {
-        walk.known_proposition(read.whole, read.context)
-            .driven(work)
-    };
-    let (budget, proof) = settled(Some(at), budget, step, world).await?;
+    let step = move || walk.known_proposition(read.whole, read.context);
+    let (budget, proof) = driven(Some(at), budget, step, world).await?;
     let proof = proof.map_err(|wrong| world.fault(at, wrong))?;
     if !proof {
         return Ok(());
     }
     if read.taken_apart {
         // The fields of its one constructor, where it has at most one.
-        let step = move |work: &mut Work<'_>| walk.singleton_fields(read.whole).driven(work);
+        let step = move || walk.singleton_fields(read.whole);
         let fields = {
-            let (_, fields) = settled(Some(at), budget, step, world).await?;
+            let (_, fields) = driven(Some(at), budget, step, world).await?;
             let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
             fields.map(|fields| Array::of(fields, world))
         };

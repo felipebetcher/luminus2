@@ -113,7 +113,7 @@
 //! property `Frame`, each kept by the engine. Space: one interned node for each answer
 //! that uses something, one for each path.
 
-use crate::waiting::RefusingFromPlain;
+use crate::evaluate::Reader;
 use luminus_rules::{Values, waits};
 use std::collections::BTreeMap;
 
@@ -131,8 +131,7 @@ use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
 use crate::features::{Here, computed, never_built, stepped, weak_head};
 use crate::propositions::judgment_goal;
 use crate::values::{Global, Instance, Node, Source, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it. Paths are
@@ -1438,6 +1437,58 @@ fn fields_of<'w, 'b>(
     Ok(Some(fields.read(&run).to_vec()))
 }
 
+/// The fields of the part at `fields` below a variable of `type_` whose
+/// value is `whole`; none where a step is no field of a tuple or a record.
+#[waits]
+fn fields_at_path<'w, 'b, 'a>(
+    inside: Here<'w, 'b>,
+    read: (Value, Value),
+    fields: &'a [u32],
+) -> Result<Option<Vec<Field>>, Refusal> {
+    let Some(last) = at_path(inside, read, fields)
+        .await?
+        .map(|steps| steps.last().map_or(read, |step| (step.type_, step.whole)))
+    else {
+        return Ok(None);
+    };
+    fields_of(inside, last).await
+}
+
+/// The variables of `context` that are facts: a judgment, or of a type
+/// that is a proposition.
+#[waits]
+fn facts_in<'w, 'b>(reader: Reader<'w, 'b>, context: Context) -> Result<Vec<Value>, Wrong> {
+    let world = reader.world;
+    let facts = Values::new(run);
+    for index in 0..world.depth(context) {
+        let Some(fact) = world.type_of(context, index) else {
+            continue;
+        };
+        if judgment_goal(reader, fact).await?.is_some() || reader.is_proposition(fact).await? {
+            facts.push(run, fact);
+        }
+    }
+    Ok(facts.read(&run).to_vec())
+}
+
+/// Whether the variable at the root of `path`, read in `context`, is
+/// closed; false where there is no path.
+#[waits]
+fn path_closed<'w, 'b>(
+    world: &'w World<'b>,
+    context: Context,
+    path: Option<Path>,
+) -> Result<bool, Wrong> {
+    match path {
+        Some(path) => {
+            world
+                .closed_variable(context, world.path_node(path).level)
+                .await
+        }
+        None => Ok(false),
+    }
+}
+
 /// Each step of `fields` below a variable of `type_` whose value is
 /// `whole`; none where a step is no field of a tuple or a record.
 #[waits]
@@ -1572,10 +1623,7 @@ pub(crate) fn close<'b>(
             let mut type_ = binder.type_;
             if !fields.is_empty() {
                 let read = (binder.type_, variable);
-                let step = move |work: &mut Work<'_>| {
-                    at_path(inside, read, fields)
-                        .driven_refusing(work, move |wrong| inside.refuse(wrong))
-                };
+                let step = move || at_path(inside, read, fields);
                 let steps = {
                     let (spent, steps) = stepped(inside.asked, budget, step, world).await?;
                     budget = spent;
@@ -1683,16 +1731,7 @@ pub(crate) fn close<'b>(
                 continue;
             }
             let read = (binder.type_, variable);
-            let step = move |work: &mut Work<'_>| {
-                let Some(steps) = at_path(inside, read, fields)
-                    .driven_refusing(work, move |wrong| inside.refuse(wrong))?
-                else {
-                    return Ok(None);
-                };
-                let (type_, whole) = steps.last().map_or(read, |step| (step.type_, step.whole));
-                fields_of(inside, (type_, whole))
-                    .driven_refusing(work, move |wrong| inside.refuse(wrong))
-            };
+            let step = move || fields_at_path(inside, read, fields);
             let all = {
                 let (spent, all) = stepped(inside.asked, budget, step, world).await?;
                 budget = spent;
@@ -1870,20 +1909,7 @@ fn judged<'b>(
     let here = Here::new(world, asked);
     let reader = here.reader();
     let context = asked.context;
-    let step = move |work: &mut Work<'_>| {
-        let mut facts = Vec::new();
-        for index in 0..world.depth(context) {
-            let Some(fact) = world.type_of(context, index) else {
-                continue;
-            };
-            if judgment_goal(reader, fact).driven(work)?.is_some()
-                || reader.is_proposition(fact).driven(work)?
-            {
-                facts.push(fact);
-            }
-        }
-        Ok(facts)
-    };
+    let step = move || facts_in(reader, context);
     let with_facts = {
         let (_, facts) = computed(asked, Budget::new(), step, world).await?;
         if facts.is_empty() {
@@ -1958,12 +1984,7 @@ pub(crate) fn looks_at<'b>(
     (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
     world: &World<'b>,
 ) -> Result<Uses, Refusal> {
-    let step = move |work: &mut Work<'_>| match path {
-        Some(path) => world
-            .closed_variable(asked.context, world.path_node(path).level)
-            .driven(work),
-        None => Ok(false),
-    };
+    let step = move || path_closed(world, asked.context, path);
     let (_, constant) = computed(asked, Budget::new(), step, world).await?;
     if asked.standing != Standing::Runs
         || constant

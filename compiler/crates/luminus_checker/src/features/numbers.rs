@@ -15,7 +15,7 @@
 //!
 //! Time: O(the words of the number), or one question for each item.
 
-use luminus_rules::{Feature, Refusal, ask, indices, rule};
+use luminus_rules::{Feature, Refusal, ask, indices, rule, waits};
 use luminus_terms::{Form, Known, Read, Term};
 
 use crate::World;
@@ -24,7 +24,7 @@ use crate::features::{Here, computed};
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
-use crate::waiting::{Budget, RunFromPlain, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Numbers;
@@ -55,7 +55,7 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     let (parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let mut parts = parts;
     let reader = here.reader();
-    let step = move |work: &mut Work<'_>| reader.number_type(type_).driven(work);
+    let step = move || reader.number_type(type_);
     let (_, number_type) = computed(asked, Budget::new(), step, world).await?;
     let fits = match (number_type, rest) {
         (NumberType::Natural(_), _) => !negative,
@@ -135,11 +135,16 @@ fn stated_type<'b>(
     let here = Here::new(world, asked);
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move |work: &mut Work<'_>| {
-        here.sort_level(type_type).driven(work)?;
-        let type_ = here.evaluate(here.asked.context, stated).driven(work)?;
-        here.weak_head(type_).driven(work)
-    };
+    let step = move || type_stated(here, type_type, stated);
     let (_, type_) = computed(asked, Budget::new(), step, world).await?;
     Ok((parts, type_))
+}
+
+/// The type `stated`, of type `type_type`, checked to be a type, at its
+/// weak head.
+#[waits]
+fn type_stated<'w, 'b>(here: Here<'w, 'b>, type_type: Value, stated: Term) -> Result<Value, Wrong> {
+    here.sort_level(type_type).await?;
+    let type_ = here.evaluate(here.asked.context, stated).await?;
+    here.weak_head(type_).await
 }

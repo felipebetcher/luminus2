@@ -1,7 +1,7 @@
 # Computations as coroutines: the design
 
 Kept true as the conversion is built, on `explore/waits-4-8`. Steps 1
-to 6 of the order below are built.
+to 7 of the order below are built.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
@@ -609,6 +609,48 @@ Verdicts unchanged on the three nets; the engine's counts those of step
 time a step runs a computation (step 7). The cost grows by what was a
 plain call and is now a coroutine (the walks of properties visit each
 part of a type through a waiting call) more than the bridges saved.
+
+## Each rule's steps as waiting calls (step 7)
+
+**Built.** Every step a rule hands a computation is a waiting call,
+driven in place by one driver (`waiting.rs`, `driven`); `computed`,
+`stepped` and `waited` are it with the faults read three ways. A step
+of one call is a closure that makes the call (`move || reader.f(x)`); a
+step of more is a `#[waits]` function beside its rule. Nothing runs a
+step from its start again, and no computation runs as a nested run:
+the rules' retakes (`settled`) and the bridges from plain code into a
+run (`driven_refusing`) go.
+
+- **A step is `Fn() -> W + Copy`.** The driver begins the run from it,
+  and a step borrows nothing of the rule's frame: what it reads is
+  `Copy`, or held by the world. So `TakenApart` and the like are passed
+  by value, not by reference.
+- **The rows of `known.rs`'s table** are kept in the world
+  (`World::known_rows`, interned by their name), where a waiting walk
+  can borrow one across its waits. A row is still made where a
+  statement of its name is checked, as before.
+- **Two steps written several times are one each:**
+  `Here::type_written` (a type's sort level, then its value) and
+  `Here::formed` (a value is of a form a value takes).
+- **Test builds try every pause**: the trial check, which took up
+  twice the pauses of the rules that waited in place (`waited`), now
+  takes up twice each pause of every run.
+- What still takes the work is the words of a fault (`describe.rs`,
+  `for_words`), which runs after the rules (step 8).
+
+**Measured.**
+
+| | Test | Release | Nested runs | Steps run again | Waits in place |
+|---|---|---|---|---|---|
+| Step 6 | 375.47G | 249.74G | 16.7M | 5.36M | 18,267 |
+| Step 7 | 379.66G | 241.14G | 0 | 0 | 122,586 |
+
+Verdicts unchanged on the three nets; the engine's counts those of step
+3, block by block. The test figure holds 37.38G of trials, against far
+fewer at step 6, when only 18,267 pauses were tried: without them it is
+342.28G. Release is 8.6G under step 6 and 12.7G over the base
+(228.41G): the nested runs are gone, and what is left over the base is
+the cost of a call made a coroutine (step 6).
 
 ## How it fits the engine
 

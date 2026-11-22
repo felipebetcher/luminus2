@@ -11,20 +11,19 @@
 //!
 //! How a cast computes, and what an `Equal` stands for, is `equality.rs`.
 
-use crate::waiting::RefusingFromPlain;
-use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
-use luminus_terms::{Form, Read};
+use luminus_rules::{Values, waits};
+use luminus_terms::{Form, Read, Term};
 
 use crate::World;
 use crate::convert::Comparison;
 use crate::equality::Equality;
+use crate::evaluate::Reader;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::{Here, computed};
+use crate::features::{Here, computed, stepped};
 use crate::questions::Infer;
-use crate::values::{Node, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::values::{Closure, Node, Value};
+use crate::waiting::Budget;
 use crate::world::{Asked, Context, Typed, Wrong};
 
 pub struct Casts;
@@ -55,12 +54,9 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         };
         let side_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| {
-            here.sort_level(side_type).driven(work)?;
-            here.evaluate(context, side).driven(work)
-        };
+        let step = move || here.type_written(side_type, (context, side));
         let value;
-        (budget, value) = computed(asked, budget, step, world).await?;
+        (budget, (_, value)) = computed(asked, budget, step, world).await?;
         sides = sides.with(value, world);
     }
     let sides = [sides.read(world)[0], sides.read(world)[1]];
@@ -72,11 +68,8 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let both = (sides[0], sides[1]);
-    let step = move |work: &mut Work<'_>| {
-        Ok(proves(here, context, proved, both)
-            .driven_refusing(work, move |wrong| here.refuse(wrong)))
-    };
-    computed(asked, budget, step, world).await?.1?;
+    let step = move || proves(here, context, proved, both);
+    stepped(asked, budget, step, world).await?;
     // A cast is the value it casts.
     let typed = {
         let answered = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
@@ -109,19 +102,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     };
     let family_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move |work: &mut Work<'_>| {
-        let family_type = reader.read_type(family_type).driven(work)?;
-        let Node::FunctionType { closure, .. } = world.store.node(family_type) else {
-            return Err(Wrong::Malformed);
-        };
-        if reader.binders(closure) != 1 {
-            return Err(Wrong::Malformed);
-        }
-        Ok((
-            closure,
-            reader.binder_type_slice(closure, &[]).driven(work)?,
-        ))
-    };
+    let step = move || family_binder(reader, family_type);
     let (closure, binder);
     (budget, (closure, binder)) = computed(asked, budget, step, world).await?;
     let mut sides = Array::new();
@@ -136,18 +117,14 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             parts.part(answered)
         };
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| here.evaluate(context, side).driven(work);
+        let step = move || here.evaluate(context, side);
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
         sides = sides.with(value, world);
     }
     let sides = [sides.read(world)[0], sides.read(world)[1]];
     let left_side = sides[0];
-    let step = move |work: &mut Work<'_>| {
-        let sort = reader.result_slice(closure, &[left_side]).driven(work)?;
-        here.sort_level(sort).driven(work)?;
-        Ok(sort)
-    };
+    let step = move || family_sort(here, reader, closure, left_side);
     let sort;
     (budget, sort) = computed(asked, budget, step, world).await?;
     // What `ap` gives is a proof, which has to end.
@@ -158,22 +135,67 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let both = (sides[0], sides[1]);
-    let step = move |work: &mut Work<'_>| {
-        let equality = match proves(here, context, proved, both)
-            .driven_refusing(work, move |wrong| here.refuse(wrong))
-        {
-            Ok(equality) => equality,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
-        let function = here.evaluate(context, family).driven(work)?;
-        let one = reader.apply_slice(function, &[both.0]).driven(work)?;
-        let other = reader.apply_slice(function, &[both.1]).driven(work)?;
-        Ok(Ok((equality, one, other)))
-    };
+    let step = move || family_at_sides((here, reader), (context, family), proved, both);
     let (_, made) = computed(asked, budget, step, world).await?;
     let (equality, one, other) = made?;
     let type_ = reader.equal_at(equality.former, sort, one, other);
     answer(asked, (parts, type_), world).await
+}
+
+/// The closure of `family_type`, a function type of one binder, and the
+/// type of that binder.
+#[waits]
+fn family_binder<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    family_type: Value,
+) -> Result<(Closure, Value), Wrong> {
+    let family_type = reader.read_type(family_type).await?;
+    let Node::FunctionType { closure, .. } = reader.world.store.node(family_type) else {
+        return Err(Wrong::Malformed);
+    };
+    if reader.binders(closure) != 1 {
+        return Err(Wrong::Malformed);
+    }
+    Ok((
+        closure,
+        reader.binder_type(closure, Values::new(run)).await?,
+    ))
+}
+
+/// The result of the family of `closure` at `left_side`, checked to be a
+/// type.
+#[waits]
+fn family_sort<'w, 'b>(
+    here: Here<'w, 'b>,
+    reader: Reader<'w, 'b>,
+    closure: Closure,
+    left_side: Value,
+) -> Result<Value, Wrong> {
+    let sort = reader
+        .result(closure, Values::of(run, &[left_side]))
+        .await?;
+    here.sort_level(sort).await?;
+    Ok(sort)
+}
+
+/// The equality `proved` states of the two sides, and the family, the
+/// value of `family` read in `context`, at each side; a refusal where
+/// `proved` is no such equality.
+#[waits]
+fn family_at_sides<'w, 'b>(
+    (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+    (context, family): (Context, Term),
+    proved: Value,
+    both: (Value, Value),
+) -> Result<Result<(Equality, Value, Value), Refusal>, Wrong> {
+    let equality = match proves(here, context, proved, both).await {
+        Ok(equality) => equality,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let function = here.evaluate(context, family).await?;
+    let one = reader.apply(function, Values::of(run, &[both.0])).await?;
+    let other = reader.apply(function, Values::of(run, &[both.1])).await?;
+    Ok(Ok((equality, one, other)))
 }
 
 /// Refuses unless `proved` is an `Equal` of the two sides, in either

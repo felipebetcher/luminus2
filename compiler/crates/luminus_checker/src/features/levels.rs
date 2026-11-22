@@ -4,7 +4,11 @@
 //! the block as what the rules tell of its levels (`table.rs`), as the
 //! facts the comparisons need are (`features/conversion.rs`).
 
+use crate::values::Level;
+use luminus_rules::Values;
+use luminus_rules::waits;
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule, tells};
+use luminus_terms::Term;
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
@@ -13,8 +17,7 @@ use crate::features::block::AdmitBlock;
 use crate::features::{Here, computed};
 use crate::table::LevelsTold;
 use crate::values::{Environment, Instance, Node, Refinements, Source};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Levels;
@@ -79,28 +82,7 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move |work: &mut Work<'_>| {
-        let store = &world.store;
-        let mut sort = reader
-            .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, former_type)
-            .driven(work)?;
-        let mut depth = 0;
-        loop {
-            sort = reader.weak_head(sort).driven(work)?;
-            match store.node(sort) {
-                Node::FunctionType { closure, .. } => {
-                    let count = reader.binders(closure) as u32;
-                    let variables: Vec<_> = (depth..depth + count)
-                        .map(|level| store.variable(level))
-                        .collect();
-                    sort = reader.result_slice(closure, &variables).driven(work)?;
-                    depth += count;
-                }
-                Node::Sort { level, .. } => break Ok(level),
-                _ => return Err(Wrong::Malformed),
-            }
-        }
-    };
+    let step = move || ending_level(reader, former_type);
     let (mut budget, sort) =
         computed(at(type_, Context::EMPTY), Budget::new(), step, world).await?;
     let Form::FunctionType { binders, .. } = block.form(type_) else {
@@ -113,10 +95,7 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let here = Here::new(world, part);
         let typed = ask(world.infer(part)).await?;
         let typed_type = world.answer(typed).type_;
-        let step = move |work: &mut Work<'_>| {
-            let level = here.sort_level(typed_type).driven(work)?;
-            Ok((level, here.evaluate(context, binder.type_).driven(work)?))
-        };
+        let step = move || here.type_written(typed_type, (context, binder.type_));
         let (level, type_);
         (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {
@@ -127,4 +106,33 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         context = world.bind(context, type_, None);
     }
     Ok(())
+}
+
+/// The level of the sort the declared type `former_type` of a `type`
+/// ends in, past its binders.
+#[waits]
+fn ending_level<'w, 'b>(reader: Reader<'w, 'b>, former_type: Term) -> Result<Level, Wrong> {
+    let store = &reader.world.store;
+    let mut sort = reader
+        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, former_type)
+        .await?;
+    let mut depth = 0;
+    loop {
+        sort = reader.weak_head(sort).await?;
+        match store.node(sort) {
+            Node::FunctionType { closure, .. } => {
+                let count = reader.binders(closure) as u32;
+                let variables = Values::new(run);
+                for level in depth..depth + count {
+                    variables.push(run, store.variable(level));
+                }
+                sort = reader
+                    .result(closure, Values::of(run, variables.read(&run)))
+                    .await?;
+                depth += count;
+            }
+            Node::Sort { level, .. } => break Ok(level),
+            _ => return Err(Wrong::Malformed),
+        }
+    }
 }

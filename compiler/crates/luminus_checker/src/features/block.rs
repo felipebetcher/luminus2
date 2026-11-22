@@ -18,6 +18,7 @@
 //! block is in what it reads, and none can come after. The table found
 //! from it, or the fault that refuses it, is the block's answer.
 
+use luminus_rules::waits;
 use luminus_rules::{
     Array, Feature, Question, Refusal, Value, ValueId, ask, final_value, indices, owned, rule,
 };
@@ -36,8 +37,7 @@ use crate::features::properties::stated::Stated;
 use crate::features::{Here, actions, computed, sort_level, termination};
 use crate::table::{self, LevelsTold, Table, ToldSet};
 use crate::values::{Environment, Instance, Refinements, Source};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work, settled};
+use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Standing, Wrong};
 
 pub struct Blocks;
@@ -240,12 +240,8 @@ fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Re
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move |work: &mut Work<'_>| {
-        reader
-            .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_)
-            .driven(work)
-    };
-    let (_, type_value) = settled(None, Budget::new(), step, world).await?;
+    let step = move || reader.evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_);
+    let (_, type_value) = driven(None, Budget::new(), step, world).await?;
     let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, body, clock);
     body_asked.expected = Some(type_value);
@@ -275,12 +271,7 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
     // The value the checker computes is a value form (`constants.rs`).
     if body_asked.standing == Standing::Erased {
         let here = Here::new(world, body_asked);
-        let step = move |work: &mut Work<'_>| {
-            let value = here
-                .evaluate(Context::EMPTY, body_asked.term)
-                .driven(work)?;
-            value_form(here.reader(), value, body_asked.expected).driven(work)
-        };
+        let step = move || body_form(here, body_asked);
         computed(body_asked, Budget::new(), step, world).await?;
     }
     let body = body_asked.term;
@@ -308,4 +299,12 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         .expected
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     actions::member_acts(body_asked, (member, type_value, body_typed), world).await
+}
+
+/// That the value of the body `body_asked` asks is of the form its type
+/// allows.
+#[waits]
+fn body_form<'w, 'b>(here: Here<'w, 'b>, body_asked: Asked) -> Result<(), Wrong> {
+    let value = here.evaluate(Context::EMPTY, body_asked.term).await?;
+    value_form(here.reader(), value, body_asked.expected).await
 }

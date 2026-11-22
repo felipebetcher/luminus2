@@ -18,21 +18,14 @@
 //! nothing in it runs twice. Test builds take each pause up twice more
 //! from copies, which must end alike.
 //!
-//! **A plain computation** asks nothing: it runs inside a step of its
-//! rule (`settled`), and nowhere else, on a `Work` that holds the rule's
-//! budget and replies (`Budget`), one value the rule hands from step to
-//! step. It stops where a waiting computation it runs would wait for an
-//! answer its rule holds no reply to (`Work::driven`): the call gives
-//! `Wrong::Stopped`, which unwinds by `?`. A fault caught on the way passes a stop on (`caught`),
-//! as it passes on the budget spent and an answer refused. The rule asks
-//! the question, adds its reply, and takes the step again from its
-//! start; test builds take every step that stopped again from its start
-//! with the replies it ended with, and compare the two (`settled`).
-//!
-//! Plain code runs a waiting computation as a run nested on the thread's
-//! stacks (`Work::driven`): where it would wait, the run is dropped and
-//! the work stops for that answer. A waiting computation calls no plain
-//! code.
+//! **A plain computation** runs only where the words of a fault are
+//! written, once the rules ended (`for_words`), on a `Work` with no
+//! reply. It runs a waiting computation as a run nested on the thread's
+//! stacks (`Work::driven`): where that would wait for an answer, the run
+//! is dropped and the work stops, giving `Wrong::Stopped`, which unwinds
+//! by `?`. A fault caught on the way passes a stop on (`caught`), as it
+//! passes on the budget spent and an answer refused. A waiting
+//! computation calls no plain code.
 //!
 //! A computation is a pure function of its arguments and the replies it
 //! holds, so what a rule says, and what it asks, follow from its
@@ -45,9 +38,8 @@
 //! answers again from its own replies: the first it holds no reply to
 //! stops it, or makes it wait, as a computing reader would there first.
 //!
-//! Time: one lookup for each answer read; for each question a rule asks
-//! for its plain step, the step taken again; for each a run waits on,
-//! the copy of its frames out and back. Space: the replies of each rule,
+//! Time: one lookup for each answer read; for each question a run waits
+//! on, the copy of its frames out and back. Space: the replies of each rule,
 //! the answers each kept value read, and the bytes of each paused run.
 
 use std::cell::RefCell;
@@ -69,7 +61,7 @@ use crate::world::{Asked, Wrong};
 /// (`measure.rs`): no rule reads it.
 #[derive(Default)]
 pub(crate) struct Computed {
-    /// Computations run (`settled`).
+    /// Computations run (`driven`).
     pub(crate) computations: Tally,
     /// Computations that stopped at a question at least once.
     pub(crate) stopped: Tally,
@@ -85,25 +77,6 @@ pub(crate) struct Computed {
     pub(crate) trial_instructions: Tally,
     /// Waiting computations run from plain code (`Work::driven`).
     pub(crate) nested_runs: Tally,
-}
-
-impl Computed {
-    fn crossed(&self, crossings: Crossings) {
-        self.nested_runs.add(crossings.nested_runs);
-    }
-}
-
-/// The crossings between plain and waiting code a computation made,
-/// counted for the measure.
-#[derive(Clone, Copy, Default, Debug)]
-struct Crossings {
-    nested_runs: u64,
-}
-
-impl Crossings {
-    fn add(&mut self, other: Crossings) {
-        self.nested_runs += other.nested_runs;
-    }
 }
 
 /// A question a computation reads the answer of.
@@ -146,20 +119,6 @@ impl Budget {
             replies: Dictionary::new(),
         }
     }
-
-    /// A run that spends this budget, reading the replies in `kept`; `again` is the answer it stopped for before,
-    /// where it takes a stop up.
-    fn work<'a>(&'a mut self, kept: &'a Kept, again: Option<Wanted>) -> Work<'a> {
-        Work {
-            budget: self,
-            kept,
-            reads: Vec::new(),
-            stopped: None,
-            again,
-            steps_again: 0,
-            crossings: Crossings::default(),
-        }
-    }
 }
 
 impl Default for Budget {
@@ -168,53 +127,27 @@ impl Default for Budget {
     }
 }
 
-/// One run of a computation: the budget it spends and the replies it
-/// reads, the answers it read, and where it stopped.
+/// A plain computation's run, where a fault's words are written
+/// (`for_words`): the budget it spends, and the question it stopped for.
 pub struct Work<'a> {
     budget: &'a mut Budget,
     kept: &'a Kept,
-    reads: Vec<Wanted>,
     /// The question the run stopped for: once it stopped, it reads no
-    /// answer and takes no step.
+    /// answer.
     stopped: Option<Wanted>,
-    /// Where it takes up a stop, the answer it stopped for, until it
-    /// reads it: its steps till then are counted as run again.
-    again: Option<Wanted>,
-    steps_again: u64,
-    crossings: Crossings,
 }
 
-impl<'a> Work<'a> {
-    pub(crate) fn step(&mut self) -> Result<(), Wrong> {
-        if self.stopped.is_some() {
-            return Err(Wrong::Stopped);
-        }
-        if self.again.is_some() {
-            self.steps_again += 1;
-        }
-        self.budget.spend()
-    }
-
+impl Work<'_> {
     /// `call`, a waiting computation, run from plain code on the budget
-    /// and replies of this work, as a run nested on top of the thread's
-    /// stacks. Where it would wait for an answer, the run is dropped and
-    /// the work stops for that answer: plain code is taken again, by its
-    /// rule, with the reply (`settled`).
+    /// of this work, as a run nested on top of the thread's stacks. Where
+    /// it would wait for an answer, the run is dropped and the work stops
+    /// for that answer.
     pub(crate) fn driven<'run, T, W>(&mut self, call: W) -> Result<T, Wrong>
     where
         W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
     {
-        self.nested_run(call, Err)
-    }
-
-    /// `call` run as `driven` runs it; where the work has stopped, or the
-    /// run would wait, what `stop` makes of `Wrong::Stopped`.
-    fn nested_run<'run, W, Output>(&mut self, call: W, stop: impl FnOnce(Wrong) -> Output) -> Output
-    where
-        W: Waitable<'run, Output = Output> + HoldsNoValues,
-    {
         if self.stopped.is_some() {
-            return stop(Wrong::Stopped);
+            return Err(Wrong::Stopped);
         }
         let floor = reads_now();
         let carried = Computing {
@@ -222,9 +155,8 @@ impl<'a> Work<'a> {
             at: None,
             waits_on: None,
             reads: floor,
-            again: self.again,
+            again: None,
             steps_again: 0,
-            crossings: Crossings::default(),
         };
         let (result, left) = match drive(self.kept, carried, call) {
             Driven::Done(result, left) => (result, left),
@@ -235,18 +167,11 @@ impl<'a> Work<'a> {
                     "a run that waits names its question"
                 );
                 self.stopped = left.waits_on;
-                (stop(Wrong::Stopped), left)
+                (Err(Wrong::Stopped), left)
             }
         };
-        // A nested run never takes up, so it adds no reply.
         self.budget.steps = left.budget.steps;
-        self.again = left.again;
-        self.steps_again += left.steps_again;
-        self.crossings.add(left.crossings);
-        self.crossings.nested_runs += 1;
-        if reads_now() > floor {
-            READS.with(|reads| self.reads.extend(reads.borrow_mut().drain(floor..)));
-        }
+        READS.with(|reads| reads.borrow_mut().truncate(floor));
         result
     }
 }
@@ -264,26 +189,6 @@ pub(crate) trait RunFromPlain<'run, T>:
 
 impl<'run, T, W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues> RunFromPlain<'run, T>
     for W
-{
-}
-
-/// A waiting computation that refuses as a rule does, as plain code runs
-/// it (`Work::driven`): where the work stops, the stop unwinds as the
-/// refusal `refuse` makes of `Wrong::Stopped`.
-pub(crate) trait RefusingFromPlain<'run, T>:
-    Waitable<'run, Output = Result<T, Refusal>> + HoldsNoValues
-{
-    fn driven_refusing(
-        self,
-        work: &mut Work<'_>,
-        refuse: impl FnOnce(Wrong) -> Refusal,
-    ) -> Result<T, Refusal> {
-        work.nested_run(self, |wrong| Err(refuse(wrong)))
-    }
-}
-
-impl<'run, T, W: Waitable<'run, Output = Result<T, Refusal>> + HoldsNoValues>
-    RefusingFromPlain<'run, T> for W
 {
 }
 
@@ -314,7 +219,6 @@ pub(crate) struct Computing {
     /// the steps it runs again.
     again: Option<Wanted>,
     steps_again: u64,
-    crossings: Crossings,
 }
 
 std::thread_local! {
@@ -409,138 +313,8 @@ impl Reader<'_, '_> {
     }
 }
 
-/// One run of a level on a rule's budget and replies, or on none.
-struct RunOfLevel<T> {
-    /// What the level gave; not read where it stopped.
-    gave: T,
-    /// The answers it read, in order.
-    reads: Vec<Wanted>,
-    /// Steps it ran again before it was back where it stopped.
-    steps_again: u64,
-    crossings: Crossings,
-    /// The question it stopped for, where it stopped.
-    stop: Option<Wanted>,
-}
-
-/// `level` run once on `budget`; `again` is the question it stopped for
-/// before, where it takes a stop up: the one place a plain computation
-/// runs (`settled`, `for_words`).
-fn run<T>(
-    budget: &mut Budget,
-    kept: &Kept,
-    again: Option<Wanted>,
-    level: impl FnOnce(&mut Work<'_>) -> T,
-) -> RunOfLevel<T> {
-    let mut work = budget.work(kept, again);
-    let gave = level(&mut work);
-    RunOfLevel {
-        gave,
-        reads: std::mem::take(&mut work.reads),
-        steps_again: work.steps_again,
-        crossings: work.crossings,
-        stop: work.stopped,
-    }
-}
-
-/// What `step` gives, a computation of a rule, on the rule's budget and
-/// replies. Where it stops at a question the rule holds no reply to, the
-/// question is asked, its reply added, and the step taken again from its
-/// start. So nothing it gives was decided while a question was not
-/// answered. A refusal of a property that names no term is placed at
-/// `at`, where there is one.
-#[rule]
-pub(crate) fn settled<'b, T, Step>(
-    at: Option<Asked>,
-    budget: Budget,
-    step: Step,
-    world: &World<'b>,
-) -> Result<(Budget, T), Refusal>
-where
-    Step: FnMut(&mut Work<'_>) -> T + Copy,
-    T: std::fmt::Debug,
-{
-    let mut budget = budget;
-    world.computed.computations.add(1);
-    let mut again = None;
-    let mut stopped = false;
-    loop {
-        let RunOfLevel {
-            gave,
-            reads,
-            steps_again,
-            crossings,
-            stop,
-        } = run(&mut budget, &world.kept, again, step);
-        world.computed.steps_again.add(steps_again);
-        world.computed.crossed(crossings);
-        let Some(wanted) = stop else {
-            #[cfg(debug_assertions)]
-            if stopped {
-                taken_again_whole(&budget, step, (&gave, &reads), world);
-            }
-            drop(reads);
-            return Ok((budget, gave));
-        };
-        drop((gave, reads));
-        if !stopped {
-            world.computed.stopped.add(1);
-            stopped = true;
-        }
-        world.computed.taken_again.add(1);
-        again = Some(wanted);
-        let answer = answer_of(at, wanted, world).await?;
-        budget.replies = budget.replies.insert(wanted, answer, world);
-    }
-}
-
-/// Test builds: `step` taken again from its start with the replies a
-/// computation that stopped ended with gives what its last run gave,
-/// reads first the answers that run read first, in the same order, and
-/// stops nowhere. A run that spent its budget is left out: taken again,
-/// it may spend less.
-#[cfg(debug_assertions)]
-fn taken_again_whole<T: std::fmt::Debug>(
-    budget: &Budget,
-    step: impl FnMut(&mut Work<'_>) -> T,
-    (result, reads): (&T, &[Wanted]),
-    world: &World<'_>,
-) {
-    if budget.steps == 0 {
-        return;
-    }
-    let mut whole = Budget {
-        steps: STEPS,
-        replies: budget.replies,
-    };
-    let retaken = run(&mut whole, &world.kept, None, step);
-    assert!(
-        retaken.stop.is_none(),
-        "a computation taken again from its start stopped at {:?}",
-        retaken.stop
-    );
-    let first = |reads: &[Wanted]| {
-        let mut first: Vec<Wanted> = Vec::new();
-        for wanted in reads {
-            if !first.contains(wanted) {
-                first.push(*wanted);
-            }
-        }
-        first
-    };
-    let (retaken_reads, reads) = (first(&retaken.reads), first(reads));
-    assert!(
-        retaken_reads == reads,
-        "a computation taken up in place read\n{reads:?}\nand taken again from its start\n{retaken_reads:?}"
-    );
-    let (retaken, result) = (format!("{:?}", retaken.gave), format!("{result:?}"));
-    assert!(
-        retaken == result,
-        "a computation taken up in place gave\n{result}\nand taken again from its start\n{retaken}"
-    );
-}
-
 /// The weak head of a value where `read` reads it, as a step of the rule
-/// (`settled`).
+/// (`waited`).
 #[rule]
 pub(crate) fn head_answered<'b>(
     at: Option<Asked>,
@@ -574,7 +348,32 @@ pub(crate) fn waited<'b, 'run, T, Begin, W>(
 where
     Begin: Fn() -> W + Copy,
     W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
-    T: Copy + std::fmt::Debug,
+    T: std::fmt::Debug,
+{
+    let (budget, result) = driven(at, budget, begin, world).await?;
+    debug_assert!(
+        !matches!(result, Err(Wrong::Stopped)),
+        "a run that waits in place does not stop"
+    );
+    match result {
+        Err(Wrong::Refused(refusal)) => Err(refusal),
+        result => Ok((budget, result)),
+    }
+}
+
+/// What the run of `begin` gives, whatever it gives, as `waited` drives
+/// it: the one driver of the runs of computations.
+#[rule]
+pub(crate) fn driven<'b, 'run, O, Begin, W>(
+    at: Option<Asked>,
+    budget: Budget,
+    begin: Begin,
+    world: &World<'b>,
+) -> Result<(Budget, O), Refusal>
+where
+    Begin: Fn() -> W + Copy,
+    W: Waitable<'run, Output = O> + HoldsNoValues,
+    O: std::fmt::Debug,
 {
     world.computed.computations.add(1);
     let floor = reads_now();
@@ -585,31 +384,15 @@ where
         reads: floor,
         again: None,
         steps_again: 0,
-        crossings: Crossings::default(),
     };
-    let mut driven = drive(&world.kept, carried, begin());
-    let mut stopped = false;
+    // Only the paused run and the verb it waits on are kept across a
+    // wait: what it gives is read where it ends.
+    let (mut verb, mut paused) = match drive(&world.kept, carried, begin()) {
+        Driven::Done(result, left) => return Ok(ended(world, floor, result, left)),
+        Driven::Waits(verb, paused) => (verb, paused),
+    };
+    world.computed.stopped.add(1);
     loop {
-        let (verb, mut paused) = match driven {
-            Driven::Done(result, left) => {
-                READS.with(|reads| reads.borrow_mut().truncate(floor));
-                world.computed.steps_again.add(left.steps_again);
-                world.computed.crossed(left.crossings);
-                debug_assert!(
-                    !matches!(result, Err(Wrong::Stopped)),
-                    "a run that waits in place does not stop"
-                );
-                return match result {
-                    Err(Wrong::Refused(refusal)) => Err(refusal),
-                    result => Ok((left.budget, result)),
-                };
-            }
-            Driven::Waits(verb, paused) => (verb, paused),
-        };
-        if !stopped {
-            world.computed.stopped.add(1);
-            stopped = true;
-        }
         world.computed.waited_in_place.add(1);
         let reads = READS.with(|reads| {
             let mut reads = reads.borrow_mut();
@@ -647,8 +430,19 @@ where
                 .add(luminus_structures::thread_counts().0 - counted.0);
         }
         paused.state_mut().reads = restored();
-        driven = take_up(&world.kept, paused, reply);
+        match take_up(&world.kept, paused, reply) {
+            Driven::Done(result, left) => return Ok(ended(world, floor, result, left)),
+            Driven::Waits(next, again) => (verb, paused) = (next, again),
+        }
     }
+}
+
+/// What a run that ended gives, with the budget it left, its reads
+/// dropped and what it did counted.
+fn ended<O>(world: &World<'_>, floor: usize, result: O, left: Computing) -> (Budget, O) {
+    READS.with(|reads| reads.borrow_mut().truncate(floor));
+    world.computed.steps_again.add(left.steps_again);
+    (left.budget, result)
 }
 
 /// The answer of `wanted`, asked; a refusal of a property that names no
@@ -680,15 +474,21 @@ pub(crate) fn answer_of<'b>(
 }
 
 /// What `read` gives, a computation whose result no rule reads: the
-/// words of a fault, written once the rules ended. It runs as any other
-/// (`run`), with no reply and no rule to ask, so it stops at the first
-/// answer it reads, and gives the stop.
+/// words of a fault, written once the rules ended. It runs on a `Work`
+/// with no reply and no rule to ask, so it stops at the first answer it
+/// reads, and gives the stop.
 pub(crate) fn for_words<T>(
     read: impl FnOnce(&mut Work<'_>) -> Result<T, Wrong>,
 ) -> Result<T, Wrong> {
-    let ran = run(&mut Budget::new(), &Kept::new(), None, read);
-    match ran.stop {
+    let (mut budget, kept) = (Budget::new(), Kept::new());
+    let mut work = Work {
+        budget: &mut budget,
+        kept: &kept,
+        stopped: None,
+    };
+    let gave = read(&mut work);
+    match work.stopped {
         Some(_) => Err(Wrong::Stopped),
-        None => ran.gave,
+        None => gave,
     }
 }

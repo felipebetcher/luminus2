@@ -76,8 +76,7 @@ use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::{Here, computed, read_type};
 use crate::values::{Elimination, Global, Head, Node, Source, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Bound, Context, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
@@ -438,7 +437,7 @@ pub(crate) fn takes_or_gives<'b>(
 ) -> Result<bool, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
-    let step = move |work: &mut Work<'_>| reader.weak_head(type_).driven(work);
+    let step = move || reader.weak_head(type_);
     let (mut budget, head) = computed(asked, Budget::new(), step, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Ok(false);
@@ -456,11 +455,7 @@ pub(crate) fn takes_or_gives<'b>(
         if mark == Some(Class::Tracked) {
             return Ok(true);
         }
-        let step = move |work: &mut Work<'_>| {
-            reader
-                .binder_type_slice(closure, values.read(world))
-                .driven(work)
-        };
+        let step = move || reader.binder_type_slice(closure, values.read(world));
         let binder;
         (budget, binder) = computed(asked, budget, step, world).await?;
         if used_once(asked, (binder, inner, mark), world).await? {
@@ -469,11 +464,7 @@ pub(crate) fn takes_or_gives<'b>(
         values = values.with(world.store.variable(world.depth(inner)), world);
         inner = world.bind(inner, binder, None);
     }
-    let step = move |work: &mut Work<'_>| {
-        reader
-            .result_slice(closure, values.read(world))
-            .driven(work)
-    };
+    let step = move || reader.result_slice(closure, values.read(world));
     let (_, result) = computed(asked, budget, step, world).await?;
     used_once(asked, (result, inner, None), world).await
 }
@@ -600,14 +591,10 @@ fn called<'b>(
                 Kind::Erased | Kind::Checked => true,
                 Kind::Tracked => false,
                 Kind::Runs => {
-                    let step = move |work: &mut Work<'_>| {
-                        Ok(callee_known(here, callee)
-                            .driven(work)
-                            .map_err(|wrong| here.refuse(wrong)))
-                    };
+                    let step = move || callee_known(here, callee);
                     let known;
                     (budget, known) = computed(asked, budget, step, world).await?;
-                    known?
+                    known
                 }
             };
         }
@@ -665,14 +652,10 @@ fn called<'b>(
         let value = given.value.ok_or_else(|| here.refuse(Wrong::Malformed))?;
         let mut known = !acting.open_at(depth) && acting.acts.is_none();
         if known {
-            let step = move |work: &mut Work<'_>| {
-                Ok(holds_action(here, value)
-                    .driven(work)
-                    .map_err(|wrong| here.refuse(wrong)))
-            };
+            let step = move || holds_action(here, value);
             let holds;
             (budget, holds) = computed(asked, budget, step, world).await?;
-            known = !holds?;
+            known = !holds;
         }
         if at_through {
             if !known {

@@ -18,6 +18,8 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
+use luminus_rules::Values;
+use luminus_rules::waits;
 use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
 
@@ -26,8 +28,7 @@ use super::{Fit, Properties, Property, Sought};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Closure, Environment, Instance, Node, Refinements, Source, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work, settled};
+use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What the class of a member's declared type must bear out.
@@ -78,12 +79,8 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move |work: &mut Work<'_>| {
-        reader
-            .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, at.term)
-            .driven(work)
-    };
-    let (budget, type_) = settled(Some(at), Budget::new(), step, world).await?;
+    let step = move || reader.evaluate(Source::Work, Instance::OWN, Environment::EMPTY, at.term);
+    let (budget, type_) = driven(Some(at), Budget::new(), step, world).await?;
     let type_ = type_.map_err(refuse)?;
     let clock = world.whole_clock();
     if block.gives_proof(member) {
@@ -104,20 +101,8 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.
-    let step = move |work: &mut Work<'_>| {
-        let head = reader.weak_head(type_).driven(work)?;
-        let mut result = head;
-        if let Node::FunctionType { closure, .. } = world.store.node(head) {
-            let count = reader.binders(closure) as u32;
-            let variables: Vec<_> = (0..count)
-                .map(|level| world.store.variable(level))
-                .collect();
-            let under = reader.result_slice(closure, &variables).driven(work)?;
-            result = reader.weak_head(under).driven(work)?;
-        }
-        Ok((head, result))
-    };
-    let (_, read) = settled(Some(at), budget, step, world).await?;
+    let step = move || ends_in(reader, type_);
+    let (_, read) = driven(Some(at), budget, step, world).await?;
     let (head, result) = read.map_err(refuse)?;
     if let Node::FunctionType {
         kind: Kind::Runs,
@@ -190,13 +175,9 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
             depth: index as u32,
             ..reader
         };
-        let step = move |work: &mut Work<'_>| {
-            reader
-                .binder_type_slice(closure, variables.read(world))
-                .driven(work)
-        };
+        let step = move || reader.binder_type_slice(closure, variables.read(world));
         let type_;
-        (budget, type_) = settled(Some(at), budget, step, world).await?;
+        (budget, type_) = driven(Some(at), budget, step, world).await?;
         let type_ = type_.map_err(refuse)?;
         let binder = binders.get(index);
         if !binder.constant && binder.mark != Some(Class::Ghost) {
@@ -223,12 +204,8 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         depth: binders.len() as u32,
         ..reader
     };
-    let step = move |work: &mut Work<'_>| {
-        reader
-            .result_slice(closure, variables.read(world))
-            .driven(work)
-    };
-    let (_, result) = settled(Some(at), budget, step, world).await?;
+    let step = move || reader.result_slice(closure, variables.read(world));
+    let (_, result) = driven(Some(at), budget, step, world).await?;
     let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {
         return Err(refuse(Wrong::OpenedPassed));
@@ -248,4 +225,25 @@ fn holds_opened<'b>(
         .await
         .map_err(|refusal| world.placed(at, refusal))?;
     Ok(holds.0 != 0)
+}
+
+/// `type_` at its weak head, and the sort or the value it ends in, past
+/// the binders of a function type.
+#[waits]
+fn ends_in<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<(Value, Value), Wrong> {
+    let world = reader.world;
+    let head = reader.weak_head(type_).await?;
+    let mut result = head;
+    if let Node::FunctionType { closure, .. } = world.store.node(head) {
+        let count = reader.binders(closure) as u32;
+        let variables = Values::new(run);
+        for level in 0..count {
+            variables.push(run, world.store.variable(level));
+        }
+        let under = reader
+            .result(closure, Values::of(run, variables.read(&run)))
+            .await?;
+        result = reader.weak_head(under).await?;
+    }
+    Ok((head, result))
 }

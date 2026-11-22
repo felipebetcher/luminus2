@@ -55,6 +55,8 @@ pub struct World<'b> {
     pub(crate) kept: Kept,
     /// The rows of equalities no term writes (`equality.rs`).
     pub(crate) rows: crate::equality::Rows,
+    /// The rows of the table of known names (`features/known.rs`).
+    pub(crate) known_rows: crate::features::known::Rows,
     /// What the computations did, for the measure.
     pub(crate) computed: crate::waiting::Computed,
 }
@@ -95,6 +97,7 @@ impl<'b> World<'b> {
             rules: Ok(Rules::default()),
             kept: Kept::new(),
             rows: crate::equality::Rows::default(),
+            known_rows: crate::features::known::Rows::new(),
             computed: crate::waiting::Computed::default(),
         };
         world.rules = Rules::read(&world);
@@ -255,7 +258,12 @@ impl<'b> World<'b> {
 
     /// A refusal for a fault of `term`.
     pub(crate) fn fault(&self, at: Asked, wrong: Wrong) -> Refusal {
-        self.refusal(self.fault_at(&at, wrong))
+        match wrong {
+            // An answer the rule's computation read was refused: the rule
+            // is refused with it.
+            Wrong::Refused(refusal) => refusal,
+            wrong => self.refusal(self.fault_at(&at, wrong)),
+        }
     }
 
     /// The refusal that carries `fault`.

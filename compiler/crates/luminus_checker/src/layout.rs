@@ -14,8 +14,8 @@
 //! one of them not behind an address holds itself by value and is stuck,
 //! as is a question that asks itself. The rule asks each answer where
 //! the level reads it, and goes on with it: a computation of a step that
-//! reads an answer not given yet stops there, and is taken up once it is
-//! given (`waiting.rs`, `head_answered`, `settled`).
+//! reads an answer not given yet waits there, and is taken up once it is
+//! given (`waiting.rs`, `head_answered`, `driven`).
 //!
 //! **The call.** `layout` is a declared function the block states
 //! (`Known::Layout`); a call of it at a type is computed where a head is
@@ -85,9 +85,8 @@
 use luminus_rules::{Array, Feature, Question, Refusal, Value as _, ValueId, indices, rule};
 
 use crate::features::properties::Answered;
-use crate::waiting::RunFromPlain;
 use crate::waiting::step;
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{Owned, Run, Values, waits};
 use luminus_structures::{Handle, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
@@ -98,7 +97,7 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::number_values::NumberType;
 use crate::reading::Hole;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value};
-use crate::waiting::{Budget, Wanted, Work, answer_of, head_answered, settled};
+use crate::waiting::{Budget, Wanted, answer_of, driven, head_answered};
 use crate::world::{Asked, Wrong};
 
 /// The bytes of a word of the target.
@@ -389,8 +388,8 @@ fn level<'b>(asked: LayoutAsked, world: &World<'b>) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let reader = Reader::of(world, asked.read);
     let call = asked.call;
-    let step = move |work: &mut Work<'_>| reader.layout_words(call).driven(work);
-    let (budget, words) = settled(None, Budget::new(), step, world).await?;
+    let step = move || reader.layout_words(call);
+    let (budget, words) = driven(None, Budget::new(), step, world).await?;
     let Some(words) = words.map_err(fault)? else {
         return Ok(Err(Stuck));
     };
@@ -455,12 +454,9 @@ fn former<'w, 'b>(
     let fault = move |wrong| world.block_fault(None, wrong);
     match reader.known(global) {
         Some(Known::FixedInteger { .. }) => {
-            let step = move |work: &mut Work<'_>| {
-                reader
-                    .fixed_integer(words, (global, instance), arguments.read(world))
-                    .driven(work)
-            };
-            let (budget, laid) = settled(None, budget, step, world).await?;
+            let step =
+                move || reader.fixed_integer(words, (global, instance), arguments.read(world));
+            let (budget, laid) = driven(None, budget, step, world).await?;
             return Ok((budget, laid.map_err(fault)?));
         }
         Some(Known::Former { table, .. }) => {
@@ -526,11 +522,10 @@ fn former<'w, 'b>(
                 }
             }
             let clock = reader.clock;
-            let step = move |work: &mut Work<'_>| {
+            let step = move || {
                 crate::features::properties::class::needs_tag(world, clock, (global, instance))
-                    .driven(work)
             };
-            let (budget, needs_tag) = settled(None, budget, step, world).await?;
+            let (budget, needs_tag) = driven(None, budget, step, world).await?;
             Ok((
                 budget,
                 reader.choices(words, records.read(world), needs_tag.map_err(fault)?, tag),
@@ -638,8 +633,8 @@ fn built_at<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(Budget, bool), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let step = move |work: &mut Work<'_>| reader.declared_type(constructor, instance).driven(work);
-    let (mut budget, declared) = settled(None, budget, step, world).await?;
+    let step = move || reader.declared_type(constructor, instance);
+    let (mut budget, declared) = driven(None, budget, step, world).await?;
     let Node::FunctionType { closure, .. } = world.store.node(declared.map_err(fault)?) else {
         return Ok((budget, true));
     };
@@ -649,13 +644,9 @@ fn built_at<'w, 'b>(
     let mut inner = reader;
     let mut values = Array::of(given.iter().copied(), world);
     for _ in indices(parameters..reader.binders(closure)) {
-        let step = move |work: &mut Work<'_>| {
-            inner
-                .binder_type_slice(closure, values.read(world))
-                .driven(work)
-        };
+        let step = move || inner.binder_type_slice(closure, values.read(world));
         let type_;
-        (budget, type_) = settled(None, budget, step, world).await?;
+        (budget, type_) = driven(None, budget, step, world).await?;
         let type_ = type_.map_err(fault)?;
         let question = world.property(Property::Built, type_, inner.context, inner.clock);
         if Answered::of(answer_of(None, Wanted::Property(question), world).await?).0 == 0 {
@@ -681,12 +672,8 @@ fn constructor_record<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(Budget, Found), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let step = move |work: &mut Work<'_>| {
-        reader
-            .declared_fields(former, constructor, arguments.read(world))
-            .driven(work)
-    };
-    let (budget, declared) = settled(None, budget, step, world).await?;
+    let step = move || reader.declared_fields(former, constructor, arguments.read(world));
+    let (budget, declared) = driven(None, budget, step, world).await?;
     let declared = declared
         .map_err(fault)?
         .map(|(closure, given, (at, declared))| {
@@ -728,20 +715,9 @@ fn record<'w, 'b>(
     for index in indices(given.len().min(marks.len())..marks.len()) {
         let mark = marks.read(world)[index];
         // The field's type, and its type as its `type` declares it.
-        let step = move |work: &mut Work<'_>| {
-            let type_ = inner
-                .binder_type_slice(closure, values.read(world))
-                .driven(work)?;
-            let class_type = match declared {
-                Some((at, at_values)) => at
-                    .binder_type_slice(closure, at_values.read(world))
-                    .driven(work)?,
-                None => type_,
-            };
-            Ok((type_, class_type))
-        };
+        let step = move || field_types(inner, closure, values, declared);
         let types;
-        (budget, types) = settled(None, budget, step, world).await?;
+        (budget, types) = driven(None, budget, step, world).await?;
         let (type_, class_type) = types.map_err(fault)?;
         // A field that holds, as its `type` declares it, a `type` whose
         // layout asks this one holds itself by value: it has no size.
@@ -749,13 +725,9 @@ fn record<'w, 'b>(
             && !matches!(mark, Some(Class::Ghost | Class::Tracked))
         {
             let inside = words.inside;
-            let step = move |work: &mut Work<'_>| {
-                declared_reader
-                    .holds_inside(class_type, inside)
-                    .driven(work)
-            };
+            let step = move || declared_reader.holds_inside(class_type, inside);
             let holds;
-            (budget, holds) = settled(None, budget, step, world).await?;
+            (budget, holds) = driven(None, budget, step, world).await?;
             if holds.map_err(fault)? {
                 return Ok((budget, Err(Stuck)));
             }
@@ -784,12 +756,9 @@ fn record<'w, 'b>(
                 Ok(laid) => fields = fields.with(Some(laid), world),
                 Err(Stuck) => return Ok((budget, Err(Stuck))),
             }
-            let step = move |work: &mut Work<'_>| {
-                let head = inner.weak_head(type_).driven(work)?;
-                inner.number_type(head).driven(work)
-            };
+            let step = move || number_of(inner, type_);
             let number;
-            (budget, number) = settled(None, budget, step, world).await?;
+            (budget, number) = driven(None, budget, step, world).await?;
             let width = match number.map_err(fault)? {
                 NumberType::Fixed {
                     signed: false,
@@ -808,19 +777,61 @@ fn record<'w, 'b>(
         }
     }
     // The values of each unsigned field the facts leave, and the record.
-    let step = move |work: &mut Work<'_>| {
-        let (facts, unsigned) = (facts.read(world), unsigned.read(world));
-        let mut left = None;
-        if unsigned.iter().any(Option::is_some) && !facts.is_empty() {
-            match inner.left_by_facts(facts, unsigned).driven(work)? {
-                Some(found) => left = Some(found),
-                None => return Ok(Err(Stuck)),
-            }
-        }
-        reader.record_laid(work, words, fields.read(world).to_vec(), left)
-    };
-    let (budget, laid) = settled(None, budget, step, world).await?;
+    let step = move || record_left((reader, inner), words, (facts, unsigned), fields);
+    let (budget, laid) = driven(None, budget, step, world).await?;
     Ok((budget, laid.map_err(fault)?))
+}
+
+/// The type of the next field of the binders of `closure`, the fields
+/// before it `values`, read by `inner`, and its type as its `type`
+/// declares it, read at `declared` where it is given.
+#[waits]
+fn field_types<'w, 'b>(
+    inner: Reader<'w, 'b>,
+    closure: Closure,
+    values: Array<Value>,
+    declared: Option<(Reader<'w, 'b>, Array<Value>)>,
+) -> Result<(Value, Value), Wrong> {
+    let world = inner.world;
+    let type_ = inner
+        .binder_type(closure, Values::of(run, values.read(world)))
+        .await?;
+    let class_type = match declared {
+        Some((at, at_values)) => {
+            at.binder_type(closure, Values::of(run, at_values.read(world)))
+                .await?
+        }
+        None => type_,
+    };
+    Ok((type_, class_type))
+}
+
+/// The number type `type_` is at its weak head, read by `inner`.
+#[waits]
+fn number_of<'w, 'b>(inner: Reader<'w, 'b>, type_: Value) -> Result<NumberType, Wrong> {
+    let head = inner.weak_head(type_).await?;
+    inner.number_type(head).await
+}
+
+/// The record of `fields` laid out, with the values the `facts` leave
+/// each `unsigned` field, read by `inner`; stuck where no value is left.
+#[waits]
+fn record_left<'w, 'b>(
+    (reader, inner): (Reader<'w, 'b>, Reader<'w, 'b>),
+    words: Words<'w>,
+    (facts, unsigned): (Array<Value>, Array<Option<(Value, u32)>>),
+    fields: Array<Option<Laid>>,
+) -> Result<Found, Wrong> {
+    let world = inner.world;
+    let (facts, unsigned) = (facts.read(world), unsigned.read(world));
+    let left = match unsigned.iter().any(Option::is_some) && !facts.is_empty() {
+        true => match inner.left_by_facts(facts, unsigned).await? {
+            Some(found) => Some(found),
+            None => return Ok(Err(Stuck)),
+        },
+        false => None,
+    };
+    reader.record_laid(run, words, fields.read(world).to_vec(), left)
 }
 
 /// The mark of each binder of the form of a closure, a function type or
@@ -1347,7 +1358,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// the values the facts `left` each unsigned field.
     fn record_laid(
         self,
-        work: &mut Work<'_>,
+        run: Run<'_, '_>,
         words: Words<'_>,
         mut fields: Vec<Option<Laid>>,
         left: Option<Vec<Option<LeftValues>>>,
@@ -1389,7 +1400,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut chain = self.node(words.layout, LayoutLink::End as usize, &[]);
         for (field, at) in fields.iter().zip(&offsets).rev() {
-            work.step()?;
+            step(run)?;
             chain = match field {
                 Some(field) => {
                     let at = self.number(words, u128::from(*at));

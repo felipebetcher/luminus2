@@ -26,17 +26,16 @@
 //! Time: the goal's binders, the reading, once more for each round of
 //! `depth`s it wants, and the check of the certificate. Space: the problem read.
 
-use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
+use luminus_rules::{Owned, waits};
 use luminus_structures::Map;
 use luminus_terms::arithmetic::Certificate;
-use luminus_terms::{Form, Read};
+use luminus_terms::{Form, Judgment, Read, Term};
 
 use crate::World;
 use crate::certificate::refutes;
 use crate::evaluate::Reader;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::properties::depth::Reach;
 use crate::features::properties::judgments::Judged;
 use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
 use crate::features::{Here, computed};
@@ -44,8 +43,7 @@ use crate::propositions::judgment_goal;
 use crate::questions::Infer;
 use crate::reading::{Hole, Wanted};
 use crate::values::{Node, Value, Values};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Context, Typed, Wrong};
 
 pub struct Decided;
@@ -71,13 +69,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let goal_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader_in(Context::EMPTY);
-    let step = move |work: &mut Work<'_>| {
-        here.sort_level(goal_type).driven(work)?;
-        let goal = here.evaluate(Context::EMPTY, goal).driven(work)?;
-        let opened = opened(reader, goal, locals).driven(work)?;
-        let judgment = judgment_goal(reader, opened.proved).driven(work)?;
-        Ok((goal, opened, judgment))
-    };
+    let step = move || goal_opened(here, reader, (goal_type, goal), locals);
     let (mut budget, (goal, opened, judgment)) =
         computed(asked, Budget::new(), step, world).await?;
     let Some((judgment, part)) = judgment else {
@@ -86,13 +78,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         // kept as its word, in the order given.
         let mut depths: Array<(Value, u64)> = Array::new();
         loop {
-            let step = move |work: &mut Work<'_>| {
-                let mut reaches = Map::default();
-                for &(of, word) in depths.read(world) {
-                    reaches.insert(of, world.reach(word));
-                }
-                refuted(reader, &opened, certificate, &reaches).driven(work)
-            };
+            let step = move || refuted(reader, opened, certificate, depths);
             let wanted = {
                 let (spent, wanted) = computed(asked, budget, step, world).await?;
                 budget = spent;
@@ -179,16 +165,41 @@ fn opened<'w, 'b>(reader: Reader<'w, 'b>, goal: Value, locals: u32) -> Result<Op
     })
 }
 
+/// The goal, of type `goal_type`, checked to be a type and opened, and
+/// the judgment it states, where it states one.
+#[waits]
+fn goal_opened<'w, 'b>(
+    here: Here<'w, 'b>,
+    reader: Reader<'w, 'b>,
+    (goal_type, goal): (Value, Term),
+    locals: u32,
+) -> Result<(Value, Opened, Option<(Judgment, Value)>), Wrong> {
+    here.sort_level(goal_type).await?;
+    let goal = here.evaluate(Context::EMPTY, goal).await?;
+    let opened = opened(reader, goal, locals).await?;
+    let judgment = judgment_goal(reader, opened.proved).await?;
+    Ok((goal, opened, judgment))
+}
+
 /// Whether `certificate` refutes what the hypotheses and the result of
 /// the opened goal read, and reads every hypothesis, given what the
-/// types a `depth` reads reach; or the types the reading wants.
+/// types a `depth` reads reach, each kept as its word in `depths`; or the
+/// types the reading wants.
 #[waits]
 fn refuted<'w, 'b, 'a>(
     reader: Reader<'w, 'b>,
-    opened: &'a Opened,
+    opened: Opened,
     certificate: &'a [u32],
-    depths: &'a Map<Value, Reach>,
+    depths: Array<(Value, u64)>,
 ) -> Result<Vec<Wanted>, Wrong> {
+    let world = reader.world;
+    let depths = {
+        let mut reaches = Map::default();
+        for &(of, word) in depths.read(world) {
+            reaches.insert(of, world.reach(word));
+        }
+        Owned::new(run, reaches)
+    };
     let (hypotheses, proved) = (reader.store().list(opened.hypotheses), opened.proved);
     let count = reader.world.depth(opened.context);
     // The binders are the variables of what is read, typed in its context.

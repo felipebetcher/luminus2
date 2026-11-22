@@ -6,8 +6,10 @@
 //!
 //! Time: that of taking the scrutinee apart, beside the parts.
 
-use crate::waiting::RefusingFromPlain;
+use crate::values::Value;
+use luminus_rules::waits;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, rule};
+use luminus_terms::Term;
 use luminus_terms::{Form, Read};
 
 use crate::World;
@@ -21,7 +23,7 @@ use crate::features::taking_apart::{
 use crate::features::{Here, computed, evaluated, stepped, weak_head};
 use crate::questions::Infer;
 use crate::values::Node;
-use crate::waiting::{Budget, RunFromPlain, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Standing, Typed, Wrong};
 
 pub struct Matches;
@@ -50,9 +52,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let scrutinee_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
-    let step = move |work: &mut Work<'_>| {
-        taken_apart(here, scrutinee_type).driven_refusing(work, move |wrong| here.refuse(wrong))
-    };
+    let step = move || taken_apart(here, scrutinee_type);
     let (mut budget, mut taken) = stepped(asked, Budget::new(), step, world).await?;
     taken.fields = parts.bound().0;
     if branches
@@ -83,10 +83,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::NotAType));
     };
     let runs = asked.standing == Standing::Runs;
-    let step = move |work: &mut Work<'_>| {
-        let value = here.evaluate(asked.context, scrutinee).driven(work)?;
-        Ok((value, runs && !decided(here.reader(), value).driven(work)?))
-    };
+    let step = move || scrutinee_read(here, scrutinee, runs);
     let (scrutinee_value, undecided);
     (budget, (scrutinee_value, undecided)) = computed(asked, budget, step, world).await?;
     // A branch on a subject the checker does not compute is a path it
@@ -162,10 +159,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }
-            let step = move |work: &mut Work<'_>| {
-                respected(here, &taken, motive)
-                    .driven_refusing(work, move |wrong| here.refuse(wrong))
-            };
+            let step = move || respected(here, taken, motive);
             let (context, equation);
             (budget, (context, equation)) = stepped(asked, budget, step, world).await?;
             let typed = {
@@ -174,10 +168,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             };
             let stated = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-            let step = move |work: &mut Work<'_>| {
-                states_equation(here, context, stated, equation)
-                    .driven_refusing(work, move |wrong| here.refuse(wrong))
-            };
+            let step = move || states_equation(here, context, stated, equation);
             let states;
             (budget, states) = stepped(asked, budget, step, world).await?;
             if !states {
@@ -185,14 +176,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             }
         }
         (true, None) => {
-            let step = move |work: &mut Work<'_>| {
-                let at = motive_at(here, motive, scrutinee_value)
-                    .driven_refusing(work, move |wrong| here.refuse(wrong))?;
-                here.reader()
-                    .is_proposition(at)
-                    .driven(work)
-                    .map_err(|wrong| here.refuse(wrong))
-            };
+            let step = move || motive_proposition(here, motive, scrutinee_value);
             let proposition;
             (budget, proposition) = stepped(asked, budget, step, world).await?;
             if !proposition {
@@ -201,10 +185,34 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         }
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
-    let step = move |work: &mut Work<'_>| {
-        motive_at(here, motive, scrutinee_value)
-            .driven_refusing(work, move |wrong| here.refuse(wrong))
-    };
+    let step = move || motive_at(here, motive, scrutinee_value);
     let (_, type_) = stepped(asked, budget, step, world).await?;
     answer(asked, (parts, type_), world).await
+}
+
+/// The value of the scrutinee, read where `here` stands, and whether a
+/// match that `runs` takes it apart where the checker does not compute
+/// it.
+#[waits]
+fn scrutinee_read<'w, 'b>(
+    here: Here<'w, 'b>,
+    scrutinee: Term,
+    runs: bool,
+) -> Result<(Value, bool), Wrong> {
+    let value = here.evaluate(here.asked.context, scrutinee).await?;
+    Ok((value, runs && !decided(here.reader(), value).await?))
+}
+
+/// Whether the motive at `scrutinee_value` is a proposition.
+#[waits]
+fn motive_proposition<'w, 'b>(
+    here: Here<'w, 'b>,
+    motive: Motive,
+    scrutinee_value: Value,
+) -> Result<bool, Refusal> {
+    let at = motive_at(here, motive, scrutinee_value).await?;
+    here.reader()
+        .is_proposition(at)
+        .await
+        .map_err(|wrong| here.refuse(wrong))
 }

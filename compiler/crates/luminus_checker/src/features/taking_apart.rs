@@ -25,9 +25,9 @@
 //! each constructor where there is no default, beside the parts. Space:
 //! the fields and the equations of one constructor at a time.
 
-use crate::waiting::RefusingFromPlain;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_rules::{Values, waits};
+use luminus_terms::Term;
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
 use crate::World;
@@ -38,8 +38,7 @@ use crate::unify::{Equation, Unifying};
 use crate::values::{
     Closure, Environment, Global, Head, Instance, Node, Value, Values as ValueList,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
 /// The `type` applied that a scrutinee is of.
@@ -151,10 +150,7 @@ pub(crate) fn constructor_branches<'b>(
     for at in indices(0..numbers.len()) {
         let number = numbers.read(world)[at];
         let branch = branches.get(number);
-        let step = move |work: &mut Work<'_>| {
-            enter(here, &taken, number, scrutinee)
-                .driven_refusing(work, move |wrong| here.refuse(wrong))
-        };
+        let step = move || enter(here, taken, number, scrutinee);
         let entry;
         (budget, entry) = stepped(asked, budget, step, world).await?;
         let (entered, branch, fits) = match (entry, branch) {
@@ -170,9 +166,7 @@ pub(crate) fn constructor_branches<'b>(
         let (context, mut parts) =
             hypotheses(asked, (parent, entered, form.hypotheses), world).await?;
         let at = entered.at;
-        let step = move |work: &mut Work<'_>| {
-            motive_at(here, motive, at).driven_refusing(work, move |wrong| here.refuse(wrong))
-        };
+        let step = move || motive_at(here, motive, at);
         let expected;
         (budget, expected) = stepped(asked, budget, step, world).await?;
         let typed = {
@@ -231,20 +225,7 @@ pub(crate) fn hypotheses<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| {
-            here.sort_level(type_type)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let type_ = in_context(here, context)
-                .evaluate(context, type_term)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            Ok((
-                type_,
-                states_equation(here, context, type_, equation)
-                    .driven_refusing(work, move |wrong| here.refuse(wrong))?,
-            ))
-        };
+        let step = move || hypothesis_states(here, type_type, (context, type_term), equation);
         let (type_, states);
         (budget, (type_, states)) = stepped(asked, budget, step, world).await?;
         if !states {
@@ -253,6 +234,49 @@ pub(crate) fn hypotheses<'b>(
         context = world.bind(context, type_, None);
     }
     Ok((context, parts))
+}
+
+/// The type of a hypothesis, written `type_term` in `context`, its type
+/// `type_type` checked to be a type, and whether it states `equation`.
+#[waits]
+fn hypothesis_states<'w, 'b>(
+    here: Here<'w, 'b>,
+    type_type: Value,
+    (context, type_term): (Context, Term),
+    equation: Equation,
+) -> Result<(Value, bool), Refusal> {
+    here.sort_level(type_type)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let type_ = in_context(here, context)
+        .evaluate(context, type_term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    Ok((
+        type_,
+        states_equation(here, context, type_, equation).await?,
+    ))
+}
+
+/// The type of a hypothesis, written `type_term` in `context`, its type
+/// `type_type` checked to be a type, and whether it says the scrutinee is
+/// no value of the constructor `number` of `taken`.
+#[waits]
+fn hypothesis_excludes<'w, 'b>(
+    here: Here<'w, 'b>,
+    (type_type, context, type_term): (Value, Context, Term),
+    (taken, number): (TakenApart, u32),
+    scrutinee: (Value, Value),
+) -> Result<(Value, bool), Refusal> {
+    here.sort_level(type_type)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let stated = here
+        .evaluate(context, type_term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let excludes = states_exclusion(here, context, stated, taken, number, scrutinee).await?;
+    Ok((stated, excludes))
 }
 
 /// The default branch, of every constructor not in `own`, placed into
@@ -286,24 +310,13 @@ pub(crate) fn default_branch<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| {
-            here.sort_level(type_type)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let stated = here
-                .evaluate(context, type_term)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let excludes = states_exclusion(
+        let step = move || {
+            hypothesis_excludes(
                 here,
-                context,
-                stated,
-                &taken,
-                number,
+                (type_type, context, type_term),
+                (taken, number),
                 (scrutinee_value, scrutinee_type),
             )
-            .driven_refusing(work, move |wrong| here.refuse(wrong))?;
-            Ok((stated, excludes))
         };
         let (stated, excludes);
         (budget, (stated, excludes)) = stepped(asked, budget, step, world).await?;
@@ -312,10 +325,7 @@ pub(crate) fn default_branch<'b>(
         }
         context = world.bind(context, stated, None);
     }
-    let step = move |work: &mut Work<'_>| {
-        motive_at(here, motive, scrutinee_value)
-            .driven_refusing(work, move |wrong| here.refuse(wrong))
-    };
+    let step = move || motive_at(here, motive, scrutinee_value);
     let (_, expected) = stepped(asked, budget, step, world).await?;
     let typed = {
         let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
@@ -426,7 +436,7 @@ pub(crate) fn taken_apart<'w, 'b>(here: Here<'w, 'b>, type_: Value) -> Result<Ta
 #[waits]
 fn declared_closure<'w, 'b, 'a>(
     here: Here<'w, 'b>,
-    taken: &'a TakenApart,
+    taken: TakenApart,
     global: Global,
 ) -> Result<Option<Closure>, Refusal> {
     let reader = here.reader();
@@ -455,7 +465,7 @@ fn declared_closure<'w, 'b, 'a>(
 #[waits]
 fn constructed<'w, 'b, 'a>(
     here: Here<'w, 'b>,
-    taken: &'a TakenApart,
+    taken: TakenApart,
     number: u32,
     context: Context,
 ) -> Result<Constructed, Refusal> {
@@ -518,7 +528,7 @@ fn constructed<'w, 'b, 'a>(
 #[waits]
 fn index_equations<'w, 'b, 'a>(
     here: Here<'w, 'b>,
-    taken: &'a TakenApart,
+    taken: TakenApart,
     other: Value,
 ) -> Result<Vec<Equation>, Refusal> {
     let world = here.world;
@@ -572,7 +582,7 @@ fn index_equations<'w, 'b, 'a>(
 #[waits]
 pub(crate) fn enter<'w, 'b, 'a>(
     here: Here<'w, 'b>,
-    taken: &'a TakenApart,
+    taken: TakenApart,
     number: u32,
     (scrutinee, scrutinee_type): (Value, Value),
 ) -> Result<Entry, Refusal> {
@@ -734,7 +744,7 @@ fn states_exclusion<'w, 'b, 'a>(
     here: Here<'w, 'b>,
     context: Context,
     stated: Value,
-    taken: &'a TakenApart,
+    taken: TakenApart,
     number: u32,
     (scrutinee, scrutinee_type): (Value, Value),
 ) -> Result<bool, Refusal> {
@@ -915,7 +925,7 @@ fn states_exclusion<'w, 'b, 'a>(
 #[waits]
 pub(crate) fn respected<'w, 'b, 'a>(
     here: Here<'w, 'b>,
-    taken: &'a TakenApart,
+    taken: TakenApart,
     motive: Motive,
 ) -> Result<(Context, Equation), Refusal> {
     let world = here.world;
@@ -1082,18 +1092,7 @@ pub(crate) fn fitting_built<'b>(
     let mut budget = Budget::new();
     let mut fitting = 0;
     for number in indices(0..taken.constructor_count(world) as u32) {
-        let step = move |work: &mut Work<'_>| {
-            let constructed = constructed(here, &taken, number, asked.context)
-                .driven_refusing(work, move |wrong| here.refuse(wrong))?;
-            let indices = index_equations(here, &taken, constructed.type_)
-                .driven_refusing(work, move |wrong| here.refuse(wrong))?;
-            let unifying = Unifying::new(here.reader(), constructed.context);
-            let fits = unifying
-                .unified(&indices)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            Ok((constructed, fits.is_some()))
-        };
+        let step = move || constructor_fits(here, taken, number);
         let (fields, context) = {
             let (spent, (constructed, fits)) = stepped(asked, budget, step, world).await?;
             budget = spent;
@@ -1116,4 +1115,37 @@ pub(crate) fn fitting_built<'b>(
         }
     }
     Ok(fitting)
+}
+
+/// The constructor `number` of `taken` over new variables for its fields,
+/// and whether it fits the type taken apart: the indices unify.
+#[waits]
+fn constructor_fits<'w, 'b>(
+    here: Here<'w, 'b>,
+    taken: TakenApart,
+    number: u32,
+) -> Result<(Constructed, bool), Refusal> {
+    let (value, type_, fields, context) = constructed(here, taken, number, here.asked.context)
+        .await
+        .map(|constructed| {
+            (
+                constructed.value,
+                constructed.type_,
+                Values::of(run, &constructed.fields),
+                constructed.context,
+            )
+        })?;
+    let indices = Values::of(run, &index_equations(here, taken, type_).await?);
+    let unifying = Unifying::new(here.reader(), context);
+    let fits = unifying
+        .unify(indices, Values::new(run))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let constructed = Constructed {
+        value,
+        type_,
+        fields: fields.read(&run).to_vec(),
+        context,
+    };
+    Ok((constructed, fits.is_some()))
 }

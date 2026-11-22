@@ -53,7 +53,6 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
-use crate::waiting::RefusingFromPlain;
 use luminus_rules::waits;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
@@ -75,8 +74,7 @@ use crate::questions::{Check, Infer};
 use crate::values::{
     Closure, Global, Head, Instance, Node, Source, Spine, StatementClosure, Value,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Sequences;
@@ -234,23 +232,13 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let (variable, new_value) = parts.bound();
                 let (count, refines) = (names.len(), matches!(ending, Ending::Checked { .. }));
                 let at_context = context;
-                let step = move |work: &mut Work<'_>| {
-                    let whole = inside
-                        .evaluate(at_context, value)
-                        .driven(work)
-                        .map_err(|wrong| inside.refuse(wrong))?;
-                    let context = opened(
+                let step = move || {
+                    opened_statement(
                         inside,
-                        (whole, value_type, variable),
-                        count,
+                        (at_context, value, value_type),
+                        (variable, count),
                         (refines, new_value),
                     )
-                    .driven_refusing(work, move |wrong| inside.refuse(wrong))?;
-                    // The names of a value that is no path are new
-                    // binders, the value taken apart (`uses.rs`).
-                    let record = record_constructor(world, inside, value_type)
-                        .driven_refusing(work, move |wrong| inside.refuse(wrong))?;
-                    Ok((context, record))
                 };
                 let (after, record);
                 (budget, (after, record)) = stepped(inside.asked, budget, step, world).await?;
@@ -362,11 +350,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         let mut label_binders = Array::new();
                         context = named;
                         for index in indices(0..count) {
-                            let step = move |work: &mut Work<'_>| {
-                                reader
-                                    .binder_type_slice(closure, variables.read(world))
-                                    .driven(work)
-                            };
+                            let step =
+                                move || reader.binder_type_slice(closure, variables.read(world));
                             let type_;
                             (budget, type_) = computed(inside.asked, budget, step, world).await?;
                             let level = world.depth(context);
@@ -395,11 +380,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         }
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
-                        let step = move |work: &mut Work<'_>| {
-                            reader
-                                .result_slice(closure, variables.read(world))
-                                .driven(work)
-                        };
+                        let step = move || reader.result_slice(closure, variables.read(world));
                         let rest;
                         (budget, rest) = computed(inside.asked, budget, step, world).await?;
                         ending = Ending::Checked { sequence, rest };
@@ -422,14 +403,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let value_type = typed.type_(world);
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let at_context = context;
-                let step = move |work: &mut Work<'_>| {
-                    let whole = inside.evaluate(at_context, value).driven(work)?;
-                    let runs = standing == Standing::Runs;
-                    Ok((
-                        whole,
-                        runs && !decided(inside.reader(), whole).driven(work)?,
-                    ))
-                };
+                let step = move || taken_apart_value(inside, (at_context, value), standing);
                 let (whole, undecided);
                 (budget, (whole, undecided)) = computed(inside.asked, budget, step, world).await?;
                 // The rest is a branch on a path the checker may not decide
@@ -460,10 +434,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     taken_apart: true,
                 };
                 ask(world.reads_proof(inside.asked, reading)).await?;
-                let step = move |work: &mut Work<'_>| {
-                    taken_apart(inside, value_type)
-                        .driven_refusing(work, move |wrong| inside.refuse(wrong))
-                };
+                let step = move || taken_apart(inside, value_type);
                 let taken;
                 (budget, taken) = stepped(inside.asked, budget, step, world).await?;
                 let count = taken.constructor_count(world) as u32;
@@ -524,10 +495,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     rest: true,
                 };
                 parts = event(statement_asked, (parts, met), world).await?;
-                let step = move |work: &mut Work<'_>| {
-                    enter(inside, &taken, constructor, scrutinee)
-                        .driven_refusing(work, move |wrong| inside.refuse(wrong))
-                };
+                let step = move || enter(inside, taken, constructor, scrutinee);
                 let entry;
                 (budget, entry) = stepped(inside.asked, budget, step, world).await?;
                 let Entry::Fits(entered) = entry else {
@@ -656,12 +624,51 @@ fn a_type<'b>(
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move |work: &mut Work<'_>| {
-        here.sort_level(type_type).driven(work)?;
-        here.evaluate(here.asked.context, term).driven(work)
-    };
-    let (_, value) = computed(asked, Budget::new(), step, world).await?;
+    let step = move || here.type_written(type_type, (here.asked.context, term));
+    let (_, (_, value)) = computed(asked, Budget::new(), step, world).await?;
     Ok((value, parts))
+}
+
+/// The context after a statement that opens `value`, of `value_type`,
+/// read in `at_context`, into `count` names, the variable of the opened
+/// value `variable` (`opened`); and the constructor of the record
+/// `value_type` is, where it is one, whose fields the names are.
+#[waits]
+fn opened_statement<'w, 'b>(
+    inside: Here<'w, 'b>,
+    (at_context, value, value_type): (Context, Term, Value),
+    (variable, count): (Variable, usize),
+    (refines, new_value): (bool, bool),
+) -> Result<(Context, Option<(Global, usize)>), Refusal> {
+    let whole = inside
+        .evaluate(at_context, value)
+        .await
+        .map_err(|wrong| inside.refuse(wrong))?;
+    let context = opened(
+        inside,
+        (whole, value_type, variable),
+        count,
+        (refines, new_value),
+    )
+    .await?;
+    // The names of a value that is no path are new binders, the value
+    // taken apart (`uses.rs`).
+    let record = record_constructor(inside.world, inside, value_type).await?;
+    Ok((context, record))
+}
+
+/// The value of `value` read in `at_context`, and whether a statement
+/// that stands where code runs takes it apart where the checker does not
+/// compute it.
+#[waits]
+fn taken_apart_value<'w, 'b>(
+    inside: Here<'w, 'b>,
+    (at_context, value): (Context, Term),
+    standing: Standing,
+) -> Result<(Value, bool), Wrong> {
+    let whole = inside.evaluate(at_context, value).await?;
+    let runs = standing == Standing::Runs;
+    Ok((whole, runs && !decided(inside.reader(), whole).await?))
 }
 
 /// The context after a statement that opens `whole`, of `type_`, into

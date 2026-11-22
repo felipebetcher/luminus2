@@ -70,9 +70,8 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value,
     Values as ValueList,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::settled;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
+use crate::waiting::driven;
 use crate::world::{Asked, Clock, Context, Wrong};
 
 use self::class::TypeClass;
@@ -674,6 +673,16 @@ impl<'w, 'b> Walk<'w, 'b> {
             inside: self.within,
             ..self.asked
         })
+    }
+
+    /// The first step of `OfType`: of a `type` at its key where `former`.
+    #[waits]
+    fn first(self, former: bool) -> Result<Next, Wrong> {
+        if former {
+            self.former_start().await
+        } else {
+            self.start().await
+        }
     }
 
     /// The step at the start of `OfType`.
@@ -1778,30 +1787,24 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
     } else {
         asked.inside
     };
-    // A step that read an answer not given yet asks it and is taken
-    // again (`waiting.rs`, `settled`).
+    // A step that reads an answer not given yet asks it and waits for it
+    // in place (`waiting.rs`, `driven`).
     let walk = Walk {
         within,
         ..Walk::new(world, asked)
     };
     let fault = move |wrong| world.block_fault(None, wrong);
-    let start = move |work: &mut Work<'_>| {
-        if question.1 {
-            walk.former_start().driven(work)
-        } else {
-            walk.start().driven(work)
-        }
-    };
+    let start = move || walk.first(question.1);
     let (mut budget, mut next) = {
-        let (budget, next) = settled(None, Budget::new(), start, world).await?;
+        let (budget, next) = driven(None, Budget::new(), start, world).await?;
         (budget, next.map_err(fault)?.kept(world))
     };
     loop {
         match next {
             Kept::Answer(answer) if asked.property == Property::Depth => {
                 let walk = Walk::new(world, asked);
-                let step = move |work: &mut Work<'_>| walk.reach_inside(answer).driven(work);
-                let (_, reach) = settled(None, budget, step, world).await?;
+                let step = move || walk.reach_inside(answer);
+                let (_, reach) = driven(None, budget, step, world).await?;
                 return reach.map(Answered).map_err(fault);
             }
             Kept::Answer(answer) => return Ok(Answered(answer)),
@@ -1815,12 +1818,9 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
                     let answer = ask(OfType::new(world, asked, former)).await?;
                     answers = answers.with(answer.0, world);
                 }
-                let then = move |work: &mut Work<'_>| {
-                    walk.then(then.read(world), answers.read(world))
-                        .driven(work)
-                };
+                let then = move || walk.then(then.read(world), answers.read(world));
                 next = {
-                    let (spent, stepped) = settled(None, budget, then, world).await?;
+                    let (spent, stepped) = driven(None, budget, then, world).await?;
                     budget = spent;
                     stepped.map_err(fault)?.kept(world)
                 };

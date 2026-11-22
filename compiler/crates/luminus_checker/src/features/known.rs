@@ -36,6 +36,7 @@
 use crate::waiting::step;
 use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, rule};
 use luminus_rules::{Values, waits};
+use luminus_structures::Interned;
 use luminus_terms::{
     Class, Declaration, Instruction, Judgment, Kind, Known, Member, MemoryFormer, NumberOf,
     Operation, Read, RepWord, Table, Target,
@@ -48,8 +49,7 @@ use crate::reading::stated_law;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work, settled};
+use crate::waiting::{Budget, driven};
 use crate::world::{Clock, Context, Wrong};
 
 pub struct KnownNames;
@@ -98,26 +98,34 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
         source: Source::Work,
         member,
     };
-    let step = move |work: &mut Work<'_>| {
-        let holds = match row(known) {
-            Some(row) => holds(reader, itself, &row).driven(work),
-            None => Ok(false),
-        };
-        holds.and_then(|holds| match known {
-            // A law of a fraction type says what it states, read by decided
-            // arithmetic (`reading.rs`).
-            Known::FractionLaw { law, of } if holds => {
-                let (fraction, _) = reader.global(itself.source, Instance::OWN, of, None);
-                stated_law(reader, itself, law, fraction).driven(work)
-            }
-            _ => Ok(holds),
-        })
-    };
-    let (_, holds) = settled(None, Budget::new(), step, world).await?;
+    let step = move || has_shape_stated(reader, itself, known);
+    let (_, holds) = driven(None, Budget::new(), step, world).await?;
     match holds {
         Ok(true) => Ok(()),
         Ok(false) => Err(world.member_fault(member, Wrong::KnownShape(known.kind()))),
         Err(wrong) => Err(world.member_fault(member, wrong)),
+    }
+}
+
+/// Whether `itself`, stated `known`, has the shape of its row, and a law
+/// of a fraction type says what it states, read by decided arithmetic
+/// (`reading.rs`).
+#[waits]
+fn has_shape_stated<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    itself: Global,
+    known: Known,
+) -> Result<bool, Wrong> {
+    let Some(row) = reader.world.known_rows.of(known) else {
+        return Ok(false);
+    };
+    let holds = holds(reader, itself, row).await?;
+    match known {
+        Known::FractionLaw { law, of } if holds => {
+            let (fraction, _) = reader.global(itself.source, Instance::OWN, of, None);
+            stated_law(reader, itself, law, fraction).await
+        }
+        _ => Ok(holds),
     }
 }
 
@@ -168,6 +176,45 @@ fn holds<'w, 'b, 'a>(reader: Reader<'w, 'b>, itself: Global, row: &'a Row) -> Re
         }
     }
     Ok(true)
+}
+
+/// The rows of the table each name asks, made where a statement of it is
+/// first checked: a row is what `row` makes of the name, and a check
+/// that waits reads it where it is kept.
+pub(crate) struct Rows(Interned<NamedRow>);
+
+impl Rows {
+    pub(crate) fn new() -> Rows {
+        Rows(Interned::new())
+    }
+
+    /// The row of `known`; none where it is no name a member can be.
+    fn of(&self, known: Known) -> Option<&Row> {
+        let row = row(known)?;
+        let handle = self.0.intern(NamedRow { known, row });
+        Some(&self.0.get(handle).row)
+    }
+}
+
+/// A row and the name it is the row of, which alone decides it: two are
+/// one where their names are.
+struct NamedRow {
+    known: Known,
+    row: Row,
+}
+
+impl PartialEq for NamedRow {
+    fn eq(&self, other: &NamedRow) -> bool {
+        self.known == other.known
+    }
+}
+
+impl Eq for NamedRow {}
+
+impl std::hash::Hash for NamedRow {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.known.hash(state);
+    }
 }
 
 /// What a row of the table asks.

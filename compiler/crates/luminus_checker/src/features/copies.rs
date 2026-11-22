@@ -59,9 +59,13 @@
 //! copies asked, each a value of the store, and a stack of the parts of
 //! a body still to read.
 
+use crate::evaluate::Reader;
+use crate::waiting::step;
+use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Handle;
+use luminus_terms::Terms;
 use luminus_terms::{
     BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Read, Role,
     SequenceStatement, Stating, Term,
@@ -73,8 +77,7 @@ use crate::features::answers::{Hold, hold_of};
 use crate::features::{Here, computed};
 use crate::layout::{Inside, layout_answered};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
@@ -191,6 +194,278 @@ impl Reading {
     }
 }
 
+impl Reading {
+    /// The type `type_` of a binder at the copy, read in `context`, and as
+    /// declared, read in `declared`; and whether it is chosen at compile
+    /// time.
+    #[waits]
+    fn binder_at_copy<'w, 'b>(
+        self,
+        here: Here<'w, 'b>,
+        (context, declared): (Context, Context),
+        type_: Term,
+    ) -> Result<(Value, Value, bool), Wrong> {
+        let at_copy = self.evaluate(here, context, type_).await?;
+        let declared_type = self.evaluate(here, declared, type_).await?;
+        let chosen = chosen_type(here.reader_in(context), at_copy).await?;
+        Ok((at_copy, declared_type, chosen))
+    }
+
+    /// The function of a call as written, read in `context`, its callee
+    /// at its weak head, and the values of its arguments.
+    #[waits]
+    fn call_read<'w, 'b, 't>(
+        self,
+        (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+        context: Context,
+        (function, arguments): (Term, Terms<'t>),
+    ) -> Result<(Value, Value, Vec<Value>), Wrong> {
+        let written = self.evaluate(here, context, function).await?;
+        let callee = reader.weak_head(written).await?;
+        let values = Values::new(run);
+        for at in 0..arguments.len() {
+            values.push(run, self.evaluate(here, context, arguments.get(at)).await?);
+        }
+        Ok((written, callee, values.read(&run).to_vec()))
+    }
+
+    /// That the value of the call `term`, read in `context`, is of a form
+    /// a value takes.
+    #[waits]
+    fn call_formed<'w, 'b>(
+        self,
+        here: Here<'w, 'b>,
+        context: Context,
+        term: Term,
+    ) -> Result<(), Wrong> {
+        let call = self.evaluate(here, context, term).await?;
+        value_form(here.reader(), call, None).await
+    }
+
+    /// The value of `term`, read in `context`, at its weak head.
+    #[waits]
+    fn head_of<'w, 'b>(
+        self,
+        (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+        context: Context,
+        term: Term,
+    ) -> Result<Value, Wrong> {
+        let value = self.evaluate(here, context, term).await?;
+        reader.weak_head(value).await
+    }
+
+    /// The type declared of a binding and the value bound, read in
+    /// `context`.
+    #[waits]
+    fn bound_read<'w, 'b>(
+        self,
+        here: Here<'w, 'b>,
+        context: Context,
+        (type_, value): (Term, Term),
+    ) -> Result<(Value, Value), Wrong> {
+        let declared = self.evaluate(here, context, type_).await?;
+        let bound = self.evaluate(here, context, value).await?;
+        Ok((declared, bound))
+    }
+
+    /// The first `count` fields of the value of `value`, read in `context`.
+    #[waits]
+    fn opened_fields<'w, 'b>(
+        self,
+        (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+        context: Context,
+        (value, count): (Term, usize),
+    ) -> Result<Vec<Value>, Wrong> {
+        let opened = self.evaluate(here, context, value).await?;
+        let fields = Values::new(run);
+        for field in 0..count {
+            fields.push(run, reader.project(opened, field as u32).await?);
+        }
+        Ok(fields.read(&run).to_vec())
+    }
+
+    /// The context a join point of `type_` is bound in, read after
+    /// `outer`, and the context after its parameters where it is a label
+    /// whose parameters are names of the rest.
+    #[waits]
+    fn joined<'w, 'b, 't>(
+        self,
+        (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+        outer: Context,
+        (type_, ends): (Term, Ends<'t>),
+    ) -> Result<(Context, Context), Wrong> {
+        let world = here.world;
+        let store = &world.store;
+        let joined = self.evaluate(here, outer, type_).await?;
+        let mut inner = world.bind(outer, joined, None);
+        let at_value = inner;
+        // A label: its parameters are names of the rest.
+        if let Ends::Rest(names) = ends {
+            let head = reader.weak_head(joined).await?;
+            let closure = match store.node(head) {
+                Node::FunctionType { closure, .. } => Some(closure),
+                _ => None,
+            };
+            let variables = Values::new(run);
+            for _ in 0..names.len() {
+                let type_ = match closure {
+                    Some(closure) if variables.len() < reader.binders(closure) => Some(
+                        here.reader_in(inner)
+                            .binder_type(closure, Values::of(run, variables.read(&run)))
+                            .await?,
+                    ),
+                    _ => None,
+                };
+                let level = world.depth(inner);
+                inner = match type_ {
+                    Some(type_) => world.bind(inner, type_, None),
+                    None => bind_names(world, inner, 1, &[], false),
+                };
+                variables.push(run, store.variable(level));
+            }
+        }
+        Ok((at_value, inner))
+    }
+}
+
+/// One step of a copy's walk.
+#[waits]
+fn walked() -> Result<(), Wrong> {
+    step(run)
+}
+
+/// Whether a binder of `type_`, read by `reader` in `context`, with no
+/// layout waits for the copies: a call through an instance binder, or
+/// what names only variables the context says are closed.
+#[waits]
+fn waits_for_copies<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    (context, type_): (Context, Value),
+) -> Result<bool, Wrong> {
+    let world = reader.world;
+    let head = reader.weak_head(type_).await?;
+    let through = match world.store.node(head) {
+        Node::Waits {
+            head: Head::Variable(level),
+            ..
+        } => world.closed_variable(context, level).await?,
+        _ => false,
+    };
+    let names = Values::of(run, &world.named(type_).await?);
+    Ok(through || !names.is_empty() && world.all_closed(context, names).await?)
+}
+
+/// Whether `value` names variables, read in `context`, and each is closed.
+#[waits]
+fn named_closed<'w, 'b>(
+    world: &'w World<'b>,
+    context: Context,
+    value: Value,
+) -> Result<bool, Wrong> {
+    let names = Values::of(run, &world.named(value).await?);
+    Ok(!names.is_empty() && world.all_closed(context, names).await?)
+}
+
+/// The function type of a callee, at its weak head `callee`: of the
+/// member `named` as declared, of the variable it is as its context
+/// says, or of a function written in place.
+#[waits]
+fn callee_type<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    context: Context,
+    (callee, named): (Value, Option<(Global, Instance)>),
+) -> Result<Option<(Kind, Closure)>, Wrong> {
+    let world = reader.world;
+    let store = &world.store;
+    Ok(match (store.node(callee), named) {
+        (_, Some((global, instance))) => {
+            let declared = reader.declared_type(global, instance).await?;
+            let declared = reader.weak_head(declared).await?;
+            match store.node(declared) {
+                Node::FunctionType { kind, closure } => Some((kind, closure)),
+                _ => None,
+            }
+        }
+        (
+            Node::Waits {
+                head: Head::Variable(level),
+                spine,
+            },
+            None,
+        ) if spine == Spine::NONE => {
+            match world.variable_node(context, level).map(|node| node.type_) {
+                Some(type_) => {
+                    let type_ = reader.weak_head(type_).await?;
+                    match store.node(type_) {
+                        Node::FunctionType { kind, closure } => Some((kind, closure)),
+                        _ => None,
+                    }
+                }
+                None => None,
+            }
+        }
+        (Node::Function { kind, closure }, None) => Some((kind, closure)),
+        _ => None,
+    })
+}
+
+/// The type of the binder `index` of `closure`, the arguments before it
+/// those of `before`, and whether it is chosen at compile time: a key,
+/// or of a type that chooses; a value chosen of a copy that is not the
+/// own reading is of a form a value takes.
+#[waits]
+fn argument_chosen<'w, 'b>(
+    (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+    (closure, before, index): (Closure, Array<Value>, usize),
+    (key, own): (bool, bool),
+) -> Result<(Value, bool), Wrong> {
+    let before = before.read(here.world);
+    let type_ = reader
+        .binder_type(closure, Values::of(run, &before[..index]))
+        .await?;
+    let chosen = key || chosen_type(reader, type_).await?;
+    if chosen && !own {
+        value_form(here.reader(), before[index], Some(type_)).await?;
+    }
+    Ok((type_, chosen))
+}
+
+/// Whether no instance argument names a variable.
+#[waits]
+fn instances_known<'w, 'b>(
+    world: &'w World<'b>,
+    instances: Array<Option<Value>>,
+) -> Result<bool, Wrong> {
+    let instances = instances.read(world);
+    let mut known = true;
+    for at in 0..instances.len() {
+        if let Some(value) = instances[at] {
+            known &= world.named(value).await?.is_empty();
+        }
+    }
+    Ok(known)
+}
+
+/// The type of a binder of `closure` at the copy, the arguments before it
+/// `at`, and as declared, read in `as_declared` after the variables
+/// `before`.
+#[waits]
+fn binder_as_declared<'w, 'b>(
+    (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+    closure: Closure,
+    (at, as_declared, before): (Array<Value>, Context, Array<Value>),
+) -> Result<(Value, Value), Wrong> {
+    let world = here.world;
+    let at_copy = reader
+        .binder_type(closure, Values::of(run, at.read(world)))
+        .await?;
+    let declared_type = here
+        .reader_in(as_declared)
+        .binder_type(closure, Values::of(run, before.read(world)))
+        .await?;
+    Ok((at_copy, declared_type))
+}
+
 /// Binds `count` names in `context`, the last `given.len()` of the
 /// first ones to those values and the others to new variables; each
 /// one no variable of the program where `closed`.
@@ -255,18 +530,7 @@ fn laid_out<'b>(
     }
     // A call through an instance binder, as `F(n)`, is read again in each
     // copy, where `F` is known.
-    let step = move |work: &mut Work<'_>| {
-        let head = reader.weak_head(type_).driven(work)?;
-        let through = match world.store.node(head) {
-            Node::Waits {
-                head: Head::Variable(level),
-                ..
-            } => world.closed_variable(context, level).driven(work)?,
-            _ => false,
-        };
-        let names = world.named(type_).driven(work)?;
-        Ok(through || !names.is_empty() && world.all_closed_slice(context, &names).driven(work)?)
-    };
+    let step = move || waits_for_copies(reader, (context, type_));
     let (_, waits) = computed(asked, budget, step, world).await?;
     match waits {
         true => Ok(()),
@@ -325,14 +589,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let here = Here::new(world, reading.at(world, binder.type_, context));
-        let step = move |work: &mut Work<'_>| {
-            let type_ = reading.evaluate(here, context, binder.type_).driven(work)?;
-            let declared_type = reading
-                .evaluate(here, declared, binder.type_)
-                .driven(work)?;
-            let chosen = chosen_type(here.reader_in(context), type_).driven(work)?;
-            Ok((type_, declared_type, chosen))
-        };
+        let step = move || reading.binder_at_copy(here, (context, declared), binder.type_);
         let (type_, declared_type, chosen);
         (budget, (type_, declared_type, chosen)) =
             computed(here.asked, budget, step, world).await?;
@@ -369,7 +626,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
     while let Some(&(term, context)) = parts.read(world).last() {
         parts = parts.prefix(parts.len() - 1);
         let here = Here::new(world, reading.at(world, term, context));
-        let step = move |work: &mut Work<'_>| work.step();
+        let step = move || walked();
         (budget, ()) = computed(here.asked, budget, step, world).await?;
         match block.form(term) {
             Form::Function {
@@ -385,9 +642,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 for index in indices(0..binders.len()) {
                     let binder = binders.get(index);
                     let here = Here::new(world, reading.at(world, binder.type_, inner));
-                    let step = move |work: &mut Work<'_>| {
-                        reading.evaluate(here, inner, binder.type_).driven(work)
-                    };
+                    let step = move || reading.evaluate(here, inner, binder.type_);
                     let type_;
                     (budget, type_) = computed(here.asked, budget, step, world).await?;
                     let hold = hold_of(
@@ -413,15 +668,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 let reader = here.reader_in(context);
                 // The definition the callee names, as written: its head
                 // opened would be the function it is.
-                let step = move |work: &mut Work<'_>| {
-                    let written = reading.evaluate(here, context, function).driven(work)?;
-                    let callee = reader.weak_head(written).driven(work)?;
-                    let mut values = Vec::with_capacity(arguments.len());
-                    for argument in arguments.iter() {
-                        values.push(reading.evaluate(here, context, argument).driven(work)?);
-                    }
-                    Ok((written, callee, values))
-                };
+                let step =
+                    move || reading.call_read((here, reader), context, (function, arguments));
                 let (written, callee, values) = {
                     let (spent, (written, callee, values)) =
                         computed(here.asked, budget, step, world).await?;
@@ -440,40 +688,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     } if store.list(arguments).is_empty() => Some((global, instance)),
                     _ => None,
                 };
-                let step = move |work: &mut Work<'_>| {
-                    Ok(match (store.node(callee), named) {
-                        (_, Some((global, instance))) => {
-                            let declared = reader.declared_type(global, instance).driven(work)?;
-                            let declared = reader.weak_head(declared).driven(work)?;
-                            match store.node(declared) {
-                                Node::FunctionType { kind, closure } => Some((kind, closure)),
-                                _ => None,
-                            }
-                        }
-                        (
-                            Node::Waits {
-                                head: Head::Variable(level),
-                                spine,
-                            },
-                            None,
-                        ) if spine == Spine::NONE => {
-                            match world.variable_node(context, level).map(|node| node.type_) {
-                                Some(type_) => {
-                                    let type_ = reader.weak_head(type_).driven(work)?;
-                                    match store.node(type_) {
-                                        Node::FunctionType { kind, closure } => {
-                                            Some((kind, closure))
-                                        }
-                                        _ => None,
-                                    }
-                                }
-                                None => None,
-                            }
-                        }
-                        (Node::Function { kind, closure }, None) => Some((kind, closure)),
-                        _ => None,
-                    })
-                };
+                let step = move || callee_type(reader, context, (callee, named));
                 let type_;
                 (budget, type_) = computed(here.asked, budget, step, world).await?;
                 // A callee whose binders are not known: what it is given
@@ -488,10 +703,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     // A call of a function the checker runs is computed.
                     Kind::Checked => {
                         if !own {
-                            let step = move |work: &mut Work<'_>| {
-                                let call = reading.evaluate(here, context, term).driven(work)?;
-                                value_form(here.reader(), call, None).driven(work)
-                            };
+                            let step = move || reading.call_formed(here, context, term);
                             (budget, ()) = computed(here.asked, budget, step, world).await?;
                         }
                         continue;
@@ -510,16 +722,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     let here = Here::new(world, reading.at(world, argument, context));
                     let (key, mark) = binder_of(world, closure, index);
                     let before = values.prefix(index + 1);
-                    let step = move |work: &mut Work<'_>| {
-                        let before = before.read(world);
-                        let type_ = reader
-                            .binder_type_slice(closure, &before[..index])
-                            .driven(work)?;
-                        let chosen = key || chosen_type(reader, type_).driven(work)?;
-                        if chosen && !own {
-                            value_form(here.reader(), before[index], Some(type_)).driven(work)?;
-                        }
-                        Ok((type_, chosen))
+                    let step = move || {
+                        argument_chosen((here, reader), (closure, before, index), (key, own))
                     };
                     let (type_, chosen);
                     (budget, (type_, chosen)) = computed(here.asked, budget, step, world).await?;
@@ -545,13 +749,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     {
                         // Instance arguments that name a variable wait
                         // for the copies of this definition.
-                        let step = move |work: &mut Work<'_>| {
-                            let mut known = true;
-                            for value in instances.read(world).iter().flatten() {
-                                known &= world.named(*value).driven(work)?.is_empty();
-                            }
-                            Ok(known)
-                        };
+                        let step = move || instances_known(world, instances);
                         let known;
                         (budget, known) = computed(here.asked, budget, step, world).await?;
                         if !known {
@@ -584,15 +782,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         for index in indices(0..given) {
                             let (_, mark) = binder_of(world, closure, index);
                             let (at, before) = (values.prefix(index), variables);
-                            let step = move |work: &mut Work<'_>| {
-                                let at_copy = reader
-                                    .binder_type_slice(closure, at.read(world))
-                                    .driven(work)?;
-                                let declared_type = here
-                                    .reader_in(as_declared)
-                                    .binder_type_slice(closure, before.read(world))
-                                    .driven(work)?;
-                                Ok((at_copy, declared_type))
+                            let step = move || {
+                                binder_as_declared(
+                                    (here, reader),
+                                    closure,
+                                    (at, as_declared, before),
+                                )
                             };
                             let (at_copy, declared_type);
                             (budget, (at_copy, declared_type)) =
@@ -630,10 +825,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 parts = parts.with((scrutinee, context), world);
                 let reader = here.reader_in(context);
                 let refuse = move |wrong| here.refuse(wrong);
-                let step = move |work: &mut Work<'_>| {
-                    let value = reading.evaluate(here, context, scrutinee).driven(work)?;
-                    reader.weak_head(value).driven(work)
-                };
+                let step = move || reading.head_of((here, reader), context, scrutinee);
                 let value;
                 (budget, value) = computed(here.asked, budget, step, world).await?;
                 let arms = branches.len() + usize::from(default.is_some());
@@ -661,12 +853,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     }
                     continue;
                 }
-                let step =
-                    move |work: &mut Work<'_>| {
-                        let names = world.named(value).driven(work)?;
-                        Ok(!names.is_empty()
-                            && world.all_closed_slice(context, &names).driven(work)?)
-                    };
+                let step = move || named_closed(world, context, value);
                 let closed;
                 (budget, closed) = computed(here.asked, budget, step, world).await?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
@@ -692,20 +879,15 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             ..
                         } => {
                             let here = Here::new(world, reading.at(world, type_, inner));
-                            let step = move |work: &mut Work<'_>| {
-                                let declared = reading.evaluate(here, inner, type_).driven(work)?;
-                                let bound = reading.evaluate(here, inner, value).driven(work)?;
-                                Ok((declared, bound))
-                            };
+                            let step = move || reading.bound_read(here, inner, (type_, value));
                             let (declared, bound);
                             (budget, (declared, bound)) =
                                 computed(here.asked, budget, step, world).await?;
                             if constant {
                                 if !own {
                                     let at = Here::new(world, reading.at(world, value, inner));
-                                    let step = move |work: &mut Work<'_>| {
-                                        value_form(at.reader(), bound, Some(declared)).driven(work)
-                                    };
+                                    let step =
+                                        move || value_form(at.reader(), bound, Some(declared));
                                     (budget, ()) = computed(at.asked, budget, step, world).await?;
                                 }
                                 inner = world.bind_variable(
@@ -727,13 +909,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         SequenceStatement::Open { value, names } => {
                             parts = parts.with((value, inner), world);
                             let count = names.len();
-                            let step = move |work: &mut Work<'_>| {
-                                let opened = reading.evaluate(here, inner, value).driven(work)?;
-                                let mut fields = Vec::with_capacity(count);
-                                for field in 0..count {
-                                    fields.push(reader.project(opened, field as u32).driven(work)?);
-                                }
-                                Ok(fields)
+                            let step = move || {
+                                reading.opened_fields((here, reader), inner, (value, count))
                             };
                             let fields;
                             (budget, fields) = computed(here.asked, budget, step, world).await?;
@@ -749,10 +926,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             ..
                         } => {
                             parts = parts.with((value, inner), world);
-                            let step = move |work: &mut Work<'_>| {
-                                let taken = reading.evaluate(here, inner, value).driven(work)?;
-                                reader.weak_head(taken).driven(work)
-                            };
+                            let step = move || reading.head_of((here, reader), inner, value);
                             let taken;
                             (budget, taken) = computed(here.asked, budget, step, world).await?;
                             let known =
@@ -797,13 +971,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                     break;
                                 }
                                 None => {
-                                    let step = move |work: &mut Work<'_>| {
-                                        let named = world.named(taken).driven(work)?;
-                                        Ok(!named.is_empty()
-                                            && world
-                                                .all_closed_slice(inner, &named)
-                                                .driven(work)?)
-                                    };
+                                    let step = move || named_closed(world, inner, taken);
                                     let closed;
                                     (budget, closed) =
                                         computed(here.asked, budget, step, world).await?;
@@ -823,42 +991,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             type_, value, ends, ..
                         } => {
                             let outer = inner;
-                            let step = move |work: &mut Work<'_>| {
-                                let joined = reading.evaluate(here, outer, type_).driven(work)?;
-                                let mut inner = world.bind(outer, joined, None);
-                                let at_value = inner;
-                                // A label: its parameters are names of the
-                                // rest.
-                                if let Ends::Rest(names) = ends {
-                                    let head = reader.weak_head(joined).driven(work)?;
-                                    let closure = match store.node(head) {
-                                        Node::FunctionType { closure, .. } => Some(closure),
-                                        _ => None,
-                                    };
-                                    let mut variables = Vec::new();
-                                    for _ in 0..names.len() {
-                                        let type_ = match closure {
-                                            Some(closure)
-                                                if variables.len() < reader.binders(closure) =>
-                                            {
-                                                Some(
-                                                    here.reader_in(inner)
-                                                        .binder_type_slice(closure, &variables)
-                                                        .driven(work)?,
-                                                )
-                                            }
-                                            _ => None,
-                                        };
-                                        let level = world.depth(inner);
-                                        inner = match type_ {
-                                            Some(type_) => world.bind(inner, type_, None),
-                                            None => bind_names(world, inner, 1, &[], false),
-                                        };
-                                        variables.push(store.variable(level));
-                                    }
-                                }
-                                Ok((at_value, inner))
-                            };
+                            let step = move || reading.joined((here, reader), outer, (type_, ends));
                             let (at_value, after);
                             (budget, (at_value, after)) =
                                 computed(here.asked, budget, step, world).await?;

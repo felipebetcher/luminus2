@@ -415,11 +415,11 @@ impl<'w, 'b> Hole<'w, 'b> {
     #[waits]
     pub(crate) fn read_hole<'a>(
         self,
-        (depth, depths): (u32, &'a Map<Value, Reach>),
+        (depth, depths): (u32, Owned<Map<Value, Reach>>),
         hypotheses: &'a [Value],
         goal: Value,
     ) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
-        let state = Owned::new(run, State::new(depth, depths.clone()));
+        let state = Owned::new(run, State::new(depth, depths.get(run)));
         let read = self.read_all(state, hypotheses, goal).await?;
         Ok(state.with(run, |state| {
             state.finished().map(|reading| read.map(|()| reading))

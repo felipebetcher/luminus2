@@ -45,14 +45,14 @@ pub mod uses;
 pub mod variables;
 
 use luminus_rules::waits;
-use luminus_rules::{Refusal, ask, rule};
+use luminus_rules::{HoldsNoValues, Refusal, Waitable, ask, rule};
 use luminus_terms::Term;
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::Property;
 use crate::values::{Instance, Level, Node, Source, Value};
-use crate::waiting::{Budget, RunFromPlain, Work, settled, waited};
+use crate::waiting::{Budget, driven, waited};
 use crate::world::{Asked, Context, Standing, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
@@ -112,6 +112,26 @@ impl<'w, 'b> Here<'w, 'b> {
         self.reader().weak_head(value).await
     }
 
+    /// The level of `type_type`, the type of a type written `term`, where
+    /// it is a sort, and the value of `term` read in `context`.
+    #[waits]
+    pub(crate) fn type_written(
+        self,
+        type_type: Value,
+        (context, term): (Context, Term),
+    ) -> Result<(Level, Value), Wrong> {
+        let level = self.sort_level(type_type).await?;
+        Ok((level, self.evaluate(context, term).await?))
+    }
+
+    /// That the value of the term this question asks of, read where it
+    /// stands, is of the form `type_` allows (`compile_time::value_form`).
+    #[waits]
+    pub(crate) fn formed(self, type_: Option<Value>) -> Result<(), Wrong> {
+        let value = self.evaluate(self.asked.context, self.asked.term).await?;
+        crate::compile_time::value_form(self.reader(), value, type_).await
+    }
+
     /// The level of a type's type, where it is a sort.
     #[waits]
     pub(crate) fn sort_level(self, type_: Value) -> Result<Level, Wrong> {
@@ -123,38 +143,40 @@ impl<'w, 'b> Here<'w, 'b> {
     }
 }
 
-/// What `step` gives, a computation of the rule that asked `asked`, run
-/// as a step of it on its budget (`waiting.rs`, `settled`); what it
-/// refuses is a fault of that question.
+/// What `begin` gives, a waiting computation of the rule that asked
+/// `asked`, as a step of it on its budget: a run that waits in place
+/// (`waiting.rs`, `waited`); what it refuses is a fault of that question.
 #[rule]
-pub(crate) fn computed<'b, T, Step>(
+pub(crate) fn computed<'b, 'run, T, Begin, W>(
     asked: Asked,
     budget: Budget,
-    step: Step,
+    begin: Begin,
     world: &World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Step: FnMut(&mut Work<'_>) -> Result<T, Wrong> + Copy,
+    Begin: Fn() -> W + Copy,
+    W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
     T: std::fmt::Debug,
 {
-    let (budget, result) = settled(Some(asked), budget, step, world).await?;
+    let (budget, result) = waited(Some(asked), budget, begin, world).await?;
     Ok((budget, result.map_err(|wrong| world.fault(asked, wrong))?))
 }
 
-/// What `step` gives, a computation of the rule that asked `asked` that
-/// refuses as the rule does, run as a step of it on its budget.
+/// What `begin` gives, a waiting computation of the rule that asked
+/// `asked` that refuses as the rule does, as a step of it on its budget.
 #[rule]
-pub(crate) fn stepped<'b, T, Step>(
+pub(crate) fn stepped<'b, 'run, T, Begin, W>(
     asked: Asked,
     budget: Budget,
-    step: Step,
+    begin: Begin,
     world: &World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Step: FnMut(&mut Work<'_>) -> Result<T, Refusal> + Copy,
+    Begin: Fn() -> W + Copy,
+    W: Waitable<'run, Output = Result<T, Refusal>> + HoldsNoValues,
     T: std::fmt::Debug,
 {
-    let (budget, result) = settled(Some(asked), budget, step, world).await?;
+    let (budget, result) = driven(Some(asked), budget, begin, world).await?;
     Ok((budget, result?))
 }
 
@@ -203,13 +225,7 @@ pub(crate) fn read_type<'b>(
     world: &World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
     let here = Here::new(world, asked);
-    computed(
-        asked,
-        budget,
-        move |work: &mut Work<'_>| here.reader().read_type(type_).driven(work),
-        world,
-    )
-    .await
+    computed(asked, budget, move || here.reader().read_type(type_), world).await
 }
 
 /// `Here::sort_level`, as a step of the rule that asked `asked`.
@@ -221,13 +237,7 @@ pub(crate) fn sort_level<'b>(
     world: &World<'b>,
 ) -> Result<(Budget, Level), Refusal> {
     let here = Here::new(world, asked);
-    computed(
-        asked,
-        budget,
-        move |work: &mut Work<'_>| here.sort_level(type_).driven(work),
-        world,
-    )
-    .await
+    computed(asked, budget, move || here.sort_level(type_), world).await
 }
 
 /// How a head is read: as it is, or as the type a value of it is read as.
@@ -250,17 +260,24 @@ pub(crate) fn head_of<'b>(
 ) -> Result<Value, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader();
-    let (_, read) = settled(
+    let (_, read) = driven(
         Some(asked),
         Budget::new(),
-        move |work: &mut Work<'_>| match head {
-            Head::Weak => reader.weak_head(value).driven(work),
-            Head::Type => reader.read_type(value).driven(work),
-        },
+        move || read_head(reader, (value, head)),
         world,
     )
     .await?;
     read.map_err(|wrong| here.refuse(wrong))
+}
+
+/// The weak head of `value`, or the type a value of it is read as, as
+/// `head` says.
+#[waits]
+fn read_head<'w, 'b>(reader: Reader<'w, 'b>, (value, head): (Value, Head)) -> Result<Value, Wrong> {
+    match head {
+        Head::Weak => reader.weak_head(value).await,
+        Head::Type => reader.read_type(value).await,
+    }
 }
 
 impl Here<'_, '_> {

@@ -24,10 +24,10 @@
 
 pub(crate) mod cut;
 
-use crate::waiting::RefusingFromPlain;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Handle;
+use luminus_terms::Term;
 use luminus_terms::{Class, Form, Known, Read};
 
 use crate::World;
@@ -37,8 +37,7 @@ use crate::features::conversion::fits;
 use crate::features::{Here, computed, stepped};
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value, Values};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Context, Missing, Typed, Wrong};
 
 pub struct Memory;
@@ -63,31 +62,10 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let stated_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
-    let reader = here.reader();
-    let refuse = move |wrong| here.refuse(wrong);
+    let _reader = here.reader();
+    let _refuse = move |wrong| here.refuse(wrong);
     let address_type = address.type_(world);
-    let step = move |work: &mut Work<'_>| {
-        here.sort_level(stated_type).driven(work).map_err(refuse)?;
-        let of = reader
-            .pointed(address_type)
-            .driven(work)
-            .map_err(refuse)?
-            .ok_or_else(|| refuse(Wrong::Malformed))?;
-        let pointer = here
-            .evaluate(asked.context, type_)
-            .driven(work)
-            .map_err(refuse)?;
-        let cell = reader
-            .pointed(pointer)
-            .driven(work)
-            .map_err(refuse)?
-            .ok_or_else(|| refuse(Wrong::Malformed))?;
-        Ok((
-            pointer,
-            cell_stands(here, of, field, cell)
-                .driven_refusing(work, move |wrong| here.refuse(wrong))?,
-        ))
-    };
+    let step = move || field_cell(here, (stated_type, type_), (address_type, field));
     let (pointer, needed) = {
         let (_, (pointer, needed)) = stepped(asked, Budget::new(), step, world).await?;
         (pointer, Array::of(needed, world))
@@ -99,6 +77,33 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let at = At::item(asked, address_type);
     let parts = place(asked, (parts, address, Stands::Binder(at)), world).await?;
     answer(asked, (parts, pointer), world).await
+}
+
+/// The pointer type stated, `type_` of type `stated_type` checked to be a
+/// type, and the types its cell compares with the cell of `field` of the
+/// frame `address_type` points to (`cell_stands`).
+#[waits]
+fn field_cell<'w, 'b>(
+    here: Here<'w, 'b>,
+    (stated_type, type_): (Value, Term),
+    (address_type, field): (Value, u32),
+) -> Result<(Value, Vec<(Context, Value, Value)>), Refusal> {
+    let asked = here.asked;
+    let reader = here.reader();
+    let refuse = move |wrong| here.refuse(wrong);
+    here.sort_level(stated_type).await.map_err(refuse)?;
+    let of = reader
+        .pointed(address_type)
+        .await
+        .map_err(refuse)?
+        .ok_or_else(|| refuse(Wrong::Malformed))?;
+    let pointer = here.evaluate(asked.context, type_).await.map_err(refuse)?;
+    let cell = reader
+        .pointed(pointer)
+        .await
+        .map_err(refuse)?
+        .ok_or_else(|| refuse(Wrong::Malformed))?;
+    Ok((pointer, cell_stands(here, of, field, cell).await?))
 }
 
 /// That `cell` is the cell of the field `field` of the frame of `of`
@@ -217,30 +222,15 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| {
-            here.sort_level(type_type).driven(work)?;
-            here.evaluate(asked.context, term).driven(work)
-        };
+        let step = move || here.type_written(type_type, (asked.context, term));
         let value;
-        (budget, value) = computed(asked, budget, step, world).await?;
+        (budget, (_, value)) = computed(asked, budget, step, world).await?;
         stated = stated.with(value, world);
     }
     let stated = [stated.read(world)[0], stated.read(world)[1]];
-    let reader = here.reader();
+    let _reader = here.reader();
     let type_stated = stated[0];
-    let step = move |work: &mut Work<'_>| {
-        let array = here.weak_head(type_stated).driven(work).map_err(refuse)?;
-        let (_, _, [held, length]) = reader
-            .array_parts(array)
-            .driven(work)
-            .map_err(refuse)?
-            .ok_or_else(|| refuse(Wrong::Malformed))?;
-        if repeated && items_count != 1 {
-            return Err(refuse(Wrong::Malformed));
-        }
-        let length = here.weak_head(length).driven(work).map_err(refuse)?;
-        Ok((array, held, length))
-    };
+    let step = move || array_stated(here, type_stated, (repeated, items_count));
     let (_, (array, held, length)) = stepped(asked, budget, step, world).await?;
     match world.store.node(length) {
         Node::Natural { magnitude, .. } => {
@@ -274,6 +264,29 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
     answer(asked, (parts, array), world).await
 }
 
+/// The array type stated, `type_stated` at its weak head, the type it
+/// holds and its length at its weak head.
+#[waits]
+fn array_stated<'w, 'b>(
+    here: Here<'w, 'b>,
+    type_stated: Value,
+    (repeated, items_count): (bool, usize),
+) -> Result<(Value, Value, Value), Refusal> {
+    let reader = here.reader();
+    let refuse = move |wrong| here.refuse(wrong);
+    let array = here.weak_head(type_stated).await.map_err(refuse)?;
+    let (_, _, [held, length]) = reader
+        .array_parts(array)
+        .await
+        .map_err(refuse)?
+        .ok_or_else(|| refuse(Wrong::Malformed))?;
+    if repeated && items_count != 1 {
+        return Err(refuse(Wrong::Malformed));
+    }
+    let length = here.weak_head(length).await.map_err(refuse)?;
+    Ok((array, held, length))
+}
+
 /// A list of cells seen as an array.
 #[rule]
 pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
@@ -297,20 +310,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let type_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader();
-    let step = move |work: &mut Work<'_>| {
-        here.sort_level(type_type).driven(work).map_err(refuse)?;
-        let array = here
-            .evaluate(asked.context, type_)
-            .driven(work)
-            .map_err(refuse)?;
-        let array = here.weak_head(array).driven(work).map_err(refuse)?;
-        let (_, _, [held, count]) = reader
-            .array_parts(array)
-            .driven(work)
-            .map_err(refuse)?
-            .ok_or_else(|| refuse(Wrong::Malformed))?;
-        Ok((array, held, count))
-    };
+    let step = move || sized_stated(here, (type_type, type_));
     let (budget, (array, held, count)) = stepped(asked, Budget::new(), step, world).await?;
     let stated = {
         let answered = ask(world.infer(here.erased(statement, asked.context))).await?;
@@ -318,10 +318,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let statement_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
-    let step = move |work: &mut Work<'_>| {
-        let known = here.evaluate(asked.context, statement).driven(work)?;
-        here.weak_head(known).driven(work)
-    };
+    let step = move || statement_known(here, statement);
     let (budget, known) = computed(asked, budget, step, world).await?;
     let Node::Waits {
         head: Head::Global(global, _),
@@ -340,27 +337,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let list_type = list_typed.type_(world);
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
     fits(asked, (asked.context, array, list_type), world).await?;
-    let step = move |work: &mut Work<'_>| {
-        let list = here
-            .evaluate(asked.context, cells)
-            .driven(work)
-            .map_err(refuse)?;
-        let statement_type = here
-            .reader()
-            .read_type(statement_type)
-            .driven(work)
-            .map_err(refuse)?;
-        let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
-            return Err(refuse(Wrong::Malformed));
-        };
-        if reader.binders(closure) != 3 {
-            return Err(refuse(Wrong::Malformed));
-        }
-        reader
-            .result_slice(closure, &[held, count, list])
-            .driven(work)
-            .map_err(refuse)
-    };
+    let step = move || cells_proved(here, (cells, statement_type), (held, count));
     let (_, proved) = stepped(asked, budget, step, world).await?;
     let length = {
         let answered = ask(world.check(Asked {
@@ -372,6 +349,68 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let parts = place(asked, (parts, length, Stands::Erased), world).await?;
     answer(asked, (parts, array), world).await
+}
+
+/// What the statement of type `statement_type` proves of the list
+/// `cells`, of `count` cells of `held`.
+#[waits]
+fn cells_proved<'w, 'b>(
+    here: Here<'w, 'b>,
+    (cells, statement_type): (Term, Value),
+    (held, count): (Value, Value),
+) -> Result<Value, Refusal> {
+    let world = here.world;
+    let asked = here.asked;
+    let reader = here.reader();
+    let refuse = move |wrong| here.refuse(wrong);
+    let list = here.evaluate(asked.context, cells).await.map_err(refuse)?;
+    let statement_type = here
+        .reader()
+        .read_type(statement_type)
+        .await
+        .map_err(refuse)?;
+    let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
+        return Err(refuse(Wrong::Malformed));
+    };
+    if reader.binders(closure) != 3 {
+        return Err(refuse(Wrong::Malformed));
+    }
+    reader
+        .result(
+            closure,
+            luminus_rules::Values::of(run, &[held, count, list]),
+        )
+        .await
+        .map_err(refuse)
+}
+
+/// The value of `statement`, at its weak head.
+#[waits]
+fn statement_known<'w, 'b>(here: Here<'w, 'b>, statement: Term) -> Result<Value, Wrong> {
+    let asked = here.asked;
+    let known = here.evaluate(asked.context, statement).await?;
+    here.weak_head(known).await
+}
+
+/// The array type `type_`, of type `type_type` checked to be a type, at
+/// its weak head, the type it holds and its length.
+#[waits]
+fn sized_stated<'w, 'b>(
+    here: Here<'w, 'b>,
+    (type_type, type_): (Value, Term),
+) -> Result<(Value, Value, Value), Refusal> {
+    let asked = here.asked;
+    let reader = here.reader();
+    let refuse = move |wrong| here.refuse(wrong);
+    here.sort_level(type_type).await.map_err(refuse)?;
+    let array = here.evaluate(asked.context, type_).await.map_err(refuse)?;
+    let array = here.weak_head(array).await.map_err(refuse)?;
+    let (_, _, [held, count]) = reader
+        .array_parts(array)
+        .await
+        .map_err(refuse)?
+        .ok_or_else(|| refuse(Wrong::Malformed))?;
+    Ok((array, held, count))
 }
 
 /// The type of a call of the member stated `outer` (`language/memory.md`,
@@ -454,12 +493,19 @@ pub(crate) fn outer_type<'b>(
     let [_, _, field, _] = *world.store.list(question.1) else {
         return Err(refuse(Wrong::Malformed));
     };
-    let step = move |work: &mut Work<'_>| match reader.field_of(field).driven(work)? {
-        Some((record, _)) => reader.type_of(record).driven(work),
-        None => Ok(None),
-    };
+    let step = move || record_type(reader, field);
     let (_, type_) = computed(here.asked, Budget::new(), step, world).await?;
     type_
         .map(TypeAnswer)
         .ok_or_else(|| refuse(Wrong::NotAFieldAddress))
+}
+
+/// The type of the record whose field `field` is the address of; none
+/// where it is no address of a field.
+#[waits]
+fn record_type<'w, 'b>(reader: Reader<'w, 'b>, field: Value) -> Result<Option<Value>, Wrong> {
+    match reader.field_of(field).await? {
+        Some((record, _)) => reader.type_of(record).await,
+        None => Ok(None),
+    }
 }

@@ -59,10 +59,9 @@ use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, ru
 use luminus_structures::Handle;
 
 use crate::World;
-use crate::compile_time::value_form;
 use crate::features::answers::{Hold, hold_of};
 use crate::features::{self, Here};
-use crate::waiting::{Budget, RunFromPlain, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Standing, Wrong};
 
 pub struct Constants;
@@ -119,7 +118,7 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
             continue;
         }
         let context = asked.context;
-        let step = move |work: &mut Work<'_>| world.closed_variable(context, level).driven(work);
+        let step = move || world.closed_variable(context, level);
         let closed;
         (budget, closed) = features::computed(asked, budget, step, world).await?;
         if closed {
@@ -145,10 +144,7 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
         }
     }
     let type_ = world.answer(typed).type_;
-    let step = move |work: &mut Work<'_>| {
-        let value = here.evaluate(asked.context, asked.term).driven(work)?;
-        value_form(here.reader(), value, Some(type_)).driven(work)
-    };
+    let step = move || here.formed(Some(type_));
     features::computed(asked, budget, step, world).await?;
     Ok(())
 }

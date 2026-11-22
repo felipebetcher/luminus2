@@ -29,13 +29,16 @@
 //! (`decided_since`). A call of the member stated `outer` has the type
 //! memory answers (`OuterResult`).
 
-use crate::waiting::RefusingFromPlain;
+use crate::evaluate::Reader;
+use crate::features::memory::OuterResult;
+use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
+use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, SequenceStatement};
 
 use crate::World;
-use crate::compile_time::{chosen_type, value_form};
+use crate::compile_time::chosen_type;
 use crate::computation::{calls_through, parameters_named};
 use crate::features::answers::{
     At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
@@ -47,8 +50,7 @@ use crate::features::{Here, computed, evaluated, never_built, read_type, sort_le
 use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Budget, Work};
+use crate::waiting::Budget;
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Functions;
@@ -85,10 +87,7 @@ pub(crate) fn infer_function_type<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |work: &mut Work<'_>| {
-            let level = here.sort_level(type_type).driven(work)?;
-            Ok((level, here.evaluate(context, binder.type_).driven(work)?))
-        };
+        let step = move || here.type_written(type_type, (context, binder.type_));
         let (level, type_);
         (budget, (level, type_)) = computed(asked, budget, step, world).await?;
         levels = levels.with(level, world);
@@ -101,7 +100,7 @@ pub(crate) fn infer_function_type<'b>(
             running.note(world, false);
         } else if keyed {
             let reader = here.reader_in(context);
-            let step = move |work: &mut Work<'_>| chosen_type(reader, type_).driven(work);
+            let step = move || chosen_type(reader, type_);
             let chosen;
             (budget, chosen) = computed(asked, budget, step, world).await?;
             let mut runs = !chosen;
@@ -275,23 +274,13 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
         let whole = of_member || joins;
-        let step = move |work: &mut Work<'_>| {
-            here.sort_level(type_type)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let type_ = here
-                .evaluate(context, binder.type_)
-                .driven(work)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let closed = function_binder(
+        let step = move || {
+            binder_checked(
                 here,
+                (type_type, context, binder.type_),
                 (binder.constant, asked_key),
                 (expected_kind, whole),
-                context,
-                type_,
             )
-            .driven_refusing(work, move |wrong| here.refuse(wrong))?;
-            Ok((type_, closed))
         };
         let (type_, closed);
         (budget, (type_, closed)) = stepped(asked, budget, step, world).await?;
@@ -299,11 +288,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
-        let step = move |work: &mut Work<'_>| {
-            reader
-                .binder_type_slice(closure, variables.read(world))
-                .driven(work)
-        };
+        let step = move || reader.binder_type_slice(closure, variables.read(world));
         let asked_type;
         (budget, asked_type) = computed(asked, budget, step, world).await?;
         let depth = world.depth(context);
@@ -356,11 +341,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         };
         bound = bound.with(binder, world);
     }
-    let step = move |work: &mut Work<'_>| {
-        reader
-            .result_slice(closure, variables.read(world))
-            .driven(work)
-    };
+    let step = move || reader.result_slice(closure, variables.read(world));
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
@@ -476,13 +457,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
                 || key
                 || matches!(kind, Kind::Erased | Kind::Checked)
                 || matches!(role, Role::Former | Role::Parameter));
-        let step = move |work: &mut Work<'_>| {
-            let type_ = reader
-                .binder_type_slice(closure, values.read(world))
-                .driven(work)?;
-            let erased = read && erased_binder(here.reader(), mark, type_).driven(work)?;
-            Ok((type_, erased))
-        };
+        let step = move || argument_binder((here, reader), (closure, values), (read, mark));
         let (type_, erased_by_binder);
         (budget, (type_, erased_by_binder)) = computed(asked, budget, step, world).await?;
         // The checker computes the argument of a key at a call that is
@@ -538,21 +513,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         (budget, value) = evaluated(asked, budget, (asked.context, argument), world).await?;
         values = values.with(value, world);
     }
-    let step = move |work: &mut Work<'_>| {
-        let given = values.read(world);
-        let value = match join {
-            true => world.store.variable(0),
-            false => here.evaluate(asked.context, function).driven(work)?,
-        };
-        let outer = world
-            .outer_result(reader, asked, (value, given))
-            .driven(work)?;
-        let result = match outer {
-            Some(_) => None,
-            None => Some(reader.result_slice(closure, given).driven(work)?),
-        };
-        Ok((value, outer, result))
-    };
+    let step = move || call_result((here, reader), (join, function), (closure, values));
     let (value, outer, result);
     (budget, (value, outer, result)) = computed(asked, budget, step, world).await?;
     let result = match (outer, result) {
@@ -577,10 +538,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     // A call of a function the checker runs gives a value form where code
     // runs (`constants.rs`).
     if kind == Kind::Checked && asked.standing == Standing::Runs {
-        let step = move |work: &mut Work<'_>| {
-            let value = here.evaluate(asked.context, asked.term).driven(work)?;
-            value_form(here.reader(), value, Some(result)).driven(work)
-        };
+        let step = move || here.formed(Some(result));
         computed(asked, budget, step, world).await?;
     }
     answer(asked, (parts, result), world).await
@@ -665,6 +623,68 @@ fn function_kind(here: Here<'_, '_>, kind: Kind, whole: bool) -> Result<(), Refu
         true => Err(here.refuse(Wrong::KeyOutOfPlace)),
         false => Ok(()),
     }
+}
+
+/// The type of a binder written `type_term` in `context`, its type
+/// `type_type` checked to be a type, and whether the binder is closed, as
+/// `function_binder` says.
+#[waits]
+fn binder_checked<'w, 'b>(
+    here: Here<'w, 'b>,
+    (type_type, context, type_term): (Value, Context, Term),
+    keys: (bool, bool),
+    (kind, whole): (Kind, bool),
+) -> Result<(Value, bool), Refusal> {
+    here.sort_level(type_type)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let type_ = here
+        .evaluate(context, type_term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let closed = function_binder(here, keys, (kind, whole), context, type_).await?;
+    Ok((type_, closed))
+}
+
+/// The type of the next binder of `closure`, the arguments before it
+/// `values`, and whether a binder `read` as erased is one by its `mark`
+/// and type.
+#[waits]
+fn argument_binder<'w, 'b>(
+    (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+    (closure, values): (Closure, Array<Value>),
+    (read, mark): (bool, Option<Class>),
+) -> Result<(Value, bool), Wrong> {
+    let type_ = reader
+        .binder_type(closure, Values::of(run, values.read(here.world)))
+        .await?;
+    let erased = read && erased_binder(here.reader(), mark, type_).await?;
+    Ok((type_, erased))
+}
+
+/// The value of the function of a call, the name of a join point where
+/// `join`, given `values`; the question of its type where it is the
+/// member stated `outer`, or else its result under `closure`.
+#[waits]
+fn call_result<'w, 'b>(
+    (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
+    (join, function): (bool, Term),
+    (closure, values): (Closure, Array<Value>),
+) -> Result<(Value, Option<OuterResult>, Option<Value>), Wrong> {
+    let world = here.world;
+    let given = values.read(world);
+    let value = match join {
+        true => world.store.variable(0),
+        false => here.evaluate(here.asked.context, function).await?,
+    };
+    let outer = world
+        .outer_result(reader, here.asked, (value, given))
+        .await?;
+    let result = match outer {
+        Some(_) => None,
+        None => Some(reader.result_slice(closure, given).await?),
+    };
+    Ok((value, outer, result))
 }
 
 /// Checks a binder of a function, written a key where `written`, against
