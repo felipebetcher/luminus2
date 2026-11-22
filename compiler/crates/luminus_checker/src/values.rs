@@ -214,6 +214,13 @@ pub enum Head {
     /// A cut or a mend (`features/memory/cut.rs`): it gives new tokens, which
     /// nothing opens, of the type its term states.
     Moved(Closure),
+    /// A hole of the engine where it is mentioned, with the values of its
+    /// scope there, as a move waits on its closure: it opens to the term
+    /// the hole stands for, read under them (`holes.rs`).
+    Hole {
+        cell: luminus_rules::Cell,
+        scope: Environment,
+    },
 }
 
 /// A value kept for every rule, with the answers computing it read
@@ -538,6 +545,28 @@ impl Store {
             at = self.environments.get(at.0?).parent;
         }
         at.0.map(|id| self.environments.get(id).value)
+    }
+
+    /// The values of `environment`, outermost first. O(its length).
+    pub fn environment_values(&self, environment: Environment) -> Vec<Value> {
+        let mut values = Vec::new();
+        let mut at = environment;
+        while let Some(id) = at.0 {
+            let node = self.environments.get(id);
+            values.push(node.value);
+            at = node.parent;
+        }
+        values.reverse();
+        values
+    }
+
+    /// `environment` without its `count` innermost values. O(count).
+    pub fn outside(&self, environment: Environment, count: u32) -> Option<Environment> {
+        let mut at = environment;
+        for _ in 0..count {
+            at = self.environments.get(at.0?).parent;
+        }
+        Some(at)
     }
 
     pub fn extend(&self, spine: Spine, elimination: Elimination) -> Spine {

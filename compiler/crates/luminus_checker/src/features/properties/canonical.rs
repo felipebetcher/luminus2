@@ -365,6 +365,19 @@ impl<'w, 'b> Walk<'w, 'b> {
                         visitor = after;
                         Head::Repeated(closure)
                     }
+                    Head::Hole { cell, scope } => {
+                        let values = self.freeze(&store.environment_values(scope));
+                        let mut rebuilt = Environment::EMPTY;
+                        for &value in values {
+                            let (value, after) = self.visit(value, visitor).await?;
+                            visitor = after;
+                            rebuilt = store.push(rebuilt, value);
+                        }
+                        Head::Hole {
+                            cell,
+                            scope: rebuilt,
+                        }
+                    }
                 };
                 let eliminations = self.freeze(&store.eliminations(spine));
                 let mut rebuilt = Spine::NONE;

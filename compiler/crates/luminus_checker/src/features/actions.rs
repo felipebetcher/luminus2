@@ -727,7 +727,7 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
                         })
                 }
                 Head::Join(_) => true,
-                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) => false,
+                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) | Head::Hole { .. } => false,
             }
         }
         _ => false,

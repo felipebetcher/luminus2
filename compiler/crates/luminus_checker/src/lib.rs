@@ -20,6 +20,11 @@
 //! (`computation.rs`). A decided hole is read into a problem of
 //! arithmetic (`reading.rs`) that its certificate refutes
 //! (`certificate.rs`).
+//!
+//! The terms a value reads are those of a source (`sources.rs`): the
+//! block in work, a block it imports, or the store of terms that grows,
+//! whose terms may mention holes of the engine. A value waits on a hole,
+//! and conversion that meets one requires `Unify` (`holes.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
@@ -34,6 +39,7 @@ mod describe;
 mod equality;
 mod evaluate;
 mod features;
+mod holes;
 #[cfg(test)]
 mod known_blocks;
 mod layout;
@@ -142,7 +148,32 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
 
 /// What the machine says of the block, with the counts of its run.
 fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
-    let language = NothingIn::new()
+    let block = world.admitting();
+    let mut machine = Machine::conduct(language(), world, &[asked(block)]);
+    let ending = machine.run(u64::MAX);
+    let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
+    let said = match (ending, machine.verdict(asked(block))) {
+        // A rule told the set of the levels after the block read it whole:
+        // a defect of the checker, not of the block.
+        (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
+        (Ending::Done, Some(Ok(answer))) => {
+            let Settled(table) = Settled::of(answer);
+            let table = world.tables.get(table).clone();
+            (Verdict::Admitted, String::new(), Some(table))
+        }
+        (_, Some(Err(refusal))) => match world.fault_of(met(&machine, refusal)) {
+            Some(fault) => refused(fault),
+            None => (Verdict::Stopped, format!("{refusal:?}"), None),
+        },
+        _ => (Verdict::Stopped, String::new(), None),
+    };
+    (said, machine.counts(), machine.steps_taken())
+}
+
+/// The rules of the language, one feature to a file. The checker gives
+/// no rule to `Unify` (`features/conversion.rs`).
+fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
+    NothingIn::new()
         .fact::<LevelsTold>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {
@@ -220,27 +251,7 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
                 .rule_for::<TupleTypeForm, _, _, _>(tuples::infer_tuple_type)
                 .rule_for::<TupleForm, _, _, _>(tuples::check_tuple)
                 .rule_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
-        });
-    let block = world.admitting();
-    let mut machine = Machine::conduct(language, world, &[asked(block)]);
-    let ending = machine.run(u64::MAX);
-    let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
-    let said = match (ending, machine.verdict(asked(block))) {
-        // A rule told the set of the levels after the block read it whole:
-        // a defect of the checker, not of the block.
-        (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
-        (Ending::Done, Some(Ok(answer))) => {
-            let Settled(table) = Settled::of(answer);
-            let table = world.tables.get(table).clone();
-            (Verdict::Admitted, String::new(), Some(table))
-        }
-        (_, Some(Err(refusal))) => match world.fault_of(met(&machine, refusal)) {
-            Some(fault) => refused(fault),
-            None => (Verdict::Stopped, format!("{refusal:?}"), None),
-        },
-        _ => (Verdict::Stopped, String::new(), None),
-    };
-    (said, machine.counts(), machine.steps_taken())
+        })
 }
 
 /// What refused the block: a conflict, where a requirement met it, is the

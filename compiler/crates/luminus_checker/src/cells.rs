@@ -592,6 +592,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                             closures.push(store.statement_closure(statement).closure);
                         }
                         Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
+                        Head::Hole { scope, .. } => {
+                            parts.extend(store.environment_values(scope));
+                        }
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

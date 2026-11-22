@@ -208,6 +208,7 @@ impl World<'_> {
                     Head::Join(_) => "join".to_owned(),
                     Head::Repeated(_) => "repeated".to_owned(),
                     Head::Moved(_) => "moved".to_owned(),
+                    Head::Hole { .. } => "hole".to_owned(),
                     Head::Cast(cast) => format!(
                         "cast({}, {}, {})",
                         self.written(cast.from, depth, fuel - 1),

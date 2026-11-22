@@ -28,9 +28,13 @@ pub struct World<'b> {
     /// The store of terms that grows, read as `Source::Written`
     /// (`sources.rs`).
     pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
+    /// Whether each value asked mentions a hole (`holes.rs`).
+    pub(crate) hole_mentions: crate::holes::Mentions,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     pub(crate) compares: Interned<crate::features::conversion::Compare>,
+    /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
+    pub(crate) unifies: Interned<crate::values::ReadUnder<(Value, Value)>>,
     pub(crate) typed: Interned<TypedNode>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
@@ -88,9 +92,11 @@ impl<'b> World<'b> {
             order,
             store: Store::new(),
             written: luminus_terms::GrowingTerms::new(),
+            hole_mentions: crate::holes::Mentions::default(),
             contexts: Interned::new(),
             asked: Interned::new(),
             compares: Interned::new(),
+            unifies: Interned::new(),
             typed: Interned::new(),
             reached: Interned::new(),
             held: Interned::new(),
@@ -782,6 +788,9 @@ impl World<'_> {
                         Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
                         Head::Repeated(closure) | Head::Moved(closure) => {
                             in_closure(closure, 0, &mut stack)?;
+                        }
+                        Head::Hole { scope, .. } => {
+                            stack.extend(store.environment_values(scope));
                         }
                     }
                     for elimination in store.eliminations(spine) {

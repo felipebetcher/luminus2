@@ -16,20 +16,29 @@
 //! the engine (`table.rs`, `LevelsTold`), which the block's table holds
 //! or refuses. No need is searched.
 //!
-//! Time: one comparison, then one tell of what it needs.
+//! A comparison that meets a hole whose head it did not read needs the
+//! two values it met there to be one (`holes.rs`): the rule requires the
+//! question `Unify` of each such pair, with all it was read under. The
+//! checker gives `Unify` no rule: a block of finished terms never asks
+//! it, and whoever writes terms with holes answers it.
+//!
+//! Time: one comparison, then one tell of what it needs and one
+//! requirement for each pair it met at a hole.
 
 use luminus_rules::Root;
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, rule, tells, waits,
+    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, require, rule, tells,
+    waits,
 };
 use luminus_structures::Handle;
 
 use crate::World;
-use crate::convert::{Comparing, Comparison, Levels};
+use crate::convert::{Comparing, Comparison, Levels, Need};
 use crate::evaluate::Reader;
 use crate::features::Here;
+use crate::holes::Holes;
 use crate::table::{LevelsTold, ToldSet};
-use crate::values::Value as Valued;
+use crate::values::{ReadUnder, Value as Valued};
 use crate::waiting::{Budget, waited};
 use crate::world::{Asked, Context, Wrong};
 
@@ -115,6 +124,42 @@ impl World<'_> {
     }
 }
 
+/// That two values are one, read where a comparison met them, one at
+/// least a hole whose head it did not read (`holes.rs`): what a
+/// comparison that meets a hole requires.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Unify(Handle<ReadUnder<(Valued, Valued)>>);
+
+impl RuleValue for Unify {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Unify {
+        Unify(Handle::of(id))
+    }
+}
+
+impl Question for Unify {
+    type Answer = ();
+    type Owner = Conversion;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+impl World<'_> {
+    /// That two values are one, read under all `pair` is read under.
+    pub(crate) fn unify(&self, pair: ReadUnder<(Valued, Valued)>) -> Unify {
+        Unify(self.unifies.intern(pair))
+    }
+
+    /// The two values a `Unify` asks to be one, with all they are read
+    /// under.
+    pub fn unified(&self, question: Unify) -> ReadUnder<(Valued, Valued)> {
+        *self.unifies.get(question.0)
+    }
+}
+
 /// That the comparison holds, and what that needs.
 #[rule]
 pub(crate) fn compare<'w, 'b>(question: Compared, world: &'w World<'b>) -> Result<(), Refusal> {
@@ -127,7 +172,13 @@ pub(crate) fn compare<'w, 'b>(question: Compared, world: &'w World<'b>) -> Resul
     } = *world.compares.get(question.0);
     let asked = world.asked(at);
     let needs = compared(asked, (context, found, expected, comparison), world).await?;
-    tell(needs, world).await
+    tell(world.told_of(asked, needs.read(&world.kept)), world).await?;
+    for index in indices(0..needs.read(&world.kept).len()) {
+        if let Need::Unify(pair) = needs.read(&world.kept)[index] {
+            require(world.unify(pair), &[], ()).await;
+        }
+    }
+    Ok(())
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,
@@ -137,7 +188,7 @@ fn compared<'w, 'b>(
     asked: Asked,
     (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
     world: &'w World<'b>,
-) -> Result<Option<ToldSet>, Refusal> {
+) -> Result<Array<Need>, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
@@ -145,7 +196,6 @@ fn compared<'w, 'b>(
         let region = root.region();
         root.begin(held(
             reader.in_run(region),
-            asked,
             depth,
             (found, expected),
             comparison,
@@ -161,21 +211,17 @@ fn compared<'w, 'b>(
     })
 }
 
-/// What the comparison of `found` with `expected` needs, told by the
-/// question `asked`, where it holds.
+/// What the comparison of `found` with `expected` needs, where it holds.
 #[waits]
 fn held<'w, 'b>(
     reader: Reader<'w, 'b>,
-    asked: Asked,
     depth: u32,
     (found, expected): (Valued, Valued),
     comparison: Comparison,
-) -> Result<Option<Option<ToldSet>>, Wrong> {
-    let same = Comparing::new(reader, Levels::Told)
+) -> Result<Option<Array<Need>>, Wrong> {
+    Comparing::new(reader, Levels::Told, Holes::Require)
         .same(Array::new(), &[], depth, (found, expected), comparison)
-        .await?;
-    let world = reader.world;
-    Ok(same.map(|needs| world.told_of(asked, needs.read(&world.kept))))
+        .await
 }
 
 #[cfg(test)]

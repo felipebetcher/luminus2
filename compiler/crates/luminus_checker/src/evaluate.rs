@@ -37,6 +37,7 @@ use luminus_rules::{Chain, InRun, Region, waits};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
+use crate::holes::{Holes, keeps};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
@@ -150,13 +151,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let mark = self.read_mark();
         let value = self.evaluate_form(closure).await?;
-        store.evaluations.fill(
-            key,
-            Kept {
-                value,
-                reads: self.read_since(mark),
-            },
-        );
+        let reads = self.read_since(mark);
+        if keeps(self.world, reads) {
+            store.evaluations.fill(key, Kept { value, reads });
+        }
         Ok(value)
     }
 
@@ -315,9 +313,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 head: Head::Moved(closure),
                 spine: Spine::NONE,
             }),
-            Form::Unknown { .. } => {
-                return Err(Wrong::Unread(block.tag(term)));
-            }
+            Form::Unknown { unknown, under } => self.hole(unknown, under, environment)?,
         })
     }
 
@@ -821,6 +817,14 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// for each it opened to, each with the answers its own opening read.
     #[waits]
     pub fn weak_head(self, value: Value) -> Result<Value, Wrong> {
+        self.weak_head_where(value, Holes::Wait).await
+    }
+
+    /// `value` opened as `weak_head` opens it, a hole at its head read
+    /// as `holes` says: through, or not at all (`holes.rs`). A head that
+    /// read a hole or stopped at one is not kept.
+    #[waits]
+    pub(crate) fn weak_head_where(self, value: Value, holes: Holes) -> Result<Value, Wrong> {
         let store = self.store();
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);
@@ -833,9 +837,19 @@ impl<'w, 'b> Reader<'w, 'b> {
         // The values opened past `value`, each with where its reads began.
         let mut opened = Chain::EMPTY;
         let mut at = value;
-        while let Some(next) = self.open(at).await? {
+        while let Some(next) = self.open_where(at, holes).await? {
             at = next;
             opened = opened.with(self, (at, self.read_mark()));
+        }
+        let stopped = matches!(
+            store.node(at),
+            Node::Waits {
+                head: Head::Hole { .. },
+                ..
+            }
+        );
+        if stopped || !keeps(self.world, self.read_since(mark)) {
+            return Ok(at);
         }
         for (each, from) in opened.last_first() {
             let key = self.under(each);
@@ -861,6 +875,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// further.
     #[waits]
     pub fn open(self, value: Value) -> Result<Option<Value>, Wrong> {
+        self.open_where(value, Holes::Wait).await
+    }
+
+    /// `value` opened one step, as `open` opens it, a hole at its head
+    /// read as `holes` says.
+    #[waits]
+    fn open_where(self, value: Value, holes: Holes) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Node::Waits { head, spine } = store.node(value) else {
             return Ok(None);
@@ -879,6 +900,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Cast(cast) => self.cast_opened(cast, spine).await?,
             Head::Join(statement) => self.join_opened(statement, spine).await?,
             Head::Repeated(_) | Head::Moved(_) => None,
+            Head::Hole { cell, scope } => {
+                return match holes {
+                    Holes::Wait => self.hole_opened(cell, scope, spine).await.map(Some),
+                    Holes::Require => Ok(None),
+                };
+            }
         };
         match opened {
             Some(opened) => Ok(Some(opened)),
