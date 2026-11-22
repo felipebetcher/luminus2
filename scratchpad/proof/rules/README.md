@@ -162,26 +162,37 @@ The table above is of `../Machine.v` at `f141ee57`, where a hole was a
 cell filled once. Since the holes became a store of equations, the
 files build to `Alike.v`, and `Respect.v` stops at `told_in_alike`. The
 order theorems then need:
-- `alike` comparing a layer's owned facts by their latest value and its
-  equations as a multiset, as the search's fingerprint does;
+- `alike` comparing a layer's owned facts by their latest value, its
+  equations as a multiset, and its obligations as a multiset, each with
+  its equations as a multiset. The search merges only machines that are
+  the same but for the order of lists and of an owned fact's values, and
+  checks the rest: two machines reached that are alike so step to alike
+  machines and end alike (`alike_steps`);
 - the invariants of `wf` about a layer's facts (`layers_home`,
   `layers_on_way`, `consistent`, `reads_join`) stated of owned facts,
   and two of the equations: each names only holes made around its
-  layer, and the layers a read joins never disagree (a frame or a round
-  whose equations the store around refutes has failed);
-- unification over terms of finite size (`shape_of` well founded): what
-  a store gives (a clash, the head a hole leads to, whether the hole a
-  read leads to is made inside a group, entailment, a script's verdict)
-  depends on the multiset of its equations alone, and only grows with
-  it; and from the size, a fuel that never runs out in place of
-  `unify_fuel`;
-- what a blocked read or a script waits on, read as a set: `AtLeast` of
-  a hole is stable against a group where some hole its residual binds
-  is made inside the group, a script where every one is. Machine.v takes
-  the first, which follows the order of the equations and of the groups;
+  layer, and the layers a read joins, with the obligations around, have
+  a unifier at the end of every step (a frame, a linked round or a group
+  that owes, that the store around refutes, has failed);
+- unification over terms of finite size (`shape_of` well founded), over
+  variables that are a hole and the runs of the obligation that binds
+  it: what a set of equations and obligations gives (a clash, the head a
+  hole leads to, the holes the bindings a read or a script lacks name,
+  entailment, whether they agree) depends on the multisets alone, and
+  only grows with them; and from the
+  size, a fuel that never runs out in place of `unify_fuel`;
+- what a blocked read or a script waits on is read as a set, which
+  Machine.v does: `AtLeast` of a hole is stable against a group where
+  some hole its missing bindings name is made inside the group, a script
+  where every one is. Which hole of two is bound follows the order of
+  the equations; that both are named does not;
 - the case analyses by fact of `DiamondTasks.v`, `DiamondGroups.v` and
   `DiamondRounds.v` redone over the store, with the failure of a refuted
-  frame or round at the end of a step.
+  frame, linked round or owing group at the end of a step, and two new
+  cases: a run cleared leaves its obligation where it was linked (it is
+  the same from alike machines, its runs named by the round's group and
+  what the run assumed, not by a count), and a group kept moves what it
+  owes into the group around.
 
 ## Facts read whole
 

@@ -169,22 +169,28 @@ is the finding, and is made smaller, not given longer. It runs:
 The full sweeps below, with local confluence on every pair, run only
 when a machine is handed to the prover as final, at `nice`.
 
-On Machine.v at the commit of this text, 48 seconds:
+On Machine.v at the commit of this text, 115 seconds, over the minute
+the check is given: every state reached is fingerprinted twice (as it
+is, and alike) for `alike_steps`, and keeping the order of equations
+merges fewer states.
 
 | Part | Systems | States | Pairs | Seconds |
 |---|---|---|---|---|
-| build | | | | 1 |
-| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | 9 |
-| named programs | 17 | 6.7k | 18,924 | 0.4 |
-| witnesses in their own language | 7 | 225 | 151 | 0.0 |
-| family verbs | 46 | 38k | | 0.6 |
-| family blocks | 625 | 199k | | 2.2 |
-| family trials | 1,200 | 91k | | 0.4 |
-| family nested | 1,626 | 231k | | 2.1 |
-| family rounds | 160 | 13k | | 0.1 |
-| family witness | 140 | 101k | 328,274 | 6.2 |
-| family bare | 480 | 119k | 212,928 | 4.3 |
-| random, seed 1 | 240 | 155k | 600,269 | 20.8 |
+| build | | | | 2 |
+| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | 13 |
+| named programs | 23 | 7.6k | 20,233 | 0.8 |
+| witnesses in their own language | 8 | 246 | 151 | 0.0 |
+| facts read whole | 9 | 1.1k | 2,593 | 0.1 |
+| holes as a store of equations | 35 | 25k | 108,117 | 2.5 |
+| holes, random | 60 | 69k | 378,509 | 14.9 |
+| family verbs | 46 | 38k | | 2.0 |
+| family blocks | 625 | 199k | | 7.9 |
+| family trials | 1,200 | 91k | | 1.5 |
+| family nested | 1,626 | 231k | | 8.6 |
+| family rounds | 160 | 13k | | 0.3 |
+| family witness | 140 | 101k | 328,274 | 13.8 |
+| family bare | 480 | 119k | 212,928 | 9.3 |
+| random, seed 1 | 200 | 133k | 539,962 | 38.7 |
 
 Nothing failed. On 4eaeac61 the random search found two defects, each
 now a named program:
@@ -193,6 +199,13 @@ now a named program:
 - a block waits on a name's cell, which no step tells: likewise.
 A block's facts are now made in its group, and a cell no step can tell
 counts as stable to wait on.
+
+`SEED=2 DRAWS=1000` finds one system left undecided in every order,
+on this Machine.v and on the one before the holes' rounds changed:
+`block0 := ask AtLeast own1.1 1 (ok -> Refused 1 | no -> Ok 2); block1
+:= ask AtLeast own0.0 2 (ok -> Ok 1 | no -> Refused 1)`, each in a try.
+Each block waits on a fact of the other, which has not left, so neither
+group is stable and nothing refuses either. It is open.
 
 ## The design against the machine (`wide.ml`)
 
@@ -210,9 +223,18 @@ The alphabet adds these to the one above:
 - trials inside trials.
 
 M is run in every order of its steps. Each state reached is kept by a
-fingerprint (its parts as bytes, each list sorted, each layer read as the
-facts it holds), so an order that meets a state already seen stops
-there. With `CONFLUENCE=1`, two more checks run from every state reached
+fingerprint, so an order that meets a state already seen stops there.
+The fingerprint is the state's parts as bytes, each list sorted, each
+layer read as the latest value of each fact a block owns and its
+equations in the order it holds them: two states share one only where
+the order theorems say they step alike (lists as multisets, an owned
+fact by its latest value). No theorem says so yet of the equations, so
+their order is kept; `FINGERPRINT=exact` merges only states equal as
+data. Local confluence compares states alike, a layer's equations and
+the obligations read as multisets, which is what the order proofs over
+the holes' store are to show, and every run checks it: two states
+reached that are alike but not the same step to alike states and end
+alike (`alike_steps`). With `CONFLUENCE=1`, two more checks run from every state reached
 (rules/Independence.v):
 - `local_confluence`: two enabled steps meet again within one step each,
   the log left out;
@@ -383,35 +405,81 @@ the producer's own hole and reduced once the holes it reads have heads,
 and attempts: holes made in them against holes made outside, kept,
 refused, refused as stuck, producers inside on holes made inside or
 outside; a reader in a frame inside the frame that made a hole bound to
-it, beside a tell outside of the hole it is bound to (8, 8b); a round
-whose own equation of a hole made outside it its frame refutes (9). At random (`DRAWS`, 400 by default, seed 7): three holes, two
-producers of one or two equations of atoms, `List`, `Pair` and the
-holes; half read a head after them, against a reference unifier; half
-add a hole made in an attempt and two producers inside it, with no
-verdict asked but one in every order.
+it, beside a tell outside of the hole it is bound to (8, 8b); and
+rounds (9 to 9g), below. At random (`DRAWS`, 400 by default, seed 7):
+three holes, two producers of one or two equations of atoms, `List`,
+`Pair` and the holes; half read a head after them, against a reference
+unifier; half add a hole made in an attempt and two producers inside
+it, with no verdict asked but one in every order.
 
-On 1,000 random programs and those by hand:
-one verdict in every order and the expected one, 6.0 million pairs of
-steps each meeting within one step each, the invariants on 1.05
-million states, 12 programs cut short at 5,000 states. The checks fail
-where they should: a `Final` of a hole that gives the value it is bound
-to in place of its head ends two ways on "the reader of `?a`"; without
-the occurs check the cycles do not end. Two orientations end two ways:
-binding the hole local to the reader's frame where Machine.v binds the
-one made deeper, 8 and 8b answer in one order and are refused as stuck
-in another (the read waited on a hole made inside the frame while the
-hole bound to it, made outside, could still be told). `HOLE=8` runs
-only the programs whose name starts so.
+The rounds, q25 asking itself from 0, each run of it on the holes the
+try made:
 
-9 fails: it answers 3 in some orders and 4 in others, where Design.v
-refuses it. The round reads, through `?x = ?u` and its frame's `?u =
-?y`, its own `?y = Bool`, which its frame then refutes by `?u = Nat`; it
-is run again from what it read, and the next round tells nothing of
-`?y`, so nothing meets the refutation. Which head it read follows
-whether `?u = Nat` or `?u = ?y` came first (`store_of` passes over the
-later of two equations that disagree), and the order of its read and
-the frame's tells. A round's reads see what it says of holes made
-outside it, which a read of an owned fact never does.
+| Program | Verdict |
+|---|---|
+| 9: the round tells `?y = Bool` and reads its own `?x` through `?x = ?u`; the frame tells `?u = ?y` and `?u = Nat` | refused |
+| 9b: the round tells `?y = Bool`, which nothing else binds, and runs again | `Bool` |
+| 9c: its first run tells `?y = Bool`, its second `?y = Nat`, no read of it seeing `?y` | `Nat` |
+| 9g: the same, the first run reading `?y` through `?x = ?y` of its own `?x` | refused |
+| 9d: the first run tells `?x = ?u` and `?x = Bool`, the second `?x = Nat` of its own `?x`, made at the same place | the round's answer |
+| 9e: the same, the frame telling `?u = Nat` | refused |
+| 9f: the round reads its own `?x` through `?x = ?u`, the frame telling `?u = Nat` | `Nat` |
+
+Design.v gives the same verdicts but on 9g, which it answers: its next
+run starts from the store before the round.
+
+On Machine.v at the commit of this text, the programs by hand and 400
+at random, in 2 minutes: one verdict in every order and the expected
+one, 3.16 million pairs of steps each meeting within one step each,
+191,250 pairs of states alike but not the same, each stepping alike,
+the invariants on 569,466 states, 36 programs cut short at 5,000
+states. The checks fail where they should: a `Final` of a hole that
+gives the value it is bound to in place of its head ends two ways on
+"the reader of `?a`"; without the occurs check the cycles do not end.
+Two orientations end two ways: binding the hole local to the reader's
+frame where Machine.v binds the one made deeper, 8 and 8b answer in one
+order and are refused as stuck in another (the read waited on a hole
+made inside the frame while the hole bound to it, made outside, could
+still be told). `HOLE=8` runs only the programs whose name starts so.
+
+### States merged by their equations as a multiset
+
+Up to `16a5620c` the fingerprint read a layer's equations as a
+multiset, so the search took two machines whose layers held the same
+equations in another order as one. On the machine of that commit,
+keeping their order finds nothing more than 9, which failed already:
+569,375 states in place of 427,482, 2 minutes 24 seconds in place of
+95 seconds, and `alike_steps` fails on 9 alone (9 of 191,259 pairs:
+machines alike but for the order of the frame's `?u = Nat` and `?u =
+?y` read different heads, since `store_of` passes over the later of two
+equations that disagree).
+
+### Rounds
+
+A round's tells of the holes are judged against the round alone, yet a
+read of a hole it made sees, through them, what it told of holes made
+outside it, and its answer seeds the next run. In 9 the frame refuted
+the round's `?y = Bool` only after the run that read it was cleared,
+so nothing met the refutation, and the block answered 3 or 4 by order.
+Three rules were built and run on every program of the quick check:
+
+| Rule | Order-free | Refuses where Design.v answers |
+|---|---|---|
+| (a) a round runs again only once the store around entails what it told of holes made outside it | yes | 9b, 9c, 9d, 9g; 64 `bare` systems, every one a round that tells the hole and runs again, refused as stuck |
+| (b) a read inside a round of a hole it made does not see its equations that name a hole made outside it | yes | 9f, 9g: any round that reads a hole of its own through a hole made outside it, refused as stuck; it answers 9e, which Design.v refuses |
+| (c) a run whose tells link a hole it made to one made outside it leaves them as an obligation; the round fails where the store around refutes what it tells so or owes | yes | 9g: a linked run's tells that a later run contradicts |
+
+Machine.v takes (c). Without obligations, failing a round at once where
+the store refutes what it told is not order-free: 8 `bare` systems end
+two ways and 352 pairs do not meet, since a run cleared first leaves
+nothing to refute. (c) first kept every cleared run's tells; that
+refused 24 `bare` systems Design.v answers (a round that tells the
+hole what it assumes of itself, its runs telling two values), whose
+runs no read could see: their tells now go with them, as in Design.v.
+The obligation binds the holes its run made as its own, named by the
+round's group and what the run assumed: the next run makes its holes
+at the same places, and 9d is answered, not refused, only because the
+two are kept apart.
 
 ## `Asks` against its derived form (`asks.ml`)
 

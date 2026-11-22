@@ -120,15 +120,30 @@ let ending_of blocks (m : machine) =
     fault = is_faulted m }
 
 (* A state's fingerprint: its parts as bytes, closures with what they
-   hold, each list sorted and each layer read as the facts it holds. *)
-let fingerprint ?(log = true) (m : machine) =
+   hold, each list sorted, each layer read as the latest value of each
+   fact a block owns and its equations in the order it holds them. The
+   search merges two machines only where they share it: where the order
+   theorems say they step alike (rules/Independence.v, `alike`), lists as
+   multisets and an owned fact by its latest value. Of the equations no
+   such theorem is proved, so their order is kept. `FINGERPRINT=exact`
+   merges only machines equal as data.
+
+   With [alike], a layer's equations are read as a multiset, and an
+   obligation's too: what the order proofs over the holes' store are to
+   show is alike. Local confluence meets up to it, and every two
+   machines reached that are alike so but not the same must step to
+   alike machines (`alike_steps`). *)
+let exact = Sys.getenv_opt "FINGERPRINT" = Some "exact"
+let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
+  if exact && not alike then Digest.string (s (m.tasks, m.groups, m.awaiting, m.items, m.aside, m.verdicts, if log then m.said else [])) else
   let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
-  (* a layer: the latest value of each fact a block owns, and every
-     equation of the holes, as a multiset *)
+  let made_eqs l = List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l in
   let layer l = latest (List.filter (fun (f, _) -> match fact_of_code f with Owned _ -> true | Made _ -> false) l)
-                @ List.sort compare (List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l) in
-  let group g = { g with layer = layer g.layer; made = List.sort compare g.made } in
+                @ (if alike then List.sort compare (made_eqs l) else made_eqs l) in
+  let owed o = match o with Owed (r, e, d) -> Owed (r, (if alike then List.sort compare e else e), List.sort compare d) in
+  let group g = { g with layer = layer g.layer; made = List.sort compare g.made;
+                         owes = List.sort compare (List.map owed g.owes) } in
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
                     sorted Fun.id m.aside, List.sort compare m.verdicts,
                     if log then sorted Fun.id m.said else []))
@@ -215,7 +230,7 @@ let classes : (string * string * string, (int array * string option array)) Hash
 let classify l sys (m : machine) =
   let steps = labelled l m in
   let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m' in
-  let fp = fingerprint ~log:false in
+  let fp = fingerprint ~log:false ~alike:true in
   let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
   let arr = Array.of_list (List.combine steps here) in
   Array.iteri (fun i ((ka, ga, _), (fa, na)) -> Array.iteri (fun j ((kb, gb, _), (fb, nb)) ->
@@ -238,13 +253,13 @@ let faulted_pairs = ref 0
 let check_confluence l sys m es =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
   let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m in
-  let reach m' = fingerprint ~log:false m' :: List.map (fingerprint ~log:false) (next m') in
+  let reach m' = fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
   let reached = List.map reach es in
   (* every machine within [k] steps of [m'], by fingerprint *)
   let within_steps k m' =
     let seen = Hashtbl.create 64 in
     let rec go d ms = if d <= k then begin
-        let fresh = List.filter (fun x -> let f = fingerprint ~log:false x in
+        let fresh = List.filter (fun x -> let f = fingerprint ~log:false ~alike:true x in
                                           if Hashtbl.mem seen f then false else (Hashtbl.add seen f (); true)) ms in
         go (d + 1) (List.concat_map next fresh) end in
     go 0 [ m' ]; seen in
@@ -791,6 +806,10 @@ let dump_system sys was_cut =
       end
   | _ -> ()
 
+(* `alike_steps`: two machines reached, alike but not the same, step to
+   alike machines and end alike. The first machine of each class is kept
+   with what it steps to. *)
+let alike_steps = ref (0, 0, None)
 let checking = ref (Sys.getenv_opt "CONFLUENCE" <> None)
 let cap = ref 1_000_000
 (* Every ending of every order, and whether the search was cut short. *)
@@ -798,7 +817,7 @@ let rec explore sys blocks order start = explore_with (lang sys) (lazy (show_sys
 and explore_with l name sys blocks order start =
   dumped := [];
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-  let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false in
+  let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false and classes = Hashtbl.create 256 in
   let rec go m depth =
     if depth > 2000 || Hashtbl.length seen >= !cap then cut := true
     else begin
@@ -806,7 +825,17 @@ and explore_with l name sys blocks order start =
       if not (Hashtbl.mem seen k) then begin
         Hashtbl.add seen k ();
         check_invariants ~l name m;
-        match Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m with
+        let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m in
+        let a = fingerprint ~alike:true m in
+        let after = (List.sort_uniq compare (List.map (fingerprint ~alike:true) next),
+                     if next = [] then Some (ending_of blocks m) else None) in
+        (match Hashtbl.find_opt classes a with
+         | None -> Hashtbl.add classes a after
+         | Some before ->
+             let runs, fails, first = !alike_steps in
+             let ok = before = after in
+             alike_steps := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (Lazy.force name))));
+        match next with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                 let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped
         | es ->
@@ -920,6 +949,11 @@ let report () =
        if fails > 0 then
          Printf.printf "    of those, met within k steps each (k = 2..12, then not within 12): %s\n"
            (String.concat " " (List.map (fun k -> string_of_int farther.(k)) [2;3;4;5;6;7;8;9;10;11;12;13]));
+       match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
+  (match !alike_steps with
+   | (0, _, _) -> ()
+   | (pairs, fails, first) ->
+       Printf.printf "  %-52s %9d pairs, %6d failures\n" "alike machines step alike" pairs fails;
        match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
   (match !stays with
    | (0, _, _) -> ()
@@ -1371,6 +1405,36 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok 0 -> on (fun u y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))))
          | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
+    "9b. a round tells ?y = Bool of a hole made outside it that nothing else binds, and runs again: kept, ?y = Bool, as in Design.v",
+    [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok _ -> on (fun _ y _ -> tell y bool (ret 4)) | Refused d -> Ret (Refused d))) ], Answers bool;
+    "9c. a round's first run tells ?y = Bool of a hole made outside it, its second ?y = Nat: no read of the round sees ?y, so ?y = Nat, as in Design.v",
+    [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun _ y _ -> tell y bool (ret 4))
+         | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Answers nat;
+    "9g. the same, the first run reading ?y = Bool through ?x = ?y of its own ?x: refused, where Design.v forgets the first run",
+    [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun _ y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x y (head x ret))))
+         | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+    "9d. a first run tells ?x = ?u and ?x = Bool of its own ?x, the second ?x = Nat of its own ?x at the same place: the two are not one hole, kept",
+    [ (10, try_ (giving 2 [] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (ret 4))))
+         | Ok x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)) | Refused d -> Ret (Refused d))) ], Answers 4;
+    "9e. the same, and ?u = Nat beside the round, which refutes what its first run told: refused",
+    [ (10, try_ (giving 2 [ 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+      (21, eq (fun u _ _ -> tell u nat));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (ret 4))))
+         | Ok x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+    "9f. a round reads its own ?x through ?x = ?u, and ?u = Nat beside it: Nat, as in Design.v",
+    [ (10, try_ (giving 2 [ 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+      (21, eq (fun u _ _ -> tell u nat));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok _ -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))) | Refused d -> Ret (Refused d))) ], Answers nat;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
@@ -1603,11 +1667,11 @@ let rec product = function
 let failures () =
   let f (_, x, _) = x in
   [ ("3 every order", c3.fails); ("4 more facts", c4.fails); ("5 undecided", c5.fails); ("7 stuck log", c7w.fails);
-    ("freezing as expected", cf.fails); ("holes as expected", ch.fails); ("invariants", f !broken); ("local confluence", f !confluence); ("settled stays", f !stays);
+    ("freezing as expected", cf.fails); ("holes as expected", ch.fails); ("invariants", f !broken); ("local confluence", f !confluence); ("alike steps", f !alike_steps); ("settled stays", f !stays);
     ("A and M differ", !differ); ("cut short", !cut) ]
 let firsts () =
   let f (_, _, x) = x in
-  List.filter_map Fun.id [ c3.first; cf.first; ch.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !stays; !first_diff ]
+  List.filter_map Fun.id [ c3.first; cf.first; ch.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !alike_steps; f !stays; !first_diff ]
 
 (* One part of the quick check: what it ran, what failed, how long. *)
 let part name (run : unit -> int) =
@@ -1663,12 +1727,13 @@ let smaller w =
 
 (* Whether checking [sys] adds a failure; the counts are put back. *)
 let fails_on sys =
-  let saved = (c3.fails, c4.fails, c5.fails, c7w.fails, !broken, !confluence, !stays, !differ, !cut) in
+  let saved = (c3.fails, c4.fails, c5.fails, c7w.fails, !broken, !confluence, !stays, !differ, !cut, !alike_steps) in
   let before = failures () in
   check_system sys;
   let failed = List.exists2 (fun (k, a) (_, b) -> k <> "cut short" && b > a) before (failures ()) in
-  let (a, b, c, d, e, f, g, h, i) = saved in
+  let (a, b, c, d, e, f, g, h, i, j) = saved in
   c3.fails <- a; c4.fails <- b; c5.fails <- c; c7w.fails <- d; broken := e; confluence := f; stays := g; differ := h; cut := i;
+  alike_steps := j;
   failed
 
 (* A failing system made as small as it goes on failing. *)
@@ -1683,7 +1748,8 @@ let random_search seed count =
   let shrunk = ref None in
   for _ = 1 to count do
     let sys = random_system st in
-    if !shrunk = None && fails_on sys then shrunk := Some (shrink sys) else check_system sys
+    if !shrunk = None && fails_on sys then shrunk := Some (shrink sys);
+    check_system sys
   done;
   (match !shrunk with Some sys -> Printf.printf "  smallest failing: %s\n" (show_sys sys) | None -> ());
   Printf.printf "  %d cut short at %d states\n" (!cut - cuts) !cap;
@@ -1711,6 +1777,8 @@ let report_holes () =
     (match ch.first, c3.first with Some f, _ | None, Some f -> "\n  first: " ^ f | _ -> "");
   let (p, f, first) = !confluence in
   Printf.printf "local confluence: %d pairs, %d failed%s\n" p f (match first with Some x -> "; first in: " ^ x | None -> "");
+  let (p, f, first) = !alike_steps in
+  Printf.printf "alike machines step alike: %d pairs, %d failed%s\n" p f (match first with Some x -> "; first in: " ^ x | None -> "");
   let (r, f, first) = !broken in
   Printf.printf "invariants: %d states, %d failures%s\n" r f (match first with Some x -> "; first in: " ^ x | None -> "")
 
