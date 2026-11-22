@@ -2,10 +2,12 @@
 //! equality): that a type fits where another is asked (`fits_where`), that
 //! two values are one (`same_as`), and what the comparison needs.
 //!
-//! A comparison is a question its caller requires, as it requires that a
-//! type fits its class (`properties`, `Fits`): a mismatch is a conflict of
-//! the attempt, which no rule sees. The refusal the comparison gave stays
-//! in the engine's log, and is the block's fault (`lib.rs`, `met`). A rule
+//! A comparison is a computation its caller requires (`require_that`), as
+//! it requires the question that a type fits its class (`properties`,
+//! `Fits`): a mismatch is a conflict of the attempt, which no rule sees.
+//! It runs in place, on its caller's frame, and nothing of it is kept for
+//! another caller. The refusal the comparison gave stays in the engine's
+//! log, and is the block's fault (`lib.rs`, `met`). A rule
 //! that tests whether two values are one compares in place
 //! (`convert.rs`), and reads the answer.
 //!
@@ -27,8 +29,8 @@
 
 use luminus_rules::Root;
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, require, rule, tells,
-    waits,
+    Array, Feature, Question, Refusal, Rule, Value as RuleValue, ValueId, indices, require, rule,
+    tells, waits,
 };
 use luminus_structures::Handle;
 
@@ -57,70 +59,25 @@ fn tell<'w, 'b>(told: Option<ToldSet>, world: &'w World<'b>) -> Result<(), Refus
 pub struct Conversion;
 impl Feature for Conversion {}
 
-/// That a comparison holds, at a place: what is compared, how, and the
-/// term whose faults it places.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Compare {
-    at: Handle<Asked>,
-    context: Context,
-    found: Valued,
-    expected: Valued,
-    comparison: Comparison,
-}
-
-/// The question that a comparison holds.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Compared(Handle<Compare>);
-
-impl RuleValue for Compared {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Compared {
-        Compared(Handle::of(id))
-    }
-}
-
-impl Question for Compared {
-    type Answer = ();
-    type Owner = Conversion;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
-}
-
 impl World<'_> {
-    /// That `found` fits where `expected` is asked, at `context`.
-    pub(crate) fn fits_where(
-        &self,
+    /// That `found` fits where `expected` is asked, at `context`: a
+    /// computation its caller requires (`require_that`).
+    pub(crate) fn fits_where<'w>(
+        &'w self,
         at: Asked,
         (context, found, expected): (Context, Valued, Valued),
-    ) -> Compared {
-        self.compare(at, (context, found, expected), Comparison::Fits)
+    ) -> impl Rule<()> + 'w {
+        compare(at, (context, found, expected, Comparison::Fits), self)
     }
 
-    /// That `found` is `expected`, at `context`.
-    pub(crate) fn same_as(
-        &self,
+    /// That `found` is `expected`, at `context`: a computation its caller
+    /// requires (`require_that`).
+    pub(crate) fn same_as<'w>(
+        &'w self,
         at: Asked,
         (context, found, expected): (Context, Valued, Valued),
-    ) -> Compared {
-        self.compare(at, (context, found, expected), Comparison::Same)
-    }
-
-    fn compare(
-        &self,
-        at: Asked,
-        (context, found, expected): (Context, Valued, Valued),
-        comparison: Comparison,
-    ) -> Compared {
-        Compared(self.compares.intern(Compare {
-            at: self.asked.intern(at),
-            context,
-            found,
-            expected,
-            comparison,
-        }))
+    ) -> impl Rule<()> + 'w {
+        compare(at, (context, found, expected, Comparison::Same), self)
     }
 }
 
@@ -142,6 +99,7 @@ impl RuleValue for Unify {
 impl Question for Unify {
     type Answer = ();
     type Owner = Conversion;
+    const REQUIRED: bool = true;
     fn join(self, (): (), (): ()) -> Option<()> {
         Some(())
     }
@@ -162,15 +120,11 @@ impl World<'_> {
 
 /// That the comparison holds, and what that needs.
 #[rule]
-pub(crate) fn compare<'w, 'b>(question: Compared, world: &'w World<'b>) -> Result<(), Refusal> {
-    let Compare {
-        at,
-        context,
-        found,
-        expected,
-        comparison,
-    } = *world.compares.get(question.0);
-    let asked = world.asked(at);
+fn compare<'w, 'b>(
+    asked: Asked,
+    (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let needs = compared(asked, (context, found, expected, comparison), world).await?;
     tell(world.told_of(asked, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {

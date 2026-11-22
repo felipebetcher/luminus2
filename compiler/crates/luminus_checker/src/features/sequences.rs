@@ -55,7 +55,9 @@
 
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Boxed, Feature, InRun, Refusal, ask, indices, require, rule};
+use luminus_rules::{
+    Array, Boxed, Feature, InRun, Refusal, ask, indices, require, require_that, rule,
+};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 
 use crate::World;
@@ -444,12 +446,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         rest: motive,
                     },
                     Ending::Checked { sequence, rest } => {
-                        require(
-                            world.fits_where(inside.asked, (context, motive, rest)),
-                            &[],
-                            (),
-                        )
-                        .await;
+                        require_that(world.fits_where(inside.asked, (context, motive, rest))).await;
                         Ending::Checked {
                             sequence,
                             rest: motive,

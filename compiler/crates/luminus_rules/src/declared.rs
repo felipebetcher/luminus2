@@ -67,6 +67,11 @@ pub trait Question: Value {
     /// block's fact (`owned`): so no tell of one can be written outside
     /// the try.
     const BLOCK: bool = false;
+    /// Whether it restricts: every caller requires it (`require`), and a
+    /// refusal of it is a conflict, which no rule sees. `ask` of it does
+    /// not compile, so no rule can read as data the answer of a question
+    /// written to restrict.
+    const REQUIRED: bool = false;
     /// Where it is a block's question, the order of the block's try.
     fn order(self) -> crate::Order {
         crate::Order::Any

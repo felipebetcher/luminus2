@@ -35,7 +35,7 @@ use crate::cells::FrameBinder;
 use crate::values::Closure;
 use crate::world::Context;
 use luminus_rules::Root;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, require, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, require_that, rule};
 use luminus_rules::{Chain, InRun, waits};
 use luminus_terms::Term;
 use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Operation, Read};
@@ -661,7 +661,7 @@ fn fits_each<'w, 'b>(
 ) -> Result<(), Refusal> {
     for at in indices(0..needed.len()) {
         let (context, found, expected) = needed.read(world)[at];
-        require(world.fits_where(asked, (context, found, expected)), &[], ()).await;
+        require_that(world.fits_where(asked, (context, found, expected))).await;
     }
     Ok(())
 }

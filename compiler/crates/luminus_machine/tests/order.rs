@@ -27,6 +27,7 @@ macro_rules! a_number {
 
         impl Question for $type {
             type Answer = u32;
+            const REQUIRED: bool = true;
             fn join(self, first: u32, second: u32) -> Option<u32> {
                 (first == second).then_some(first)
             }

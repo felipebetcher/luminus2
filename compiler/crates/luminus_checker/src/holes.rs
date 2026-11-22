@@ -255,7 +255,7 @@ mod tests {
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
         Cell, Feature, Question, Refusal, Root, Rules, Value as RuleValue, ValueId, asked, fill,
-        final_value, hole, require, rule,
+        final_value, hole, require, require_that, rule,
     };
     use luminus_structures::Handle;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Term, TermBuilder};
@@ -310,6 +310,7 @@ mod tests {
     impl Question for HeadOf {
         type Answer = Valued;
         type Owner = Testing;
+        const REQUIRED: bool = true;
         fn join(self, first: Valued, second: Valued) -> Option<Valued> {
             (first == second).then_some(first)
         }
@@ -332,6 +333,7 @@ mod tests {
     impl Question for Converts {
         type Answer = bool;
         type Owner = Testing;
+        const REQUIRED: bool = true;
         fn join(self, first: bool, second: bool) -> Option<bool> {
             (first == second).then_some(first)
         }
@@ -521,7 +523,7 @@ mod tests {
                 let value = evaluated(written.unknown(cell, 0, 0), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 let at = placed(world);
-                require(world.same_as(at, (Context::EMPTY, value, type_)), &[], ()).await;
+                require_that(world.same_as(at, (Context::EMPTY, value, type_))).await;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 Ok(0)
             }

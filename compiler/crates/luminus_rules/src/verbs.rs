@@ -131,7 +131,8 @@ pub enum Asking {
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
-/// attempt and a put each a pair that brackets its body.
+/// attempt, a put and a requirement of a computation each a pair that
+/// brackets its body.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Verb {
     Ask(Asking),
@@ -142,6 +143,13 @@ pub enum Verb {
         uses: Uses,
         answer: ValueId,
     },
+    /// A requirement of a computation begins: the body that follows, up to
+    /// `Holds`, must not refuse. The engine replies `Done` to run it in
+    /// place, or `Apart` where it runs on a task of its own.
+    Requires,
+    /// The body of a requirement of a computation has ended: a refusal is
+    /// a conflict, which no rule sees.
+    Holds(Result<(), Refusal>),
     /// A put begins; the engine replies `Run` or the put's refusal.
     Enter(ScopeChange),
     /// The put's body has answered.
@@ -181,4 +189,7 @@ pub enum Reply {
     Run,
     /// What an attempt or a put gave.
     Ended(Answer),
+    /// The body of a requirement of a computation goes on on a task of its
+    /// own: its requirer goes on without it.
+    Apart,
 }

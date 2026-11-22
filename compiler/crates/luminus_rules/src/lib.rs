@@ -36,9 +36,9 @@ pub use listing::{
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
-    Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, attempt_in, depth, fill,
-    final_value, handed, hole, in_force, owned, refusal, refused, require, symbol, tells, under,
-    variable_type, variable_value,
+    Attempt, Once, RequireThat, Tells, Under, ask, ask_on, asked, at_least, attempt, attempt_in,
+    depth, fill, final_value, handed, hole, in_force, owned, refusal, refused, require,
+    require_that, symbol, tells, under, variable_type, variable_value,
 };
 pub use runs::{
     Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, HELD_BUCKETS,

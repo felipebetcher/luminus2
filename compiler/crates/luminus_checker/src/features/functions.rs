@@ -33,7 +33,7 @@ use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, require, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, require, require_that, rule};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, SequenceStatement};
 
@@ -313,7 +313,7 @@ pub(crate) fn check_function<'w, 'b>(
         let asked_type;
         (budget, asked_type) = computed(asked, budget, step, world).await?;
         let depth = world.depth(context);
-        require(world.same_as(asked, (context, type_, asked_type)), &[], ()).await;
+        require_that(world.same_as(asked, (context, type_, asked_type))).await;
         let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);

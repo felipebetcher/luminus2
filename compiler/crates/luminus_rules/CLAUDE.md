@@ -8,7 +8,8 @@ What a feature is written against, and all it sees of the engine:
   made of the `Value`s this crate gives them, a pair among them, since
   the word of a handle is numbered by the order of the steps.
 - `Question` (its answer, its law, its stage, how two answers join, what
-  it assumes of itself, whether it is a block's), `Equation` (the question
+  it assumes of itself, whether it is a block's, whether it restricts:
+  `REQUIRED`, never asked), `Equation` (the question
   that takes apart two values of holes, what a value's shape is, and the
   value of a hole: a language declares one with `equation`) and `Fact` (what it holds, and where it is read
   whole, the value it starts from, and its order, by which a space
@@ -17,7 +18,8 @@ What a feature is written against, and all it sees of the engine:
   a fact's value may be a handle to what is interned there by its
   content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
-  `require`, `at_least`, `final_value`, `hole`, `fill`, `symbol`,
+  `require`, `require_that` (a requirement of a computation: its body
+  runs in place, and a refusal of it is a conflict), `at_least`, `final_value`, `hole`, `fill`, `symbol`,
   `under`, `attempt` (`attempt_in` names the `Order` its steps are
   taken in; a block's question names its try's, `Question::order`), and
   `Tells`, the capability to tell one kind of fact.
@@ -87,4 +89,5 @@ another's kind, or tells another's fact; a contribution to a question
 whose law overrides; a guard that does more than one read and a test;
 two rules of one question for the same pattern (`SOUND`); a rule of a
 block's question given otherwise than by `block`; a block's fact named
-by a question that is not a block's.
+by a question that is not a block's; an ask of a question that restricts
+(`Question::REQUIRED`).
