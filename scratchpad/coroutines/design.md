@@ -1,7 +1,10 @@
 # Computations as coroutines: the design
 
-Kept true as the conversion is built, on `explore/waits-4-8`. Steps 1
-to 8 of the order below are built; 9 and 10 are not.
+Kept true as the conversion is built, on `explore/run-region-all`.
+Steps 1 to 8 of the order below are built; 9 and 10 are not. What a
+frame keeps across a wait is frozen in the run's region (The region of
+a run, below); the lists and owned values of the run that steps 2 to 8
+built on are gone.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
@@ -38,8 +41,10 @@ best.
 - **A call begins in place.** The executor reserves the callee's frame
   on the frame stack and runs it at once on the native stack; the frame
   is written only where it yields.
-- **Frames are `Copy`.** They live on a frame stack, and the lists they
-  keep across an `.await` on a value stack (`Values`).
+- **Frames are `Copy` and `Shareable`.** They live on a frame stack.
+  Between two `.await`s a body is ordinary Rust; across one it keeps
+  only frozen data (`&'run [T]`, `&'run T`) in the region of its run,
+  reached through `self`, whose lifetime `'run` is fresh for each run.
 - **A question waits in place.** Nothing is taken again.
 - **A run carries one `Copy` state of its driver's.** For the checker
   that is the rule's budget, its replies, where a refusal is placed and
@@ -147,16 +152,12 @@ and each `EXPRESSION.await` in BODY becomes
     parameter's name, with no bound: a frame cannot keep it, and the
     error says so by that name. Since the frame keeps every parameter
     the body names, a borrow of a caller's local is not a parameter of a
-    waiting function: a list is a `Values`, and a slice that outlives
-    the run is a named lifetime (`apply_slice<'a>`).
-  - LISTS are the parameters whose type names `Values`. Their lifetimes
-    are the plain function's own (`'given_` and the parameter's name),
-    and `Entry` says they outlive `'call`: a frame may keep them, and
-    the call cannot store its own lists in them.
+    waiting function: a slice is frozen, or of the world, and of a named
+    lifetime.
   - `elided_lifetimes_in_paths` is denied on `f`: a lifetime hidden in a
     path cannot be named in the type of the call.
 - **Loops.** A `for` whose body awaits goes over `loop_over(E)`: a range
-  goes over its `Indices`, a slice over a `Slice`, a `Values` over its
+  goes over its `Indices`, a slice over a `Slice`, an array over its
   items, all `Copy`. Any other iterator is refused by the trait
   `LoopOver`, whose message names the remedy.
 - **`begin`** reserves the coroutine's frame at the top of the frame
@@ -188,7 +189,7 @@ Each is **built** and tested by a program of
   the trait bound `Vec<u32>: Copy` is not satisfied in `{coroutine@..}`",
   at the writer's `.await`, with "has type `Vec<u32>` which does not
   implement `Copy`" at the variable and "required by a bound in `begin`"
-  at `Frame`. It does not name `Values`; the doc of `Frame` does.
+  at `Frame`. The doc of `Frame` names the remedy, the region.
 - **A call is awaited.** Used as its value: "error[E0308]: mismatched
   types … expected `u32`, found `Call<_>`". Dropped: "error: unused
   `Call` that must be used … a waiting call runs only where it is
@@ -202,43 +203,15 @@ Each is **built** and tested by a program of
 - **A borrow of a frame's own local across a wait** is refused by rustc
   (E0626, "borrow may still be in use when coroutine yields"): a frame
   moves, so it cannot point into itself.
-- **Lists across an `.await` are `Values<'call, T>`** (**built**,
-  `luminus_rules/src/runs/lists.rs`). One type: a `Copy` handle, the
-  index of an entry of the value stack counted from the run's floor.
-  - Its API: `Values::new(run)`, `Values::of(run, slice)`, `.push(run,
-    item)`, `.get(run, i)`, `.len(run)`, `.read(&run) -> &[T]`, and a loop over it
-    whose body waits (`loop_over`).
-  - It is freed when the call that made it ends: in place
-    (`Waitable::start`) or as a frame (`resume_frame`). A callee may grow
-    its caller's list: a push that copies a list to the top leaves a
-    `Moved` entry, and the list is copied down when the callee ends.
-  - A call cannot return a list it made: no return type can name
-    `'call`. A return type that names `Values` is refused by the macro:
-    "a waiting function returns no list: a list is freed when the call
-    that made it ends. Take a list from the caller and push into it, or
-    return the items".
-  - A call cannot store its own list where its caller keeps one. In a
-    list its caller gave it: "lifetime may not live long enough …
-    function was supposed to return data with lifetime `'given_lists1`
-    but it is returning data with lifetime `'call`", with "lifetime
-    `'given_lists1` defined here" at the writer's parameter. Through a
-    `&mut` its caller lent: the frame keeps the `&mut`, which is no
-    `Copy` ("the trait bound `&mut Values<'_, u32>: Copy` is not
-    satisfied", required by `begin`).
-  - `Values` is invariant in `T`: a list is shared by every copy of its
-    handle, so a handle that let `T` shorten would let a callee push its
-    own list into a list of its caller's lists (tried: covariant, it was
-    accepted).
-  - A list cannot be handed to a nested run (`drive`), which counts its
-    lists from its own floor: "a list cannot be handed to a nested run:
-    `Values<'_, u32>` holds a `Values`" (`HoldsNoValues`, an auto trait).
-  - A slice read from it borrows `run`, so it lives between two
-    `.await`s and is never returned. Items live in chunks that never move,
-    and no write reaches the items a slice sees.
-  - Miri, Stacked Borrows and Tree Borrows, passes the tests of the lists
-    and of the run, one at a time.
+- **What a frame keeps across an `.await` is frozen** (The region of a
+  run, below), and each misuse is a rustc error, tested by a program of
+  `luminus_rules/tests/refused/`: frozen data returned from the run,
+  stored where it outlives it, named with a lifetime of the writer's,
+  frozen with a cell in it, owned with a borrow in it, written through a
+  `&mut` a caller lent, kept in the run's state, a region handed to a
+  nested run (`HoldsNoRegion`), and a type claimed to hold no borrow.
 - **Iterators across an `.await`.** A loop whose body waits goes over
-  `loop_over(E)`: a range, a slice, `indices` or a `Values` (**built**).
+  `loop_over(E)`: a range, a slice, an array or `indices` (**built**).
   Other iterators are refused, with the remedy named.
 
 
@@ -266,9 +239,9 @@ executor and its start form, so its numbers are not this design's:
   `eta` or `heads` had changed it, the stages after ran under the inner
   reader's context. A `Copy` context, changed by copying for a call and
   never restored by hand, cannot leak. No verdict on the net moved;
-- where the comparison's state went: its reader, its levels and its rows
-  (on the value stack) are one `Copy` value that each frame holds; the
-  needs are a stack in the run, and a frame holds only its mark;
+- where the comparison's state went: its reader and its levels are one
+  `Copy` value that each frame holds, its rows a frozen slice, and its
+  needs a persistent array handed down and given back;
   callers outside keep `Converting::new(..).compare(..)` as their plain
   entry.
 
@@ -333,9 +306,8 @@ top of the module.
   could be, as the value of each `yield`, but a copy the writer makes,
   or a loop's `Items`, could not, and rustc cannot refuse a `Run` kept
   across a yield while it keeps `run` there once borrowed.
-- **The value stack.** `Values<'call, T>`, a `Copy` handle, the index of
-  an entry counted from the run's floor (`runs/lists.rs`). Freed when
-  the call that made it ends; a callee may grow its caller's list.
+- **The region.** Each run has one (`runs/region.rs`); its marks are in
+  the frames' headers (The region of a run, below).
 - **The state.** A run carries one `Copy` value of its driver's, its
   state: `drive(kept, state, call)` hands it in, `Run::state` lends it to
   a closure in place, a pause saves it in `Paused` and `take_up` restores
@@ -386,9 +358,9 @@ call run as a nested run from plain code 388.
   `store.heads`): the answers a run reads are a thread's stack, `READS`,
   each run's counted from a floor its state holds, so a mark survives a
   pause. A rule that drives a run keeps the run's reads beside it in its
-  frame while it waits. They are not a `Values` of the run: a list is a
-  call's, the run's root call is the driver's, and the state, which is
-  checked by `TypeId`, cannot hold a list's lifetime.
+  frame while it waits. They are not frozen in the run's region: the
+  run's root call is the driver's, and the state, which is checked by
+  `TypeId`, is `'static`.
 - **Plain code calls evaluation** as a nested run (`Work::driven`, by
   `.driven(work)`): where the run would wait, it is dropped and the work
   stops for that answer, so plain code stays on replay. A list cannot
@@ -462,12 +434,12 @@ with them.
   what it does with the facts about levels. A call that reads under
   another reader (under binders, under fields) calls on a copy, so no
   reader is restored by hand.
-- **Its needs and its rows are lists** (`Values<Need>`, `Values<(Value,
-  Value)>`), handed to every call. A way of `same` makes its needs in a
-  list of its own and adds them to its caller's where it holds; every
-  fact about levels aside, no way makes a need, and the caller's list
-  is handed down. A row is added by a list one longer, made by
-  `equalities` for the comparison under it.
+- **Its needs are a persistent array of the world's `Kept`**
+  (`Array<Need>`), handed to every call and given back, extended, by a
+  way that holds (`Option<Array<Need>>`); a way that fails is dropped,
+  and its pushes with it. The array holds no borrow, so a comparison
+  still gives its region back. Its rows are a frozen slice, one longer
+  for the comparison under `equalities`.
 - **Its resume points go**: `ComparisonCall`, `Under`, the needs a
   record kept (`Handed`, `Record`), `Given::Same`.
 - **The rule of conversion waits in place** (`features/conversion.rs`,
@@ -478,8 +450,7 @@ with them.
   `linear_same`, `Rational`, are interned in the store (`Coefficient`),
   and its atoms taken by others are a list of pairs that grows, read
   where a sum is made.
-- `binder_type` and `result` take a `Values`; plain callers hand a
-  slice (`binder_type_slice`, `result_slice`), as for `apply`.
+- `apply`, `binder_type`, `result` and `eliminate` take slices.
 - The macro allows clippy's `type_complexity` on the type of the call
   it writes, which no writer reads.
 
@@ -516,29 +487,11 @@ What each of them called of the others through `Reader::plain` is
 awaited; what they call of step 6's files (layouts, properties, cells,
 `rep`) still goes through it.
 
-- **An owner across an `.await` is `Owned`** (`luminus_rules`,
-  `runs/owned.rs`), the sibling of `Values` for what is not `Copy`. The
-  reading of a hole keeps its state, a problem, polynomials, maps of
-  what it read, in one `Owned<State>` handed to each of its functions
-  and changed in place between waits (`state.with(run, |state| ...)`);
-  a polynomial read before an `.await` and used after it is an
-  `Owned<Polynomial>`. An owned value is dropped when the call that made
-  it ends, as a list is freed; where the run pauses, the values it owns
-  move into the `Kept`, and each copy taken up owns a clone of them, so
-  the two copies of a trial change values of their own. A value lent is
-  marked in its entry, so a closure that reaches its own value again
-  panics ("an owned value is lent once at a time"), and the stack may
-  grow while one is lent. The macro reads `Owned` as it reads `Values`:
-  a parameter of it is a list's, and no call returns one. Miri, Stacked
-  Borrows and Tree Borrows, passes the tests of the run with it.
-  - The design had no place for an owner across a wait. The other way
-    was the world's `Kept`, as a rule keeps its state: persistent arrays,
-    dictionaries and boxes, and the keys of the maps (a monomial, a list
-    of forms) interned in the store. It changes nothing in the executor,
-    but every change of the state is a new version kept until the
-    block's check ends, and the algebra of the reading would have been
-    written again over handles. `Owned` changes in place and keeps the
-    algebra as it was.
+- **What a walk changes across waits is persistent** (The region of a
+  run, below): the reading of a hole keeps its state in `FrozenArray`s
+  and `FrozenMap`s threaded through its functions, which give it back
+  with their results; a polynomial read before an `.await` and used
+  after it is owned by the region (`own`).
 - **A function that counts steps and waits on nothing takes the run**
   (`sort_level(run, ..)`, `step(run)?`) and stays a plain function: no
   coroutine, no bridge. One with plain callers left is a waiting
@@ -554,9 +507,6 @@ awaited; what they call of step 6's files (layouts, properties, cells,
   stops is taken again from its start, with the reply.
 - **A loop whose body waits goes over an array of `Copy` items** too
   (`indices.rs`, `Array`), as `for side in [left, right]` is written.
-- **The store's list and the run's list.** The macro reads any type
-  named `Values` as a run's list, so a file that names both imports the
-  store's as `ValueList` (`equality.rs`).
 
 **Measured.**
 
@@ -584,17 +534,15 @@ Nothing waiting calls plain code any more, so `Reader::plain` goes, and
 with it the plain read of an answer (`Reader::answered`): every answer
 is read by a waiting function (`Reader::reply`).
 
-- **A walk's visitor is one `Clone` enum in an `Owned`**
+- **A walk's visitor is one `Copy` enum threaded through the walk**
   (`features/properties/canonical.rs`, `Visitor`): what was a trait
   object lent as `&mut dyn Visitor` to a walk that now waits.
 - **A recursion's stack of what it is inside** (the `type`s met on the
   way to a field, `layout.rs`, `held_among`) is a list each level copies
   with one more, as the rows of a comparison are: no pop.
 - **A walk's stack of readers** keeps each reader as what it reads under
-  (`ReadUnder<()>`, which is `'static`), in an `Owned` stack
+  (`ReadUnder<()>`, which is `'static`), in a `Chain`
   (`holds_inside`).
-- **Names.** `layout.rs`'s values left by the facts of a record were a
-  type named `Values`; they are `LeftValues`.
 - **A step that refuses** (`stepped`) runs a waiting function that
   returns a `Refusal` through `driven_refusing`, which says what a stop
   is refused as; `driven` is the same nested run for a `Wrong`.
@@ -719,26 +667,17 @@ engine's counts unchanged at each.
   the run, as its other operations did, and a loop over a list keeps
   the address in its `Items`. −9.3G, about the 8G the lookups were
   measured at.
-- **One stack, one mark.** A value a run owns is an entry of the value
-  stack, among the lists, so a call's mark is one number, the stack's
-  entries, in a register. A call that ends at once and made nothing
-  frees with one comparison, inline; the walk of the entries it made is
-  out of line. −6.5G.
-- **`Owned<T>` typed on the stack.** A value is written on the data
-  stack as its type, and its entry keeps its `Kind`: how to drop it and
-  how to move it out where the run pauses. No `Box` is made and no
-  downcast read; a loan is a flag in the entry. A pause moves the run's
-  lists and values off the stack. −1.6G: few calls make an owned value,
-  so most of the 20G measured for lists and owned values is the lists'.
+- **One stack, one mark; `Owned<T>` typed on the stack.** Those two
+  changes made the lists and the owned values of a run one stack with
+  one mark. Both are gone with the conversion to the region (The region
+  of a run, below), whose mark is one word.
 - **`here` reads the stack pointer** from its register
   (`luminus_structures::here`, one for the executor and the growing
   stacks), where it took the address of a local through `black_box`,
   which wrote it to the stack and read it back. Under Miri, which runs
   no assembly, it is still the address of a local. −1.2G.
 
-In all, 18.5G less, about 83 instructions for each of the 223M calls:
-the lookups about 41, the one stack and its mark about 29, the typed
-owned values and the stack pointer about 12 together.
+In all, 18.5G less, about 83 instructions for each of the 223M calls.
 
 **The state's type, not built.** `Run::state::<S>` checks at run time
 that the run's state is an `S` (`TypeId`), and that it is not lent.
@@ -761,7 +700,7 @@ writer writes:
 - `Waitable<'run>` becomes `Waitable<'run, S>`; a request of the engine
   is `Waitable` for every `S`. `drive` takes a call of its `S`.
 - A run nested in another, of another state, must not be reached by a
-  `Run` of the outer one: `Run` is then `!HoldsNoValues`, so no call
+  `Run` of the outer one: `Run` is then `!HoldsNoRegion`, so no call
   handed to `drive` holds one.
 - The loan flag stays: a closure lent the state holds `run`, and could
   ask for the state again.
@@ -769,6 +708,108 @@ writer writes:
 What it would save is the comparison of the type, a few instructions of
 each read of the state; the lookup of the state's thread-local, which
 was most of the read, went with the first change.
+
+## The region of a run
+
+**Built** on `explore/run-region-all`. Between two `.await`s a waiting
+function is ordinary Rust; across one its frame keeps only `Copy` and
+`Shareable` data, and what it keeps that is not `Copy` is frozen in the
+region of its run, reached through `self` (`InRun`, which the
+checker's `Reader`, `Here`, `Walk`, `Unifying` and `Comparing`
+implement). No writer names `run`, a list of the run or an owned value:
+those types are gone.
+
+- **What a writer writes.** `self.freeze(&items) -> &'run [T]`,
+  `keep(value) -> &'run T`, `own(value) -> &'run T` for a value that is
+  not `Copy` (moved in whole, dropped with its room; `'static`, so its
+  drop reads nothing of the region), `with(slice, item)` and
+  `freeze_each(items)`. What a walk changes across many waits is a
+  persistent structure in the region (`runs/frozen.rs`): `FrozenArray`
+  (pushed; O(1) amortized whatever else is frozen between, as the
+  `Kept`'s `Array`: each array has room of its own and a count of what
+  is written in it, so a push writes in place where the array is the
+  longest of its line, and copies otherwise), `FrozenList` and
+  `FrozenMap` (one hash array mapped trie, O(log32 n) a read or a
+  change), and `Chain` (a persistent stack, O(1) a push or a pop). The
+  run's state is read through the region, which holds the thread's
+  address: no thread-local is looked up.
+- **The lifetime.** `'run` is fresh for each run (`for<'run>` in
+  `drive`), so nothing frozen leaves the run, is stored past it, or is
+  named with a lifetime of the writer's.
+- **The give-back.** Where a waiting call ends, in place or as a frame,
+  and its result holds no borrow, the region goes back to where it stood
+  when the call began: its chunks kept for what is frozen next, the
+  values it owned since dropped. The types decide it
+  (`runs/gives_back.rs`): `HoldsNoBorrow` is an auto trait, private to
+  the executor and `unsafe`, whose only impls refuse `&T` and `&mut T`,
+  read by `min_specialization` (`rustc_specialization_trait`). Whether a
+  type holds a borrow follows its parts and never its lifetimes, so the
+  specialization cannot change after lifetimes are erased. A result of
+  `'static` data (a `Value`, a `Vec<Value>`, a `Result` of them) gives
+  back; one with a reference (a `Reader`, a frozen slice, a persistent
+  structure) keeps what was frozen until the call around it that gives
+  back ends.
+  - **Why it is sound.** A frame holds only `Copy` and `Shareable` data,
+    so no `&mut` of its caller and no cell; the run's state is
+    `'static`; what rules share is typed outside the run; a nested run
+    freezes in its own region (`HoldsNoRegion`). So a callee's result is
+    the one way out of what it froze. What its caller holds was frozen
+    before the mark. An append in place to a caller's slice (`with`)
+    writes above the mark, into room given back with the callee; the
+    caller's slice does not reach it. A `FrozenArray`'s count, below
+    the mark, only grows, so a version given back makes its line copy
+    on the next push. The values owned are given back by the mark each
+    was frozen at.
+  - **Pauses and trials.** A paused run's chunks and owned values move
+    into the `Kept`; each copy taken up freezes into a region of its own,
+    and every frame it holds gives back to the start of that region
+    (`give_back_to_start`): only that frame and those above it froze
+    there since the copy was taken up. Two copies that push to one
+    `FrozenArray` in the `Kept`: the second copies.
+  - **The mark** is one word, the chunks above 32 bits and the top of
+    the last below, so giving back where nothing was owned past it is
+    one comparison and a store. Chunks given back are reused only at
+    the size wanted, so a small run never holds, nor moves into a
+    `Kept`, a chunk a large one grew.
+- **Checked by.** The executor's tests (`tests/waits.rs`: a call gives
+  back in place and across pauses, every owned value dropped once, the
+  copies of a paused run each pushing to their array); Miri, Stacked
+  Borrows and Tree Borrows, on them; the refused programs (What the
+  types force); the three nets with the trial check and the oracle's
+  second numbering.
+
+**Measured**, release, programs net, one run each:
+
+| | Checker instructions | Peak per block (max / p99 / median) | Into `Kept` at pauses (used) |
+|---|---|---|---|
+| `2decafba` (lists and owned values) | 222.16G | | |
+| Prototype (`e1b63cc5`, bridges) | 222.46G | 16.8 MB / 32 KB / 256 B | 38.4 MB (13.5 MB) |
+| Region, give-back off | 220.69G | 33.6 MB / 128 KB / 1 KB | |
+| Region, give-back | 220.22G | 4.19 MB / 32 KB / 896 B | 37.2 MB (22.3 MB) |
+
+- The peak per block is the most bytes of chunks the regions of the
+  block's runs and the `Kept`s of their pauses held at once. The
+  prototype's figures leave out its lists and owned values, which were
+  on a stack of their own; here everything is in the region.
+- Per part of a run (opened or taken up, to its end or pause): the most
+  bytes of chunks one held is 4.19 MB, p99 896 B, p99.9 3.5 KB, median
+  none (most parts freeze nothing). The largest is
+  `tests/literals/lists.lus`'s `length([0; 100000])`, where 100,000
+  calls are in progress at once, about 32 bytes frozen each: what the
+  calls in progress hold, which the frame stack holds as much of.
+- The bytes frozen in all are 1.16 GB over the net (0.22 GB in the
+  prototype), since what lists held is frozen now; the give-back frees
+  them as the calls end. The most one part froze in all is 15.6 MB.
+- The give-back costs no instructions: with it the region stays in the
+  chunks the cache holds, and its fast path is a comparison of words.
+- The coefficients of the linear forms are interned in the store for
+  each change, so the store keeps each distinct one until the block's
+  check ends; the needs of a comparison are an array of the world's
+  `Kept`, kept as long.
+
+**The budget.** The most waiting calls one rule's computations began is
+6,700,100 on the net (6,900,103 in the prototype), past 2^22
+(4,194,304): the bound stays 2^23.
 
 ## How it fits the engine
 
@@ -944,9 +985,9 @@ gain.** That is my recommendation.
 | The body of a waiting function | As written | One coroutine; rustc checks its borrows (**built**). |
 | Where a frame lives, waiting in place, copying for trials | Invisible | The executor (**built**); stealing is the engine's. |
 | A borrow of a caller's local across a call that may wait | Forced by the types | E0621 "lifetime `'run` required" at the frame's `.await`, or E0597 "borrowed for `'run`" at the borrow (**built**). |
-| A list across an `.await` | Forced by the types | E0277 on `Copy`, naming the value and the `.await`, required by `Frame` in `begin` (**built**); the remedy is `Values`, which the doc of `Frame` names. |
-| Freeing a `Values` | Invisible | With the call that made it (**built**). |
-| A loop whose body awaits | Invisible over a range, a slice or a `Values` | `loop_over` (**built**). Other iterators: forced, "a loop whose body waits goes over a range, a slice or `indices`". |
+| A list across an `.await` | Forced by the types | E0277 on `Copy`, naming the value and the `.await`, required by `Frame` in `begin` (**built**); the remedy is to freeze it, which the doc of `Frame` names. |
+| Freeing what a call froze | Invisible | Given back where a call whose result holds no borrow ends, else with the call around it that does, or the run (**built**). |
+| A loop whose body awaits | Invisible over a range, a slice or an array | `loop_over` (**built**). Other iterators: forced, "a loop whose body waits goes over a range, a slice or `indices`". |
 | A closure that awaits | Forced | "a closure cannot wait: it runs as plain code" (**built**). |
 | Counting steps for the budget (`step(run)?`) | A choice, kept | The writer places a step in each level, as before. **Argued**: the macro could count one at the start of each waiting function; no answer depends on the budget, so only where a run stops at the bound would move. |
 | A memo of a computation's result (`store.evaluations`) | A choice, kept | What to keep is the algorithm's design, not a discipline. Its correctness is forced by its reads: a kept value is read with `reread`, which reads its answers again. |
@@ -963,8 +1004,8 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
    up) in `luminus_rules`, with run-relative offsets, and **the macros**
    `#[waits]` and `#[answers]` in `luminus_rule`, on `syn`; `#[rule]` is
    an alias of `#[answers]`. **Built.**
-2. **`Values`** and the value stack, the call as a function pointer, the
-   lifetime of the call. **Built.**
+2. **The run's region** (first lists of the run, then the region), the
+   call as a function pointer, the lifetime of the call. **Built.**
 3. **`evaluate.rs`** in `#[waits]`, the run's state, and the rules whose
    step is evaluation alone waiting in place (`waited`). **Built.**
 4. **`convert.rs`** (prototyped), and the rule of conversion waits in
@@ -975,7 +1016,7 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
    Then the rest of the large cycle of calls: `equality.rs`,
    `propositions.rs`, `number_values.rs`, `declared.rs`,
    `computation.rs`, `universes.rs`, `arithmetic.rs`. `linear_same` holds
-   a `Vec` across its comparisons, and becomes `Values`. Each one
+   a `Vec` across its comparisons, which is frozen. Each one
    converted removes a plain re-entry from the cycle: of the 45M nested
    runs of step 3, `propositions.rs` makes 9M, `features/properties`
    11M, `computation.rs` and `equality.rs` 6M.
@@ -1036,7 +1077,7 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
   `Copy` and the same for every call, and cannot carry the checker's
   replies, budget and reads.
 
-## What is true after step 8
+## What is true now
 
 - Every computation of the checker is a waiting function, one
   coroutine for each, on the frame stack of its thread. A rule runs one
@@ -1044,14 +1085,14 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
   waits on and takes the run up with the reply. Nothing is taken again
   and nothing runs as a nested run.
 - What a frame keeps across a wait is `Copy`: a value, a reference
-  that outlives the run, a list of the run (`Values`) or a value the run
-  owns (`Owned`). The types refuse anything else, and rustc's borrow
-  checker is the only one.
+  that outlives the run, or data frozen in the run's region. The types
+  refuse anything else, and rustc's borrow checker is the only one. A
+  call whose result holds no borrow gives back what it froze.
 - Test builds take every pause up twice from copies, which must end
   alike.
 - The one computation no rule drives is the words of a fault
   (`for_words`), which writes `?` where its run would wait.
-- Release is 222.22G on the programs net, under the 228.41G of the
-  base with replay (the cost of a call, part by part). Steps 9
+- Release is 220.22G on the programs net (The region of a run), under
+  the 228.41G of the base with replay. Steps 9
   (`GrowingStack` and `deeper` out of the computations) and 10 (rules'
   bodies on the frame stack) are not built.
