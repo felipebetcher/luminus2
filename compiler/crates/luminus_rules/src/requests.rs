@@ -385,13 +385,26 @@ impl<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Unpin>
 
 /// Runs `body` in a space of its own: a conflict in it is a refusal, and
 /// it leaves nothing. The engine keeps this as it is when the space opens,
-/// and gives it the attempt's answer there.
+/// and gives it the attempt's answer there. Once the body runs, every
+/// reply is the body's: a put or an attempt inside it is answered `Run`
+/// and `Ended` too.
 #[derive(Clone, Copy)]
 pub struct Attempt<B, T> {
     body: Option<B>,
-    opened: bool,
+    state: AttemptState,
     order: Order,
     answer: PhantomData<fn() -> T>,
+}
+
+#[derive(Clone, Copy)]
+enum AttemptState {
+    /// Not opened yet.
+    Start,
+    /// Opened: the engine says the body may run in the space, or, to the
+    /// copy kept where it opened, gives the attempt's answer.
+    Opened,
+    /// The body runs.
+    Running,
 }
 
 pub fn attempt<
@@ -413,7 +426,7 @@ pub fn attempt_in<
 ) -> Attempt<B, T> {
     Attempt {
         body: Some(body),
-        opened: false,
+        state: AttemptState::Start,
         order,
         answer: PhantomData,
     }
@@ -427,14 +440,22 @@ impl<T: Value, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + 
 
     fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<T, Refusal>> {
         let this = self.get_mut();
-        if !this.opened {
-            this.opened = true;
-            return CoroutineState::Yielded(Verb::Open(this.order));
-        }
-        let reply = match reply {
-            Reply::Ended(answer) => return CoroutineState::Complete(answer.map(T::of)),
-            Reply::Run => Reply::Start,
-            other => other,
+        let reply = match (this.state, reply) {
+            (AttemptState::Start, _) => {
+                this.state = AttemptState::Opened;
+                return CoroutineState::Yielded(Verb::Open(this.order));
+            }
+            (AttemptState::Opened, Reply::Ended(answer)) => {
+                return CoroutineState::Complete(answer.map(T::of));
+            }
+            (AttemptState::Opened, Reply::Run) => {
+                this.state = AttemptState::Running;
+                Reply::Start
+            }
+            (AttemptState::Opened, other) => {
+                unreachable!("an attempt opened is answered `Run` or its answer: {other:?}")
+            }
+            (AttemptState::Running, reply) => reply,
         };
         match Pin::new(
             this.body

@@ -721,3 +721,90 @@ fn a_required_computation_that_waits_moves_out() {
         }
     }
 }
+
+/// A put inside an attempt: the body of `under` starts where the engine
+/// says it may run.
+#[rule]
+fn under_in_attempt(_: Block) -> Result<u32, Refusal> {
+    attempt(under_kind(world)).await
+}
+
+#[rule]
+fn under_kind() -> Result<u32, Refusal> {
+    let bound = under(ScopeChange::Bind(7u32.id()), kind_of_first(world)).await?;
+    Ok(bound + 1)
+}
+
+/// An attempt inside an attempt: the outer body goes on after the inner
+/// one's answer.
+#[rule]
+fn attempt_in_attempt(_: Block) -> Result<u32, Refusal> {
+    attempt(attempts_once(world)).await
+}
+
+#[rule]
+fn attempts_once() -> Result<u32, Refusal> {
+    let inner = attempt(width_free(world)).await?;
+    Ok(inner + 1)
+}
+
+#[rule]
+fn width_free() -> Result<u32, Refusal> {
+    Ok(20)
+}
+
+/// A put the engine refuses, inside an attempt: the body of the attempt
+/// gets the refusal and goes on.
+#[rule]
+fn refused_put_in_attempt(_: Block) -> Result<u32, Refusal> {
+    attempt(refines_twice(world)).await
+}
+
+#[rule]
+fn refines_twice() -> Result<u32, Refusal> {
+    under(ScopeChange::Bind(7u32.id()), refines_again(world)).await
+}
+
+#[rule]
+fn refines_again() -> Result<u32, Refusal> {
+    under(ScopeChange::Refine(0, 3u32.id()), refined_twice(world)).await
+}
+
+#[rule]
+fn refined_twice() -> Result<u32, Refusal> {
+    let again = under(ScopeChange::Refine(0, 4u32.id()), width_free(world)).await;
+    Ok(match again {
+        Err(Refusal::Reason(luminus_rules::Reason::AlreadyKnown)) => 30,
+        _ => 0,
+    })
+}
+
+/// The verdict of `Block(1)` in a language of the one rule given.
+macro_rules! verdict_of {
+    ($rule:expr) => {{
+        let world = ();
+        let language = luminus_rules::Nothing.rule($rule);
+        let mut machine = Machine::conduct(language, &world, &[asked(Block(1))]);
+        assert_eq!(
+            machine.run_checking(10_000, Machine::audit),
+            Ok(Ending::Done)
+        );
+        machine.verdict(asked(Block(1)))
+    }};
+}
+
+#[test]
+fn a_put_inside_an_attempt_runs_its_body() {
+    assert_eq!(verdict_of!(under_in_attempt), Some(Ok(8u32.id())));
+}
+
+#[test]
+fn an_attempt_inside_an_attempt_gives_its_answer_to_the_outer_body() {
+    assert_eq!(verdict_of!(attempt_in_attempt), Some(Ok(21u32.id())));
+}
+
+#[test]
+fn a_put_refused_inside_an_attempt_is_a_refusal_of_the_put() {
+    assert_eq!(verdict_of!(refused_put_in_attempt), Some(Ok(30u32.id())));
+}
+
