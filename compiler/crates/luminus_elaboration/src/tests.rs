@@ -691,3 +691,25 @@ fn a_body_that_mentions_a_member_whose_signature_failed_is_not_checked() {
     );
     assert_eq!(wrongs[1], Some(Wrong::RestsOn(Member::of_index(0))));
 }
+
+/// `a: Type = ()`, its cycle closed, then `b: a = ()`: the signature of
+/// `b` converts `a` with `()`, which unfolds the body of `a`.
+#[rule]
+fn signature_unfolds<'w, 'b>(
+    question: NodeTerm,
+    world: &'w Elaborating<'b>,
+) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    Ok(Written(match asked_of(question, world) {
+        (0, false) => written.sort(None, None),
+        (0, true) => written.tuple_type(&[]),
+        (_, false) => member_mention(world, 0),
+        (_, true) => written.tuple(&[]),
+    }))
+}
+
+#[test]
+fn a_signature_unfolds_the_body_of_a_member_before_it() {
+    let (said, _) = said_of_two!(Clocked::InTurn, signature_unfolds);
+    assert_eq!(said, [None, None]);
+}

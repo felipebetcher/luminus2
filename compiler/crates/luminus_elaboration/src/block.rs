@@ -2,22 +2,23 @@
 //! asks): the elaborator's block question, `ElaborateBlock`, whose rule is
 //! the block's try.
 //!
-//! - In the order of the text, each member's signature in an attempt of
-//!   its own, then, once every signature has ended, each body in another:
-//!   a member's fault does not hide the faults of the members after it.
-//!   The signature's attempt makes the hole of the member's type and asks
-//!   `Declare` of it; the body's makes the hole of its body, of that type,
-//!   and asks `Define`. Each hole stands for the member's statement. A
-//!   hole is made inside the attempt that decides it: an attempt that
-//!   tells a hole made outside it waits for the store around to bind it,
-//!   and never settles.
+//! - Each member is a task of the try's own (`require_that`), its
+//!   signature then its body, all at once: a reader waits on the fact it
+//!   reads, so no order of the members is kept, and a signature may
+//!   unfold the body of a member before it. The signature's attempt makes
+//!   the hole of the member's type and asks `Declare` of it; the body's
+//!   makes the hole of its body, of that type, and asks `Define`. Each
+//!   hole stands for the member's statement. A hole is made inside the
+//!   attempt that decides it: an attempt that tells a hole made outside it
+//!   waits for the store around to bind it, and never settles.
 //! - Members read each other through facts of the block
 //!   (`luminus_checker`, `member_facts.rs`): once a member's signature
-//!   attempt has ended, the try tells `Signature(member)` its declared
+//!   attempt has ended, its task tells `Signature(member)` its declared
 //!   type, every hole read through, or that it failed; once its body
 //!   attempt has ended, `Body(member)` its definition, or its declared
-//!   type alone where the body failed. A term with its holes read through
-//!   is written again into the store that grows
+//!   type alone where the body failed; then `Verdict(member)`, that it
+//!   stands or its refusal, which the try reads. A term with its holes
+//!   read through is written again into the store that grows
 //!   (`GrowingTerms::written_through`), once each hole it reaches is
 //!   bound.
 //! - A member whose attempt fails is run again with its steps taken in
@@ -37,9 +38,10 @@ use luminus_checker::{
     ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, World, Wrong, levels_settled,
 };
 use luminus_rules::{
-    Array, Cell, FactRef, Order, Refusal, ask, attempt, attempt_in, final_value, indices, rule,
+    Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt, attempt_in,
+    final_value, indices, owned, require_that, rule,
 };
-use luminus_structures::Dictionary;
+use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Declaration, Member, Term};
 
 use crate::Elaborating;
@@ -52,53 +54,106 @@ pub fn block_question(order: Order) -> ElaborateBlock {
 
 #[rule]
 pub(crate) fn elaborate_block<'w, 'b>(
-    _: ElaborateBlock,
+    question: ElaborateBlock,
     world: &'w Elaborating<'b>,
 ) -> Result<Elaborated, Refusal> {
     let checker = &world.world;
     let count = world.syntax.members.len();
-    // Each member's signature: its type hole and its type read through,
-    // or its refusal. Its fact is told once its attempt has ended.
-    let mut declared: Array<Result<(Cell, Term), Refusal>> = Array::new();
     for index in indices(0..count) {
-        let member = Member::of_index(index);
-        let signature = match stands(member, None, world).await? {
-            Ok(hole) => Ok((
-                hole,
-                read_through(member, mention(checker, hole), world).await?,
-            )),
-            Err(refused) => Err(refused),
-        };
-        let told = signature.map(|(_, type_)| (Declaration::Declared { type_ }, Source::Written));
-        checker
-            .tell_member(MemberFact::Signature(member), told.ok())
-            .await;
-        declared = declared.with(signature, checker);
+        require_that(member_task(question, Member::of_index(index), world)).await;
     }
-    // Each body of a member whose signature stood; its fact holds its
-    // definition, or its declared type where the body failed.
     let mut said = Array::new();
     let mut stood = Array::new();
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        let (told, body) = match declared.read(checker)[index] {
-            Ok((hole, type_)) => match stands(member, Some(hole), world).await? {
-                Ok(body) => {
-                    let body = read_through(member, mention(checker, body), world).await?;
-                    stood = stood.with(member, checker);
-                    (Some(Declaration::Definition { type_, body }), None)
-                }
-                Err(refused) => (Some(Declaration::Declared { type_ }), Some(refused)),
-            },
-            Err(refused) => (None, Some(refused)),
-        };
-        let told = told.map(|declaration| (declaration, Source::Written));
-        checker.tell_member(MemberFact::Body(member), told).await;
-        said = said.with(body, checker);
+        let verdict: Handle<Option<Refusal>> = final_value(owned(question, Verdict(member))).await;
+        let refused = *world.verdicts.get(verdict);
+        if refused.is_none() {
+            stood = stood.with(member, checker);
+        }
+        said = said.with(refused, checker);
     }
     ask(checker.block_ends(stood.read(checker))).await?;
     let levels = levels_settled(checker).await?;
     Ok(checker.elaborated(checker.elaborations_said(said.read(checker)), levels))
+}
+
+/// Whether a member stands, or its refusal: told by its task once its
+/// body's attempt has ended, and read by the try.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct Verdict(pub Member);
+
+impl Value for Verdict {
+    fn id(self) -> ValueId {
+        (self.0.index() as u32).id()
+    }
+    fn of(id: ValueId) -> Verdict {
+        Verdict(Member::of_index(u32::of(id) as usize))
+    }
+}
+
+impl Fact for Verdict {
+    type Holds = Handle<Option<Refusal>>;
+}
+
+impl<'b> Join<Elaborating<'b>> for Verdict {
+    /// Told once.
+    fn join(
+        self,
+        old: Handle<Option<Refusal>>,
+        new: Handle<Option<Refusal>>,
+        _: &Elaborating<'b>,
+    ) -> Option<Handle<Option<Refusal>>> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
+        true
+    }
+    fn holds_a_hole(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
+        false
+    }
+}
+
+/// The task of `member` in the try of `block`: its signature, then its
+/// body where its signature stood, each fact told once its attempt has
+/// ended, then its verdict.
+#[rule]
+fn member_task<'w, 'b>(
+    block: ElaborateBlock,
+    member: Member,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let signature = match stands(member, None, world).await? {
+        Ok(hole) => Ok((
+            hole,
+            read_through(member, mention(checker, hole), world).await?,
+        )),
+        Err(refused) => Err(refused),
+    };
+    let told = match signature {
+        Ok((_, type_)) => Some((Declaration::Declared { type_ }, Source::Written)),
+        Err(_) => None,
+    };
+    checker
+        .tell_member(MemberFact::Signature(member), told)
+        .await;
+    let (told, refused) = match signature {
+        Ok((hole, type_)) => match stands(member, Some(hole), world).await? {
+            Ok(body) => {
+                let body = read_through(member, mention(checker, body), world).await?;
+                (Some(Declaration::Definition { type_, body }), None)
+            }
+            Err(refused) => (Some(Declaration::Declared { type_ }), Some(refused)),
+        },
+        Err(refused) => (None, Some(refused)),
+    };
+    let told = told.map(|declaration| (declaration, Source::Written));
+    checker.tell_member(MemberFact::Body(member), told).await;
+    luminus_rules::tells::<Verdict>()
+        .tell(block, Verdict(member), world.verdicts.intern(refused))
+        .await;
+    Ok(())
 }
 
 /// The mention of `hole`, a hole of no variable.

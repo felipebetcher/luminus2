@@ -18,9 +18,10 @@
 //!   (`luminus_checker::unification`), and the rule tells holes, makes the
 //!   holes a prune asks for, and waits.
 //! - **A block** is the question `ElaborateBlock` (`block.rs`): a type
-//!   hole and a body hole for each member, each member declared then
-//!   defined in an attempt of its own, a member that fails run again in
-//!   the order of the source, which names its fault.
+//!   hole and a body hole for each member, each member a task of the
+//!   try's own, declared then defined, each in an attempt of its own, all
+//!   members at once; a member that fails is run again in the order of the
+//!   source, which names its fault.
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
@@ -46,6 +47,8 @@ pub struct Elaborating<'b> {
     holes: Filled<Cell, Hole>,
     /// What each `Again` reads again.
     agains: Interned<(luminus_checker::Unify, Cell, Box<[Cell]>)>,
+    /// What the members' verdicts hold (`block.rs`).
+    verdicts: Interned<Option<luminus_rules::Refusal>>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -71,6 +74,7 @@ impl<'b> Elaborating<'b> {
             syntax,
             holes: Filled::new(),
             agains: Interned::new(),
+            verdicts: Interned::new(),
         }
     }
 
@@ -110,7 +114,10 @@ pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .feature::<Conversion, _>(|conversion| conversion.rule(unify::unify).rule(unify::prune))
         .rule(unify::again)
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
-    elaborating.equation::<Equate>().rule(unify::equate)
+    elaborating
+        .fact::<block::Verdict>()
+        .equation::<Equate>()
+        .rule(unify::equate)
 }
 
 #[cfg(test)]
