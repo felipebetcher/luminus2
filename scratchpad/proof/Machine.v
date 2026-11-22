@@ -629,8 +629,17 @@ Fixpoint occurs (fuel : nat) (s : list (nat * nat)) (x : nat) (v : side) : optio
                                    end) (Some false) args
       end
   end.
-(* A binding of [s] to a value with a head that reaches its own hole: a
-   cycle. A walk cut short counts as one, so that a limit refuses. *)
+(* The bindings of [s] a walk reads: of each hole, its first, none of
+   [seen]. *)
+Fixpoint seen_bindings (seen : list nat) (s : list (nat * nat)) : list (nat * nat) :=
+  match s with
+  | [] => []
+  | (x, v) :: rest => if existsb (Nat.eqb x) seen then seen_bindings seen rest
+                      else (x, v) :: seen_bindings (x :: seen) rest
+  end.
+(* A binding [s] sees, to a value with a head that reaches its own hole
+   through the bindings [s] sees: a cycle. A walk cut short counts as one,
+   so that a limit refuses. *)
 Definition cycle_in (s : list (nat * nat)) : option (nat * nat) :=
   List.find (fun e => let '(x, v) := e in
                       match shape_of v with
@@ -639,7 +648,7 @@ Definition cycle_in (s : list (nat * nat)) : option (nat * nat) :=
                                      | _ => true
                                      end
                       | Refers _ => false
-                      end) s.
+                      end) (seen_bindings [] s).
 
 (* How deep the group that made hole [y] is: the length of its chain. *)
 Definition depth_of (m : machine) (y : nat) : nat :=

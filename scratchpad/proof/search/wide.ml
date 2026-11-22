@@ -1559,6 +1559,10 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
        or_99 (holes 1 (fun ls -> let l = List.hd ls in
                 define_or (t holds [ l; u ]) (check_at 23 1 (tell l nat (head l ret))) ret refuse_of))));
       (20, eq (fun u _ _ -> tell u bool)); (23, eq (fun l u _ -> tell l u)) ], Answers 99;
+    "6l. in an attempt, ?y = ?z and ?z = Nat; around, ?z = List(?y): the attempt fails, unequal or by a cycle as the order goes",
+    [ (10, giving 2 [ 20 ] (fun hs -> let y = List.nth hs 0 and z = List.nth hs 1 in
+       or_99 (tell y z (tell z nat (head y ret)))));
+      (20, eq (fun y z _ -> tell z (lst y))) ], Answers 99;
     "8. ?w = ?z told in a frame that made ?z, read in a frame inside it; ?w = Nat outside",
     [ (10, holes 1 (fun ws -> let w = List.hd ws in
        define_or (t holds [ w ]) (check_at 23 0
