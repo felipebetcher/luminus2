@@ -280,18 +280,25 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     fn next_runnable(&mut self) -> Option<TaskId> {
-        let Some(state) = self.drawn.as_mut() else {
+        if self.drawn.is_none() {
             return self.runnable.pop();
-        };
+        }
         if self.runnable.is_empty() {
             return None;
         }
+        let index = self.draw(self.runnable.len() as u64)? as usize;
+        self.runnable.take(index)
+    }
+
+    /// A number below `count` drawn from the order's seed, where the order
+    /// is drawn.
+    pub(crate) fn draw(&mut self, count: u64) -> Option<u64> {
+        let state = self.drawn.as_mut()?;
         // xorshift64 (Marsaglia, 2003).
         *state ^= *state << 13;
         *state ^= *state >> 7;
         *state ^= *state << 17;
-        let index = (*state % self.runnable.len() as u64) as usize;
-        self.runnable.take(index)
+        Some(*state % count)
     }
 
     /// A task off the queue steps while it can, up to `QUANTUM` steps, and
@@ -316,10 +323,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.check_frozen();
                     match self.tasks.get(id) {
                         None => return true,
-                        Some(task) if matches!(task.state, State::Waiting(_)) => break,
+                        Some(task) if matches!(task.state, State::Waiting(_)) => {
+                            if self.set_apart(id) {
+                                continue;
+                            }
+                            break;
+                        }
                         Some(_) => continue,
                     }
                 }
+                // A requirement running in place that cannot go on moves
+                // to a task of its own, and its requirer goes on.
+                Some(_) if self.set_apart(id) => continue,
                 Some(Wait::Fact(fact)) => {
                     self.waiting.entry(fact).or_default().push(id);
                     if let Fact::Owned { block, .. } = fact {
@@ -501,6 +516,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for id in self.tasks.ids() {
             if !self.members_of(self.task(id).space).contains(&id) {
                 return Err(format!("task {id:?} is not listed in its space"));
+            }
+            // A requirement in place that cannot go on has moved out.
+            let task = self.task(id);
+            if !task.queued
+                && task
+                    .openings
+                    .iter()
+                    .any(|opening| matches!(opening, task::Opening::Requirement { .. }))
+            {
+                return Err(format!(
+                    "task {id:?} waits with a requirement running in place"
+                ));
             }
         }
         for space in self.spaces.ids() {

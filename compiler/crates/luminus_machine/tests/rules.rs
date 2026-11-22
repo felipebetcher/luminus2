@@ -568,3 +568,73 @@ fn a_requirement_refused_keeps_its_refusal() {
         .collect();
     assert_eq!(given, [Err(luminus_rules::refusal(9u64))]);
 }
+
+/// Reads, in an attempt, what a hole holds once it holds it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct ReadsInAttempt(Cell);
+
+impl Value for ReadsInAttempt {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Self {
+        ReadsInAttempt(Cell::of(id))
+    }
+}
+
+impl Question for ReadsInAttempt {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[rule]
+fn reads_in_attempt(question: ReadsInAttempt) -> Result<u32, Refusal> {
+    attempt(reads(Reads(question.0), world)).await
+}
+
+/// Requires, of a hole it fills only after, that an attempt reads 5 of
+/// it, then 6 of another: the first requirement waits inside its attempt
+/// and moves out, the second conflicts.
+#[rule]
+fn requires_before_filling(question: Block) -> Result<u32, Refusal> {
+    let [first, second] = [hole().await, hole().await];
+    require(ReadsInAttempt(first), &[], 5).await;
+    require(ReadsInAttempt(second), &[], 6).await;
+    fill(first, 5u32).await;
+    fill(second, question.0).await;
+    Ok(question.0)
+}
+
+/// A requirement that waits moves out with the attempt it opened, and its
+/// requirer goes on: where what it waits for is told, it passes or
+/// conflicts as it would have in place, in any order.
+#[test]
+fn a_requirement_that_waits_moves_out_with_its_attempt() {
+    for (filled, verdict) in [
+        (6, Ok(6u64.id())),
+        (7, Err(Refusal::Reason(luminus_rules::Reason::Conflicted))),
+    ] {
+        for seed in std::iter::once(None).chain((1..=50).map(Some)) {
+            let language = luminus_rules::Nothing
+                .rule(reads)
+                .rule(reads_in_attempt)
+                .rule(requires_before_filling);
+            let world = ();
+            let mut machine = Machine::conduct(language, &world, &[asked(Block(filled))]);
+            if let Some(seed) = seed {
+                machine.draw_order(seed);
+            }
+            assert_eq!(
+                machine.run_checking(10_000, Machine::audit),
+                Ok(Ending::Done)
+            );
+            assert_eq!(
+                machine.verdict(asked(Block(filled))),
+                Some(verdict),
+                "filled with {filled}, order {seed:?}"
+            );
+        }
+    }
+}

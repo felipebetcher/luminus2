@@ -5,12 +5,21 @@
 //! next step performs. A verb that cannot go on (a read the store cannot
 //! answer yet, a tell that waits) leaves the task where it stands.
 //!
+//! A requirement runs in place too: its question's rule runs on the
+//! requirer's task, above the requirer's frames, as a question asked
+//! there would, and the requirer goes on once it has answered. Where it
+//! cannot go on, its frames and what it opened move to a task of its own
+//! (`set_apart`), and the requirer goes on. In place, what it reads and
+//! tells is part of the requirer's run, as a question's is; moved out, it
+//! records a run of its own, which the requirer's runs wait for.
+//!
 //! An attempt's body is written in its rule, so the task that opens it
 //! runs it: when it opens, the frame as it was is kept as the waiter's
 //! continuation (Machine.v's `awaiting`), and when the attempt ends, that
 //! frame goes on with what the attempt gave.
 //!
-//! Time: a step is O(1) and the work of its verb.
+//! Time: a step is O(1) and the work of its verb; a requirement that
+//! moves out costs O(its frames and openings).
 
 use luminus_rules::Shareable;
 use luminus_rules::{
@@ -52,11 +61,23 @@ pub struct Dispatch {
     pub joined: Option<ValueId>,
 }
 
+/// A requirement: its question's answer must agree with the one
+/// required.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Required {
+    pub question: Asked,
+    pub required: ValueId,
+}
+
 /// What a task whose frames have all returned gives its answer to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bottom {
-    /// A requirement: the question's answer must agree with this one.
-    Requirement { question: Asked, answer: ValueId },
+    /// A requirement that waited, moved to a task of its own, with the
+    /// run it records from there.
+    Requirement {
+        required: Required,
+        own: Option<crate::memory::RecordingId>,
+    },
     /// A block's question: its verdict.
     Block(Asked),
     /// A round's rule: the round's answer.
@@ -82,6 +103,13 @@ pub enum Opening {
         space: SpaceId,
         question: Asked,
         asker: Context,
+    },
+    /// A requirement running in place: the frames below `base` are its
+    /// requirer's, which goes on in `requirer` once it has answered.
+    Requirement {
+        base: usize,
+        requirer: Context,
+        required: Required,
     },
 }
 
@@ -112,6 +140,15 @@ impl Opening {
                 space: *space,
                 question: *question,
                 asker: *asker,
+            },
+            Opening::Requirement {
+                base,
+                requirer,
+                required,
+            } => Opening::Requirement {
+                base: *base,
+                requirer: *requirer,
+                required: *required,
             },
         }
     }
@@ -154,9 +191,7 @@ pub struct Task {
     pub born: u64,
     /// Whether it is on the queue of tasks that may step.
     pub queued: bool,
-    /// Where it is a requirement, the run it records, and the runs it
-    /// belongs to.
-    pub bottom_recording: Option<crate::memory::RecordingId>,
+    /// Where it is a requirement, the runs it belongs to.
     pub belongs_to: Vec<crate::memory::RecordingId>,
     /// The spaces it is counted as active in, each with when it was made,
     /// and what it was counted for: its space and what it waited on.
@@ -179,7 +214,6 @@ impl Task {
             queued: false,
             counted: Vec::new(),
             counted_for: None,
-            bottom_recording: self.bottom_recording,
             belongs_to: self.belongs_to.clone(),
             frames: self
                 .frames
@@ -207,7 +241,6 @@ impl Task {
             queued: false,
             counted: Vec::new(),
             counted_for: None,
-            bottom_recording: None,
             belongs_to: Vec::new(),
             frames: Vec::new(),
             bottom,
@@ -365,7 +398,17 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     fn resume_top(&mut self, id: TaskId, reply: Reply) {
-        let Some(frame) = self.task(id).frames.last() else {
+        let task = self.task(id);
+        if let Some(Opening::Requirement { base, .. }) = task.openings.last()
+            && *base == task.frames.len()
+        {
+            let answer = match reply {
+                Reply::Answer(answer) | Reply::Ended(answer) => answer,
+                _ => unreachable!("a requirement in place is given an answer"),
+            };
+            return self.answered_in_place(id, answer);
+        }
+        let Some(frame) = task.frames.last() else {
             let answer = match reply {
                 Reply::Answer(answer) | Reply::Ended(answer) => answer,
                 _ => unreachable!("a task with no frame is given an answer"),
@@ -523,6 +566,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         self.remember(id, frame.key, frame.recording, answer);
         let passed = self.passed(frame.question, answer);
+        let task = self.task(id);
+        if let Some(Opening::Requirement { base, .. }) = task.openings.last()
+            && *base == task.frames.len()
+        {
+            return self.answered_in_place(id, passed);
+        }
         let place = self.names.advance(frame.asker.place);
         let task = self.task_mut(id);
         task.context = Context {
@@ -540,35 +589,134 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
+    /// A requirement running in place answered: its requirer goes on, and
+    /// the answer is checked. What its run did is part of the run its
+    /// requirer is in, as a question's run asked there is.
+    fn answered_in_place(&mut self, id: TaskId, answer: Answer) {
+        let task = self.task_mut(id);
+        let Some(Opening::Requirement {
+            requirer, required, ..
+        }) = task.openings.pop()
+        else {
+            unreachable!("a requirement in place answers")
+        };
+        task.context = requirer;
+        task.state = State::Resume(Reply::Done);
+        let space = task.space;
+        self.requirement_holds(space, required, answer);
+    }
+
+    /// A requirement answered, in `space`: true where the answer agrees
+    /// with the one required; where it does not, a conflict.
+    fn requirement_holds(&mut self, space: SpaceId, required: Required, answer: Answer) -> bool {
+        let Required {
+            question,
+            required: told,
+            ..
+        } = required;
+        let agrees = match answer {
+            Ok(given) => self.rules.join(question, given, told) == Some(given),
+            Err(_) => false,
+        };
+        if !agrees {
+            self.conflict(
+                space,
+                Failure::Unmet {
+                    question,
+                    required: told,
+                    given: answer,
+                },
+            );
+        }
+        agrees
+    }
+
+    /// A requirement running in place on the task, which cannot go on,
+    /// moves to a task of its own with its frames and what it opened; the
+    /// requirer goes on. False where none runs in place.
+    pub(crate) fn set_apart(&mut self, id: TaskId) -> bool {
+        let Some(at) = self
+            .task(id)
+            .openings
+            .iter()
+            .rposition(|opening| matches!(opening, Opening::Requirement { .. }))
+        else {
+            return false;
+        };
+        let task = self.task_mut(id);
+        let mut openings: Vec<Opening> = task.openings.drain(at..).collect();
+        let Opening::Requirement {
+            base,
+            requirer,
+            required,
+        } = openings.remove(0)
+        else {
+            unreachable!("the opening found is a requirement")
+        };
+        let frames = task.frames.split_off(base);
+        // The frames an attempt opened from are counted from the
+        // requirement's first.
+        for opening in &mut openings {
+            if let Opening::Attempt { caller, .. } = opening {
+                *caller -= base;
+            }
+        }
+        let state = std::mem::replace(&mut task.state, State::Resume(Reply::Done));
+        let (context, space) = (task.context, task.space);
+        task.context = requirer;
+        // The requirer stands where the first attempt the requirement
+        // opened stands, or where the requirement does.
+        task.space = openings
+            .iter()
+            .find_map(|opening| match opening {
+                Opening::Attempt { around, .. } => Some(*around),
+                _ => None,
+            })
+            .unwrap_or(space);
+        if task.space != space {
+            self.enlist(id);
+        }
+        let waited_for: Vec<SpaceId> = openings
+            .iter()
+            .filter_map(|opening| match opening {
+                Opening::Attempt { space, .. } | Opening::Round { space, .. } => Some(*space),
+                _ => None,
+            })
+            .collect();
+        // From here it records its run, and the requirer's runs wait for
+        // it to pass.
+        let belongs_to = self.requirement_runs(id);
+        let own = Some(self.start_recording());
+        let moved = self.add_task(Task {
+            born: 0,
+            queued: false,
+            counted: Vec::new(),
+            counted_for: None,
+            belongs_to,
+            frames,
+            bottom: Bottom::Requirement { required, own },
+            context,
+            space,
+            openings,
+            state,
+        });
+        for waited in waited_for {
+            self.space_mut(waited).waiter = Some(moved);
+        }
+        self.ready(moved);
+        true
+    }
+
     /// The frames have all returned: to a requirement, to a block, or to a
     /// round.
     fn return_to_bottom(&mut self, id: TaskId, answer: Answer) {
         match self.task(id).bottom {
-            Bottom::Requirement {
-                question,
-                answer: told,
-            } => {
-                let agrees = match answer {
-                    Ok(given) => self.rules.join(question, given, told) == Some(given),
-                    Err(_) => false,
-                };
+            Bottom::Requirement { required, own } => {
                 let space = self.task(id).space;
-                let (own, belongs_to) = (
-                    self.task(id).bottom_recording,
-                    self.task(id).belongs_to.clone(),
-                );
+                let belongs_to = std::mem::take(&mut self.task_mut(id).belongs_to);
                 self.remove_task(id);
-                if agrees {
+                if self.requirement_holds(space, required, answer) {
                     self.requirement_passed(own, &belongs_to);
-                } else {
-                    self.conflict(
-                        space,
-                        Failure::Unmet {
-                            question,
-                            required: told,
-                            given: answer,
-                        },
-                    );
                 }
             }
             Bottom::Block(block) => {
@@ -679,23 +827,51 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     .rules
                     .declared(question)
                     .map_or(Stage::PROPAGATION, |declared| declared.stage);
-                let checking = Task::asking(
-                    Verb::Ask(Asking::Ruled(question, uses)),
-                    Bottom::Requirement { question, answer },
-                    context,
-                    space,
-                );
+                let ask = Verb::Ask(Asking::Ruled(question, uses));
                 if stage == Stage::PROPAGATION {
-                    let mut checking = checking;
-                    checking.belongs_to = self.requirement_runs(id);
-                    checking.bottom_recording = Some(self.start_recording());
-                    let checking = self.add_task(checking);
-                    self.ready(checking);
+                    // It runs in place, as a question asked here would.
+                    let required = Required {
+                        question,
+                        required: answer,
+                    };
+                    let requirer = Context {
+                        place: self.names.advance(context.place),
+                        ..context
+                    };
+                    let task = self.task_mut(id);
+                    let base = task.frames.len();
+                    task.openings.push(Opening::Requirement {
+                        base,
+                        requirer,
+                        required,
+                    });
+                    task.state = State::Perform(ask);
+                    // An order drawn may take the requirer's next step
+                    // first, as where the requirement had waited; else the
+                    // question is asked in this step.
+                    if self.draw(2) == Some(1) {
+                        self.set_apart(id);
+                    } else {
+                        self.ask(id, Asking::Ruled(question, uses));
+                    }
                 } else {
+                    let required = Required {
+                        question,
+                        required: answer,
+                    };
+                    let checking = Task::asking(
+                        ask,
+                        Bottom::Requirement {
+                            required,
+                            own: None,
+                        },
+                        context,
+                        space,
+                    );
                     self.note(id, Event::Unkept);
                     self.add_choice(space, stage, checking);
+                    self.goes_on(id, Reply::Done);
                 }
-                self.goes_on(id, Reply::Done);
             }
             Verb::Enter(change) => self.enter(id, change),
             Verb::Leave => {
@@ -735,7 +911,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     .rules
                     .declared(question)
                     .map_or(Stage::PROPAGATION, |declared| declared.stage);
-                let checking = matches!(self.task(id).bottom, Bottom::Requirement { question: of, .. } if of == question)
+                let checking = matches!(self.task(id).bottom, Bottom::Requirement { required, .. } if required.question == question)
                     && self.task(id).frames.is_empty();
                 if stage > Stage::PROPAGATION && !checking {
                     self.goes_on(id, Reply::Answer(Self::refused(Reason::LaterStage)));

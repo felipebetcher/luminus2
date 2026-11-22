@@ -26,8 +26,8 @@
 //! the key, which holds the view.
 //!
 //! Each run being recorded is a `Recording` in one table of slots: a frame
-//! names the one of its rule's run, and a requirement's task the ones it
-//! belongs to, so a requirement that ends after its asker has returned
+//! names the one of its rule's run, and a requirement its own and the ones
+//! it belongs to, so a requirement that ends after its asker has returned
 //! still finds them. A handle holds the number the run was made with, so a
 //! copy of a task that names a run already ended finds nothing, even where
 //! its slot holds a later run.
@@ -50,6 +50,7 @@ use luminus_structures::{Column, Id, Slots, Table};
 
 use crate::names::Key;
 use crate::spaces::Fact;
+use crate::task::Bottom;
 use crate::{Machine, TaskId};
 
 /// One thing a run depended on or did, as a record holds it.
@@ -248,12 +249,14 @@ impl Memory {
 
 impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The recording the task's next event goes to: its top frame's, or,
-    /// with no frame, the run of the requirement it is.
+    /// with no frame, the run of the requirement it is. A requirement
+    /// running in place is in its requirer's run, as a question is.
     fn current_recording(&self, id: TaskId) -> Option<RecordingId> {
         let task = self.task(id);
-        match task.frames.last() {
-            Some(frame) => frame.recording,
-            None => task.bottom_recording,
+        match (task.frames.last(), task.bottom) {
+            (Some(frame), _) => frame.recording,
+            (None, Bottom::Requirement { own, .. }) => own,
+            (None, _) => None,
         }
     }
 
@@ -281,14 +284,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// Every run the task is in: those of its frames, of the requirement it
-    /// is, and of the runs that requirement belongs to.
+    /// Every run the task is in: those of its frames, and, where it is a
+    /// requirement, its own and the runs it belongs to.
     pub(crate) fn runs_of(&self, id: TaskId) -> Vec<RecordingId> {
         let task = self.task(id);
+        let own = match task.bottom {
+            Bottom::Requirement { own, .. } => own,
+            _ => None,
+        };
         task.frames
             .iter()
             .filter_map(|frame| frame.recording)
-            .chain(task.bottom_recording)
+            .chain(own)
             .chain(task.belongs_to.iter().copied())
             .collect()
     }
