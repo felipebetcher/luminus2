@@ -746,7 +746,7 @@ pub enum WriteError<U> {
     TooDeep,
 }
 
-/// A walk of `write_into`: the level of the target each variable of
+/// A walk of `read_through`: the level of the target each variable of
 /// the term in work stands for, and the stacks of the walk.
 struct WritingInto<'g, U, H, K> {
     from: &'g GrowingTerms<U>,
@@ -792,15 +792,15 @@ where
         }
     }
 
-    fn name<T: Writes>(&self, target: &mut T, name: Option<Name>) -> Option<Name> {
-        name.map(|name| target.name(self.from.text(name)))
+    fn name<T: Writes>(&self, builder: &mut T, name: Option<Name>) -> Option<Name> {
+        name.map(|name| builder.name(self.from.text(name)))
     }
 
     /// The term `unknown` stands for, written in the place of a mention
     /// of it, each variable of its scope as the one `renaming` gives.
     fn unknown<T: Writes>(
         &mut self,
-        target: &mut T,
+        builder: &mut T,
         unknown: U,
         renaming: Renaming<'_>,
     ) -> Result<Term, WriteError<U>> {
@@ -810,44 +810,44 @@ where
             .map(|index| self.scope.level(index))
             .collect();
         let around = std::mem::replace(&mut self.scope, Scope { outer: 0, levels });
-        let written = self.term(target, solution);
+        let written = self.term(builder, solution);
         self.scope = around;
         written
     }
 
     /// Opens a binder in the target for the next variable of the term.
-    fn bind<T: Writes>(&mut self, target: &mut T) -> T::Bound {
-        let variable = target.bind();
-        self.scope.levels.push(target.depth() - 1);
+    fn bind<T: Writes>(&mut self, builder: &mut T) -> T::Bound {
+        let variable = builder.bind();
+        self.scope.levels.push(builder.depth() - 1);
         variable
     }
 
     fn terms<T: Writes>(
         &mut self,
-        target: &mut T,
+        builder: &mut T,
         terms: impl Iterator<Item = Term>,
     ) -> Result<Vec<Term>, WriteError<U>> {
-        terms.map(|term| self.term(target, term)).collect()
+        terms.map(|term| self.term(builder, term)).collect()
     }
 
     /// The binders, each bound in turn, and what stands inside them.
     fn binders<T: Writes>(
         &mut self,
-        target: &mut T,
+        builder: &mut T,
         binders: Binders<'_>,
         inside: Option<Term>,
     ) -> Result<WrittenBinders<T::Bound>, WriteError<U>> {
         let mut written = Vec::with_capacity(binders.len());
         for index in 0..binders.len() {
             let binder = binders.get(index);
-            let type_ = self.term(target, binder.type_)?;
+            let type_ = self.term(builder, binder.type_)?;
             let default = match binder.default {
-                Default::Given(default) => Default::Given(self.term(target, default)?),
+                Default::Given(default) => Default::Given(self.term(builder, default)?),
                 other => other,
             };
-            let name = self.name(target, binder.name);
+            let name = self.name(builder, binder.name);
             written.push((
-                self.bind(target),
+                self.bind(builder),
                 Binder {
                     type_,
                     name,
@@ -856,13 +856,15 @@ where
                 },
             ));
         }
-        let inside = inside.map(|inside| self.term(target, inside)).transpose()?;
+        let inside = inside
+            .map(|inside| self.term(builder, inside))
+            .transpose()?;
         Ok((written, inside))
     }
 
     fn branch<T: Writes>(
         &mut self,
-        target: &mut T,
+        builder: &mut T,
         branch: Branch,
     ) -> Result<Branch, WriteError<U>> {
         let BranchForm {
@@ -875,24 +877,24 @@ where
         let mut stated = Vec::with_capacity(hypotheses.len());
         for index in 0..names.len() {
             if index >= fields {
-                stated.push(self.term(target, hypotheses.get(index - fields))?);
+                stated.push(self.term(builder, hypotheses.get(index - fields))?);
             }
-            let name = self.name(target, names.get(index));
-            bound.push((self.bind(target), name));
+            let name = self.name(builder, names.get(index));
+            bound.push((self.bind(builder), name));
         }
-        let body = self.term(target, body)?;
-        Ok(target.branch_with(&bound, &stated, body))
+        let body = self.term(builder, body)?;
+        Ok(builder.branch_with(&bound, &stated, body))
     }
 
     /// A term written again, one level of the walk.
-    fn term<T: Writes>(&mut self, target: &mut T, term: Term) -> Result<Term, WriteError<U>> {
+    fn term<T: Writes>(&mut self, builder: &mut T, term: Term) -> Result<Term, WriteError<U>> {
         deeper(
-            &mut (self, target),
+            &mut (self, builder),
             |(walk, _)| &mut walk.stack,
-            |(walk, target)| {
+            |(walk, builder)| {
                 // The binders a term opens close with it.
                 let open = walk.scope.levels.len();
-                let written = walk.level(&mut **target, term);
+                let written = walk.level(&mut **builder, term);
                 walk.scope.levels.truncate(open);
                 written
             },
@@ -900,50 +902,50 @@ where
         .unwrap_or(Err(WriteError::TooDeep))
     }
 
-    fn level<T: Writes>(&mut self, target: &mut T, term: Term) -> Result<Term, WriteError<U>> {
+    fn level<T: Writes>(&mut self, builder: &mut T, term: Term) -> Result<Term, WriteError<U>> {
         Ok(match self.from.form(term) {
-            Form::Variable(index) => target.at(self.scope.level(index)),
-            Form::Mention(named, site) => target.mention(named, site),
-            Form::Sort(class, site) => target.sort(class, site),
-            Form::Unknown { unknown, renaming } => self.unknown(target, unknown, renaming)?,
+            Form::Variable(index) => builder.at(self.scope.level(index)),
+            Form::Mention(named, site) => builder.mention(named, site),
+            Form::Sort(class, site) => builder.sort(class, site),
+            Form::Unknown { unknown, renaming } => self.unknown(builder, unknown, renaming)?,
             Form::FunctionType {
                 kind,
                 binders,
                 result,
             } => {
-                let (binders, result) = self.binders(target, binders, Some(result))?;
+                let (binders, result) = self.binders(builder, binders, Some(result))?;
                 let result = result.expect("a function type has a result");
                 let kind = self.kind(kind)?;
-                target.function_type(kind, &binders, result)
+                builder.function_type(kind, &binders, result)
             }
             Form::Function {
                 kind,
                 binders,
                 body,
             } => {
-                let (binders, body) = self.binders(target, binders, Some(body))?;
+                let (binders, body) = self.binders(builder, binders, Some(body))?;
                 let kind = self.kind(kind)?;
-                target.function(kind, &binders, body.expect("a function has a body"))
+                builder.function(kind, &binders, body.expect("a function has a body"))
             }
             Form::TupleType { binders } => {
-                let (binders, _) = self.binders(target, binders, None)?;
-                target.tuple_type(&binders)
+                let (binders, _) = self.binders(builder, binders, None)?;
+                builder.tuple_type(&binders)
             }
             Form::Application {
                 function,
                 arguments,
             } => {
-                let function = self.term(target, function)?;
-                let arguments = self.terms(target, arguments.iter())?;
-                target.application(function, &arguments)
+                let function = self.term(builder, function)?;
+                let arguments = self.terms(builder, arguments.iter())?;
+                builder.application(function, &arguments)
             }
             Form::Tuple { fields } => {
-                let fields = self.terms(target, fields.iter())?;
-                target.tuple(&fields)
+                let fields = self.terms(builder, fields.iter())?;
+                builder.tuple(&fields)
             }
             Form::Projection { value, field } => {
-                let value = self.term(target, value)?;
-                target.projection(value, field)
+                let value = self.term(builder, value)?;
+                builder.projection(value, field)
             }
             Form::Match {
                 scrutinee,
@@ -952,46 +954,46 @@ where
                 default,
                 respects,
             } => {
-                let scrutinee = self.term(target, scrutinee)?;
-                let motive = self.branch(target, motive)?;
+                let scrutinee = self.term(builder, scrutinee)?;
+                let motive = self.branch(builder, motive)?;
                 let mut written = Vec::with_capacity(branches.len());
                 for (number, branch) in branches.iter() {
-                    written.push((number, self.branch(target, branch)?));
+                    written.push((number, self.branch(builder, branch)?));
                 }
                 let default = default
-                    .map(|branch| self.branch(target, branch))
+                    .map(|branch| self.branch(builder, branch))
                     .transpose()?;
                 let respects = respects
-                    .map(|branch| self.branch(target, branch))
+                    .map(|branch| self.branch(builder, branch))
                     .transpose()?;
-                target.match_respecting(scrutinee, motive, &written, default, respects)
+                builder.match_respecting(scrutinee, motive, &written, default, respects)
             }
             Form::Sequence { statements, result } => {
                 let mut bound: Vec<(T::Bound, Option<Name>)> = Vec::new();
                 let mut written = Vec::with_capacity(statements.len());
                 for statement in statements.iter() {
-                    written.push(self.statement(target, statement, &mut bound)?);
+                    written.push(self.statement(builder, statement, &mut bound)?);
                 }
-                let result = self.term(target, result)?;
-                target.sequence(&written, &bound, result)
+                let result = self.term(builder, result)?;
+                builder.sequence(&written, &bound, result)
             }
             Form::Number {
                 type_,
                 negative,
                 magnitude,
             } => {
-                let type_ = self.term(target, type_)?;
-                target.number(type_, negative, magnitude)
+                let type_ = self.term(builder, type_)?;
+                builder.number(type_, negative, magnitude)
             }
             Form::Offset { type_, by, rest } => {
-                let type_ = self.term(target, type_)?;
-                let rest = self.term(target, rest)?;
-                target.offset(type_, by, rest)
+                let type_ = self.term(builder, type_)?;
+                let rest = self.term(builder, rest)?;
+                builder.offset(type_, by, rest)
             }
             Form::List { type_, items } => {
-                let type_ = self.term(target, type_)?;
-                let items = self.terms(target, items.iter())?;
-                target.list(type_, &items)
+                let type_ = self.term(builder, type_)?;
+                let items = self.terms(builder, items.iter())?;
+                builder.list(type_, &items)
             }
             Form::Array {
                 type_,
@@ -999,10 +1001,10 @@ where
                 items,
                 repeated,
             } => {
-                let type_ = self.term(target, type_)?;
-                let cells = self.term(target, cells)?;
-                let items = self.terms(target, items.iter())?;
-                target.array(type_, cells, &items, repeated)
+                let type_ = self.term(builder, type_)?;
+                let cells = self.term(builder, cells)?;
+                let items = self.terms(builder, items.iter())?;
+                builder.array(type_, cells, &items, repeated)
             }
             Form::Sized {
                 type_,
@@ -1011,28 +1013,28 @@ where
                 statement,
             } => {
                 let [type_, cells, length, statement] =
-                    self.four(target, [type_, cells, length, statement])?;
-                target.sized(type_, cells, length, statement)
+                    self.four(builder, [type_, cells, length, statement])?;
+                builder.sized(type_, cells, length, statement)
             }
             Form::Field { at, type_, field } => {
-                let at = self.term(target, at)?;
-                let type_ = self.term(target, type_)?;
-                target.field(at, type_, field)
+                let at = self.term(builder, at)?;
+                let type_ = self.term(builder, type_)?;
+                builder.field(at, type_, field)
             }
             Form::Cut { access, pieces } => {
-                let access = self.term(target, access)?;
-                let pieces = self.term(target, pieces)?;
-                target.cut(access, pieces)
+                let access = self.term(builder, access)?;
+                let pieces = self.term(builder, pieces)?;
+                builder.cut(access, pieces)
             }
             Form::Mend {
                 type_,
                 shell,
                 pieces,
             } => {
-                let type_ = self.term(target, type_)?;
-                let shell = self.term(target, shell)?;
-                let pieces = self.terms(target, pieces.iter())?;
-                target.mend(type_, shell, &pieces)
+                let type_ = self.term(builder, type_)?;
+                let shell = self.term(builder, shell)?;
+                let pieces = self.terms(builder, pieces.iter())?;
+                builder.mend(type_, shell, &pieces)
             }
             Form::Cast {
                 from,
@@ -1040,8 +1042,8 @@ where
                 proof,
                 value,
             } => {
-                let [from, to, proof, value] = self.four(target, [from, to, proof, value])?;
-                target.cast(from, to, proof, value)
+                let [from, to, proof, value] = self.four(builder, [from, to, proof, value])?;
+                builder.cast(from, to, proof, value)
             }
             Form::Ap {
                 family,
@@ -1050,28 +1052,28 @@ where
                 proof,
             } => {
                 let [family, left, right, proof] =
-                    self.four(target, [family, left, right, proof])?;
-                target.ap(family, left, right, proof)
+                    self.four(builder, [family, left, right, proof])?;
+                builder.ap(family, left, right, proof)
             }
             Form::Decided {
                 goal,
                 locals,
                 certificate,
             } => {
-                let goal = self.term(target, goal)?;
-                target.decided(goal, locals, certificate)
+                let goal = self.term(builder, goal)?;
+                builder.decided(goal, locals, certificate)
             }
         })
     }
 
     fn four<T: Writes>(
         &mut self,
-        target: &mut T,
+        builder: &mut T,
         parts: [Term; 4],
     ) -> Result<[Term; 4], WriteError<U>> {
         let mut written = parts;
         for part in &mut written {
-            *part = self.term(target, *part)?;
+            *part = self.term(builder, *part)?;
         }
         Ok(written)
     }
@@ -1081,7 +1083,7 @@ where
     /// `bound`.
     fn statement<T: Writes>(
         &mut self,
-        target: &mut T,
+        builder: &mut T,
         statement: SequenceStatement<'_>,
         bound: &mut Vec<(T::Bound, Option<Name>)>,
     ) -> Result<Bound, WriteError<U>> {
@@ -1093,10 +1095,10 @@ where
                 constant,
                 value,
             } => {
-                let type_ = self.term(target, type_)?;
-                let value = self.term(target, value)?;
-                let name = self.name(target, name);
-                bound.push((self.bind(target), name));
+                let type_ = self.term(builder, type_)?;
+                let value = self.term(builder, value)?;
+                let name = self.name(builder, name);
+                bound.push((self.bind(builder), name));
                 Bound::Bind {
                     type_,
                     mark,
@@ -1105,10 +1107,10 @@ where
                 }
             }
             SequenceStatement::Open { value, names } => {
-                let value = self.term(target, value)?;
+                let value = self.term(builder, value)?;
                 for index in 0..names.len() {
-                    let name = self.name(target, names.get(index));
-                    bound.push((self.bind(target), name));
+                    let name = self.name(builder, names.get(index));
+                    bound.push((self.bind(builder), name));
                 }
                 Bound::Open {
                     value,
@@ -1124,23 +1126,23 @@ where
                 others,
                 default,
             } => {
-                let value = self.term(target, value)?;
-                let type_ = self.term(target, type_)?;
+                let value = self.term(builder, value)?;
+                let type_ = self.term(builder, type_)?;
                 let mut written = Vec::with_capacity(others.len());
                 for (number, branch) in others.iter() {
-                    written.push((number, self.branch(target, branch)?));
+                    written.push((number, self.branch(builder, branch)?));
                 }
                 let default = default
-                    .map(|branch| self.branch(target, branch))
+                    .map(|branch| self.branch(builder, branch))
                     .transpose()?;
                 let fields = names.len() - hypotheses.len();
                 let mut stated = Vec::with_capacity(hypotheses.len());
                 for index in 0..names.len() {
                     if index >= fields {
-                        stated.push(self.term(target, hypotheses.get(index - fields))?);
+                        stated.push(self.term(builder, hypotheses.get(index - fields))?);
                     }
-                    let name = self.name(target, names.get(index));
-                    bound.push((self.bind(target), name));
+                    let name = self.name(builder, names.get(index));
+                    bound.push((self.bind(builder), name));
                 }
                 Bound::Take {
                     value,
@@ -1158,17 +1160,17 @@ where
                 value,
                 ends,
             } => {
-                let type_ = self.term(target, type_)?;
-                let name = self.name(target, name);
-                bound.push((self.bind(target), name));
-                let value = self.term(target, value)?;
+                let type_ = self.term(builder, type_)?;
+                let name = self.name(builder, name);
+                bound.push((self.bind(builder), name));
+                let value = self.term(builder, value)?;
                 let ends = match ends {
                     Ends::Order(order) => JoinEnds::Order(order.to_vec()),
                     Ends::Unbounded => JoinEnds::Unbounded,
                     Ends::Rest(parameters) => {
                         for index in 0..parameters.len() {
-                            let name = self.name(target, parameters.get(index));
-                            bound.push((self.bind(target), name));
+                            let name = self.name(builder, parameters.get(index));
+                            bound.push((self.bind(builder), name));
                         }
                         JoinEnds::Rest(parameters.len() as u32)
                     }
