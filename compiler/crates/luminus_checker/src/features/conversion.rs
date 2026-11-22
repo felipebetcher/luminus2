@@ -28,7 +28,6 @@ use crate::World;
 use crate::convert::{Comparing, Comparison, Levels};
 use crate::evaluate::Reader;
 use crate::features::Here;
-use crate::features::block::AdmitBlock;
 use crate::table::{LevelsTold, ToldSet};
 use crate::values::Value as Valued;
 use crate::waiting::{Budget, waited};
@@ -40,7 +39,7 @@ use crate::world::{Asked, Context, Wrong};
 fn tell<'w, 'b>(told: Option<ToldSet>, world: &'w World<'b>) -> Result<(), Refusal> {
     if let Some(told) = told {
         tells::<LevelsTold>()
-            .tell(AdmitBlock, LevelsTold, told)
+            .tell(world.admitting(), LevelsTold, told)
             .await;
     }
     Ok(())

@@ -22,6 +22,8 @@ use crate::values::{
 /// The block in work, and what the rules share.
 pub struct World<'b> {
     pub(crate) block: &'b Block,
+    /// The order the block's try takes its steps in.
+    pub(crate) order: luminus_rules::Order,
     pub(crate) store: Store,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
@@ -77,9 +79,10 @@ impl AsRef<Kept> for World<'_> {
 }
 
 impl<'b> World<'b> {
-    pub fn new(block: &'b Block) -> World<'b> {
+    pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
         let mut world = World {
             block,
+            order,
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
@@ -104,6 +107,11 @@ impl<'b> World<'b> {
         };
         world.rules = Rules::read(&world);
         world
+    }
+
+    /// The question of the block in work.
+    pub(crate) fn admitting(&self) -> crate::features::block::AdmitBlock {
+        crate::features::block::AdmitBlock(self.order)
     }
 
     /// The block a source names.

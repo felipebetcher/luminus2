@@ -50,12 +50,12 @@ mod values;
 mod waiting;
 mod world;
 
-use luminus_machine::{Ending, Failure, Machine};
-use luminus_rules::{NothingIn, Reason, Refusal, Rules as _, Value as _, asked};
+use luminus_machine::{Counts, Ending, Failure, Machine};
+use luminus_rules::{NothingIn, Order, Reason, Refusal, Rules as _, Value as _, asked};
 use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
-use crate::features::block::{AdmitBlock, Blocks, Settled};
+use crate::features::block::{Blocks, Settled};
 use crate::features::{
     block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
     matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
@@ -113,10 +113,34 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
     })
 }
 
+/// The fault of a block refused is the first conflict its check meets in
+/// the order of the source (`language/errors.md`, What a run reports): a
+/// block refused is checked again with its try in that order, which takes
+/// the same verdict, and its fault is what that check met.
 fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     let start = std::time::Instant::now();
     let counted = luminus_structures::thread_counts();
-    let mut world = World::new(block);
+    let mut world = World::new(block, Order::Any);
+    let (mut said, counts, steps) = check(&world);
+    if let Verdict::Refused(_) = said.0 {
+        let in_order = World::new(block, Order::Source);
+        said = match check(&in_order).0 {
+            refused @ (Verdict::Refused(_), _, _) => refused,
+            (other, described, _) => (
+                Verdict::Stopped,
+                format!("refused in one order, {other:?} in the source's: {described}"),
+                None,
+            ),
+        };
+    }
+    let ended = luminus_structures::thread_counts();
+    let spent = (ended.0 - counted.0, ended.1 - counted.1);
+    measure::measure(counts, steps, &mut world, start.elapsed(), spent);
+    said
+}
+
+/// What the machine says of the block, with the counts of its run.
+fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
     let language = NothingIn::new()
         .fact::<LevelsTold>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
@@ -196,10 +220,11 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
                 .rule_for::<TupleForm, _, _, _>(tuples::check_tuple)
                 .rule_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
         });
-    let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
+    let block = world.admitting();
+    let mut machine = Machine::conduct(language, world, &[asked(block)]);
     let ending = machine.run(u64::MAX);
     let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
-    let said = match (ending, machine.verdict(asked(AdmitBlock))) {
+    let said = match (ending, machine.verdict(asked(block))) {
         // A rule told the set of the levels after the block read it whole:
         // a defect of the checker, not of the block.
         (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
@@ -214,12 +239,7 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
         },
         _ => (Verdict::Stopped, String::new(), None),
     };
-    let (counts, steps) = (machine.counts(), machine.steps_taken());
-    drop(machine);
-    let ended = luminus_structures::thread_counts();
-    let spent = (ended.0 - counted.0, ended.1 - counted.1);
-    measure::measure(counts, steps, &mut world, start.elapsed(), spent);
-    said
+    (said, machine.counts(), machine.steps_taken())
 }
 
 /// What refused the block: a conflict, where a requirement met it, is the

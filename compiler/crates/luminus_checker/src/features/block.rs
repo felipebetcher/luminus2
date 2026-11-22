@@ -21,7 +21,8 @@
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value, ValueId, ask, final_value, indices, owned, rule,
+    Array, Feature, Order, Question, Refusal, Value, ValueId, ask, final_value, indices, owned,
+    rule,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member, Read};
@@ -44,16 +45,20 @@ use crate::world::{Asked, Clock, Context, Standing, Wrong};
 pub struct Blocks;
 impl Feature for Blocks {}
 
-/// The block in work.
+/// The block in work, with the order its try takes its steps in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct AdmitBlock;
+pub struct AdmitBlock(pub(crate) Order);
 
 impl Value for AdmitBlock {
     fn id(self) -> ValueId {
-        ().id()
+        (self.0 == Order::Source).id()
     }
-    fn of(_: ValueId) -> AdmitBlock {
-        AdmitBlock
+    fn of(id: ValueId) -> AdmitBlock {
+        AdmitBlock(if bool::of(id) {
+            Order::Source
+        } else {
+            Order::Any
+        })
     }
 }
 
@@ -61,6 +66,9 @@ impl Question for AdmitBlock {
     type Answer = Settled;
     type Owner = Blocks;
     const BLOCK: bool = true;
+    fn order(self) -> Order {
+        self.0
+    }
     fn join(self, first: Settled, second: Settled) -> Option<Settled> {
         (first == second).then_some(first)
     }
@@ -160,7 +168,7 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
             ask(StatedKnown(member)).await?;
         }
     }
-    let told: ToldSet = final_value(owned(AdmitBlock, LevelsTold)).await;
+    let told: ToldSet = final_value(owned(world.admitting(), LevelsTold)).await;
     match table::settle(world, told) {
         Ok(table) => Ok(Settled(world.tables.push(table))),
         Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),

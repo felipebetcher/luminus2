@@ -14,7 +14,6 @@ use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::features::block::AdmitBlock;
 use crate::features::{Here, computed};
 use crate::table::LevelsTold;
 use crate::values::{Environment, Instance, Node, Refinements, Source};
@@ -111,7 +110,11 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
         (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {
             tells::<LevelsTold>()
-                .tell(AdmitBlock, LevelsTold, world.told_field(part, sort, level))
+                .tell(
+                    world.admitting(),
+                    LevelsTold,
+                    world.told_field(part, sort, level),
+                )
                 .await;
         }
         context = world.bind(context, type_, None);
