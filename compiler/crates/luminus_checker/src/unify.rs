@@ -32,6 +32,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::{Context, Wrong};
 use luminus_terms::{Declaration, Read as _};
@@ -146,8 +147,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.same(work, equation.left, equation.right)? {
             return Ok(Step::Dropped);
         }
-        let left = self.reader.weak_head(work, equation.left)?;
-        let right = self.reader.weak_head(work, equation.right)?;
+        let left = self.reader.weak_head(equation.left).driven(work)?;
+        let right = self.reader.weak_head(equation.right).driven(work)?;
         let store = self.reader.store();
         let variable = |value: Value| match store.node(value) {
             Node::Waits {
@@ -225,7 +226,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             _ => match (store.node(left), store.node(right)) {
                 (Node::Tuple(one), Node::Tuple(other)) => {
                     let Node::TupleType(closure) =
-                        store.node(self.reader.weak_head(work, equation.left_type)?)
+                        store.node(self.reader.weak_head(equation.left_type).driven(work)?)
                     else {
                         return Ok(Step::Waits);
                     };
@@ -267,13 +268,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
             luminus_terms::Term,
         ),
     ) -> Result<Option<Closure>, Wrong> {
-        let value = self.reader.evaluate(
-            work,
-            source,
-            instance,
-            crate::values::Environment::EMPTY,
-            type_,
-        )?;
+        let value = self
+            .reader
+            .evaluate(source, instance, crate::values::Environment::EMPTY, type_)
+            .driven(work)?;
         Ok(match self.reader.store().node(value) {
             Node::FunctionType { closure, .. } => Some(closure),
             _ => None,
@@ -301,10 +299,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 right: other[position],
                 left_type: self
                     .reader
-                    .binder_type(work, left_closure, &one[..position])?,
+                    .binder_type(left_closure, &one[..position])
+                    .driven(work)?,
                 right_type: self
                     .reader
-                    .binder_type(work, right_closure, &other[..position])?,
+                    .binder_type(right_closure, &other[..position])
+                    .driven(work)?,
             });
         }
         Ok(equations)
@@ -335,7 +335,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     ) -> Result<Occurs, Wrong> {
         work.step()?;
         let store = self.reader.store();
-        let value = self.reader.weak_head(work, value)?;
+        let value = self.reader.weak_head(value).driven(work)?;
         let mut found = Occurs::No;
         match store.node(value) {
             Node::Sort { .. } => {}

@@ -85,6 +85,7 @@
 use luminus_rules::{Array, Feature, Question, Refusal, Value as _, ValueId, indices, rule};
 
 use crate::features::properties::Answered;
+use crate::waiting::RunFromPlain;
 use luminus_structures::{Handle, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
@@ -648,7 +649,8 @@ fn built_at<'w, 'b>(
     let mut inner = reader;
     let mut values = Array::of(given.iter().copied(), world);
     for _ in indices(parameters..reader.binders(closure)) {
-        let step = move |work: &mut Work<'_>| inner.binder_type(work, closure, values.read(world));
+        let step =
+            move |work: &mut Work<'_>| inner.binder_type(closure, values.read(world)).driven(work);
         let type_;
         (budget, type_) = settled(None, budget, step, world).await?;
         let type_ = type_.map_err(fault)?;
@@ -722,9 +724,13 @@ fn record<'w, 'b>(
         let mark = marks.read(world)[index];
         // The field's type, and its type as its `type` declares it.
         let step = move |work: &mut Work<'_>| {
-            let type_ = inner.binder_type(work, closure, values.read(world))?;
+            let type_ = inner
+                .binder_type(closure, values.read(world))
+                .driven(work)?;
             let class_type = match declared {
-                Some((at, at_values)) => at.binder_type(work, closure, at_values.read(world))?,
+                Some((at, at_values)) => at
+                    .binder_type(closure, at_values.read(world))
+                    .driven(work)?,
                 None => type_,
             };
             Ok((type_, class_type))
@@ -771,7 +777,7 @@ fn record<'w, 'b>(
                 Err(Stuck) => return Ok((budget, Err(Stuck))),
             }
             let step = move |work: &mut Work<'_>| {
-                let head = inner.weak_head(work, type_)?;
+                let head = inner.weak_head(type_).driven(work)?;
                 inner.number_type(work, head)
             };
             let number;
@@ -846,7 +852,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(words) = self.layout_words(work, call)? else {
             return Ok(None);
         };
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         // An array and `Unaligned` hold the call at what they hold.
         if let Some((_, _, Known::Former { table, .. }, arguments)) =
             self.table_former(work, type_)?
@@ -910,7 +916,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         (call, inside): ((Global, Instance), Inside),
         type_: Value,
     ) -> Result<Found, Wrong> {
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         let question = self.laying(call, inside, type_);
         let answer = self.answered(work, Wanted::Layout(question))?;
         Ok(self.world.laid(answer))
@@ -1000,8 +1006,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut types = Vec::new();
         for index in 0..self.binders(closure) {
             let before = vec![unnamed; index];
-            let type_ = self.binder_type(work, closure, &before)?;
-            types.push(self.weak_head(work, type_)?);
+            let type_ = self.binder_type(closure, &before).driven(work)?;
+            types.push(self.weak_head(type_).driven(work)?);
         }
         Ok(Some(types))
     }
@@ -1088,7 +1094,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         (global, instance): (Global, Instance),
         arguments: &[Value],
     ) -> Result<Found, Wrong> {
-        let type_ = self.apply(work, self.mention(global, instance)?, arguments)?;
+        let type_ = self
+            .apply_slice(self.mention(global, instance)?, arguments)
+            .driven(work)?;
         Ok(match self.number_type(work, type_)? {
             NumberType::Fixed { signed, bits } => Ok(self.scalar(
                 words,
@@ -1237,7 +1245,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         work: &mut Work<'_>,
         value: Value,
     ) -> Result<Option<(LayoutLink, Vec<Value>)>, Wrong> {
-        let value = self.weak_head(work, value)?;
+        let value = self.weak_head(value).driven(work)?;
         let Some((_, _, fields)) = self.rigid_parts(value) else {
             return Ok(None);
         };
@@ -1288,7 +1296,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         let former_type = self.declared_type(work, former, instance)?;
-        let former_type = self.weak_head(work, former_type)?;
+        let former_type = self.weak_head(former_type).driven(work)?;
         let mut declared_reader = self;
         let mut declared_values = Vec::with_capacity(parameters);
         if let Node::FunctionType {
@@ -1297,7 +1305,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         } = self.store().node(former_type)
         {
             for _ in 0..parameters {
-                let type_ = declared_reader.binder_type(work, former_closure, &declared_values)?;
+                let type_ = declared_reader
+                    .binder_type(former_closure, &declared_values)
+                    .driven(work)?;
                 let (inside, variable) = declared_reader.bound(type_);
                 declared_reader = inside;
                 declared_values.push(variable);
@@ -1406,12 +1416,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut stack = vec![(self, type_)];
         while let Some((reader, at)) = stack.pop() {
             work.step()?;
-            let at = reader.weak_head(work, at)?;
+            let at = reader.weak_head(at).driven(work)?;
             if let Node::TupleType(closure) = store.node(at) {
                 let mut inner = reader;
                 let mut values = Vec::new();
                 for _ in 0..reader.binders(closure) {
-                    let field = inner.binder_type(work, closure, &values)?;
+                    let field = inner.binder_type(closure, &values).driven(work)?;
                     stack.push((inner, field));
                     let (inside, variable) = inner.bound(field);
                     inner = inside;
@@ -1535,7 +1545,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The variable a number of a fixed integer reads, where `atom` is
     /// one: a call of the `natural` or the `integer` of a word on it.
     fn number_of(self, work: &mut Work<'_>, atom: Value) -> Result<Option<Value>, Wrong> {
-        let atom = self.weak_head(work, atom)?;
+        let atom = self.weak_head(atom).driven(work)?;
         let store = self.store();
         let Node::Waits {
             head: Head::Global(global, _),
@@ -1560,7 +1570,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(read) = store.list(arguments).last() else {
             return Ok(None);
         };
-        Ok(Some(self.weak_head(work, *read)?))
+        Ok(Some(self.weak_head(*read).driven(work)?))
     }
 
     /// An `Equal` of a value and a closed word at one type, or the
@@ -1572,18 +1582,18 @@ impl<'w, 'b> Reader<'w, 'b> {
         fact: Value,
     ) -> Result<Option<(bool, Value, i128)>, Wrong> {
         let store = self.store();
-        let fact = self.weak_head(work, fact)?;
+        let fact = self.weak_head(fact).driven(work)?;
         let (equal, equation) = match store.node(fact) {
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let binder = self.binder_type(work, closure, &[])?;
+                let binder = self.binder_type(closure, &[]).driven(work)?;
                 let (inside, variable) = self.bound(binder);
-                let result = inside.result(work, closure, &[variable])?;
-                let result = inside.weak_head(work, result)?;
+                let result = inside.result(closure, &[variable]).driven(work)?;
+                let result = inside.weak_head(result).driven(work)?;
                 match store.node(result) {
                     Node::Rigid { global, .. }
                         if matches!(self.known(global), Some(Known::Empty)) =>
                     {
-                        (false, self.weak_head(work, binder)?)
+                        (false, self.weak_head(binder).driven(work)?)
                     }
                     _ => return Ok(None),
                 }
@@ -1602,7 +1612,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         let [_, left, right] = *store.list(arguments) else {
             return Ok(None);
         };
-        let (left, right) = (self.weak_head(work, left)?, self.weak_head(work, right)?);
+        let (left, right) = (
+            self.weak_head(left).driven(work)?,
+            self.weak_head(right).driven(work)?,
+        );
         for (side, other) in [(left, right), (right, left)] {
             if let Node::Word {
                 negative: false,
@@ -1640,7 +1653,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Option<Held>, Wrong> {
         work.step()?;
         let store = self.store();
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         match store.node(type_) {
             Node::Sort { .. } => Ok(Some(Held::Ghost)),
             Node::FunctionType { kind, .. } => Ok(Some(if kind == Kind::Runs {
@@ -1662,7 +1675,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         }),
                         [held, count],
                     ) => {
-                        let count = self.weak_head(work, *count)?;
+                        let count = self.weak_head(*count).driven(work)?;
                         if let Node::Natural { magnitude, .. } = store.node(count)
                             && store.words(magnitude).is_empty()
                         {
@@ -1697,7 +1710,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Some(sort) = self.type_of(work, type_)? else {
                     return Ok(None);
                 };
-                let sort = self.weak_head(work, sort)?;
+                let sort = self.weak_head(sort).driven(work)?;
                 Ok(match store.node(sort) {
                     Node::Sort { class: None, .. } => Some(Held::Program),
                     Node::Sort {
@@ -1795,7 +1808,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut values = given.to_vec();
         let mut held = Some(Held::Ghost);
         for mark in marks.iter().skip(given.len()) {
-            let type_ = reader.binder_type(work, closure, &values)?;
+            let type_ = reader.binder_type(closure, &values).driven(work)?;
             let field = match mark {
                 Some(Class::Ghost | Class::Proposition) => Some(Held::Ghost),
                 Some(Class::Tracked) => Some(Held::Token),

@@ -31,6 +31,7 @@ use super::canonical::Visitor;
 use super::{Ending, Next, Parts, Property, Shape, Walk};
 use crate::World;
 use crate::values::{Global, Instance, Node, Value, Values};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -151,12 +152,12 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(work, closure, &values)?;
+                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
                     next.ask(self.part(Property::Depth, binder, context), 0, None);
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(work, closure, &values)?;
+                let result = self.reader.result(closure, &values).driven(work)?;
                 next.ask(self.part(Property::Depth, result, context), 0, None);
                 Ok(next.then(false, Ending::Nothing))
             }
@@ -198,13 +199,17 @@ impl Walk<'_, '_> {
             let position = usize::from(position);
             let bound = *list.get(position).ok_or(Wrong::Malformed)?;
             let declared = self.declared_type(work, global, instance)?;
-            let Node::FunctionType { closure, .. } =
-                self.store().node(self.reader.weak_head(work, declared)?)
+            let Node::FunctionType { closure, .. } = self
+                .store()
+                .node(self.reader.weak_head(declared).driven(work)?)
             else {
                 return Err(Wrong::Malformed);
             };
-            let binder = self.reader.binder_type(work, closure, &list[..position])?;
-            let binder = self.reader.weak_head(work, binder)?;
+            let binder = self
+                .reader
+                .binder_type(closure, &list[..position])
+                .driven(work)?;
+            let binder = self.reader.weak_head(binder).driven(work)?;
             let natural = self
                 .reader
                 .applied(binder)
@@ -213,7 +218,7 @@ impl Walk<'_, '_> {
                 bounds.push(Bound::Number(bound));
             } else {
                 // The bound of a mask: `.Top`, of no field, or `.At(b)`.
-                let bound = self.reader.weak_head(work, bound)?;
+                let bound = self.reader.weak_head(bound).driven(work)?;
                 match self.reader.rigid_parts(bound) {
                     Some((constructor, _, fields)) => {
                         let Some(Declaration::Constructor { number, .. }) =

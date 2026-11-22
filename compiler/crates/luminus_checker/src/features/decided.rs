@@ -43,6 +43,7 @@ use crate::propositions::judgment_goal;
 use crate::questions::Infer;
 use crate::reading::{Hole, Wanted};
 use crate::values::{Node, Value, Values};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Context, Typed, Wrong};
 
@@ -154,7 +155,8 @@ fn opened(
 ) -> Result<Opened, Wrong> {
     let world = reader.world;
     let store = reader.store();
-    let Node::FunctionType { closure, .. } = store.node(reader.weak_head(work, goal)?) else {
+    let Node::FunctionType { closure, .. } = store.node(reader.weak_head(goal).driven(work)?)
+    else {
         return Err(Wrong::Malformed);
     };
     let count = reader.binders(closure);
@@ -165,7 +167,7 @@ fn opened(
     let mut hypotheses = Vec::with_capacity(count - locals as usize);
     let mut context = reader.context;
     for place in 0..count {
-        let type_ = reader.binder_type(work, closure, &values)?;
+        let type_ = reader.binder_type(closure, &values).driven(work)?;
         if place >= locals as usize {
             hypotheses.push(type_);
         }
@@ -175,7 +177,7 @@ fn opened(
     Ok(Opened {
         context,
         hypotheses: store.values(&hypotheses),
-        proved: reader.result(work, closure, &values)?,
+        proved: reader.result(closure, &values).driven(work)?,
     })
 }
 

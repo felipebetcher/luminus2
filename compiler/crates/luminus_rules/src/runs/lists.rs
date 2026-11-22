@@ -356,7 +356,7 @@ pub(super) struct ValueStack {
 }
 
 impl ValueStack {
-    pub(super) fn new() -> Self {
+    pub(super) const fn new() -> Self {
         ValueStack {
             entries: Vec::new(),
             chunks: Vec::new(),
@@ -372,6 +372,7 @@ impl ValueStack {
     }
 
     /// The entries of the run in work.
+    #[inline]
     pub(super) fn mark(&self) -> u32 {
         u32::try_from(self.entries.len() - self.floor).expect("fewer than 2^32 lists")
     }
@@ -493,11 +494,15 @@ impl ValueStack {
 
     /// The lists made since `mark` freed, and the lists made before it
     /// that were copied above it copied down to the new top.
+    #[inline]
     pub(super) fn free(&mut self, mark: u32) {
-        let from = self.floor + mark as usize;
-        if from >= self.entries.len() {
-            return;
+        if self.floor + (mark as usize) < self.entries.len() {
+            self.free_from(mark);
         }
+    }
+
+    fn free_from(&mut self, mark: u32) {
+        let from = self.floor + mark as usize;
         let reset = self.entries[from].before();
         let mut kept: Vec<u32> = Vec::new();
         for entry in &self.entries[from..] {

@@ -34,6 +34,7 @@ use crate::features::answers::{Event, Fields, Holding, Parts, Stands, event, pla
 use crate::features::{Here, never_built, stepped};
 use crate::unify::{Equation, Unifying};
 use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value, Values};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
@@ -345,12 +346,12 @@ pub(crate) fn motive_at(
         .push(world.environment(here.asked.context), value);
     here.reader()
         .evaluate(
-            work,
             crate::values::Source::Work,
             Instance::OWN,
             environment,
             motive,
         )
+        .driven(work)
         .map_err(|wrong| here.refuse(wrong))
 }
 
@@ -421,12 +422,12 @@ fn declared_closure(
         .ok_or_else(|| here.refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(
-            work,
             global.source,
             taken.instance,
             Environment::EMPTY,
             declaration.type_(),
         )
+        .driven(work)
         .map_err(|wrong| here.refuse(wrong))?;
     Ok(match here.world.store.node(declared) {
         Node::FunctionType { closure, .. } => Some(closure),
@@ -461,13 +462,17 @@ fn constructed(
             }
             for _ in taken.parameters..count {
                 let field_type = reader
-                    .binder_type(work, closure, &arguments)
+                    .binder_type(closure, &arguments)
+                    .driven(work)
                     .map_err(refuse)?;
                 arguments.push(store.variable(world.depth(context)));
                 fields.push(field_type);
                 context = world.bind_variable(context, (field_type, None), taken.fields);
             }
-            reader.result(work, closure, &arguments).map_err(refuse)?
+            reader
+                .result(closure, &arguments)
+                .driven(work)
+                .map_err(refuse)?
         }
         None if taken.parameters == 0 => {
             let declaration = world
@@ -476,12 +481,12 @@ fn constructed(
                 .ok_or_else(|| refuse(Wrong::Malformed))?;
             reader
                 .evaluate(
-                    work,
                     constructor.source,
                     taken.instance,
                     Environment::EMPTY,
                     declaration.type_(),
                 )
+                .driven(work)
                 .map_err(refuse)?
         }
         None => return Err(refuse(Wrong::Malformed)),
@@ -532,10 +537,12 @@ fn index_equations(
             left: taken.arguments(world)[position],
             right: other[position],
             left_type: reader
-                .binder_type(work, closure, &taken.arguments(world)[..position])
+                .binder_type(closure, &taken.arguments(world)[..position])
+                .driven(work)
                 .map_err(refuse)?,
             right_type: reader
-                .binder_type(work, closure, &other[..position])
+                .binder_type(closure, &other[..position])
+                .driven(work)
                 .map_err(refuse)?,
         });
     }
@@ -724,16 +731,21 @@ fn states_exclusion(
     };
     for (index, field_type) in constructed.fields.iter().enumerate() {
         let binder = reader
-            .binder_type(work, closure, &variables[..index])
+            .binder_type(closure, &variables[..index])
+            .driven(work)
             .map_err(refuse)?;
         if !same(work, depth + index as u32, binder, *field_type)? {
             return Ok(false);
         }
     }
     let equation = reader
-        .binder_type(work, closure, &variables[..fields])
+        .binder_type(closure, &variables[..fields])
+        .driven(work)
         .map_err(refuse)?;
-    let result = reader.result(work, closure, &variables).map_err(refuse)?;
+    let result = reader
+        .result(closure, &variables)
+        .driven(work)
+        .map_err(refuse)?;
     let inside = depth + fields as u32 + 1;
     let result = here
         .weak_head(work, result)
@@ -780,9 +792,13 @@ fn states_exclusion(
     let mut of_former = taken.arguments(world)[..taken.parameters].to_vec();
     for index in 0..indices {
         let at = inside + index as u32;
-        let binder = reader.binder_type(work, tuple, &bound).map_err(refuse)?;
+        let binder = reader
+            .binder_type(tuple, &bound)
+            .driven(work)
+            .map_err(refuse)?;
         let own = reader
-            .binder_type(work, former_closure, &of_former)
+            .binder_type(former_closure, &of_former)
+            .driven(work)
             .map_err(refuse)?;
         if !same(work, at, binder, own)? {
             return Ok(false);
@@ -791,7 +807,10 @@ fn states_exclusion(
         bound.push(variable);
         of_former.push(variable);
     }
-    let last = reader.binder_type(work, tuple, &bound).map_err(refuse)?;
+    let last = reader
+        .binder_type(tuple, &bound)
+        .driven(work)
+        .map_err(refuse)?;
     let family = store.value(Node::Rigid {
         global: taken.former,
         instance: taken.instance,
@@ -854,7 +873,8 @@ pub(crate) fn respected(
     let depth = world.depth(context);
     let (one, other) = (store.variable(depth), store.variable(depth + 1));
     let relation = reader
-        .apply(work, *related, &[one, other])
+        .apply_slice(*related, &[one, other])
+        .driven(work)
         .map_err(refuse)?;
     let inside = world.bind(
         world.bind(world.bind(context, *of, None), *of, None),
@@ -889,12 +909,12 @@ pub(crate) fn respected(
         let fields: &[Value] = if form.fields() == 1 { &[value] } else { &[] };
         reader
             .evaluate(
-                work,
                 crate::values::Source::Work,
                 Instance::OWN,
                 reader.extended(environment, fields),
                 form.body,
             )
+            .driven(work)
             .map_err(refuse)
     };
     let left = branch_at(one)?;
@@ -969,12 +989,12 @@ pub(crate) fn constructor_binders(
         .ok_or_else(|| refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(
-            work,
             constructor.source,
             instance,
             Environment::EMPTY,
             declaration.type_(),
         )
+        .driven(work)
         .map_err(refuse)?;
     match world.store.node(declared) {
         Node::FunctionType { closure, .. } => Ok((closure, parameters)),

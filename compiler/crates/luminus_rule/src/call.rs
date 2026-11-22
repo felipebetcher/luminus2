@@ -34,6 +34,8 @@
 //!
 //! - `'run` is the run's, the same for every call of it. Each named
 //!   lifetime and type parameter of `f` outlives it: a frame may keep it.
+//!   So does `Self` where the receiver is taken by value, with the
+//!   lifetimes of its `impl`.
 //! - `'call` is the call's own. The plain function is a function for
 //!   every `'call`, so no return type can name it: a call cannot return a
 //!   list it made (`Values<'call, T>`). A return type that names `Values`
@@ -114,6 +116,19 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     types_of_impl_trait(&mut sig);
     let mut generics = sig.generics.clone();
     outlive_run(&mut generics, &run);
+    // A receiver taken by value is kept by the frame, with the lifetimes
+    // of its `impl`, which the function does not declare.
+    if let Some(FnArg::Receiver(receiver)) = sig.inputs.first()
+        && matches!(
+            receiver.kind,
+            syn::ReceiverKind::Value | syn::ReceiverKind::Typed(..)
+        )
+    {
+        generics
+            .make_where_clause()
+            .predicates
+            .push(parse_quote!(Self: #run));
+    }
 
     // The receiver, and what the call keeps of it.
     let (receiver, kept): (TokenStream, Type) = match sig.inputs.first_mut() {

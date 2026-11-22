@@ -72,6 +72,7 @@ use crate::features::answers::{Hold, hold_of};
 use crate::features::{Here, computed};
 use crate::layout::{Inside, layout_answered};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Standing, Variable, Wrong};
 
@@ -184,7 +185,8 @@ impl Reading {
     ) -> Result<Value, Wrong> {
         let environment = here.world.environment(context);
         here.reader_in(context)
-            .evaluate(work, self.source, self.instance, environment, term)
+            .evaluate(self.source, self.instance, environment, term)
+            .driven(work)
     }
 }
 
@@ -253,7 +255,7 @@ fn laid_out<'b>(
     // A call through an instance binder, as `F(n)`, is read again in each
     // copy, where `F` is known.
     let step = move |work: &mut Work<'_>| {
-        let head = reader.weak_head(work, type_)?;
+        let head = reader.weak_head(type_).driven(work)?;
         let through = match world.store.node(head) {
             Node::Waits {
                 head: Head::Variable(level),
@@ -410,7 +412,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 // opened would be the function it is.
                 let step = move |work: &mut Work<'_>| {
                     let written = reading.evaluate(here, work, context, function)?;
-                    let callee = reader.weak_head(work, written)?;
+                    let callee = reader.weak_head(written).driven(work)?;
                     let mut values = Vec::with_capacity(arguments.len());
                     for argument in arguments.iter() {
                         values.push(reading.evaluate(here, work, context, argument)?);
@@ -439,7 +441,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     Ok(match (store.node(callee), named) {
                         (_, Some((global, instance))) => {
                             let declared = reader.declared_type(work, global, instance)?;
-                            let declared = reader.weak_head(work, declared)?;
+                            let declared = reader.weak_head(declared).driven(work)?;
                             match store.node(declared) {
                                 Node::FunctionType { kind, closure } => Some((kind, closure)),
                                 _ => None,
@@ -454,7 +456,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         ) if spine == Spine::NONE => {
                             match world.variable_node(context, level).map(|node| node.type_) {
                                 Some(type_) => {
-                                    let type_ = reader.weak_head(work, type_)?;
+                                    let type_ = reader.weak_head(type_).driven(work)?;
                                     match store.node(type_) {
                                         Node::FunctionType { kind, closure } => {
                                             Some((kind, closure))
@@ -507,7 +509,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     let before = values.prefix(index + 1);
                     let step = move |work: &mut Work<'_>| {
                         let before = before.read(world);
-                        let type_ = reader.binder_type(work, closure, &before[..index])?;
+                        let type_ = reader.binder_type(closure, &before[..index]).driven(work)?;
                         let chosen = key || chosen_type(reader, work, type_)?;
                         if chosen && !own {
                             value_form(here.reader(), work, before[index], Some(type_))?;
@@ -578,12 +580,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             let (_, mark) = binder_of(world, closure, index);
                             let (at, before) = (values.prefix(index), variables);
                             let step = move |work: &mut Work<'_>| {
-                                let at_copy = reader.binder_type(work, closure, at.read(world))?;
-                                let declared_type = here.reader_in(as_declared).binder_type(
-                                    work,
-                                    closure,
-                                    before.read(world),
-                                )?;
+                                let at_copy =
+                                    reader.binder_type(closure, at.read(world)).driven(work)?;
+                                let declared_type = here
+                                    .reader_in(as_declared)
+                                    .binder_type(closure, before.read(world))
+                                    .driven(work)?;
                                 Ok((at_copy, declared_type))
                             };
                             let (at_copy, declared_type);
@@ -624,7 +626,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 let refuse = move |wrong| here.refuse(wrong);
                 let step = move |work: &mut Work<'_>| {
                     let value = reading.evaluate(here, work, context, scrutinee)?;
-                    reader.weak_head(work, value)
+                    reader.weak_head(value).driven(work)
                 };
                 let value;
                 (budget, value) = computed(here.asked, budget, step, world).await?;
@@ -721,7 +723,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                 let opened = reading.evaluate(here, work, inner, value)?;
                                 let mut fields = Vec::with_capacity(count);
                                 for field in 0..count {
-                                    fields.push(reader.project(work, opened, field as u32)?);
+                                    fields.push(reader.project(opened, field as u32).driven(work)?);
                                 }
                                 Ok(fields)
                             };
@@ -741,7 +743,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             parts = parts.with((value, inner), world);
                             let step = move |work: &mut Work<'_>| {
                                 let taken = reading.evaluate(here, work, inner, value)?;
-                                reader.weak_head(work, taken)
+                                reader.weak_head(taken).driven(work)
                             };
                             let taken;
                             (budget, taken) = computed(here.asked, budget, step, world).await?;
@@ -818,7 +820,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                 // A label: its parameters are names of the
                                 // rest.
                                 if let Ends::Rest(names) = ends {
-                                    let head = reader.weak_head(work, joined)?;
+                                    let head = reader.weak_head(joined).driven(work)?;
                                     let closure = match store.node(head) {
                                         Node::FunctionType { closure, .. } => Some(closure),
                                         _ => None,
@@ -831,7 +833,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                             {
                                                 Some(
                                                     here.reader_in(inner)
-                                                        .binder_type(work, closure, &variables)?,
+                                                        .binder_type(closure, &variables)
+                                                        .driven(work)?,
                                                 )
                                             }
                                             _ => None,

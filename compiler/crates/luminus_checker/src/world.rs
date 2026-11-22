@@ -523,6 +523,9 @@ pub enum Wrong {
     /// there, and its rule asks the question and takes it up
     /// (`waiting.rs`). No verdict holds it.
     Stopped,
+    /// A computation waited for an answer, and the question was refused:
+    /// its rule refuses so (`waiting.rs`). No verdict holds it.
+    Refused(luminus_rules::Refusal),
     /// A number written at a type that holds no number: no type of
     /// numbers, an integer type whose sign or width is not closed, or a
     /// number below zero at the `Natural` (`language/values.md`,

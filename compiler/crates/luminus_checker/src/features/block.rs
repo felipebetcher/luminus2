@@ -36,6 +36,7 @@ use crate::features::properties::stated::Stated;
 use crate::features::{Here, actions, computed, sort_level, termination};
 use crate::table::{self, LevelsTold, Table, ToldSet};
 use crate::values::{Environment, Instance, Refinements, Source};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Standing, Wrong};
 
@@ -240,7 +241,9 @@ fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Re
         depth: 0,
     };
     let step = move |work: &mut Work<'_>| {
-        reader.evaluate(work, Source::Work, Instance::OWN, Environment::EMPTY, type_)
+        reader
+            .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_)
+            .driven(work)
     };
     let (_, type_value) = settled(None, Budget::new(), step, world).await?;
     let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;

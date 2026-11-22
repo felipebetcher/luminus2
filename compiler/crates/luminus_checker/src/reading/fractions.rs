@@ -40,6 +40,7 @@ use super::{
 use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::values::{Environment, Global, Instance, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -175,7 +176,7 @@ impl Hole<'_, '_> {
         } else {
             Said::Facts(vec![form])
         };
-        let crossed = match self.reader.open(work, value)? {
+        let crossed = match self.reader.open(value).driven(work)? {
             Some(next) => work.nested(|work| self.proposition(work, next))?,
             None => Said::Nothing,
         };
@@ -252,7 +253,7 @@ impl Hole<'_, '_> {
             });
         }
         // A value written with a constructor, by its top and bottom.
-        let weak = self.reader.weak_head(work, met)?;
+        let weak = self.reader.weak_head(met).driven(work)?;
         if fraction.bottom_positive && self.is_constructor(weak) {
             let top = member_called(self.reader, work, fraction.top, weak)?;
             let bottom = member_called(self.reader, work, fraction.bottom, weak)?;
@@ -331,13 +332,14 @@ impl Hole<'_, '_> {
             return Ok(None);
         };
         let parameters = reader.parameters_of_constructor(constructor)? as usize;
-        let declared = reader.evaluate(
-            work,
-            constructor.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )?;
+        let declared = reader
+            .evaluate(
+                constructor.source,
+                instance,
+                Environment::EMPTY,
+                declaration.type_(),
+            )
+            .driven(work)?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
@@ -345,9 +347,9 @@ impl Hole<'_, '_> {
         let count = reader.binders(closure).min(arguments.len());
         let mut values: Vec<Value> = arguments.iter().take(parameters).copied().collect();
         for &field in arguments.iter().take(count).skip(parameters) {
-            let field_type = reader.binder_type(work, closure, &values)?;
+            let field_type = reader.binder_type(closure, &values).driven(work)?;
             values.push(field);
-            let field_type = reader.weak_head(work, field_type)?;
+            let field_type = reader.weak_head(field_type).driven(work)?;
             let Node::Rigid { global, .. } = self.store().node(field_type) else {
                 continue;
             };
@@ -459,13 +461,14 @@ pub(crate) fn stated_law(
     let number = if signed { Sort::Integer } else { Sort::Natural };
     let of_type = reader.mention(former.0, former.1)?;
     let type_ = reader.declared_type(work, law, Instance::OWN)?;
-    let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(work, type_)?)
+    let Node::FunctionType { closure, .. } =
+        reader.store().node(reader.weak_head(type_).driven(work)?)
     else {
         return Ok(false);
     };
     let mut hole = Hole::new(reader, reader.depth, luminus_structures::Map::default());
     let (types, values) = hole.opened(work, closure)?;
-    let result = reader.result(work, closure, &values)?;
+    let result = reader.result(closure, &values).driven(work)?;
     let mut converting = Converting::new(reader, Levels::Aside);
     let mut same = |work: &mut Work<'_>, depth, left, right| {
         converting.compare(work, depth, left, right, Comparison::Same)
@@ -529,7 +532,7 @@ pub(crate) fn stated_law(
                 }
             }
             let function = reader.mention(fraction, Instance::OWN)?;
-            let made = reader.apply(work, function, &[t, b])?;
+            let made = reader.apply_slice(function, &[t, b]).driven(work)?;
             let top_made = read(&mut hole, work, top, made, number)?;
             let bottom_made = read(&mut hole, work, bottom, made, Sort::Natural)?;
             let expected = equal(
@@ -559,7 +562,7 @@ pub(crate) fn stated_law(
             if says(&mut hole, work, *cross)? != Some(expected) {
                 return Ok(false);
             }
-            let result = reader.weak_head(work, result)?;
+            let result = reader.weak_head(result).driven(work)?;
             let Node::Rigid {
                 global, arguments, ..
             } = reader.store().node(result)
@@ -603,7 +606,7 @@ fn member_called(
     value: Value,
 ) -> Result<Value, Wrong> {
     let function = reader.mention(member, instance)?;
-    reader.apply(work, function, &[value])
+    reader.apply_slice(function, &[value]).driven(work)
 }
 
 /// How many operands a function of a fraction type takes: a quotient of a

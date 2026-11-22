@@ -73,6 +73,7 @@ use crate::questions::{Check, Infer};
 use crate::values::{
     Closure, Global, Head, Instance, Node, Source, Spine, StatementClosure, Value,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Standing, Typed, Variable, Wrong};
 
@@ -358,7 +359,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         context = named;
                         for index in indices(0..count) {
                             let step = move |work: &mut Work<'_>| {
-                                reader.binder_type(work, closure, variables.read(world))
+                                reader
+                                    .binder_type(closure, variables.read(world))
+                                    .driven(work)
                             };
                             let type_;
                             (budget, type_) = computed(inside.asked, budget, step, world).await?;
@@ -389,7 +392,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
                         let step = move |work: &mut Work<'_>| {
-                            reader.result(work, closure, variables.read(world))
+                            reader.result(closure, variables.read(world)).driven(work)
                         };
                         let rest;
                         (budget, rest) = computed(inside.asked, budget, step, world).await?;
@@ -711,10 +714,13 @@ fn opened(
     let mut values = parameters;
     let first = values.len();
     for field in 0..names as u32 {
-        let field_type = reader.binder_type(work, closure, &values).map_err(refuse)?;
+        let field_type = reader
+            .binder_type(closure, &values)
+            .driven(work)
+            .map_err(refuse)?;
         let value = match fresh {
             true => store.variable(world.depth(context)),
-            false => reader.project(work, whole, field).map_err(refuse)?,
+            false => reader.project(whole, field).driven(work).map_err(refuse)?,
         };
         let given = (!fresh).then_some(value);
         context = world.bind_variable(context, (field_type, given), facts.field(world, field));

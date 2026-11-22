@@ -33,6 +33,7 @@ use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -51,12 +52,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(work, rep.0, rep.1)?;
-        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(work, declared)?)
+        let Node::FunctionType { closure, .. } =
+            self.store().node(self.weak_head(declared).driven(work)?)
         else {
             return Ok(None);
         };
-        let result = self.result(work, closure, &[type_, value])?;
-        let type_ = self.weak_head(work, type_)?;
+        let result = self.result(closure, &[type_, value]).driven(work)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         let applied = self.applied(type_);
         let table = applied
             .as_ref()
@@ -84,7 +86,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             (LayoutLink::Scalar, Some(Table::Byte), _) => {
                 // `List(Byte)`: the list of the byte alone.
-                let result = self.weak_head(work, result)?;
+                let result = self.weak_head(result).driven(work)?;
                 let Some((list, instance, items)) = self.rigid_parts(result) else {
                     return Ok(None);
                 };
@@ -120,8 +122,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }) else {
                     return Ok(None);
                 };
-                let unpacked =
-                    self.apply(work, self.mention(unpack, instance)?, &[inner, value])?;
+                let unpacked = self
+                    .apply_slice(self.mention(unpack, instance)?, &[inner, value])
+                    .driven(work)?;
                 Ok(Some(self.rep_at(rep, inner, unpacked)))
             }
             (LayoutLink::Record, _, _) => {
@@ -177,7 +180,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             match (link, &links[..]) {
                 (LayoutLink::End, []) => {
-                    let result = self.weak_head(work, result)?;
+                    let result = self.weak_head(result).driven(work)?;
                     let Some((unit, instance, _)) = self.rigid_parts(result) else {
                         return Ok(None);
                     };
@@ -194,25 +197,26 @@ impl<'w, 'b> Reader<'w, 'b> {
                     break self.constructed(constructor, instance, &[]);
                 }
                 (LayoutLink::Erased, [rest]) => {
-                    given.push(self.project(work, value, position)?);
+                    given.push(self.project(value, position).driven(work)?);
                     position += 1;
                     chain = *rest;
                 }
                 (LayoutLink::Field, [_, _, rest]) => {
-                    let field_type = self.binder_type(work, closure, &given)?;
-                    let field = self.project(work, value, position)?;
+                    let field_type = self.binder_type(closure, &given).driven(work)?;
+                    let field = self.project(value, position).driven(work)?;
                     given.push(field);
                     let head = self.rep_at(rep, field_type, field);
                     heads.push(head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Node::TupleType(pair) = self.store().node(self.weak_head(work, result)?)
+                    let Node::TupleType(pair) =
+                        self.store().node(self.weak_head(result).driven(work)?)
                     else {
                         return Ok(None);
                     };
                     if self.binders(pair) != 2 {
                         return Ok(None);
                     }
-                    result = self.binder_type(work, pair, &[head])?;
+                    result = self.binder_type(pair, &[head]).driven(work)?;
                     position += 1;
                     chain = *rest;
                 }
@@ -241,7 +245,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let value = self.weak_head(work, value)?;
+        let value = self.weak_head(value).driven(work)?;
         let Some(number) = self.constructor_number(value) else {
             return Ok(None);
         };
@@ -260,7 +264,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     break self.chosen_rep(work, rep, (type_, value), *record, result)?;
                 }
                 (LayoutLink::Choice, [record, rest]) => {
-                    let result_head = self.weak_head(work, result)?;
+                    let result_head = self.weak_head(result).driven(work)?;
                     let Some((sides, instance, sided)) = self.rigid_parts(result_head) else {
                         return Ok(None);
                     };
@@ -347,14 +351,15 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(work, read, instance)?;
-        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(work, declared)?)
+        let Node::FunctionType { closure, .. } =
+            self.store().node(self.weak_head(declared).driven(work)?)
         else {
             return Ok(None);
         };
         if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let gives = self.result(work, closure, arguments)?;
+        let gives = self.result(closure, arguments).driven(work)?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
         if !Converting::new(self, Levels::Aside).compare(
@@ -366,7 +371,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         )? {
             return Ok(None);
         }
-        self.apply(work, self.mention(read, instance)?, arguments)
+        self.apply_slice(self.mention(read, instance)?, arguments)
+            .driven(work)
             .map(Some)
     }
 }

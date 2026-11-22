@@ -129,6 +129,7 @@ use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
 use crate::features::{Here, computed, never_built, stepped, weak_head};
 use crate::propositions::judgment_goal;
 use crate::values::{Global, Instance, Node, Source, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
@@ -1411,10 +1412,12 @@ fn fields_of(
     let mut fields = Vec::with_capacity(count);
     for field in 0..count {
         let type_ = reader
-            .binder_type(work, closure, &values)
+            .binder_type(closure, &values)
+            .driven(work)
             .map_err(|wrong| here.refuse(wrong))?;
         let value = reader
-            .project(work, whole, field as u32)
+            .project(whole, field as u32)
+            .driven(work)
             .map_err(|wrong| here.refuse(wrong))?;
         fields.push(Field {
             type_,

@@ -36,6 +36,7 @@ use super::{Next, Property, Shape, Then, Walk};
 use crate::convert::{Comparison, Converting, Levels};
 use crate::propositions::judgment_goal;
 use crate::values::{Environment, Global, Instance, Node, Source, Value, Values};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -201,7 +202,7 @@ impl Walk<'_, '_> {
         // The instance at the arguments as they stand; each binder after
         // them is a premise.
         let arguments = self.store().list(arguments).to_vec();
-        let head = self.reader.weak_head(work, type_)?;
+        let head = self.reader.weak_head(type_).driven(work)?;
         let Node::FunctionType { closure, .. } = self.store().node(head) else {
             return if arguments.is_empty() {
                 Ok(Next::Answer(Judged::HOLDS.word()))
@@ -218,7 +219,7 @@ impl Walk<'_, '_> {
         let mut start = Judged::HOLDS;
         let mut asks = Vec::new();
         for _ in values.len()..count {
-            let premise = self.reader.binder_type(work, closure, &values)?;
+            let premise = self.reader.binder_type(closure, &values).driven(work)?;
             match judgment_goal(self.reader, work, premise)? {
                 Some((premise_judgment, part)) => {
                     asks.push(self.part(Property::Judgment(premise_judgment), part, context))
@@ -273,13 +274,10 @@ impl Walk<'_, '_> {
             {
                 continue;
             }
-            let value = self.reader.evaluate(
-                work,
-                Source::Work,
-                Instance::OWN,
-                Environment::EMPTY,
-                mention,
-            )?;
+            let value = self
+                .reader
+                .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, mention)
+                .driven(work)?;
             let Some((global, instance, arguments)) = self.reader.applied(value) else {
                 return Err(Wrong::Malformed);
             };

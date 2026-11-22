@@ -63,6 +63,13 @@ fn read<A: Value>(reply: Reply) -> Result<Option<A>, Refusal> {
     }
 }
 
+/// `verb` handed to the engine as it is, and the reply as it comes: what
+/// a rule that drives a run hands the engine for the verb the run waits
+/// on (`runs.rs`).
+pub fn handed(verb: Verb) -> Once<Reply> {
+    once(verb, |reply| reply)
+}
+
 /// The question as the engine holds it.
 pub fn asked<Q: Question>(question: Q) -> Asked {
     Asked {

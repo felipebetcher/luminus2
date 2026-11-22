@@ -13,6 +13,7 @@ use crate::features::block::AdmitBlock;
 use crate::features::{Here, computed};
 use crate::table::LevelsTold;
 use crate::values::{Environment, Instance, Node, Refinements, Source};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -80,23 +81,19 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
     };
     let step = move |work: &mut Work<'_>| {
         let store = &world.store;
-        let mut sort = reader.evaluate(
-            work,
-            Source::Work,
-            Instance::OWN,
-            Environment::EMPTY,
-            former_type,
-        )?;
+        let mut sort = reader
+            .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, former_type)
+            .driven(work)?;
         let mut depth = 0;
         loop {
-            sort = reader.weak_head(work, sort)?;
+            sort = reader.weak_head(sort).driven(work)?;
             match store.node(sort) {
                 Node::FunctionType { closure, .. } => {
                     let count = reader.binders(closure) as u32;
                     let variables: Vec<_> = (depth..depth + count)
                         .map(|level| store.variable(level))
                         .collect();
-                    sort = reader.result(work, closure, &variables)?;
+                    sort = reader.result(closure, &variables).driven(work)?;
                     depth += count;
                 }
                 Node::Sort { level, .. } => break Ok(level),

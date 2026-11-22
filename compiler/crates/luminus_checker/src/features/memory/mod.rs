@@ -35,6 +35,7 @@ use crate::features::conversion::fits;
 use crate::features::{Here, computed, stepped};
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value, Values};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Missing, Typed, Wrong};
 
@@ -148,14 +149,20 @@ pub(crate) fn cell_stands(
         if binders.get(index).mark != Some(Class::Ghost) {
             return Err(mismatch());
         }
-        let stated = reader.binder_type(work, closure, &values).map_err(refuse)?;
+        let stated = reader
+            .binder_type(closure, &values)
+            .driven(work)
+            .map_err(refuse)?;
         needed.push((context, named.type_, stated));
         values.push(named.variable);
     }
     if binders.get(mentioned.len()).mark != binder.mark {
         return Err(mismatch());
     }
-    let stated = reader.binder_type(work, closure, &values).map_err(refuse)?;
+    let stated = reader
+        .binder_type(closure, &values)
+        .driven(work)
+        .map_err(refuse)?;
     needed.push((context, binder.type_, stated));
     Ok(needed)
 }
@@ -319,7 +326,8 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
             return Err(refuse(Wrong::Malformed));
         }
         reader
-            .result(work, closure, &[held, count, list])
+            .result(closure, &[held, count, list])
+            .driven(work)
             .map_err(refuse)
     };
     let (_, proved) = stepped(asked, budget, step, world).await?;
@@ -384,7 +392,7 @@ impl World<'_> {
         asked: Asked,
         (function, values): (Value, &[Value]),
     ) -> Result<Option<OuterResult>, Wrong> {
-        let function = reader.weak_head(work, function)?;
+        let function = reader.weak_head(function).driven(work)?;
         let Node::Waits {
             head: Head::Global(global, _),
             spine: Spine::NONE,
@@ -415,7 +423,7 @@ pub(crate) fn outer_type<'b>(
     let [_, _, field, _] = *world.store.list(question.1) else {
         return Err(refuse(Wrong::Malformed));
     };
-    let step = move |work: &mut Work<'_>| match reader.field_of(work, field)? {
+    let step = move |work: &mut Work<'_>| match reader.field_of(field).driven(work)? {
         Some((record, _)) => reader.type_of(work, record),
         None => Ok(None),
     };

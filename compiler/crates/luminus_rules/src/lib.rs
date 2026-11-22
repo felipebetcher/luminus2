@@ -32,7 +32,7 @@ pub use listing::{
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
     Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value,
-    hole, in_force, owned, refusal, refused, require, symbol, tells, under, variable_type,
+    handed, hole, in_force, owned, refusal, refused, require, symbol, tells, under, variable_type,
     variable_value,
 };
 pub use runs::{

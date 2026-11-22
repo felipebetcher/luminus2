@@ -59,6 +59,7 @@ use crate::number_values::{NumberType, fits};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Spine, Value,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -91,22 +92,23 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(declaration) = self.declaration(global) else {
             return Ok(None);
         };
-        let declared = self.evaluate(
-            work,
-            global.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )?;
-        let declared = self.weak_head(work, declared)?;
+        let declared = self
+            .evaluate(
+                global.source,
+                instance,
+                Environment::EMPTY,
+                declaration.type_(),
+            )
+            .driven(work)?;
+        let declared = self.weak_head(declared).driven(work)?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let result = self.result(work, closure, arguments)?;
-        let result = self.weak_head(work, result)?;
+        let result = self.result(closure, arguments).driven(work)?;
+        let result = self.weak_head(result).driven(work)?;
         match self.store().node(result) {
             Node::TupleType(fields) => self.named_by_equation(work, fields),
             Node::Rigid { .. } => self.one_side(work, result),
@@ -128,14 +130,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(fields) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type(work, fields, &[])?;
-        let word_type = self.weak_head(work, word_type)?;
+        let word_type = self.binder_type(fields, &[]).driven(work)?;
+        let word_type = self.weak_head(word_type).driven(work)?;
         let NumberType::Fixed { signed, bits } = self.number_type(work, word_type)? else {
             return self.float_by_equation(work, fields, word_type);
         };
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(work, fields, &[named])?;
+        let equation = self.binder_type(fields, &[named]).driven(work)?;
         let Some([_, left, right]) = self.equality(work, equation)? else {
             return Ok(None);
         };
@@ -175,7 +177,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             negative,
             magnitude: store.magnitude(&magnitude),
         });
-        let proposition = self.binder_type(work, fields, &[word])?;
+        let proposition = self.binder_type(fields, &[word]).driven(work)?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
     }
@@ -195,13 +197,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(work, fields, &[named])?;
+        let equation = self.binder_type(fields, &[named]).driven(work)?;
         let Some([_, left, right]) = self.equality(work, equation)? else {
             return Ok(None);
         };
         let mut found = None;
         for (one, other) in [(left, right), (right, left)] {
-            let one = self.weak_head(work, one)?;
+            let one = self.weak_head(one).driven(work)?;
             let Some((constructor, _, arguments)) = self.rigid_parts(one) else {
                 continue;
             };
@@ -211,7 +213,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if arguments[parameters as usize..] != [named] {
                 continue;
             }
-            let other = self.weak_head(work, other)?;
+            let other = self.weak_head(other).driven(work)?;
             if let Some((given, _, arguments)) = self.rigid_parts(other)
                 && given == constructor
                 && let [field] = arguments[parameters as usize..]
@@ -225,7 +227,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut values = vec![field];
         for _ in 1..count {
-            let proposition = self.binder_type(work, fields, &values)?;
+            let proposition = self.binder_type(fields, &values).driven(work)?;
             values.push(store.value(Node::Proof { proposition }));
         }
         Ok(Some(store.value(Node::Tuple(store.values(&values)))))
@@ -252,18 +254,20 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(declaration) = self.declaration(global) else {
             return Ok(None);
         };
-        let declared = self.evaluate(
-            work,
-            global.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )?;
-        let Node::FunctionType { closure, .. } = store.node(self.weak_head(work, declared)?) else {
+        let declared = self
+            .evaluate(
+                global.source,
+                instance,
+                Environment::EMPTY,
+                declaration.type_(),
+            )
+            .driven(work)?;
+        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).driven(work)?)
+        else {
             return Ok(None);
         };
-        let result = self.result(work, closure, arguments)?;
-        let Node::TupleType(fields) = store.node(self.weak_head(work, result)?) else {
+        let result = self.result(closure, arguments).driven(work)?;
+        let Node::TupleType(fields) = store.node(self.weak_head(result).driven(work)?) else {
             return Ok(None);
         };
         let count = self.binders(fields);
@@ -279,8 +283,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         for _ in 1..count {
             values.push(made(store));
         }
-        let last = self.binder_type(work, fields, &values)?;
-        let last = self.weak_head(work, last)?;
+        let last = self.binder_type(fields, &values).driven(work)?;
+        let last = self.weak_head(last).driven(work)?;
         let Some((former, former_instance, parameters)) = self.rigid_parts(last) else {
             return Ok(None);
         };
@@ -291,7 +295,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(&payload_type) = parameters.last() else {
             return Ok(None);
         };
-        let payload = match store.node(self.weak_head(work, payload_type)?) {
+        let payload = match store.node(self.weak_head(payload_type).driven(work)?) {
             Node::TupleType(inner) => {
                 let parts: Vec<Value> = (0..self.binders(inner)).map(|_| made(store)).collect();
                 store.value(Node::Tuple(store.values(&parts)))
@@ -334,7 +338,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(work, fields, &[named])?;
+        let equation = self.binder_type(fields, &[named]).driven(work)?;
         let Some([_, left, right]) = self.equality(work, equation)? else {
             return Ok(None);
         };
@@ -368,14 +372,15 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         }
         let declared = self.declared_type(work, from_bits, instance)?;
-        let Node::FunctionType { closure, .. } = store.node(self.weak_head(work, declared)?) else {
+        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).driven(work)?)
+        else {
             return Ok(None);
         };
         if self.binders(closure) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type(work, closure, &[precision])?;
-        let word_type = self.weak_head(work, word_type)?;
+        let word_type = self.binder_type(closure, &[precision]).driven(work)?;
+        let word_type = self.weak_head(word_type).driven(work)?;
         let NumberType::Fixed {
             signed: false,
             bits,
@@ -391,9 +396,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             negative: false,
             magnitude: store.magnitude(&magnitude),
         });
-        let call = self.apply(work, self.mention(from_bits, instance)?, &[precision, word])?;
-        let literal = self.eliminate(work, call, &[Elimination::Project(0)])?;
-        let proposition = self.binder_type(work, fields, &[literal])?;
+        let call = self
+            .apply_slice(self.mention(from_bits, instance)?, &[precision, word])
+            .driven(work)?;
+        let literal = self
+            .eliminate_slice(call, &[Elimination::Project(0)])
+            .driven(work)?;
+        let proposition = self.binder_type(fields, &[literal]).driven(work)?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(
             store.value(Node::Tuple(store.values(&[literal, proof]))),
@@ -421,7 +430,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             {
                 return Ok(Some(global));
             }
-            match self.open(work, at)? {
+            match self.open(at).driven(work)? {
                 Some(opened) => at = opened,
                 None => return Ok(None),
             }
@@ -431,7 +440,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The type and the two sides of an `Equal`, where a value is one at
     /// its weak head.
     fn equality(self, work: &mut Work<'_>, value: Value) -> Result<Option<[Value; 3]>, Wrong> {
-        let value = self.weak_head(work, value)?;
+        let value = self.weak_head(value).driven(work)?;
         let Some((global, _, arguments)) = self.rigid_parts(value) else {
             return Ok(None);
         };
@@ -479,7 +488,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(Some(Side::Modulo));
                 }
             }
-            match self.open(work, at)? {
+            match self.open(at).driven(work)? {
                 Some(opened) => at = opened,
                 None => return Ok(None),
             }
@@ -503,7 +512,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A value as a closed number or a closed word, where it is one.
     fn closed(self, work: &mut Work<'_>, value: Value) -> Result<Option<Closed>, Wrong> {
-        let head = self.weak_head(work, value)?;
+        let head = self.weak_head(value).driven(work)?;
         if let Node::Word {
             negative,
             magnitude,
@@ -543,21 +552,22 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Some(declaration) = block.declaration(*member) else {
                 return Ok(None);
             };
-            let declared = self.evaluate(
-                work,
-                former.source,
-                instance,
-                Environment::EMPTY,
-                declaration.type_(),
-            )?;
+            let declared = self
+                .evaluate(
+                    former.source,
+                    instance,
+                    Environment::EMPTY,
+                    declaration.type_(),
+                )
+                .driven(work)?;
             let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 return Ok(None);
             };
             if self.binders(closure) != parameters.len() + 1 {
                 return Ok(None);
             }
-            let field = self.binder_type(work, closure, &parameters)?;
-            let head = self.weak_head(work, field)?;
+            let field = self.binder_type(closure, &parameters).driven(work)?;
+            let head = self.weak_head(field).driven(work)?;
             let named = match self.store().node(head) {
                 Node::TupleType(fields) => {
                     work.nested(|work| self.named_by_equation(work, fields))?
@@ -587,7 +597,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         wanted: bool,
     ) -> Result<bool, Wrong> {
         let store = self.store();
-        let head = self.weak_head(work, proposition)?;
+        let head = self.weak_head(proposition).driven(work)?;
         if let Some((global, _, arguments)) = self.rigid_parts(head) {
             match (self.known(global), &arguments[..]) {
                 (Some(Known::Unit), []) => return Ok(wanted),
@@ -616,7 +626,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::TupleType(closure) => {
                 let mut proofs = Vec::new();
                 for _ in 0..self.binders(closure) {
-                    let field = self.binder_type(work, closure, &proofs)?;
+                    let field = self.binder_type(closure, &proofs).driven(work)?;
                     let field_holds = work.nested(|work| self.holds_closed(work, field, true))?;
                     if wanted && !field_holds {
                         return Ok(false);
@@ -631,11 +641,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             // `P -> Q`: it holds where `P` fails or `Q` holds, and fails
             // where `P` holds and `Q` fails; `Not(P)` is `P -> Empty`.
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let premise = self.binder_type(work, closure, &[])?;
+                let premise = self.binder_type(closure, &[]).driven(work)?;
                 let proof = store.value(Node::Proof {
                     proposition: premise,
                 });
-                let conclusion = self.result(work, closure, &[proof])?;
+                let conclusion = self.result(closure, &[proof]).driven(work)?;
                 let premise_settles =
                     work.nested(|work| self.holds_closed(work, premise, !wanted))?;
                 if wanted && premise_settles {

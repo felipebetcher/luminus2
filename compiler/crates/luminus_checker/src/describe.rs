@@ -6,6 +6,7 @@ use luminus_terms::{Form, Read};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Head, Level, Node, Refinements, Source, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::for_words;
 use crate::world::{Clock, Fault, Wrong};
 
@@ -103,7 +104,8 @@ impl World<'_> {
                 let mut binders = Vec::new();
                 let mut variables = Vec::new();
                 for index in 0..count {
-                    let type_ = for_words(|work| reader.binder_type(work, closure, &variables));
+                    let type_ =
+                        for_words(|work| reader.binder_type(closure, &variables).driven(work));
                     let Ok(type_) = type_ else {
                         return "fn(?)".to_owned();
                     };
@@ -114,7 +116,7 @@ impl World<'_> {
                     binders.push(format!("{mark}{written}"));
                     variables.push(self.store.variable(depth + index as u32));
                 }
-                let result = for_words(|work| reader.result(work, closure, &variables))
+                let result = for_words(|work| reader.result(closure, &variables).driven(work))
                     .map_or("?".to_owned(), |result| {
                         self.written(result, depth + count as u32, fuel - 1)
                     });

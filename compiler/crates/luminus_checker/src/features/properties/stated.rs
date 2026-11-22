@@ -26,6 +26,7 @@ use super::{Fit, Properties, Property, Sought};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Closure, Environment, Instance, Node, Refinements, Source, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -78,13 +79,9 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
         depth: 0,
     };
     let step = move |work: &mut Work<'_>| {
-        reader.evaluate(
-            work,
-            Source::Work,
-            Instance::OWN,
-            Environment::EMPTY,
-            at.term,
-        )
+        reader
+            .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, at.term)
+            .driven(work)
     };
     let (budget, type_) = settled(Some(at), Budget::new(), step, world).await?;
     let type_ = type_.map_err(refuse)?;
@@ -108,15 +105,15 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
     // The sort or the value its type ends in, past the binders of a
     // function type.
     let step = move |work: &mut Work<'_>| {
-        let head = reader.weak_head(work, type_)?;
+        let head = reader.weak_head(type_).driven(work)?;
         let mut result = head;
         if let Node::FunctionType { closure, .. } = world.store.node(head) {
             let count = reader.binders(closure) as u32;
             let variables: Vec<_> = (0..count)
                 .map(|level| world.store.variable(level))
                 .collect();
-            let under = reader.result(work, closure, &variables)?;
-            result = reader.weak_head(work, under)?;
+            let under = reader.result(closure, &variables).driven(work)?;
+            result = reader.weak_head(under).driven(work)?;
         }
         Ok((head, result))
     };
@@ -193,8 +190,11 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
             depth: index as u32,
             ..reader
         };
-        let step =
-            move |work: &mut Work<'_>| reader.binder_type(work, closure, variables.read(world));
+        let step = move |work: &mut Work<'_>| {
+            reader
+                .binder_type(closure, variables.read(world))
+                .driven(work)
+        };
         let type_;
         (budget, type_) = settled(Some(at), budget, step, world).await?;
         let type_ = type_.map_err(refuse)?;
@@ -223,7 +223,8 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         depth: binders.len() as u32,
         ..reader
     };
-    let step = move |work: &mut Work<'_>| reader.result(work, closure, variables.read(world));
+    let step =
+        move |work: &mut Work<'_>| reader.result(closure, variables.read(world)).driven(work);
     let (_, result) = settled(Some(at), budget, step, world).await?;
     let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {

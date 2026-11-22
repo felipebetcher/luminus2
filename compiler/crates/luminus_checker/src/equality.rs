@@ -60,6 +60,7 @@ use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Instance, Node, Spine, Value,
     Values,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -143,10 +144,10 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The type a value of `type_` is read as: its weak head, an `Equal`
     /// read as its row as far as rows open.
     pub(crate) fn read_type(self, work: &mut Work<'_>, type_: Value) -> Result<Value, Wrong> {
-        let mut type_ = self.weak_head(work, type_)?;
+        let mut type_ = self.weak_head(type_).driven(work)?;
         while let Some(equality) = self.as_equality(type_) {
             match work.nested(|work| self.row(work, equality))? {
-                Some(row) => type_ = self.weak_head(work, row)?,
+                Some(row) => type_ = self.weak_head(row).driven(work)?,
                 None => break,
             }
         }
@@ -170,7 +171,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.global(equality.former.0.source, equality.former.1, target, None);
             self.mention(global, instance)
         };
-        let of = self.weak_head(work, equality.of)?;
+        let of = self.weak_head(equality.of).driven(work)?;
         match store.node(of) {
             Node::FunctionType { kind, closure } => {
                 return self.pointwise(work, equality, kind, closure).map(Some);
@@ -240,8 +241,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let arguments = store.list(arguments).to_vec();
                 if self.known(global) == Some(Known::Natural) {
                     let (left, right) = (
-                        self.weak_head(work, equality.left)?,
-                        self.weak_head(work, equality.right)?,
+                        self.weak_head(equality.left).driven(work)?,
+                        self.weak_head(equality.right).driven(work)?,
                     );
                     if let (Node::Natural { .. }, Node::Natural { .. }) =
                         (store.node(left), store.node(right))
@@ -270,7 +271,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 ..
             } if matches!(self.known(global), Some(Known::FixedInteger { .. })) => {
                 let word = |work: &mut Work<'_>, side| -> Result<_, Wrong> {
-                    Ok(match store.node(self.weak_head(work, side)?) {
+                    Ok(match store.node(self.weak_head(side).driven(work)?) {
                         Node::Word {
                             negative,
                             magnitude,
@@ -299,12 +300,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                         ..
                     })
                 ) {
-                    let left = self.weak_head(work, equality.left)?;
-                    let right = self.weak_head(work, equality.right)?;
+                    let left = self.weak_head(equality.left).driven(work)?;
+                    let right = self.weak_head(equality.right).driven(work)?;
                     return match (self.float_literal(left), self.float_literal(right)) {
                         (Some(left), Some(right)) => {
-                            let left = self.weak_head(work, left)?;
-                            let right = self.weak_head(work, right)?;
+                            let left = self.weak_head(left).driven(work)?;
+                            let right = self.weak_head(right).driven(work)?;
                             known(if left == right { unit } else { empty }).map(Some)
                         }
                         _ => Ok(None),
@@ -330,7 +331,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         right: Value,
     ) -> Result<Option<bool>, Wrong> {
         let store = self.store();
-        let (left, right) = (self.weak_head(work, left)?, self.weak_head(work, right)?);
+        let (left, right) = (
+            self.weak_head(left).driven(work)?,
+            self.weak_head(right).driven(work)?,
+        );
         let (one, other) = match (store.node(left), store.node(right)) {
             (
                 Node::FunctionType { closure: one, .. },
@@ -351,8 +355,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut variables = Vec::with_capacity(last + 1);
         let mut answer = Some(false);
         for index in 0..=last {
-            let one_type = self.binder_type(work, one, &variables)?;
-            let other_type = self.binder_type(work, other, &variables)?;
+            let one_type = self.binder_type(one, &variables).driven(work)?;
+            let other_type = self.binder_type(other, &variables).driven(work)?;
             let (one_mark, other_mark) = marks(index);
             if one_mark != other_mark {
                 let classes = (
@@ -423,7 +427,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let number = |work: &mut Work<'_>, side| {
             let mut given = keys.to_vec();
             given.push(side);
-            self.apply(work, function, &given)
+            self.apply_slice(function, &given).driven(work)
         };
         let left = number(work, equality.left)?;
         let right = number(work, equality.right)?;
@@ -461,21 +465,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut view = self.mention(view, instance)?;
         let mut type_ = declared;
         if !arguments.is_empty() {
-            let Node::FunctionType { closure, .. } = store.node(self.weak_head(work, declared)?)
+            let Node::FunctionType { closure, .. } =
+                store.node(self.weak_head(declared).driven(work)?)
             else {
                 return Ok(None);
             };
-            type_ = self.result(work, closure, &arguments)?;
-            view = self.apply(work, view, &arguments)?;
+            type_ = self.result(closure, &arguments).driven(work)?;
+            view = self.apply_slice(view, &arguments).driven(work)?;
         }
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         let Some((_, _, given)) = self.rigid_parts(type_) else {
             return Ok(None);
         };
         let Some(&system) = given.get(1) else {
             return Ok(None);
         };
-        let system_head = self.weak_head(work, system)?;
+        let system_head = self.weak_head(system).driven(work)?;
         if !self.rigid_parts(system_head).is_some_and(|(global, _, _)| {
             matches!(
                 self.known(global),
@@ -484,9 +489,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         }) {
             return Ok(None);
         }
-        let number = self.project(work, view, 0)?;
-        let left = self.apply(work, number, &[equality.left])?;
-        let right = self.apply(work, number, &[equality.right])?;
+        let number = self.project(view, 0).driven(work)?;
+        let left = self.apply_slice(number, &[equality.left]).driven(work)?;
+        let right = self.apply_slice(number, &[equality.right]).driven(work)?;
         Ok(Some(self.equal_at(equality.former, system, left, right)))
     }
 
@@ -527,7 +532,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Value, Wrong> {
         let store = self.store();
         if index as usize == store.list(given).len() {
-            return self.binder_type(work, closure, store.list(given));
+            return self.binder_type(closure, store.list(given)).driven(work);
         }
         Ok(store.family(Family::Binder {
             closure,
@@ -555,7 +560,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 if before.len() != index as usize {
                     return Err(Wrong::Malformed);
                 }
-                self.binder_type(work, closure, &before)
+                self.binder_type(closure, &before).driven(work)
             }
             Family::Pointwise {
                 equal,
@@ -563,9 +568,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 left,
                 right,
             } => {
-                let result = self.result(work, closure, arguments)?;
-                let left = self.apply(work, left, arguments)?;
-                let right = self.apply(work, right, arguments)?;
+                let result = self.result(closure, arguments).driven(work)?;
+                let left = self.apply_slice(left, arguments).driven(work)?;
+                let right = self.apply_slice(right, arguments).driven(work)?;
                 Ok(self.equal_at(equal, result, left, right))
             }
             Family::Part {
@@ -596,8 +601,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut ones = store.list(left_given).to_vec();
         let mut others = store.list(right_given).to_vec();
         for &argument in arguments {
-            let from = self.binder_type(work, left, &ones)?;
-            let to = self.binder_type(work, right, &others)?;
+            let from = self.binder_type(left, &ones).driven(work)?;
+            let to = self.binder_type(right, &others).driven(work)?;
             ones.push(argument);
             others.push(self.cast(from, to, argument));
         }
@@ -606,19 +611,19 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         if index as usize == self.binders(left) {
             return Ok((
-                self.result(work, left, &ones)?,
-                self.result(work, right, &others)?,
+                self.result(left, &ones).driven(work)?,
+                self.result(right, &others).driven(work)?,
             ));
         }
         Ok((
-            self.binder_type(work, left, &ones)?,
-            self.binder_type(work, right, &others)?,
+            self.binder_type(left, &ones).driven(work)?,
+            self.binder_type(right, &others).driven(work)?,
         ))
     }
 
     /// The head of a type, for two types of two heads.
     fn type_head(self, work: &mut Work<'_>, type_: Value) -> Result<Option<TypeHead>, Wrong> {
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         if self.is_proposition(work, type_)? {
             return Ok(None);
         }
@@ -645,8 +650,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// parts before it. None for two applications of a declared former.
     fn of_one_shape(self, work: &mut Work<'_>, equality: Equality) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let left = self.weak_head(work, equality.left)?;
-        let right = self.weak_head(work, equality.right)?;
+        let left = self.weak_head(equality.left).driven(work)?;
+        let right = self.weak_head(equality.right).driven(work)?;
         let mut runs: Vec<Run> = Vec::new();
         match (store.node(left), store.node(right)) {
             (
@@ -760,7 +765,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let parameters = parameters as usize;
         let block = self.world.source(former.source);
         let written = |work: &mut Work<'_>, side| -> Result<Option<(u32, Vec<Value>)>, Wrong> {
-            let side = self.weak_head(work, side)?;
+            let side = self.weak_head(side).driven(work)?;
             let Some((constructor, _, arguments)) = self.rigid_parts(side) else {
                 return Ok(None);
             };
@@ -857,10 +862,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut others = right_given.to_vec();
         let mut parts = Vec::with_capacity(count as usize);
         for field in 0..count {
-            let one = self.project(work, left, field)?;
-            let other = self.project(work, right, field)?;
-            let before = self.binder_type(work, closure, &ones)?;
-            let after = self.binder_type(work, closure, &others)?;
+            let one = self.project(left, field).driven(work)?;
+            let other = self.project(right, field).driven(work)?;
+            let before = self.binder_type(closure, &ones).driven(work)?;
+            let after = self.binder_type(closure, &others).driven(work)?;
             let seen = if before == after {
                 one
             } else {
@@ -909,8 +914,10 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn shaped(self, work: &mut Work<'_>, shape: Shape, values: &[Value]) -> Result<Value, Wrong> {
         let row = self.world.rows.of(shape);
         let source = self.store().source(&row.block);
-        let function = self.evaluate(work, source, Instance::OWN, Environment::EMPTY, row.term)?;
-        self.apply(work, function, values)
+        let function = self
+            .evaluate(source, Instance::OWN, Environment::EMPTY, row.term)
+            .driven(work)?;
+        self.apply_slice(function, values).driven(work)
     }
 
     /// A value of `from` seen at `to`, as its rules open it where the
@@ -932,8 +939,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let eliminations = store.eliminations(spine);
-        let from = self.weak_head(work, cast.from)?;
-        let to = self.weak_head(work, cast.to)?;
+        let from = self.weak_head(cast.from).driven(work)?;
+        let to = self.weak_head(cast.to).driven(work)?;
         let mut used = 0;
         let mut opened = None;
         if from == to {
@@ -970,7 +977,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             opened = Some(cast.value);
         }
         match opened {
-            Some(value) => self.eliminate(work, value, &eliminations[used..]).map(Some),
+            Some(value) => self
+                .eliminate_slice(value, &eliminations[used..])
+                .driven(work)
+                .map(Some),
             None => Ok(None),
         }
     }
@@ -991,9 +1001,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut ones = Vec::with_capacity(count);
         let mut others = Vec::with_capacity(count);
         for field in 0..count {
-            let source = self.binder_type(work, from, &ones)?;
-            let target = self.binder_type(work, to, &others)?;
-            let projected = self.project(work, value, field as u32)?;
+            let source = self.binder_type(from, &ones).driven(work)?;
+            let target = self.binder_type(to, &others).driven(work)?;
+            let projected = self.project(value, field as u32).driven(work)?;
             ones.push(projected);
             others.push(self.cast(source, target, projected));
         }
@@ -1016,13 +1026,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let mut back = Vec::with_capacity(count);
         for (position, &argument) in arguments.iter().enumerate() {
-            let source = self.binder_type(work, from, &back)?;
-            let target = self.binder_type(work, to, &arguments[..position])?;
+            let source = self.binder_type(from, &back).driven(work)?;
+            let target = self.binder_type(to, &arguments[..position]).driven(work)?;
             back.push(self.cast(target, source, argument));
         }
-        let source = self.result(work, from, &back)?;
-        let target = self.result(work, to, arguments)?;
-        let called = self.apply(work, value, &back)?;
+        let source = self.result(from, &back).driven(work)?;
+        let target = self.result(to, arguments).driven(work)?;
+        let called = self.apply_slice(value, &back).driven(work)?;
         Ok(Some(self.cast(source, target, called)))
     }
 
@@ -1062,7 +1072,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let block = self.world.source(former.source);
         let from_arguments = store.list(from_arguments).to_vec();
         let to_arguments = store.list(to_arguments).to_vec();
-        let value = self.weak_head(work, value)?;
+        let value = self.weak_head(value).driven(work)?;
         let written = self.rigid_parts(value).filter(|(constructor, _, _)| {
             matches!(
                 self.world.source(constructor.source).declaration(constructor.member),
@@ -1098,7 +1108,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .saturating_sub(parameters);
                 let mut fields = Vec::with_capacity(count);
                 for field in 0..count {
-                    fields.push(self.project(work, value, field as u32)?);
+                    fields.push(self.project(value, field as u32).driven(work)?);
                 }
                 (constructor, fields)
             }
@@ -1124,12 +1134,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Err(Wrong::Malformed);
                 }
                 for field in fields {
-                    let source = self.binder_type(work, one, &ones)?;
-                    let target = self.binder_type(work, other, &others)?;
+                    let source = self.binder_type(one, &ones).driven(work)?;
+                    let target = self.binder_type(other, &others).driven(work)?;
                     ones.push(field);
                     others.push(self.cast(source, target, field));
                 }
-                self.result(work, other, &others)?
+                self.result(other, &others).driven(work)?
             }
             _ => to_declared,
         };
@@ -1162,7 +1172,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(type_) = self.type_of(work, scrutinee)? else {
             return Ok(None);
         };
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         let Node::Rigid {
             global: former,
             instance,
@@ -1199,15 +1209,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 }
                 for _ in parameters..count {
-                    let field = self.binder_type(work, closure, &given)?;
+                    let field = self.binder_type(closure, &given).driven(work)?;
                     given.push(store.value(Node::Proof { proposition: field }));
                 }
-                self.result(work, closure, &given)?
+                self.result(closure, &given).driven(work)?
             }
             _ => declared,
         };
         if arguments.len() > parameters {
-            let gives = self.weak_head(work, gives)?;
+            let gives = self.weak_head(gives).driven(work)?;
             let Node::Rigid {
                 arguments: indices, ..
             } = store.node(gives)

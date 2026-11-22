@@ -28,6 +28,7 @@ use luminus_terms::{Class, Declaration, Judgment, Read};
 
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Call, Work};
 use crate::world::Wrong;
 
@@ -48,12 +49,12 @@ impl Reader<'_, '_> {
     ) -> Result<Value, Wrong> {
         let declaration = self.declaration(global).ok_or(Wrong::Undeclared)?;
         self.evaluate(
-            work,
             global.source,
             instance,
             Environment::EMPTY,
             declaration.type_(),
         )
+        .driven(work)
     }
 
     /// The type of a value, where it is known with no type inferred: a
@@ -120,16 +121,16 @@ impl Reader<'_, '_> {
                     };
                     let environment = store.push(closure.environment, at);
                     self.evaluate(
-                        work,
                         closure.source,
                         closure.instance,
                         environment,
                         block.branch_form(motive).body,
-                    )?
+                    )
+                    .driven(work)?
                 }
                 Elimination::Take(_) => return Ok(None),
             };
-            at = self.eliminate(work, at, &[elimination])?;
+            at = self.eliminate_slice(at, &[elimination]).driven(work)?;
         }
         Ok(Some(type_))
     }
@@ -147,7 +148,7 @@ impl Reader<'_, '_> {
         let type_ = self.read_type(work, type_)?;
         match self.store().node(type_) {
             Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len() => {
-                self.result(work, closure, arguments).map(Some)
+                self.result(closure, arguments).driven(work).map(Some)
             }
             _ => Ok(None),
         }
@@ -198,9 +199,9 @@ impl Reader<'_, '_> {
             return Ok(None);
         }
         for index in 0..field {
-            before.push(self.project(work, whole, index)?);
+            before.push(self.project(whole, index).driven(work)?);
         }
-        self.binder_type(work, closure, &before).map(Some)
+        self.binder_type(closure, &before).driven(work).map(Some)
     }
 
     /// Whether a type is known to be a proposition: a function type to
@@ -220,7 +221,7 @@ impl Reader<'_, '_> {
             if self.sort_is_proposition(work, type_)? {
                 return Ok(true);
             }
-            match self.open(work, type_)? {
+            match self.open(type_).driven(work)? {
                 Some(opened) => type_ = opened,
                 None => return Ok(false),
             }
@@ -229,7 +230,7 @@ impl Reader<'_, '_> {
             Node::Sort { .. } | Node::Function { .. } | Node::Tuple(_) => Ok(false),
             Node::FunctionType { closure, .. } => {
                 let (inside, variables) = self.under_binders(work, closure)?;
-                let result = inside.result(work, closure, &variables)?;
+                let result = inside.result(closure, &variables).driven(work)?;
                 inside.is_proposition(work, result)
             }
             // A tuple type of no field has one value, as a proposition
@@ -239,7 +240,7 @@ impl Reader<'_, '_> {
                 let mut reader = self;
                 let mut variables = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let field = reader.binder_type(work, closure, &variables)?;
+                    let field = reader.binder_type(closure, &variables).driven(work)?;
                     if !reader.is_proposition(work, field)? {
                         return Ok(false);
                     }
@@ -259,7 +260,7 @@ impl Reader<'_, '_> {
         let Some(sort) = self.type_of(work, type_)? else {
             return Ok(false);
         };
-        let sort = self.weak_head(work, sort)?;
+        let sort = self.weak_head(sort).driven(work)?;
         Ok(matches!(
             self.store().node(sort),
             Node::Sort {
@@ -299,7 +300,7 @@ impl Reader<'_, '_> {
         let mut reader = self;
         let mut variables = Vec::with_capacity(count);
         for _ in 0..count {
-            let type_ = reader.binder_type(work, closure, &variables)?;
+            let type_ = reader.binder_type(closure, &variables).driven(work)?;
             let (inner, variable) = reader.bound(type_);
             reader = inner;
             variables.push(variable);
@@ -357,7 +358,7 @@ impl Reader<'_, '_> {
         let Some(type_) = self.type_of(work, taken)? else {
             return Ok(None);
         };
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         let Some((former, instance, arguments)) = self.rigid_parts(type_) else {
             return Ok(None);
         };
@@ -376,7 +377,7 @@ impl Reader<'_, '_> {
             member: *member,
         };
         let declared = self.declared_type(work, constructor, instance)?;
-        let declared = self.weak_head(work, declared)?;
+        let declared = self.weak_head(declared).driven(work)?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
@@ -386,7 +387,7 @@ impl Reader<'_, '_> {
         let mut values = parameters.to_vec();
         let mut types = Vec::with_capacity(variables.len());
         for variable in variables {
-            types.push(self.binder_type(work, closure, &values)?);
+            types.push(self.binder_type(closure, &values).driven(work)?);
             values.push(*variable);
         }
         Ok(Some(types))
@@ -423,13 +424,13 @@ impl Reader<'_, '_> {
     /// is, at its weak head, and the reader under those binders.
     pub(crate) fn ends_in(self, work: &mut Work<'_>, type_: Value) -> Result<(Self, Value), Wrong> {
         let mut reader = self;
-        let mut type_ = reader.weak_head(work, type_)?;
+        let mut type_ = reader.weak_head(type_).driven(work)?;
         while let Node::FunctionType { closure, .. } = reader.store().node(type_) {
             work.step()?;
             let (inside, variables) = reader.under_binders(work, closure)?;
             reader = inside;
-            let result = reader.result(work, closure, &variables)?;
-            type_ = reader.weak_head(work, result)?;
+            let result = reader.result(closure, &variables).driven(work)?;
+            type_ = reader.weak_head(result).driven(work)?;
         }
         Ok((reader, type_))
     }
@@ -456,7 +457,7 @@ pub(crate) fn judgment_goal(
         {
             return Ok(Some((judgment, argument)));
         }
-        match reader.open(work, value)? {
+        match reader.open(value).driven(work)? {
             Some(next) => value = next,
             None => return Ok(None),
         }
@@ -475,7 +476,7 @@ pub(crate) fn erased_binder(
     if matches!(mark, Some(Class::Ghost | Class::Proposition)) {
         return Ok(true);
     }
-    let head = reader.weak_head(work, type_)?;
+    let head = reader.weak_head(type_).driven(work)?;
     if matches!(reader.world.store.node(head), Node::Sort { .. }) {
         return Ok(true);
     }

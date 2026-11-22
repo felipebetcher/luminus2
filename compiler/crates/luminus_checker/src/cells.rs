@@ -30,6 +30,7 @@ use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, St
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -64,7 +65,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         work: &mut Work<'_>,
         type_: Value,
     ) -> Result<Option<KnownFormer>, Wrong> {
-        let type_ = self.weak_head(work, type_)?;
+        let type_ = self.weak_head(type_).driven(work)?;
         let Some((global, instance, arguments)) = self.applied(type_) else {
             return Ok(None);
         };
@@ -138,8 +139,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             let (global, instance) = self.global(array.source, instance, target, None);
             self.mention(global, instance)
         };
-        let content = self.apply(work, mention(content)?, &[held])?;
-        self.apply(work, mention(list)?, &[content]).map(Some)
+        let content = self.apply_slice(mention(content)?, &[held]).driven(work)?;
+        self.apply_slice(mention(list)?, &[content])
+            .driven(work)
+            .map(Some)
     }
 
     /// The value of an array where code runs (`Form::Array`): the list of
@@ -157,21 +160,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         let evaluate = |work: &mut Work<'_>, term| {
-            self.evaluate(
-                work,
-                closure.source,
-                closure.instance,
-                closure.environment,
-                term,
-            )
+            self.evaluate(closure.source, closure.instance, closure.environment, term)
+                .driven(work)
         };
         let cells = evaluate(work, cells)?;
-        let cells = self.weak_head(work, cells)?;
+        let cells = self.weak_head(cells).driven(work)?;
         let Some((list, list_instance, list_arguments)) = self.rigid_parts(cells) else {
             return Err(Wrong::Malformed);
         };
         let content = match list_arguments[..] {
-            [content] => self.weak_head(work, content)?,
+            [content] => self.weak_head(content).driven(work)?,
             _ => return Err(Wrong::Malformed),
         };
         let Some((content_former, content_instance, held)) = self.rigid_parts(content) else {
@@ -207,7 +205,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Some((_, _, [_, count])) = self.array_parts(work, array)? else {
                 return Err(Wrong::Malformed);
             };
-            let count = self.weak_head(work, count)?;
+            let count = self.weak_head(count).driven(work)?;
             let Node::Natural { magnitude, .. } = self.store().node(count) else {
                 return Ok(self.store().value(Node::Waits {
                     head: Head::Repeated(closure),
@@ -242,13 +240,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Form::Array { type_, .. } = self.world.source(closure.source).form(closure.term) else {
             return Err(Wrong::Malformed);
         };
-        self.evaluate(
-            work,
-            closure.source,
-            closure.instance,
-            closure.environment,
-            type_,
-        )
+        self.evaluate(closure.source, closure.instance, closure.environment, type_)
+            .driven(work)
     }
 
     /// The type a cut or a mend states of what it gives.
@@ -258,13 +251,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Err(Wrong::Malformed);
         };
-        self.evaluate(
-            work,
-            closure.source,
-            closure.instance,
-            closure.environment,
-            type_,
-        )
+        self.evaluate(closure.source, closure.instance, closure.environment, type_)
+            .driven(work)
     }
 
     /// The frame of a cell type, each binder a new variable; none where
@@ -286,7 +274,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         cell: Value,
         value: Option<Value>,
     ) -> Result<Option<Frame<'w, 'b>>, Wrong> {
-        let cell = self.weak_head(work, cell)?;
+        let cell = self.weak_head(cell).driven(work)?;
         if let Some((
             unaligned,
             instance,
@@ -326,7 +314,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let Some((unpack, at)) = packing(false) else {
                         return Ok(None);
                     };
-                    let unpacked = self.apply(work, self.mention(unpack, at)?, &[inner, value])?;
+                    let unpacked = self
+                        .apply_slice(self.mention(unpack, at)?, &[inner, value])
+                        .driven(work)?;
                     match work.nested(|work| self.frame_at(work, inner, Some(unpacked)))? {
                         Some(frame) => frame,
                         None => return Ok(None),
@@ -341,11 +331,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                             return Ok(None);
                         };
                         let pack = self.mention(pack, at)?;
-                        binder.variable =
-                            self.apply(work, pack, &[binder.type_, binder.variable])?;
+                        binder.variable = self
+                            .apply_slice(pack, &[binder.type_, binder.variable])
+                            .driven(work)?;
                     }
                     let former = self.mention(unaligned, instance)?;
-                    binder.type_ = self.apply(work, former, &[binder.type_])?;
+                    binder.type_ = self.apply_slice(former, &[binder.type_]).driven(work)?;
                 }
             }
             return Ok(Some(frame));
@@ -369,15 +360,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let mut values = Vec::new();
                 for (index, mark) in marks[..count - 1].iter().enumerate() {
                     let given = match value {
-                        Some(value) => Some(self.project(work, value, index as u32)?),
+                        Some(value) => Some(self.project(value, index as u32).driven(work)?),
                         None => None,
                     };
                     frame.push(work, closure, &mut values, *mark, given)?;
                 }
-                let inner = frame.reader.binder_type(work, closure, &values)?;
-                let inner = frame.reader.weak_head(work, inner)?;
+                let inner = frame.reader.binder_type(closure, &values).driven(work)?;
+                let inner = frame.reader.weak_head(inner).driven(work)?;
                 let inner_value = match value {
-                    Some(value) => Some(self.project(work, value, (count - 1) as u32)?),
+                    Some(value) => Some(self.project(value, (count - 1) as u32).driven(work)?),
                     None => None,
                 };
                 if frame
@@ -406,7 +397,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let first = values.len();
         for (index, mark) in marks.iter().enumerate().skip(first) {
             let given = match record_value {
-                Some(record) => Some(self.project(work, record, (index - first) as u32)?),
+                Some(record) => Some(self.project(record, (index - first) as u32).driven(work)?),
                 None => None,
             };
             frame.push(work, closure, &mut values, *mark, given)?;
@@ -454,7 +445,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         member: *constructor,
                     },
                     (_, Some(value)) => {
-                        let value = self.weak_head(work, value)?;
+                        let value = self.weak_head(value).driven(work)?;
                         let Some((constructor, ..)) = self.rigid_parts(value) else {
                             return Ok(None);
                         };
@@ -587,7 +578,7 @@ impl Frame<'_, '_> {
         mark: Option<Class>,
         given: Option<Value>,
     ) -> Result<(), Wrong> {
-        let type_ = self.reader.binder_type(work, closure, values)?;
+        let type_ = self.reader.binder_type(closure, values).driven(work)?;
         let variable = match given {
             Some(given) => given,
             None => {

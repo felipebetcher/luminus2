@@ -12,9 +12,13 @@
 //! where it waits:
 //!
 //! ```text
-//! match Waitable::start(EXPRESSION, run) {
-//!     Start::Done(value) => value,
-//!     Start::Waits(waiting) => { yield Pushed; taken(run, waiting) }
+//! 'awaited: {
+//!     let waiting = match Waitable::start(EXPRESSION, run) {
+//!         Start::Done(value) => break 'awaited value,
+//!         Start::Waits(waiting) => waiting,
+//!     };
+//!     yield Pushed;
+//!     taken(run, waiting)
 //! }
 //! ```
 //!
@@ -90,15 +94,22 @@ impl VisitMut for Waits {
                 let operand = &awaited.base;
                 let value = Ident::new("value", Span::mixed_site());
                 let waiting = Ident::new("waiting", Span::mixed_site());
+                let awaited_label = syn::Lifetime {
+                    apostrophe: Span::mixed_site(),
+                    ident: Ident::new("awaited", Span::mixed_site()),
+                };
                 // The yield is written where the writer wrote `.await`, so
-                // that what is kept across it is named there.
+                // that what is kept across it is named there. The start's
+                // value is gone before the yield, so a callee's result
+                // that is not `Copy` is not kept across it.
                 *expression = parenthesized(quote_spanned! {awaited.await_token.span=>
-                    match ::luminus_rules::Waitable::start(#operand, #run) {
-                        ::luminus_rules::Start::Done(#value) => #value,
-                        ::luminus_rules::Start::Waits(#waiting) => {
-                            yield ::luminus_rules::Pushed;
-                            ::luminus_rules::taken(#run, #waiting)
-                        }
+                    #awaited_label: {
+                        let #waiting = match ::luminus_rules::Waitable::start(#operand, #run) {
+                            ::luminus_rules::Start::Done(#value) => break #awaited_label #value,
+                            ::luminus_rules::Start::Waits(#waiting) => #waiting,
+                        };
+                        yield ::luminus_rules::Pushed;
+                        ::luminus_rules::taken(#run, #waiting)
                     }
                 });
             }

@@ -307,6 +307,25 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
         }
     }
 
+    /// The value kept for `key`, where one is: the lookup of
+    /// `get_or_compute`, for a computation that cannot run inside a
+    /// closure (a coroutine), which computes and then `fill`s.
+    pub fn get(&self, key: &K) -> Option<V> {
+        // SAFETY: as in `get_or_compute`.
+        unsafe { &*self.values.get() }.get(key).copied()
+    }
+
+    /// Keeps `value` for `key`, computed where `get` found none.
+    pub fn fill(&self, key: K, value: V) {
+        // SAFETY: as in `get_or_compute`: no reference into the map is out.
+        let values = unsafe { &mut *self.values.get() };
+        let before = values.insert(key, value);
+        debug_assert!(
+            before.is_none_or(|before| before == value),
+            "a key filled with two values: {before:?} and {value:?}"
+        );
+    }
+
     /// The value of `key`: the one kept, or what `compute` gives where
     /// none is, kept where it is one (`Ok`). What `compute` gives that is
     /// no value of the key (`Err`) is handed back and not kept. `compute`

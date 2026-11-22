@@ -41,6 +41,7 @@ use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::{Clock, Context, Wrong};
 
@@ -222,18 +223,24 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Some(body) = body else {
                 return Ok(None);
             };
-            let value = self.evaluate(work, global.source, instance, Environment::EMPTY, body)?;
-            return self.eliminate(work, value, &eliminations).map(Some);
+            let value = self
+                .evaluate(global.source, instance, Environment::EMPTY, body)
+                .driven(work)?;
+            return self
+                .eliminate_slice(value, &eliminations)
+                .driven(work)
+                .map(Some);
         };
         let rest = &eliminations[1..];
         let unfolded = match body {
             Some(body) => {
-                let function =
-                    self.evaluate(work, global.source, instance, Environment::EMPTY, body)?;
-                let value = self.apply(work, function, &arguments)?;
-                let head = self.weak_head(work, value)?;
+                let function = self
+                    .evaluate(global.source, instance, Environment::EMPTY, body)
+                    .driven(work)?;
+                let value = self.apply_slice(function, &arguments).driven(work)?;
+                let head = self.weak_head(value).driven(work)?;
                 if !matches!(store.node(head), Node::Waits { .. }) {
-                    return self.eliminate(work, head, rest).map(Some);
+                    return self.eliminate_slice(head, rest).driven(work).map(Some);
                 }
                 Some(head)
             }
@@ -244,7 +251,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             None => unfolded,
         };
         match read {
-            Some(value) => self.eliminate(work, value, rest).map(Some),
+            Some(value) => self.eliminate_slice(value, rest).driven(work).map(Some),
             None => Ok(None),
         }
     }
@@ -285,13 +292,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 environment = self.store().push(environment, value.ok_or(Wrong::NoRule)?);
             }
             return self
-                .evaluate(
-                    work,
-                    rule.lemma.source,
-                    rule.instance,
-                    environment,
-                    rule.right,
-                )
+                .evaluate(rule.lemma.source, rule.instance, environment, rule.right)
+                .driven(work)
                 .map(Some);
         }
         Ok(None)
@@ -326,8 +328,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             // A part that names no parameter is the value it is.
             _ if block.free_range(pattern) == 0 => {
-                let written =
-                    self.evaluate(work, source, rule.instance, Environment::EMPTY, pattern)?;
+                let written = self
+                    .evaluate(source, rule.instance, Environment::EMPTY, pattern)
+                    .driven(work)?;
                 return self.converts(work, written, value);
             }
             Form::List { items, .. } => {
@@ -400,7 +403,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     _ => {}
                 }
             }
-            match self.open(work, value)? {
+            match self.open(value).driven(work)? {
                 Some(opened) => value = opened,
                 None => return Ok(None),
             }
@@ -410,7 +413,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The item and the rest of a list made with its `.Prepend`; none for
     /// any other value.
     fn list_parts(self, work: &mut Work<'_>, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
-        let list = self.weak_head(work, list)?;
+        let list = self.weak_head(list).driven(work)?;
         let Some((constructor, _, arguments)) = self.rigid_parts(list) else {
             return Ok(None);
         };
@@ -421,7 +424,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     fn is_nil(self, work: &mut Work<'_>, list: Value) -> Result<bool, Wrong> {
-        let list = self.weak_head(work, list)?;
+        let list = self.weak_head(list).driven(work)?;
         Ok(self
             .rigid_parts(list)
             .is_some_and(|(constructor, _, _)| self.list_constructor(constructor) == Some(0)))

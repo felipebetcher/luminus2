@@ -37,6 +37,7 @@ use super::{Answered, Next, Shape, Walk};
 use crate::evaluate::Reader;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Wanted, Work};
 use crate::world::{Context, Wrong};
 use luminus_rules::Value as _;
@@ -351,12 +352,12 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(work, closure, &values)?;
+                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(work, closure, &values)?;
-                let result = self.reader.weak_head(work, result)?;
+                let result = self.reader.result(closure, &values).driven(work)?;
+                let result = self.reader.weak_head(result).driven(work)?;
                 if let Node::Rigid { .. } = self.store().node(result) {
                     TypeClass {
                         proposition: self.known_proposition(work, result, context)?,
@@ -378,8 +379,9 @@ impl Walk<'_, '_> {
                 if self.is_array(global)
                     && let [items, length] = list
                 {
-                    if let Node::Natural { magnitude, .. } =
-                        self.store().node(self.reader.weak_head(work, *length)?)
+                    if let Node::Natural { magnitude, .. } = self
+                        .store()
+                        .node(self.reader.weak_head(*length).driven(work)?)
                         && self.store().words(magnitude).is_empty()
                     {
                         return Ok(Next::Answer(TypeClass::FREE.word()));
@@ -428,7 +430,7 @@ impl Walk<'_, '_> {
         let mut context = context;
         loop {
             work.step()?;
-            let head = self.reader.weak_head(work, type_)?;
+            let head = self.reader.weak_head(type_).driven(work)?;
             match self.store().node(head) {
                 Node::Rigid {
                     global,
@@ -441,17 +443,17 @@ impl Walk<'_, '_> {
                 Node::FunctionType { closure, .. } => {
                     let mut values = Vec::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let binder = self.reader.binder_type(work, closure, &values)?;
+                        let binder = self.reader.binder_type(closure, &values).driven(work)?;
                         values.push(self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, binder, None);
                     }
-                    type_ = self.reader.result(work, closure, &values)?;
+                    type_ = self.reader.result(closure, &values).driven(work)?;
                 }
                 // A tuple of propositions is one.
                 Node::TupleType(closure) => {
                     let mut values = Vec::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let field = self.reader.binder_type(work, closure, &values)?;
+                        let field = self.reader.binder_type(closure, &values).driven(work)?;
                         if !work.nested(|work| self.known_proposition(work, field, context))? {
                             return Ok(false);
                         }
@@ -515,7 +517,10 @@ impl Walk<'_, '_> {
             return Err(Wrong::Malformed);
         };
         let declared = self.declared_type(work, former, instance)?;
-        let closure = match self.store().node(self.reader.weak_head(work, declared)?) {
+        let closure = match self
+            .store()
+            .node(self.reader.weak_head(declared).driven(work)?)
+        {
             Node::FunctionType { closure, .. } => closure,
             _ => return Ok(true),
         };
@@ -525,7 +530,7 @@ impl Walk<'_, '_> {
         let mut context = Context::EMPTY;
         let mut variables = Vec::new();
         for _ in 0..parameters {
-            let binder = self.reader.binder_type(work, closure, &variables)?;
+            let binder = self.reader.binder_type(closure, &variables).driven(work)?;
             variables.push(self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, binder, None);
         }
@@ -574,7 +579,7 @@ impl Walk<'_, '_> {
         for at in 0..fields {
             values.push(self.store().variable(depth - fields + at));
         }
-        self.reader.result(work, closure, &values)
+        self.reader.result(closure, &values).driven(work)
     }
 
     /// The equations of the arguments of two applications of a `type`,
@@ -587,7 +592,10 @@ impl Walk<'_, '_> {
         right: Value,
     ) -> Result<Vec<Equation>, Wrong> {
         let mut arguments = |value| -> Result<Vec<Value>, Wrong> {
-            match self.store().node(self.reader.weak_head(work, value)?) {
+            match self
+                .store()
+                .node(self.reader.weak_head(value).driven(work)?)
+            {
                 Node::Rigid { arguments, .. } => Ok(self.store().list(arguments).to_vec()),
                 _ => Err(Wrong::Malformed),
             }
@@ -598,8 +606,14 @@ impl Walk<'_, '_> {
             equations.push(Equation {
                 left: left[position],
                 right: right[position],
-                left_type: self.reader.binder_type(work, closure, &left[..position])?,
-                right_type: self.reader.binder_type(work, closure, &right[..position])?,
+                left_type: self
+                    .reader
+                    .binder_type(closure, &left[..position])
+                    .driven(work)?,
+                right_type: self
+                    .reader
+                    .binder_type(closure, &right[..position])
+                    .driven(work)?,
             });
         }
         Ok(equations)

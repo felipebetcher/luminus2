@@ -25,6 +25,7 @@ use luminus_terms::{Class, Declaration, Form, Known, Read};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::{Bound, Context, Wrong};
 
@@ -37,15 +38,15 @@ pub(crate) fn chosen_type(
     type_: Value,
 ) -> Result<bool, Wrong> {
     let store = reader.store();
-    let head = reader.weak_head(work, type_)?;
+    let head = reader.weak_head(type_).driven(work)?;
     match store.node(head) {
         Node::Sort { .. } => Ok(true),
         Node::FunctionType { closure, .. } => {
             let variables: Vec<Value> = (0..reader.binders(closure) as u32)
                 .map(|index| store.variable(reader.depth + index))
                 .collect();
-            let result = reader.result(work, closure, &variables)?;
-            let result = reader.weak_head(work, result)?;
+            let result = reader.result(closure, &variables).driven(work)?;
+            let result = reader.weak_head(result).driven(work)?;
             Ok(matches!(store.node(result), Node::Sort { .. }))
         }
         _ => Ok(false),
@@ -121,7 +122,7 @@ pub(crate) fn decided(
         clock: world.whole_clock(),
         ..reader
     };
-    let value = whole.weak_head(work, value)?;
+    let value = whole.weak_head(value).driven(work)?;
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
@@ -150,7 +151,7 @@ pub(crate) fn value_form(
     let mut stack = vec![(value, type_)];
     while let Some((value, type_)) = stack.pop() {
         work.step()?;
-        let value = reader.weak_head(work, value)?;
+        let value = reader.weak_head(value).driven(work)?;
         match store.node(value) {
             Node::Sort { .. }
             | Node::FunctionType { .. }
@@ -283,15 +284,16 @@ fn value_form_call(
                     let Some(declaration) = reader.declaration(global) else {
                         return Ok(false);
                     };
-                    let type_ = reader.evaluate(
-                        work,
-                        global.source,
-                        instance,
-                        Environment::EMPTY,
-                        declaration.type_(),
-                    )?;
+                    let type_ = reader
+                        .evaluate(
+                            global.source,
+                            instance,
+                            Environment::EMPTY,
+                            declaration.type_(),
+                        )
+                        .driven(work)?;
                     matches!(
-                        world.store.node(reader.weak_head(work, type_)?),
+                        world.store.node(reader.weak_head(type_).driven(work)?),
                         Node::FunctionType { .. }
                     ) && chosen_type(reader, work, type_)?
                 }

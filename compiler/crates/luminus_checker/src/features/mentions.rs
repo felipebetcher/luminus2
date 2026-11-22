@@ -10,6 +10,7 @@ use crate::features::answers::{Event, Parts, answer, event};
 use crate::features::{Here, computed};
 use crate::questions::Infer;
 use crate::values::{Environment, Instance, Source};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Typed, Wrong};
 
@@ -29,13 +30,14 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         .declaration(global)
         .ok_or_else(|| here.refuse(Wrong::Undeclared))?;
     let step = move |work: &mut Work<'_>| {
-        reader.evaluate(
-            work,
-            global.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )
+        reader
+            .evaluate(
+                global.source,
+                instance,
+                Environment::EMPTY,
+                declaration.type_(),
+            )
+            .driven(work)
     };
     let (_, type_) = computed(asked, Budget::new(), step, world).await?;
     let mention = Event::Mention { global, type_ };

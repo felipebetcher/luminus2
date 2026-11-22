@@ -21,6 +21,7 @@ use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::{Here, computed};
 use crate::questions::Infer;
 use crate::values::{Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Typed, Wrong};
 
@@ -111,7 +112,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         if reader.binders(closure) != 1 {
             return Err(Wrong::Malformed);
         }
-        Ok((closure, reader.binder_type(work, closure, &[])?))
+        Ok((closure, reader.binder_type(closure, &[]).driven(work)?))
     };
     let (closure, binder);
     (budget, (closure, binder)) = computed(asked, budget, step, world).await?;
@@ -135,7 +136,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let sides = [sides.read(world)[0], sides.read(world)[1]];
     let left_side = sides[0];
     let step = move |work: &mut Work<'_>| {
-        let sort = reader.result(work, closure, &[left_side])?;
+        let sort = reader.result(closure, &[left_side]).driven(work)?;
         here.sort_level(work, sort)?;
         Ok(sort)
     };
@@ -155,8 +156,8 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             Err(refusal) => return Ok(Err(refusal)),
         };
         let function = here.evaluate(work, context, family)?;
-        let one = reader.apply(work, function, &[both.0])?;
-        let other = reader.apply(work, function, &[both.1])?;
+        let one = reader.apply_slice(function, &[both.0]).driven(work)?;
+        let other = reader.apply_slice(function, &[both.1]).driven(work)?;
         Ok(Ok((equality, one, other)))
     };
     let (_, made) = computed(asked, budget, step, world).await?;
@@ -176,7 +177,7 @@ fn proves(
 ) -> Result<Equality, Refusal> {
     let reader = here.reader_in(context);
     let refuse = move |wrong| here.refuse(wrong);
-    let proved = reader.weak_head(work, proved).map_err(refuse)?;
+    let proved = reader.weak_head(proved).driven(work).map_err(refuse)?;
     let Some(equality) = reader.as_equality(proved) else {
         return Err(refuse(Wrong::Mismatch {
             found: None,

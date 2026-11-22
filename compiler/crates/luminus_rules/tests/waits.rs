@@ -370,6 +370,20 @@ fn generic<T: Copy + Into<u32>>(number: T, waits: bool) -> u32 {
     asked + 1
 }
 
+/// A callee whose value is no `Copy`, awaited by a frame that waits
+/// again after it: the value is not kept across that wait.
+#[waits]
+fn items_of(number: u32, waits: bool) -> Vec<u32> {
+    let asked = tenfold(number, waits).await;
+    vec![asked, number]
+}
+
+#[waits]
+fn summed_items(number: u32, waits: bool) -> u32 {
+    let total: u32 = items_of(number, waits).await.iter().sum();
+    total + tenfold(1, waits).await
+}
+
 #[derive(Clone, Copy)]
 struct Thing(u32);
 
@@ -452,6 +466,10 @@ fn the_other_shapes_run() {
         assert_eq!(
             finished(&kept, drive(&kept, (), Thing(2).method(waits))).0,
             22
+        );
+        assert_eq!(
+            finished(&kept, drive(&kept, (), summed_items(3, waits))).0,
+            43
         );
         let items = vec![1, 2, 3];
         assert_eq!(

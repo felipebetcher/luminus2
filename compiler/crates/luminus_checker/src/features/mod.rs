@@ -51,7 +51,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::Property;
 use crate::values::{Instance, Level, Node, Source, Value};
-use crate::waiting::{Budget, Work, settled};
+use crate::waiting::{Budget, RunFromPlain, Work, settled, waited};
 use crate::world::{Asked, Context, Standing, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
@@ -105,12 +105,13 @@ impl<'w, 'b> Here<'w, 'b> {
     ) -> Result<Value, Wrong> {
         let environment = self.world.environment(context);
         self.reader_in(context)
-            .evaluate(work, Source::Work, Instance::OWN, environment, term)
+            .evaluate(Source::Work, Instance::OWN, environment, term)
+            .driven(work)
     }
 
     /// The weak head of `value`.
     pub(crate) fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
-        self.reader().weak_head(work, value)
+        self.reader().weak_head(value).driven(work)
     }
 
     /// The type a value of `type_` is read as: its weak head, an `Equal`
@@ -165,7 +166,7 @@ where
 }
 
 /// `Here::evaluate`, as a step of the rule that asked `asked`, on its
-/// budget (`waiting.rs`, `settled`).
+/// budget: a run that waits in place (`waiting.rs`, `waited`).
 #[rule]
 pub(crate) fn evaluated<'b>(
     asked: Asked,
@@ -173,17 +174,20 @@ pub(crate) fn evaluated<'b>(
     (context, term): (Context, Term),
     world: &World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
-    let here = Here::new(world, asked);
-    computed(
-        asked,
+    let reader = Here::new(world, asked).reader_in(context);
+    let environment = world.environment(context);
+    let (budget, value) = waited(
+        Some(asked),
         budget,
-        move |work: &mut Work<'_>| here.evaluate(work, context, term),
+        move || reader.evaluate(Source::Work, Instance::OWN, environment, term),
         world,
     )
-    .await
+    .await?;
+    Ok((budget, value.map_err(|wrong| world.fault(asked, wrong))?))
 }
 
-/// `Here::weak_head`, as a step of the rule that asked `asked`.
+/// `Here::weak_head`, as a step of the rule that asked `asked`: a run that
+/// waits in place.
 #[rule]
 pub(crate) fn weak_head<'b>(
     asked: Asked,
@@ -191,14 +195,10 @@ pub(crate) fn weak_head<'b>(
     value: Value,
     world: &World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
-    let here = Here::new(world, asked);
-    computed(
-        asked,
-        budget,
-        move |work: &mut Work<'_>| here.weak_head(work, value),
-        world,
-    )
-    .await
+    let reader = Here::new(world, asked).reader();
+    let (budget, head) =
+        waited(Some(asked), budget, move || reader.weak_head(value), world).await?;
+    Ok((budget, head.map_err(|wrong| world.fault(asked, wrong))?))
 }
 
 /// `Here::read_type`, as a step of the rule that asked `asked`.
@@ -261,7 +261,7 @@ pub(crate) fn head_of<'b>(
         Some(asked),
         Budget::new(),
         move |work: &mut Work<'_>| match head {
-            Head::Weak => reader.weak_head(work, value),
+            Head::Weak => reader.weak_head(value).driven(work),
             Head::Type => reader.read_type(work, value),
         },
         world,

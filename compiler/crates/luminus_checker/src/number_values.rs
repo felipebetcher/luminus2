@@ -34,6 +34,7 @@ use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -212,7 +213,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let mut numbers = [None; 2];
                 for (position, of) in [sign, width].into_iter().enumerate() {
                     let (of, _) = self.global(global.source, instance, of, None);
-                    let argument = self.weak_head(work, arguments[position])?;
+                    let argument = self.weak_head(arguments[position]).driven(work)?;
                     if let Some((constructor, _, _)) = self.rigid_parts(argument)
                         && let Some(Declaration::Constructor { former, number, .. }) = self
                             .world
@@ -242,13 +243,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         let block = self.world.source(closure.source);
         let evaluate = |work: &mut Work<'_>, term| {
-            self.evaluate(
-                work,
-                closure.source,
-                closure.instance,
-                closure.environment,
-                term,
-            )
+            self.evaluate(closure.source, closure.instance, closure.environment, term)
+                .driven(work)
         };
         match block.form(closure.term) {
             Form::Number {
@@ -257,7 +253,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 magnitude,
             } => {
                 let type_ = evaluate(work, type_)?;
-                let type_ = self.weak_head(work, type_)?;
+                let type_ = self.weak_head(type_).driven(work)?;
                 Ok(match self.number_type(work, type_)? {
                     NumberType::Natural(natural) if !negative => {
                         self.natural_number(natural, magnitude)
@@ -272,7 +268,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             Form::Offset { type_, by, rest } => {
                 let type_ = evaluate(work, type_)?;
-                let type_ = self.weak_head(work, type_)?;
+                let type_ = self.weak_head(type_).driven(work)?;
                 let NumberType::Natural(natural) = self.number_type(work, type_)? else {
                     return Err(Wrong::Malformed);
                 };
@@ -281,7 +277,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             Form::List { type_, items } => {
                 let type_ = evaluate(work, type_)?;
-                let type_ = self.weak_head(work, type_)?;
+                let type_ = self.weak_head(type_).driven(work)?;
                 let Some((former, instance, parameters)) = self.rigid_parts(type_) else {
                     return Err(Wrong::Malformed);
                 };
@@ -363,7 +359,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             // `outer` of the address of a field is the address of its
             // record (`language/memory.md`, The record of a field).
             Some(Known::Outer) => match arguments[..] {
-                [_, _, field, _] => self.field_of(work, field)?.map(|(record, _)| record),
+                [_, _, field, _] => self.field_of(field).driven(work)?.map(|(record, _)| record),
                 _ => None,
             },
             Some(Known::Packing { packs, .. }) => match arguments[..] {
@@ -374,7 +370,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => None,
         };
         match called {
-            Some(value) => self.eliminate(work, value, &eliminations[used..]).map(Some),
+            Some(value) => self
+                .eliminate_slice(value, &eliminations[used..])
+                .driven(work)
+                .map(Some),
             None => Ok(None),
         }
     }
@@ -388,7 +387,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         packs: bool,
         item: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let item = self.weak_head(work, item)?;
+        let item = self.weak_head(item).driven(work)?;
         let Some((inner, _, arguments)) = self.applied(item) else {
             return Ok(None);
         };
@@ -428,11 +427,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Some(&word) = arguments.last() else {
                     return Ok(None);
                 };
-                let mut word = self.weak_head(work, word)?;
+                let mut word = self.weak_head(word).driven(work)?;
                 // The bits of a float literal are the word it is made of.
                 if number == NumberOf::Bits {
                     match self.float_literal(word) {
-                        Some(bits) => word = self.weak_head(work, bits)?,
+                        Some(bits) => word = self.weak_head(bits).driven(work)?,
                         None => return Ok(None),
                     }
                 }
@@ -520,7 +519,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// A value of the `Natural` at its weak head, one layer deep.
     fn layer(self, work: &mut Work<'_>, natural: Global, value: Value) -> Result<Layer, Wrong> {
         let store = self.store();
-        let value = self.weak_head(work, value)?;
+        let value = self.weak_head(value).driven(work)?;
         Ok(match store.node(value) {
             Node::Natural {
                 natural: of,

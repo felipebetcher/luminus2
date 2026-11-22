@@ -45,6 +45,7 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::{Here, computed, stepped, weak_head};
 use crate::questions::Infer;
 use crate::values::{Environment, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Typed, Wrong};
 
@@ -130,7 +131,8 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
         let step = move |work: &mut Work<'_>| {
             let binder = here
                 .reader_in(context)
-                .binder_type(work, closure, values.read(world))
+                .binder_type(closure, values.read(world))
+                .driven(work)
                 .map_err(refuse)?;
             Ok((
                 binder,
@@ -158,7 +160,8 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
     let step = move |work: &mut Work<'_>| {
         let shell = here
             .reader_in(context)
-            .binder_type(work, closure, values.read(world))
+            .binder_type(closure, values.read(world))
+            .driven(work)
             .map_err(refuse)?;
         shell_stands(here, work, context, shell, accessed, named.read(world))
     };
@@ -511,7 +514,8 @@ fn piece_stands(
                 needed.extend(cell_stands(here, work, of, field, cell_type)?);
             }
             let (address_of, number) = reader
-                .field_of(work, address)
+                .field_of(address)
+                .driven(work)
                 .map_err(refuse)?
                 .ok_or_else(|| refuse(Wrong::Cut))?;
             if number != field {
@@ -537,8 +541,8 @@ fn piece_stands(
             scaled: Some(position),
             ..
         } => {
-            let own = reader.weak_head(work, type_).map_err(refuse)?;
-            let given = reader.weak_head(work, stated).map_err(refuse)?;
+            let own = reader.weak_head(type_).driven(work).map_err(refuse)?;
+            let given = reader.weak_head(stated).driven(work).map_err(refuse)?;
             let (Some((own, _, mine)), Some((given, _, theirs))) =
                 (reader.applied(own), reader.applied(given))
             else {
@@ -649,7 +653,7 @@ fn constructed(
     work: &mut Work<'_>,
     value: Value,
 ) -> Result<Option<(u32, Vec<Value>)>, Wrong> {
-    let value = reader.weak_head(work, value)?;
+    let value = reader.weak_head(value).driven(work)?;
     let Some((global, _, arguments)) = reader.rigid_parts(value) else {
         return Ok(None);
     };
@@ -709,7 +713,7 @@ fn is_whole(
     access: Value,
     part: Value,
 ) -> Result<bool, Wrong> {
-    let access = reader.weak_head(work, access)?;
+    let access = reader.weak_head(access).driven(work)?;
     let Some((former, instance, arguments)) = reader.applied(access) else {
         return Ok(false);
     };
@@ -728,7 +732,9 @@ fn is_whole(
         return Ok(false);
     };
     let environment = reader.extended(Environment::EMPTY, &arguments[..position]);
-    let whole = reader.evaluate(work, former.source, instance, environment, default)?;
+    let whole = reader
+        .evaluate(former.source, instance, environment, default)
+        .driven(work)?;
     as_it_stands(reader, work, part, whole)
 }
 
@@ -755,19 +761,21 @@ fn part_position(
     work: &mut Work<'_>,
     type_: Value,
 ) -> Result<Option<usize>, Wrong> {
-    let type_ = reader.weak_head(work, type_)?;
+    let type_ = reader.weak_head(type_).driven(work)?;
     let Some((former, instance, arguments)) = reader.applied(type_) else {
         return Ok(None);
     };
     let declared = reader.declared_type(work, former, instance)?;
-    let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(work, declared)?)
+    let Node::FunctionType { closure, .. } = reader
+        .store()
+        .node(reader.weak_head(declared).driven(work)?)
     else {
         return Ok(None);
     };
     let count = reader.binders(closure).min(arguments.len());
     for at in 0..count {
-        let binder = reader.binder_type(work, closure, &arguments[..at])?;
-        let binder = reader.weak_head(work, binder)?;
+        let binder = reader.binder_type(closure, &arguments[..at]).driven(work)?;
+        let binder = reader.weak_head(binder).driven(work)?;
         if let Some((global, _, _)) = reader.applied(binder)
             && reader.known(global) == Some(Known::Part)
         {
@@ -800,7 +808,7 @@ fn part_product(
 /// declares (`language/theory.md`, Tokens): an `external` former of
 /// `tracked Type` none of whose binders has the sort `tracked Type`.
 fn token_former(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Result<bool, Wrong> {
-    let type_ = reader.weak_head(work, type_)?;
+    let type_ = reader.weak_head(type_).driven(work)?;
     let Some((former, instance, arguments)) = reader.applied(type_) else {
         return Ok(false);
     };
@@ -811,17 +819,17 @@ fn token_former(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Re
         return Ok(false);
     }
     let declared = reader.declared_type(work, former, instance)?;
-    let mut head = reader.weak_head(work, declared)?;
+    let mut head = reader.weak_head(declared).driven(work)?;
     let mut given = arguments;
     if let Node::FunctionType { closure, .. } = reader.store().node(head) {
         let count = reader.binders(closure);
         given.truncate(count);
         for at in 0..given.len() {
-            let binder = reader.binder_type(work, closure, &given[..at])?;
+            let binder = reader.binder_type(closure, &given[..at]).driven(work)?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
-            } = reader.store().node(reader.weak_head(work, binder)?)
+            } = reader.store().node(reader.weak_head(binder).driven(work)?)
             {
                 return Ok(false);
             }
@@ -829,8 +837,8 @@ fn token_former(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Re
         if given.len() != count {
             return Ok(false);
         }
-        head = reader.result(work, closure, &given)?;
-        head = reader.weak_head(work, head)?;
+        head = reader.result(closure, &given).driven(work)?;
+        head = reader.weak_head(head).driven(work)?;
     }
     Ok(matches!(
         reader.store().node(head),

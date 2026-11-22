@@ -36,6 +36,7 @@ use crate::compile_time::chosen_type;
 use crate::features::Here;
 use crate::features::termination::{Callee, Passed};
 use crate::values::{Closure, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::{Typed, Wrong};
 
@@ -73,7 +74,8 @@ pub(crate) fn handed(
     for (index, &argument) in arguments.iter().enumerate() {
         let instance = key(world, closure, index) || {
             let type_ = reader
-                .binder_type(work, closure, &arguments[..index])
+                .binder_type(closure, &arguments[..index])
+                .driven(work)
                 .map_err(refuse)?;
             chosen_type(here.reader(), work, type_).map_err(|wrong| here.refuse(wrong))?
         };

@@ -33,6 +33,7 @@ use super::{Next, Parts, Properties, Property, Shape, Walk};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Environment, Instance, Node, Refinements, Source, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -50,14 +51,14 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(work, closure, &values)?;
+                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
                     if self.mentions_declared(work, binder)? {
                         return Ok(Next::Answer(0));
                     }
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(work, closure, &values)?;
+                let result = self.reader.result(closure, &values).driven(work)?;
                 let mut next = Parts::new(vec![1]);
                 next.ask(self.part(Property::Positive, result, context), 0, None);
                 Ok(next.then(false, super::Ending::Nothing))
@@ -301,7 +302,9 @@ fn fields_of(
     type_: luminus_terms::Term,
 ) -> Result<(Vec<Field>, Value), Wrong> {
     let world = reader.world;
-    let value = reader.evaluate(work, Source::Work, Instance::OWN, Environment::EMPTY, type_)?;
+    let value = reader
+        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_)
+        .driven(work)?;
     let Node::FunctionType { closure, .. } = world.store.node(value) else {
         return Ok((Vec::new(), value));
     };
@@ -313,7 +316,7 @@ fn fields_of(
     let mut fields = Vec::new();
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        let field_type = reader.binder_type(work, closure, &values)?;
+        let field_type = reader.binder_type(closure, &values).driven(work)?;
         let variable = world.store.variable(world.depth(context));
         fields.push(Field {
             term: binder.type_,
@@ -325,7 +328,7 @@ fn fields_of(
         values.push(variable);
         context = world.bind(context, field_type, None);
     }
-    Ok((fields, reader.result(work, closure, &values)?))
+    Ok((fields, reader.result(closure, &values).driven(work)?))
 }
 
 /// The class the sort that ends the declared type of a `type` writes.
@@ -335,17 +338,19 @@ fn stated_sort(
     type_: luminus_terms::Term,
 ) -> Result<Option<Class>, Wrong> {
     let world = reader.world;
-    let mut sort = reader.evaluate(work, Source::Work, Instance::OWN, Environment::EMPTY, type_)?;
+    let mut sort = reader
+        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_)
+        .driven(work)?;
     let mut depth = 0;
     loop {
-        sort = reader.weak_head(work, sort)?;
+        sort = reader.weak_head(sort).driven(work)?;
         match world.store.node(sort) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;
                 let variables: Vec<_> = (depth..depth + count)
                     .map(|level| world.store.variable(level))
                     .collect();
-                sort = reader.result(work, closure, &variables)?;
+                sort = reader.result(closure, &variables).driven(work)?;
                 depth += count;
             }
             Node::Sort { class, .. } => return Ok(class),
@@ -370,7 +375,7 @@ impl Walk<'_, '_> {
                 return Ok(true);
             }
         }
-        let type_ = self.reader.weak_head(work, type_)?;
+        let type_ = self.reader.weak_head(type_).driven(work)?;
         if !parameters
             .iter()
             .any(|parameter| parameter.variable == type_)
@@ -380,7 +385,7 @@ impl Walk<'_, '_> {
         for parameter in parameters {
             if let Some((Judgment::Objective, of)) =
                 crate::propositions::judgment_goal(self.reader, work, parameter.type_)?
-                && self.reader.weak_head(work, of)? == type_
+                && self.reader.weak_head(of).driven(work)? == type_
             {
                 return Ok(true);
             }
@@ -396,7 +401,7 @@ impl Walk<'_, '_> {
         result: Value,
         parameters: u32,
     ) -> Result<Option<Vec<Value>>, Wrong> {
-        let result = self.reader.weak_head(work, result)?;
+        let result = self.reader.weak_head(result).driven(work)?;
         Ok(match self.store().node(result) {
             Node::Rigid { arguments, .. } => Some(
                 self.store()

@@ -24,6 +24,7 @@ use luminus_terms::{Class, Declaration};
 
 use super::{Next, Property, Shape, Then, Walk};
 use crate::values::{Global, Instance, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -41,11 +42,11 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(work, closure, &values)?;
+                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(work, closure, &values)?;
+                let result = self.reader.result(closure, &values).driven(work)?;
                 return Ok(Next::Ask(
                     vec![self.part(Property::OneValue, result, context)],
                     Then::Same,
@@ -106,19 +107,20 @@ impl Walk<'_, '_> {
             return Ok(false);
         }
         let declared = self.declared_type(work, global, instance)?;
-        let Node::FunctionType { closure, .. } =
-            self.store().node(self.reader.weak_head(work, declared)?)
+        let Node::FunctionType { closure, .. } = self
+            .store()
+            .node(self.reader.weak_head(declared).driven(work)?)
         else {
             return Ok(true);
         };
         let mut reader = self.reader;
         let mut values = Vec::new();
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type(work, closure, &values)?;
+            let binder = reader.binder_type(closure, &values).driven(work)?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
-            } = self.store().node(reader.weak_head(work, binder)?)
+            } = self.store().node(reader.weak_head(binder).driven(work)?)
             {
                 return Ok(false);
             }

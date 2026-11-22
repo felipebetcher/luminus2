@@ -75,6 +75,7 @@ use crate::features::Here;
 use crate::features::answers::{Builds, Event, Role, Stands};
 use crate::propositions::erased_binder;
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Typed, Wrong};
 
@@ -608,11 +609,15 @@ impl Here<'_, '_> {
             }
             _ => None,
         };
-        let opened = plain.weak_head(work, value).map_err(refuse)?;
+        let opened = plain.weak_head(value).driven(work).map_err(refuse)?;
         let made = match made_of_variable(opened) {
             Some(made) => Some(made),
             None => {
-                let read = self.reader().weak_head(work, opened).map_err(refuse)?;
+                let read = self
+                    .reader()
+                    .weak_head(opened)
+                    .driven(work)
+                    .map_err(refuse)?;
                 made_of_variable(read)
             }
         };

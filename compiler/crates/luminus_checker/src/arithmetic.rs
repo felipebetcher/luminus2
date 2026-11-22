@@ -26,6 +26,7 @@ use luminus_terms::{Declaration, Known, Operation, Read as _};
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Reader;
 use crate::values::{Global, Head, Node, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -246,7 +247,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // An operation not read linearly is an atom as
                     // written, unless it computes to a number.
                     if self.operation(value).is_some() {
-                        let head = self.weak_head(work, value)?;
+                        let head = self.weak_head(value).driven(work)?;
                         if head != value && !matches!(self.linear_head(head), Read::Atom) {
                             pending.push((head, scale));
                         } else {
@@ -254,7 +255,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         }
                         continue;
                     }
-                    match self.open(work, value)? {
+                    match self.open(value).driven(work)? {
                         Some(opened) => pending.push((opened, scale)),
                         None => form.add_atom(value, scale),
                     }
@@ -292,8 +293,8 @@ impl Converting<'_, '_> {
     ) -> Result<bool, Wrong> {
         let reader = self.reader;
         if !reader.is_number(left) && !reader.is_number(right) {
-            let left_head = reader.weak_head(work, left)?;
-            let right_head = reader.weak_head(work, right)?;
+            let left_head = reader.weak_head(left).driven(work)?;
+            let right_head = reader.weak_head(right).driven(work)?;
             if !reader.is_number(left_head) && !reader.is_number(right_head) {
                 return Ok(false);
             }

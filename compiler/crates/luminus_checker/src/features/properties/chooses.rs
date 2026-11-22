@@ -14,6 +14,7 @@ use luminus_terms::{Form, Kind, Read};
 
 use super::{Next, Shape, Walk};
 use crate::compile_time::chosen_type;
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -37,7 +38,7 @@ impl Walk<'_, '_> {
         let mut values = Vec::new();
         let mut reader = self.reader;
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type(work, closure, &values)?;
+            let binder = reader.binder_type(closure, &values).driven(work)?;
             if chosen_type(reader, work, binder)? {
                 return Ok(Next::Answer(1));
             }

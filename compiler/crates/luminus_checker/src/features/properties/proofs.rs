@@ -25,6 +25,7 @@ use super::class::TypeClass;
 use super::{Properties, Property, PropertyAsked, Walk};
 use crate::World;
 use crate::values::{Global, Node, Value, Values};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Context, Wrong};
 
@@ -187,31 +188,32 @@ impl Walk<'_, '_> {
         type_: Value,
     ) -> Result<Option<Vec<Held>>, Wrong> {
         let store = self.store();
-        let (global, instance, arguments) = match store.node(self.reader.weak_head(work, type_)?) {
-            Node::Rigid {
-                global,
-                instance,
-                arguments,
-            } => (global, instance, arguments),
-            // A tuple type is one constructor, whose fields no index fixes.
-            Node::TupleType(closure) => {
-                let mut values = Vec::new();
-                let mut context = self.asked.context;
-                let mut fields = Vec::new();
-                for _ in 0..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type(work, closure, &values)?;
-                    fields.push(Held {
-                        type_,
-                        context,
-                        fixed: false,
-                    });
-                    values.push(store.variable(self.world.depth(context)));
-                    context = self.world.bind(context, type_, None);
+        let (global, instance, arguments) =
+            match store.node(self.reader.weak_head(type_).driven(work)?) {
+                Node::Rigid {
+                    global,
+                    instance,
+                    arguments,
+                } => (global, instance, arguments),
+                // A tuple type is one constructor, whose fields no index fixes.
+                Node::TupleType(closure) => {
+                    let mut values = Vec::new();
+                    let mut context = self.asked.context;
+                    let mut fields = Vec::new();
+                    for _ in 0..self.reader.binders(closure) {
+                        let type_ = self.reader.binder_type(closure, &values).driven(work)?;
+                        fields.push(Held {
+                            type_,
+                            context,
+                            fixed: false,
+                        });
+                        values.push(store.variable(self.world.depth(context)));
+                        context = self.world.bind(context, type_, None);
+                    }
+                    return Ok(Some(fields));
                 }
-                return Ok(Some(fields));
-            }
-            _ => return Ok(None),
-        };
+                _ => return Ok(None),
+            };
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
             return Ok(None);
         };
@@ -229,7 +231,7 @@ impl Walk<'_, '_> {
         let mut context = self.asked.context;
         let mut fields = Vec::new();
         for _ in values.len()..self.reader.binders(closure) {
-            let type_ = self.reader.binder_type(work, closure, &values)?;
+            let type_ = self.reader.binder_type(closure, &values).driven(work)?;
             let mut names = Names {
                 member: global,
                 found: false,
@@ -243,8 +245,8 @@ impl Walk<'_, '_> {
             values.push(variable);
             context = self.world.bind(context, type_, None);
         }
-        let result = self.reader.result(work, closure, &values)?;
-        let indices = match store.node(self.reader.weak_head(work, result)?) {
+        let result = self.reader.result(closure, &values).driven(work)?;
+        let indices = match store.node(self.reader.weak_head(result).driven(work)?) {
             Node::Rigid { arguments, .. } => store
                 .list(arguments)
                 .iter()
@@ -277,7 +279,7 @@ impl Walk<'_, '_> {
     ) -> Result<bool, Wrong> {
         work.nested(|work| {
             work.step()?;
-            let value = self.reader.weak_head(work, value)?;
+            let value = self.reader.weak_head(value).driven(work)?;
             if value == variable {
                 return Ok(true);
             }

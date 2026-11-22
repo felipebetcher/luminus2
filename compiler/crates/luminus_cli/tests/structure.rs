@@ -58,7 +58,9 @@
 //! followed by `(`: bare, of a free function; on `self` or `Self`, of a
 //! method; and in the kernel, on the `check` or the `state` a closure of
 //! a rule is given, of a method. A call inside the parentheses of
-//! `nested(` or `deeper(` is guarded. So a
+//! `nested(` or `deeper(` is guarded, and so is a call awaited, whose
+//! frame is on the frame stack of its run, the native stack bounded by
+//! the executor (`luminus_rules`, `runs.rs`, `begin`). So a
 //! cycle through a function of another file, or through a closure kept
 //! and called later, is not seen. Comments, strings and character
 //! literals are skipped.
@@ -2718,6 +2720,10 @@ fn unguarded_cycles(text: &str, kernel: bool) -> Vec<String> {
                 {
                     continue;
                 }
+                let after = closing(bytes, start + pattern.len() - 1);
+                if text[after..].trim_start().starts_with(".await") {
+                    continue;
+                }
                 edges.entry(name.as_str()).or_default().insert(callee);
             }
         }
@@ -3138,6 +3144,12 @@ const RULE_CRATES: &[&str] = &["luminus_checker", "luminus_rules", "luminus_rule
 /// that read or wrote such state could answer by the order of the steps
 /// or the thread it ran on, which no test of one order sees.
 const GLOBAL_STATE: &[(&str, &str)] = &[
+    (
+        "luminus_checker/src/waiting.rs",
+        "the answers the runs of computations of a thread read, each run's from where its \
+         state says: a run owns their top while it works and leaves them as it found them, and \
+         a rule that drives one keeps its own where it waits",
+    ),
     (
         "luminus_rules/src/runs.rs",
         "the stacks and the state of the runs of a thread: a run owns their top while it works \

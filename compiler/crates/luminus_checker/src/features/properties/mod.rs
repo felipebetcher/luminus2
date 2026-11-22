@@ -66,6 +66,7 @@ use crate::evaluate::Reader;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value, Values,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::settled;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Clock, Context, Wrong};
@@ -750,7 +751,7 @@ impl<'w, 'b> Walk<'w, 'b> {
 
     /// The type at its weak head, and its shape.
     fn shape(&self, work: &mut Work<'_>, type_: Value) -> Result<(Value, Shape), Wrong> {
-        let mut type_ = self.reader.weak_head(work, type_)?;
+        let mut type_ = self.reader.weak_head(type_).driven(work)?;
         let store = self.store();
         if let Node::Waits { head, spine } = store.node(type_)
             && !matches!(head, Head::Join(_))
@@ -859,7 +860,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let binders = self.world.binder_marks(closure);
         for index in 0..self.reader.binders(closure) {
             let mark = binders.get(index).and_then(|mark| *mark);
-            let type_ = self.reader.binder_type(work, closure, &values)?;
+            let type_ = self.reader.binder_type(closure, &values).driven(work)?;
             self.field(
                 &mut next,
                 FieldAt {
@@ -960,8 +961,9 @@ impl<'w, 'b> Walk<'w, 'b> {
         arguments: &[Value],
     ) -> Result<Vec<bool>, Wrong> {
         let declared = self.declared_type(work, global, instance)?;
-        let Node::FunctionType { closure, .. } =
-            self.store().node(self.reader.weak_head(work, declared)?)
+        let Node::FunctionType { closure, .. } = self
+            .store()
+            .node(self.reader.weak_head(declared).driven(work)?)
         else {
             return Ok(Vec::new());
         };
@@ -970,8 +972,9 @@ impl<'w, 'b> Walk<'w, 'b> {
         for position in 0..count {
             let binder = self
                 .reader
-                .binder_type(work, closure, &arguments[..position])?;
-            let binder = self.reader.weak_head(work, binder)?;
+                .binder_type(closure, &arguments[..position])
+                .driven(work)?;
+            let binder = self.reader.weak_head(binder).driven(work)?;
             sorts.push(matches!(self.store().node(binder), Node::Sort { .. }));
         }
         Ok(sorts)
@@ -1000,13 +1003,13 @@ impl<'w, 'b> Walk<'w, 'b> {
         let arguments = self.store().list(arguments).to_vec();
         // Applied to all it takes, of none where it takes none.
         if let Node::FunctionType { closure, .. } =
-            self.store().node(self.reader.weak_head(work, sort)?)
+            self.store().node(self.reader.weak_head(sort).driven(work)?)
         {
-            sort = self.reader.result(work, closure, &arguments)?;
+            sort = self.reader.result(closure, &arguments).driven(work)?;
         } else if !arguments.is_empty() {
             return Err(Wrong::Malformed);
         }
-        match self.store().node(self.reader.weak_head(work, sort)?) {
+        match self.store().node(self.reader.weak_head(sort).driven(work)?) {
             Node::Sort { class, .. } => Ok(class),
             _ => Err(Wrong::NotAType),
         }
@@ -1042,8 +1045,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         else {
             return self.waiting_leaf(work, type_);
         };
-        let scrutinee_type = self.reader.weak_head(work, scrutinee_type)?;
-        self.reader.weak_head(work, scrutinee)?;
+        let scrutinee_type = self.reader.weak_head(scrutinee_type).driven(work)?;
+        self.reader.weak_head(scrutinee).driven(work)?;
         // No value being declared chooses the branch: no type being
         // declared stands in the scrutinee or its type.
         if property == Property::Positive
@@ -1079,7 +1082,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                 }
                 None => (
                     self.reader
-                        .eliminate(work, value, &[Elimination::Match(closure)])?,
+                        .eliminate_slice(value, &[Elimination::Match(closure)])
+                        .driven(work)?,
                     context,
                 ),
             };
@@ -1197,7 +1201,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut context = context;
         if let Some(closure) = self.constructor_closure(work, constructor, instance)? {
             for _ in parameters.len()..self.reader.binders(closure) {
-                let type_ = self.reader.binder_type(work, closure, &arguments)?;
+                let type_ = self.reader.binder_type(closure, &arguments).driven(work)?;
                 arguments.push(self.store().variable(self.world.depth(context)));
                 context = self.world.bind(context, type_, None);
             }
@@ -1236,7 +1240,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         let Some(type_) = self.type_of_waiting(work, value, context)? else {
             return Ok(None);
         };
-        match self.store().node(self.reader.weak_head(work, type_)?) {
+        match self
+            .store()
+            .node(self.reader.weak_head(type_).driven(work)?)
+        {
             Node::Sort { class, .. } => Ok(Some(class)),
             _ => Err(Wrong::NotAType),
         }
@@ -1567,7 +1574,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 let mut values = parameters.to_vec();
                 let mut context = self.asked.context;
                 for index in parameters.len()..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type(work, closure, &values)?;
+                    let type_ = self.reader.binder_type(closure, &values).driven(work)?;
                     let mark = marks.get(index).and_then(|mark| *mark);
                     each(
                         self,

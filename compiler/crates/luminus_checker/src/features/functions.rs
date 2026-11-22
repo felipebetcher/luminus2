@@ -45,6 +45,7 @@ use crate::features::{Here, computed, evaluated, never_built, read_type, sort_le
 use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
@@ -294,8 +295,11 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
-        let step =
-            move |work: &mut Work<'_>| reader.binder_type(work, closure, variables.read(world));
+        let step = move |work: &mut Work<'_>| {
+            reader
+                .binder_type(closure, variables.read(world))
+                .driven(work)
+        };
         let asked_type;
         (budget, asked_type) = computed(asked, budget, step, world).await?;
         let depth = world.depth(context);
@@ -348,7 +352,8 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         };
         bound = bound.with(binder, world);
     }
-    let step = move |work: &mut Work<'_>| reader.result(work, closure, variables.read(world));
+    let step =
+        move |work: &mut Work<'_>| reader.result(closure, variables.read(world)).driven(work);
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
@@ -465,7 +470,9 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
                 || matches!(kind, Kind::Erased | Kind::Checked)
                 || matches!(role, Role::Former | Role::Parameter));
         let step = move |work: &mut Work<'_>| {
-            let type_ = reader.binder_type(work, closure, values.read(world))?;
+            let type_ = reader
+                .binder_type(closure, values.read(world))
+                .driven(work)?;
             let erased = read && erased_binder(here.reader(), work, mark, type_)?;
             Ok((type_, erased))
         };
@@ -533,7 +540,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         let outer = world.outer_result(reader, work, asked, (value, given))?;
         let result = match outer {
             Some(_) => None,
-            None => Some(reader.result(work, closure, given)?),
+            None => Some(reader.result(closure, given).driven(work)?),
         };
         Ok((value, outer, result))
     };

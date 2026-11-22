@@ -72,6 +72,7 @@ use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::features::properties::depth::{Bound, Reach};
 use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
+use crate::waiting::RunFromPlain;
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -407,10 +408,10 @@ impl<'w, 'b> Hole<'w, 'b> {
             match self.store().node(value) {
                 Node::FunctionType { closure, .. } => {
                     let (binders, values) = self.opened(work, closure)?;
-                    let result = self.reader.result(work, closure, &values)?;
+                    let result = self.reader.result(closure, &values).driven(work)?;
                     return Ok(Some((binders, result)));
                 }
-                Node::Waits { .. } => match self.reader.open(work, value)? {
+                Node::Waits { .. } => match self.reader.open(value).driven(work)? {
                     Some(next) => value = next,
                     None => return Ok(None),
                 },
@@ -430,7 +431,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut types = Vec::with_capacity(count);
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
-            let type_ = self.reader.binder_type(work, closure, &values)?;
+            let type_ = self.reader.binder_type(closure, &values).driven(work)?;
             types.push(type_);
             values.push(self.variable(type_));
         }
@@ -464,7 +465,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 return Ok(said);
             }
             match self.store().node(value) {
-                Node::Waits { .. } => match self.reader.open(work, value)? {
+                Node::Waits { .. } => match self.reader.open(value).driven(work)? {
                     Some(next) => value = next,
                     None => return Ok(Said::Nothing),
                 },
@@ -548,13 +549,15 @@ impl<'w, 'b> Hole<'w, 'b> {
             return Ok(None);
         }
         let declaration = block.declaration(constructor).ok_or(Wrong::Malformed)?;
-        let declared = self.reader.evaluate(
-            work,
-            global.source,
-            instance,
-            crate::values::Environment::EMPTY,
-            declaration.type_(),
-        )?;
+        let declared = self
+            .reader
+            .evaluate(
+                global.source,
+                instance,
+                crate::values::Environment::EMPTY,
+                declaration.type_(),
+            )
+            .driven(work)?;
         match store.node(declared) {
             Node::FunctionType { closure, .. } => Ok(Some((closure, arguments))),
             _ => Ok(None),
@@ -571,7 +574,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut values = before;
         let mut each = Vec::new();
         for _ in values.len()..self.reader.binders(closure) {
-            let field = self.reader.binder_type(work, closure, &values)?;
+            let field = self.reader.binder_type(closure, &values).driven(work)?;
             each.push(self.proposition(work, field)?);
             values.push(self.variable(field));
         }
@@ -587,7 +590,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let [of, left, right] = *self.store().list(arguments) else {
             return Ok(Said::Nothing);
         };
-        let of = self.reader.weak_head(work, of)?;
+        let of = self.reader.weak_head(of).driven(work)?;
         let sort = match self.store().node(of) {
             Node::Rigid { global, .. } => match self.reader.known(global) {
                 Some(Known::Natural) => Sort::Natural,
@@ -619,7 +622,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut differences = Vec::new();
         let mut values = Vec::new();
         for _ in 0..self.reader.binders(closure) {
-            let binder = self.reader.binder_type(work, closure, &values)?;
+            let binder = self.reader.binder_type(closure, &values).driven(work)?;
             match crossed(facts_of(self.proposition(work, binder)?)) {
                 Said::Facts(forms) => guards.extend(forms),
                 Said::Strict(forms) => strict.extend(forms),
@@ -628,7 +631,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             values.push(self.variable(binder));
         }
-        let result = self.reader.result(work, closure, &values)?;
+        let result = self.reader.result(closure, &values).driven(work)?;
         // A strict fact is a guard of nothing: its negation alone is read.
         if !strict.is_empty() {
             let said = facts_of(self.proposition(work, result)?);
@@ -753,7 +756,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             {
                 return Ok(read);
             }
-            match self.reader.open(work, value)? {
+            match self.reader.open(value).driven(work)? {
                 Some(next) => value = next,
                 None => break,
             }
@@ -780,7 +783,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let Reach::Bounds(bounds) = reach.clone() else {
             return Ok(None);
         };
-        let whole = self.reader.weak_head(work, of)?;
+        let whole = self.reader.weak_head(of).driven(work)?;
         let mut largest: Option<Form> = None;
         for bound in bounds {
             let read = match bound {
@@ -829,7 +832,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         counted: Value,
     ) -> Result<Option<Polynomial>, Wrong> {
         let store = self.store();
-        let of = self.reader.weak_head(work, of)?;
+        let of = self.reader.weak_head(of).driven(work)?;
         let Node::Rigid { global: former, .. } = store.node(of) else {
             return Ok(None);
         };
@@ -848,7 +851,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 spine: store.extend(Spine::NONE, applied),
             })
         };
-        let counted = self.reader.weak_head(work, counted)?;
+        let counted = self.reader.weak_head(counted).driven(work)?;
         match store.node(counted) {
             Node::Natural { magnitude, .. } => {
                 let mut read = constant(Integer::from_natural(store.words(magnitude)));
@@ -885,7 +888,8 @@ impl<'w, 'b> Hole<'w, 'b> {
             for position in parameters..arguments.len() {
                 let field_type = self
                     .reader
-                    .binder_type(work, closure, &arguments[..position])?;
+                    .binder_type(closure, &arguments[..position])
+                    .driven(work)?;
                 let part = self.read_number(
                     work,
                     nodes_of(field_type, arguments[position]),

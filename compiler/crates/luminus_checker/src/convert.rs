@@ -50,6 +50,7 @@ use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement, Value,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Call, Given, Mark, Wanted, Work, caught};
 use crate::world::Wrong;
 use luminus_rules::Value as _;
@@ -499,8 +500,8 @@ impl Converting<'_, '_> {
         left: Value,
         right: Value,
     ) -> Result<bool, Wrong> {
-        let left = self.reader.weak_head(work, left)?;
-        let right = self.reader.weak_head(work, right)?;
+        let left = self.reader.weak_head(left).driven(work)?;
+        let right = self.reader.weak_head(right).driven(work)?;
         let (one, other) = (
             self.reader.as_equality(left),
             self.reader.as_equality(right),
@@ -650,8 +651,8 @@ impl Converting<'_, '_> {
         right: Value,
         comparison: Comparison,
     ) -> Result<bool, Wrong> {
-        let left = self.reader.weak_head(work, left)?;
-        let right = self.reader.weak_head(work, right)?;
+        let left = self.reader.weak_head(left).driven(work)?;
+        let right = self.reader.weak_head(right).driven(work)?;
         if left == right {
             return Ok(true);
         }
@@ -713,8 +714,9 @@ impl Converting<'_, '_> {
                 let (binders, variables) =
                     self.binders_same(work, depth, left_closure, right_closure)?;
                 let same = if binders {
-                    let left_result = self.reader.result(work, left_closure, &variables)?;
-                    let right_result = self.reader.result(work, right_closure, &variables)?;
+                    let left_result = self.reader.result(left_closure, &variables).driven(work)?;
+                    let right_result =
+                        self.reader.result(right_closure, &variables).driven(work)?;
                     self.same(
                         work,
                         depth + variables.len() as u32,
@@ -904,8 +906,8 @@ impl Converting<'_, '_> {
         }
         let mut variables = Vec::with_capacity(count);
         for index in 0..count {
-            let left_type = self.reader.binder_type(work, left, &variables)?;
-            let right_type = self.reader.binder_type(work, right, &variables)?;
+            let left_type = self.reader.binder_type(left, &variables).driven(work)?;
+            let right_type = self.reader.binder_type(right, &variables).driven(work)?;
             let at = depth + index as u32;
             let same = self.same(work, at, left_type, right_type, Comparison::Same)?;
             if !same {
@@ -949,8 +951,8 @@ impl Converting<'_, '_> {
         let (inside, variables) = self.reader.under_binders(work, closure)?;
         self.reader = inside;
         let count = variables.len() as u32;
-        let applied = self.reader.apply(work, function, &variables)?;
-        let other = self.reader.apply(work, other, &variables)?;
+        let applied = self.reader.apply_slice(function, &variables).driven(work)?;
+        let other = self.reader.apply_slice(other, &variables).driven(work)?;
         let (left, right) = if swapped {
             (other, applied)
         } else {
@@ -970,7 +972,7 @@ impl Converting<'_, '_> {
     ) -> Result<bool, Wrong> {
         let mut parts = Vec::with_capacity(fields.len());
         for (index, field) in fields.into_iter().enumerate() {
-            let projected = self.reader.project(work, other, index as u32)?;
+            let projected = self.reader.project(other, index as u32).driven(work)?;
             parts.push(Part::Values(field, projected));
         }
         self.parts_same(work, depth, &parts)
@@ -996,7 +998,7 @@ impl Converting<'_, '_> {
         let first = arguments.len() - fields;
         let mut parts = Vec::with_capacity(fields);
         for (index, field) in arguments[first..].iter().enumerate() {
-            let projected = self.reader.project(work, other, index as u32)?;
+            let projected = self.reader.project(other, index as u32).driven(work)?;
             parts.push(Part::Values(*field, projected));
         }
         self.parts_same(work, depth, &parts)
@@ -1165,22 +1167,23 @@ impl Converting<'_, '_> {
                     (hypotheses, names): (luminus_terms::Terms<'_>, usize),
                     next: luminus_terms::StatementCursor,
                     work: &mut Work<'_>| {
-            let environment = self.reader.fields_and_proofs(
-                work,
-                statement.closure,
-                &variables,
-                left_fields,
-                hypotheses,
-            )?;
-            self.reader.sequence_from(
-                work,
-                Closure {
-                    environment,
-                    ..statement.closure
-                },
-                (next.word(), statement.before + names as u32),
-                None,
-            )
+            let environment =
+                self.reader
+                    .with_fields(statement.closure, &variables, left_fields)?;
+            let environment = self
+                .reader
+                .proofs(statement.closure, environment, hypotheses)
+                .driven(work)?;
+            self.reader
+                .sequence_from(
+                    Closure {
+                        environment,
+                        ..statement.closure
+                    },
+                    (next.word(), statement.before + names as u32),
+                    None,
+                )
+                .driven(work)
         };
         let one = rest(left, (left_hypotheses, left_names.len()), left_next, work)?;
         let other = rest(
@@ -1227,8 +1230,8 @@ impl Converting<'_, '_> {
                     return Err(Wrong::Malformed);
                 };
                 if let Some(field) = field {
-                    one = self.reader.project(work, one, field)?;
-                    other = self.reader.project(work, other, field)?;
+                    one = self.reader.project(one, field).driven(work)?;
+                    other = self.reader.project(other, field).driven(work)?;
                 }
                 parts.push(Part::Values(one, other));
             }
@@ -1259,20 +1262,14 @@ impl Converting<'_, '_> {
         }
         .under_fields(work, arm.taken, arm.constructor, fields)?;
         let read = |closure: Closure, form: luminus_terms::BranchForm<'_>, work: &mut Work<'_>| {
-            let environment = self.reader.fields_and_proofs(
-                work,
-                closure,
-                &variables,
-                fields,
-                form.hypotheses,
-            )?;
-            self.reader.evaluate(
-                work,
-                closure.source,
-                closure.instance,
-                environment,
-                form.body,
-            )
+            let environment = self.reader.with_fields(closure, &variables, fields)?;
+            let environment = self
+                .reader
+                .proofs(closure, environment, form.hypotheses)
+                .driven(work)?;
+            self.reader
+                .evaluate(closure.source, closure.instance, environment, form.body)
+                .driven(work)
         };
         let one = read(left, left_form, work)?;
         let other = read(right, right_form, work)?;

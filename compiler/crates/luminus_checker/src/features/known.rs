@@ -46,6 +46,7 @@ use crate::reading::stated_law;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
+use crate::waiting::RunFromPlain;
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Clock, Context, Wrong};
 
@@ -1104,23 +1105,19 @@ impl Matching<'_> {
                 let Declaration::Definition { body, .. } = declaration else {
                     return Ok(false);
                 };
-                let function = reader.evaluate(
-                    work,
-                    member.source,
-                    Instance::OWN,
-                    Environment::EMPTY,
-                    body,
-                )?;
+                let function = reader
+                    .evaluate(member.source, Instance::OWN, Environment::EMPTY, body)
+                    .driven(work)?;
                 let mut inside = reader;
                 let mut variables = Vec::new();
                 if let Node::FunctionType { closure, .. } =
-                    reader.store().node(reader.weak_head(work, type_)?)
+                    reader.store().node(reader.weak_head(type_).driven(work)?)
                 {
                     let (under, bound) = reader.under_binders(work, closure)?;
                     inside = under;
                     variables = bound;
                 }
-                let at = inside.apply(work, function, &variables)?;
+                let at = inside.apply_slice(function, &variables).driven(work)?;
                 if !self.matches(inside, work, member, at, pattern)? {
                     return Ok(false);
                 }
@@ -1152,7 +1149,7 @@ impl Matching<'_> {
     ) -> Result<bool, Wrong> {
         work.step()?;
         let store = reader.store();
-        let value = reader.weak_head(work, value)?;
+        let value = reader.weak_head(value).driven(work)?;
         Ok(match pattern {
             Pattern::Any => true,
             Pattern::Sort(sorted) => match store.node(value) {
@@ -1229,7 +1226,7 @@ impl Matching<'_> {
                 let mut inside = reader;
                 let mut variables = Vec::with_capacity(count);
                 for index in 0..count {
-                    let type_ = inside.binder_type(work, closure, &variables)?;
+                    let type_ = inside.binder_type(closure, &variables).driven(work)?;
                     if let Some(binder) = binders.get(index)
                         && !self.matches(inside, work, itself, type_, binder)?
                     {
@@ -1239,7 +1236,7 @@ impl Matching<'_> {
                     inside = under;
                     variables.push(variable);
                 }
-                let returned = inside.result(work, closure, &variables)?;
+                let returned = inside.result(closure, &variables).driven(work)?;
                 self.matches(inside, work, itself, returned, result)?
             }
             Pattern::OneBinder { count, of, result } => {
@@ -1253,7 +1250,7 @@ impl Matching<'_> {
                 let mut variables = Vec::with_capacity(*count);
                 let mut found = 0;
                 for _ in 0..*count {
-                    let type_ = inside.binder_type(work, closure, &variables)?;
+                    let type_ = inside.binder_type(closure, &variables).driven(work)?;
                     if self.matches(inside, work, itself, type_, of)? {
                         found += 1;
                     }
@@ -1261,7 +1258,7 @@ impl Matching<'_> {
                     inside = under;
                     variables.push(variable);
                 }
-                let returned = inside.result(work, closure, &variables)?;
+                let returned = inside.result(closure, &variables).driven(work)?;
                 found == 1 && self.matches(inside, work, itself, returned, result)?
             }
             Pattern::Ends(result) => {
@@ -1280,7 +1277,7 @@ impl Matching<'_> {
                 let mut inside = reader;
                 let mut variables = Vec::with_capacity(count);
                 for index in 0..count {
-                    let type_ = inside.binder_type(work, closure, &variables)?;
+                    let type_ = inside.binder_type(closure, &variables).driven(work)?;
                     if index >= before
                         && !self.matches(inside, work, itself, type_, &last[index - before])?
                     {
@@ -1313,7 +1310,7 @@ impl Matching<'_> {
                 let of = self.companions[usize::from(*companion)];
                 let declared = reader.declared_type(work, of, Instance::OWN)?;
                 let Node::FunctionType { closure, .. } =
-                    store.node(reader.weak_head(work, declared)?)
+                    store.node(reader.weak_head(declared).driven(work)?)
                 else {
                     return Ok(false);
                 };
@@ -1321,14 +1318,14 @@ impl Matching<'_> {
                     return Ok(false);
                 }
                 let before: Vec<Value> = given.iter().map(|level| store.variable(*level)).collect();
-                let asked = reader.binder_type(work, closure, &before)?;
+                let asked = reader.binder_type(closure, &before).driven(work)?;
                 same(reader, work, value, asked)?
             }
             Pattern::Over { companion, result } => {
                 let of = self.companions[usize::from(*companion)];
                 let declared = reader.declared_type(work, of, Instance::OWN)?;
                 // A former of no binder is given no argument.
-                let theirs = match store.node(reader.weak_head(work, declared)?) {
+                let theirs = match store.node(reader.weak_head(declared).driven(work)?) {
                     Node::FunctionType { closure, .. } if reader.binders(closure) > 0 => {
                         Some(closure)
                     }
@@ -1347,8 +1344,8 @@ impl Matching<'_> {
                 let mut inside = reader;
                 let mut variables = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let type_ = inside.binder_type(work, ours, &variables)?;
-                    let asked = inside.binder_type(work, theirs, &variables)?;
+                    let type_ = inside.binder_type(ours, &variables).driven(work)?;
+                    let asked = inside.binder_type(theirs, &variables).driven(work)?;
                     if !same(inside, work, type_, asked)? {
                         return Ok(false);
                     }
@@ -1356,7 +1353,7 @@ impl Matching<'_> {
                     inside = under;
                     variables.push(variable);
                 }
-                let returned = inside.result(work, ours, &variables)?;
+                let returned = inside.result(ours, &variables).driven(work)?;
                 self.matches(inside, work, itself, returned, result)?
             }
         })
@@ -1387,7 +1384,9 @@ impl Matching<'_> {
                     return Ok(false);
                 }
                 for (level, argument) in arguments.iter().enumerate() {
-                    if reader.weak_head(work, *argument)? != reader.store().variable(level as u32) {
+                    if reader.weak_head(*argument).driven(work)?
+                        != reader.store().variable(level as u32)
+                    {
                         return Ok(false);
                     }
                 }

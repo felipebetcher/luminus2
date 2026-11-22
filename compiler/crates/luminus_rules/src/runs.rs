@@ -29,8 +29,11 @@
 //!
 //! The frame stack is a growable array of bytes. A frame is the bytes of
 //! a coroutine, then a header: how to resume it, its size, where the
-//! value stack stood when its call began, and its serial number. The
-//! driver resumes the frame on top by reading it out to the native
+//! value stack stood when its call began, and its serial number. Its
+//! room is reserved where its call begins, and its bytes and header are
+//! written only where it yields (`seal`): a frame that ends in place is
+//! never written, and takes no serial. The driver resumes the frame on
+//! top by reading it out to the native
 //! stack, resuming it there, and writing it back where it yields. A
 //! frame that ends leaves its result in the result slot, marked with its
 //! serial, and the frame under it reads it there (`taken`).
@@ -43,6 +46,8 @@
 //! with no address: rustc keeps a borrowed local of a coroutine at every
 //! yield, so the run's handle is in every frame that borrows it, and a
 //! handle with an address would point at the stacks of a run that moved.
+//! A call reads the address of the stacks once, where it is started, and
+//! hands it to `begin` in its `Mark`, which no frame keeps.
 //!
 //! What the types force:
 //!
@@ -63,7 +68,7 @@
 //!   behind is never dropped: nothing in it needs a drop.
 //! - Every frame read out of the stack is read as the type its header
 //!   was written for: the header and the bytes are written together, by
-//!   the function monomorphized for that type (`reserve`, `resume_frame`).
+//!   the function monomorphized for that type (`seal`, `resume_frame`).
 //! - No reference into the stacks is held across a resume, which may
 //!   push frames and grow them; frames are found by offsets, read again
 //!   after each resume.
@@ -153,6 +158,7 @@ impl Run<'_, '_> {
     ///
     /// Where the run's state is not an `S`, or where `change` reaches the
     /// state again: through `state`, or by driving a run.
+    #[inline]
     pub fn state<S: Copy + 'static, R>(self, change: impl FnOnce(&mut S) -> R) -> R {
         let place = state_place();
         // SAFETY: the state is reached only through its place, and no
@@ -169,20 +175,23 @@ impl Run<'_, '_> {
             result
         }
     }
+}
 
-    fn mark(self) -> Mark {
-        // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let stacks = unsafe { &mut *stacks().as_ptr() };
-        Mark {
-            frames: stacks.frames.len() - stacks.floor,
-            lists: stacks.values.mark(),
-        }
+/// Where the stacks at `place` stand, from the floor of the run.
+#[inline]
+fn mark_of(place: NonNull<RunStacks>) -> Mark {
+    // SAFETY: no other borrow of the stacks is alive (`stacks`).
+    let stacks = unsafe { &*place.as_ptr() };
+    Mark {
+        frames: stacks.frames.len() - stacks.floor,
+        lists: stacks.values.mark(),
+        place,
     }
 }
 
 std::thread_local! {
     /// The stacks the runs of this thread work on.
-    static STACKS: UnsafeCell<RunStacks> = UnsafeCell::new(RunStacks::new());
+    static STACKS: UnsafeCell<RunStacks> = const { UnsafeCell::new(RunStacks::new()) };
 }
 
 /// The bytes a run's state may take: where it is kept, never what it is.
@@ -198,6 +207,7 @@ struct State {
 }
 
 impl State {
+    #[inline]
     fn of<S: Copy + 'static>(state: S) -> State {
         const {
             assert!(
@@ -215,6 +225,7 @@ impl State {
         }
     }
 
+    #[inline]
     fn read<S: Copy + 'static>(&self) -> S {
         assert_eq!(self.of, Some(TypeId::of::<S>()), "a state read as its type");
         // SAFETY: the bytes hold an `S`, written by `of`.
@@ -227,6 +238,7 @@ impl State {
 struct Lent(*mut State);
 
 impl Drop for Lent {
+    #[inline]
     fn drop(&mut self) {
         // SAFETY: the reference lent has ended.
         unsafe { (*self.0).lent = false };
@@ -246,12 +258,14 @@ std::thread_local! {
     };
 }
 
+#[inline]
 fn state_place() -> *mut State {
     STATE.with(UnsafeCell::get)
 }
 
 /// The state of this thread's run in work replaced by `state`: the one
 /// it replaces.
+#[inline]
 fn swap_state(state: State) -> State {
     let place = state_place();
     // SAFETY: no reference into the state is alive (`lent`).
@@ -262,6 +276,7 @@ fn swap_state(state: State) -> State {
 }
 
 /// The state of this thread's run in work.
+#[inline]
 fn state_now<S: Copy + 'static>() -> S {
     // SAFETY: no reference into the state is alive (`lent`), as no frame
     // runs.
@@ -271,6 +286,7 @@ fn state_now<S: Copy + 'static>() -> S {
 /// This thread's stacks. A borrow made of them lasts one operation that
 /// runs no frame, so no two are alive at once: frames are found by
 /// offsets, read again after each resume.
+#[inline]
 fn stacks() -> NonNull<RunStacks> {
     STACKS.with(|stacks| NonNull::new(stacks.get()).expect("the stacks of a thread"))
 }
@@ -278,10 +294,15 @@ fn stacks() -> NonNull<RunStacks> {
 /// Where the stacks stood when a call began, from the floor of the run:
 /// the coroutine of the call is begun there, and the lists made since are
 /// the call's.
+///
+/// It holds the address of the thread's stacks, read once where the call
+/// is started, so it is neither `Send` nor kept in a frame: the plain
+/// function hands it to `begin`, and the writer cannot name it.
 #[derive(Clone, Copy, Debug)]
 pub struct Mark {
     frames: usize,
     lists: u32,
+    place: NonNull<RunStacks>,
 }
 
 /// How a call went: it ended, with its value; or its frame waits on the
@@ -317,12 +338,15 @@ pub trait Waitable<'run>: Sized {
 
     /// Runs it, as a call of its own: where it ends at once, the lists it
     /// made are freed (where it waits, its frame frees them as it ends).
+    #[inline]
     fn start(self, run: Run<'run, '_>) -> Start<Self::Output> {
-        let mark = run.mark();
+        let place = stacks();
+        let mark = mark_of(place);
         let started = self.start_at(run, mark);
         if matches!(started, Start::Done(_)) {
-            // SAFETY: no other borrow of the stacks is alive (`stacks`).
-            unsafe { &mut (*stacks().as_ptr()).values }.free(mark.lists);
+            // SAFETY: no other borrow of the stacks is alive (`stacks`):
+            // the call has ended.
+            unsafe { &mut (*place.as_ptr()).values }.free(mark.lists);
         }
         started
     }
@@ -405,12 +429,13 @@ where
             CoroutineState::Complete(value) => Start::Done(value),
             CoroutineState::Yielded(verb) => {
                 // SAFETY: no other borrow of the stacks is alive (`stacks`).
-                let stacks = unsafe { &mut *stacks().as_ptr() };
+                let stacks = unsafe { &mut *mark.place.as_ptr() };
                 debug_assert!(stacks.waits.is_none(), "one verb waits at a time");
                 stacks.waits = Some(verb);
-                let (at, serial) = stacks.reserve::<Request<C>>(mark, Request::<C>::resume_frame);
+                let at = stacks.reserve::<Request<C>>(mark);
                 // SAFETY: `reserve` made the frame for this type.
-                unsafe { stacks.write(at, Request(self)) };
+                let serial =
+                    unsafe { stacks.seal(at, mark, Request::<C>::resume_frame, Request(self)) };
                 Start::Waits(Waiting {
                     serial,
                     of: PhantomData,
@@ -473,18 +498,17 @@ where
     M: FnOnce() -> C,
     C: Coroutine<Run<'run, 'frame>, Yield = Pushed> + Frame + Unpin + 'frame,
 {
-    let place = stacks();
+    let place = mark.place;
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *place.as_ptr() };
-    let (at, serial) = stacks.reserve::<C>(mark, resume_frame::<'run, 'frame, C>);
-    let waiting = Waiting {
-        serial,
-        of: PhantomData,
-    };
+    let at = stacks.reserve::<C>(mark);
     if stacks.nested >= DEPTH || here() <= stacks.native_floor {
         // SAFETY: `reserve` made the frame for this type.
-        unsafe { stacks.write(at, make()) };
-        return Start::Waits(waiting);
+        let serial = unsafe { stacks.seal(at, mark, resume_frame::<'run, 'frame, C>, make()) };
+        return Start::Waits(Waiting {
+            serial,
+            of: PhantomData,
+        });
     }
     stacks.nested += 1;
     let mut coroutine = make();
@@ -504,8 +528,12 @@ where
         }
         CoroutineState::Yielded(Pushed) => {
             // SAFETY: `reserve` made the frame for this type.
-            unsafe { stacks.write(at, coroutine) };
-            Start::Waits(waiting)
+            let serial =
+                unsafe { stacks.seal(at, mark, resume_frame::<'run, 'frame, C>, coroutine) };
+            Start::Waits(Waiting {
+                serial,
+                of: PhantomData,
+            })
         }
     }
 }
@@ -567,7 +595,7 @@ struct RunStacks {
     nested: u32,
     /// The lowest address a frame may begin at in place: below it, the
     /// frame waits for the driver, so native stack use is bounded
-    /// whatever the depth of the calls.
+    /// whatever the depth of the calls. Read when the first run opens.
     native_floor: usize,
     /// The verb the frame on top waits on.
     waits: Option<Verb>,
@@ -589,6 +617,14 @@ pub enum Driven<'run, T, S = ()> {
     Done(T, S),
     Waits(Verb, Paused<'run, T, S>),
 }
+
+impl<T: Copy, S: Copy> Clone for Driven<'_, T, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Copy, S: Copy> Copy for Driven<'_, T, S> {}
 
 /// A run that waits, saved: the bytes of its frames and its lists, in a
 /// `Kept`, and its state. A copy is taken up on its own.
@@ -679,6 +715,9 @@ impl Opened {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let stacks = unsafe { &mut *place.as_ptr() };
         debug_assert!(stacks.waits.is_none() && stacks.reply.is_none());
+        if stacks.native_floor == 0 {
+            stacks.native_floor = luminus_structures::native_floor();
+        }
         let opened = Opened {
             place,
             floor: stacks.floor,
@@ -709,12 +748,12 @@ impl Drop for Opened {
 }
 
 impl RunStacks {
-    fn new() -> Self {
+    const fn new() -> Self {
         RunStacks {
             frames: Vec::new(),
             floor: 0,
             nested: 0,
-            native_floor: luminus_structures::native_floor(),
+            native_floor: 0,
             waits: None,
             reply: None,
             result: Vec::new(),
@@ -724,45 +763,58 @@ impl RunStacks {
         }
     }
 
-    /// A frame for a coroutine of type `C`, at `mark`, its header
-    /// written: where its bytes go, and its serial. The frames above
-    /// `mark` move up above it.
-    fn reserve<C>(
-        &mut self,
-        mark: Mark,
-        resume: unsafe fn(NonNull<RunStacks>, usize) -> bool,
-    ) -> (usize, u64) {
-        let at = self.floor + mark.frames;
-        let size = size_of::<C>();
-        let needed = size + size_of::<Header>();
-        let top = self.frames.len();
-        self.frames.resize(top + needed, MaybeUninit::uninit());
-        let serial = self.serial;
-        self.serial += 1;
-        // SAFETY: the stack holds `top + needed` bytes, and the frames
-        // moved hold no address.
-        unsafe {
-            let base = self.frames.as_mut_ptr();
-            if top > at {
-                std::ptr::copy(base.add(at), base.add(at + needed), top - at);
-            }
-            base.add(at + size)
-                .cast::<Header>()
-                .write_unaligned(Header {
-                    resume,
-                    size,
-                    serial,
-                    lists: mark.lists,
-                });
-        }
-        (at, serial)
+    /// Room for a frame of a coroutine of type `C`, on top, where the
+    /// call that began at `mark` begins it: where its bytes go. Its bytes
+    /// and its header are written only where it yields (`seal`).
+    #[inline]
+    fn reserve<C>(&mut self, mark: Mark) -> usize {
+        let at = self.frames.len();
+        debug_assert_eq!(at, self.floor + mark.frames, "a call begins on top");
+        let needed = size_of::<C>() + size_of::<Header>();
+        self.frames.reserve(needed);
+        // SAFETY: the bytes are `MaybeUninit`, so they need no value, and
+        // the stack has room for them.
+        unsafe { self.frames.set_len(at + needed) };
+        at
     }
 
-    /// Writes `coroutine` into its frame at `at`.
+    /// Writes `coroutine` into its frame at `at`, with the header of its
+    /// call, which began at `mark`: its serial, which it gives.
     ///
     /// # Safety
     ///
-    /// `reserve::<C>` made the frame at `at`.
+    /// `reserve::<C>` made the frame at `at`, and `resume` is
+    /// `resume_frame` of `C`.
+    unsafe fn seal<C>(
+        &mut self,
+        at: usize,
+        mark: Mark,
+        resume: unsafe fn(NonNull<RunStacks>, usize) -> bool,
+        coroutine: C,
+    ) -> u64 {
+        let serial = self.serial;
+        self.serial += 1;
+        let size = size_of::<C>();
+        // SAFETY: the frame holds `size` bytes and a header at `at`.
+        unsafe {
+            let base = self.frames.as_mut_ptr().add(at);
+            base.cast::<C>().write_unaligned(coroutine);
+            base.add(size).cast::<Header>().write_unaligned(Header {
+                resume,
+                size,
+                serial,
+                lists: mark.lists,
+            });
+        }
+        serial
+    }
+
+    /// Writes `coroutine`, which yielded again, back into its frame at
+    /// `at`.
+    ///
+    /// # Safety
+    ///
+    /// `seal::<C>` wrote the frame at `at`.
     unsafe fn write<C>(&mut self, at: usize, coroutine: C) {
         // SAFETY: the frame holds `size_of::<C>()` bytes at `at`.
         unsafe {
