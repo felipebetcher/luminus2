@@ -23,7 +23,7 @@ use luminus_rules::{
     require, waits,
 };
 use luminus_structures::Handle;
-use luminus_terms::{Declaration, Kind, Polarities, Polarity, Term};
+use luminus_terms::{Declaration, Kind, Known, Polarities, Polarity, Term};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -330,7 +330,8 @@ fn constructor_result<'w, 'b>(
 /// That the declared type `type_` of an `external` has the shape its
 /// attributes ask: `...` among the binders of a function type that runs;
 /// `polarity` and `depth` before one that gives a sort, `polarity` naming
-/// binders of a sort and `depth` a binder.
+/// binders of a sort and `depth` a binder of the `Natural` or of the
+/// bound of a mask.
 #[waits]
 fn external_shape<'w, 'b>(
     reader: Reader<'w, 'b>,
@@ -373,10 +374,71 @@ fn external_shape<'w, 'b>(
             return Err(refuse(Wrong::Attribute));
         }
     }
-    if depth.is_some_and(|position| usize::from(position) >= telescope.binders) {
-        return Err(refuse(Wrong::Attribute));
+    if let Some(position) = depth {
+        let position = usize::from(position);
+        if position >= telescope.binders {
+            return Err(refuse(Wrong::Attribute));
+        }
+        let binder = telescope
+            .binder(reader, &variables[..position])
+            .await
+            .map_err(refuse)?;
+        if !depth_binder(reader, binder).await.map_err(refuse)? {
+            return Err(refuse(Wrong::Attribute));
+        }
     }
     Ok(())
+}
+
+/// Whether `binder`, the type of the binder `#[depth(binder)]` names, is
+/// the `Natural` or the bound of a mask (`language/proofs.md`, Depth): a
+/// `type` of two constructors, the first of no field and the second of
+/// one `Natural`.
+#[waits]
+fn depth_binder<'w, 'b>(reader: Reader<'w, 'b>, binder: Value) -> Result<bool, Wrong> {
+    let world = reader.world;
+    let natural = move |value: Value| {
+        reader
+            .applied(value)
+            .is_some_and(|(head, ..)| reader.known(head) == Some(Known::Natural))
+    };
+    let binder = reader.weak_head(binder).await?;
+    if natural(binder) {
+        return Ok(true);
+    }
+    let (former, instance, arguments) = match reader.applied(binder) {
+        Some((former, instance, arguments)) => (former, instance, reader.freeze(&arguments)),
+        None => return Ok(false),
+    };
+    let Some((Declaration::Former { parameters, .. }, _)) = reader.declaration(former).await?
+    else {
+        return Ok(false);
+    };
+    let parameters = parameters as usize;
+    let [none, one] = world.source(former.source).constructors(former.member)[..] else {
+        return Ok(false);
+    };
+    let mut field = None;
+    for index in indices(0..2) {
+        let member = [none, one][index];
+        let constructor = Global {
+            source: former.source,
+            member,
+        };
+        let declared = reader.declared_type(constructor, instance).await?;
+        let telescope = Telescope::of(reader, declared).await?;
+        if telescope.binders != parameters + index || arguments.len() < parameters {
+            return Ok(false);
+        }
+        if index == 1 {
+            field = Some(telescope.binder(reader, &arguments[..parameters]).await?);
+        }
+    }
+    let Some(field) = field else {
+        return Ok(false);
+    };
+    let field = reader.weak_head(field).await?;
+    Ok(natural(field))
 }
 
 /// The variables of the first `count` levels.
