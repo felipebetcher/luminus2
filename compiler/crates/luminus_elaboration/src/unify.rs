@@ -60,7 +60,8 @@ use luminus_rules::{
     final_value, indices, post, waits,
 };
 use luminus_structures::Handle;
-use luminus_terms::{Binder, Form, Term};
+use luminus_terms::{Binder, Form, Kind, Kinded, Tag, Target, Term};
+use std::cmp::Ordering;
 
 use crate::Elaborating;
 use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made};
@@ -96,12 +97,130 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
     fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
         world.world.solution_shape(Solved::of(value), parts)
     }
-    /// No order of solutions by what they hold yet: a hole two solutions
-    /// that convert are told is settled at the one it is bound to, which
-    /// follows the order of the steps. The checker's to give.
-    fn before(_: ValueId, _: ValueId, _: &Elaborating<'b>) -> Option<bool> {
-        None
+    /// The order of solutions by what they hold (`content_order`).
+    fn before(first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Option<bool> {
+        let checker = &world.world;
+        let order = content_order(
+            checker.solution(Solved::of(first)),
+            checker.solution(Solved::of(second)),
+            world,
+        );
+        Some(order == Ordering::Less)
     }
+}
+
+/// The order of two solutions by what they hold, never by when they were
+/// made, which a hole two solutions that convert are told is settled at
+/// the least of: a kind, then a term, then another hole. Two terms are read
+/// together from the root, a node's tag, a hole's last, then what it
+/// holds of its own
+/// (a variable's level, the member a mention names, a sort's class, a
+/// number, a field, a kind, an unknown's renaming), then how many parts
+/// it has and each part, the first first; the first difference decides,
+/// so two values that differ near the root are ordered there. What is
+/// numbered by the order of the steps is passed over: which hole, which
+/// site of a level, and which import a mention names among those of one
+/// member. Two solutions that differ only there are ordered alike, and
+/// the hole is settled at the first of them met.
+///
+/// Time: O(the nodes the two terms share above their first difference).
+fn content_order(first: Solution, second: Solution, world: &Elaborating<'_>) -> Ordering {
+    let rank = |solution: &Solution| match solution {
+        Solution::Kind(_) => 0,
+        Solution::Scoped(..) => 1,
+        Solution::Hole(_) => 2,
+    };
+    match (first, second) {
+        (Solution::Kind(one), Solution::Kind(other)) => kind_rank(one).cmp(&kind_rank(other)),
+        (Solution::Scoped(one, _), Solution::Scoped(other, _)) => term_order(one, other, world),
+        (one, other) => rank(&one).cmp(&rank(&other)),
+    }
+}
+
+fn kind_rank(kind: Kind) -> u8 {
+    match kind {
+        Kind::Runs => 0,
+        Kind::Erased => 1,
+        Kind::Tracked => 2,
+        Kind::Checked => 3,
+    }
+}
+
+fn term_order(first: Term, second: Term, world: &Elaborating<'_>) -> Ordering {
+    let written = world.world.growing();
+    let mut pending = vec![(first, second)];
+    while let Some((one, other)) = pending.pop() {
+        if one == other {
+            continue;
+        }
+        // A hole holds nothing of its own: a term that is one comes after
+        // every term that holds something, so a hole is settled at a value
+        // of its own where it has one, and two holes are never settled at
+        // each other.
+        let rank = |term: Term| match written.tag(term) {
+            Tag::Unknown => u8::MAX,
+            tag => tag as u8,
+        };
+        let by_tag = rank(one).cmp(&rank(other));
+        if by_tag != Ordering::Equal {
+            return by_tag;
+        }
+        let (one, other) = (written.form(one), written.form(other));
+        let own = match (one, other) {
+            (Form::Variable(a), Form::Variable(b)) => a.cmp(&b),
+            (Form::Mention(a, _), Form::Mention(b, _)) => {
+                let member = |target: Target| match target {
+                    Target::Own(member) => (0, member.index()),
+                    Target::Imported(import) => (1, written.imported(import).1.index()),
+                };
+                member(a).cmp(&member(b))
+            }
+            (Form::Sort(a, _), Form::Sort(b, _)) => a.cmp(&b),
+            (
+                Form::Number {
+                    negative: a,
+                    magnitude: x,
+                    ..
+                },
+                Form::Number {
+                    negative: b,
+                    magnitude: y,
+                    ..
+                },
+            ) => (a, x).cmp(&(b, y)),
+            (Form::Offset { by: a, .. }, Form::Offset { by: b, .. }) => a.cmp(b),
+            (Form::Projection { field: a, .. }, Form::Projection { field: b, .. })
+            | (Form::Field { field: a, .. }, Form::Field { field: b, .. }) => a.cmp(&b),
+            (Form::FunctionType { kind: a, .. }, Form::FunctionType { kind: b, .. })
+            | (Form::Function { kind: a, .. }, Form::Function { kind: b, .. }) => {
+                let rank = |kind: Kinded<_>| match kind {
+                    Kinded::Is(kind) => kind_rank(kind),
+                    Kinded::Waits(_) => 4,
+                };
+                rank(a).cmp(&rank(b))
+            }
+            (Form::Unknown { renaming: a, .. }, Form::Unknown { renaming: b, .. }) => {
+                a.iter().cmp(b.iter())
+            }
+            _ => Ordering::Equal,
+        };
+        if own != Ordering::Equal {
+            return own;
+        }
+        let parts = |form: Form<'_, Cell>| {
+            let mut parts = Vec::new();
+            form.parts(|branch| written.branch_form(branch), &mut |part, _| {
+                parts.push(part)
+            });
+            parts
+        };
+        let (ones, others) = (parts(one), parts(other));
+        if ones.len() != others.len() {
+            return ones.len().cmp(&others.len());
+        }
+        pending.extend(ones.into_iter().zip(others).rev());
+    }
+    Ordering::Equal
 }
 
 #[waits]
@@ -139,12 +258,26 @@ pub(crate) fn unify<'w, 'b>(
         match unification(question, filled, checker).await? {
             Unification::Same => return Ok(()),
             // Both sides have a head once the holes known filled are read
-            // through: the first of them was the flexible one.
+            // through: one of them was the flexible one, the one whose node
+            // comes first in the source, which is the same in every order;
+            // the holes are kept in the order they were numbered in, which
+            // is not.
             Unification::Rigid(left, right) => {
-                let flexible = match filled.first() {
-                    Some(&first) => described(first, world).await,
-                    None => None,
+                let at = |(_, entry): &(Cell, Hole)| {
+                    world
+                        .made_at(entry.stands)
+                        .1
+                        .map_or((u32::MAX, u32::MAX), |place| (place.statement, place.node))
                 };
+                let mut flexible: Option<(Cell, Hole)> = None;
+                for index in indices(0..checker.unify_filled(question).len()) {
+                    let hole = checker.unify_filled(question)[index];
+                    if let Some(found) = described(hole, world).await
+                        && flexible.is_none_or(|least| at(&found) < at(&least))
+                    {
+                        flexible = Some(found);
+                    }
+                }
                 return unify_rigid(question, (left, right), checker)
                     .await
                     .map_err(|refused| placed(flexible, refused, world));

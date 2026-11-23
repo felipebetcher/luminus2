@@ -48,7 +48,7 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Acting, Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
-    attempt_in, final_value, indices, owned, post, require, waits,
+    attempt_in, final_value, indices, owned, post, require, settled_value, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
@@ -374,10 +374,10 @@ pub(crate) fn elaborate_member<'w, 'b>(
 }
 
 /// `term`, a term of the store that grows under `depth` binders, written
-/// again there with every hole it reaches read through: each hole's final
-/// solution, and the holes that mentions, each once. It runs in the
-/// attempt that made the holes, so it waits for each to be decided there,
-/// and a hole nothing decides is a group the engine refuses as stuck.
+/// again there with every hole it reaches read through: each hole's
+/// solution as told, and the holes that mentions, each once. It waits for
+/// each hole to be decided where it runs, and a hole nothing decides is a
+/// group the engine refuses as stuck.
 ///
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
 /// the holes; then the walk (`GrowingTerms::written_through`).
@@ -385,6 +385,31 @@ pub(crate) fn elaborate_member<'w, 'b>(
 pub(crate) fn read_through<'w, 'b>(
     member: Member,
     (depth, term): (u32, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    reading_through(member, (depth, term), false, world).await
+}
+
+/// `term` read through as a member's attempt freezes it: each hole at the
+/// solution it is settled at (`settled_value`), the least by what it
+/// holds of those its equations take as one, so the same in every order,
+/// once nothing in the attempt that made it can move.
+#[waits]
+fn settled_through<'w, 'b>(
+    member: Member,
+    (depth, term): (u32, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    reading_through(member, (depth, term), true, world).await
+}
+
+/// `term` read through, each hole settled where `settled` says so, else
+/// as told (`read_through`, `settled_through`).
+#[waits]
+fn reading_through<'w, 'b>(
+    member: Member,
+    (depth, term): (u32, Term),
+    settled: bool,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
@@ -398,7 +423,11 @@ pub(crate) fn read_through<'w, 'b>(
         if told.get(&cell, checker).is_some() {
             continue;
         }
-        let solved: Solved = final_value(FactRef::Made(cell)).await;
+        let solved: Solved = if settled {
+            settled_value(cell).await
+        } else {
+            final_value(FactRef::Made(cell)).await
+        };
         told = told.insert(cell, solved, checker);
         if let Solution::Scoped(inner, _) = checker.solution(solved) {
             pending = pending.extended(written.unknowns(inner), checker);
@@ -755,7 +784,7 @@ fn run_of<'w, 'b>(
             ask(checker.declare_question(member, declared))
                 .await
                 .map_err(|refused| checker.placed_at_node(refused, place))?;
-            let type_ = read_through(member, (0, mention(hole)), world).await?;
+            let type_ = settled_through(member, (0, mention(hole)), world).await?;
             Ok(world.members_read.intern(MemberRead::Signature {
                 hole,
                 type_,
@@ -802,8 +831,8 @@ fn run_of<'w, 'b>(
                 type_: mention(type_),
             };
             ask(checker.declare_question(member, (declaration, Source::Written))).await?;
-            let type_ = read_through(member, (0, mention(type_)), world).await?;
-            let body = read_through(member, (0, mention(body)), world).await?;
+            let type_ = settled_through(member, (0, mention(type_)), world).await?;
+            let body = settled_through(member, (0, mention(body)), world).await?;
             Ok(world
                 .members_read
                 .intern(MemberRead::Inferred { type_, body }))
@@ -826,7 +855,7 @@ fn run_of<'w, 'b>(
                 body: mention(hole),
             };
             ask(checker.define_question(member, (declaration, Source::Written))).await?;
-            let body = read_through(member, (0, mention(hole)), world).await?;
+            let body = settled_through(member, (0, mention(hole)), world).await?;
             Ok(world.members_read.intern(MemberRead::Body(body)))
         }
     }
