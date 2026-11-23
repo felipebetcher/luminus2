@@ -27,9 +27,12 @@
 //! through one read, which waits, where the elaborator writes the block
 //! as its try runs, on the fact of the member it reads
 //! (`member_facts.rs`). A value waits on a hole,
-//! and conversion that meets one requires `Unify` (`holes.rs`). A value
-//! is written into that store under the scope of a hole by the inversion
-//! of a pattern (`rename.rs`), for the rule for `Unify` to solve it.
+//! and conversion that meets one requires `Unify` (`holes.rs`); the
+//! checker gives `Unify` no rule and fills no hole. What the elaborator
+//! needs to solve one it reads here: the reader and the store of values
+//! (`Reader`, `Store`), weak heads, evaluation, a hole read once told,
+//! the building of a context, and a level or a mention written back as
+//! a term, the inverse of evaluating it (`written.rs`).
 
 #![feature(coroutines, coroutine_clone)]
 
@@ -54,7 +57,6 @@ mod number_values;
 mod propositions;
 mod questions;
 mod reading;
-mod rename;
 mod rep;
 mod sources;
 mod table;
@@ -63,6 +65,7 @@ mod universes;
 mod values;
 mod waiting;
 mod world;
+mod written;
 
 use luminus_machine::{Counts, Ending, Failure, Machine};
 use luminus_rules::{NothingIn, Order, Reason, Refusal, Rules as _, Value as _, asked};
@@ -81,6 +84,7 @@ use crate::questions::{
 use crate::table::LevelsTold;
 
 pub use crate::convert::Comparison;
+pub use crate::evaluate::Reader;
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
     levels_settled,
@@ -92,15 +96,19 @@ pub use crate::features::typing::{
     CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,
     number_type_at, same_solutions, type_former, typed_alone, value_at,
 };
-pub use crate::holes::{Scope, Solution, Solved};
+pub use crate::holes::{Holes, Scope, Solution, Solved};
 pub use crate::member_facts::MemberFact;
 pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
-pub use crate::rename::{Prune, Pruning, Unification, pruned_scope, unification};
+pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
-pub use crate::values::{Expected, Global, Source, Value};
+pub use crate::values::{
+    Closure, Elimination, Environment, Expected, Global, Head, Instance, Node, ReadUnder,
+    Refinements, Source, Spine, Store, Value, Values,
+};
+pub use crate::waiting::{for_words, passed};
 pub use crate::world::{
-    Asked, Context, EntriesWrong, Fault, Standing, TokenPlace, Typed, World, Wrong,
+    Asked, Clock, Context, EntriesWrong, Fault, Standing, TokenPlace, Typed, World, Wrong,
 };
 pub use luminus_terms::GrowingTerms;
 

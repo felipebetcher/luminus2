@@ -527,6 +527,11 @@ pub struct ReadUnder<T> {
 }
 
 impl<T> ReadUnder<T> {
+    /// What is read.
+    pub fn subject(&self) -> &T {
+        &self.subject
+    }
+
     /// `subject`, which reads no variable and nothing of the block in
     /// work.
     pub(crate) fn closed(subject: T) -> ReadUnder<T> {
@@ -832,6 +837,20 @@ impl Store {
             value,
             rest: refinements,
         })))
+    }
+
+    /// Each variable solved, by its level, with the value it is solved as,
+    /// outermost first. O(the variables solved).
+    pub fn refinement_values(&self, refinements: Refinements) -> Vec<(u32, Value)> {
+        let mut known = Vec::new();
+        let mut at = refinements;
+        while let Some(id) = at.0 {
+            let node = self.refinements.get(id);
+            known.push((node.level, node.value));
+            at = node.rest;
+        }
+        known.reverse();
+        known
     }
 
     /// The value a variable is solved as, where it is. O(the variables

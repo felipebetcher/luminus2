@@ -74,7 +74,7 @@ impl<R: Copy> std::fmt::Debug for Reader<'_, '_, R> {
 
 impl<'w, 'b> Reader<'w, 'b, ()> {
     /// The reader that reads where `read` is read, made outside a run.
-    pub(crate) fn of<T>(world: &'w World<'b>, read: ReadUnder<T>) -> Self {
+    pub fn of<T>(world: &'w World<'b>, read: ReadUnder<T>) -> Self {
         Reader {
             world,
             region: (),
@@ -887,7 +887,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// as `holes` says: through, or not at all (`holes.rs`). A head that
     /// read a hole or stopped at one is not kept.
     #[waits]
-    pub(crate) fn weak_head_where(self, value: Value, holes: Holes) -> Result<Value, Wrong> {
+    pub fn weak_head_where(self, value: Value, holes: Holes) -> Result<Value, Wrong> {
         let store = self.store();
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);

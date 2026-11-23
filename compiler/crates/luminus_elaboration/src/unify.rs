@@ -2,9 +2,10 @@
 //! function that performs `Unify`, and the equation of two values of one
 //! hole.
 //!
-//! - **`Unify`** is a loop. The checker reads the pair at its weak heads,
-//!   with the holes the action knows filled read through, and says what
-//!   to do (`luminus_checker::unification`), and the function does it:
+//! - **`Unify`** is a loop. The pair is read at its weak heads, through
+//!   the checker's reader, with the holes the action knows filled read
+//!   through, which says what to do (`rename.rs`, `unification`), and the
+//!   function does it:
 //!   - the two are one: done;
 //!   - a function type whose kind waits on a hole, against one with a
 //!     kind: the hole is told the kind, and the pair read again, so its
@@ -51,10 +52,7 @@
 //! that is filled; each prune O(the variables kept, each an inversion and
 //! a rename of its type).
 
-use luminus_checker::{
-    Comparison, Prune, Solution, Solved, Unification, Unify, Wrong, pruned_scope, same_solutions,
-    unification, unify_rigid,
-};
+use luminus_checker::{Comparison, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid};
 use luminus_rules::{
     Acting, Action, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId, fill,
     final_value, indices, post, waits,
@@ -64,6 +62,7 @@ use luminus_terms::{Binder, Form, Term};
 
 use crate::Elaborating;
 use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made};
+use crate::rename::{Prune, Unification, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation. The
 /// hole names where it stands, so a conflict in it is placed at the hole's
@@ -130,7 +129,7 @@ pub(crate) fn unify<'w, 'b>(
     let mut question = action;
     loop {
         let filled = checker.unify_filled(question);
-        match unification(question, filled, checker).await? {
+        match unification(question, filled, world).await? {
             Unification::Same => return Ok(()),
             // Both sides have a head once the holes known filled are read
             // through: the first of them was the flexible one.
@@ -193,7 +192,7 @@ pub(crate) fn unify<'w, 'b>(
                     // No hole can be made over the variables kept until
                     // one of the two is told.
                     None => {
-                        let pruned = checker.pruning(prune).hole();
+                        let pruned = world.pruning(prune).hole();
                         post(checker.unify_once_filled(question, pruned)).await;
                         if flexible != pruned {
                             post(checker.unify_once_filled(question, flexible)).await;
@@ -318,7 +317,7 @@ fn function_over(type_: Term, spine: u32, body: Term, world: &Elaborating<'_>) -
 }
 
 /// The hole `prune` prunes, a prune `question` met, filled with a hole
-/// made over the variables it keeps (`luminus_checker::pruned_scope`),
+/// made over the variables it keeps (`rename.rs`, `pruned_scope`),
 /// mentioned by them, under a function over its spine where the spine is
 /// pruned with it. Renamings only, as the elaboration-zoo prunes. The
 /// pruned hole; none where no hole can be made over the variables kept.
@@ -330,7 +329,7 @@ fn pruned<'w, 'b>(
 ) -> Result<Option<Cell>, Refusal> {
     let checker = &world.world;
     let malformed = move || checker.member_fault(checker.unify_member(question), Wrong::Malformed);
-    let hole = checker.pruning(prune).hole();
+    let hole = world.pruning(prune).hole();
     let Some(entry) = entry_of(hole, world).await else {
         return Err(malformed());
     };
@@ -346,7 +345,7 @@ fn pruned<'w, 'b>(
         },
         None => None,
     };
-    let Some((scope, kept_type)) = pruned_scope(prune, (entry.scope, type_), checker).await? else {
+    let Some((scope, kept_type)) = pruned_scope(prune, (entry.scope, type_), world).await? else {
         return Ok(None);
     };
     let typed = match kept_type {
@@ -389,7 +388,7 @@ fn told_pruned(
 ) -> Option<Term> {
     let checker = &world.world;
     let written = checker.growing();
-    let pruning = checker.pruning(prune);
+    let pruning = world.pruning(prune);
     let depth = (pruning.scope().len() + pruning.spine().len()) as u32;
     let indices: Vec<u32> = pruning
         .scope()

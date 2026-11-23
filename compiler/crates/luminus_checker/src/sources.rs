@@ -142,7 +142,7 @@ impl<'w> Frozen<'w> {
 
 /// The terms of a source, and the block whose members they name.
 #[derive(Clone, Copy)]
-pub(crate) struct SourceTerms<'w> {
+pub struct SourceTerms<'w> {
     terms: Terms<'w>,
     members: &'w Block,
     /// The block whose members the terms name, with its sites.
@@ -170,7 +170,7 @@ impl<'b> World<'b> {
     }
 
     /// The terms of a source.
-    pub(crate) fn source(&self, source: Source) -> SourceTerms<'_> {
+    pub fn source(&self, source: Source) -> SourceTerms<'_> {
         let (terms, frozen) = match source {
             Source::Work => (Terms::Block(self.block.block), self.work()),
             Source::Imported(held) => {
@@ -190,7 +190,7 @@ impl<'b> World<'b> {
 }
 
 impl<'w> SourceTerms<'w> {
-    pub(crate) fn form(self, term: Term) -> Form<'w, Cell> {
+    pub fn form(self, term: Term) -> Form<'w, Cell> {
         match self.terms {
             Terms::Block(block) => block.form(term).with_unknown(|never| match never {}),
             Terms::Growing(growing) => growing.form(term),
@@ -212,7 +212,7 @@ impl<'w> SourceTerms<'w> {
     }
 
     /// The text of a name a binder of the source holds.
-    pub(crate) fn text(self, name: luminus_terms::Name) -> &'w str {
+    pub fn text(self, name: luminus_terms::Name) -> &'w str {
         match self.terms {
             Terms::Block(block) => block.text(name),
             Terms::Growing(growing) => growing.text(name),

@@ -138,12 +138,8 @@ impl World<'_> {
         self.scope_parts(scope).1
     }
 
-    pub(crate) fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
+    pub fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
         *self.scopes.get(scope.0)
-    }
-
-    pub(crate) fn scope_of(&self, under: ReadUnder<()>, member: luminus_terms::Member) -> Scope {
-        Scope(self.scopes.intern((under, member)))
     }
 
     /// The question of `term`, a term of the store that grows, where a hole
@@ -244,12 +240,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// of its scope and the eliminations `spine`, opened: the term the
     /// hole stands for read under them, once the hole is told.
     #[waits]
-    pub(crate) fn hole_opened(
-        self,
-        cell: Cell,
-        scope: Environment,
-        spine: Spine,
-    ) -> Result<Value, Wrong> {
+    pub fn hole_opened(self, cell: Cell, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
         let Solution::Scoped(term, _) = self
             .world
             .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
@@ -266,12 +257,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// on the hole `cell`, with the eliminations `spine`, opened: of the
     /// kind the hole stands for, once it is told.
     #[waits]
-    pub(crate) fn kind_opened(
-        self,
-        cell: Cell,
-        closure: Closure,
-        spine: Spine,
-    ) -> Result<Value, Wrong> {
+    pub fn kind_opened(self, cell: Cell, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
         let Solution::Kind(kind) = self
             .world
             .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))

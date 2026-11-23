@@ -38,11 +38,12 @@
 //!   through. A pair read again never waits on a hole it reads through,
 //!   so each reading waits on one hole more.
 //! - **A level read under an instance** is written at the site of its
-//!   path from the block in work, which the store names
-//!   (`World::path_written`): a sort at the path of its site under the
-//!   mentions of its instance, and a mention of a member of another block
-//!   at the path of its own site, so the value written stands at the
-//!   levels it was read at.
+//!   path from the block in work, by the checker's reads of how it
+//!   represents a value (`Reader::sort_written`, `Reader::mention_written`,
+//!   `luminus_checker`, `written.rs`): a sort at the path of its site
+//!   under the mentions of its instance, and a mention of a member of
+//!   another block at the path of its own site, so the value written
+//!   stands at the levels it was read at.
 //! - **A pair met by `fits`** is solved by its most general solution
 //!   (`widened`): each level where `fits` allows more than `same` is
 //!   written at a site of the solved hole's own, and the rule for `Unify`
@@ -52,6 +53,11 @@
 //!   another class, and an array where the list of its cells is asked;
 //!   neither has a most general solution among terms, so the solution
 //!   keeps the class and the head of the term met.
+//! - **The walks read the checker's values** through its reader
+//!   (`luminus_checker::Reader`), held with the prunes they name
+//!   (`Unifying`): weak heads, evaluation, a hole read once told, the
+//!   store of values and the building of a context. They wait where the
+//!   reader waits, in the run of the rule for `Unify`.
 //! - A form no term of the store that grows writes, or one this rule does
 //!   not write yet, is refused (`Unrenamed::Unwritable`): a `cast`, a
 //!   join point, a move, an array of one item repeated, a proof the
@@ -66,26 +72,22 @@
 //! value renamed again after its head is unfolded is read again. Space:
 //! the nodes written.
 
-use luminus_rules::{Array, Cell, region, waits};
-use luminus_structures::Identity as _;
-use luminus_terms::{
-    Binder, Declaration, Default, Form, Kind, Kinded, Site, Target, Term, Unwritten,
+use luminus_checker::{
+    Closure, Comparison, Context, Elimination, Environment, Global, Head, Holes, Instance, Node,
+    Reader, Refinements, Scope, Source, Spine, Unify, Value, Wrong, passed,
 };
+use luminus_rules::{Array, Cell, region, waits};
+use luminus_structures::{Identity as _, Interned};
+use luminus_terms::{Binder, Declaration, Default, Form, Kind, Kinded, Target, Term, Unwritten};
 
-use crate::convert::Comparison;
-use crate::evaluate::Reader;
-use crate::holes::Holes;
-use crate::sources::Frozen;
-use crate::universes::block_at;
-use crate::values::{Closure, Elimination, Environment, Global, Head, Instance, Node, Value};
-use crate::world::Wrong;
+use crate::Elaborating;
 
 /// A hole pruned: a new hole over the variables of its scope that `scope`
 /// keeps, then over the arguments of its spine, one application, that
 /// `spine` keeps, as variables of its scope; the pruned hole told the new
 /// one, under a function for its spine where it has one. Its answer is the
-/// new hole. The checker gives it no rule: holes, and what is kept beside
-/// each, are the elaborator's.
+/// new hole. Interned in the world (`Elaborating`), with the rest of what
+/// is kept beside holes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Prune(luminus_structures::Handle<Pruning>);
 
@@ -144,14 +146,33 @@ impl luminus_rules::Value for Prune {
     }
 }
 
-impl crate::World<'_> {
-    pub(crate) fn prune(&self, pruning: Pruning) -> Prune {
-        Prune(self.prunings.intern(pruning))
-    }
-
+impl Elaborating<'_> {
     /// What a `Prune` keeps.
-    pub fn pruning(&self, prune: Prune) -> &Pruning {
+    pub(crate) fn pruning(&self, prune: Prune) -> &Pruning {
         self.prunings.get(prune.0)
+    }
+}
+
+/// Where the walks of this module read: the checker's reader, and the
+/// prunes they name, which the world of the elaborator interns. It reads
+/// as the reader it holds.
+#[derive(Clone, Copy)]
+pub(crate) struct Unifying<'w, 'b> {
+    reader: Reader<'w, 'b>,
+    prunings: &'w Interned<Pruning>,
+}
+
+impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
+    type Target = Reader<'w, 'b>;
+
+    fn deref(&self) -> &Reader<'w, 'b> {
+        &self.reader
+    }
+}
+
+impl Unifying<'_, '_> {
+    fn prune(self, pruning: Pruning) -> Prune {
+        Prune(self.prunings.intern(pruning))
     }
 }
 
@@ -204,7 +225,7 @@ enum Met<'w> {
 /// A term written, or why none was.
 pub(crate) type Renamed = Result<Term, Unrenamed>;
 
-impl<'w, 'b> Reader<'w, 'b> {
+impl<'w, 'b> Unifying<'w, 'b> {
     /// The inversion of `values`, the values of a hole's scope and then
     /// the arguments of its spine, read where `around` variables stand,
     /// for a solution of `solved`; none where they are not distinct
@@ -267,7 +288,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Renamed, Wrong> {
         let opened = self.opened_through(value, inversion.told).await?;
         let store = self.store();
-        let written = &store.written;
+        let written = self.world.growing();
         let (global, held, arguments) = match store.node(opened) {
             Node::Sort { class, .. } => {
                 let site = written.told_site(inversion.solved, None);
@@ -281,7 +302,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::Rigid {
                 global, arguments, ..
             } => match global.source {
-                crate::values::Source::Imported(held) if store.held(held).has_levels() => {
+                Source::Imported(held) if store.held(held).has_levels() => {
                     (global, held, arguments)
                 }
                 _ => return self.renamed(value, inversion, inner).await,
@@ -341,15 +362,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         inner: u32,
     ) -> Result<Renamed, Wrong> {
         let store = self.store();
-        let written = &store.written;
+        let written = self.world.growing();
         Ok(Ok(match store.node(value) {
-            Node::Sort { class, level } => match store.atoms(level) {
-                [] => written.sort_at(class, None),
-                [atom] if atom.steps == 0 => match atom.at.and_then(|at| self.sort_written(at)) {
-                    Some(site) => written.sort_at(class, Some(site)),
-                    None => return Ok(Err(Unrenamed::Unwritable)),
-                },
-                _ => return Ok(Err(Unrenamed::Unwritable)),
+            Node::Sort { class, level } => match self.sort_written(class, level) {
+                Some(sort) => sort,
+                None => return Ok(Err(Unrenamed::Unwritable)),
             },
             Node::FunctionType { kind, closure } | Node::Function { kind, closure } => {
                 return self
@@ -428,13 +445,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return self.applied_written(at, spine, inversion, inner).await;
             }
             Node::Natural { natural, magnitude } => {
-                let Some(type_) = self.mention_written(natural, unsited(self, natural)) else {
+                let Some(type_) = self.mention_written(natural, unsited(self.reader, natural))
+                else {
                     return Ok(Err(Unrenamed::Unwritable));
                 };
                 written.number(type_, false, store.words(magnitude))
             }
             Node::Offset { natural, by, rest } => {
-                let Some(type_) = self.mention_written(natural, unsited(self, natural)) else {
+                let Some(type_) = self.mention_written(natural, unsited(self.reader, natural))
+                else {
                     return Ok(Err(Unrenamed::Unwritable));
                 };
                 match self.renamed(rest, inversion, inner).await? {
@@ -489,7 +508,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         widened: bool,
     ) -> Result<Renamed, Wrong> {
         let store = self.store();
-        let written = &store.written;
+        let written = self.world.growing();
         let source = self.world.source(closure.source);
         let (binders, inside) = match source.form(closure.term) {
             Form::FunctionType {
@@ -571,7 +590,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(binder) => {
                 let depth = inversion.binders + inner;
                 Ok(written(
-                    self.store().written.variable(depth, depth - 1 - binder),
+                    self.world.growing().variable(depth, depth - 1 - binder),
                 )?)
             }
             None => Err(Unrenamed::Escapes(level)),
@@ -583,12 +602,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn applied_written(
         self,
         mut at: Term,
-        spine: crate::values::Spine,
+        spine: Spine,
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Result<Renamed, Wrong> {
         let store = self.store();
-        let written = &store.written;
+        let written = self.world.growing();
         let eliminations = self.region.freeze(&store.eliminations(spine));
         for &elimination in eliminations {
             at = match elimination {
@@ -617,14 +636,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn hole_met(
         self,
-        (cell, scope, spine): (Cell, Environment, crate::values::Spine),
+        (cell, scope, spine): (Cell, Environment, Spine),
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Result<Renamed, Wrong> {
         if cell == inversion.solved {
             return Ok(Err(Unrenamed::Occurs));
         }
-        let store = self.store();
         let depth = inversion.binders + inner;
         let scope = self.scope_through(scope, inversion.told).await?;
         let indices = match self.pruning_of((cell, scope, spine), inversion, inner) {
@@ -638,7 +656,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             None => return Ok(Err(Unrenamed::Waits { cell, scope })),
             Some(Met::Pruned(prune)) => return Ok(Err(Unrenamed::Pruned(prune))),
         };
-        let mention = written(store.written.unknown(depth, cell, indices))?;
+        let mention = written(self.world.growing().unknown(depth, cell, indices))?;
         self.applied_written(mention, spine, inversion, inner).await
     }
 
@@ -647,7 +665,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// of the inversion).
     fn pruning_of(
         self,
-        (cell, scope, spine): (Cell, Environment, crate::values::Spine),
+        (cell, scope, spine): (Cell, Environment, Spine),
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Option<Met<'w>> {
@@ -674,83 +692,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         Some(
             match Pruning::dropping(cell, scope_kept.into(), spine_kept.into()) {
-                Some(pruning) => Met::Pruned(self.world.prune(pruning)),
+                Some(pruning) => Met::Pruned(self.prune(pruning)),
                 None => Met::Whole(self.region.freeze(&indices)),
             },
         )
-    }
-
-    /// The mention of `global` read under `instance`, where the store of
-    /// terms that grows writes one: a member of the block in work read
-    /// under no mention, or a member of another block, which the store
-    /// imports, at the site of its path from the block in work
-    /// (`World::path_written`), or at none where a mention on the way to
-    /// it writes none.
-    fn mention_written(self, global: Global, instance: Instance) -> Option<Term> {
-        let store = self.store();
-        let written = &store.written;
-        Some(match global.source {
-            crate::values::Source::Work | crate::values::Source::Written => written.mention_at(
-                (instance == Instance::OWN).then_some(Target::Own(global.member))?,
-                None,
-            ),
-            crate::values::Source::Imported(held) => {
-                let target = written.import(store.held(held), global.member);
-                let site = match self.world.instance_sites(instance) {
-                    Some(sites) if !sites.is_empty() => {
-                        let (site, holder) = self.world.path_written(&sites)?;
-                        let (read, member) = block_at(holder, sites[sites.len() - 1]).ok()?;
-                        let same = read.is(self.world.source(global.source).members())
-                            && member == global.member;
-                        Some(same.then_some(site)?)
-                    }
-                    _ => None,
-                };
-                written.mention_at(target, site)
-            }
-        })
-    }
-
-    /// The site of the store that grows a level read at `at` is written
-    /// at: the site of its path from the block in work, where every
-    /// mention on the way writes a site.
-    fn sort_written(self, (source, instance, site): crate::values::At) -> Option<Site> {
-        let mut sites = self.world.instance_sites(instance)?;
-        sites.push(site);
-        let (written, holder) = self.world.path_written(&sites)?;
-        holder
-            .is(self.world.source(source).members())
-            .then_some(written)
-    }
-}
-
-impl crate::World<'_> {
-    /// The site of the store that grows a path from the block in work is
-    /// written at, and the block that holds the last site of the path:
-    /// the first site is one of the store's, and each after it is named
-    /// as the path of it under the site before, with the member mentioned
-    /// there imported. None where a mention on the way names no block.
-    /// O(the sites of the path).
-    pub(crate) fn path_written(&self, sites: &[Site]) -> Option<(Site, Frozen<'_>)> {
-        let written = &self.store.written;
-        let (&first, rest) = sites.split_first()?;
-        let (mut site, mut mention, mut holder) = (first, first, self.work());
-        for &inner in rest {
-            holder = block_at(holder, mention).ok()?.0;
-            let mentioned = match holder.of_site(inner).mentioned {
-                Some(import) => {
-                    let (block, member) = holder.imported(import);
-                    let Target::Imported(import) = written.import(block, member) else {
-                        return None;
-                    };
-                    Some(import)
-                }
-                None => None,
-            };
-            site = written.path(site, inner, mentioned);
-            mention = inner;
-        }
-        Some((site, holder))
     }
 }
 
@@ -764,39 +709,34 @@ impl crate::World<'_> {
 /// around knew of a variable kept is kept with it, renamed over the
 /// variables kept, where it names only those. Time: O(the variables
 /// kept and the refinements, each an inversion and a rename).
-#[luminus_rules::waits]
-pub fn pruned_scope<'w, 'b>(
+#[waits]
+pub(crate) fn pruned_scope<'w, 'b>(
     prune: Prune,
-    (scope, type_): (crate::holes::Scope, Option<Term>),
-    world: &'w crate::World<'b>,
-) -> Result<Option<(crate::holes::Scope, Option<Term>)>, luminus_rules::Refusal> {
-    let (under, member) = world.scope_parts(scope);
-    let reader = Reader::of(world, under).in_run(region().await);
-    let pruned = crate::waiting::passed(reader.pruned_of(prune, type_).await)?;
-    let pruned = pruned.map_err(|wrong| world.member_fault(member, wrong))?;
-    Ok(pruned.map(|(context, type_)| {
-        let under = crate::values::ReadUnder {
-            subject: (),
-            clock: under.clock,
-            refinements: world.refinements(context),
-            context,
-            depth: world.depth(context),
-        };
-        (world.scope_of(under, member), type_)
-    }))
+    (scope, type_): (Scope, Option<Term>),
+    world: &'w Elaborating<'b>,
+) -> Result<Option<(Scope, Option<Term>)>, luminus_rules::Refusal> {
+    let checker = &world.world;
+    let (under, member) = checker.scope_parts(scope);
+    let unifying = Unifying {
+        reader: Reader::of(checker, under).in_run(region().await),
+        prunings: &world.prunings,
+    };
+    let pruned = passed(unifying.pruned_of(prune, type_).await)?;
+    let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
+    Ok(pruned.map(|(context, type_)| (checker.scope_under(scope, context), type_)))
 }
 
-impl<'w, 'b> Reader<'w, 'b> {
+impl<'w, 'b> Unifying<'w, 'b> {
     #[waits]
     fn pruned_of(
         self,
         prune: Prune,
         type_: Option<Term>,
-    ) -> Result<Option<(crate::world::Context, Option<Term>)>, Wrong> {
+    ) -> Result<Option<(Context, Option<Term>)>, Wrong> {
         let world = self.world;
         let store = self.store();
-        let pruning: &'w Pruning = world.pruning(prune);
-        let written = world.source(crate::values::Source::Written);
+        let pruning: &'w Pruning = self.prunings.get(prune.0);
+        let written = world.source(Source::Written);
         // The pruned hole's context, with a variable for each binder of
         // its type's spine, and the result of its type there.
         let mut context = self.context;
@@ -817,8 +757,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let binder = binders.get(position);
                 let value = self
                     .evaluate(
-                        crate::values::Source::Written,
-                        crate::values::Instance::OWN,
+                        Source::Written,
+                        Instance::OWN,
                         world.environment(context),
                         binder.type_,
                     )
@@ -831,8 +771,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let result = match result {
             Some(result) => Some(
                 self.evaluate(
-                    crate::values::Source::Written,
-                    crate::values::Instance::OWN,
+                    Source::Written,
+                    Instance::OWN,
                     world.environment(context),
                     result,
                 )
@@ -851,7 +791,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 .collect();
             self.region.freeze(&kept)
         };
-        let mut pruned = crate::world::Context::EMPTY;
+        let mut pruned = Context::EMPTY;
         for place in 0..kept.len() {
             let Some(level) = store.variable_level(kept[place]) else {
                 return Err(Wrong::Malformed);
@@ -867,8 +807,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             let value = self
                 .evaluate(
-                    crate::values::Source::Written,
-                    crate::values::Instance::OWN,
+                    Source::Written,
+                    Instance::OWN,
                     world.environment(pruned),
                     term,
                 )
@@ -880,18 +820,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             .ok_or(Wrong::Malformed)?;
         // What the branches around knew of the variables kept, renamed
         // over them, outermost refinement first.
-        let known = {
-            let mut known = Vec::new();
-            let mut at = self.refinements;
-            while let Some(id) = at.0 {
-                let node = store.refinements.get(id);
-                known.push((node.level, node.value));
-                at = node.rest;
-            }
-            known.reverse();
-            self.region.freeze(&known)
-        };
-        let mut refinements = crate::values::Refinements::NONE;
+        let known = self
+            .region
+            .freeze(&store.refinement_values(self.refinements));
+        let mut refinements = Refinements::NONE;
         for index in 0..known.len() {
             let (level, value) = known[index];
             let Some(binder) = binder_of(level, all, 0) else {
@@ -902,8 +834,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             let value = self
                 .evaluate(
-                    crate::values::Source::Written,
-                    crate::values::Instance::OWN,
+                    Source::Written,
+                    Instance::OWN,
                     world.environment(pruned),
                     term,
                 )
@@ -962,7 +894,7 @@ pub enum Unification {
 struct Flexible {
     cell: Cell,
     scope: Environment,
-    spine: crate::values::Spine,
+    spine: Spine,
 }
 
 fn flexible(node: Node) -> Option<Flexible> {
@@ -978,21 +910,25 @@ fn flexible(node: Node) -> Option<Flexible> {
 /// What the rule for `Unify` is to do with the pair `question` asks to
 /// be one, the holes `told` read through, each known told: the run of
 /// `unification_of` where the pair is read.
-#[luminus_rules::waits]
-pub fn unification<'w, 'b>(
-    question: crate::features::conversion::Unify,
+#[waits]
+pub(crate) fn unification<'w, 'b>(
+    question: Unify,
     told: &'w [Cell],
-    world: &'w crate::World<'b>,
+    world: &'w Elaborating<'b>,
 ) -> Result<Unification, luminus_rules::Refusal> {
-    let pair = world.unified(question);
-    let comparison = world.unify_comparison(question);
-    let reader = Reader::of(world, pair).in_run(region().await);
-    let sides = pair.subject.pair();
-    let said = crate::waiting::passed(reader.unification_of(sides, told, comparison).await)?;
-    said.map_err(|wrong| world.member_fault(world.unify_member(question), wrong))
+    let checker = &world.world;
+    let pair = checker.unified(question);
+    let comparison = checker.unify_comparison(question);
+    let unifying = Unifying {
+        reader: Reader::of(checker, pair).in_run(region().await),
+        prunings: &world.prunings,
+    };
+    let sides = pair.subject().pair();
+    let said = passed(unifying.unification_of(sides, told, comparison).await)?;
+    said.map_err(|wrong| checker.member_fault(checker.unify_member(question), wrong))
 }
 
-impl<'w, 'b> Reader<'w, 'b> {
+impl<'w, 'b> Unifying<'w, 'b> {
     /// What the rule for `Unify` is to do with `left` and `right`, the
     /// holes `told` read through. Of two holes, the one whose scope is
     /// deeper is solved, the other where its spine is no pattern. Time:
@@ -1284,7 +1220,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         Some(
             match Pruning::dropping(one.cell, kept[..scope].into(), spine) {
                 Some(pruning) => Unification::Prune {
-                    prune: self.world.prune(pruning),
+                    prune: self.prune(pruning),
                     flexible: one.cell,
                 },
                 None => Unification::Same,
@@ -1297,8 +1233,8 @@ impl<'w, 'b> Reader<'w, 'b> {
 /// mentioned with no site from the block in work.
 fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
     match global.source {
-        crate::values::Source::Imported(_) => reader.store().instance(Instance::OWN, None),
-        crate::values::Source::Work | crate::values::Source::Written => Instance::OWN,
+        Source::Imported(_) => reader.store().instance(Instance::OWN, None),
+        Source::Work | Source::Written => Instance::OWN,
     }
 }
 
@@ -1332,19 +1268,15 @@ mod tests {
     //! where two or three variables stand, and renames one by the
     //! inversion of some of them.
 
-    use luminus_rules::{Cell, waits};
+    use luminus_checker::{
+        Clock, Closure, Context, Environment, Global, Head, Instance, Node, Reader, Refinements,
+        Source, Spine, Store, Value, Values, World, Wrong, for_words,
+    };
+    use luminus_rules::{Cell, Value as _, waits};
+    use luminus_structures::Interned;
     use luminus_terms::{Binder, Class, Default, Kind, Member, Target, Term, TermBuilder};
 
-    use super::Unrenamed;
-    use crate::World;
-    use crate::evaluate::Reader;
-    use crate::values::tests::cell;
-    use crate::values::{
-        Closure, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
-        Values,
-    };
-    use crate::waiting::for_words;
-    use crate::world::{Clock, Context, Wrong};
+    use super::{Pruning, Unifying, Unrenamed};
 
     /// What renaming said, owned.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1358,7 +1290,7 @@ mod tests {
         NoPattern,
     }
 
-    impl<'w, 'b> Reader<'w, 'b> {
+    impl<'w, 'b> Unifying<'w, 'b> {
         /// `value` renamed by the inversion of `values`, `around`
         /// variables standing, for a solution of `solved`.
         #[waits]
@@ -1381,6 +1313,31 @@ mod tests {
         }
     }
 
+    fn cell(word: u32) -> Cell {
+        Cell::of(word.id())
+    }
+
+    /// The reader where `around` variables stand, in `context`, with what
+    /// `refinements` knows of them, made outside a run.
+    fn reader<'w, 'b>(
+        world: &'w World<'b>,
+        (refinements, context, around): (Refinements, Context, u32),
+    ) -> Reader<'w, 'b, ()> {
+        Reader {
+            world,
+            region: (),
+            clock: Clock::FINISHED,
+            refinements,
+            context,
+            depth: around,
+        }
+    }
+
+    /// The store of values of `world`.
+    fn store<'w>(world: &'w World<'_>) -> &'w Store {
+        reader(world, (Refinements::NONE, Context::EMPTY, 0)).store()
+    }
+
     /// A block of one declared member, `Type`.
     fn block() -> luminus_terms::Block {
         let mut builder = TermBuilder::new();
@@ -1394,18 +1351,15 @@ mod tests {
     /// inversion of `scope` says; none where it asks a question, which
     /// only a prune does here.
     fn renamed(world: &World<'_>, (value, scope, around): (Value, &[Value], u32)) -> Option<Said> {
-        let reader = Reader {
-            world,
-            region: (),
-            clock: Clock::FINISHED,
-            refinements: Refinements::NONE,
-            context: Context::EMPTY,
-            depth: around,
-        };
-        let values = world.store.values(scope);
+        let reader = reader(world, (Refinements::NONE, Context::EMPTY, around));
+        let values = store(world).values(scope);
+        let prunings = Interned::new();
         for_words(|root| {
-            let reader = reader.in_run(root.region());
-            root.begin(reader.renamed_for_test((value, values, around), cell(1)))
+            let unifying = Unifying {
+                reader: reader.in_run(root.region()),
+                prunings: &prunings,
+            };
+            root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
     }
 
@@ -1423,8 +1377,8 @@ mod tests {
     fn a_pattern_is_written_by_its_inversion() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let store = &world.store;
-        let written = &store.written;
+        let store = store(&world);
+        let written = world.growing();
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
         // `?a(x0, x1) = Type(x1, x0)`: the binders of the solution are
         // `x0` then `x1`.
@@ -1463,7 +1417,7 @@ mod tests {
     fn a_variable_the_inversion_lacks_escapes() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let store = &world.store;
+        let store = store(&world);
         let [x0, x1, x2] = [0, 1, 2].map(|level| store.variable(level));
         let pair = store.value(Node::Tuple(store.values(&[x0, x2])));
         assert_eq!(
@@ -1476,8 +1430,8 @@ mod tests {
     fn a_closure_is_written_under_new_variables() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let store = &world.store;
-        let written = &store.written;
+        let store = store(&world);
+        let written = world.growing();
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
         // `function (y: Type) -> x1`, read where `x0` and `x1` stand.
         let sort = written.sort_at(None, None);
@@ -1514,8 +1468,8 @@ mod tests {
     fn a_hole_met_is_written_by_its_scope_or_pruned() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let store = &world.store;
-        let written = &store.written;
+        let store = store(&world);
+        let written = world.growing();
         let [x0, x1, x2] = [0, 1, 2].map(|level| store.variable(level));
         let waiting = |hole: Cell, scope: &[Value]| {
             let scope = scope
@@ -1542,7 +1496,7 @@ mod tests {
             Some(Said::Occurs)
         );
         // `?c[x0, x2]` by the inversion of `x0, x1`: pruned first, which
-        // the rule for `Unify` does (`luminus_elaboration` tests it).
+        // the rule for `Unify` does (`tests.rs` tests it).
         assert_eq!(
             renamed(&world, (waiting(other, &[x0, x2]), &[x0, x1], 3)),
             Some(Said::Pruned)
@@ -1560,13 +1514,13 @@ mod tests {
     fn a_pruned_scope_keeps_what_the_branches_knew_of_the_variables_kept() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let store = &world.store;
+        let store = store(&world);
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
         // `()`, which reads nothing of the block.
         let type_ = store.value(Node::TupleType(Closure {
             source: Source::Written,
             instance: Instance::OWN,
-            term: store.written.tuple_type(&[]),
+            term: world.growing().tuple_type(&[]),
             environment: Environment::EMPTY,
         }));
         // `x0, x1, x2, x3`, where a branch knew `x1 = x0`, `x2 = x0` and
@@ -1579,21 +1533,18 @@ mod tests {
                 store.refine(known, level, value)
             });
         let four = world.refine(four, known);
-        let prune = world.prune(
-            super::Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())
-                .expect("a place is dropped"),
-        );
-        let reader = Reader {
-            world: &world,
-            region: (),
-            clock: Clock::FINISHED,
-            refinements: known,
-            context: four,
-            depth: 4,
-        };
+        let reader = reader(&world, (known, four, 4));
+        let prunings = Interned::new();
         let pruned = for_words(|root| {
-            let reader = reader.in_run(root.region());
-            root.begin(reader.pruned_of(prune, None))
+            let unifying = Unifying {
+                reader: reader.in_run(root.region()),
+                prunings: &prunings,
+            };
+            let prune = unifying.prune(
+                Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())
+                    .expect("a place is dropped"),
+            );
+            root.begin(unifying.pruned_of(prune, None))
         });
         let Some(Some((context, None))) = pruned else {
             panic!("a scope of variables kept: {pruned:?}");
@@ -1609,7 +1560,7 @@ mod tests {
     fn a_form_no_term_writes_is_refused() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let store = &world.store;
+        let store = store(&world);
         let x0 = store.variable(0);
         let proof = store.value(Node::Proof { proposition: x0 });
         assert_eq!(renamed(&world, (proof, &[x0], 1)), Some(Said::Unwritable));

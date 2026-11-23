@@ -16,9 +16,9 @@
 //!   effect (`holes.rs`). A hole that stands for a node has an action,
 //!   `Elaborate`, which writes the node (`forms`).
 //! - **Unification** is the function of the action `Unify` and the
-//!   equation `Equate` (`unify.rs`): the checker reads what a pair needs
-//!   (`luminus_checker::unification`), and the function fills holes,
-//!   prunes, and waits.
+//!   equation `Equate` (`unify.rs`): what a pair needs is read over the
+//!   checker's values (`rename.rs`, `unification`), and the function
+//!   fills holes, prunes, and waits.
 //! - **A block** is the question `ElaborateBlock` (`block.rs`), which
 //!   posts an action for each member, `ElaborateMember`: a type hole and a
 //!   body hole, declared then defined, each in an attempt of its own, all
@@ -36,6 +36,7 @@ mod frame;
 mod holes;
 mod marks;
 mod measure;
+mod rename;
 mod unify;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
@@ -65,6 +66,8 @@ pub struct Elaborating<'b> {
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
     locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
+    /// What each prune keeps (`rename.rs`).
+    prunings: Interned<rename::Pruning>,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(Cell, luminus_checker::Solved, luminus_checker::Solved)>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
@@ -122,6 +125,7 @@ impl<'b> Elaborating<'b> {
             stands: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
+            prunings: Interned::new(),
             equations: Interned::new(),
             elaborations: Interned::new(),
             defaults: Interned::new(),

@@ -3131,6 +3131,10 @@ const READ_ACROSS: &[(&str, &str)] = &[
         "luminus_checker/src/values.rs Cell::of(word.id())",
         "a test that reads values with holes and runs no rule names a cell no engine made",
     ),
+    (
+        "luminus_elaboration/src/rename.rs Cell::of(word.id())",
+        "a test that renames values with holes and runs no rule names a cell no engine made",
+    ),
 ];
 
 #[test]
