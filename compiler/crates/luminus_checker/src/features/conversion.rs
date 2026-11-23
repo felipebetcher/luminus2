@@ -1,6 +1,7 @@
 //! Conversion as the rules ask it (`language/theory.md`, Conversion and
-//! equality): that a type fits where another is asked (`fits_where`), that
-//! two values are one (`same_as`), and what the comparison needs.
+//! equality): that a type fits where another is asked, that two values are
+//! one (`compare`, a computation its caller requires with `require_that`),
+//! and what the comparison needs.
 //!
 //! A comparison is a computation its caller requires (`require_that`), as
 //! it requires the question that a type fits its class (`properties`,
@@ -27,10 +28,8 @@
 //! Time: one comparison, then one tell of what it needs and one
 //! requirement for each pair it met at a hole.
 
-use luminus_rules::Root;
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Rule, Value as RuleValue, ValueId, indices, require, rule,
-    waits,
+    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, region, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Member;
@@ -42,12 +41,12 @@ use crate::features::Here;
 use crate::holes::Holes;
 use crate::table::ToldSet;
 use crate::values::{ReadUnder, Value as Valued};
-use crate::waiting::{Budget, waited};
+use crate::waiting::passed;
 use crate::world::{Asked, Context, Wrong};
 
 /// Tells the block what a comparison needs of its levels, where it needs
 /// anything.
-#[rule]
+#[waits]
 fn tell<'w, 'b>(told: Option<ToldSet>, world: &'w World<'b>) -> Result<(), Refusal> {
     if let Some(told) = told {
         world.tell_levels(told).await;
@@ -57,28 +56,6 @@ fn tell<'w, 'b>(told: Option<ToldSet>, world: &'w World<'b>) -> Result<(), Refus
 
 pub struct Conversion;
 impl Feature for Conversion {}
-
-impl World<'_> {
-    /// That `found` fits where `expected` is asked, at `context`: a
-    /// computation its caller requires (`require_that`).
-    pub(crate) fn fits_where<'w>(
-        &'w self,
-        at: Asked,
-        (context, found, expected): (Context, Valued, Valued),
-    ) -> impl Rule<()> + 'w {
-        compare(at, (context, found, expected, Comparison::Fits), self)
-    }
-
-    /// That `found` is `expected`, at `context`: a computation its caller
-    /// requires (`require_that`).
-    pub fn same_as<'w>(
-        &'w self,
-        at: Asked,
-        (context, found, expected): (Context, Valued, Valued),
-    ) -> impl Rule<()> + 'w {
-        compare(at, (context, found, expected, Comparison::Same), self)
-    }
-}
 
 /// That two values are one, read where a comparison met them, one at
 /// least a hole whose head it did not read (`holes.rs`): what a
@@ -134,7 +111,7 @@ impl World<'_> {
 /// again as the comparison that required it compares, and what that needs
 /// is told and required as there. The pair as it was given would meet its
 /// hole again, and require this `Unify` again.
-#[rule]
+#[waits]
 pub fn unify_rigid<'w, 'b>(
     question: Unify,
     (left, right): (Valued, Valued),
@@ -142,18 +119,9 @@ pub fn unify_rigid<'w, 'b>(
 ) -> Result<(), Refusal> {
     let pair = world.unified(question);
     let member = world.unify_member(question);
-    let reader = Reader::of(world, pair);
-    let compared = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(held(
-            reader.in_run(region),
-            pair.depth,
-            (left, right),
-            Comparison::Same,
-        ))
-    };
-    let (_, holds) = waited(None, Budget::new(), compared, world).await?;
-    let needs = holds
+    let reader = Reader::of(world, pair).in_run(region().await);
+    let holds = held(reader, pair.depth, (left, right), Comparison::Same).await;
+    let needs = passed(holds)?
         .map_err(|wrong| world.member_fault(member, wrong))?
         .ok_or_else(|| {
             world.member_fault(
@@ -173,9 +141,12 @@ pub fn unify_rigid<'w, 'b>(
     Ok(())
 }
 
-/// That the comparison holds, and what that needs.
-#[rule]
-fn compare<'w, 'b>(
+/// That `found` and `expected`, read at `context`, compare as `comparison`
+/// says (`found` fits where `expected` is asked, or is `expected`), and
+/// what that needs. A computation its caller requires (`require_that`),
+/// whose faults are placed at `asked`.
+#[waits]
+pub fn compare<'w, 'b>(
     asked: Asked,
     (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
     world: &'w World<'b>,
@@ -191,27 +162,19 @@ fn compare<'w, 'b>(
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,
-/// where it holds: a run that waits in place (`waiting.rs`, `waited`).
-#[rule]
+/// where it holds.
+#[waits]
 fn compared<'w, 'b>(
     asked: Asked,
     (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
     world: &'w World<'b>,
 ) -> Result<Array<Need>, Refusal> {
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    let compared = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(held(
-            reader.in_run(region),
-            depth,
-            (found, expected),
-            comparison,
-        ))
-    };
-    let (_, holds) = waited(Some(asked), Budget::new(), compared, world).await?;
-    let holds = holds.map_err(|wrong| world.fault(asked, wrong))?;
+    let holds = held(reader, depth, (found, expected), comparison)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     holds.ok_or_else(|| {
         here.refuse(Wrong::Mismatch {
             found: Some(found),

@@ -27,8 +27,9 @@
 //! made it and never changes what a rule gives, whichever rule kept it:
 //! what it read is a pure function of the key and of the answers.
 //!
-//! Time: O(the steps of the computation), each bounded by the budget the
-//! rule gives, and expected O(1) for each closure or value kept. Space:
+//! Time: O(the steps of the computation), each bounded by the fuel of the
+//! run (`luminus_rules::Runs::FUEL`), and expected O(1) for each closure
+//! or value kept. Space:
 //! the values made, in the store, and one entry for each kept; the frames
 //! of the calls in progress, on the run's stacks, and what they froze, in
 //! the run's region.

@@ -13,7 +13,7 @@
 //! constructor by its name among those of its `type`.
 
 use luminus_checker::{Value, Wrong, type_former};
-use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, rule};
+use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, waits};
 use luminus_syntax::{Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Declaration, Read as _, Target, Term};
 
@@ -30,11 +30,11 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Calls, R>,
 ) -> Within<'w, Elaborating<'b>, Calls, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .rule_for::<OperandForm, _, _, _>(operand)
-        .rule_for::<ConstructorForm, _, _, _>(constructor)
+        .answer_for::<OperandForm, _, _, _>(operand)
+        .answer_for::<ConstructorForm, _, _, _>(constructor)
 }
 
-#[rule]
+#[waits]
 pub(crate) fn operand<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -114,7 +114,7 @@ pub(crate) fn operand<'w, 'b>(
     Ok(Written(written.application(callee, arguments.read(world))))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn constructor<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -142,7 +142,7 @@ pub(crate) fn constructor<'w, 'b>(
 /// The constructor named `name` of the `type` at the head of `expected`,
 /// read with `Final`: its mention, and how many parameters its `type`
 /// has.
-#[rule]
+#[waits]
 fn constructor_of<'w, 'b>(
     at: At<'b>,
     (name, expected): (Token, Option<Value>),

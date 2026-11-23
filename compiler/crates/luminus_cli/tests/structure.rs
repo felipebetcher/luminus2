@@ -1485,10 +1485,9 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the bytes a run's state may take: where it is kept, never what it is",
     ),
     (
-        "luminus_checker/src/waiting.rs",
-        &["STEPS"],
-        "a bound: the waiting calls the computations of one rule begin; past it the rule \
-         refuses",
+        "luminus_rules/src/driving.rs",
+        &["FUEL"],
+        "a bound: the waiting calls the run of one rule begins; past it the rule refuses",
     ),
 ];
 
@@ -2424,7 +2423,7 @@ fn the_checker_depends_on_the_crates_listed() {
 /// elaborator moves onto the checker, so nothing is built on it. A change
 /// made only to keep it compiling against a crate it reads writes the new
 /// fingerprint here, and its commit says so.
-const OLD_KERNEL: u64 = 0x4a55_7e6f_8e0c_c09b;
+const OLD_KERNEL: u64 = 0x9b16_e083_e008_71c1;
 
 #[test]
 fn the_old_kernel_does_not_change() {
@@ -3181,7 +3180,12 @@ const GLOBAL_STATE: &[(&str, &str)] = &[
         "luminus_checker/src/waiting.rs",
         "the answers the runs of computations of a thread read, each run's from where its \
          state says: a run owns their top while it works and leaves them as it found them, and \
-         a rule that drives one keeps its own where it waits",
+         keeps its own in its state where it waits",
+    ),
+    (
+        "luminus_rules/src/driving.rs",
+        "the counts of the runs of a thread, what they did, read for the measure's line of a \
+         block once it is checked: no rule reads it",
     ),
     (
         "luminus_rules/src/runs.rs",

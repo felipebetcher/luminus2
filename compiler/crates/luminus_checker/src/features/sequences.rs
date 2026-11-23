@@ -53,34 +53,33 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
-use luminus_rules::Root;
-use luminus_rules::waits;
 use luminus_rules::{
-    Array, Boxed, Feature, InRun, Refusal, ask, indices, require, require_that, rule,
+    Array, Boxed, Feature, InRun, Refusal, ask, indices, region, require, require_that, waits,
 };
 use luminus_terms::{Ends, Form, SequenceStatement, Term};
 
 use crate::World;
 use crate::compile_time::decided;
+use crate::convert::Comparison;
 use crate::features::answers::{
     Binder, Event, Fields, Hold, Holding, Parts, Stands, absorb, answer, event, hold_of, place,
 };
+use crate::features::conversion::compare;
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, record_binders,
     taken_apart,
 };
-use crate::features::{self, Here, computed, never_built, stepped};
+use crate::features::{self, Here, never_built};
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Global, Head, Instance, Node, Spine, StatementClosure, Value};
-use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Sequences;
 impl Feature for Sequences {}
 
-#[rule]
+#[waits]
 pub(crate) fn infer_sequence<'w, 'b>(
     question: Infer,
     world: &'w World<'b>,
@@ -88,7 +87,7 @@ pub(crate) fn infer_sequence<'w, 'b>(
     sequence(world.asked(question.0), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn check_sequence<'w, 'b>(
     question: Check,
     world: &'w World<'b>,
@@ -115,14 +114,13 @@ fn at(asked: Asked, context: Context) -> Asked {
     }
 }
 
-#[rule]
+#[waits]
 fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let here = Here::new(world, asked);
     let Form::Sequence { statements, result } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let store = &world.store;
-    let mut budget = Budget::new();
     let mut ending = match asked.expected {
         Some(expected) => Ending::Checked {
             sequence: expected,
@@ -143,7 +141,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
     let mut frames: Array<Frame> = Array::new();
     let standing = asked.standing;
     while let Some((statement, next)) = statements.read(statements.at(cursor)) {
-        let inside = Here::new(world, at(asked, context));
+        let inside = Here::new(world, at(asked, context)).in_run(region().await);
         match statement {
             SequenceStatement::Bind {
                 type_,
@@ -202,9 +200,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     (true, Ending::Checked { .. }) => None,
                     (false, _) => {
                         let read = (context, value);
-                        let bound;
-                        (budget, bound) =
-                            features::evaluated(inside.asked, budget, read, world).await?;
+                        let bound = features::evaluated(inside.asked, read, world).await?;
                         Some(bound)
                     }
                 };
@@ -238,19 +234,13 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 let (variable, new_value) = parts.bound();
                 let (count, refines) = (names.len(), matches!(ending, Ending::Checked { .. }));
                 let at_context = context;
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin({
-                        opened_statement(
-                            inside.in_run(region),
-                            (at_context, value, value_type),
-                            (variable, count),
-                            (refines, new_value),
-                        )
-                    })
-                };
-                let (after, record);
-                (budget, (after, record)) = stepped(inside.asked, budget, step, world).await?;
+                let (after, record) = opened_statement(
+                    inside,
+                    (at_context, value, value_type),
+                    (variable, count),
+                    (refines, new_value),
+                )
+                .await?;
                 context = after;
                 let (constructor, parameters) = match record {
                     Some((constructor, parameters)) => (Some(constructor), parameters),
@@ -288,9 +278,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     spine: Spine::NONE,
                 });
                 let named = world.bind(context, declared, Some(name));
-                let function_type;
-                (budget, function_type) =
-                    features::weak_head(inside.asked, budget, declared, world).await?;
+                let function_type = features::weak_head(inside.asked, declared, world).await?;
                 let Node::FunctionType { closure, .. } = store.node(function_type) else {
                     return Err(inside.refuse(Wrong::Mismatch {
                         found: None,
@@ -359,16 +347,10 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         let mut label_binders = Array::new();
                         context = named;
                         for index in indices(0..count) {
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin(
-                                    reader
-                                        .in_run(region)
-                                        .binder_type(closure, variables.read(world)),
-                                )
-                            };
-                            let type_;
-                            (budget, type_) = computed(inside.asked, budget, step, world).await?;
+                            let type_ = reader
+                                .binder_type(closure, variables.read(world))
+                                .await
+                                .map_err(|wrong| inside.refuse(wrong))?;
                             let level = world.depth(context);
                             let mark = world.binder_mark(closure, index);
                             let hold = match standing {
@@ -395,12 +377,10 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         }
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
-                        let step = move |root: Root<'_, 'w>| {
-                            let region = root.region();
-                            root.begin(reader.in_run(region).result(closure, variables.read(world)))
-                        };
-                        let rest;
-                        (budget, rest) = computed(inside.asked, budget, step, world).await?;
+                        let rest = reader
+                            .result(closure, variables.read(world))
+                            .await
+                            .map_err(|wrong| inside.refuse(wrong))?;
                         ending = Ending::Checked { sequence, rest };
                     }
                 }
@@ -421,16 +401,9 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 let value_type = typed.type_(world);
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let at_context = context;
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(taken_apart_value(
-                        inside.in_run(region),
-                        (at_context, value),
-                        standing,
-                    ))
-                };
-                let (whole, undecided);
-                (budget, (whole, undecided)) = computed(inside.asked, budget, step, world).await?;
+                let (whole, undecided) = taken_apart_value(inside, (at_context, value), standing)
+                    .await
+                    .map_err(|wrong| inside.refuse(wrong))?;
                 // The rest is a branch on a path the checker may not decide
                 // (`constants.rs`).
                 if undecided {
@@ -444,7 +417,12 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         rest: motive,
                     },
                     Ending::Checked { sequence, rest } => {
-                        require_that(world.fits_where(inside.asked, (context, motive, rest))).await;
+                        require_that(compare(
+                            inside.asked,
+                            (context, motive, rest, Comparison::Fits),
+                            world,
+                        ))
+                        .await;
                         Ending::Checked {
                             sequence,
                             rest: motive,
@@ -459,12 +437,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     taken_apart: true,
                 };
                 ask(world.reads_proof(inside.asked, reading)).await?;
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(taken_apart(inside.in_run(region), value_type))
-                };
-                let taken;
-                (budget, taken) = stepped(inside.asked, budget, step, world).await?;
+                let taken = taken_apart(inside, value_type).await?;
                 let count = taken.constructor_count(world) as u32;
                 let own = Array::of(others.iter().map(|(number, _)| number), world);
                 if constructor >= count
@@ -523,12 +496,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     rest: true,
                 };
                 parts = event(statement_asked, (parts, met), world).await?;
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(enter(inside.in_run(region), taken, constructor, scrutinee))
-                };
-                let entry;
-                (budget, entry) = stepped(inside.asked, budget, step, world).await?;
+                let entry = enter(inside, taken, constructor, scrutinee).await?;
                 let Entry::Fits(entered) = entry else {
                     return Err(inside.refuse(Wrong::NeverFits));
                 };
@@ -565,7 +533,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
         before += statement.slots();
         cursor = next.word();
     }
-    let inside = Here::new(world, at(asked, context));
+    let inside = Here::new(world, at(asked, context)).in_run(region().await);
     let (type_, typed, type_context) = match ending {
         Ending::Found => {
             let typed = ask(world.infer(here.part(result, context, None))).await?;
@@ -646,27 +614,23 @@ fn record_constructor<'w, 'b>(
 
 /// The value of `term`, a type, read where `asked` stands, placed into
 /// `parts`.
-#[rule]
+#[waits]
 fn a_type<'w, 'b>(
     asked: Asked,
     (mut parts, term): (Parts, Term),
     world: &'w World<'b>,
 ) -> Result<(Value, Parts), Refusal> {
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let typed = {
         let answered = ask(world.infer(here.erased(term, here.asked.context))).await?;
         parts.part(answered)
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(
-            here.in_run(region)
-                .type_written(type_type, (here.in_run(region).asked.context, term)),
-        )
-    };
-    let (_, (_, value)) = computed(asked, Budget::new(), step, world).await?;
+    let (_, value) = here
+        .type_written(type_type, (here.asked.context, term))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     Ok((value, parts))
 }
 

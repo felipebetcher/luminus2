@@ -42,7 +42,7 @@
 //! left; O(the freezes of the fact · d) for a tell that changes a layer of
 //! a fact frozen somewhere, and nothing for any other tell.
 
-use luminus_rules::Shareable;
+use luminus_rules::Runs;
 use luminus_rules::{Asking, Reply, Rules, ValueId, Verb};
 
 use crate::memory::Event;
@@ -60,7 +60,7 @@ pub struct Fault {
     pub written_in: Place,
 }
 
-impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Where the fact is declared read whole, the value it starts from. A
     /// hole is final at any value it holds, so only a block's fact can be.
     pub(crate) fn whole(&self, fact: Fact) -> Option<ValueId> {

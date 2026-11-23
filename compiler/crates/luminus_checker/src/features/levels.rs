@@ -5,20 +5,18 @@
 //! facts the comparisons need are (`features/conversion.rs`).
 
 use crate::values::Level;
-use luminus_rules::InRun;
-use luminus_rules::Root;
-use luminus_rules::waits;
-use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
+use luminus_rules::{
+    Feature, InRun, Question, Refusal, Value, ValueId, ask, indices, region, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::Term;
 use luminus_terms::{Declaration, Form};
 
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::Here;
 use crate::features::block::Declaring;
-use crate::features::{Here, computed};
 use crate::values::{Environment, Instance, Node, Refinements, Source};
-use crate::waiting::Budget;
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Levels;
@@ -47,7 +45,7 @@ impl Question for FieldsFit {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> Result<(), Refusal> {
     let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
@@ -91,23 +89,19 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
         standing: crate::world::Standing::Erased,
         body: None,
     };
+    let region = region().await;
+    let ended = Here::new(world, at(type_, Context::EMPTY)).in_run(region);
     let reader = Reader {
         world,
-        region: (),
+        region,
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(ending_level(
-            reader.in_run(region),
-            (former_source, former_type),
-        ))
-    };
-    let (mut budget, sort) =
-        computed(at(type_, Context::EMPTY), Budget::new(), step, world).await?;
+    let sort = ending_level(reader, (former_source, former_type))
+        .await
+        .map_err(|wrong| ended.refuse(wrong))?;
     let Form::FunctionType { binders, .. } = world.source(source).form(type_) else {
         return Ok(());
     };
@@ -115,18 +109,13 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let part = at(binder.type_, context);
-        let here = Here::new(world, part);
+        let here = Here::new(world, part).in_run(region);
         let typed = ask(world.infer(part)).await?;
         let typed_type = world.answer(typed).type_;
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                here.in_run(region)
-                    .type_written(typed_type, (context, binder.type_)),
-            )
-        };
-        let (level, type_);
-        (budget, (level, type_)) = computed(part, budget, step, world).await?;
+        let (level, type_) = here
+            .type_written(typed_type, (context, binder.type_))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         if index >= parameters as usize {
             world.tell_levels(world.told_field(part, sort, level)).await;
         }

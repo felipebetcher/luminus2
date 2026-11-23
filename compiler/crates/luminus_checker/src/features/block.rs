@@ -18,17 +18,14 @@
 //! block is in what it reads, and none can come after. The table found
 //! from it, or the fault that refuses it, is the block's answer.
 
-use luminus_rules::Root;
-use luminus_rules::waits;
 use luminus_rules::{
     Array, Feature, Order, Question, Refusal, Value, ValueId, ask, final_value, indices, owned,
-    rule,
+    region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member};
 
 use crate::World;
-use crate::compile_time::value_form;
 use crate::evaluate::Reader;
 use crate::features::answers::{Hold, Parts, Stands, hold_of, place};
 use crate::features::declarations::Shape;
@@ -36,10 +33,9 @@ use crate::features::known::StatedKnown;
 use crate::features::levels::FieldsFit;
 use crate::features::properties::positivity::{Constructed, Positive};
 use crate::features::properties::stated::Stated;
-use crate::features::{Here, actions, computed, sort_level, termination};
+use crate::features::{Here, actions, sort_level, termination};
 use crate::table::{self, LevelsTold, Table, ToldSet};
 use crate::values::{Environment, Instance, Refinements, Source};
-use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Standing, Wrong};
 
 pub struct Blocks;
@@ -227,7 +223,7 @@ impl Question for Define {
 }
 
 /// The block in its try, the space where its own facts are told.
-#[rule]
+#[waits]
 pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result<Settled, Refusal> {
     if let Err(wrong) = world.rules {
         return Err(world.block_fault(None, wrong));
@@ -235,11 +231,13 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     let count = world.block.members().count();
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        ask(world.declare_question(member, declared(member, world).await?)).await?;
+        let declared = declared(member, world).await?;
+        ask(world.declare_question(member, declared)).await?;
     }
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        ask(world.define_question(member, declared(member, world).await?)).await?;
+        let declared = declared(member, world).await?;
+        ask(world.define_question(member, declared)).await?;
     }
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
     ask(ends).await?;
@@ -281,7 +279,7 @@ impl World<'_> {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> Result<(), Refusal> {
     let count = world.stood.get(question.0).len();
     let member_at = move |index: usize| world.stood.get(question.0)[index];
@@ -294,7 +292,8 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     let mut bodies = Array::new();
     for index in indices(0..count) {
         let member = member_at(index);
-        if let Some(body) = body_asked(member, declared(member, world).await?, world).await? {
+        let declared = declared(member, world).await?;
+        if let Some(body) = body_asked(member, declared, world).await? {
             let typed = ask(world.check(body)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
@@ -318,11 +317,11 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
 /// The table of the block's levels, found from what its rules told of
 /// them (`told`, the block's `LevelsTold` read whole), or the fault that
 /// refuses the block.
-#[rule]
+#[waits]
 pub fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
     let definable = table::formers_definable(world).await?;
     match table::settle(world, told, definable.read(world)) {
-        Ok(table) => Ok(Settled(world.tables.push(table))),
+        Ok(table) => Ok(Settled(world.tables.intern(table))),
         Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),
         Err((None, wrong)) => Err(world.block_fault(None, wrong)),
     }
@@ -335,8 +334,8 @@ pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
 
 /// The table of the block's levels, read whole once its try settles: what
 /// a block's rule reads after its ends.
-#[rule]
-pub fn levels_settled<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
+#[waits]
+pub fn levels_settled<'w, 'b>(world: &'w World<'b>) -> Result<Settled, Refusal> {
     let told: ToldSet = final_value(world.levels_fact()).await;
     settle(world, told).await
 }
@@ -362,7 +361,7 @@ impl World<'_> {
 
 /// The declaration of `member`, its body where it has one, with the
 /// source its terms are in.
-#[rule]
+#[waits]
 fn declared<'w, 'b>(
     member: Member,
     world: &'w World<'b>,
@@ -391,7 +390,7 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result<(), Refusal> {
     let (member, declaration, source) = *world.declarings.get(question.0);
     let written = world
@@ -411,7 +410,7 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
     };
     let type_type = typed.type_(world);
     place(type_, (parts, typed, Stands::Erased), world).await?;
-    sort_level(type_, Budget::new(), type_type, world).await?;
+    sort_level(type_, type_type, world).await?;
     let declaring = question.0;
     ask(Stated(declaring)).await?;
     match declaration {
@@ -431,7 +430,7 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
 /// The question of the body of `member`, a definition, against its
 /// declared type, at the clock of its definition; none for a member that
 /// is no definition.
-#[rule]
+#[waits]
 fn body_asked<'w, 'b>(
     member: Member,
     (declaration, source): (Declaration, Source),
@@ -450,44 +449,40 @@ fn body_asked<'w, 'b>(
     };
     let reader = Reader {
         world,
-        region: (),
+        region: region().await,
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(
-            reader
-                .in_run(region)
-                .evaluate(source, Instance::OWN, Environment::EMPTY, type_),
-        )
-    };
-    let (_, type_value) = driven(None, Budget::new(), step, world).await?;
-    let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;
+    let type_value = reader
+        .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
+        .await
+        .map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, (body, source), clock);
     body_asked.expected = Some(type_value);
     body_asked.body = Some((source, body));
     // The checker computes the value of a definition of a `free` type
     // that is no function: nothing is counted in it (`uses.rs`).
-    let computed = !matches!(
-        world.source(source).form(body),
-        luminus_terms::Form::Function { .. }
-    ) && hold_of(
-        body_asked,
-        (type_value, Context::EMPTY, None, Standing::Runs),
-        world,
-    )
-    .await?
-        == Hold::Free;
+    let computed = match world.source(source).form(body) {
+        luminus_terms::Form::Function { .. } => false,
+        _ => {
+            let hold = hold_of(
+                body_asked,
+                (type_value, Context::EMPTY, None, Standing::Runs),
+                world,
+            )
+            .await?;
+            hold == Hold::Free
+        }
+    };
     if !computed {
         body_asked.standing = Standing::Runs;
     }
     Ok(Some(body_asked))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(), Refusal> {
     let (member, declaration, source) = *world.declarings.get(question.0);
     let Some(body_asked) = body_asked(member, (declaration, source), world).await? else {
@@ -496,12 +491,10 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
     let body_typed = ask(world.check(body_asked)).await?;
     // The value the checker computes is a value form (`constants.rs`).
     if body_asked.standing == Standing::Erased {
-        let here = Here::new(world, body_asked);
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(body_form(here.in_run(region), body_asked))
-        };
-        computed(body_asked, Budget::new(), step, world).await?;
+        let here = Here::new(world, body_asked).in_run(region().await);
+        here.formed(body_asked.expected)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
     }
     let body = body_asked.term;
     let type_ = declaration.type_();
@@ -529,12 +522,4 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         .expected
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     actions::member_acts(body_asked, (member, type_value, body_typed), world).await
-}
-
-/// That the value of the body `body_asked` asks is of the form its type
-/// allows.
-#[waits]
-fn body_form<'w, 'b>(here: Here<'w, 'b>, body_asked: Asked) -> Result<(), Wrong> {
-    let value = here.evaluate(Context::EMPTY, body_asked.term).await?;
-    value_form(here.reader(), value, body_asked.expected).await
 }

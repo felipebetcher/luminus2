@@ -2,12 +2,12 @@
 //! rules, the join of its fact and whether the fact holds a hole are
 //! given the part, and a rule over the whole world is listed after it.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Join, NothingIn, Question, Reason, Refusal, Rules, Value, ValueId, ask, asked,
-    final_value, owned, rule, tells,
+    Fact, Join, Kept, NothingIn, Question, Reason, Refusal, Rules, Runs, Value, ValueId, ask,
+    asked, final_value, owned, tells, waits,
 };
 
 /// The world the small language reads.
@@ -15,6 +15,29 @@ struct Part {
     base: u32,
     /// The one number its fact reads as a hole.
     hole: u32,
+    kept: Kept,
+}
+
+impl Runs for Part {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.kept
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        Refusal::Reason(Reason::Spent)
+    }
+}
+
+impl Runs for Whole {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.part.kept
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        Refusal::Reason(Reason::Spent)
+    }
 }
 
 /// The world the whole language runs in, which holds the part.
@@ -33,7 +56,7 @@ impl AsRef<Part> for Whole {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Based(u32);
 
-/// A block: the based number, kept as the fact `Kept`, and the whole's
+/// A block: the based number, kept as the fact `Recorded`, and the whole's
 /// offset.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Program(u32);
@@ -62,22 +85,22 @@ a_number!(Program, true);
 
 /// What a program kept: final once it is at least the part's base.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-struct Kept;
+struct Recorded;
 
-impl Value for Kept {
+impl Value for Recorded {
     fn id(self) -> ValueId {
         ().id()
     }
-    fn of(_: ValueId) -> Kept {
-        Kept
+    fn of(_: ValueId) -> Recorded {
+        Recorded
     }
 }
 
-impl Fact for Kept {
+impl Fact for Recorded {
     type Holds = u32;
 }
 
-impl Join<Part> for Kept {
+impl Join<Part> for Recorded {
     fn join(self, old: u32, new: u32, _: &Part) -> Option<u32> {
         (old == new).then_some(new)
     }
@@ -89,16 +112,16 @@ impl Join<Part> for Kept {
     }
 }
 
-#[rule]
-fn based(question: Based, world: &Part) -> Result<u32, Refusal> {
+#[waits]
+fn based<'w>(question: Based, world: &'w Part) -> Result<u32, Refusal> {
     Ok(world.base + question.0)
 }
 
-#[rule]
-fn program(question: Program, world: &Whole) -> Result<u32, Refusal> {
+#[waits]
+fn program<'w>(question: Program, world: &'w Whole) -> Result<u32, Refusal> {
     let based = ask(Based(question.0)).await?;
-    tells::<Kept>().tell(question, Kept, based).await;
-    let kept: u32 = final_value(owned(question, Kept)).await;
+    tells::<Recorded>().tell(question, Recorded, based).await;
+    let kept: u32 = final_value(owned(question, Recorded)).await;
     Ok(kept + world.offset)
 }
 
@@ -108,12 +131,13 @@ fn a_language_over_a_part_runs_in_the_whole() {
         part: Part {
             base: 100,
             hole: 107,
+            kept: Kept::new(),
         },
         offset: 1000,
     };
     let language = NothingIn::<Part>::new()
-        .rule(based)
-        .fact::<Kept>()
+        .answer(based)
+        .fact::<Recorded>()
         .lifted::<Whole>()
         .block(program);
     let blocks = [asked(Program(2)), asked(Program(7))];

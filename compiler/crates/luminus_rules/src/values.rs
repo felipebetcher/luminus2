@@ -206,6 +206,9 @@ pub enum Reason {
     LaterStage = 5,
     /// An answer its question does not admit.
     NotAdmitted = 6,
+    /// The run of its rule began more waiting calls than its fuel: a
+    /// limit, which only refuses.
+    Spent = 7,
 }
 
 /// What a question gives: an answer, or a refusal.

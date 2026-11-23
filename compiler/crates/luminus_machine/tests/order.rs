@@ -6,12 +6,12 @@
 //! Every order ends alike, so it changes no verdict; it changes which
 //! conflict the try meets first, which is what the log names.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Fact, Join, Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, attempt_in,
-    final_value, owned, require, require_that, rule, tells,
+    Fact, Join, Kept, Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, attempt_in,
+    final_value, owned, require, require_that, tells, waits,
 };
 
 macro_rules! a_number {
@@ -44,18 +44,18 @@ a_number!(RefusesWith);
 // it does by a step of its space.
 a_number!(RefusesAfter);
 
-#[rule]
-fn refuses_with(question: RefusesWith) -> Result<u32, Refusal> {
+#[waits]
+fn refuses_with(question: RefusesWith, _: &Kept) -> Result<u32, Refusal> {
     Err(luminus_rules::refusal(u64::from(question.0)))
 }
 
-#[rule]
-fn answers() -> Result<u32, Refusal> {
+#[waits]
+fn answers(_: &Kept) -> Result<u32, Refusal> {
     Ok(0)
 }
 
-#[rule]
-fn refuses_after(question: RefusesAfter) -> Result<u32, Refusal> {
+#[waits]
+fn refuses_after<'w>(question: RefusesAfter, world: &'w Kept) -> Result<u32, Refusal> {
     attempt(answers(world)).await?;
     Err(luminus_rules::refusal(u64::from(question.0)))
 }
@@ -98,8 +98,8 @@ impl Question for Block {
 
 /// Two requirements, each a conflict: the first written is at the
 /// earlier place.
-#[rule]
-fn requires_two(question: Block) -> Result<u32, Refusal> {
+#[waits]
+fn requires_two(question: Block, _: &Kept) -> Result<u32, Refusal> {
     if question.after {
         require(RefusesAfter(1), &[], 0).await;
     } else {
@@ -116,10 +116,10 @@ fn met_first(block: Block) -> Vec<Refusal> {
         .chain((1..=200).map(Some))
         .map(|seed| {
             let language = luminus_rules::Nothing
-                .rule(refuses_with)
-                .rule(refuses_after)
+                .answer(refuses_with)
+                .answer(refuses_after)
                 .block(requires_two);
-            let world = ();
+            let world = Kept::new();
             let mut machine = Machine::conduct(language, &world, &[asked(block)]);
             if let Some(seed) = seed {
                 machine.draw_order(seed);
@@ -215,15 +215,15 @@ impl Question for Tries {
     }
 }
 
-#[rule]
-fn two_conflicts() -> Result<u32, Refusal> {
+#[waits]
+fn two_conflicts(_: &Kept) -> Result<u32, Refusal> {
     require(RefusesWith(1), &[], 0).await;
     require(RefusesWith(2), &[], 0).await;
     Ok(0)
 }
 
-#[rule]
-fn tries(question: Tries) -> Result<u32, Refusal> {
+#[waits]
+fn tries<'w>(question: Tries, world: &'w Kept) -> Result<u32, Refusal> {
     let order = match question.in_order {
         true => Order::Source,
         false => Order::Any,
@@ -238,8 +238,8 @@ fn logged(block: Tries) -> Vec<Vec<Refusal>> {
     let mut logged: Vec<Vec<Refusal>> = std::iter::once(None)
         .chain((1..=200).map(Some))
         .map(|seed| {
-            let language = luminus_rules::Nothing.rule(refuses_with).block(tries);
-            let world = ();
+            let language = luminus_rules::Nothing.answer(refuses_with).block(tries);
+            let world = Kept::new();
             let mut machine = Machine::conduct(language, &world, &[asked(block)]);
             if let Some(seed) = seed {
                 machine.draw_order(seed);
@@ -333,34 +333,34 @@ impl Question for Waits {
 // Refuses with what it is asked once the first member has stood.
 a_number!(RefusesOnceStood);
 
-#[rule]
-fn refuses_once_stood(question: RefusesOnceStood) -> Result<u32, Refusal> {
+#[waits]
+fn refuses_once_stood(question: RefusesOnceStood, _: &Kept) -> Result<u32, Refusal> {
     let _ = final_value::<bool>(owned(Waits, Stood)).await;
     Err(luminus_rules::refusal(u64::from(question.0)))
 }
 
-#[rule]
-fn first_member() -> Result<(), Refusal> {
+#[waits]
+fn first_member<'w>(world: &'w Kept) -> Result<(), Refusal> {
     let _ = attempt(answers(world)).await;
     tells::<Stood>().tell(Waits, Stood, true).await;
     Ok(())
 }
 
-#[rule]
-fn refused_twice() -> Result<u32, Refusal> {
+#[waits]
+fn refused_twice(_: &Kept) -> Result<u32, Refusal> {
     require(RefusesOnceStood(1), &[], 0).await;
     require(RefusesWith(2), &[], 0).await;
     Ok(0)
 }
 
-#[rule]
-fn second_member() -> Result<(), Refusal> {
+#[waits]
+fn second_member<'w>(world: &'w Kept) -> Result<(), Refusal> {
     let _ = attempt_in(Order::Source, refused_twice(world)).await;
     Ok(())
 }
 
-#[rule]
-fn waits(_: Waits) -> Result<u32, Refusal> {
+#[waits]
+fn waits<'w>(_: Waits, world: &'w Kept) -> Result<u32, Refusal> {
     require_that(first_member(world)).await;
     require_that(second_member(world)).await;
     Ok(0)
@@ -375,11 +375,11 @@ fn a_task_after_one_that_waits_on_a_fact_made_outside_waits_for_it() {
         .chain((1..=200).map(Some))
         .map(|seed| {
             let language = luminus_rules::Nothing
-                .rule(refuses_with)
-                .rule(refuses_once_stood)
+                .answer(refuses_with)
+                .answer(refuses_once_stood)
                 .fact::<Stood>()
                 .block(waits);
-            let world = ();
+            let world = Kept::new();
             let mut machine = Machine::conduct(language, &world, &[asked(Waits)]);
             if let Some(seed) = seed {
                 machine.draw_order(seed);

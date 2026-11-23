@@ -44,7 +44,7 @@
 //! machine, and taken in O(its tells); a run's events join the run around it in O(1). Space: each
 //! event once.
 
-use luminus_rules::Shareable;
+use luminus_rules::Runs;
 use luminus_rules::{Answer, Asked, Rules, ValueId};
 use luminus_structures::{Column, Id, Slots, Table};
 
@@ -247,7 +247,7 @@ impl Memory {
     }
 }
 
-impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The recording the task's next event goes to: its top frame's, or,
     /// with no frame, the run of the requirement it is. A requirement
     /// running in place is in its requirer's run, as a question is.

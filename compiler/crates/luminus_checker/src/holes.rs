@@ -309,18 +309,19 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Cell, Feature, Question, Refusal, Root, Rules, Value as RuleValue, ValueId, ask, asked,
-        fill, final_value, hole, require, require_that, rule,
+        Cell, Feature, Question, Refusal, Rules, Value as RuleValue, ValueId, ask, asked, fill,
+        final_value, hole, region, require, require_that, waits,
     };
     use luminus_structures::Handle;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
     use super::{Solution, Solved};
     use crate::World;
+    use crate::convert::Comparison;
     use crate::evaluate::Reader;
-    use crate::features::conversion::{Conversion, Unify};
+    use crate::features::conversion::{Conversion, Unify, compare};
     use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
-    use crate::waiting::{Budget, waited};
+    use crate::waiting::passed;
     use crate::world::{Asked, Clock, Context, Standing};
 
     fn binder(type_: Term) -> Binder {
@@ -462,69 +463,34 @@ mod tests {
     }
 
     /// The value of a closed term of the store that grows.
-    #[rule]
+    #[waits]
     fn evaluated<'w, 'b>(term: Term, world: &'w World<'b>) -> Result<Value, Refusal> {
-        let reader = reader(world);
-        let (_, value) = waited(
-            None,
-            Budget::new(),
-            move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(reader.in_run(region).evaluate(
-                    Source::Written,
-                    Instance::OWN,
-                    Environment::EMPTY,
-                    term,
-                ))
-            },
-            world,
-        )
-        .await?;
-        Ok(value.expect("a closed term of the store evaluates"))
+        let reader = reader(world).in_run(region().await);
+        let value = reader
+            .evaluate(Source::Written, Instance::OWN, Environment::EMPTY, term)
+            .await;
+        Ok(passed(value)?.expect("a closed term of the store evaluates"))
     }
 
-    #[rule]
+    #[waits]
     fn head_of<'w, 'b>(question: HeadOf, world: &'w World<'b>) -> Result<Valued, Refusal> {
-        let reader = reader(world);
+        let reader = reader(world).in_run(region().await);
         let HeadOf(Valued(value)) = question;
-        let (_, head) = waited(
-            None,
-            Budget::new(),
-            move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(reader.in_run(region).weak_head(value))
-            },
-            world,
-        )
-        .await?;
-        Ok(Valued(head.expect("a weak head is read")))
+        let head = reader.weak_head(value).await;
+        Ok(Valued(passed(head)?.expect("a weak head is read")))
     }
 
-    #[rule]
+    #[waits]
     fn converts<'w, 'b>(question: Converts, world: &'w World<'b>) -> Result<bool, Refusal> {
-        let reader = reader(world);
+        let reader = reader(world).in_run(region().await);
         let Converts(Valued(left), Valued(right)) = question;
-        let (_, same) = waited(
-            None,
-            Budget::new(),
-            move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(reader.in_run(region).compare(
-                    0,
-                    left,
-                    right,
-                    crate::convert::Comparison::Same,
-                ))
-            },
-            world,
-        )
-        .await?;
-        Ok(same.expect("a test comparison answers"))
+        let same = reader.compare(0, left, right, Comparison::Same).await;
+        Ok(passed(same)?.expect("a test comparison answers"))
     }
 
     /// The test's rule for `Unify`: a hole on either side is told the
     /// term `Type`, and a kind hole the kind of the other side.
-    #[rule]
+    #[waits]
     fn unify_by_telling<'w, 'b>(question: Unify, world: &'w World<'b>) -> Result<(), Refusal> {
         let pair = world.unified(question);
         let sort = world.store.written.sort_at(None, None);
@@ -586,7 +552,7 @@ mod tests {
         world.solved(Solution::Scoped(term, closed_scope(world)))
     }
 
-    #[rule]
+    #[waits]
     fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
         let written = &world.store.written;
         let cell: Cell = hole().await;
@@ -624,7 +590,12 @@ mod tests {
                     evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 let at = placed(world);
-                require_that(world.same_as(at, (Context::EMPTY, value, type_))).await;
+                require_that(compare(
+                    at,
+                    (Context::EMPTY, value, type_, Comparison::Same),
+                    world,
+                ))
+                .await;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 Ok(0)
             }
@@ -717,8 +688,9 @@ mod tests {
     }
 
     fn tested<'w, 'b: 'w>() -> impl Rules<'w, World<'b>> {
-        crate::language()
-            .feature::<Testing, _>(|feature| feature.block(scenario).rule(head_of).rule(converts))
+        crate::language().feature::<Testing, _>(|feature| {
+            feature.block(scenario).answer(head_of).answer(converts)
+        })
     }
 
     fn told(world: &World<'_>, scenario: Scenario) -> Option<Result<u32, Refusal>> {
@@ -726,7 +698,8 @@ mod tests {
     }
 
     fn told_with_unify(world: &World<'_>, scenario: Scenario) -> Option<Result<u32, Refusal>> {
-        let language = tested().feature::<Conversion, _>(|feature| feature.rule(unify_by_telling));
+        let language =
+            tested().feature::<Conversion, _>(|feature| feature.answer(unify_by_telling));
         run(language, world, scenario)
     }
 

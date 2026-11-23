@@ -24,7 +24,7 @@ use luminus_checker::{
     Asked, Check, Infer, Scope, Source, Typed, Value, Wrong, same_at, typed_alone, value_at,
 };
 use luminus_rules::{
-    Cell, Question, Refusal, Value as RuleValue, ValueId, ask, hole, require_that, rule,
+    Cell, Question, Refusal, Value as RuleValue, ValueId, ask, hole, require_that, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, Term};
@@ -178,7 +178,7 @@ pub(crate) enum TypeOfHole {
 
 /// A hole made at `scope`, standing for `stands`, of the type `typed`
 /// says; its entry, and its type's where it is made with it, written.
-#[rule]
+#[waits]
 pub(crate) fn made<'w, 'b>(
     stands: Stands,
     (scope, typed): (Scope, TypeOfHole),
@@ -224,7 +224,7 @@ pub(crate) fn made<'w, 'b>(
     Ok(cell)
 }
 
-#[rule]
+#[waits]
 pub(crate) fn infer_hole<'w, 'b>(
     question: Infer,
     world: &'w Elaborating<'b>,
@@ -232,7 +232,7 @@ pub(crate) fn infer_hole<'w, 'b>(
     hole_typed(world.world.inferring(question), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn check_hole<'w, 'b>(
     question: Check,
     world: &'w Elaborating<'b>,
@@ -241,7 +241,7 @@ pub(crate) fn check_hole<'w, 'b>(
 }
 
 /// What `asked`, a question of a term that is a hole, answers.
-#[rule]
+#[waits]
 fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed, Refusal> {
     let checker = &world.world;
     let Some((cell, entry, type_term, in_place)) = mention(asked, world) else {
@@ -256,7 +256,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         None => None,
     };
     if let (Some(type_), Some(expected)) = (type_, expected) {
-        require_that(same_at(checker, asked, (type_, expected))).await;
+        require_that(same_at(asked, (type_, expected), checker)).await;
     }
     match entry.stands {
         Stands::Node { reading, .. } => {
@@ -273,7 +273,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             let at = asked.of_term(term, Source::Written);
             let hole_value = value_at(asked, asked.term(), checker).await?;
             let term_value = value_at(at, term, checker).await?;
-            require_that(same_at(checker, asked, (hole_value, term_value))).await;
+            require_that(same_at(asked, (hole_value, term_value), checker)).await;
             match expected {
                 Some(_) => ask(checker.check(at)).await,
                 None => ask(checker.infer(at)).await,

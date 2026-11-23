@@ -44,7 +44,7 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Cell, Equation, FactRef, Question, Refusal, Shape, Value as RuleValue, ValueId, fill,
-    final_value, indices, require, rule,
+    final_value, indices, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
@@ -90,7 +90,7 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn equate<'w, 'b>(question: Equate, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
     let (_, first, second) = *world.equations.get(question.0);
     same_solutions((first, second), &world.world).await
@@ -120,12 +120,12 @@ impl Question for Again {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn unify<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
     unified(question, &[], world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn again<'w, 'b>(question: Again, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
     let (unify, waits_on, told) = world.agains.get(question.0);
     final_value::<Solved>(FactRef::Made(*waits_on)).await;
@@ -133,7 +133,7 @@ pub(crate) fn again<'w, 'b>(question: Again, world: &'w Elaborating<'b>) -> Resu
 }
 
 /// The rule for `Unify` on `question`, the holes `told` read through.
-#[rule]
+#[waits]
 fn unified<'w, 'b>(
     question: Unify,
     told: &'w [Cell],
@@ -223,7 +223,7 @@ fn placed(flexible: Option<Cell>, refused: Refusal, world: &Elaborating<'_>) -> 
 }
 
 /// The type a hole is told, read with `Final`: a term at its scope.
-#[rule]
+#[waits]
 fn type_told<'w, 'b>(type_: Option<Cell>, world: &'w Elaborating<'b>) -> Result<Term, Refusal> {
     let checker = &world.world;
     let Some(type_) = type_ else {
@@ -281,7 +281,7 @@ fn function_over(type_: Term, spine: u32, body: Term, world: &Elaborating<'_>) -
     Some(written.function(kind, &binders, body))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn prune<'w, 'b>(question: Prune, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
     let checker = &world.world;
     let pruned = checker.pruning(question).hole;

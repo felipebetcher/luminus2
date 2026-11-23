@@ -64,9 +64,7 @@
 //! functions it holds; at a member, the binders of its type. Space: one
 //! value for each answer.
 
-use luminus_rules::Root;
-use luminus_rules::{Array, Refusal, ask, indices, rule};
-use luminus_rules::{Chain, waits};
+use luminus_rules::{Array, Chain, Refusal, ask, indices, region, waits};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
 
 use crate::World;
@@ -74,9 +72,8 @@ use crate::computation::calls_through;
 use crate::features::answers::{Builds, Event, Stands};
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
-use crate::features::{Here, computed, read_type};
+use crate::features::{Here, read_type};
 use crate::values::{Elimination, Global, Head, Node, Source, Value};
-use crate::waiting::Budget;
 use crate::world::{Asked, Bound, Context, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
@@ -213,7 +210,7 @@ impl Acts {
 
 /// Takes what `typed` runs where `stands` says, read where `asked`
 /// stands.
-#[rule]
+#[waits]
 pub(crate) fn place<'w, 'b>(
     asked: Asked,
     (mut acts, typed, stands): (Acts, Typed, Stands),
@@ -292,7 +289,7 @@ pub(crate) fn place<'w, 'b>(
 }
 
 /// Takes what `event` says, read where `asked` stands.
-#[rule]
+#[waits]
 pub(crate) fn event<'w, 'b>(
     asked: Asked,
     (mut acts, event): (Acts, Event),
@@ -406,7 +403,7 @@ impl<R: Copy> Here<'_, '_, R> {
 /// runs: one of the block in work stated an action its rank, one of
 /// another block a reason of its own, and a declared function whose type
 /// takes or gives a value used once a reason of its own.
-#[rule]
+#[waits]
 fn mentioned<'w, 'b>(
     asked: Asked,
     (global, type_): (Global, Value),
@@ -445,19 +442,18 @@ fn mentioned<'w, 'b>(
 /// not erased and takes or gives a value used once: a binder
 /// written `tracked`, or a binder or the result of a type known to be
 /// used once as its mark holds it.
-#[rule]
+#[waits]
 pub(crate) fn takes_or_gives<'w, 'b>(
     asked: Asked,
     (type_, context): (Value, Context),
     world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let reader = here.reader_in(context);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).weak_head(type_))
-    };
-    let (mut budget, head) = computed(asked, Budget::new(), step, world).await?;
+    let head = reader
+        .weak_head(type_)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Ok(false);
     };
@@ -474,33 +470,26 @@ pub(crate) fn takes_or_gives<'w, 'b>(
         if mark == Some(Class::Tracked) {
             return Ok(true);
         }
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                reader
-                    .in_run(region)
-                    .binder_type(closure, values.read(world)),
-            )
-        };
-        let binder;
-        (budget, binder) = computed(asked, budget, step, world).await?;
+        let binder = reader
+            .binder_type(closure, values.read(world))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         if used_once(asked, (binder, inner, mark), world).await? {
             return Ok(true);
         }
         values = values.with(world.store.variable(world.depth(inner)), world);
         inner = world.bind(inner, binder, None);
     }
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).result(closure, values.read(world)))
-    };
-    let (_, result) = computed(asked, budget, step, world).await?;
+    let result = reader
+        .result(closure, values.read(world))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     used_once(asked, (result, inner, None), world).await
 }
 
 /// Whether a value of `type_`, read in `context`, held under `mark`, is
 /// known to be used once.
-#[rule]
+#[waits]
 fn used_once<'w, 'b>(
     asked: Asked,
     (type_, context, mark): (Value, Context, Option<Class>),
@@ -522,7 +511,7 @@ struct Holding {
 }
 
 /// How a value of `type_`, read in `context`, is held under `mark`.
-#[rule]
+#[waits]
 fn holding<'w, 'b>(
     asked: Asked,
     (type_, context, mark): (Value, Context, Option<Class>),
@@ -594,16 +583,16 @@ struct Calling {
 }
 
 /// Rule 6 at a call of `callee` given `arguments`.
-#[rule]
+#[waits]
 fn called<'w, 'b>(
     asked: Asked,
     (callee, arguments): (Callee, Array<Given>),
     world: &'w World<'b>,
 ) -> Result<Calling, Refusal> {
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let context = asked.context;
     let depth = world.depth(context);
-    let (mut budget, head) = read_type(asked, Budget::new(), callee.type_, world).await?;
+    let head = read_type(asked, callee.type_, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -619,15 +608,9 @@ fn called<'w, 'b>(
             term = match kind {
                 Kind::Erased | Kind::Checked => true,
                 Kind::Tracked => false,
-                Kind::Runs => {
-                    let step = move |root: Root<'_, 'w>| {
-                        let region = root.region();
-                        root.begin(callee_known(here.in_run(region), callee))
-                    };
-                    let known;
-                    (budget, known) = computed(asked, budget, step, world).await?;
-                    known
-                }
+                Kind::Runs => callee_known(here, callee)
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?,
             };
         }
     }
@@ -688,12 +671,9 @@ fn called<'w, 'b>(
         let value = given.value.ok_or_else(|| here.refuse(Wrong::Malformed))?;
         let mut known = !acting.open_at(depth) && acting.acts.is_none();
         if known {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(holds_action(here.in_run(region), value))
-            };
-            let holds;
-            (budget, holds) = computed(asked, budget, step, world).await?;
+            let holds = holds_action(here, value)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
             known = !holds;
         }
         if at_through {
@@ -802,7 +782,7 @@ fn holds_action<'w, 'b>(here: Here<'w, 'b>, value: Value) -> Result<bool, Wrong>
 /// one of its own where its type, `declared`, takes or gives a value used
 /// once; and that the value of a top-level definition that is no function
 /// holds no call that is no term.
-#[rule]
+#[waits]
 pub(crate) fn member_acts<'w, 'b>(
     asked: Asked,
     (member, declared, body): (Member, Value, Typed),

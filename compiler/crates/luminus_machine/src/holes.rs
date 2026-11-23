@@ -37,7 +37,7 @@
 //! is named with the binding Machine.v logs, by a scan of the bindings its
 //! view and the view around see.
 
-use luminus_rules::{Cell, Reason, Refusal, Rules, Shape, Shareable, ValueId};
+use luminus_rules::{Cell, Reason, Refusal, Rules, Runs, Shape, ValueId};
 use luminus_structures::Set;
 
 use crate::names::Context;
@@ -62,7 +62,7 @@ pub(crate) enum Compared {
     Apart,
 }
 
-impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The head of `value`, its arguments pushed onto `parts`.
     pub(crate) fn shape(&self, value: ValueId, parts: &mut Vec<ValueId>) -> Shape {
         self.rules.shape(value, self.world, parts)

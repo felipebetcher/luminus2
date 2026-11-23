@@ -18,10 +18,9 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
-use luminus_rules::InRun;
-use luminus_rules::Root;
-use luminus_rules::waits;
-use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, require, rule};
+use luminus_rules::{
+    Array, InRun, Question, Refusal, ValueId, ask, indices, region, require, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Table};
 
@@ -29,9 +28,9 @@ use super::class::{Answer, TypeClass};
 use super::{Fit, Properties, Property, Sought};
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::Here;
 use crate::features::block::Declaring;
 use crate::values::{Closure, Environment, Instance, Node, Refinements, Value};
-use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What the class of a member's declared type must bear out: the
@@ -56,7 +55,7 @@ impl Question for Stated {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(), Refusal> {
     let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
@@ -76,25 +75,19 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
         standing: crate::world::Standing::Erased,
         body: None,
     };
-    let refuse = move |wrong| world.fault(at, wrong);
+    let here = Here::new(world, at).in_run(region().await);
+    let refuse = move |wrong| here.refuse(wrong);
     let reader = Reader {
         world,
-        region: (),
+        region: here.region,
         clock: at.clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).evaluate(
-            source,
-            Instance::OWN,
-            Environment::EMPTY,
-            at.term,
-        ))
-    };
-    let (budget, type_) = driven(Some(at), Budget::new(), step, world).await?;
+    let type_ = reader
+        .evaluate(source, Instance::OWN, Environment::EMPTY, at.term)
+        .await;
     let type_ = type_.map_err(refuse)?;
     let clock = world.whole_clock();
     if block.gives_proof(member) {
@@ -120,11 +113,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(ends_in(reader.in_run(region), type_))
-    };
-    let (_, read) = driven(Some(at), budget, step, world).await?;
+    let read = ends_in(reader, type_).await;
     let (head, result) = read.map_err(refuse)?;
     if let Node::FunctionType {
         kind: Kind::Runs,
@@ -173,23 +162,23 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
 /// Refuses a function type that runs, of `closure`, one of whose binders
 /// that is no key, held in the program, or whose result, holds an
 /// `Opened`.
-#[rule]
+#[waits]
 fn passes_no_opened<'w, 'b>(
     at: Asked,
     closure: Closure,
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    let refuse = move |wrong| world.fault(at, wrong);
+    let here = Here::new(world, at).in_run(region().await);
+    let refuse = move |wrong| here.refuse(wrong);
     let reader = Reader {
         world,
-        region: (),
+        region: here.region,
         clock: at.clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
     let clock = world.whole_clock();
-    let mut budget = Budget::new();
     let binders = match world.source(closure.source).form(closure.term) {
         Form::FunctionType { binders, .. } => binders,
         _ => return Err(refuse(Wrong::Malformed)),
@@ -202,16 +191,7 @@ fn passes_no_opened<'w, 'b>(
             depth: index as u32,
             ..reader
         };
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                reader
-                    .in_run(region)
-                    .binder_type(closure, variables.read(world)),
-            )
-        };
-        let type_;
-        (budget, type_) = driven(Some(at), budget, step, world).await?;
+        let type_ = reader.binder_type(closure, variables.read(world)).await;
         let type_ = type_.map_err(refuse)?;
         let binder = binders.get(index);
         if !binder.constant && binder.mark != Some(Class::Ghost) {
@@ -238,11 +218,7 @@ fn passes_no_opened<'w, 'b>(
         depth: binders.len() as u32,
         ..reader
     };
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).result(closure, variables.read(world)))
-    };
-    let (_, result) = driven(Some(at), budget, step, world).await?;
+    let result = reader.result(closure, variables.read(world)).await;
     let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {
         return Err(refuse(Wrong::OpenedPassed));
@@ -251,7 +227,7 @@ fn passes_no_opened<'w, 'b>(
 }
 
 /// Whether a value of `type_`, read in `context`, holds an `Opened`.
-#[rule]
+#[waits]
 fn holds_opened<'w, 'b>(
     at: Asked,
     (type_, context): (Value, Context),

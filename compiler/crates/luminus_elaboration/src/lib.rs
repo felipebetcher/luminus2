@@ -23,7 +23,7 @@
 //!   members at once; a member that fails is run again in the order of the
 //!   source, which names its fault.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 mod block;
 mod forms;
@@ -34,7 +34,7 @@ mod unify;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
-use luminus_rules::{Cell, Kept, Rules};
+use luminus_rules::{Cell, Kept, Refusal, Rules, Runs};
 use luminus_structures::{Filled, Interned};
 use luminus_syntax::Statement;
 
@@ -134,6 +134,37 @@ impl AsRef<Kept> for Elaborating<'_> {
     }
 }
 
+/// The runs of the elaborator's rules are those of the checker's: the
+/// rules of the core run the checker's computations, which read what the
+/// run carries.
+impl<'b> Runs for Elaborating<'b> {
+    type State = <World<'b> as Runs>::State;
+
+    fn kept(&self) -> &Kept {
+        self.world.kept()
+    }
+
+    fn starting(&self) -> Self::State {
+        self.world.starting()
+    }
+
+    fn paused(&self, state: &mut Self::State) {
+        self.world.paused(state);
+    }
+
+    fn taken_up(&self, state: &mut Self::State) {
+        self.world.taken_up(state);
+    }
+
+    fn ended(&self, state: Self::State, spent: u64) {
+        self.world.ended(state, spent);
+    }
+
+    fn spent(&self, state: Self::State) -> Refusal {
+        self.world.spent(state)
+    }
+}
+
 /// The checker's language, lifted, then the elaborator's own rules: the
 /// questions of a term that is a hole, `Unify`, `Prune`, the block, and the
 /// equation of two values of one hole.
@@ -147,16 +178,16 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .lifted::<Elaborating<'b>>()
         .feature::<Typing, _>(|typing| {
             typing
-                .rule_for::<UnknownForm, _, _, _>(holes::infer_hole)
-                .rule_for::<UnknownForm, _, _, _>(holes::check_hole)
+                .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
+                .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
         })
-        .feature::<Conversion, _>(|conversion| conversion.rule(unify::unify).rule(unify::prune))
-        .rule(unify::again)
+        .feature::<Conversion, _>(|conversion| conversion.answer(unify::unify).answer(unify::prune))
+        .answer(unify::again)
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::Verdict>()
         .equation::<Equate>()
-        .rule(unify::equate)
+        .answer(unify::equate)
 }
 
 #[cfg(test)]

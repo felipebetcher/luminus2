@@ -12,7 +12,7 @@
 
 use std::cell::RefCell;
 
-use luminus_rules::{Question, Refusal, Value, ValueId, ask, refusal, rule};
+use luminus_rules::{Kept, Question, Refusal, Value, ValueId, ask, refusal, waits};
 use luminus_structures::{Id, Interner};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -318,8 +318,8 @@ const ANOTHER_TYPE: u32 = 2;
 const A_FUNCTION_UNEXPECTED: u32 = 3;
 const ANOTHER_PARAMETER: u32 = 4;
 
-#[rule]
-pub fn infer(question: Infer) -> Result<Typed, Refusal> {
+#[waits]
+pub fn infer(question: Infer, _: &Kept) -> Result<Typed, Refusal> {
     let context = question.context;
     match node(question.term) {
         TermNode::Variable(index) => Ok(typed(
@@ -377,8 +377,8 @@ pub fn infer(question: Infer) -> Result<Typed, Refusal> {
     }
 }
 
-#[rule]
-pub fn check(question: Check) -> Result<Val, Refusal> {
+#[waits]
+pub fn check(question: Check, _: &Kept) -> Result<Val, Refusal> {
     let Check {
         term,
         context,

@@ -22,7 +22,9 @@
 //!
 //! Time: O(1) for each read, besides the wait.
 
-use luminus_rules::{Fact, FactRef, Join, Once, Refusal, Value, ValueId, final_value, owned, rule};
+use luminus_rules::{
+    Fact, FactRef, Join, Once, Refusal, Value, ValueId, final_value, owned, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member};
 
@@ -328,7 +330,7 @@ impl World<'_> {
 
 /// The declaration of `global` as a reader at `clock` reads it, read by a
 /// rule: as `Reader::declaration`, the fact's `Final` where it waits.
-#[rule]
+#[waits]
 pub(crate) fn declaration_of<'w, 'b>(
     clock: Clock,
     global: Global,
@@ -345,7 +347,7 @@ pub(crate) fn declaration_of<'w, 'b>(
 
 /// All a block states of `global`, past the clock, read by a rule, the
 /// fact `fact` names where it waits (`World::reading_whole`).
-#[rule]
+#[waits]
 pub(crate) fn whole_declaration_of<'w, 'b>(
     global: Global,
     fact: fn(Member) -> MemberFact,

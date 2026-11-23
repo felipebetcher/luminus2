@@ -61,10 +61,9 @@
 
 use crate::evaluate::Reader;
 use crate::member_facts::{MemberFact, whole_declaration_of};
-use luminus_rules::Root;
-use luminus_rules::waits;
-use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
-use luminus_rules::{InRun, Region};
+use luminus_rules::{
+    Array, Feature, InRun, Question, Refusal, Region, ValueId, ask, indices, region, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::Terms;
 use luminus_terms::{
@@ -74,11 +73,10 @@ use luminus_terms::{
 
 use crate::World;
 use crate::compile_time::{chosen_type, value_form};
+use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
-use crate::features::{Here, computed};
 use crate::layout::{Inside, layout_answered};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
-use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
@@ -125,7 +123,7 @@ fn copy_of(
 
 /// The body of a definition whose value is a function that runs, with
 /// the source its terms are in.
-#[rule]
+#[waits]
 fn runs<'w, 'b>(
     global: Global,
     world: &'w World<'b>,
@@ -340,9 +338,7 @@ impl Reading {
 
 /// One step of a copy's walk.
 #[waits]
-fn walked() -> Result<(), Wrong> {
-    Ok(())
-}
+fn walked() {}
 
 /// Whether a binder of `type_`, read by `reader` in `context`, with no
 /// layout waits for the copies: a call through an instance binder, or
@@ -513,13 +509,13 @@ fn known_branch(
 /// Refuses a type of a binder in the program, read in `context` where
 /// `asked` is, with no layout: stuck at anything but variables the
 /// context says are closed. The layout is asked as its question.
-#[rule]
+#[waits]
 fn laid_out<'w, 'b>(
     asked: Asked,
     (context, type_): (Context, Value),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let refuse = move |wrong| here.refuse(wrong);
     let Some(call) = world
         .rules
@@ -531,17 +527,15 @@ fn laid_out<'w, 'b>(
     };
     let reader = here.reader_in(context);
     let read = (call, Inside::NONE, reader.under(type_));
-    let (budget, laid) = layout_answered(Some(asked), Budget::new(), read, world).await?;
+    let laid = layout_answered(read, world).await?;
     if laid.map_err(refuse)?.is_ok() {
         return Ok(());
     }
     // A call through an instance binder, as `F(n)`, is read again in each
     // copy, where `F` is known.
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(waits_for_copies(reader.in_run(region), (context, type_)))
-    };
-    let (_, waits) = computed(asked, budget, step, world).await?;
+    let waits = waits_for_copies(reader, (context, type_))
+        .await
+        .map_err(refuse)?;
     match waits {
         true => Ok(()),
         false => Err(refuse(Wrong::NoLayout)),
@@ -549,7 +543,7 @@ fn laid_out<'w, 'b>(
 }
 
 /// The copy of `global` at `arguments` stands.
-#[rule]
+#[waits]
 pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(), Refusal> {
     let store = &world.store;
     let Node::Waits {
@@ -593,7 +587,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
             Source::Imported(_) => Member::of_index(0),
         },
     };
-    let mut budget = Budget::new();
+    let region = region().await;
     // The binders, each at the copy and as declared, where its class may
     // differ: the levels the copy erases.
     let mut context = Context::EMPTY;
@@ -601,18 +595,11 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     let mut erased: Array<u32> = Array::new();
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
-        let here = Here::new(world, reading.at(world, binder.type_, context));
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(reading.binder_at_copy(
-                here.in_run(region),
-                (context, declared),
-                binder.type_,
-            ))
-        };
-        let (type_, declared_type, chosen);
-        (budget, (type_, declared_type, chosen)) =
-            computed(here.asked, budget, step, world).await?;
+        let here = Here::new(world, reading.at(world, binder.type_, context)).in_run(region);
+        let (type_, declared_type, chosen) = reading
+            .binder_at_copy(here, (context, declared), binder.type_)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         if binder.constant || chosen {
             let argument = arguments.get(index).copied();
             let given = argument.filter(|&argument| argument != store.variable(index as u32));
@@ -645,9 +632,8 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     let mut parts = Array::of([(inside, context)], world);
     while let Some(&(term, context)) = parts.read(world).last() {
         parts = parts.prefix(parts.len() - 1);
-        let here = Here::new(world, reading.at(world, term, context));
-        let step = move |root: Root<'_, 'w>| root.begin(walked());
-        (budget, ()) = computed(here.asked, budget, step, world).await?;
+        let here = Here::new(world, reading.at(world, term, context)).in_run(region);
+        walked().await;
         match block.form(term) {
             Form::Function {
                 kind,
@@ -661,13 +647,12 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let mut inner = context;
                 for index in indices(0..binders.len()) {
                     let binder = binders.get(index);
-                    let here = Here::new(world, reading.at(world, binder.type_, inner));
-                    let step = move |root: Root<'_, 'w>| {
-                        let region = root.region();
-                        root.begin(reading.evaluate(here.in_run(region), inner, binder.type_))
-                    };
-                    let type_;
-                    (budget, type_) = computed(here.asked, budget, step, world).await?;
+                    let here =
+                        Here::new(world, reading.at(world, binder.type_, inner)).in_run(region);
+                    let type_ = reading
+                        .evaluate(here, inner, binder.type_)
+                        .await
+                        .map_err(|wrong| here.refuse(wrong))?;
                     let hold = hold_of(
                         here.asked,
                         (type_, inner, binder.mark, Standing::Runs),
@@ -691,18 +676,11 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let reader = here.reader_in(context);
                 // The definition the callee names, as written: its head
                 // opened would be the function it is.
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(reading.call_read(
-                        (here.in_run(region), reader.in_run(region)),
-                        context,
-                        (function, arguments),
-                    ))
-                };
                 let (written, callee, values) = {
-                    let (spent, (written, callee, values)) =
-                        computed(here.asked, budget, step, world).await?;
-                    budget = spent;
+                    let (written, callee, values) = reading
+                        .call_read((here, reader), context, (function, arguments))
+                        .await
+                        .map_err(|wrong| here.refuse(wrong))?;
                     (written, callee, Array::of(values, world))
                 };
                 let named = match store.node(written) {
@@ -717,12 +695,9 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     } if store.list(arguments).is_empty() => Some((global, instance)),
                     _ => None,
                 };
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(callee_type(reader.in_run(region), context, (callee, named)))
-                };
-                let type_;
-                (budget, type_) = computed(here.asked, budget, step, world).await?;
+                let type_ = callee_type(reader, context, (callee, named))
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?;
                 // A callee whose binders are not known: what it is given
                 // is walked as code.
                 let Some((kind, closure)) = type_ else {
@@ -735,11 +710,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     // A call of a function the checker runs is computed.
                     Kind::Checked => {
                         if !own {
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin(reading.call_formed(here.in_run(region), context, term))
-                            };
-                            (budget, ()) = computed(here.asked, budget, step, world).await?;
+                            reading
+                                .call_formed(here, context, term)
+                                .await
+                                .map_err(|wrong| here.refuse(wrong))?;
                         }
                         continue;
                     }
@@ -754,21 +728,14 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         parts = parts.with((argument, context), world);
                         continue;
                     }
-                    let here = Here::new(world, reading.at(world, argument, context));
+                    let here =
+                        Here::new(world, reading.at(world, argument, context)).in_run(region);
                     let (key, mark) = binder_of(world, closure, index);
                     let before = values.prefix(index + 1);
-                    let step = move |root: Root<'_, 'w>| {
-                        let region = root.region();
-                        root.begin({
-                            argument_chosen(
-                                (here.in_run(region), reader.in_run(region)),
-                                (closure, before, index),
-                                (key, own),
-                            )
-                        })
-                    };
-                    let (type_, chosen);
-                    (budget, (type_, chosen)) = computed(here.asked, budget, step, world).await?;
+                    let (type_, chosen) =
+                        argument_chosen((here, reader), (closure, before, index), (key, own))
+                            .await
+                            .map_err(|wrong| here.refuse(wrong))?;
                     if chosen {
                         instances = instances.with(Some(values.read(world)[index]), world);
                         continue;
@@ -801,10 +768,9 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     Some((Declaration::Definition { .. }, _)) if runs_named => {
                         // Instance arguments that name a variable wait
                         // for the copies of this definition.
-                        let step =
-                            move |root: Root<'_, 'w>| root.begin(instances_known(world, instances));
-                        let known;
-                        (budget, known) = computed(here.asked, budget, step, world).await?;
+                        let known = instances_known(world, instances)
+                            .await
+                            .map_err(|wrong| here.refuse(wrong))?;
                         if !known {
                             continue;
                         }
@@ -835,19 +801,13 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         for index in indices(0..given) {
                             let (_, mark) = binder_of(world, closure, index);
                             let (at, before) = (values.prefix(index), variables);
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin({
-                                    binder_as_declared(
-                                        (here.in_run(region), reader.in_run(region)),
-                                        closure,
-                                        (at, as_declared, before),
-                                    )
-                                })
-                            };
-                            let (at_copy, declared_type);
-                            (budget, (at_copy, declared_type)) =
-                                computed(here.asked, budget, step, world).await?;
+                            let (at_copy, declared_type) = binder_as_declared(
+                                (here, reader),
+                                closure,
+                                (at, as_declared, before),
+                            )
+                            .await
+                            .map_err(|wrong| here.refuse(wrong))?;
                             if !matches!(mark, Some(Class::Ghost | Class::Tracked)) {
                                 let hold = hold_of(
                                     here.asked,
@@ -881,16 +841,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 parts = parts.with((scrutinee, context), world);
                 let reader = here.reader_in(context);
                 let refuse = move |wrong| here.refuse(wrong);
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(reading.head_of(
-                        (here.in_run(region), reader.in_run(region)),
-                        context,
-                        scrutinee,
-                    ))
-                };
-                let value;
-                (budget, value) = computed(here.asked, budget, step, world).await?;
+                let value = reading
+                    .head_of((here, reader), context, scrutinee)
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?;
                 let arms = branches.len() + usize::from(default.is_some());
                 if let Node::Waits {
                     head: Head::Variable(level),
@@ -928,12 +882,9 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     }
                     continue;
                 }
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(named_closed(world, region, context, value))
-                };
-                let closed;
-                (budget, closed) = computed(here.asked, budget, step, world).await?;
+                let closed = named_closed(world, region, context, value)
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
                     let form = block.branch_form(branch);
                     let inner = bind_names(world, context, form.names.len(), &[], closed);
@@ -946,7 +897,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let mut cursor = statements.start().word();
                 while let Some((statement, next)) = statements.read(statements.at(cursor)) {
                     cursor = next.word();
-                    let here = Here::new(world, reading.at(world, term, inner));
+                    let here = Here::new(world, reading.at(world, term, inner)).in_run(region);
                     let reader = here.reader_in(inner);
                     match statement {
                         SequenceStatement::Bind {
@@ -956,30 +907,19 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                             value,
                             ..
                         } => {
-                            let here = Here::new(world, reading.at(world, type_, inner));
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin(reading.bound_read(
-                                    here.in_run(region),
-                                    inner,
-                                    (type_, value),
-                                ))
-                            };
-                            let (declared, bound);
-                            (budget, (declared, bound)) =
-                                computed(here.asked, budget, step, world).await?;
+                            let here =
+                                Here::new(world, reading.at(world, type_, inner)).in_run(region);
+                            let (declared, bound) = reading
+                                .bound_read(here, inner, (type_, value))
+                                .await
+                                .map_err(|wrong| here.refuse(wrong))?;
                             if constant {
                                 if !own {
-                                    let at = Here::new(world, reading.at(world, value, inner));
-                                    let step = move |root: Root<'_, 'w>| {
-                                        let region = root.region();
-                                        root.begin(value_form(
-                                            at.reader().in_run(region),
-                                            bound,
-                                            Some(declared),
-                                        ))
-                                    };
-                                    (budget, ()) = computed(at.asked, budget, step, world).await?;
+                                    let at = Here::new(world, reading.at(world, value, inner))
+                                        .in_run(region);
+                                    value_form(at.reader(), bound, Some(declared))
+                                        .await
+                                        .map_err(|wrong| at.refuse(wrong))?;
                                 }
                                 inner = world.bind_variable(
                                     inner,
@@ -1000,18 +940,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         SequenceStatement::Open { value, names } => {
                             parts = parts.with((value, inner), world);
                             let count = names.len();
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin({
-                                    reading.opened_fields(
-                                        (here.in_run(region), reader.in_run(region)),
-                                        inner,
-                                        (value, count),
-                                    )
-                                })
-                            };
-                            let fields;
-                            (budget, fields) = computed(here.asked, budget, step, world).await?;
+                            let fields = reading
+                                .opened_fields((here, reader), inner, (value, count))
+                                .await
+                                .map_err(|wrong| here.refuse(wrong))?;
                             inner = bind_names(world, inner, names.len(), &fields, false);
                         }
                         SequenceStatement::Take {
@@ -1024,16 +956,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                             ..
                         } => {
                             parts = parts.with((value, inner), world);
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin(reading.head_of(
-                                    (here.in_run(region), reader.in_run(region)),
-                                    inner,
-                                    value,
-                                ))
-                            };
-                            let taken;
-                            (budget, taken) = computed(here.asked, budget, step, world).await?;
+                            let taken = reading
+                                .head_of((here, reader), inner, value)
+                                .await
+                                .map_err(|wrong| here.refuse(wrong))?;
                             let rigid = reader.rigid_parts(taken).map(|(global, _, arguments)| {
                                 (global, Array::of(arguments, world))
                             });
@@ -1081,13 +1007,9 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                     break;
                                 }
                                 None => {
-                                    let step = move |root: Root<'_, 'w>| {
-                                        let region = root.region();
-                                        root.begin(named_closed(world, region, inner, taken))
-                                    };
-                                    let closed;
-                                    (budget, closed) =
-                                        computed(here.asked, budget, step, world).await?;
+                                    let closed = named_closed(world, region, inner, taken)
+                                        .await
+                                        .map_err(|wrong| here.refuse(wrong))?;
                                     for branch in
                                         others.iter().map(|(_, branch)| branch).chain(default)
                                     {
@@ -1104,17 +1026,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                             type_, value, ends, ..
                         } => {
                             let outer = inner;
-                            let step = move |root: Root<'_, 'w>| {
-                                let region = root.region();
-                                root.begin(reading.joined(
-                                    (here.in_run(region), reader.in_run(region)),
-                                    outer,
-                                    (type_, ends),
-                                ))
-                            };
-                            let (at_value, after);
-                            (budget, (at_value, after)) =
-                                computed(here.asked, budget, step, world).await?;
+                            let (at_value, after) = reading
+                                .joined((here, reader), outer, (type_, ends))
+                                .await
+                                .map_err(|wrong| here.refuse(wrong))?;
                             parts = parts.with((value, at_value), world);
                             inner = after;
                         }
@@ -1142,7 +1057,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
 
 /// The own reading of `member` of the block in work, where it is a
 /// definition that runs.
-#[rule]
+#[waits]
 pub(crate) fn own_copy<'w, 'b>(
     member: Member,
     world: &'w World<'b>,

@@ -28,7 +28,7 @@ pub use freezing::Fault;
 pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
-use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Shareable, Stage, Uses, Verb};
+use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Runs, Stage, Uses, Verb};
 use luminus_structures::{Id, Map, OrderList, Queue, Slots};
 
 use names::Names;
@@ -58,7 +58,7 @@ pub struct Counts {
     pub answered_at_once: u64,
 }
 
-pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
+pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     rules: R,
     /// What the rules share.
     world: &'w W,
@@ -158,7 +158,7 @@ pub enum Ending {
     Faulted,
 }
 
-impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The conductor (Machine.v `conductor`): each block's question asked
     /// once, in the order given, by a task in a space of the block's own,
     /// with the rules run in `world`.

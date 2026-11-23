@@ -10,10 +10,7 @@
 use crate::values::Closure;
 use crate::values::Instance;
 use crate::values::Values as ValueList;
-use luminus_rules::InRun;
-use luminus_rules::Root;
-use luminus_rules::waits;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, require, rule};
+use luminus_rules::{Array, Feature, InRun, Refusal, ask, indices, region, require, waits};
 use luminus_terms::{Class, Declaration, Default, Form};
 
 use crate::World;
@@ -22,26 +19,24 @@ use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{constructor_binders, record_binders};
-use crate::features::{Head, Here, computed, evaluated, head_of, stepped};
+use crate::features::{Head, Here, evaluated, head_of};
 use crate::questions::{Check, Infer};
 use crate::values::{Global, Level, Node, Value};
-use crate::waiting::Budget;
 use crate::world::{Asked, Standing, Typed, Wrong};
 
 pub struct Tuples;
 impl Feature for Tuples {}
 
-#[rule]
+#[waits]
 pub(crate) fn infer_tuple_type<'w, 'b>(
     question: Infer,
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let Form::TupleType { binders } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let mut budget = Budget::new();
     let mut parts = Parts::default();
     let mut levels: Array<Level> = Array::new();
     let mut context = asked.context;
@@ -57,15 +52,10 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                here.in_run(region)
-                    .type_written(type_type, (context, binder.type_)),
-            )
-        };
-        let (level, type_);
-        (budget, (level, type_)) = computed(asked, budget, step, world).await?;
+        let (level, type_) = here
+            .type_written(type_type, (context, binder.type_))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
@@ -94,10 +84,10 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
     answer(asked, (parts, sort), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let expected = asked.expected.expect("a question to check names a type");
     let Form::Tuple { fields } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
@@ -113,31 +103,19 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
     // A tuple type, or a proof of an equality that stands for a record:
     // its fields are the record's (`language/theory.md`, Conversion and
     // equality, the rows).
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(fields_expected(
-            here.in_run(region),
-            reader.in_run(region),
-            (expected, expected_head),
-        ))
-    };
-    let (mut budget, record) = {
-        let (budget, record) = computed(asked, Budget::new(), step, world).await?;
-        let record =
-            record.map(|record| record.map(|(closure, given)| (closure, Array::of(given, world))));
-        (budget, record)
-    };
+    let record = fields_expected(here, reader, (expected, expected_head))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
+        .map(|record| record.map(|(closure, given)| (closure, Array::of(given, world))));
     let Some(record) = record else {
         return Err(mismatch());
     };
     let (closure, given) = match record {
         Some(record) => record,
         None if fields.is_empty() => {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(no_field_record(reader.in_run(region), expected_head))
-            };
-            let (_, no_field) = computed(asked, budget, step, world).await?;
+            let no_field = no_field_record(reader, expected_head)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
             return match no_field {
                 true => answer(asked, (Parts::default(), expected), world).await,
                 false => Err(mismatch()),
@@ -159,16 +137,10 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
     };
     for index in indices(0..fields.len()) {
         let field = fields.get(index);
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                reader
-                    .in_run(region)
-                    .binder_type(closure, values.read(world)),
-            )
-        };
-        let type_;
-        (budget, type_) = computed(asked, budget, step, world).await?;
+        let type_ = reader
+            .binder_type(closure, values.read(world))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         let mark = world.binder_mark(closure, first + index);
         let erased = here.uncounted() || mark == Some(Class::Ghost);
         let typed = {
@@ -193,20 +165,19 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
             at,
         };
         parts = place(asked, (parts, typed, stands), world).await?;
-        let value;
-        (budget, value) = evaluated(asked, budget, (asked.context, field), world).await?;
+        let value = evaluated(asked, (asked.context, field), world).await?;
         values = values.with(value, world);
     }
     answer(asked, (parts, expected), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn infer_projection<'w, 'b>(
     question: Infer,
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let Form::Projection { value, field } = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -217,8 +188,7 @@ pub(crate) fn infer_projection<'w, 'b>(
     };
     let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();
-    let (mut budget, whole) =
-        evaluated(asked, Budget::new(), (asked.context, value), world).await?;
+    let whole = evaluated(asked, (asked.context, value), world).await?;
     // The binders the fields are read from, and the values they are
     // read under before the first field: none for a tuple type, the
     // parameters of the type, under the binders of the constructor the
@@ -231,17 +201,8 @@ pub(crate) fn infer_projection<'w, 'b>(
             arguments,
         } => {
             let head = head_of(asked, (whole, Head::Weak), world).await?;
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(whole_binders(
-                    here.in_run(region),
-                    reader.in_run(region),
-                    head,
-                    (global, instance, arguments),
-                ))
-            };
-            let (spent, (closure, before)) = stepped(asked, budget, step, world).await?;
-            budget = spent;
+            let (closure, before) =
+                whole_binders(here, reader, head, (global, instance, arguments)).await?;
             (closure, Array::of(before, world))
         }
         _ => return Err(here.refuse(Wrong::Malformed)),
@@ -249,16 +210,9 @@ pub(crate) fn infer_projection<'w, 'b>(
     if before.len() + field as usize >= reader.binders(closure) {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(field_type(
-            reader.in_run(region),
-            (whole, field),
-            closure,
-            before,
-        ))
-    };
-    let (_, field_type) = computed(asked, budget, step, world).await?;
+    let field_type = field_type(reader, (whole, field), closure, before)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     // A field of a proof is read only where it is a proposition.
     let reading = Reading {
         whole: type_,

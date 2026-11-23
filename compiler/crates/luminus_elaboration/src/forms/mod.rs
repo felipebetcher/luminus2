@@ -13,7 +13,7 @@
 use std::any::TypeId;
 
 use luminus_checker::{Scope, Wrong};
-use luminus_rules::{Cell, Feature, Refusal, Rules, rule};
+use luminus_rules::{Cell, Feature, Refusal, Rules, waits};
 use luminus_syntax::{Node, NodeKind, Statement, Token};
 use luminus_terms::Term;
 
@@ -110,7 +110,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
     rules: impl Rules<'w, Elaborating<'b>>,
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
-        .feature::<Forms, _>(|forms| forms.rule(unwritten))
+        .feature::<Forms, _>(|forms| forms.answer(unwritten))
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)
         .feature::<mentions::Mentions, _>(mentions::listed)
@@ -119,7 +119,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
 }
 
 /// A form no rule reads yet: refused with its name.
-#[rule]
+#[waits]
 pub(crate) fn unwritten<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -202,7 +202,7 @@ impl<'b> Elaborating<'b> {
 /// A hole for `node`, read as `reading`, of `at`'s statement, at `scope`
 /// with the names `locals`, of the type `typed` says; and its mention
 /// where it stands.
-#[rule]
+#[waits]
 pub(crate) fn part<'w, 'b>(
     at: At<'b>,
     (node, reading): (Node, Reading),
@@ -230,7 +230,7 @@ pub(crate) fn part<'w, 'b>(
 /// at `scope` with the names `locals`: a type hole for each, under the
 /// binders before it. The binders, and the scope and the names under all
 /// of them.
-#[rule]
+#[waits]
 pub(crate) fn binders<'w, 'b>(
     at: At<'b>,
     nodes: luminus_rules::Array<Node>,
@@ -322,7 +322,7 @@ pub(crate) fn class_of(mark: luminus_syntax::Mark) -> luminus_terms::Class {
 
 /// A kind hole: the kind of a function or a function type that writes no
 /// mark, which the checker's rule finds.
-#[rule]
+#[waits]
 pub(crate) fn kind_hole<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
     let _ = world;
     Ok(luminus_rules::hole().await)
@@ -332,7 +332,7 @@ pub(crate) fn kind_hole<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Cell, Refu
 /// statement leaves out, at `scope` with the names `locals`, with a type
 /// hole made with it; and its mention where it stands. Unification
 /// decides it.
-#[rule]
+#[waits]
 pub(crate) fn left_out<'w, 'b>(
     at: At<'b>,
     (call, binder): (Node, u32),

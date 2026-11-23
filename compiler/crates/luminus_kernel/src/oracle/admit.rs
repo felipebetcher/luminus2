@@ -569,9 +569,11 @@ impl<'s> Reading<'s> for &'s Block {
 
 /// How an admission makes who reads its block, and what it gives back
 /// of it once the walk ends.
-pub(crate) trait MakeReading: Copy + luminus_structures::Shareable {
+pub(crate) trait MakeReading:
+    Copy + luminus_structures::Shareable + luminus_rules::HoldsNoRegion
+{
     type Reading<'b>: Reading<'b>;
-    type Answers: luminus_structures::Shareable;
+    type Answers: luminus_structures::Shareable + luminus_rules::HoldsNoRegion;
 
     fn make(self, block: &Block) -> Self::Reading<'_>;
 

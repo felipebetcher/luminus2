@@ -26,36 +26,35 @@
 //! Time: the goal's binders, the reading, once more for each round of
 //! `depth`s it wants, and the check of the certificate. Space: the problem read.
 
-use luminus_rules::Root;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
-use luminus_rules::{Chain, FrozenMap, InRun, waits};
+use luminus_rules::{
+    Array, Chain, Feature, FrozenMap, InRun, Refusal, ask, indices, region, waits,
+};
 use luminus_terms::arithmetic::Certificate;
 use luminus_terms::{Form, Judgment, Term};
 
 use crate::World;
 use crate::certificate::refutes;
 use crate::evaluate::Reader;
+use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::properties::judgments::Judged;
 use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
-use crate::features::{Here, computed};
 use crate::propositions::judgment_goal;
 use crate::questions::Infer;
 use crate::reading::{Hole, Wanted};
 use crate::values::{Node, Value, Values};
-use crate::waiting::Budget;
 use crate::world::{Context, Typed, Wrong};
 
 pub struct Decided;
 impl Feature for Decided {}
 
-#[rule]
+#[waits]
 pub(crate) fn infer_decided<'w, 'b>(
     question: Infer,
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let Form::Decided {
         goal,
         locals,
@@ -72,30 +71,19 @@ pub(crate) fn infer_decided<'w, 'b>(
     let goal_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader_in(Context::EMPTY);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(goal_opened(
-            here.in_run(region),
-            reader.in_run(region),
-            (goal_type, goal),
-            locals,
-        ))
-    };
-    let (mut budget, (goal, opened, judgment)) =
-        computed(asked, Budget::new(), step, world).await?;
+    let (goal, opened, judgment) = goal_opened(here, reader, (goal_type, goal), locals)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let Some((judgment, part)) = judgment else {
         // What each type a `depth` reads reaches is asked where the
         // reading wants it, and the hole read again. Each answer is
         // kept as its word, in the order given.
         let mut depths: Array<(Value, u64)> = Array::new();
         loop {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(refuted(reader.in_run(region), opened, certificate, depths))
-            };
             let wanted = {
-                let (spent, wanted) = computed(asked, budget, step, world).await?;
-                budget = spent;
+                let wanted = refuted(reader, opened, certificate, depths)
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?;
                 let at = |Wanted { of, bound }: Wanted| {
                     let context = bound.iter().fold(opened.context, |context, type_| {
                         world.bind(context, *type_, None)

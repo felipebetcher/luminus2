@@ -7,7 +7,7 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Refusal, Value as _, ValueId};
-use luminus_structures::{Arena, Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
+use luminus_structures::{Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read as _, Term};
 
 use crate::computation::Rules;
@@ -73,7 +73,7 @@ pub struct World<'b> {
     /// the block's fact (`table.rs`).
     pub(crate) told_sets: InternedSets<crate::table::Told>,
     /// The table of the block's levels, once found (`table.rs`).
-    pub(crate) tables: Arena<crate::table::Table>,
+    pub(crate) tables: Interned<crate::table::Table>,
     /// The layouts asked and found (`layout.rs`).
     pub(crate) layouts: crate::layout::Tables,
     /// The properties of types asked (`features/properties`).
@@ -86,8 +86,6 @@ pub struct World<'b> {
     pub(crate) rows: crate::equality::Rows,
     /// The rows of the table of known names (`features/known.rs`).
     pub(crate) known_rows: crate::features::known::Rows,
-    /// What the computations did, for the measure.
-    pub(crate) computed: crate::waiting::Computed,
 }
 
 // The rules share the world by `&`, so all it holds is `Shareable`: what
@@ -157,14 +155,13 @@ impl<'b> World<'b> {
             import_ways: Interned::new(),
             import_way_of: Filled::new(),
             told_sets: InternedSets::new(),
-            tables: Arena::new(),
+            tables: Interned::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
             kept: Kept::new(),
             rows: crate::equality::Rows::default(),
             known_rows: crate::features::known::Rows::new(),
-            computed: crate::waiting::Computed::default(),
         };
         world.rules = Rules::read(&world);
         world

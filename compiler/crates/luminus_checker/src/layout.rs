@@ -13,9 +13,9 @@
 //! around it (`Inside`): a field that, as its `type` declares it, holds
 //! one of them not behind an address holds itself by value and is stuck,
 //! as is a question that asks itself. The rule asks each answer where
-//! the level reads it, and goes on with it: a computation of a step that
-//! reads an answer not given yet waits there, and is taken up once it is
-//! given (`waiting.rs`, `head_answered`, `driven`).
+//! the level reads it, and goes on with it: a computation that reads an
+//! answer not given yet waits there, and is taken up once it is given
+//! (`waiting.rs`).
 //!
 //! **The call.** `layout` is a declared function the block states
 //! (`Known::Layout`); a call of it at a type is computed where a head is
@@ -82,11 +82,12 @@
 //! once each, and the run left out found in O(k log k) for `k` values put
 //! out. Space: one value for each node, and one answer for each type.
 
-use luminus_rules::Root;
-use luminus_rules::{Array, Feature, Question, Refusal, Value as _, ValueId, indices, rule};
+use luminus_rules::{
+    Array, Chain, Feature, FrozenArray, InRun, Question, Refusal, Spent, Value as _, ValueId,
+    indices, region, waits,
+};
 
 use crate::features::properties::Answered;
-use luminus_rules::{Chain, FrozenArray, InRun, Spent, waits};
 use luminus_structures::{Handle, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Table};
 
@@ -98,8 +99,8 @@ use crate::member_facts::declaration_of;
 use crate::number_values::NumberType;
 use crate::reading::Hole;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value};
-use crate::waiting::{Budget, Wanted, answer_of, driven, head_answered};
-use crate::world::{Asked, Wrong};
+use crate::waiting::{Computing, Wanted, answer_of, passed};
+use crate::world::Wrong;
 
 /// The bytes of a word of the target.
 const WORD: u64 = 8;
@@ -379,7 +380,7 @@ pub(crate) type Found = Result<Laid, Stuck>;
 
 /// The layout of the type `question` asks, one level: each answer the
 /// level reads is asked where it reads it, and the level goes on with it.
-#[rule]
+#[waits]
 pub(crate) fn laid_out<'w, 'b>(question: Laying, world: &'w World<'b>) -> Result<LaidOut, Refusal> {
     let asked = *world.layouts.asked.get(question.0);
     let laid = level(asked, world).await?;
@@ -390,40 +391,35 @@ pub(crate) fn laid_out<'w, 'b>(question: Laying, world: &'w World<'b>) -> Result
 
 /// The layout of the type `read` reads, inside a record, as its question
 /// answers it: the type's weak head read, then its question asked.
-#[rule]
+#[waits]
 pub(crate) fn layout_answered<'w, 'b>(
-    at: Option<Asked>,
-    budget: Budget,
     (call, inside, read): ((Global, Instance), Inside, ReadUnder<Value>),
     world: &'w World<'b>,
-) -> Result<(Budget, Result<Found, Wrong>), Refusal> {
-    let (budget, type_) = head_answered(at, budget, read, world).await?;
-    let type_ = match type_ {
+) -> Result<Result<Found, Wrong>, Refusal> {
+    let region = region().await;
+    let reader = Reader::of(world, read).in_run(region);
+    let type_ = match passed(reader.weak_head(read.subject).await)? {
         Ok(type_) => type_,
-        Err(wrong) => return Ok((budget, Err(wrong))),
+        Err(wrong) => return Ok(Err(wrong)),
     };
-    let laying = Reader::of(world, read).laying(call, inside, type_);
+    let at = region.state(|computing: &mut Computing| computing.at);
+    let laying = reader.laying(call, inside, type_);
     let answer = answer_of(at, Wanted::Layout(laying), world).await?;
-    Ok((budget, Ok(world.laid(answer))))
+    Ok(Ok(world.laid(answer)))
 }
 
 /// One level of the layout `asked` asks.
-#[rule]
+#[waits]
 fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let reader = Reader::of(world, asked.read);
+    let reader = Reader::of(world, asked.read).in_run(region().await);
     let call = asked.call;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).layout_words(call))
-    };
-    let (budget, words) = driven(None, Budget::new(), step, world).await?;
+    let words = reader.layout_words(call).await;
     let Some(found) = words.map_err(fault)? else {
         return Ok(Err(Stuck));
     };
     let words = reader.words(call, asked.inside, found);
-    let (budget, type_) = head_answered(None, budget, asked.read, world).await?;
-    let type_ = type_.map_err(fault)?;
+    let type_ = passed(reader.weak_head(asked.read.subject).await)?.map_err(fault)?;
     let store = &world.store;
     if let Node::Sort { .. } = store.node(type_) {
         return Ok(Ok(reader.empty(words, true)));
@@ -449,7 +445,7 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
             )));
         }
         Node::TupleType(closure) => {
-            record(reader, budget, words, closure, (Array::new(), None), world).await?
+            record(reader, words, closure, (Array::new(), None), world).await?
         }
         _ => {
             let applied = reader.applied(type_).map(|(global, instance, arguments)| {
@@ -457,41 +453,34 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
             });
             match applied {
                 Some((global, instance, arguments)) => {
-                    former(reader, budget, words, (global, instance), arguments, world).await?
+                    former(reader, words, (global, instance), arguments, world).await?
                 }
                 None => return Ok(Err(Stuck)),
             }
         }
     };
-    Ok(laid.1)
+    Ok(laid)
 }
 
 /// The layout of a former applied to its arguments.
-#[rule]
+#[waits]
 fn former<'w, 'b>(
-    reader: Reader<'w, 'b, ()>,
-    budget: Budget,
+    reader: Reader<'w, 'b>,
     words: Words<'w>,
     (global, instance): (Global, Instance),
     arguments: Array<Value>,
     world: &'w World<'b>,
-) -> Result<(Budget, Found), Refusal> {
+) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     match reader.known(global) {
         Some(Known::FixedInteger { .. }) => {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(reader.in_run(region).fixed_integer(
-                    words,
-                    (global, instance),
-                    arguments.read(world),
-                ))
-            };
-            let (budget, laid) = driven(None, budget, step, world).await?;
-            return Ok((budget, laid.map_err(fault)?));
+            let laid = reader
+                .fixed_integer(words, (global, instance), arguments.read(world))
+                .await;
+            return laid.map_err(fault);
         }
         Some(Known::Former { table, .. }) => {
-            return table_row(reader, budget, words, table, arguments, world).await;
+            return table_row(reader, words, table, arguments, world).await;
         }
         _ => {}
     }
@@ -503,7 +492,7 @@ fn former<'w, 'b>(
     ))) = declaration_of(reader.clock, global, world).await?
     else {
         // A declared type the table does not hold.
-        return Ok((budget, Err(Stuck)));
+        return Ok(Err(Stuck));
     };
     let words = reader.within(words, global);
     let constructors = world.source(global.source).constructors(global.member);
@@ -513,76 +502,58 @@ fn former<'w, 'b>(
     };
     let former = (global, instance, parameters as usize);
     match constructors.len() {
-        0 => Ok((budget, Ok(reader.empty(words, false)))),
+        0 => Ok(Ok(reader.empty(words, false))),
         1 => {
             let only = constructor(0);
-            constructor_record(reader, budget, words, former, only, arguments, world).await
+            constructor_record(reader, words, former, only, arguments, world).await
         }
         count => {
-            let mut budget = budget;
             let mut built = Array::new();
             for index in indices(0..count) {
                 let each = constructor(index);
-                let can;
-                (budget, can) = built_at(reader, budget, former, each, arguments, world).await?;
+                let can = built_at(reader, former, each, arguments, world).await?;
                 built = built.with(can, world);
             }
             let built = built.read(world);
             match built.iter().filter(|built| **built).count() {
-                0 => return Ok((budget, Ok(reader.empty(words, false)))),
+                0 => return Ok(Ok(reader.empty(words, false))),
                 1 => {
                     let alone = built
                         .iter()
                         .position(|built| *built)
                         .ok_or_else(|| fault(Wrong::Malformed))?;
                     let alone = constructor(alone);
-                    return constructor_record(
-                        reader, budget, words, former, alone, arguments, world,
-                    )
-                    .await;
+                    return constructor_record(reader, words, former, alone, arguments, world)
+                        .await;
                 }
                 _ => {}
             }
             let mut records = Array::new();
             for index in indices(0..count) {
                 let each = constructor(index);
-                let record;
-                (budget, record) =
-                    constructor_record(reader, budget, words, former, each, arguments, world)
-                        .await?;
-                match record {
+                match constructor_record(reader, words, former, each, arguments, world).await? {
                     Ok(record) => records = records.with(record, world),
-                    Err(Stuck) => return Ok((budget, Err(Stuck))),
+                    Err(Stuck) => return Ok(Err(Stuck)),
                 }
             }
             let clock = reader.clock;
-            let step = move |root: Root<'_, 'w>| {
-                let reader = reader.in_run(root.region());
-                root.begin(crate::features::properties::class::needs_tag(
-                    reader,
-                    clock,
-                    (global, instance),
-                ))
-            };
-            let (budget, needs_tag) = driven(None, budget, step, world).await?;
-            Ok((
-                budget,
-                reader.choices(words, records.read(world), needs_tag.map_err(fault)?, tag),
-            ))
+            let needs_tag =
+                crate::features::properties::class::needs_tag(reader, clock, (global, instance))
+                    .await;
+            Ok(reader.choices(words, records.read(world), needs_tag.map_err(fault)?, tag))
         }
     }
 }
 
 /// The row of a former of the backend's table at its arguments.
-#[rule]
+#[waits]
 fn table_row<'w, 'b>(
-    reader: Reader<'w, 'b, ()>,
-    budget: Budget,
+    reader: Reader<'w, 'b>,
     words: Words<'w>,
     table: Option<Table>,
     arguments: Array<Value>,
     world: &'w World<'b>,
-) -> Result<(Budget, Found), Refusal> {
+) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let store = &world.store;
     let arguments = arguments.read(world);
@@ -601,19 +572,18 @@ fn table_row<'w, 'b>(
         }
         (Some(Table::Array), 2) => {
             let (held, count) = (arguments[0], arguments[1]);
-            let (budget, count_head) =
-                head_answered(None, budget, reader.under(count), world).await?;
+            let count_head = passed(reader.weak_head(count).await)?;
             let Node::Natural { magnitude, .. } = store.node(count_head.map_err(fault)?) else {
-                return Ok((budget, Err(Stuck)));
+                return Ok(Err(Stuck));
             };
             let Some(count_word) = natural::to_word(store.words(magnitude)) else {
-                return Ok((budget, Err(Stuck)));
+                return Ok(Err(Stuck));
             };
             let read = (words.call, words.inside, reader.under(held));
-            let (budget, element) = layout_answered(None, budget, read, world).await?;
+            let element = layout_answered(read, world).await?;
             let element = match element.map_err(fault)? {
                 Ok(element) => element,
-                Err(Stuck) => return Ok((budget, Err(Stuck))),
+                Err(Stuck) => return Ok(Err(Stuck)),
             };
             let laid = match element.size.checked_mul(count_word) {
                 Some(size) => Ok(Laid {
@@ -628,26 +598,22 @@ fn table_row<'w, 'b>(
                 }),
                 None => Err(Stuck),
             };
-            return Ok((budget, laid));
+            return Ok(laid);
         }
         (Some(Table::Unaligned), 1) => {
             let read = (words.call, words.inside, reader.under(arguments[0]));
-            let (budget, inner) = layout_answered(None, budget, read, world).await?;
+            let inner = layout_answered(read, world).await?;
             let laid = inner.map_err(fault)?.map(|inner| Laid {
                 value: reader.node(words.layout, LayoutLink::Unaligned as usize, &[inner.value]),
                 size: inner.size,
                 align: 1,
                 niche: inner.niche,
             });
-            return Ok((budget, laid));
+            return Ok(laid);
         }
         (Some(Table::Float), 1) => {
             let precision = arguments[0];
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(reader.in_run(region).head_constructor_number(precision))
-            };
-            let (budget, number) = driven(None, budget, step, world).await?;
+            let number = reader.head_constructor_number(precision).await;
             let laid = match number.map_err(fault)? {
                 Some(0) => {
                     Ok(reader.scalar(words, ScalarKind::Number as usize, Some(false), 4, None))
@@ -657,32 +623,27 @@ fn table_row<'w, 'b>(
                 }
                 _ => Err(Stuck),
             };
-            return Ok((budget, laid));
+            return Ok(laid);
         }
         _ => Err(Stuck),
     };
-    Ok((budget, laid))
+    Ok(laid)
 }
 
 /// Whether a constructor of a `type` at its arguments can be built: the
 /// property `Built` of each of its fields, asked in turn.
-#[rule]
+#[waits]
 fn built_at<'w, 'b>(
-    reader: Reader<'w, 'b, ()>,
-    budget: Budget,
+    reader: Reader<'w, 'b>,
     (_, instance, parameters): (Global, Instance, usize),
     constructor: Global,
     arguments: Array<Value>,
     world: &'w World<'b>,
-) -> Result<(Budget, bool), Refusal> {
+) -> Result<bool, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).declared_type(constructor, instance))
-    };
-    let (mut budget, declared) = driven(None, budget, step, world).await?;
+    let declared = reader.declared_type(constructor, instance).await;
     let Node::FunctionType { closure, .. } = world.store.node(declared.map_err(fault)?) else {
-        return Ok((budget, true));
+        return Ok(true);
     };
     let Some(given) = arguments.read(world).get(..parameters) else {
         return Err(fault(Wrong::Malformed));
@@ -690,84 +651,71 @@ fn built_at<'w, 'b>(
     let mut inner = reader;
     let mut values = Array::of(given.iter().copied(), world);
     for _ in indices(parameters..reader.binders(closure)) {
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                inner
-                    .in_run(region)
-                    .binder_type(closure, values.read(world)),
-            )
-        };
-        let type_;
-        (budget, type_) = driven(None, budget, step, world).await?;
-        let type_ = type_.map_err(fault)?;
+        let type_ = inner
+            .binder_type(closure, values.read(world))
+            .await
+            .map_err(fault)?;
         let question = world.property(Property::Built, type_, inner.context, inner.clock);
         if Answered::of(answer_of(None, Wanted::Property(question), world).await?).0 == 0 {
-            return Ok((budget, false));
+            return Ok(false);
         }
         let (inside, variable) = inner.bound(type_);
         inner = inside;
         values = values.with(variable, world);
     }
-    Ok((budget, true))
+    Ok(true)
 }
 
 /// The record of a constructor of a `type` at its arguments, each
 /// field's class read at the parameters as declared.
-#[rule]
+#[waits]
 fn constructor_record<'w, 'b>(
-    reader: Reader<'w, 'b, ()>,
-    budget: Budget,
+    reader: Reader<'w, 'b>,
     words: Words<'w>,
     former: (Global, Instance, usize),
     constructor: Global,
     arguments: Array<Value>,
     world: &'w World<'b>,
-) -> Result<(Budget, Found), Refusal> {
+) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).declared_fields(
-            former,
-            constructor,
-            arguments.read(world),
-        ))
-    };
-    let (budget, declared) = driven(None, budget, step, world).await?;
+    let declared = reader
+        .declared_fields(former, constructor, arguments.read(world))
+        .await;
     let declared = declared
         .map_err(fault)?
         .map(|(closure, given, (at, declared))| {
-            let declared = (Reader::of(world, at), Array::of(declared, world));
+            let declared = (
+                Reader::of(world, at).in_run(reader.region),
+                Array::of(declared, world),
+            );
             (closure, (Array::of(given, world), Some(declared)))
         });
     match declared {
         // A constructor of no binder is a record of no field.
-        None => Ok((budget, Ok(reader.empty(words, false)))),
-        Some((closure, given)) => record(reader, budget, words, closure, given, world).await,
+        None => Ok(Ok(reader.empty(words, false))),
+        Some((closure, given)) => record(reader, words, closure, given, world).await,
     }
 }
 
 /// The reader of a constructor's type as its `type` declares it, and the
 /// values of its parameters there.
-type Declared<'w, 'b> = (Reader<'w, 'b, ()>, Array<Value>);
+type Declared<'w, 'b> = (Reader<'w, 'b>, Array<Value>);
 
 /// The record of the binders of `closure` past those `given`, each
 /// field's class read at `declared` where it is given, the binders before
 /// it new variables there: each answer a field needs asked where it is
 /// read.
-#[rule]
+#[waits]
 fn record<'w, 'b>(
-    reader: Reader<'w, 'b, ()>,
-    budget: Budget,
+    reader: Reader<'w, 'b>,
     words: Words<'w>,
     closure: Closure,
     (given, declared): (Array<Value>, Option<Declared<'w, 'b>>),
     world: &'w World<'b>,
-) -> Result<(Budget, Found), Refusal> {
+) -> Result<Found, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let marks = binder_marks(world, closure).ok_or_else(|| fault(Wrong::Malformed))?;
     let marks = Array::of(marks, world);
-    let mut budget = budget;
     let mut inner = reader;
     let mut values = given;
     let mut declared = declared;
@@ -779,32 +727,18 @@ fn record<'w, 'b>(
     for index in indices(given.len().min(marks.len())..marks.len()) {
         let mark = marks.read(world)[index];
         // The field's type, and its type as its `type` declares it.
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            let declared = declared.map(|(at, values)| (at.in_run(region), values));
-            root.begin(field_types(inner.in_run(region), closure, values, declared))
-        };
-        let types;
-        (budget, types) = driven(None, budget, step, world).await?;
-        let (type_, class_type) = types.map_err(fault)?;
+        let (type_, class_type) = field_types(inner, closure, values, declared)
+            .await
+            .map_err(fault)?;
         // A field that holds, as its `type` declares it, a `type` whose
         // layout asks this one holds itself by value: it has no size.
         if let Some((declared_reader, _)) = declared
             && !matches!(mark, Some(Class::Ghost | Class::Tracked))
         {
             let inside = words.inside;
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(
-                    declared_reader
-                        .in_run(region)
-                        .holds_inside(class_type, inside),
-                )
-            };
-            let holds;
-            (budget, holds) = driven(None, budget, step, world).await?;
+            let holds = declared_reader.holds_inside(class_type, inside).await;
             if holds.map_err(fault)? {
-                return Ok((budget, Err(Stuck)));
+                return Ok(Err(Stuck));
             }
         }
         // A field that may be in the program has bytes where its type, at
@@ -825,18 +759,12 @@ fn record<'w, 'b>(
             facts = facts.with(type_, world);
         } else {
             let read = (words.call, words.inside, inner.under(type_));
-            let laid;
-            (budget, laid) = layout_answered(None, budget, read, world).await?;
+            let laid = layout_answered(read, world).await?;
             match laid.map_err(fault)? {
                 Ok(laid) => fields = fields.with(Some(laid), world),
-                Err(Stuck) => return Ok((budget, Err(Stuck))),
+                Err(Stuck) => return Ok(Err(Stuck)),
             }
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(number_of(inner.in_run(region), type_))
-            };
-            let number;
-            (budget, number) = driven(None, budget, step, world).await?;
+            let number = number_of(inner, type_).await;
             let width = match number.map_err(fault)? {
                 NumberType::Fixed {
                     signed: false,
@@ -855,17 +783,9 @@ fn record<'w, 'b>(
         }
     }
     // The values of each unsigned field the facts leave, and the record.
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(record_left(
-            (reader.in_run(region), inner.in_run(region)),
-            words,
-            (facts, unsigned),
-            fields,
-        ))
-    };
-    let (budget, laid) = driven(None, budget, step, world).await?;
-    Ok((budget, laid.map_err(fault)?))
+    record_left((reader, inner), words, (facts, unsigned), fields)
+        .await
+        .map_err(fault)
 }
 
 /// The type of the next field of the binders of `closure`, the fields

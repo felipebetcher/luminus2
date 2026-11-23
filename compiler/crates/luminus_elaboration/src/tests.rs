@@ -8,7 +8,7 @@ use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Cell, FactRef, Feature, Order, Question, Refusal, Rules, Value as RuleValue, ValueId, asked,
-    attempt, fill, final_value, require_that, rule, symbol,
+    attempt, fill, final_value, require_that, symbol, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -17,10 +17,10 @@ use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, made};
 use crate::{Elaborating, Frame, Laid, Laying, Syntax, block_question, core};
 
 /// The core with `node_term` for every node.
-fn by_hand<'w, 'b: 'w, R: luminus_rules::Rule<Written> + 'w>(
+fn by_hand<'w, 'b: 'w, R: luminus_rules::Listed<'w, Written>>(
     node_term: impl Fn(NodeTerm, &'w Elaborating<'b>) -> R + 'w,
 ) -> impl Rules<'w, Elaborating<'b>> {
-    core().feature::<Forms, _>(|forms| forms.rule(node_term))
+    core().feature::<Forms, _>(|forms| forms.answer(node_term))
 }
 
 struct Testing;
@@ -129,7 +129,7 @@ struct Scopes {
     two: Scope,
 }
 
-#[rule]
+#[waits]
 fn scopes<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Scopes, Refusal> {
     let checker = world.world();
     let closed = checker
@@ -147,7 +147,7 @@ fn scopes<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Scopes, Refusal> {
 }
 
 /// A hole of `scope` no node gives, of the type `type_` where one is.
-#[rule]
+#[waits]
 fn test_hole<'w, 'b>(
     (scope, type_): (Scope, Option<Term>),
     world: &'w Elaborating<'b>,
@@ -170,7 +170,7 @@ fn test_hole<'w, 'b>(
 }
 
 /// That `left` and `right`, written at `scope`, are one.
-#[rule]
+#[waits]
 fn same<'w, 'b>(
     scope: Scope,
     (left, right): (Term, Term),
@@ -180,19 +180,19 @@ fn same<'w, 'b>(
     let at = checker.asked_at(scope, left);
     let left: Value = value_at(at, left, checker).await?;
     let right: Value = value_at(at.of_term(right, Source::Written), right, checker).await?;
-    require_that(same_at(checker, at, (left, right))).await;
+    require_that(same_at(at, (left, right), checker)).await;
     Ok(())
 }
 
 /// What `hole` is told, at the end of its bindings.
-#[rule]
+#[waits]
 fn told<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Solution, Refusal> {
     let solved: Solved = final_value(FactRef::Made(hole)).await;
     Ok(world.world().solution(solved))
 }
 
 /// The hole `hole`'s solution `(?d[x0], x0)` names.
-#[rule]
+#[waits]
 fn pruned_to<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
     let written = world.world().growing();
     let Solution::Scoped(term, _) = told(hole, world).await? else {
@@ -208,7 +208,7 @@ fn pruned_to<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Cell, Ref
 }
 
 /// `?e[x0] = (?c[x0, x1], x0)`, `?e` made here: the hole `?c` is pruned to.
-#[rule]
+#[waits]
 fn pruned_in_attempt<'w, 'b>(
     (one, two): (Scope, Scope),
     c: Cell,
@@ -230,7 +230,7 @@ fn a_prune_asked_again_in_another_space_makes_its_hole_there() {
     assert_eq!(unified(Scenario::PruneAgain), Some(Ok(0)));
 }
 
-#[rule]
+#[waits]
 fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Result<u32, Refusal> {
     let checker = world.world();
     let written = checker.growing();
@@ -507,7 +507,7 @@ fn two_values_of_one_hole_are_equated() {
 /// The test's term for each node: `Type` for a member's type, `()` for
 /// the body of the member of the second statement, which is no type,
 /// and the type `()` for every other body.
-#[rule]
+#[waits]
 fn node_term<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
     let written = world.world().growing();
     let Some(Stands::Node { statement, .. }) = world
@@ -553,7 +553,7 @@ fn a_member_that_fails_is_named_and_the_others_stand() {
 
 /// `a: checked (x: Type) -> Type = checked function (x: Type) => x`: a
 /// function the checker runs, which is its member's whole body.
-#[rule]
+#[waits]
 fn checked_whole<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -686,7 +686,7 @@ fn member_mention(world: &Elaborating<'_>, statement: u32) -> Term {
 /// `a: Type = (x: b)` and `b: Type = (y: a)`, in one cycle: each body
 /// reads the other's signature, and the language refuses each mention,
 /// which goes down by no order (`language/syntax.md`, Termination).
-#[rule]
+#[waits]
 fn mutual<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
     let written = world.world().growing();
     Ok(Written(match asked_of(question, world) {
@@ -713,7 +713,7 @@ fn two_members_that_mention_each_other_read_each_others_signature() {
 
 /// `a: Type = ()`, its cycle closed, then `b: () = { x: a = (); x }`: the
 /// body of `b` converts `a` with `()`, which unfolds the body of `a`.
-#[rule]
+#[waits]
 fn unfolds<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
     let written = world.world().growing();
     let unit = written.tuple_type(&[]);
@@ -740,7 +740,7 @@ fn a_body_unfolds_the_body_of_a_member_whose_cycle_closed_before_it() {
 }
 
 /// `a: Type = ()`, its cycle closed, then `b: Type = a`.
-#[rule]
+#[waits]
 fn mentions_earlier<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -784,7 +784,7 @@ fn a_solution_writes_a_mention_as_the_mention() {
 
 /// The same block, with `a`'s body `(x: ())` in place of `()`: `b`'s
 /// body unfolds it, and fails.
-#[rule]
+#[waits]
 fn unfolds_apart<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -807,7 +807,7 @@ fn what_a_body_unfolds_is_the_body_it_waited_for() {
 }
 
 /// `a: () = ()`, whose type is no type, then `b: Type = a`.
-#[rule]
+#[waits]
 fn signature_fails<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -836,7 +836,7 @@ fn a_body_that_mentions_a_member_whose_signature_failed_is_not_checked() {
 
 /// `a: Type = ()`, its cycle closed, then `b: a = ()`: the signature of
 /// `b` converts `a` with `()`, which unfolds the body of `a`.
-#[rule]
+#[waits]
 fn signature_unfolds<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,

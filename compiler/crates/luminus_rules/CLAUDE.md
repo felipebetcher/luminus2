@@ -19,20 +19,31 @@ What a feature is written against, and all it sees of the engine:
   interned there by its content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
   `require`, `require_that` (a requirement of a computation: its body
-  runs in place, and a refusal of it is a conflict), `at_least`, `final_value`, `hole`, `fill`, `symbol`,
-  `under`, `attempt` (`attempt_in` names the `Order` its steps are
-  taken in; a block's question names its try's, `Question::order`), and
-  `Tells`, the capability to tell one kind of fact.
+  runs in place, on its requirer's run, and a refusal of it is a
+  conflict; where the body goes on apart, the requirer's run is cut back
+  to the requirement, `runs::cut`), `at_least`, `final_value`, `hole`,
+  `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
+  its steps are taken in; a block's question names its try's,
+  `Question::order`), and `Tells`, the capability to tell one kind of
+  fact. `under`, `attempt` and `require_that` take a call and bracket it
+  with the engine's verbs, in a frame of their own.
 - What a language's rules share, `W`: handed to each rule by `&` as a
   parameter `world`, and `Shareable` (`luminus_structures`), so it holds
   nothing that changes behind a shared reference but an `Arena` or a
   `Kept`, which a rule adds to and cannot count. So no rule changes what
   another reads: what one rule tells another goes through the engine, as
   an answer or a fact, where the memory records it, a trial undoes it,
-  and no order of the steps changes it. A rule that names no `world`
-  runs in any language.
-- A rule's own state is its own, and a rule is `Copy` (`Rule`,
-  `verbs.rs`): a trial copies its frame as bytes. The bound is `Copy`
+  and no order of the steps changes it. The world gives the runs of its
+  rules where they keep what they freeze, the state each starts with,
+  its fuel, and what one past it is refused with (`Runs`,
+  `driving.rs`); `Kept` is a world that gives them nothing more.
+- A rule is a `#[waits]` function of its question and the world, listed
+  with `answer` or `answer_for`, and the engine begins its call on a run
+  of its own and drives it (`driving.rs`, the one driver): a step of the
+  rule is the run taken up with a reply until it waits again, its frames
+  kept as bytes of its own where it waits. A rule's own state is its
+  own, and each frame of its run is `Copy` (`runs.rs`, `Frame`): a trial
+  copies the run. The bound is `Copy`
   and not `Clone` because rustc's clone of a coroutine is unsound
   ([rust-lang/rust#152463](https://github.com/rust-lang/rust/issues/152463)):
   a local borrowed once and then moved out stays in the saved state at
@@ -43,13 +54,14 @@ What a feature is written against, and all it sees of the engine:
   rule builds and keeps across its steps is in a `Kept` its world holds:
   an `Array`, a `Dictionary` or a `Boxed` value, each by a `Copy` handle
   with no equality, so where a value is kept decides no answer. A loop
-  whose body awaits goes over `indices`, which is `Copy`. A rule's coroutine holds the
+  whose body awaits goes over `indices`, which is `Copy`. A rule's run holds the
   reference, so the shared state is made first, then the language, then
   the machine.
 - The listing (`listing.rs`): a language is a list of rules and facts
   built by type, so it is one type. `Listing` is what it holds;
   `Rules<'w, W>` runs it with `W` shared for `'w`. A listing starts
-  from `Nothing` (nothing shared) or `NothingIn::<W>::new()`. A listing
+  from `Nothing` (nothing shared but the `Kept` of its runs) or
+  `NothingIn::<W>::new()`. A listing
   over `W` runs in a larger world `Whole: AsRef<W>` once `lifted`: each
   rule, join and equation is given the part, and rules over `Whole`
   follow it. The choice of a rule is

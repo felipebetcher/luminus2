@@ -29,7 +29,7 @@
 //! Time: a step is O(1) and the work of its verb; a requirement that
 //! moves out costs O(its frames and openings).
 
-use luminus_rules::Shareable;
+use luminus_rules::Runs;
 use luminus_rules::{
     Answer, Asked, Asking, Cell, CellKind, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange,
     Stage, Step, Value as _, ValueId, Verb,
@@ -139,8 +139,10 @@ pub enum Opening {
 pub enum Requirement {
     /// That a question gives an answer.
     Question(Required),
-    /// That a computation does not refuse.
-    Computation,
+    /// That a computation does not refuse: its body runs in the frame
+    /// that ends at the cut, which goes on without it where it is set
+    /// apart.
+    Computation(luminus_rules::Cut),
 }
 
 impl Opening {
@@ -184,6 +186,7 @@ impl State {
     pub fn shallow(&self) -> State {
         match self {
             State::Resume(reply) => State::Resume(*reply),
+            State::Cut(at) => State::Cut(*at),
             State::Perform(verb) => State::Perform(*verb),
             State::Return(answer) => State::Return(*answer),
             State::Waiting(space) => State::Waiting(*space),
@@ -204,6 +207,9 @@ pub struct ChoiceKey {
 pub enum State {
     /// The top frame takes this reply.
     Resume(Reply),
+    /// The top frame's run is cut back to the requirement of a
+    /// computation whose body went on apart (`luminus_rules::cut`).
+    Cut(luminus_rules::Cut),
     /// This verb is performed next.
     Perform(Verb),
     /// The frames have all returned this.
@@ -294,7 +300,7 @@ pub enum Wait {
     Opener,
 }
 
-impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn task(&self, id: TaskId) -> &Task {
         self.tasks.get(id).expect("a live task")
     }
@@ -309,7 +315,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn waits(&self, id: TaskId) -> Option<Wait> {
         let task = self.task(id);
         match task.state {
-            State::Resume(_) => None,
+            State::Resume(_) | State::Cut(_) => None,
             State::Waiting(_) => Some(Wait::Waiter),
             // An answer comes from the group it answers: a body or a block's
             // question a trial took waits until it is back there.
@@ -491,6 +497,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let state = std::mem::replace(&mut self.task_mut(id).state, State::Return(Ok(().id())));
         match state {
             State::Resume(reply) => self.resume_top(id, reply),
+            State::Cut(at) => {
+                let rule = self.task(id).frames.last().expect("a run cut back").rule;
+                let step = self.rules.cut(&mut self.frames, rule, at, self.world);
+                self.stepped(id, step);
+            }
             State::Return(answer) => self.task_mut(id).state = State::Return(answer),
             State::Perform(verb) => self.perform(id, verb),
             State::Waiting(space) => self.task_mut(id).state = State::Waiting(space),
@@ -528,7 +539,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return;
         };
         let rule = frame.rule;
-        match self.rules.resume(&mut self.frames, rule, reply) {
+        let step = self.rules.resume(&mut self.frames, rule, reply, self.world);
+        self.stepped(id, step);
+    }
+
+    /// The top frame's rule went on as `step`.
+    fn stepped(&mut self, id: TaskId, step: Step) {
+        match step {
             Step::Yielded(verb) => self.task_mut(id).state = State::Perform(verb),
             Step::Complete(answer) => {
                 if let Some(answer) = self.dispatched(id, answer) {
@@ -592,8 +609,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.rules
                 .start_guard(&mut self.frames, candidate.rule, question)
         } else {
-            self.rules
-                .start(&mut self.frames, candidate.rule, question, self.world)
+            self.rules.start(&mut self.frames, candidate.rule, question)
         }
     }
 
@@ -607,9 +623,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             match answer {
                 Ok(applies) if <bool as luminus_rules::Value>::of(applies) => {
                     dispatch.guarding = false;
-                    let body =
-                        self.rules
-                            .start(&mut self.frames, candidate.rule, question, self.world);
+                    let body = self.rules.start(&mut self.frames, candidate.rule, question);
                     return self.restart_frame(id, old, body, dispatch);
                 }
                 Ok(_) => {}
@@ -785,11 +799,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 *caller -= base;
             }
         }
-        let reply = match of {
-            Requirement::Question(_) => Reply::Done,
-            Requirement::Computation => Reply::Apart,
+        // The requirer of a question goes on past it; the run of the
+        // requirer of a computation is cut back to it.
+        let goes_on = match of {
+            Requirement::Question(_) => State::Resume(Reply::Done),
+            Requirement::Computation(at) => State::Cut(at),
         };
-        let state = std::mem::replace(&mut task.state, State::Resume(reply));
+        let state = std::mem::replace(&mut task.state, goes_on);
         let (context, space) = (task.context, task.space);
         task.context = requirer;
         // The requirer stands where the first attempt the requirement
@@ -804,7 +820,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if task.space != space {
             self.enlist(id);
         }
-        if of == Requirement::Computation {
+        if matches!(of, Requirement::Computation(_)) {
             let holder = &frames[0];
             let frame = Frame {
                 rule: self.rules.copy(&mut self.frames, holder.rule),
@@ -829,7 +845,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let own = Some(self.start_recording());
         let bottom = match of {
             Requirement::Question(required) => Bottom::Requirement { required, own },
-            Requirement::Computation => {
+            Requirement::Computation(_) => {
                 frames[0].recording = own;
                 Bottom::Computation
             }
@@ -856,7 +872,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// A requirement of a computation begins, its body in the top frame:
     /// it runs in place, at a place entered from its requirer's.
-    fn requires(&mut self, id: TaskId) {
+    fn requires(&mut self, id: TaskId, at: luminus_rules::Cut) {
         let context = self.task(id).context;
         let requirer = Context {
             place: self.names.advance(context.place),
@@ -868,7 +884,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         task.openings.push(Opening::Requirement {
             base,
             requirer,
-            of: Requirement::Computation,
+            of: Requirement::Computation(at),
         });
         task.context.place = place;
         task.state = State::Resume(Reply::Done);
@@ -889,7 +905,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Some(Opening::Requirement {
                 base,
                 requirer,
-                of: Requirement::Computation,
+                of: Requirement::Computation(_),
             }) if *base + 1 == task.frames.len() => {
                 task.context = *requirer;
                 task.openings.pop();
@@ -1092,7 +1108,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.goes_on(id, Reply::Done);
                 }
             }
-            Verb::Requires => self.requires(id),
+            Verb::Requires(at) => self.requires(id, at),
             Verb::Holds(holds) => self.computation_ended(id, holds),
             Verb::Enter(change) => self.enter(id, change),
             Verb::Leave => {

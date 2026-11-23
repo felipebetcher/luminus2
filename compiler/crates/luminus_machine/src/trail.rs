@@ -25,7 +25,7 @@
 //! O(what is inside the trial) where it fails, and O(its copies) where it
 //! is kept.
 
-use luminus_rules::Shareable;
+use luminus_rules::Runs;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -53,7 +53,7 @@ pub struct Trail {
     trails: Vec<Trail>,
 }
 
-impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The trials `space` stands in, the innermost first: a walk of the
     /// trials around, by the nearest each names.
     fn trails_around(&self, space: SpaceId) -> Vec<SpaceId> {

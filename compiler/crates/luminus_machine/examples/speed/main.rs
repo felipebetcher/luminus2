@@ -3,7 +3,7 @@
 //! calls under 33 binders. `cargo run --example speed` (the profile the
 //! tests use) or `--release`.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 mod direct;
 mod lambda;
@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Rules, asked};
+use luminus_rules::{Kept, Rules, asked};
 
 trait Builds {
     type Term: Clone;
@@ -160,11 +160,11 @@ fn rules_only() {
             expected,
         };
         let block = asked(question);
-        let world = ();
+        let world = Kept::new();
         let mut machine = Machine::conduct(
             luminus_rules::Nothing
-                .rule(lambda::infer)
-                .rule(lambda::check),
+                .answer(lambda::infer)
+                .answer(lambda::check),
             &world,
             &[block],
         );
@@ -197,11 +197,11 @@ fn main() {
             context: lambda::empty(),
             expected: lambda::natural(),
         };
-        let world = ();
+        let world = Kept::new();
         let mut machine = Machine::conduct(
             luminus_rules::Nothing
-                .rule(lambda::infer)
-                .rule(lambda::check),
+                .answer(lambda::infer)
+                .answer(lambda::check),
             &world,
             &[asked(zero_question)],
         );
@@ -221,10 +221,10 @@ fn main() {
                 expected,
             };
             let language = luminus_rules::Nothing
-                .rule(lambda::infer)
-                .rule(lambda::check);
+                .answer(lambda::infer)
+                .answer(lambda::check);
             let block = asked(question);
-            let world = ();
+            let world = Kept::new();
             let mut machine = Machine::conduct(language, &world, &[block]);
             assert_eq!(machine.run(u64::MAX), Ending::Done);
             assert!(
@@ -275,11 +275,11 @@ fn main() {
                 expected,
             };
             let block = asked(question);
-            let world = ();
+            let world = Kept::new();
             let mut machine = Machine::conduct(
                 luminus_rules::Nothing
-                    .rule(lambda::infer)
-                    .rule(lambda::check),
+                    .answer(lambda::infer)
+                    .answer(lambda::check),
                 &world,
                 &[block],
             );

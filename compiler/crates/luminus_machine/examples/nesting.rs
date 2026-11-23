@@ -6,12 +6,12 @@
 //! be copied into each level. `cargo run --release --example nesting --
 //! DEPTH READS [asks]`.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Join, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least, attempt,
-    indices, owned, rule, tells,
+    Fact, Join, Kept, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least,
+    attempt, indices, owned, tells, waits,
 };
 
 /// The block: how deep it nests, and how many reads it makes.
@@ -108,8 +108,8 @@ impl Question for Nest {
     }
 }
 
-#[rule]
-fn nest(question: Nest) -> Result<u32, Refusal> {
+#[waits]
+fn nest<'w>(question: Nest, world: &'w Kept) -> Result<u32, Refusal> {
     if question.left == 0 {
         for _ in indices(0..question.block.reads) {
             at_least(owned(question.block, Count), 1u32).await;
@@ -122,8 +122,8 @@ fn nest(question: Nest) -> Result<u32, Refusal> {
     attempt(deeper(question, world)).await
 }
 
-#[rule]
-fn deeper(question: Nest) -> Result<u32, Refusal> {
+#[waits]
+fn deeper(question: Nest, _: &Kept) -> Result<u32, Refusal> {
     ask(Nest {
         left: question.left - 1,
         ..question
@@ -132,8 +132,8 @@ fn deeper(question: Nest) -> Result<u32, Refusal> {
 }
 
 /// The block, in its try: it tells the fact, then nests.
-#[rule]
-fn block(block: Block) -> Result<u32, Refusal> {
+#[waits]
+fn block(block: Block, _: &Kept) -> Result<u32, Refusal> {
     tells::<Count>().tell(block, Count, 1).await;
     ask(Nest {
         block,
@@ -151,8 +151,8 @@ fn main() {
     let asks = std::env::args().nth(3).is_some_and(|word| word == "asks");
     ASKS.store(asks, std::sync::atomic::Ordering::Relaxed);
     let question = Block { depth, reads };
-    let world = ();
-    let language = Nothing.fact::<Count>().rule(nest).block(block);
+    let world = Kept::new();
+    let language = Nothing.fact::<Count>().answer(nest).block(block);
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     let start = std::time::Instant::now();
     assert_eq!(machine.run(u64::MAX), Ending::Done);

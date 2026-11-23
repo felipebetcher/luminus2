@@ -31,7 +31,7 @@
 //! is written into that store under the scope of a hole by the inversion
 //! of a pattern (`rename.rs`), for the rule for `Unify` to solve it.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 mod arithmetic;
 mod cells;
@@ -80,10 +80,11 @@ use crate::questions::{
 };
 use crate::table::LevelsTold;
 
+pub use crate::convert::Comparison;
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, Settled, levels_settled,
 };
-pub use crate::features::conversion::{Conversion, Unify, unify_rigid};
+pub use crate::features::conversion::{Conversion, Unify, compare, unify_rigid};
 pub use crate::features::typing::{same_at, same_solutions, type_former, typed_alone, value_at};
 pub use crate::holes::{Scope, Solution, Solved};
 pub use crate::member_facts::MemberFact;
@@ -121,8 +122,8 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
 ///
 /// The check is one level of a walk: it runs in place where its thread
 /// has room, and on a stack of its own where it has none, so that each
-/// computation, which nests on a walk of its own (`waiting.rs`), does
-/// not cross to another stack at each of its levels.
+/// run of a rule, which nests on a walk of its own (`luminus_rules`,
+/// `runs.rs`), does not cross to another stack at each of its levels.
 #[must_use]
 pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
     let stacks = Stacks::default();
@@ -143,7 +144,7 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
 fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     let start = std::time::Instant::now();
     let counted = luminus_structures::thread_counts();
-    let mut world = World::new(block, Order::Any);
+    let world = World::new(block, Order::Any);
     let (mut said, counts, steps) = check(&world);
     if let Verdict::Refused(_) = said.0 {
         let in_order = World::new(block, Order::Source);
@@ -158,7 +159,7 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     }
     let ended = luminus_structures::thread_counts();
     let spent = (ended.0 - counted.0, ended.1 - counted.1);
-    measure::measure(counts, steps, &mut world, start.elapsed(), spent);
+    measure::measure(counts, steps, start.elapsed(), spent);
     said
 }
 
@@ -194,90 +195,90 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
     NothingIn::new()
         .whole_fact::<LevelsTold>()
         .fact::<member_facts::MemberFact>()
-        .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
+        .feature::<Typing, _>(|typing| typing.answer(typing::unread).answer(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {
             blocks
                 .block(block::admit_block)
-                .rule(block::declare)
-                .rule(block::define)
-                .rule(block::block_ends)
+                .answer(block::declare)
+                .answer(block::define)
+                .answer(block::block_ends)
         })
-        .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
-        .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))
-        .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
-        .feature::<levels::Levels, _>(|feature| feature.rule(levels::fields_fit))
-        .feature::<known::KnownNames, _>(|feature| feature.rule(known::stated_known))
-        .feature::<declarations::Declarations, _>(|feature| feature.rule(declarations::shape))
+        .feature::<copies::Copies, _>(|feature| feature.answer(copies::copied))
+        .feature::<constants::Constants, _>(|feature| feature.answer(constants::computed))
+        .feature::<layout::Layouts, _>(|feature| feature.answer(layout::laid_out))
+        .feature::<levels::Levels, _>(|feature| feature.answer(levels::fields_fit))
+        .feature::<known::KnownNames, _>(|feature| feature.answer(known::stated_known))
+        .feature::<declarations::Declarations, _>(|feature| feature.answer(declarations::shape))
         .feature::<variables::Variables, _>(|feature| {
-            feature.rule_for::<VariableForm, _, _, _>(variables::infer_variable)
+            feature.answer_for::<VariableForm, _, _, _>(variables::infer_variable)
         })
         .feature::<mentions::Mentions, _>(|feature| {
-            feature.rule_for::<MentionForm, _, _, _>(mentions::infer_mention)
+            feature.answer_for::<MentionForm, _, _, _>(mentions::infer_mention)
         })
         .feature::<sorts::Sorts, _>(|feature| {
-            feature.rule_for::<SortForm, _, _, _>(sorts::infer_sort)
+            feature.answer_for::<SortForm, _, _, _>(sorts::infer_sort)
         })
         .feature::<functions::Functions, _>(|feature| {
             feature
-                .rule_for::<FunctionTypeForm, _, _, _>(functions::infer_function_type)
-                .rule_for::<FunctionForm, _, _, _>(functions::check_function)
-                .rule_for::<ApplicationForm, _, _, _>(functions::infer_application)
+                .answer_for::<FunctionTypeForm, _, _, _>(functions::infer_function_type)
+                .answer_for::<FunctionForm, _, _, _>(functions::check_function)
+                .answer_for::<ApplicationForm, _, _, _>(functions::infer_application)
         })
         .feature::<matches::Matches, _>(|feature| {
-            feature.rule_for::<MatchForm, _, _, _>(matches::infer_match)
+            feature.answer_for::<MatchForm, _, _, _>(matches::infer_match)
         })
         .feature::<sequences::Sequences, _>(|feature| {
             feature
-                .rule_for::<SequenceForm, _, _, _>(sequences::infer_sequence)
-                .rule_for::<SequenceForm, _, _, _>(sequences::check_sequence)
+                .answer_for::<SequenceForm, _, _, _>(sequences::infer_sequence)
+                .answer_for::<SequenceForm, _, _, _>(sequences::check_sequence)
         })
         .feature::<numbers::Numbers, _>(|feature| {
             feature
-                .rule_for::<NumberForm, _, _, _>(numbers::infer_number)
-                .rule_for::<OffsetForm, _, _, _>(numbers::infer_number)
-                .rule_for::<ListForm, _, _, _>(numbers::infer_list)
+                .answer_for::<NumberForm, _, _, _>(numbers::infer_number)
+                .answer_for::<OffsetForm, _, _, _>(numbers::infer_number)
+                .answer_for::<ListForm, _, _, _>(numbers::infer_list)
         })
         .feature::<decided::Decided, _>(|feature| {
-            feature.rule_for::<DecidedForm, _, _, _>(decided::infer_decided)
+            feature.answer_for::<DecidedForm, _, _, _>(decided::infer_decided)
         })
         .feature::<properties::Properties, _>(|feature| {
             feature
-                .rule(properties::of_type)
-                .rule(properties::fits)
-                .rule(properties::positivity::constructed)
-                .rule(properties::positivity::positive)
-                .rule(properties::proofs::reads_proof)
-                .rule(properties::stated::stated)
+                .answer(properties::of_type)
+                .answer(properties::fits)
+                .answer(properties::positivity::constructed)
+                .answer(properties::positivity::positive)
+                .answer(properties::proofs::reads_proof)
+                .answer(properties::stated::stated)
         })
         .feature::<casts::Casts, _>(|feature| {
             feature
-                .rule_for::<CastForm, _, _, _>(casts::infer_cast)
-                .rule_for::<ApForm, _, _, _>(casts::infer_ap)
+                .answer_for::<CastForm, _, _, _>(casts::infer_cast)
+                .answer_for::<ApForm, _, _, _>(casts::infer_ap)
         })
         .feature::<memory::Memory, _>(|feature| {
             feature
-                .rule(memory::outer_type)
-                .rule_for::<FieldForm, _, _, _>(memory::infer_field)
-                .rule_for::<ArrayForm, _, _, _>(memory::infer_array)
-                .rule_for::<SizedForm, _, _, _>(memory::infer_sized)
+                .answer(memory::outer_type)
+                .answer_for::<FieldForm, _, _, _>(memory::infer_field)
+                .answer_for::<ArrayForm, _, _, _>(memory::infer_array)
+                .answer_for::<SizedForm, _, _, _>(memory::infer_sized)
         })
         .feature::<memory::cut::Cut, _>(|feature| {
             feature
-                .rule_for::<CutForm, _, _, _>(memory::cut::infer_cut)
-                .rule_for::<MendForm, _, _, _>(memory::cut::infer_mend)
+                .answer_for::<CutForm, _, _, _>(memory::cut::infer_cut)
+                .answer_for::<MendForm, _, _, _>(memory::cut::infer_mend)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature
-                .rule_for::<TupleTypeForm, _, _, _>(tuples::infer_tuple_type)
-                .rule_for::<TupleForm, _, _, _>(tuples::check_tuple)
-                .rule_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
+                .answer_for::<TupleTypeForm, _, _, _>(tuples::infer_tuple_type)
+                .answer_for::<TupleForm, _, _, _>(tuples::check_tuple)
+                .answer_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
         })
 }
 
 /// What refused the block: a conflict, where a requirement met it, is the
 /// refusal its question or its computation gave (`features/conversion.rs`),
 /// which the engine logs and no rule sees.
-fn met<'w, W: luminus_rules::Shareable + 'w, R: luminus_rules::Rules<'w, W>>(
+fn met<'w, W: luminus_rules::Runs + 'w, R: luminus_rules::Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     refusal: Refusal,
 ) -> Refusal {

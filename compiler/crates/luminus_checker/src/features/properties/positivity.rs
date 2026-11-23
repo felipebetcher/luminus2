@@ -26,9 +26,8 @@
 //! Time: the walk of each field's type, and one visit of each part a
 //! position reads that must not name a type being declared.
 
-use luminus_rules::Root;
 use luminus_rules::{
-    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, rule, waits,
+    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
@@ -37,9 +36,9 @@ use super::class::{Answer, TypeClass};
 use super::{Next, Parts, Properties, Property, Shape, Walk};
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::Here;
 use crate::features::block::Declaring;
 use crate::values::{Environment, Instance, Node, Refinements, Source, Value};
-use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 impl<'w> Walk<'w, '_> {
@@ -188,7 +187,6 @@ struct ConstructorRead {
     bound: Array<Field>,
     fields: Array<Field>,
     result: Value,
-    budget: Budget,
 }
 
 impl ConstructorRead {
@@ -219,7 +217,7 @@ impl ConstructorRead {
 }
 
 /// The constructor `member`, of `declaration` in `source`, read.
-#[rule]
+#[waits]
 fn constructor_read<'w, 'b>(
     member: Member,
     (declaration, source): (Declaration, Source),
@@ -265,22 +263,16 @@ fn constructor_read<'w, 'b>(
         bound: Array::new(),
         fields: Array::new(),
         result: world.store.variable(0),
-        budget: Budget::new(),
     };
-    let reader = read.reader(world);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(fields_of(reader.in_run(region), (source, type_)))
-    };
-    let (budget, fields_read) =
-        driven(Some(read.at(member, type_)), Budget::new(), step, world).await?;
-    let (fields, result) =
-        fields_read.map_err(|wrong| world.fault(read.at(member, type_), wrong))?;
+    let here = Here::new(world, read.at(member, type_)).in_run(region().await);
+    let reader = read.reader(world).in_run(here.region);
+    let (fields, result) = fields_of(reader, (source, type_))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let bound = (parameters as usize).min(fields.len());
     read.bound = Array::of(fields[..bound].iter().copied(), world);
     read.fields = Array::of(fields[bound..].iter().copied(), world);
     read.result = result;
-    read.budget = budget;
     Ok(read)
 }
 
@@ -305,7 +297,7 @@ fn result_walk<'w, 'b>(read: &ConstructorRead, world: &'w World<'b>) -> Walk<'w,
     )
 }
 
-#[rule]
+#[waits]
 pub(crate) fn constructed<'w, 'b>(
     question: Constructed,
     world: &'w World<'b>,
@@ -314,31 +306,18 @@ pub(crate) fn constructed<'w, 'b>(
     let read = constructor_read(member, (declaration, source), world).await?;
     let (type_, fields, parameters) = (read.type_, read.fields, read.parameters);
     let refuse = move |term, wrong| world.fault(read.at(member, term), wrong);
-    let reader = read.reader(world);
-    let former = read.former;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(stated_sort(reader.in_run(region), former))
-    };
-    let (budget, stated) = driven(Some(read.at(member, type_)), read.budget, step, world).await?;
-    let stated = stated.map_err(|wrong| refuse(type_, wrong))?;
-    let walk = result_walk(&read, world);
+    let here = Here::new(world, read.at(member, type_)).in_run(region().await);
+    let reader = read.reader(world).in_run(here.region);
+    let stated = stated_sort(reader, read.former)
+        .await
+        .map_err(|wrong| refuse(type_, wrong))?;
+    let walk = result_walk(&read, world).in_run(here.region);
     // A proposition holds a proposition, a value its indices fix, or a
     // value of a parameter whose `Objective` another parameter is.
     if stated == Some(Class::Proposition) {
         let (result, bound) = (read.result, read.bound);
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin({
-                fields_fixed(
-                    walk.in_run(region),
-                    (result, parameters),
-                    (type_, fields, bound),
-                )
-            })
-        };
         let held = {
-            let (_, held) = driven(Some(read.at(member, type_)), budget, step, world).await?;
+            let held = fields_fixed(walk, (result, parameters), (type_, fields, bound)).await;
             Array::of(held.map_err(|(term, wrong)| refuse(term, wrong))?, world)
         };
         for at_field in indices(0..fields.len().min(held.len())) {
@@ -380,7 +359,7 @@ pub(crate) fn constructed<'w, 'b>(
     Ok(())
 }
 
-#[rule]
+#[waits]
 pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let global = crate::values::Global {
@@ -422,13 +401,10 @@ pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Resu
         }
     }
     // An index is compared and never held.
-    let walk = result_walk(&read, world);
+    let here = Here::new(world, read.at(member, read.type_)).in_run(region().await);
+    let walk = result_walk(&read, world).in_run(here.region);
     let (result, parameters, type_) = (read.result, read.parameters, read.type_);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(names_an_index(walk.in_run(region), (result, parameters)))
-    };
-    let (_, named) = driven(Some(read.at(member, type_)), read.budget, step, world).await?;
+    let named = names_an_index(walk, (result, parameters)).await;
     match named.map_err(|wrong| refuse(type_, wrong))? {
         true => Err(refuse(type_, Wrong::NotPositive { field: None })),
         false => Ok(()),

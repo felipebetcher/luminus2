@@ -300,7 +300,7 @@ impl World<'_> {
 type Path = Vec<Site>;
 
 /// The table a block states, by paths, for `Table::state` to name.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Table {
     edges: Vec<(Option<Path>, u32, Option<Path>)>,
     ranks: Vec<(Path, u32)>,
@@ -378,7 +378,7 @@ pub(crate) type Refused = (Option<Blame>, Wrong);
 /// The site of each `type` of the block in work defined as a `max`, the
 /// sort its former's type ends in, read through the one read of each
 /// member's declaration.
-#[luminus_rules::rule]
+#[luminus_rules::waits]
 pub(crate) fn formers_definable<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<luminus_structures::Array<Site>, luminus_rules::Refusal> {

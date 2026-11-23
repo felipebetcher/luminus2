@@ -11,14 +11,14 @@
 //! the order of the source, done as the typing is; and an answer kept by
 //! the memory keeps its uses with it.
 //!
-//! Time: O(the variables a term uses) for each rule, to add its parts'.
+//! Time: O(the variables a term uses) for each waits, to add its parts'.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Question, Refusal, Rules, Value, ValueId, ask, asked, refusal, rule};
+use luminus_rules::{Kept, Question, Refusal, Rules, Value, ValueId, ask, asked, refusal, waits};
 use luminus_structures::{Id, Interner};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -168,8 +168,8 @@ const NOT_A_FUNCTION: u32 = 1;
 const ANOTHER_TYPE: u32 = 2;
 const NOT_USED_ONCE: u32 = 3;
 
-#[rule]
-fn infer(question: Infer) -> Result<Typed, Refusal> {
+#[waits]
+fn infer(question: Infer, _: &Kept) -> Result<Typed, Refusal> {
     let depth = kinds(question.context).len() as u32;
     match node(question.term) {
         Term::Variable(index) => Ok(typed(
@@ -252,9 +252,9 @@ fn verdict(of: TermId, remembers: bool) -> (Result<KindId, Refusal>, u64) {
         term: of,
         context: context(Vec::new()),
     };
-    let world = ();
+    let world = Kept::new();
     let mut machine = Machine::conduct(
-        luminus_rules::Nothing.rule(infer),
+        luminus_rules::Nothing.answer(infer),
         &world,
         &[asked(question)],
     );

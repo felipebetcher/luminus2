@@ -63,10 +63,8 @@
 pub(crate) mod held;
 pub(crate) mod instances;
 
-use luminus_rules::Root;
-use luminus_rules::{FrozenArray, FrozenList, FrozenMap, InRun, waits};
+use luminus_rules::{FrozenArray, FrozenList, FrozenMap, InRun, Refusal, region, waits};
 
-use luminus_rules::{Refusal, rule};
 use luminus_structures::{Array, Boxed, Handle};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Target, Term};
 
@@ -78,7 +76,6 @@ use crate::features::Here;
 use crate::features::answers::{Builds, Event, Role, Stands};
 use crate::propositions::erased_binder;
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
-use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Typed, Wrong};
 
 /// What an answer carries of termination: what it reaches, and what its
@@ -275,23 +272,18 @@ impl Ending {
 
 /// Takes what `typed` reaches and holds where `stands` says, read where
 /// `asked` stands.
-#[rule]
+#[waits]
 pub(crate) fn place<'w, 'b>(
     asked: Asked,
     (mut ending, typed, stands): (Ending, Typed, Stands),
     world: &'w World<'b>,
 ) -> Result<Ending, Refusal> {
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let answer = world.answer(typed).ends;
     // A label's body never calls it.
     ending.labels.none_called(here, answer.reached)?;
     ending.bound = Held::default();
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(placed(here.in_run(region), ending, (typed, stands), answer))
-    };
-    let (_, ending) = driven(Some(asked), Budget::new(), step, world).await?;
-    ending
+    placed(here, ending, (typed, stands), answer).await
 }
 
 /// What `ending` is once `typed`, whose ends are `answer`, is placed as
@@ -422,19 +414,14 @@ fn placed<'w, 'b>(
 }
 
 /// Takes what `event` says, read where `asked` stands.
-#[rule]
+#[waits]
 pub(crate) fn event<'w, 'b>(
     asked: Asked,
     (ending, event): (Ending, Event),
     world: &'w World<'b>,
 ) -> Result<Ending, Refusal> {
-    let here = Here::new(world, asked);
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(taken_event(here.in_run(region), ending, event))
-    };
-    let (_, ending) = driven(Some(asked), Budget::new(), step, world).await?;
-    ending
+    let here = Here::new(world, asked).in_run(region().await);
+    taken_event(here, ending, event).await
 }
 
 /// What `ending` is once it takes what `event` says.

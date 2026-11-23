@@ -540,12 +540,12 @@ fn each_copy_of_a_paused_run_is_taken_up_on_its_own() {
         panic!("the run waits on its first question")
     };
     assert_eq!(replied(verb).0, 4);
-    let copy = paused;
+    let copy = paused.clone();
     let ended = |paused: Paused<'_, u32>, reply: u32| {
-        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
         finished(&kept, driven)
     };
-    assert_eq!(ended(copy, 7), (7050, vec![5]));
+    assert_eq!(ended(copy.clone(), 7), (7050, vec![5]));
     assert_eq!(ended(paused, 9), (9050, vec![5]));
     assert_eq!(ended(copy, 7), (7050, vec![5]));
 }
@@ -553,9 +553,13 @@ fn each_copy_of_a_paused_run_is_taken_up_on_its_own() {
 /// The rest of a paused run, taken up from inside another run, where the
 /// stacks stand higher.
 #[waits]
-fn host<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> u32 {
+fn host<'k>(kept: &'k Kept, paused: &'k Paused<'k, u32>, waits: bool) -> u32 {
     let asked = tenfold(1, waits).await;
-    let inner = finished(kept, take_up(kept, paused, Reply::Answer(Ok(70_u32.id())))).0;
+    let inner = finished(
+        kept,
+        take_up(kept, paused.clone(), Reply::Answer(Ok(70_u32.id()))),
+    )
+    .0;
     asked + inner
 }
 
@@ -570,7 +574,7 @@ fn a_paused_run_is_taken_up_where_the_stacks_stand_higher() {
         let (value, _) = finished(
             &kept,
             drive(&kept, (), u64::MAX, |root| {
-                root.begin(host(&kept, paused, waits))
+                root.begin(host(&kept, &paused, waits))
             }),
         );
         assert_eq!(value, 10 + 70_050);
@@ -676,7 +680,7 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
         assert_eq!(
             counted_to(
                 &kept,
-                take_up(&kept, paused, Reply::Answer(Ok(10_u32.id())))
+                take_up(&kept, paused.clone(), Reply::Answer(Ok(10_u32.id())))
             ),
             (10, 16)
         );
@@ -754,7 +758,7 @@ fn what_a_run_freezes_is_read_where_it_waits_and_by_each_copy() {
         panic!("the run waits on its first question")
     };
     for reply in [30, 7, 30] {
-        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
         assert_eq!(
             finished(&kept, driven),
             (1 + 3 + reply + expected(4), vec![0, 1, 4, 9])
@@ -778,7 +782,10 @@ fn begun<'w>(world: &'w [u32], count: u32) -> u32 {
 
 /// A call made before its run, the run's lifetime unknown where it is
 /// made: what an engine that lists the function begins.
-fn begin_made<'w, C: luminus_rules::Begins<'w, u32> + luminus_rules::HoldsNoRegion + 'w>(
+fn begin_made<
+    'w,
+    C: luminus_rules::Begins<'w, Output = u32> + luminus_rules::HoldsNoRegion + 'w,
+>(
     kept: &'w Kept,
     world: &'w [u32],
     make: impl Fn(&'w [u32]) -> C,
@@ -1049,7 +1056,7 @@ fn a_paused_run_and_its_copies_drop_what_they_own_once() {
         panic!("the run waits on its question")
     };
     for reply in [30, 7] {
-        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
         assert_eq!(finished(&kept, driven).0, 3 + 3 + reply);
     }
     assert_eq!(dropped(), before, "the paused run's value is in its kept");
@@ -1085,7 +1092,7 @@ fn each_copy_of_a_paused_run_pushes_to_its_array_alone() {
         panic!("the run waits on its question")
     };
     for reply in [30, 7, 30] {
-        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
         assert_eq!(finished(&kept, driven).0, 3 + reply + 5);
     }
 }

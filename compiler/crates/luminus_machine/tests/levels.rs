@@ -18,14 +18,14 @@
 //! - The kernel's check (`Stated`) is given the ranks and which calls are
 //!   one, and requires each fact of the stated ranks: no search.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Array, Fact, Join, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask,
-    asked, attempt, final_value, indices, owned, require, rule, tells,
+    asked, attempt, final_value, indices, owned, require, tells, waits,
 };
 use luminus_structures::{Id, Interner};
 
@@ -131,8 +131,8 @@ impl Question for LeastRanks {
 }
 
 /// One step of relaxation: each fact applied once to what is assumed.
-#[rule]
-fn least_ranks(question: LeastRanks) -> Result<Ranks, Refusal> {
+#[waits]
+fn least_ranks(question: LeastRanks, _: &Kept) -> Result<Ranks, Refusal> {
     let mut ranks = ask(question).await?.list();
     for fact in question.facts() {
         let needed = ranks[fact.lower as usize] + fact.steps;
@@ -296,8 +296,8 @@ impl Question for One {
 
 /// The calls of comparison `at` are one: told so, with the least ranks of
 /// the facts with their equalities, in a trial.
-#[rule]
-fn joined_then_ranked(question: One) -> Result<bool, Refusal> {
+#[waits]
+fn joined_then_ranked(question: One, _: &Kept) -> Result<bool, Refusal> {
     tells::<Joined>()
         .tell(question.block, Joined(question.at), true)
         .await;
@@ -310,8 +310,8 @@ fn joined_then_ranked(question: One) -> Result<bool, Refusal> {
     Ok(true)
 }
 
-#[rule]
-fn one(question: One) -> Result<bool, Refusal> {
+#[waits]
+fn one<'w>(question: One, world: &'w Kept) -> Result<bool, Refusal> {
     if attempt(joined_then_ranked(question, world)).await.is_ok() {
         return Ok(true);
     }
@@ -324,8 +324,8 @@ fn one(question: One) -> Result<bool, Refusal> {
 
 /// The writer's block, in its try: its comparisons and its ranks are
 /// choices, made once its body has answered.
-#[rule]
-fn block(question: Block) -> Result<bool, Refusal> {
+#[waits]
+fn block(question: Block, _: &Kept) -> Result<bool, Refusal> {
     for at in indices(0..question.comparisons()) {
         // The join's unit: either answer agrees with it.
         require(
@@ -395,8 +395,8 @@ impl<W: ?Sized> Join<W> for RanksOf {
     }
 }
 
-#[rule]
-fn settle(question: Settle, world: &Kept) -> Result<bool, Refusal> {
+#[waits]
+fn settle<'w>(question: Settle, world: &'w Kept) -> Result<bool, Refusal> {
     let block = question.0;
     let mut joined = Array::new();
     for at in indices(0..block.comparisons()) {
@@ -415,9 +415,9 @@ fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>
     let language = NothingIn::<Kept>::new()
         .fact::<Joined>()
         .fact::<RanksOf>()
-        .rule(least_ranks)
-        .rule(one)
-        .rule(settle)
+        .answer(least_ranks)
+        .answer(one)
+        .answer(settle)
         .block(block);
     let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
@@ -560,15 +560,15 @@ impl Question for Holds {
     }
 }
 
-#[rule]
-fn holds(question: Holds) -> Result<bool, Refusal> {
+#[waits]
+fn holds(question: Holds, _: &Kept) -> Result<bool, Refusal> {
     let ranks = question.ranks.list();
     let fact = question.fact;
     Ok(ranks[fact.lower as usize] + fact.steps <= ranks[fact.upper as usize])
 }
 
-#[rule]
-fn stated(question: Stated, world: &Kept) -> Result<bool, Refusal> {
+#[waits]
+fn stated<'w>(question: Stated, world: &'w Kept) -> Result<bool, Refusal> {
     let facts = {
         let joined: Vec<bool> = LISTS
             .with_borrow(|lists| lists.get(question.joined).clone())
@@ -604,7 +604,7 @@ fn check(
         ranks: Ranks::new(ranks),
         joined: LISTS.with_borrow_mut(|lists| lists.intern(joined)),
     };
-    let language = NothingIn::<Kept>::new().rule(holds).rule(stated);
+    let language = NothingIn::<Kept>::new().answer(holds).answer(stated);
     let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(

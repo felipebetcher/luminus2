@@ -55,14 +55,12 @@
 //! runs, one class question for each variable of the program it uses, and
 //! the steps of its normal form, one for each node.
 
-use luminus_rules::Root;
-use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, region, waits};
 use luminus_structures::Handle;
 
 use crate::World;
+use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
-use crate::features::{self, Here};
-use crate::waiting::Budget;
 use crate::world::{Asked, Standing, Wrong};
 
 pub struct Constants;
@@ -98,20 +96,20 @@ impl World<'_> {
 
 /// What the checker computes, the part the question asks of: closed, and
 /// its value a value form, or stopped only at constants of the definition.
-#[rule]
+#[waits]
 pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Result<(), Refusal> {
     let asked = world.asked(question.0);
     let asked = Asked {
         standing: Standing::Runs,
         ..asked
     };
-    let here = Here::new(world, asked);
+    let region = region().await;
+    let here = Here::new(world, asked).in_run(region);
     let typed = match asked.expected {
         Some(_) => ask(world.check(asked)).await?,
         None => ask(world.infer(asked)).await?,
     };
     let depth = world.depth(asked.context);
-    let mut budget = Budget::new();
     let variables = Array::of(world.answer(typed).uses.variables(world), world);
     for at in indices(0..variables.len()) {
         let (level, site) = variables.read(world)[at];
@@ -119,12 +117,10 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
             continue;
         }
         let context = asked.context;
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(world.closed_variable(region, context, level))
-        };
-        let closed;
-        (budget, closed) = features::computed(asked, budget, step, world).await?;
+        let closed = world
+            .closed_variable(region, context, level)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         if closed {
             continue;
         }
@@ -148,10 +144,8 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
         }
     }
     let type_ = world.answer(typed).type_;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(here.in_run(region).formed(Some(type_)))
-    };
-    features::computed(asked, budget, step, world).await?;
+    here.formed(Some(type_))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     Ok(())
 }

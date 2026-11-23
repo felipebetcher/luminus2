@@ -26,7 +26,7 @@
 //! Time: O(the binders, or the statements), a hole for each part.
 
 use luminus_checker::{Scope, Wrong, value_at};
-use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, rule};
+use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, waits};
 use luminus_syntax::{Expression, Mark, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
@@ -43,11 +43,11 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Functions, R>,
 ) -> Within<'w, Elaborating<'b>, Functions, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .rule_for::<FunctionSignature, _, _, _>(function_signature)
-        .rule_for::<FunctionValue, _, _, _>(function_value)
-        .rule_for::<MarkedSignature, _, _, _>(marked_signature)
-        .rule_for::<MarkedValue, _, _, _>(marked_value)
-        .rule_for::<BlockForm, _, _, _>(block)
+        .answer_for::<FunctionSignature, _, _, _>(function_signature)
+        .answer_for::<FunctionValue, _, _, _>(function_value)
+        .answer_for::<MarkedSignature, _, _, _>(marked_signature)
+        .answer_for::<MarkedValue, _, _, _>(marked_value)
+        .answer_for::<BlockForm, _, _, _>(block)
 }
 
 /// Where the node a question asks of stands.
@@ -90,7 +90,7 @@ fn whole_value(at: At<'_>, world: &Elaborating<'_>) -> bool {
     value == at.node && world.locals(at.locals).is_empty()
 }
 
-#[rule]
+#[waits]
 pub(crate) fn function_signature<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -99,7 +99,7 @@ pub(crate) fn function_signature<'w, 'b>(
     signature(at, (at.node, None), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn function_value<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -109,7 +109,7 @@ pub(crate) fn function_value<'w, 'b>(
     value(at, (at.node, None, whole), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn marked_signature<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -121,7 +121,7 @@ pub(crate) fn marked_signature<'w, 'b>(
     signature(at, (function, Some(kind)), world).await
 }
 
-#[rule]
+#[waits]
 pub(crate) fn marked_value<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -135,7 +135,7 @@ pub(crate) fn marked_value<'w, 'b>(
 }
 
 /// The kind a function writes, or a hole the checker's rule decides.
-#[rule]
+#[waits]
 fn kind_of<'w, 'b>(
     marked: Option<Kind>,
     world: &'w Elaborating<'b>,
@@ -176,7 +176,7 @@ fn function_of(at: At<'_>, function: Node, world: &Elaborating<'_>) -> Result<Pa
 
 /// The function type the function `function` of `at`'s statement writes,
 /// of the kind `marked`, or a kind hole.
-#[rule]
+#[waits]
 fn signature<'w, 'b>(
     at: At<'b>,
     (function, marked): (Node, Option<Kind>),
@@ -210,7 +210,7 @@ fn signature<'w, 'b>(
 /// The function `function` of `at`'s statement as a value, of the kind
 /// `marked`, or a kind hole; `whole` where it is the whole value of its
 /// definition. With no body it is its function type.
-#[rule]
+#[waits]
 fn value<'w, 'b>(
     at: At<'b>,
     (function, marked, whole): (Node, Option<Kind>, bool),
@@ -247,7 +247,7 @@ fn value<'w, 'b>(
 /// key, and its value.
 type Binding = (Term, Option<Class>, bool, Term);
 
-#[rule]
+#[waits]
 pub(crate) fn block<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -307,7 +307,7 @@ pub(crate) fn block<'w, 'b>(
 
 /// The binding the statement `item` of a block of `at`'s statement writes,
 /// at `scope` with the names `locals`, and the name it binds.
-#[rule]
+#[waits]
 fn statement<'w, 'b>(
     at: At<'b>,
     item: Node,

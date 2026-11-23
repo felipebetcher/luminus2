@@ -1,7 +1,9 @@
 //! The verbs as a rule calls them: each is a small coroutine that hands
 //! the engine one verb and reads the reply as its type, so that `.await`
-//! in a `#[rule]` runs it as it runs any rule. `under` and `attempt` run a
-//! body, which is a rule like any other, inside the rule that awaits them.
+//! in a `#[waits]` function hands the engine the verb and waits for the
+//! reply in place. `under`, `attempt` and `require_that` run a body, a
+//! call like any other, on the run that awaits them, inside a frame of
+//! their own that brackets it with the engine's verbs.
 //!
 //! Time: O(1) for each verb, with the work the engine does for it.
 
@@ -9,9 +11,27 @@ use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 
+use crate::runs::{Cut, Frame, Mark, Pushed, Run, Start, Waitable, begin, taken_or_cut};
+
 use crate::declared::{Fact, Question};
 use crate::values::{Answer, Cell, CellKind, Reason, Refusal, Value};
 use crate::verbs::{Asked, Asking, FactRef, Order, Reply, ScopeChange, Uses, Verb};
+
+/// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
+/// writes an `.await` (`luminus_rule`, `waits.rs`): its value, or none
+/// where the run was cut back to the bracket (`runs::cut`).
+macro_rules! awaited {
+    ($run:ident, $operand:expr) => {
+        'awaited: {
+            let waiting = match Waitable::start($operand, $run) {
+                Start::Done(value) => break 'awaited Some(value),
+                Start::Waits(waiting) => waiting,
+            };
+            yield Pushed;
+            taken_or_cut($run, waiting)
+        }
+    };
+}
 
 /// A request of one verb, read back as `A`.
 pub struct Once<A> {
@@ -125,71 +145,43 @@ pub fn require<Q: Question>(question: Q, uses: &[u32], answer: Q::Answer) -> Onc
 }
 
 /// That `body` holds: a requirement of a computation. The body runs in
-/// place, on its requirer's frame; where it cannot go on, it goes on on a
-/// task of its own, and its requirer goes on without it. A refusal of it
-/// is a conflict, which no rule sees, as a requirement of a question's is;
-/// and nothing of it is kept for another asker, since it is no question.
-pub fn require_that<B>(body: B) -> RequireThat<B>
-where
-    B: Coroutine<Reply, Yield = Verb, Return = Result<(), Refusal>> + Copy + Unpin,
-{
-    RequireThat {
-        body,
-        state: Requiring::Start,
-    }
+/// place, on its requirer's run; where it cannot go on, the run is copied
+/// and the copy goes on with the body on a task of its own, while the
+/// requirer's run is cut back to the requirement, which ends there
+/// (`runs::cut`). A refusal of it is a conflict, which no rule sees, as a
+/// requirement of a question's is; and nothing of it is kept for another
+/// asker, since it is no question.
+pub fn require_that<B>(body: B) -> RequireThat<B> {
+    RequireThat { body }
 }
 
 /// A requirement of a computation, as `require_that` makes it.
 #[derive(Clone, Copy)]
 pub struct RequireThat<B> {
     body: B,
-    state: Requiring,
 }
 
-#[derive(Clone, Copy)]
-enum Requiring {
-    /// `Requires` is not handed yet.
-    Start,
-    /// `Requires` is handed: the engine replies whether the body runs here.
-    Handed,
-    /// The body runs here.
-    Running,
-    /// The body has ended here, or runs apart.
-    Ended,
-}
-
-impl<B> Coroutine<Reply> for RequireThat<B>
+impl<'run, B> Waitable<'run> for RequireThat<B>
 where
-    B: Coroutine<Reply, Yield = Verb, Return = Result<(), Refusal>> + Unpin,
+    B: Waitable<'run, Output = Result<(), Refusal>> + Frame + 'run,
 {
-    type Yield = Verb;
-    type Return = ();
+    type Output = ();
 
-    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, ()> {
-        let this = self.get_mut();
-        let reply = match (this.state, reply) {
-            (Requiring::Start, _) => {
-                this.state = Requiring::Handed;
-                return CoroutineState::Yielded(Verb::Requires);
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<()> {
+        let RequireThat { body } = self;
+        begin(run, mark, move || {
+            #[coroutine]
+            move |run: Run<'run, '_>| {
+                let here = Cut::here(run);
+                let Some(_) = awaited!(run, handed(Verb::Requires(here))) else {
+                    return;
+                };
+                let Some(holds) = awaited!(run, body) else {
+                    return;
+                };
+                let _ = awaited!(run, handed(Verb::Holds(holds)));
             }
-            (Requiring::Handed | Requiring::Running, Reply::Apart) | (Requiring::Ended, _) => {
-                this.state = Requiring::Ended;
-                return CoroutineState::Complete(());
-            }
-            (Requiring::Handed, Reply::Done) => Reply::Start,
-            (Requiring::Handed, other) => {
-                unreachable!("a requirement of a computation runs here or apart: {other:?}")
-            }
-            (Requiring::Running, reply) => reply,
-        };
-        this.state = Requiring::Running;
-        match Pin::new(&mut this.body).resume(reply) {
-            CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
-            CoroutineState::Complete(holds) => {
-                this.state = Requiring::Ended;
-                CoroutineState::Yielded(Verb::Holds(holds))
-            }
-        }
+        })
     }
 }
 
@@ -315,161 +307,117 @@ pub fn in_force<T: Value>(slot: u32) -> Once<Option<T>> {
 }
 
 /// Runs `body` with what it sees changed; what it saw comes back after.
-#[derive(Clone, Copy)]
-pub struct Under<B, T> {
-    change: ScopeChange,
-    body: Option<B>,
-    state: UnderState<T>,
+pub fn under<B>(change: ScopeChange, body: B) -> Under<B> {
+    Under { change, body }
 }
 
+/// A put, as `under` makes it.
 #[derive(Clone, Copy)]
-enum UnderState<T> {
-    Start,
-    Entered,
-    Running,
-    Left(T),
-}
-
-pub fn under<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Copy + Unpin>(
+pub struct Under<B> {
     change: ScopeChange,
     body: B,
-) -> Under<B, Result<T, Refusal>> {
-    Under {
-        change,
-        body: Some(body),
-        state: UnderState::Start,
-    }
 }
 
-impl<T: Unpin, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Unpin>
-    Coroutine<Reply> for Under<B, Result<T, Refusal>>
+impl<'run, T: 'run, B> Waitable<'run> for Under<B>
+where
+    B: Waitable<'run, Output = Result<T, Refusal>> + Frame + 'run,
+    Result<T, Refusal>: Frame,
 {
-    type Yield = Verb;
-    type Return = Result<T, Refusal>;
+    type Output = Result<T, Refusal>;
 
-    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<T, Refusal>> {
-        let this = self.get_mut();
-        match std::mem::replace(&mut this.state, UnderState::Running) {
-            UnderState::Start => {
-                this.state = UnderState::Entered;
-                CoroutineState::Yielded(Verb::Enter(this.change))
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<Result<T, Refusal>> {
+        let Under { change, body } = self;
+        begin(run, mark, move || {
+            #[coroutine]
+            move |run: Run<'run, '_>| {
+                match awaited!(run, handed(Verb::Enter(change))).expect("a put is not cut") {
+                    Reply::Run => {}
+                    Reply::Ended(Err(refusal)) => return Err(refusal),
+                    other => unreachable!("a put is answered `Run` or a refusal: {other:?}"),
+                }
+                let result = awaited!(run, body).expect("a put is not cut");
+                let _ = awaited!(run, handed(Verb::Leave));
+                result
             }
-            UnderState::Entered => match reply {
-                Reply::Run => this.body_step(Reply::Start),
-                Reply::Ended(Err(refusal)) => CoroutineState::Complete(Err(refusal)),
-                other => unreachable!("a put is answered `Run` or a refusal: {other:?}"),
-            },
-            UnderState::Running => this.body_step(reply),
-            UnderState::Left(result) => CoroutineState::Complete(result),
-        }
-    }
-}
-
-impl<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Unpin>
-    Under<B, Result<T, Refusal>>
-{
-    fn body_step(&mut self, reply: Reply) -> CoroutineState<Verb, Result<T, Refusal>> {
-        match Pin::new(self.body.as_mut().expect("a body that runs")).resume(reply) {
-            CoroutineState::Yielded(verb) => {
-                self.state = UnderState::Running;
-                CoroutineState::Yielded(verb)
-            }
-            CoroutineState::Complete(result) => {
-                self.body = None;
-                self.state = UnderState::Left(result);
-                CoroutineState::Yielded(Verb::Leave)
-            }
-        }
+        })
     }
 }
 
 /// Runs `body` in a space of its own: a conflict in it is a refusal, and
-/// it leaves nothing. The engine keeps this as it is when the space opens,
-/// and gives it the attempt's answer there. Once the body runs, every
-/// reply is the body's: a put or an attempt inside it is answered `Run`
-/// and `Ended` too.
-#[derive(Clone, Copy)]
-pub struct Attempt<B, T> {
-    body: Option<B>,
-    state: AttemptState,
-    order: Order,
-    answer: PhantomData<fn() -> T>,
-}
-
-#[derive(Clone, Copy)]
-enum AttemptState {
-    /// Not opened yet.
-    Start,
-    /// Opened: the engine says the body may run in the space, or, to the
-    /// copy kept where it opened, gives the attempt's answer.
-    Opened,
-    /// The body runs.
-    Running,
-}
-
-pub fn attempt<
-    T: Value,
-    B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Copy + Unpin,
->(
-    body: B,
-) -> Attempt<B, T> {
+/// it leaves nothing. The engine keeps the run as it is when the space
+/// opens (a copy of its frames), and gives that copy the attempt's answer
+/// once the space has ended; the run that went on with the body is
+/// dropped where the body closes the attempt.
+pub fn attempt<T, B>(body: B) -> Attempt<B, T> {
     attempt_in(Order::Any, body)
 }
 
 /// `attempt`, its steps taken in `order`.
-pub fn attempt_in<
-    T: Value,
-    B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Copy + Unpin,
->(
-    order: Order,
-    body: B,
-) -> Attempt<B, T> {
+pub fn attempt_in<T, B>(order: Order, body: B) -> Attempt<B, T> {
     Attempt {
-        body: Some(body),
-        state: AttemptState::Start,
+        body,
         order,
         answer: PhantomData,
     }
 }
 
-impl<T: Value, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Unpin>
-    Coroutine<Reply> for Attempt<B, T>
-{
-    type Yield = Verb;
-    type Return = Result<T, Refusal>;
+/// An attempt, as `attempt` makes it.
+pub struct Attempt<B, T> {
+    body: B,
+    order: Order,
+    answer: PhantomData<fn() -> T>,
+}
 
-    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<T, Refusal>> {
-        let this = self.get_mut();
-        let reply = match (this.state, reply) {
-            (AttemptState::Start, _) => {
-                this.state = AttemptState::Opened;
-                return CoroutineState::Yielded(Verb::Open(this.order));
+impl<B: Copy, T> Clone for Attempt<B, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B: Copy, T> Copy for Attempt<B, T> {}
+
+impl<'run, T: Value, B> Waitable<'run> for Attempt<B, T>
+where
+    B: Waitable<'run, Output = Result<T, Refusal>> + Frame + 'run,
+{
+    type Output = Result<T, Refusal>;
+
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<Result<T, Refusal>> {
+        let Attempt { body, order, .. } = self;
+        begin(run, mark, move || {
+            #[coroutine]
+            move |run: Run<'run, '_>| match awaited!(run, handed(Verb::Open(order)))
+                .expect("an attempt is not cut")
+            {
+                Reply::Ended(answer) => answer.map(T::of),
+                Reply::Run => {
+                    let result = awaited!(run, body).expect("an attempt is not cut");
+                    let _ = awaited!(run, handed(Verb::Close(result.map(Value::id))));
+                    unreachable!(
+                        "an attempt that closed is dropped: the copy kept where it opened is taken up"
+                    )
+                }
+                other => {
+                    unreachable!("an attempt opened is answered `Run` or its answer: {other:?}")
+                }
             }
-            (AttemptState::Opened, Reply::Ended(answer)) => {
-                return CoroutineState::Complete(answer.map(T::of));
-            }
-            (AttemptState::Opened, Reply::Run) => {
-                this.state = AttemptState::Running;
-                Reply::Start
-            }
-            (AttemptState::Opened, other) => {
-                unreachable!("an attempt opened is answered `Run` or its answer: {other:?}")
-            }
-            (AttemptState::Running, reply) => reply,
-        };
-        match Pin::new(
-            this.body
-                .as_mut()
-                .expect("the body of an attempt that runs"),
-        )
-        .resume(reply)
-        {
-            CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
-            CoroutineState::Complete(result) => {
-                this.body = None;
-                CoroutineState::Yielded(Verb::Close(result.map(Value::id)))
-            }
-        }
+        })
+    }
+}
+
+/// An attempt made before its run, as the try of a block's question is:
+/// it begins in any run its body begins in.
+impl<'outer, T: Value, B> crate::runs::Begins<'outer> for Attempt<B, T>
+where
+    B: crate::runs::Begins<'outer, Output = Result<T, Refusal>> + Frame + 'outer,
+{
+    type Output = Result<T, Refusal>;
+
+    fn start_within<'run>(self, run: Run<'run, '_>, mark: Mark) -> Start<Result<T, Refusal>>
+    where
+        'outer: 'run,
+    {
+        let Attempt { body, order, .. } = self;
+        Waitable::start_at(attempt_in(order, crate::runs::Inside::new(body)), run, mark)
     }
 }
 

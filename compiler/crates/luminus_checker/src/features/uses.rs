@@ -114,11 +114,9 @@
 //! that uses something, one for each path.
 
 use crate::evaluate::Reader;
-use luminus_rules::Root;
-use luminus_rules::{InRun, Region, waits};
+use luminus_rules::{InRun, Refusal, Region, ask, indices, region, waits};
 use std::collections::BTreeMap;
 
-use luminus_rules::{Refusal, ask, indices, rule};
 use luminus_structures::{Array, Dictionary, Handle};
 use luminus_terms::{Class, Form, Judgment, Kind, Known, Term};
 
@@ -129,10 +127,9 @@ use crate::features::properties::{
     Matching, Property, PropertyAsked, Sought, Standing as Standings,
 };
 use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
-use crate::features::{Here, computed, never_built, stepped, weak_head};
+use crate::features::{Here, never_built, weak_head};
 use crate::propositions::judgment_goal;
 use crate::values::{Global, Instance, Node, Value};
-use crate::waiting::Budget;
 use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it. Paths are
@@ -980,7 +977,7 @@ impl Using {
 
 /// Counts what `typed` used and what flows out of it where `stands`
 /// says, read where `asked` stands.
-#[rule]
+#[waits]
 pub(crate) fn place<'w, 'b>(
     asked: Asked,
     (mut using, typed, stands): (Using, Typed, Stands),
@@ -1099,7 +1096,7 @@ pub(crate) fn place<'w, 'b>(
 }
 
 /// Takes what `event` says, read where `asked` stands.
-#[rule]
+#[waits]
 pub(crate) fn event<'w, 'b>(
     asked: Asked,
     (mut using, event): (Using, Event),
@@ -1119,7 +1116,7 @@ pub(crate) fn event<'w, 'b>(
         // must exist.
         Event::Mention { type_, .. } => {
             let erased = !here.uncounted() && {
-                let (_, head) = weak_head(asked, Budget::new(), type_, world).await?;
+                let head = weak_head(asked, type_, world).await?;
                 matches!(
                     world.store.node(head),
                     Node::FunctionType {
@@ -1269,7 +1266,7 @@ pub(crate) fn event<'w, 'b>(
 /// What the rest of the rule used, closed, taken in after what was
 /// placed before it: where it is the last branch of a value taken apart,
 /// it meets the others there.
-#[rule]
+#[waits]
 pub(crate) fn absorb<'w, 'b>(
     asked: Asked,
     (mut using, rest): (Using, Using),
@@ -1308,7 +1305,7 @@ pub(crate) fn absorb<'w, 'b>(
 /// The share of the answer of the rule `asked` asks: what its parts
 /// used. What is left of a function written inside another is what it
 /// captures.
-#[rule]
+#[waits]
 pub(crate) fn answer<'w, 'b>(
     asked: Asked,
     using: Using,
@@ -1525,7 +1522,7 @@ fn at_path<'w, 'b, 'a>(
 /// Closes `binders`, the last bound in `counting`'s scope: the uses of
 /// each are judged against how it holds its value, and leave. What flows
 /// out of the scope from a binder counts once there.
-#[rule]
+#[waits]
 pub(crate) fn close<'w, 'b>(
     asked: Asked,
     (mut counting, binders): (Counting, Array<Binder>),
@@ -1568,7 +1565,6 @@ pub(crate) fn close<'w, 'b>(
         counting.flows = Array::of(flows, world);
         Array::of(closing, world)
     };
-    let mut budget = Budget::new();
     for at in indices(0..binders.len()) {
         let binder = binders.read(world)[at];
         // The paths of the binder used, by their fields.
@@ -1600,7 +1596,8 @@ pub(crate) fn close<'w, 'b>(
                 expected: None,
                 ..asked
             },
-        );
+        )
+        .in_run(region().await);
         let variable = world.store.variable(binder.level);
         let fault = move |usage, fields: &[u32], site: Term, other: Option<Term>| {
             world.fault(
@@ -1630,15 +1627,9 @@ pub(crate) fn close<'w, 'b>(
             let mut type_ = binder.type_;
             if !fields.is_empty() {
                 let read = (binder.type_, variable);
-                let step = move |root: Root<'_, 'w>| {
-                    let region = root.region();
-                    root.begin(at_path(inside.in_run(region), read, fields))
-                };
-                let steps = {
-                    let (spent, steps) = stepped(inside.asked, budget, step, world).await?;
-                    budget = spent;
-                    steps.map(|steps| Array::of(steps, world))
-                };
+                let steps = at_path(inside, read, fields)
+                    .await?
+                    .map(|steps| Array::of(steps, world));
                 let Some(steps) = steps else {
                     continue;
                 };
@@ -1741,15 +1732,9 @@ pub(crate) fn close<'w, 'b>(
                 continue;
             }
             let read = (binder.type_, variable);
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(fields_at_path(inside.in_run(region), read, fields))
-            };
-            let all = {
-                let (spent, all) = stepped(inside.asked, budget, step, world).await?;
-                budget = spent;
-                all.map(|all| Array::of(all, world))
-            };
+            let all = fields_at_path(inside, read, fields)
+                .await?
+                .map(|all| Array::of(all, world));
             let Some(all) = all else {
                 continue;
             };
@@ -1771,7 +1756,7 @@ pub(crate) fn close<'w, 'b>(
 
 /// Whether a value of `type_`, read in `context`, holds the mark of a
 /// cell in the frame.
-#[rule]
+#[waits]
 fn holds_mark<'w, 'b>(
     asked: Asked,
     (type_, context): (Value, Context),
@@ -1792,7 +1777,7 @@ fn holds_mark<'w, 'b>(
 /// variables around it, where it runs (`language/syntax.md`, Functions,
 /// LUS4004): each of them held otherwise than `ghost`, or, for the
 /// function of a join point, held once.
-#[rule]
+#[waits]
 pub(crate) fn captures<'w, 'b>(
     asked: Asked,
     (counting, join): (Counting, bool),
@@ -1819,7 +1804,7 @@ pub(crate) fn captures<'w, 'b>(
 /// Whether what `counting` used of the variables around `asked` runs
 /// something: a use of one held once (rule 5 of Rules, a `match` whose
 /// value nothing keeps).
-#[rule]
+#[waits]
 pub(crate) fn runs_something<'w, 'b>(
     asked: Asked,
     counting: Counting,
@@ -1832,7 +1817,7 @@ pub(crate) fn runs_something<'w, 'b>(
 /// Each variable bound in `asked`'s context that `counting` used: a path
 /// of it, where it was first used, and how its binder holds it where
 /// code runs.
-#[rule]
+#[waits]
 fn around<'w, 'b>(
     asked: Asked,
     counting: Counting,
@@ -1866,7 +1851,7 @@ fn around<'w, 'b>(
 /// whose type `Capturable` does not hold of, read with no fact and then
 /// with the facts of `asked`'s context. An erased function whose
 /// `result` is objective under its binders captures anything.
-#[rule]
+#[waits]
 pub(crate) fn objective_captures<'w, 'b>(
     asked: Asked,
     (uses, outer, kind, result): (Uses, u32, Kind, Value),
@@ -1906,7 +1891,7 @@ pub(crate) fn objective_captures<'w, 'b>(
 /// fact, or where that fails, with its variables of a proposition or a
 /// judgment as the facts. O(the variables of the context) where the
 /// first fails.
-#[rule]
+#[waits]
 fn judged<'w, 'b>(
     asked: Asked,
     (judgment, type_): (Judgment, Value),
@@ -1919,15 +1904,13 @@ fn judged<'w, 'b>(
     if Judged::of_word(alone.0).holds() {
         return Ok(true);
     }
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let reader = here.reader();
     let context = asked.context;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(facts_in(reader.in_run(region), context))
-    };
     let with_facts = {
-        let (_, facts) = computed(asked, Budget::new(), step, world).await?;
+        let facts = facts_in(reader, context)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         if facts.is_empty() {
             return Ok(false);
         }
@@ -1968,7 +1951,7 @@ pub enum Usage {
 
 /// How the value a `match` takes apart is held: by the class of its
 /// type, and the mark of its binder where it is a variable.
-#[rule]
+#[waits]
 pub(crate) fn scrutinee_hold<'w, 'b>(
     asked: Asked,
     (path, type_): (Option<Path>, Value),
@@ -1994,17 +1977,16 @@ pub(crate) fn scrutinee_hold<'w, 'b>(
 /// value that is no variable of the program, a key, a constant or what
 /// is taken out of one (`constants.rs`), is decided in each copy of the
 /// definition.
-#[rule]
+#[waits]
 pub(crate) fn looks_at<'w, 'b>(
     asked: Asked,
     (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
     world: &'w World<'b>,
 ) -> Result<Uses, Refusal> {
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(path_closed(world, region, asked.context, path))
-    };
-    let (_, constant) = computed(asked, Budget::new(), step, world).await?;
+    let here = Here::new(world, asked).in_run(region().await);
+    let constant = path_closed(world, here.region, asked.context, path)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     if asked.standing != Standing::Runs
         || constant
         || !matches!(hold, Hold::Ghost | Hold::Tracked)
@@ -2022,7 +2004,7 @@ pub(crate) fn looks_at<'w, 'b>(
 /// The binders a branch closes: the fields it binds, each held as a
 /// field of the value taken apart, and the hypotheses after them, which
 /// are proofs.
-#[rule]
+#[waits]
 pub(crate) fn branch_binders<'w, 'b>(
     asked: Asked,
     (constructor, parameters, (start, fields, context), hold): (

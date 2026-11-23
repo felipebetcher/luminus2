@@ -1,14 +1,14 @@
 //! A feature that extends the language's questions: the choice of a rule
 //! (`rules/DRules.v`, `rule_of`) by pattern, guard and law.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use std::any::TypeId;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Feature, Join, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked,
-    by_fact, by_question, rule, tells,
+    Fact, Feature, Join, Kept, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask,
+    asked, by_fact, by_question, tells, waits,
 };
 
 /// A piece of one of two kinds, and its number.
@@ -96,34 +96,34 @@ impl Question for Notes {
 }
 
 // The base: any piece is of size 1, and notes bit 1.
-#[rule]
-fn any_size(_: Size) -> Result<u32, Refusal> {
+#[waits]
+fn any_size(_: Size, _: &Kept) -> Result<u32, Refusal> {
     Ok(1)
 }
-#[rule]
-fn base_notes(_: Notes) -> Result<u32, Refusal> {
+#[waits]
+fn base_notes(_: Notes, _: &Kept) -> Result<u32, Refusal> {
     Ok(1)
 }
-fn base<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
-    rules.rule(any_size).rule(base_notes)
+fn base<'w>(rules: impl Rules<'w, Kept>) -> impl Rules<'w, Kept> {
+    rules.answer(any_size).answer(base_notes)
 }
 
 // Pairs, a feature: a pair is of size 2 times its number, and notes bit 2.
-#[rule]
-fn pair_size(question: Size) -> Result<u32, Refusal> {
+#[waits]
+fn pair_size(question: Size, _: &Kept) -> Result<u32, Refusal> {
     let Piece::Pair(n) = question.0 else {
         unreachable!("a rule for pairs is asked of pairs")
     };
     Ok(2 * n)
 }
-#[rule]
-fn pair_notes(_: Notes) -> Result<u32, Refusal> {
+#[waits]
+fn pair_notes(_: Notes, _: &Kept) -> Result<u32, Refusal> {
     Ok(2)
 }
-fn pairs<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
+fn pairs<'w>(rules: impl Rules<'w, Kept>) -> impl Rules<'w, Kept> {
     rules.feature::<Pairs, _>(|pairs| {
         pairs
-            .rule_for::<Pair, _, _, _>(pair_size)
+            .answer_for::<Pair, _, _, _>(pair_size)
             .contribute(pair_notes)
     })
 }
@@ -149,31 +149,31 @@ impl Question for Even {
     }
 }
 
-#[rule]
-fn even(question: Even) -> Result<bool, Refusal> {
+#[waits]
+fn even(question: Even, _: &Kept) -> Result<bool, Refusal> {
     Ok(matches!(question.0, Piece::Leaf(n) if n % 2 == 0))
 }
-#[rule]
-fn even_size(_: Size) -> Result<u32, Refusal> {
+#[waits]
+fn even_size(_: Size, _: &Kept) -> Result<u32, Refusal> {
     Ok(100)
 }
-#[rule]
-fn even_notes(_: Notes) -> Result<u32, Refusal> {
+#[waits]
+fn even_notes(_: Notes, _: &Kept) -> Result<u32, Refusal> {
     Ok(4)
 }
-fn evens<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
+fn evens<'w>(rules: impl Rules<'w, Kept>) -> impl Rules<'w, Kept> {
     rules
-        .rule(even)
+        .answer(even)
         .guarded(
             by_question(|size: Size| (Even(size.0), Uses::NONE), |yes| yes),
             even_size,
         )
-        .rule(even_notes)
+        .answer(even_notes)
 }
 
 fn answers<'w>(
-    world: &'w (),
-    language: impl Rules<'w, ()>,
+    world: &'w Kept,
+    language: impl Rules<'w, Kept>,
     question: impl Question,
 ) -> Option<Result<ValueId, Refusal>> {
     let block = asked(question);
@@ -187,7 +187,7 @@ fn answers<'w>(
 
 #[test]
 fn the_most_precise_rule_answers() {
-    let world = ();
+    let world = Kept::new();
     let all = || evens(pairs(base(luminus_rules::Nothing)));
     assert_eq!(
         answers(&world, all(), Size(Piece::Pair(7))),
@@ -209,12 +209,12 @@ fn the_most_precise_rule_answers() {
 #[test]
 fn every_contribution_is_joined_in_any_order_of_the_features() {
     let a = answers(
-        &(),
+        &Kept::new(),
         evens(pairs(base(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
     let b = answers(
-        &(),
+        &Kept::new(),
         base(pairs(evens(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
@@ -227,12 +227,12 @@ fn a_feature_that_names_no_rule_of_a_question_changes_nothing_of_it() {
     // `evens` names `Size` only for even leaves: pairs answer as without it.
     assert_eq!(
         answers(
-            &(),
+            &Kept::new(),
             pairs(base(luminus_rules::Nothing)),
             Size(Piece::Pair(3))
         ),
         answers(
-            &(),
+            &Kept::new(),
             evens(pairs(base(luminus_rules::Nothing))),
             Size(Piece::Pair(3))
         )
@@ -289,23 +289,23 @@ impl<W: ?Sized> Join<W> for Large {
     }
 }
 
-#[rule]
-fn large_size(_: Size) -> Result<u32, Refusal> {
+#[waits]
+fn large_size(_: Size, _: &Kept) -> Result<u32, Refusal> {
     Ok(1000)
 }
 
 // The block tells its own fact in its try, where its rule runs.
-#[rule]
-fn telling(large: bool) -> Result<u32, Refusal> {
+#[waits]
+fn telling(large: bool, _: &Kept) -> Result<u32, Refusal> {
     tells::<Large>().tell(Run, Large, large).await;
     ask(Size(Piece::Leaf(3))).await
 }
-#[rule]
-fn large_run(_: Run) -> Result<u32, Refusal> {
+#[waits]
+fn large_run<'w>(_: Run, world: &'w Kept) -> Result<u32, Refusal> {
     telling(true, world).await
 }
-#[rule]
-fn small_run(_: Run) -> Result<u32, Refusal> {
+#[waits]
+fn small_run<'w>(_: Run, world: &'w Kept) -> Result<u32, Refusal> {
     telling(false, world).await
 }
 
@@ -315,9 +315,9 @@ fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
         .fact::<Large>()
         .guarded(guard, large_size);
     if large {
-        answers(&(), language.block(large_run), Run)
+        answers(&Kept::new(), language.block(large_run), Run)
     } else {
-        answers(&(), language.block(small_run), Run)
+        answers(&Kept::new(), language.block(small_run), Run)
     }
 }
 

@@ -53,7 +53,7 @@
 //! value renamed again after its head is unfolded is read again. Space:
 //! the nodes written.
 
-use luminus_rules::{Array, Cell, waits};
+use luminus_rules::{Array, Cell, region, waits};
 use luminus_terms::{Binder, Default, Form, Kind, Kinded, Site, Target, Term, Unwritten};
 
 use crate::evaluate::Reader;
@@ -670,20 +670,15 @@ impl crate::World<'_> {
 /// around knew of a variable kept is kept with it, renamed over the
 /// variables kept, where it names only those. Time: O(the variables
 /// kept and the refinements, each an inversion and a rename).
-#[luminus_rules::rule]
+#[luminus_rules::waits]
 pub fn pruned_scope<'w, 'b>(
     prune: Prune,
     (scope, type_): (crate::holes::Scope, Option<Term>),
     world: &'w crate::World<'b>,
 ) -> Result<Option<(crate::holes::Scope, Option<Term>)>, luminus_rules::Refusal> {
     let (under, member) = world.scope_parts(scope);
-    let reader = Reader::of(world, under);
-    let step = move |root: luminus_rules::Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).pruned_of(prune, type_))
-    };
-    let (_, pruned) =
-        crate::waiting::waited(None, crate::waiting::Budget::new(), step, world).await?;
+    let reader = Reader::of(world, under).in_run(region().await);
+    let pruned = crate::waiting::passed(reader.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| world.member_fault(member, wrong))?;
     Ok(pruned.map(|(context, type_)| {
         let under = crate::values::ReadUnder {
@@ -882,21 +877,16 @@ fn flexible(node: Node) -> Option<Flexible> {
 /// What the rule for `Unify` is to do with the pair `question` asks to
 /// be one, the holes `told` read through, each known told: the run of
 /// `unification_of` where the pair is read.
-#[luminus_rules::rule]
+#[luminus_rules::waits]
 pub fn unification<'w, 'b>(
     question: crate::features::conversion::Unify,
     told: &'w [Cell],
     world: &'w crate::World<'b>,
 ) -> Result<Unification, luminus_rules::Refusal> {
     let pair = world.unified(question);
-    let reader = Reader::of(world, pair);
+    let reader = Reader::of(world, pair).in_run(region().await);
     let sides = pair.subject;
-    let step = move |root: luminus_rules::Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).unification_of(sides, told))
-    };
-    let (_, said) =
-        crate::waiting::waited(None, crate::waiting::Budget::new(), step, world).await?;
+    let said = crate::waiting::passed(reader.unification_of(sides, told).await)?;
     said.map_err(|wrong| world.member_fault(world.unify_member(question), wrong))
 }
 

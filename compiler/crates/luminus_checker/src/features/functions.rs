@@ -35,37 +35,36 @@
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use crate::member_facts::whole_declaration_of;
-use luminus_rules::Root;
-use luminus_rules::waits;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, require, require_that, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, region, require, require_that, waits};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Kinded, SequenceStatement};
 
 use crate::World;
 use crate::compile_time::chosen_type;
 use crate::computation::{calls_through, parameters_named};
+use crate::convert::Comparison;
 use crate::features::answers::{
     At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
 };
+use crate::features::conversion::compare;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::{Fit, Property};
-use crate::features::{Here, computed, evaluated, never_built, read_type, sort_level, stepped};
+use crate::features::{Here, evaluated, never_built, read_type, sort_level};
 use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
-use crate::waiting::Budget;
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Functions;
 impl Feature for Functions {}
 
-#[rule]
+#[waits]
 pub(crate) fn infer_function_type<'w, 'b>(
     question: Infer,
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let Form::FunctionType {
         kind,
         binders,
@@ -74,7 +73,6 @@ pub(crate) fn infer_function_type<'w, 'b>(
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let mut budget = Budget::new();
     let mut parts = Parts::default();
     let mut defaulted: Array<Defaulted> = Array::new();
     let mut levels: Array<Level> = Array::new();
@@ -92,15 +90,10 @@ pub(crate) fn infer_function_type<'w, 'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                here.in_run(region)
-                    .type_written(type_type, (context, binder.type_)),
-            )
-        };
-        let (level, type_);
-        (budget, (level, type_)) = computed(asked, budget, step, world).await?;
+        let (level, type_) = here
+            .type_written(type_type, (context, binder.type_))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
@@ -118,12 +111,9 @@ pub(crate) fn infer_function_type<'w, 'b>(
             running.note(world, false);
         } else if keyed {
             let reader = here.reader_in(context);
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(chosen_type(reader.in_run(region), type_))
-            };
-            let chosen;
-            (budget, chosen) = computed(asked, budget, step, world).await?;
+            let chosen = chosen_type(reader, type_)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
             let mut runs = !chosen;
             if runs {
                 let class = world.property(Property::Class, type_, context, world.whole_clock());
@@ -156,20 +146,14 @@ pub(crate) fn infer_function_type<'w, 'b>(
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let level;
-    (budget, level) = sort_level(asked, budget, type_type, world).await?;
+    let level = sort_level(asked, type_type, world).await?;
     levels = levels.with(level, world);
     let kind = match kind {
         Kinded::Is(kind) => kind,
-        Kinded::Waits(_) => {
-            let found;
-            (budget, found) =
-                kind_found(asked, budget, (binder_runs, result, context), world).await?;
-            found
-        }
+        Kinded::Waits(_) => kind_found(asked, (binder_runs, result, context), world).await?,
     };
     if !defaulted.is_empty() {
-        let (_, result) = evaluated(asked, budget, (context, result), world).await?;
+        let result = evaluated(asked, (context, result), world).await?;
         let erased = kind == Kind::Erased;
         defaults_stand(asked, (defaulted, erased, result, context), world).await?;
     }
@@ -188,16 +172,15 @@ pub(crate) fn infer_function_type<'w, 'b>(
 /// of a type known to be used once); it runs otherwise. The hole is
 /// required to be that kind: the function type with it is the same
 /// value as the one of the kind found.
-#[rule]
+#[waits]
 fn kind_found<'w, 'b>(
     asked: Asked,
-    budget: Budget,
     (binder_runs, result, context): (bool, Term, crate::world::Context),
     world: &'w World<'b>,
-) -> Result<(Budget, Kind), Refusal> {
+) -> Result<Kind, Refusal> {
     let here = Here::new(world, asked);
-    let (budget, result) = evaluated(asked, budget, (context, result), world).await?;
-    let (budget, result) = crate::features::weak_head(asked, budget, result, world).await?;
+    let result = evaluated(asked, (context, result), world).await?;
+    let result = crate::features::weak_head(asked, result, world).await?;
     let kind = if let Node::Sort { .. } = world.store.node(result) {
         Kind::Erased
     } else {
@@ -209,7 +192,7 @@ fn kind_found<'w, 'b>(
             false => Kind::Runs,
         }
     };
-    let (budget, waits) = evaluated(asked, budget, (asked.context, asked.term), world).await?;
+    let waits = evaluated(asked, (asked.context, asked.term), world).await?;
     let Node::Waits {
         head: Head::KindHole { closure, .. },
         ..
@@ -218,8 +201,13 @@ fn kind_found<'w, 'b>(
         return Err(here.refuse(Wrong::Malformed));
     };
     let found = world.store.value(Node::FunctionType { kind, closure });
-    require_that(world.same_as(asked, (asked.context, waits, found))).await;
-    Ok((budget, kind))
+    require_that(compare(
+        asked,
+        (asked.context, waits, found, Comparison::Same),
+        world,
+    ))
+    .await;
+    Ok(kind)
 }
 
 /// A binder that writes a default and is no key: its position, where it
@@ -235,7 +223,7 @@ type Defaulted = (usize, Asked, Option<luminus_terms::Class>, Value, bool);
 /// `defaulted` holds, of each binder with a default, where it stands,
 /// its mark, its type and whether it gives the default; `result` is the
 /// result of the function type, read in `context`.
-#[rule]
+#[waits]
 fn defaults_stand<'w, 'b>(
     asked: Asked,
     (defaulted, erased, result, context): (Array<Defaulted>, bool, Value, Context),
@@ -294,13 +282,13 @@ fn defaults_stand<'w, 'b>(
     Ok(())
 }
 
-#[rule]
+#[waits]
 pub(crate) fn check_function<'w, 'b>(
     question: Check,
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let expected = asked.expected.expect("a question to check names a type");
     let Form::Function {
         kind,
@@ -310,7 +298,7 @@ pub(crate) fn check_function<'w, 'b>(
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let (mut budget, expected_head) = read_type(asked, Budget::new(), expected, world).await?;
+    let expected_head = read_type(asked, expected, world).await?;
     let Node::FunctionType {
         kind: expected_kind,
         closure,
@@ -332,8 +320,7 @@ pub(crate) fn check_function<'w, 'b>(
         // A function that writes no kind mark has the kind of the type
         // expected (`language/theory.md`, Three kinds of function).
         Kinded::Waits(_) => {
-            let waits;
-            (budget, waits) = evaluated(asked, budget, (asked.context, asked.term), world).await?;
+            let waits = evaluated(asked, (asked.context, asked.term), world).await?;
             let Node::Waits {
                 head: Head::KindHole { closure, .. },
                 ..
@@ -345,7 +332,12 @@ pub(crate) fn check_function<'w, 'b>(
                 kind: expected_kind,
                 closure,
             });
-            require_that(world.same_as(asked, (asked.context, waits, found))).await;
+            require_that(compare(
+                asked,
+                (asked.context, waits, found, Comparison::Same),
+                world,
+            ))
+            .await;
         }
     }
     let reader = here.reader();
@@ -383,35 +375,28 @@ pub(crate) fn check_function<'w, 'b>(
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
         let whole = of_member || joins;
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin({
-                binder_checked(
-                    here.in_run(region),
-                    (type_type, context, binder.type_),
-                    (binder.constant, asked_key),
-                    (expected_kind, whole),
-                )
-            })
-        };
-        let (type_, closed);
-        (budget, (type_, closed)) = stepped(asked, budget, step, world).await?;
+        let (type_, closed) = binder_checked(
+            here,
+            (type_type, context, binder.type_),
+            (binder.constant, asked_key),
+            (expected_kind, whole),
+        )
+        .await?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
         }
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(
-                reader
-                    .in_run(region)
-                    .binder_type(closure, variables.read(world)),
-            )
-        };
-        let asked_type;
-        (budget, asked_type) = computed(asked, budget, step, world).await?;
+        let asked_type = reader
+            .binder_type(closure, variables.read(world))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         let depth = world.depth(context);
-        require_that(world.same_as(asked, (context, type_, asked_type))).await;
+        require_that(compare(
+            asked,
+            (context, type_, asked_type, Comparison::Same),
+            world,
+        ))
+        .await;
         let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
@@ -460,12 +445,10 @@ pub(crate) fn check_function<'w, 'b>(
         };
         bound = bound.with(binder, world);
     }
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(reader.in_run(region).result(closure, variables.read(world)))
-    };
-    let result;
-    (_, result) = computed(asked, budget, step, world).await?;
+    let result = reader
+        .result(closure, variables.read(world))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
         require(
             world.fits(here.asked, result, context, Fit::InProgram),
@@ -525,13 +508,13 @@ fn of_join(world: &World<'_>, asked: Asked) -> bool {
     )
 }
 
-#[rule]
+#[waits]
 pub(crate) fn infer_application<'w, 'b>(
     question: Infer,
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let Form::Application {
         function,
         arguments,
@@ -559,7 +542,7 @@ pub(crate) fn infer_application<'w, 'b>(
         (true, Form::Variable(index)) => Some(world.depth(asked.context) - 1 - index),
         _ => None,
     };
-    let (mut budget, function_type) = read_type(asked, Budget::new(), function_type, world).await?;
+    let function_type = read_type(asked, function_type, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(function_type) else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -587,16 +570,10 @@ pub(crate) fn infer_application<'w, 'b>(
                 || key
                 || matches!(kind, Kind::Erased | Kind::Checked)
                 || matches!(role, Role::Former | Role::Parameter));
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(argument_binder(
-                (here.in_run(region), reader.in_run(region)),
-                (closure, values),
-                (read, mark),
-            ))
-        };
-        let (type_, erased_by_binder);
-        (budget, (type_, erased_by_binder)) = computed(asked, budget, step, world).await?;
+        let (type_, erased_by_binder) =
+            argument_binder((here, reader), (closure, values), (read, mark))
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
         // The checker computes the argument of a key at a call that is
         // compiled, and each argument of a call of a function it runs
         // (`constants.rs`).
@@ -646,20 +623,12 @@ pub(crate) fn infer_application<'w, 'b>(
             role,
         };
         parts = place(asked, (parts, typed, stands), world).await?;
-        let value;
-        (budget, value) = evaluated(asked, budget, (asked.context, argument), world).await?;
+        let value = evaluated(asked, (asked.context, argument), world).await?;
         values = values.with(value, world);
     }
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(call_result(
-            (here.in_run(region), reader.in_run(region)),
-            (join, function),
-            (closure, values),
-        ))
-    };
-    let (value, outer, result);
-    (budget, (value, outer, result)) = computed(asked, budget, step, world).await?;
+    let (value, outer, result) = call_result((here, reader), (join, function), (closure, values))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let result = match (outer, result) {
         (Some(question), _) => ask(question).await?.0,
         (None, Some(result)) => result,
@@ -682,19 +651,17 @@ pub(crate) fn infer_application<'w, 'b>(
     // A call of a function the checker runs gives a value form where code
     // runs (`constants.rs`).
     if kind == Kind::Checked && asked.standing == Standing::Runs {
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(here.in_run(region).formed(Some(result)))
-        };
-        computed(asked, budget, step, world).await?;
+        here.formed(Some(result))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
     }
     answer(asked, (parts, result), world).await
 }
 
 /// What a call of `function` builds.
-#[rule]
+#[waits]
 fn builds<'w, 'b>(
-    here: Here<'w, 'b, ()>,
+    here: Here<'w, 'b>,
     function: luminus_terms::Term,
     world: &'w World<'b>,
 ) -> Result<Builds, Refusal> {

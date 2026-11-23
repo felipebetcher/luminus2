@@ -13,7 +13,7 @@
 //! Time: O(the binders written), a hole for each.
 
 use luminus_checker::Wrong;
-use luminus_rules::{Array, Feature, Refusal, Rules, Within, rule};
+use luminus_rules::{Array, Feature, Refusal, Rules, Within, waits};
 use luminus_syntax::{Expression, Node, Statement, StatementForm};
 use luminus_terms::{Kind, Kinded, Member, Target, Term};
 
@@ -30,9 +30,9 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Types, R>,
 ) -> Within<'w, Elaborating<'b>, Types, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .rule_for::<TypeSignature, _, _, _>(type_signature)
-        .rule_for::<ConstructorSignature, _, _, _>(constructor_signature)
-        .rule_for::<SelfTypeForm, _, _, _>(self_type)
+        .answer_for::<TypeSignature, _, _, _>(type_signature)
+        .answer_for::<ConstructorSignature, _, _, _>(constructor_signature)
+        .answer_for::<SelfTypeForm, _, _, _>(self_type)
 }
 
 /// The `type` a statement defines: its node and its parameters.
@@ -60,7 +60,7 @@ fn around<'b>(
     Ok((at, Array::of(parameters, world)))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn type_signature<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -80,7 +80,7 @@ pub(crate) fn type_signature<'w, 'b>(
     )))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn constructor_signature<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -117,7 +117,7 @@ pub(crate) fn constructor_signature<'w, 'b>(
     )))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn self_type<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,

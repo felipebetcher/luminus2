@@ -8,15 +8,13 @@
 //!
 //! **A waiting computation** (`#[waits]`: evaluation, conversion,
 //! unification, the reading of a decided hole and what they call) runs
-//! on the frame stack of a run (`luminus_rules::runs`). It reads an
-//! answer as a reply its rule received, or, where the rule holds none,
-//! asks the question and waits in place for the answer
-//! (`Reader::reply`). The run carries the rule's budget and replies
-//! (`Computing`, its state). A rule that drives a run (`waited`) hands
-//! the engine the verb the run waits on and takes the run up with the
-//! reply, its frames kept meanwhile as bytes in the world's `Kept`:
-//! nothing in it runs twice. Test builds take each pause up twice more
-//! from copies, which must end alike.
+//! on the frame stack of a run (`luminus_rules::runs`): the run of the
+//! rule that awaits it, which the engine drives (`luminus_rules`,
+//! `driving.rs`). It reads an answer as a reply its run received, or,
+//! where the run holds none, asks the question and waits in place for the
+//! answer (`Reader::reply`). The run carries the replies it received and
+//! where a refusal of a property is placed (`Computing`, its state). What
+//! the run read is kept beside it while it waits (`World`, `Runs`).
 //!
 //! **The words of a fault**, written once the rules ended, run a
 //! waiting computation with no rule to drive it (`for_words`): where it
@@ -34,39 +32,23 @@
 //! answers again from its own replies: the first it holds no reply to
 //! stops it, or makes it wait, as a computing reader would there first.
 //!
-//! Time: one lookup for each answer read; for each question a run waits
-//! on, the copy of its frames out and back. Space: the replies of each rule,
-//! the answers each kept value read, and the bytes of each paused run.
+//! Time: one lookup for each answer read; for each wait of a run, the
+//! answers it read since it was taken up written out and back. Space:
+//! the replies of each run, the answers each kept value read.
 
 use std::cell::RefCell;
 
 use luminus_rules::{
     Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive,
-    final_value, handed, rule, take_up, waits,
+    final_value, waits,
 };
-use luminus_structures::{Array, Dictionary, Handle, Kept, Tally};
+use luminus_structures::{Array, Dictionary, Handle, Kept};
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::OfType;
 use crate::layout::{LaidOut, Laying};
-use crate::values::{ReadUnder, Value};
 use crate::world::{Asked, Wrong};
-
-/// What the computations of a block did, counted for the measure
-/// (`measure.rs`): no rule reads it.
-#[derive(Default)]
-pub(crate) struct Computed {
-    /// Computations run (`driven`).
-    pub(crate) computations: Tally,
-    /// Computations that waited for an answer at least once.
-    pub(crate) stopped: Tally,
-    /// Waits of runs in place (`driven`), and the trials of test builds:
-    /// each pause taken up twice from copies, which end alike.
-    pub(crate) waited_in_place: Tally,
-    pub(crate) trials: Tally,
-    pub(crate) trial_instructions: Tally,
-}
 
 /// A question a computation reads the answer of.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -85,34 +67,6 @@ pub(crate) enum Wanted {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Wanted]>>>);
 
-/// What a rule's computations spend and read: the waiting calls they may
-/// begin before it refuses, which the run counts (`luminus_rules::drive`),
-/// and the replies the rule received.
-#[derive(Clone, Copy, Debug)]
-pub struct Budget {
-    steps: u64,
-    replies: Dictionary<Wanted, ValueId>,
-}
-
-/// The waiting calls a rule's computations may begin: a bound, past which
-/// it refuses.
-const STEPS: u64 = 1 << 23;
-
-impl Budget {
-    pub fn new() -> Budget {
-        Budget {
-            steps: STEPS,
-            replies: Dictionary::new(),
-        }
-    }
-}
-
-impl Default for Budget {
-    fn default() -> Self {
-        Budget::new()
-    }
-}
-
 /// `reads`, each once, in the order first read.
 fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
     let mut first: Vec<Wanted> = Vec::new();
@@ -124,36 +78,98 @@ fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
     store.reads(first)
 }
 
-/// What a run of a computation carries (`luminus_rules::Run::state`):
-/// the rule's replies, where a refusal of a property is placed, the
-/// question the run waits for, and where its reads start in `READS`.
-/// It is saved with the run where it waits.
+/// What a run carries (`luminus_rules::Run::state`): the replies it
+/// received, where a refusal of a property is placed, the question it
+/// waits for, where its reads start in `READS`, and, while it waits, the
+/// reads it made since it was taken up. It is saved with the run where it
+/// waits.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Computing {
+pub struct Computing {
     replies: Dictionary<Wanted, ValueId>,
-    /// The question of the rule that drives the run, where one does.
-    at: Option<Asked>,
+    /// The question of the rule the run answers, once it reads it
+    /// (`Here::in_run`).
+    pub(crate) at: Option<Asked>,
     waits_on: Option<Wanted>,
     reads: usize,
+    saved: Array<Wanted>,
+}
+
+impl Computing {
+    /// A run that has received nothing, its reads from where `READS`
+    /// stands.
+    fn starting() -> Computing {
+        Computing {
+            replies: Dictionary::new(),
+            at: None,
+            waits_on: None,
+            reads: reads_now(),
+            saved: Array::new(),
+        }
+    }
+}
+
+/// The runs of the checker's rules: each carries what it read, kept
+/// beside the run in `READS` while it works and in its state while it
+/// waits, so another run on the thread works on the top of `READS`.
+impl luminus_rules::Runs for World<'_> {
+    type State = Computing;
+
+    fn kept(&self) -> &Kept {
+        &self.kept
+    }
+
+    fn starting(&self) -> Computing {
+        Computing::starting()
+    }
+
+    fn paused(&self, state: &mut Computing) {
+        state.saved = READS.with(|reads| {
+            let mut reads = reads.borrow_mut();
+            let saved = Array::of(reads[state.reads..].iter().copied(), self);
+            reads.truncate(state.reads);
+            saved
+        });
+    }
+
+    fn taken_up(&self, state: &mut Computing) {
+        state.reads = READS.with(|kept| {
+            let mut kept = kept.borrow_mut();
+            let floor = kept.len();
+            kept.extend_from_slice(state.saved.read(self));
+            floor
+        });
+    }
+
+    fn ended(&self, state: Computing, spent: u64) {
+        READS.with(|reads| reads.borrow_mut().truncate(state.reads));
+        MOST_SPENT.with(|most| most.set(most.get().max(spent)));
+    }
+
+    fn spent(&self, state: Computing) -> Refusal {
+        match state.at {
+            Some(at) => self.fault(at, Wrong::Bound),
+            None => self.block_fault(None, Wrong::Bound),
+        }
+    }
 }
 
 std::thread_local! {
     /// The answers the runs of computations on this thread read, in
     /// order, each run's from where its state says (`Computing::reads`):
     /// what a value kept for every rule records it read. A run owns their
-    /// top while it works, and leaves them as it found them; a rule that
-    /// drives one keeps them where it waits (`waited`).
+    /// top while it works, and leaves them as it found them; the run keeps
+    /// them in its state where it waits (`Runs::paused`).
     static READS: RefCell<Vec<Wanted>> = const { RefCell::new(Vec::new()) };
 }
 
 std::thread_local! {
-    /// The most waiting calls the computations of one rule began on this
-    /// thread since the measure last read it: no rule reads it.
+    /// The most waiting calls the run of one rule began on this thread
+    /// since the measure last read it: no rule reads it.
     static MOST_SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// The most waiting calls the computations of one rule began since the
-/// last call, for the measure (`measure.rs`).
+/// The most waiting calls the run of one rule began since the last call,
+/// for the measure (`measure.rs`).
 pub(crate) fn most_fuel_spent() -> u64 {
     MOST_SPENT.with(|most| most.replace(0))
 }
@@ -163,11 +179,23 @@ fn reads_now() -> usize {
 }
 
 /// `result`, its fault given to the caller to read, and what keeps a
-/// computation from ending passed on: the budget spent, or an answer
-/// refused. A caller that reads a fault as "no" reads it through this.
+/// computation from ending passed on: the words it read past their bound
+/// (`Wrong::Bound`), or an answer refused. A caller that reads a fault as
+/// "no" reads it through this.
 pub(crate) fn caught<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Wrong> {
     match result {
         Err(halt @ (Wrong::Bound | Wrong::Refused(_))) => Err(halt),
+        result => Ok(result),
+    }
+}
+
+/// `result`, its fault given to the caller to read, and an answer the
+/// computation read that was refused passed on as the refusal of the
+/// rule. A rule that reads a fault as "no" and refuses with the refusal
+/// as it was reads it through this.
+pub(crate) fn passed<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Refusal> {
+    match result {
+        Err(Wrong::Refused(refusal)) => Err(refusal),
         result => Ok(result),
     }
 }
@@ -252,207 +280,13 @@ impl World<'_> {
     }
 }
 
-/// The weak head of a value where `read` reads it, as a step of the rule
-/// (`waited`).
-#[rule]
-pub(crate) fn head_answered<'w, 'b>(
-    at: Option<Asked>,
-    budget: Budget,
-    read: ReadUnder<Value>,
-    world: &'w World<'b>,
-) -> Result<(Budget, Result<Value, Wrong>), Refusal> {
-    let value = read.subject;
-    waited(
-        at,
-        budget,
-        move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(Reader::of(world, read).in_run(region).weak_head(value))
-        },
-        world,
-    )
-    .await
-}
-
-/// What the run of `begin`, a waiting computation of a rule, gives, on
-/// the rule's budget and replies: where it waits for an answer, the rule
-/// hands the engine the verb it waits on, and takes the run up where it
-/// stood with the reply, its frames kept meanwhile as bytes in the
-/// world's `Kept`. So nothing it gives was decided while a question was
-/// not answered, and nothing in it runs twice. A refusal of a property
-/// that names no term is placed at `at`, where there is one.
-///
-/// Test builds take each pause up twice more from copies, to their end
-/// or their next wait, and the two must end alike: a computation is a
-/// pure function of its arguments and the replies it holds.
-#[rule]
-pub(crate) fn waited<'w, 'b, T, Begin>(
-    at: Option<Asked>,
-    budget: Budget,
-    begin: Begin,
-    world: &'w World<'b>,
-) -> Result<(Budget, Result<T, Wrong>), Refusal>
-where
-    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoRegion + 'w,
-    T: std::fmt::Debug,
-{
-    let (budget, result) = driven(at, budget, begin, world).await?;
-    match result {
-        Err(Wrong::Refused(refusal)) => Err(refusal),
-        result => Ok((budget, result)),
-    }
-}
-
-/// What the run of `begin` gives, whatever it gives, as `waited` drives
-/// it: the one driver of the runs of computations. `begin` builds the
-/// run's reader from the run's root (`Reader::of`), so what the run
-/// freezes is its own. A run that begins more waiting calls than the
-/// budget leaves gives `Wrong::Bound`.
-#[rule]
-pub(crate) fn driven<'w, 'b, O, Begin>(
-    at: Option<Asked>,
-    budget: Budget,
-    begin: Begin,
-    world: &'w World<'b>,
-) -> Result<(Budget, O), Refusal>
-where
-    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<O> + Copy + HoldsNoRegion + 'w,
-    O: Outcome + std::fmt::Debug,
-{
-    world.computed.computations.add(1);
-    let floor = reads_now();
-    let carried = Computing {
-        replies: budget.replies,
-        at,
-        waits_on: None,
-        reads: floor,
-    };
-    // Only the paused run and the verb it waits on are kept across a
-    // wait: what it gives is read where it ends.
-    let (mut verb, mut paused) = match drive(&world.kept, carried, budget.steps, begin) {
-        Driven::Waits(verb, paused) => (verb, paused),
-        ending => return Ok(ended(floor, ending, (world, at))),
-    };
-    world.computed.stopped.add(1);
-    loop {
-        world.computed.waited_in_place.add(1);
-        let reads = READS.with(|reads| {
-            let mut reads = reads.borrow_mut();
-            let saved = Array::of(reads[floor..].iter().copied(), world);
-            reads.truncate(floor);
-            saved
-        });
-        let reply = handed(verb).await;
-        let restored = || {
-            READS.with(|kept| {
-                let mut kept = kept.borrow_mut();
-                let floor = kept.len();
-                kept.extend_from_slice(reads.read(world));
-                floor
-            })
-        };
-        if cfg!(debug_assertions) {
-            let counted = luminus_structures::thread_counts();
-            let ended = || {
-                let mut copy = paused;
-                copy.state_mut().reads = restored();
-                let ending = match take_up(&world.kept, copy, reply) {
-                    // The fuel left is not compared: a copy taken up
-                    // second finds in the memos what the first kept, and
-                    // spends less.
-                    Driven::Done(result, _, _) => format!("{result:?}"),
-                    Driven::Waits(verb, _) => format!("waits {verb:?}"),
-                    Driven::Spent(_) => "spent".to_owned(),
-                };
-                READS.with(|kept| kept.borrow_mut().truncate(copy.state().reads));
-                ending
-            };
-            let (first, second) = (ended(), ended());
-            assert_eq!(first, second, "two copies of a pause end alike");
-            world.computed.trials.add(1);
-            world
-                .computed
-                .trial_instructions
-                .add(luminus_structures::thread_counts().0 - counted.0);
-        }
-        paused.state_mut().reads = restored();
-        match take_up(&world.kept, paused, reply) {
-            Driven::Waits(next, again) => (verb, paused) = (next, again),
-            ending => return Ok(ended(floor, ending, (world, at))),
-        }
-    }
-}
-
-/// What a computation gives: a fault, or a refusal of the rule that ran
-/// it, where its run began a waiting call past the budget.
-pub(crate) trait Outcome {
-    fn bound(world: &World<'_>, at: Option<Asked>) -> Self;
-}
-
-impl<T> Outcome for Result<T, Wrong> {
-    fn bound(_: &World<'_>, _: Option<Asked>) -> Self {
-        Err(Wrong::Bound)
-    }
-}
-
-impl<T> Outcome for Result<T, Refusal> {
-    fn bound(world: &World<'_>, at: Option<Asked>) -> Self {
-        Err(match at {
-            Some(at) => world.fault(at, Wrong::Bound),
-            None => world.block_fault(None, Wrong::Bound),
-        })
-    }
-}
-
-/// A fault at a term of the block, as the positivity of a type reads
-/// one: where the budget is spent, at the term of the question.
-impl<T> Outcome for Result<T, (luminus_terms::Term, Wrong)> {
-    fn bound(_: &World<'_>, at: Option<Asked>) -> Self {
-        Err((
-            at.expect("a computation that faults at a term has a question")
-                .term,
-            Wrong::Bound,
-        ))
-    }
-}
-
-/// What a run that ended or was spent gives, with the budget it left,
-/// its reads dropped.
-fn ended<O: Outcome>(
-    floor: usize,
-    ending: Driven<'_, O, Computing>,
-    (world, at): (&World<'_>, Option<Asked>),
-) -> (Budget, O) {
-    READS.with(|reads| reads.borrow_mut().truncate(floor));
-    match ending {
-        Driven::Done(result, left, steps) => {
-            MOST_SPENT.with(|most| most.set(most.get().max(STEPS - steps)));
-            (
-                Budget {
-                    steps,
-                    replies: left.replies,
-                },
-                result,
-            )
-        }
-        Driven::Spent(left) => (
-            Budget {
-                steps: 0,
-                replies: left.replies,
-            },
-            O::bound(world, at),
-        ),
-        Driven::Waits(..) => unreachable!("a run that waits has not ended"),
-    }
-}
-
 /// The answer of `wanted`, asked; a refusal of a property that names no
 /// term is placed at `at`, where there is one.
-#[rule]
-pub(crate) fn answer_of<'b>(
+#[waits]
+pub(crate) fn answer_of<'w, 'b>(
     at: Option<Asked>,
     wanted: Wanted,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<ValueId, Refusal> {
     Ok(match wanted {
         // A type met again inside its own layout holds itself by
@@ -494,15 +328,14 @@ where
     Begin: for<'run> FnOnce(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + HoldsNoRegion + 'w,
 {
     let kept = Kept::new();
-    let floor = reads_now();
-    let budget = Budget::new();
-    let carried = Computing {
-        replies: budget.replies,
-        at: None,
-        waits_on: None,
-        reads: floor,
-    };
-    let gave = match drive(&kept, carried, budget.steps, begin) {
+    let carried = Computing::starting();
+    let floor = carried.reads;
+    let gave = match drive(
+        &kept,
+        carried,
+        <World<'_> as luminus_rules::Runs>::FUEL,
+        begin,
+    ) {
         Driven::Done(result, _, _) => result.ok(),
         Driven::Waits(..) | Driven::Spent(_) => None,
     };

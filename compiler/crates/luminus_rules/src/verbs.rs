@@ -7,32 +7,9 @@ use std::ops::Coroutine;
 
 use crate::values::{Answer, CellKind, Refusal, ValueId};
 
-/// A rule of answers of type `A`: the engine starts it, resumes it with
-/// each reply, and it answers by returning.
-///
-/// A rule is `Copy`: a trial copies its frame as bytes. So everything a
-/// rule keeps across a yield is `Copy`, and what grows is kept in the
-/// language's `Kept`, by handle. A rule that keeps a `Vec` across a
-/// yield is refused:
-///
-/// ```compile_fail,E0277
-/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
-/// # use luminus_rules::*;
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-/// # struct Size;
-/// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
-/// # impl Question for Size {
-/// #     type Answer = u32;
-/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
-/// # }
-/// #[rule]
-/// fn sizes(question: Size) -> Result<u32, Refusal> {
-///     let mut seen = Vec::new();
-///     seen.push(ask(question).await?);
-///     seen.push(ask(question).await?);
-///     Ok(seen.iter().sum())
-/// }
-/// ```
+/// A coroutine of replies that answers `A`: what a guard is as it runs
+/// (`listing.rs`, `Guard`), and a request of the engine (`requests.rs`).
+/// It is `Copy`: a trial copies its frame as bytes.
 pub trait Rule<A>:
     Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Copy + Unpin
 {
@@ -145,8 +122,9 @@ pub enum Verb {
     },
     /// A requirement of a computation begins: the body that follows, up to
     /// `Holds`, must not refuse. The engine replies `Done` to run it in
-    /// place, or `Apart` where it runs on a task of its own.
-    Requires,
+    /// place; where it runs apart, the requirer's run is cut back to the
+    /// frame that ends here (`runs::cut`), which goes on without it.
+    Requires(crate::runs::Cut),
     /// The body of a requirement of a computation has ended: a refusal is
     /// a conflict, which no rule sees.
     Holds(Result<(), Refusal>),
@@ -189,7 +167,4 @@ pub enum Reply {
     Run,
     /// What an attempt or a put gave.
     Ended(Answer),
-    /// The body of a requirement of a computation goes on on a task of its
-    /// own: its requirer goes on without it.
-    Apart,
 }

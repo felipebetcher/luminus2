@@ -113,7 +113,7 @@ use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 use std::ptr::NonNull;
 
-use luminus_structures::{Array, Kept, Shareable};
+use luminus_structures::{Kept, Shareable};
 
 use crate::verbs::{Reply, Verb};
 
@@ -474,19 +474,84 @@ where
     }
 }
 
-/// What may begin a run of any lifetime `'run` that `'outer` outlives: a
-/// call made before its run, as the engine makes the call of a rule and
-/// then drives it (`drive`).
-pub trait Begins<'outer, O> {
-    fn begin<'run>(self, root: Root<'run, 'outer>) -> Begun<O>;
+/// What may begin in a run of any lifetime `'run` that `'outer` outlives:
+/// a call made before its run, as the engine makes the call of a rule
+/// and then drives it (`drive`), and what brackets one (an attempt).
+pub trait Begins<'outer>: Sized {
+    type Output;
+
+    /// Runs it in a run `'outer` outlives, as part of the call that began
+    /// at `mark`.
+    fn start_within<'run>(self, run: Run<'run, '_>, mark: Mark) -> Start<Self::Output>
+    where
+        'outer: 'run;
+
+    /// Begins the run of `root` with it.
+    fn begin<'run>(self, root: Root<'run, 'outer>) -> Begun<Self::Output> {
+        root.begin(Inside::new(self))
+    }
 }
 
-impl<'outer, T, P, S, A, M: 'outer> Begins<'outer, T> for Call<P, S, A, M>
+impl<'outer, T, P, S, A, M: 'outer> Begins<'outer> for Call<P, S, A, M>
 where
     P: for<'run, 'callee> FnOnce(S, Entry<'run, 'callee>, A, Mark, Outlives<'run, M>) -> Start<T>,
 {
-    fn begin<'run>(self, root: Root<'run, 'outer>) -> Begun<T> {
-        root.begin(self)
+    type Output = T;
+
+    #[inline]
+    fn start_within<'run>(self, run: Run<'run, '_>, mark: Mark) -> Start<T>
+    where
+        'outer: 'run,
+    {
+        Waitable::<'run>::start_at(self, run, mark)
+    }
+}
+
+/// A request made before its run: a coroutine that hands the engine verbs
+/// and is given their replies, as a language interpreted by one rule is.
+impl<'outer, C> Begins<'outer> for C
+where
+    C: Coroutine<Reply, Yield = Verb> + Copy + Unpin + 'outer,
+{
+    type Output = C::Return;
+
+    #[inline]
+    fn start_within<'run>(self, run: Run<'run, '_>, mark: Mark) -> Start<C::Return>
+    where
+        'outer: 'run,
+    {
+        Waitable::<'run>::start_at(self, run, mark)
+    }
+}
+
+/// What begins within `'outer`, awaited in a run it outlives.
+pub(crate) struct Inside<'outer, B> {
+    begins: B,
+    outer: PhantomData<fn(&'outer ()) -> &'outer ()>,
+}
+
+impl<B: Copy> Clone for Inside<'_, B> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B: Copy> Copy for Inside<'_, B> {}
+
+impl<B> Inside<'_, B> {
+    pub(crate) fn new(begins: B) -> Self {
+        Inside {
+            begins,
+            outer: PhantomData,
+        }
+    }
+}
+
+impl<'run, 'outer: 'run, B: Begins<'outer>> Waitable<'run> for Inside<'outer, B> {
+    type Output = B::Output;
+
+    #[inline]
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<B::Output> {
+        self.begins.start_within(run, mark)
     }
 }
 
@@ -652,6 +717,19 @@ where
     }
 }
 
+/// The result of the frame a caller waited for, once resumed; none where
+/// the run was cut back to the caller (`cut`), which then goes on without
+/// it.
+#[doc(hidden)]
+pub fn taken_or_cut<T>(run: Run<'_, '_>, waiting: Waiting<T>) -> Option<T> {
+    // SAFETY: no other borrow of the stacks is alive (`stacks`).
+    let stacks = unsafe { &mut *run.stacks().as_ptr() };
+    if std::mem::take(&mut stacks.cut) {
+        return None;
+    }
+    Some(taken(run, waiting))
+}
+
 /// The result of the frame a caller waited for, once resumed.
 ///
 /// # Panics
@@ -726,6 +804,9 @@ pub(crate) struct RunStacks {
     /// which ends the run (`Driven::Spent`).
     pub(crate) fuel: u64,
     pub(crate) spent: bool,
+    /// Whether the run was cut back to the frame on top (`cut`), which
+    /// reads it where it takes the result it waited for.
+    cut: bool,
 }
 
 /// What a driven run came to: its value, its state and the fuel it left;
@@ -738,20 +819,24 @@ pub enum Driven<'kept, T, S = ()> {
     Spent(S),
 }
 
-impl<T: Copy, S: Copy> Clone for Driven<'_, T, S> {
+impl<T: Clone, S: Copy> Clone for Driven<'_, T, S> {
     fn clone(&self) -> Self {
-        *self
+        match self {
+            Driven::Done(value, state, fuel) => Driven::Done(value.clone(), *state, *fuel),
+            Driven::Waits(verb, paused) => Driven::Waits(*verb, paused.clone()),
+            Driven::Spent(state) => Driven::Spent(*state),
+        }
     }
 }
 
-impl<T: Copy, S: Copy> Copy for Driven<'_, T, S> {}
-
-/// A run that waits, saved: the bytes of its frames, in a `Kept`, its
-/// state and its fuel. A copy is taken up on its own. Its
-/// frames read what the run froze in the chunks it moved into the `Kept`,
-/// so it lives no longer than `'kept`.
+/// A run that waits, saved: the bytes of its frames, its own, with its
+/// state and its fuel. A copy is taken up on its own. Its frames read what
+/// the run froze in the chunks it moved into the `Kept`, so it lives no
+/// longer than `'kept`. Its bytes are its own and not the `Kept`'s, so a
+/// run that pauses at every step, as a rule the engine drives does, holds
+/// one copy of its frames, written again at each pause.
 pub struct Paused<'kept, T, S = ()> {
-    frames: Array<MaybeUninit<u8>>,
+    frames: Vec<MaybeUninit<u8>>,
     serial: u64,
     root: Waiting<T>,
     state: S,
@@ -776,11 +861,17 @@ impl<T, S: Copy> Paused<'_, T, S> {
 
 impl<T, S: Copy> Clone for Paused<'_, T, S> {
     fn clone(&self) -> Self {
-        *self
+        Paused {
+            frames: self.frames.clone(),
+            serial: self.serial,
+            root: self.root,
+            state: self.state,
+            fuel: self.fuel,
+            kept: PhantomData,
+            thread: PhantomData,
+        }
     }
 }
-
-impl<T, S: Copy> Copy for Paused<'_, T, S> {}
 
 impl<T, S> std::fmt::Debug for Paused<'_, T, S> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -842,7 +933,7 @@ where
     };
     match begin(root).0 {
         Start::Done(value) => done(opened.thread, value),
-        Start::Waits(root) => go_on(opened.thread, kept, root),
+        Start::Waits(root) => go_on(opened.thread, kept, root, Vec::new()),
     }
 }
 
@@ -853,14 +944,72 @@ pub fn take_up<'kept, T, S: Copy + 'static>(
     paused: Paused<'kept, T, S>,
     reply: Reply,
 ) -> Driven<'kept, T, S> {
-    let opened = Opened::new(State::of(paused.state), paused.fuel);
+    written_back(kept, paused, None, Some(reply))
+}
+
+/// Where a frame of a run ends, counted from the run's first: what `cut`
+/// cuts the run back to. Its frame records it while it is the frame on
+/// top (`Cut::here`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Cut {
+    end: usize,
+}
+
+impl Cut {
+    /// Where the frame running now ends: the frame on top, which a frame
+    /// above it, once begun, waits on.
+    pub(crate) fn here(run: Run<'_, '_>) -> Cut {
+        // SAFETY: no other borrow of the stacks is alive (`stacks`).
+        let stacks = unsafe { &*run.stacks().as_ptr() };
+        Cut {
+            end: stacks.frames.len() - stacks.floor,
+        }
+    }
+}
+
+/// `paused` taken up with every frame above the one that ends at `at`
+/// dropped unrun: that frame goes on as cut, which it reads where it
+/// takes the result it waited for (`taken_or_cut`). What a requirement of
+/// a computation does where its body goes on apart: its requirer goes on
+/// without it. The frames dropped are bytes of `Copy` coroutines, so
+/// nothing is left to drop.
+pub fn cut<'kept, T, S: Copy + 'static>(
+    kept: &'kept Kept,
+    paused: Paused<'kept, T, S>,
+    at: Cut,
+) -> Driven<'kept, T, S> {
+    written_back(kept, paused, Some(at), None)
+}
+
+/// `paused` written back on top of this thread's stacks, up to the frame
+/// that ends at `cut` where one is given, and driven, the frame on top
+/// given `reply`.
+fn written_back<'kept, T, S: Copy + 'static>(
+    kept: &'kept Kept,
+    paused: Paused<'kept, T, S>,
+    cut: Option<Cut>,
+    reply: Option<Reply>,
+) -> Driven<'kept, T, S> {
+    let Paused {
+        mut frames,
+        serial,
+        root,
+        state,
+        fuel,
+        ..
+    } = paused;
+    let opened = Opened::new(State::of(state), fuel);
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *stacks_of(opened.thread).as_ptr() };
-    stacks.frames.extend_from_slice(paused.frames.read(kept));
+    let end = cut.map_or(frames.len(), |cut| cut.end);
+    assert!(end <= frames.len(), "a run is cut back to a frame it holds");
+    stacks.frames.extend_from_slice(&frames[..end]);
     stacks.give_back_to_start();
-    stacks.serial = stacks.serial.max(paused.serial);
-    stacks.reply = Some(reply);
-    go_on(opened.thread, kept, paused.root)
+    stacks.serial = stacks.serial.max(serial);
+    stacks.reply = reply;
+    stacks.cut = cut.is_some();
+    frames.clear();
+    go_on(opened.thread, kept, root, frames)
 }
 
 /// A run opened on top of this thread's stacks, above the run in work if
@@ -914,6 +1063,7 @@ impl Drop for Opened {
         stacks.nested = self.nested;
         stacks.fuel = self.fuel;
         stacks.spent = false;
+        stacks.cut = false;
         stacks.waits = None;
         stacks.reply = None;
         // SAFETY: no other reference to the regions is alive, and no
@@ -949,6 +1099,7 @@ impl RunStacks {
             serial: 0,
             fuel: 0,
             spent: false,
+            cut: false,
         }
     }
 
@@ -1108,11 +1259,12 @@ where
 }
 
 /// Drives the run in work from its frame on top until its root ends, or
-/// a frame waits on a verb.
+/// a frame waits on a verb: then its frames are written into `buffer`.
 fn go_on<'kept, T, S: Copy + 'static>(
     thread: NonNull<Thread>,
     kept: &'kept Kept,
     root: Waiting<T>,
+    mut buffer: Vec<MaybeUninit<u8>>,
 ) -> Driven<'kept, T, S> {
     let stacks = stacks_of(thread);
     loop {
@@ -1122,8 +1274,9 @@ fn go_on<'kept, T, S: Copy + 'static>(
             return Driven::Spent(state_now(thread));
         }
         if let Some(verb) = state.waits.take() {
+            buffer.extend_from_slice(&state.frames[state.floor..]);
             let paused = Paused {
-                frames: Array::of(state.frames[state.floor..].iter().copied(), kept),
+                frames: buffer,
                 serial: state.serial,
                 root,
                 state: state_now(thread),

@@ -1,7 +1,7 @@
 //! Variables: a variable has the type its binder gave it, and runs what
 //! the binder says to rule 6 (`actions.rs`).
 
-use luminus_rules::{Feature, Refusal, rule};
+use luminus_rules::{Feature, Refusal, waits};
 use luminus_terms::Form;
 
 use crate::World;
@@ -13,8 +13,11 @@ use crate::world::{Typed, Wrong};
 pub struct Variables;
 impl Feature for Variables {}
 
-#[rule]
-pub(crate) fn infer_variable<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+#[waits]
+pub(crate) fn infer_variable<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Variable(index) = world.source(asked.source).form(asked.term) else {

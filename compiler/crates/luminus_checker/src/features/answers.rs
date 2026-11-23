@@ -31,7 +31,7 @@
 //! Time: each hook is the analysis' own, stated at the top of its
 //! module; a placement adds O(1) beside them.
 
-use luminus_rules::{Array, Boxed, Refusal, rule};
+use luminus_rules::{Array, Boxed, Refusal, waits};
 use luminus_terms::{Class, Kind, Term};
 
 use crate::World;
@@ -326,11 +326,11 @@ impl Parts {
 }
 
 /// Places `part` where `stands` says, read where `asked` stands.
-#[rule]
-pub(crate) fn place<'b>(
+#[waits]
+pub(crate) fn place<'w, 'b>(
     asked: Asked,
     (parts, part, stands): (Parts, Part, Stands),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
     let Parts {
         uses,
@@ -353,11 +353,11 @@ pub(crate) fn place<'b>(
 }
 
 /// Tells each analysis `event`, read where `asked` stands.
-#[rule]
-pub(crate) fn event<'b>(
+#[waits]
+pub(crate) fn event<'w, 'b>(
     asked: Asked,
     (parts, event): (Parts, Event),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
     if let Event::Branches {
         branches: Some(branches),
@@ -388,11 +388,11 @@ pub(crate) fn event<'b>(
 
 /// The parts of the rest of the rule, a branch of it, taken in after
 /// what was placed before it.
-#[rule]
-pub(crate) fn absorb<'b>(
+#[waits]
+pub(crate) fn absorb<'w, 'b>(
     asked: Asked,
     (parts, rest): (Parts, Parts),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
     let Parts {
         uses,
@@ -412,11 +412,11 @@ pub(crate) fn absorb<'b>(
 }
 
 /// The answer of the rule `asked` asks, of `type_`, built of its parts.
-#[rule]
-pub(crate) fn answer<'b>(
+#[waits]
+pub(crate) fn answer<'w, 'b>(
     asked: Asked,
     (parts, type_): (Parts, Value),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     debug_assert_eq!(
         parts.asked, parts.placed,
@@ -504,11 +504,11 @@ pub(crate) struct Binder {
 
 /// How a binder of `type_`, read in `context`, written with `mark`,
 /// holds a value where `standing` says.
-#[rule]
-pub(crate) fn hold_of<'b>(
+#[waits]
+pub(crate) fn hold_of<'w, 'b>(
     asked: Asked,
     (type_, context, mark, standing): (Value, Context, Option<Class>, Standing),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Hold, Refusal> {
     if standing == Standing::Erased || mark == Some(Class::Ghost) {
         return Ok(Hold::Ghost);

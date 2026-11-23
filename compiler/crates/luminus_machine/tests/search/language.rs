@@ -901,8 +901,8 @@ pub fn language<'w>(system: System) -> impl Rules<'w, Kept> {
         .fact::<Numbered>()
         .whole_fact::<Gathered>()
         .equation::<Equate>()
-        .rule(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
-        .rule(Equating::new)
+        .answer(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
+        .answer(Equating::new)
 }
 
 /// How the machine ends a system, written as the corpus writes it.
@@ -926,7 +926,7 @@ fn list(items: Vec<Expression>) -> Expression {
 }
 
 /// How the machine ends the blocks numbered `blocks`, from 0.
-pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+pub fn run<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
     machine: &mut Machine<'w, W, R>,
     blocks: u32,
 ) -> Written {
@@ -1037,7 +1037,7 @@ fn sort(items: &mut [Expression]) {
     items.sort_by_key(|item| item.to_string());
 }
 
-fn fact_expression<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+fn fact_expression<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     fact: Fact,
 ) -> Expression {
@@ -1058,7 +1058,7 @@ fn fact_expression<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
 }
 
 /// A code as the corpus writes it.
-fn tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+fn tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     code: Code,
 ) -> Expression {
@@ -1081,7 +1081,7 @@ fn tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
 }
 
 /// A cell's code, as Design.v's `cell_name` makes it.
-fn cell_tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+fn cell_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     cell: Cell,
 ) -> Expression {
@@ -1130,7 +1130,7 @@ fn path(items: Vec<Expression>) -> Expression {
     })
 }
 
-fn key_tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+fn key_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     key: Key,
 ) -> Expression {

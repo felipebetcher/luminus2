@@ -16,9 +16,8 @@
 //! Time: the class of the proof's type, and of each field of its one
 //! constructor where it has one, past the class of what is read.
 
-use luminus_rules::Root;
 use luminus_rules::{
-    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, rule, waits,
+    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Declaration;
@@ -27,8 +26,8 @@ use super::canonical::Visitor;
 use super::class::TypeClass;
 use super::{Properties, Property, PropertyAsked, Walk};
 use crate::World;
+use crate::features::Here;
 use crate::values::{Node, Value, Values as ValueList};
-use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Context, Wrong};
 
 /// What a term reads out of a value: of the type `whole` read in
@@ -92,15 +91,15 @@ fn class_of(
     world.property(Property::Class, type_, context, clock)
 }
 
-#[rule]
+#[waits]
 pub(crate) fn reads_proof<'w, 'b>(
     question: ReadsProof,
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let ProofRead { at, reading: read } = *world.properties.proofs.get(question.0);
     let at = world.asked(at);
+    let here = Here::new(world, at).in_run(region().await);
     let place = move |refusal| world.placed(at, refusal);
-    let budget = Budget::new();
     // A value read apart is a proof where its type is a proposition at
     // its head: a `type` or a declared former by the class it states.
     let walk = Walk::new(
@@ -115,30 +114,20 @@ pub(crate) fn reads_proof<'w, 'b>(
             inside: None,
             matching: super::Matching::NONE,
         },
-    );
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(
-            walk.in_run(region)
-                .known_proposition(read.whole, read.context),
-        )
-    };
-    let (budget, proof) = driven(Some(at), budget, step, world).await?;
-    let proof = proof.map_err(|wrong| world.fault(at, wrong))?;
+    )
+    .in_run(here.region);
+    let proof = walk.known_proposition(read.whole, read.context).await;
+    let proof = proof.map_err(|wrong| here.refuse(wrong))?;
     if !proof {
         return Ok(());
     }
     if read.taken_apart {
         // The fields of its one constructor, where it has at most one.
-        let step = move |root: Root<'_, 'w>| {
-            let region = root.region();
-            root.begin(walk.in_run(region).singleton_fields(read.whole))
-        };
-        let fields = {
-            let (_, fields) = driven(Some(at), budget, step, world).await?;
-            let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
-            fields.map(|fields| Array::of(fields, world))
-        };
+        let fields = walk
+            .singleton_fields(read.whole)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?
+            .map(|fields| Array::of(fields, world));
         if let Some(fields) = fields {
             let mut stands = true;
             for at_field in indices(0..fields.len()) {
@@ -162,7 +151,7 @@ pub(crate) fn reads_proof<'w, 'b>(
     if TypeClass::of_word(read_class.0).proposition {
         Ok(())
     } else {
-        Err(world.fault(at, Wrong::DataOutOfProof))
+        Err(here.refuse(Wrong::DataOutOfProof))
     }
 }
 

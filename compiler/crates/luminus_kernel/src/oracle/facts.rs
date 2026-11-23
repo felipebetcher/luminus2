@@ -57,8 +57,9 @@ pub type Node = u32;
 /// the facts come, and what it answers is checked when the walk ends.
 /// Who finds the ranks of each block admitted: a search begun anew for
 /// each block, by the rule that walks it, which owns it. What the rules of
-/// an admission share is `Shareable`, so the one handed in is too.
-pub trait SearchesRanks: luminus_structures::Shareable {
+/// an admission share is `Shareable` and holds no region of a run
+/// (`luminus_rules::HoldsNoRegion`), so the one handed in does too.
+pub trait SearchesRanks: luminus_structures::Shareable + luminus_rules::HoldsNoRegion {
     fn search(&self) -> Box<dyn Ranks + '_>;
 }
 

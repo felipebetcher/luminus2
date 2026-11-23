@@ -15,7 +15,9 @@
 //! Time: what the walk costs, and a step of the machine.
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Arena, NothingIn, Rules as _, Value, ValueId, asked, rule};
+use luminus_rules::{
+    Arena, Kept, NothingIn, Reason, Refusal, Rules as _, Runs, Value, ValueId, asked, waits,
+};
 use luminus_terms::Block;
 
 use crate::oracle::admit::{Kernel, MakeReading, Stated, Walk};
@@ -51,15 +53,28 @@ struct Admitting<'b, M: MakeReading> {
     ranks: &'b dyn SearchesRanks,
     /// Where the rule of the block puts its walk.
     walks: Arena<Walk<M::Answers>>,
+    /// Where the runs of the rules keep what they freeze.
+    kept: Kept,
+}
+
+impl<M: MakeReading> Runs for Admitting<'_, M> {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.kept
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        Refusal::Reason(Reason::Spent)
+    }
 }
 
 /// The rule of the block: its members walked, by a check and a search of
 /// its own.
-#[rule]
-fn admit_block<'b, M: MakeReading>(
+#[waits]
+fn admit_block<'w, 'b, M: MakeReading>(
     _: AdmitBlock,
-    world: &Admitting<'b, M>,
-) -> Result<(), luminus_rules::Refusal> {
+    world: &'w Admitting<'b, M>,
+) -> Result<(), Refusal> {
     world.walks.push(Kernel::walk_block(
         world.block,
         world.stated,
@@ -85,9 +100,10 @@ pub(crate) fn walk<M: MakeReading>(
         limits,
         ranks,
         walks: Arena::new(),
+        kept: Kept::new(),
     };
     {
-        let language = NothingIn::new().rule(admit_block);
+        let language = NothingIn::new().answer(admit_block);
         let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
         assert_eq!(
             machine.run(u64::MAX),

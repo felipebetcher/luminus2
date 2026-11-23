@@ -42,7 +42,7 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt, attempt_in,
-    final_value, indices, owned, require_that, rule,
+    final_value, indices, owned, require_that, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Declaration, Member, SourcePlace, Term};
@@ -58,7 +58,7 @@ pub fn block_question(order: Order) -> ElaborateBlock {
     ElaborateBlock(order)
 }
 
-#[rule]
+#[waits]
 pub(crate) fn elaborate_block<'w, 'b>(
     question: ElaborateBlock,
     world: &'w Elaborating<'b>,
@@ -156,7 +156,7 @@ impl<'b> Join<Elaborating<'b>> for Verdict {
 /// The task of `member` in the try of `block`: its signature, then its
 /// body where its signature stood, each fact told once its attempt has
 /// ended, then its verdict.
-#[rule]
+#[waits]
 fn member_task<'w, 'b>(
     block: ElaborateBlock,
     member: Member,
@@ -252,7 +252,7 @@ fn mention(checker: &World<'_>, hole: Cell) -> Term {
 ///
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
 /// the holes; then the walk (`GrowingTerms::written_through`).
-#[rule]
+#[waits]
 fn read_through<'w, 'b>(
     member: Member,
     term: Term,
@@ -298,7 +298,7 @@ fn read_through<'w, 'b>(
 /// Whether the run `run` of `member` stands, asked in an attempt of its
 /// own that makes the member's hole: the hole (`run_of`), or its refusal
 /// as a run in the order of the source meets it.
-#[rule]
+#[waits]
 fn stands<'w, 'b>(
     member: Member,
     run: Run,
@@ -403,7 +403,7 @@ fn value_node(statement: Statement<'_>) -> Option<Node> {
 /// hole, so a question asked again of a hole reads its node again, with
 /// holes of its own. The hole made for the member's node: its type's, or
 /// its body's.
-#[rule]
+#[waits]
 fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
@@ -457,7 +457,7 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
             let asked = checker.asked_at(scope, mention(body));
             let found = ask(checker.infer(asked)).await?;
             let held = value_at(asked, mention(type_), checker).await?;
-            require_that(same_at(checker, asked, (held, checker.type_found(found)))).await;
+            require_that(same_at(asked, (held, checker.type_found(found)), checker)).await;
             let declaration = Declaration::Declared {
                 type_: mention(type_),
             };

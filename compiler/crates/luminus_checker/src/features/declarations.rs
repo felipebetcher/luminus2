@@ -18,22 +18,22 @@
 //! Time: an evaluation of each binder's type and a comparison of each
 //! parameter's; space: one variable for each binder.
 
-use luminus_rules::Root;
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, require_that, rule,
+    Array, Feature, InRun, Question, Refusal, Value as RuleValue, ValueId, indices, region,
+    require_that, waits,
 };
-use luminus_rules::{InRun, waits};
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Kind, Polarities, Polarity, Term};
 
 use crate::World;
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
+use crate::features::Here;
 use crate::features::block::Declaring;
-use crate::features::stepped;
+use crate::features::conversion::compare;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
-use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Declarations;
@@ -106,7 +106,7 @@ impl Telescope {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(), Refusal> {
     let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
@@ -127,30 +127,22 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
         standing: crate::world::Standing::Erased,
         body: None,
     };
+    let fault = at(Context::EMPTY);
+    let here = Here::new(world, fault).in_run(region().await);
     let reader = Reader {
         world,
-        region: (),
+        region: here.region,
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let fault = at(Context::EMPTY);
-    let refuse = move |wrong| world.fault(fault, wrong);
+    let refuse = move |wrong| here.refuse(wrong);
     match declaration {
         Declaration::Former {
             type_, parameters, ..
         } => {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(former_shape(
-                    reader.in_run(region),
-                    fault,
-                    type_,
-                    parameters,
-                ))
-            };
-            stepped(fault, Budget::new(), step, world).await?;
+            former_shape(reader, fault, type_, parameters).await?;
             Ok(())
         }
         Declaration::Constructor { type_, former, .. } => {
@@ -177,20 +169,16 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
             let parameters = parameters as usize;
             // The binders of the parameters, of the former and of the
             // constructor, each in the context of those before it.
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(constructor_parameters(
-                    reader.in_run(region),
+            let (of_former, own, variables, pairs) = {
+                let (of_former, own, variables, pairs) = constructor_parameters(
+                    reader,
                     fault,
                     ((former_source, former_type), type_),
                     parameters,
-                ))
-            };
-            let (budget, of_former, own, variables, pairs) = {
-                let (budget, (of_former, own, variables, pairs)) =
-                    stepped(fault, Budget::new(), step, world).await?;
+                )
+                .await?;
                 let (variables, pairs) = (Array::of(variables, world), Array::of(pairs, world));
-                (budget, of_former, own, variables, pairs)
+                (of_former, own, variables, pairs)
             };
             // Of the same type, at the same levels: each fits where the
             // other is asked.
@@ -198,14 +186,15 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 let (context, found, expected) = pairs.read(world)[pair];
                 for side in indices(0..2) {
                     let (found, expected) = [(found, expected), (expected, found)][side];
-                    require_that(world.fits_where(at(context), (context, found, expected))).await;
+                    require_that(compare(
+                        at(context),
+                        (context, found, expected, Comparison::Fits),
+                        world,
+                    ))
+                    .await;
                 }
             }
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(constructor_result(reader.in_run(region), own, variables))
-            };
-            let (_, result) = driven(Some(fault), budget, step, world).await?;
+            let result = constructor_result(reader, own, variables).await;
             let result = result.map_err(refuse)?;
             let own_former = Global {
                 source: Source::Work,
@@ -229,16 +218,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
             depth,
             ..
         } => {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(external_shape(
-                    reader.in_run(region),
-                    fault,
-                    type_,
-                    (variadic, polarities, depth),
-                ))
-            };
-            stepped(fault, Budget::new(), step, world).await?;
+            external_shape(reader, fault, type_, (variadic, polarities, depth)).await?;
             Ok(())
         }
         Declaration::Declared { .. } | Declaration::Definition { .. } => Ok(()),

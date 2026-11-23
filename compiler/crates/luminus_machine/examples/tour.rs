@@ -1,14 +1,14 @@
-//! A tour of the engine: a question and its rule, a rule that asks
+//! A tour of the engine: a question and its waits, a rule that asks
 //! another, a feature that owns what it adds, a block that keeps a fact,
 //! the world the rules share, and the machine that runs them.
 //! `cargo run --example tour`.
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone)]
 
 use luminus_machine::{Ending, Fact as Held, Machine};
 use luminus_rules::{
-    Arena, Fact, Feature, Join, NothingIn, Question, Refusal, Rules, Value, ValueId, ask, asked,
-    rule,
+    Arena, Fact, Feature, Join, Kept, NothingIn, Question, Refusal, Rules, Runs, Value, ValueId,
+    ask, asked, waits,
 };
 
 // ------------------------------------------------------------ values
@@ -67,14 +67,16 @@ impl Question for SumOfDoubles {
 
 /// The simplest rule: answers at once. It also notes, in what the rules
 /// of the language share, each number it doubled. A rule names that
-/// state as a parameter `world` where it reads it, and is given it by `&`:
-/// all it can change there is an `Arena`, which it pushes to and cannot
-/// read the length of, so no rule sees what the others did. Nor does
-/// anyone after the run: what was pushed follows the order of the steps
-/// and the trials that failed, so only a handle a push gave reads it
-/// back. A rule that names none runs in any language.
-#[rule]
-fn double(question: Double, world: &Shared) -> Result<u32, Refusal> {
+/// state as a parameter `world`, and is given it by `&`: all it can
+/// change there is an `Arena`, which it pushes to and cannot read the
+/// length of, so no rule sees what the others did. Nor does anyone after
+/// the run: what was pushed follows the order of the steps and the trials
+/// that failed, so only a handle a push gave reads it back. A rule is a
+/// `#[waits]` function of its question and the world, and the engine runs
+/// it as a run of its own, which keeps what it freezes in the world's
+/// `Kept` where it waits (`Runs`).
+#[waits]
+fn double<'w>(question: Double, world: &'w Shared) -> Result<u32, Refusal> {
     world.doubled.push(question.0);
     Ok(2 * question.0)
 }
@@ -83,12 +85,24 @@ fn double(question: Double, world: &Shared) -> Result<u32, Refusal> {
 #[derive(Default)]
 struct Shared {
     doubled: Arena<u32>,
+    kept: Kept,
+}
+
+impl Runs for Shared {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.kept
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        Refusal::Reason(luminus_rules::Reason::Spent)
+    }
 }
 
 /// A rule that asks: each `ask` is answered by whatever rule the language
 /// has for that question, and an answer found once is kept by the memory.
-#[rule]
-fn sum_of_doubles(question: SumOfDoubles) -> Result<u32, Refusal> {
+#[waits]
+fn sum_of_doubles(question: SumOfDoubles, _: &Shared) -> Result<u32, Refusal> {
     let first = ask(Double(question.0)).await?;
     let second = ask(Double(question.1)).await?;
     Ok(first + second)
@@ -104,7 +118,7 @@ struct Doubling;
 impl Feature for Doubling {}
 
 fn doubling<'w>(rules: impl Rules<'w, Shared>) -> impl Rules<'w, Shared> {
-    rules.feature::<Doubling, _>(|doubling| doubling.rule(double))
+    rules.feature::<Doubling, _>(|doubling| doubling.answer(double))
 }
 
 // ------------------------------------------------------------ a fact
@@ -171,8 +185,8 @@ impl Question for Program {
 /// The block's rule, which runs in its try, the one space where the
 /// block's facts are told: computes the sum and keeps it as the fact
 /// `Total`.
-#[rule]
-fn program(program: Program) -> Result<u32, Refusal> {
+#[waits]
+fn program(program: Program, _: &Shared) -> Result<u32, Refusal> {
     let total = ask(SumOfDoubles(program.0, program.1)).await?;
     luminus_rules::tells::<Total>()
         .tell(program, Total, total)
@@ -190,7 +204,7 @@ fn main() {
     // keeps its frames in a table of its own coroutine type; nothing is
     // boxed and nothing is looked up by name.
     let language = doubling(NothingIn::<Shared>::new())
-        .rule(sum_of_doubles)
+        .answer(sum_of_doubles)
         .fact::<Total>()
         .block(program);
 

@@ -33,9 +33,9 @@
 //! shapes it reaches), once for each member stated, beside evaluation.
 //! Space: the companions of a row.
 
-use luminus_rules::Root;
-use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, rule};
-use luminus_rules::{InRun, waits};
+use luminus_rules::{
+    Feature, InRun, Question, Refusal, Value as RuleValue, ValueId, region, waits,
+};
 use luminus_structures::Interned;
 use luminus_terms::{
     Class, Declaration, Instruction, Judgment, Kind, Known, Member, MemoryFormer, NumberOf,
@@ -49,7 +49,6 @@ use crate::reading::stated_law;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
-use crate::waiting::{Budget, driven};
 use crate::world::{Clock, Context, Wrong};
 
 pub struct KnownNames;
@@ -77,7 +76,7 @@ impl Question for StatedKnown {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn stated_known<'w, 'b>(
     question: StatedKnown,
     world: &'w World<'b>,
@@ -88,7 +87,7 @@ pub(crate) fn stated_known<'w, 'b>(
     };
     let reader = Reader {
         world,
-        region: (),
+        region: region().await,
         // The whole block declared and defined.
         clock: Clock {
             declared: u32::MAX,
@@ -102,11 +101,7 @@ pub(crate) fn stated_known<'w, 'b>(
         source: Source::Work,
         member,
     };
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(has_shape_stated(reader.in_run(region), itself, known))
-    };
-    let (_, holds) = driven(None, Budget::new(), step, world).await?;
+    let holds = has_shape_stated(reader, itself, known).await;
     match holds {
         Ok(true) => Ok(()),
         Ok(false) => Err(world.member_fault(member, Wrong::KnownShape(known.kind()))),

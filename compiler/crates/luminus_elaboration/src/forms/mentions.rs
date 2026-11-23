@@ -15,7 +15,7 @@
 
 use luminus_checker::Wrong;
 use luminus_elaborator::Stands;
-use luminus_rules::{Feature, Refusal, Rules, Within, rule};
+use luminus_rules::{Feature, Refusal, Rules, Within, waits};
 
 use luminus_terms::{SourcePlace, Target};
 
@@ -32,12 +32,12 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Mentions, R>,
 ) -> Within<'w, Elaborating<'b>, Mentions, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .rule_for::<NameForm, _, _, _>(name)
-        .rule_for::<SelfValueForm, _, _, _>(self_value)
-        .rule_for::<SortForm, _, _, _>(sort)
+        .answer_for::<NameForm, _, _, _>(name)
+        .answer_for::<SelfValueForm, _, _, _>(self_value)
+        .answer_for::<SortForm, _, _, _>(sort)
 }
 
-#[rule]
+#[waits]
 pub(crate) fn name<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -107,7 +107,7 @@ fn named_as(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
     }
 }
 
-#[rule]
+#[waits]
 pub(crate) fn self_value<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
@@ -126,7 +126,7 @@ pub(crate) fn self_value<'w, 'b>(
     ))
 }
 
-#[rule]
+#[waits]
 pub(crate) fn sort<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,

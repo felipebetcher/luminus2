@@ -7,9 +7,7 @@
 //! Time: that of taking the scrutinee apart, beside the parts.
 
 use crate::values::Value;
-use luminus_rules::Root;
-use luminus_rules::waits;
-use luminus_rules::{Array, Boxed, Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Boxed, Feature, Refusal, ask, region, waits};
 use luminus_terms::Form;
 use luminus_terms::Term;
 
@@ -21,19 +19,19 @@ use crate::features::taking_apart::{
     Motive, constructor_branches, default_branch, motive_at, respected, states_equation,
     taken_apart,
 };
-use crate::features::{Here, computed, evaluated, stepped, weak_head};
+use crate::features::{Here, evaluated, weak_head};
 use crate::questions::Infer;
 use crate::values::Node;
-use crate::waiting::Budget;
 use crate::world::{Asked, Standing, Typed, Wrong};
 
 pub struct Matches;
 impl Feature for Matches {}
 
-#[rule]
+#[waits]
 pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let region = region().await;
+    let here = Here::new(world, asked).in_run(region);
     let Form::Match {
         scrutinee,
         motive,
@@ -53,11 +51,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     let scrutinee_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(taken_apart(here.in_run(region), scrutinee_type))
-    };
-    let (mut budget, mut taken) = stepped(asked, Budget::new(), step, world).await?;
+    let mut taken = taken_apart(here, scrutinee_type).await?;
     taken.fields = parts.bound().0;
     if branches
         .iter()
@@ -77,8 +71,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     let motive_type = motive_typed.type_(world);
     parts = place(asked, (parts, motive_typed, Stands::Erased), world).await?;
-    let motive_sort;
-    (budget, motive_sort) = weak_head(asked, budget, motive_type, world).await?;
+    let motive_sort = weak_head(asked, motive_type, world).await?;
     let Node::Sort {
         class: motive_class,
         ..
@@ -87,12 +80,9 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         return Err(here.refuse(Wrong::NotAType));
     };
     let runs = asked.standing == Standing::Runs;
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(scrutinee_read(here.in_run(region), scrutinee, runs))
-    };
-    let (scrutinee_value, undecided);
-    (budget, (scrutinee_value, undecided)) = computed(asked, budget, step, world).await?;
+    let (scrutinee_value, undecided) = scrutinee_read(here, scrutinee, runs)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     // A branch on a subject the checker does not compute is a path it
     // does not decide (`constants.rs`).
     let asked = match undecided {
@@ -102,9 +92,8 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         },
         false => asked,
     };
-    let here = Here::new(world, asked);
-    let motive_value;
-    (budget, motive_value) = evaluated(asked, budget, (motive_context, motive), world).await?;
+    let here = Here::new(world, asked).in_run(region);
+    let motive_value = evaluated(asked, (motive_context, motive), world).await?;
     let reading = Reading {
         whole: scrutinee_type,
         context: asked.context,
@@ -166,55 +155,27 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(respected(here.in_run(region), taken, motive))
-            };
-            let (context, equation);
-            (budget, (context, equation)) = stepped(asked, budget, step, world).await?;
+            let (context, equation) = respected(here, taken, motive).await?;
             let typed = {
                 let answered = ask(world.infer(here.erased(form.body, context))).await?;
                 parts.part(answered)
             };
             let stated = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(states_equation(
-                    here.in_run(region),
-                    context,
-                    stated,
-                    equation,
-                ))
-            };
-            let states;
-            (budget, states) = stepped(asked, budget, step, world).await?;
+            let states = states_equation(here, context, stated, equation).await?;
             if !states {
                 return Err(here.refuse(Wrong::Hypothesis));
             }
         }
         (true, None) => {
-            let step = move |root: Root<'_, 'w>| {
-                let region = root.region();
-                root.begin(motive_proposition(
-                    here.in_run(region),
-                    motive,
-                    scrutinee_value,
-                ))
-            };
-            let proposition;
-            (budget, proposition) = stepped(asked, budget, step, world).await?;
+            let proposition = motive_proposition(here, motive, scrutinee_value).await?;
             if !proposition {
                 return Err(here.refuse(Wrong::Hypothesis));
             }
         }
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
-    let step = move |root: Root<'_, 'w>| {
-        let region = root.region();
-        root.begin(motive_at(here.in_run(region), motive, scrutinee_value))
-    };
-    let (_, type_) = stepped(asked, budget, step, world).await?;
+    let type_ = motive_at(here, motive, scrutinee_value).await?;
     answer(asked, (parts, type_), world).await
 }
 
