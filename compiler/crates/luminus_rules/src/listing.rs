@@ -13,16 +13,24 @@
 //! names the question answers, and the answers are joined.
 //!
 //! A language is listed flat (`Language`): each rule, kind of fact and
-//! the equation behind what the engine asks of it, so the type of a
-//! language is one whatever it lists, and listing a rule names no type of
-//! the rules before it. Each rule keeps its frames, and its guard's, in a
-//! table of its own coroutine types, so a frame is stored at its own size.
-//! Two rules with one key (question, pattern, guard) under `Override` are
-//! refused as the second is listed, and so is a second equation.
+//! the equation behind what the engine asks of it, so listing a rule
+//! names no type of the rules before it. Each rule keeps its frames, and
+//! its guard's, in a table of its own coroutine types, so a frame is
+//! stored at its own size.
+//!
+//! What the language must not hold twice, a rule's key (question,
+//! pattern, guard) under `Override` and the equation, is carried in its
+//! type (`KeySet`) and refused when it is compiled, as the second is
+//! listed. The keys are a binary counter of perfect trees (Okasaki 1998,
+//! *Purely Functional Data Structures*, 9.2): a key listed is a leaf,
+//! and two trees of one size join into one of the next, so the type of a
+//! language of n keys nests O(log n) deep, and so do the trait
+//! resolution of a listing and the constant that reads its keys.
 //!
 //! Time: a call finds its rule by its place, O(1), and a question's rules
 //! by the question's type, O(1); each through one call of an erased
-//! entry.
+//! entry. When compiled, listing a key reads every key before it: O(n)
+//! steps of constant evaluation, O(n²) for a language.
 
 use std::any::TypeId;
 use std::cmp::Ordering;
@@ -258,11 +266,207 @@ impl<T: Value> Coroutine<Reply> for Reading<T> {
     }
 }
 
+/// What a language must not hold twice, as a constant: a rule's key, the
+/// equation, or the keys of two trees of a `KeySet`.
+pub enum Keys {
+    End,
+    Rule {
+        question: &'static str,
+        pattern: &'static str,
+        guarded: bool,
+        overrides: bool,
+    },
+    Equation,
+    Both(&'static Keys, &'static Keys),
+}
+
+/// A key a listing carries in its type.
+pub trait Keyed: 'static {
+    const KEY: Keys;
+}
+
+/// The key of a rule of `Q` for the pattern `P`, with the guard `Gd`.
+pub struct RuleKey<Q, P, Gd>(PhantomData<fn(Q, P) -> Gd>);
+
+impl<Q: Declares, P: Pattern, Gd: Guard<Q>> Keyed for RuleKey<Q, P, Gd> {
+    const KEY: Keys = Keys::Rule {
+        question: std::any::type_name::<Q>(),
+        pattern: P::NAME,
+        guarded: Gd::GUARDED,
+        overrides: matches!(Q::LAW, Law::Override),
+    };
+}
+
+/// The key of a rule that performs the action `A` for the pattern `P`.
+pub type ActionKey<A, P> = RuleKey<Performed<A>, P, Unguarded>;
+
+/// The key of the equation.
+pub struct EquationKey;
+
+impl Keyed for EquationKey {
+    const KEY: Keys = Keys::Equation;
+}
+
+/// A perfect tree of keys: a leaf, or two trees of one size.
+pub trait KeyTree: 'static {
+    const KEYS: &'static Keys;
+}
+
+/// A tree of one key.
+pub struct Leaf<Key>(PhantomData<fn() -> Key>);
+
+impl<Key: Keyed> KeyTree for Leaf<Key> {
+    const KEYS: &'static Keys = &Key::KEY;
+}
+
+/// Two trees of one size.
+pub struct Node<A, B>(PhantomData<fn() -> (A, B)>);
+
+impl<A: KeyTree, B: KeyTree> KeyTree for Node<A, B> {
+    const KEYS: &'static Keys = &Keys::Both(A::KEYS, B::KEYS);
+}
+
+/// The keys of a listing: a binary counter whose digit i is empty
+/// (`Zero`) or a tree of 2^i keys (`One`), the lowest digit first.
+/// `Pushed<T>` adds the tree `T` at the lowest digit, carrying as a
+/// counter does.
+pub trait KeySet: 'static {
+    const KEYS: &'static Keys;
+    type Pushed<T: KeyTree>: KeySet;
+}
+
+/// No key.
+pub struct Nil;
+
+impl KeySet for Nil {
+    const KEYS: &'static Keys = &Keys::End;
+    type Pushed<T: KeyTree> = One<T, Nil>;
+}
+
+/// A digit with no tree, then the higher digits.
+pub struct Zero<Rest>(PhantomData<fn() -> Rest>);
+
+impl<Rest: KeySet> KeySet for Zero<Rest> {
+    const KEYS: &'static Keys = Rest::KEYS;
+    type Pushed<T: KeyTree> = One<T, Rest>;
+}
+
+/// A digit with a tree, then the higher digits.
+pub struct One<Tree, Rest>(PhantomData<fn() -> (Tree, Rest)>);
+
+impl<Tree: KeyTree, Rest: KeySet> KeySet for One<Tree, Rest> {
+    const KEYS: &'static Keys = &Keys::Both(Tree::KEYS, Rest::KEYS);
+    type Pushed<T: KeyTree> = Zero<Rest::Pushed<Node<Tree, T>>>;
+}
+
+/// The keys `K` with the key `Key`.
+pub type Added<K, Key> = <K as KeySet>::Pushed<Leaf<Key>>;
+
+/// The listing `Rs`, over `W`, as a `Language` with the key `Key`.
+pub type With<'w, W, Rs, Key> = Language<'w, W, Added<<Rs as Listing>::Keys, Key>>;
+
+/// The listing `Rs` as the feature `Ft` sees it, with the key `Key`.
+pub type Grown<'w, W, Ft, Rs, Key> = Within<'w, W, Ft, With<'w, W, Rs, Key>>;
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether `keys` holds `key`, where a language holds it once.
+const fn holds(keys: &Keys, key: &Keys) -> bool {
+    match (keys, key) {
+        (Keys::Both(one, other), _) => holds(one, key) || holds(other, key),
+        (
+            Keys::Rule {
+                question,
+                pattern,
+                guarded,
+                ..
+            },
+            Keys::Rule {
+                question: asked,
+                pattern: named,
+                guarded: guarded_too,
+                overrides: true,
+            },
+        ) => *guarded == *guarded_too && same(question, asked) && same(pattern, named),
+        (Keys::Equation, Keys::Equation) => true,
+        _ => false,
+    }
+}
+
+/// A message put together in a constant, for a refusal at compile time.
+struct Message {
+    bytes: [u8; 512],
+    length: usize,
+}
+
+impl Message {
+    const fn new() -> Message {
+        Message {
+            bytes: [0; 512],
+            length: 0,
+        }
+    }
+
+    const fn put(&mut self, text: &str) {
+        let text = text.as_bytes();
+        let mut i = 0;
+        while i < text.len() && self.length < self.bytes.len() {
+            self.bytes[self.length] = text[i];
+            self.length += 1;
+            i += 1;
+        }
+    }
+
+    const fn text(&self) -> &str {
+        let (bytes, _) = self.bytes.split_at(self.length);
+        match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => "two rules answer one question for the same pattern",
+        }
+    }
+}
+
+/// Refused when the language is compiled: `Key` added to the keys `K`
+/// that hold it.
+const fn once<K: KeySet, Key: Keyed>() {
+    if !holds(K::KEYS, &Key::KEY) {
+        return;
+    }
+    let mut message = Message::new();
+    match Key::KEY {
+        Keys::Rule {
+            question, pattern, ..
+        } => {
+            message.put("two rules answer `");
+            message.put(question);
+            message.put("` for `");
+            message.put(pattern);
+            message.put("`");
+        }
+        _ => message.put("a language has one equation: the listing declares one already"),
+    }
+    panic!("{}", message.text());
+}
+
 /// What a language holds apart from the world its rules run in: the
-/// frames of its rules.
+/// frames of its rules, and the keys it must not hold twice.
 pub trait Listing {
     /// Every rule's table of frames.
     type Frames: Default;
+    type Keys: KeySet;
 }
 
 /// A listing whose rules share the state `W`, handed to each rule as it
@@ -320,7 +524,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
 
     /// The listing as a `Language`, to which a rule, a fact or the equation
     /// is added.
-    fn listed(self) -> Language<'w, W>
+    fn listed(self) -> Language<'w, W, Self::Keys>
     where
         Self: Sized;
 
@@ -333,7 +537,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     >(
         self,
         function: F,
-    ) -> Language<'w, W>
+    ) -> With<'w, W, Self, RuleKey<Q, Any, Unguarded>>
     where
         Self: Sized,
     {
@@ -352,7 +556,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     >(
         self,
         body: F,
-    ) -> Language<'w, W>
+    ) -> With<'w, W, Self, RuleKey<Q, Any, Unguarded>>
     where
         Self: Sized,
     {
@@ -371,7 +575,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     >(
         self,
         function: F,
-    ) -> Language<'w, W>
+    ) -> With<'w, W, Self, RuleKey<Q, Of<K>, Unguarded>>
     where
         Self: Sized,
     {
@@ -391,7 +595,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         self,
         guard: G,
         function: F,
-    ) -> Language<'w, W>
+    ) -> With<'w, W, Self, RuleKey<Q, Any, G>>
     where
         Self: Sized,
     {
@@ -408,7 +612,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     >(
         self,
         function: F,
-    ) -> Language<'w, W>
+    ) -> With<'w, W, Self, ActionKey<A, Any>>
     where
         Self: Sized,
     {
@@ -426,7 +630,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     >(
         self,
         function: F,
-    ) -> Language<'w, W>
+    ) -> With<'w, W, Self, ActionKey<A, Of<K>>>
     where
         Self: Sized,
     {
@@ -436,7 +640,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
 
     /// The language with one more kind of fact, which no feature owns,
     /// read as it is told.
-    fn fact<F: Join<W, Owner = Unowned>>(self) -> Language<'w, W>
+    fn fact<F: Join<W, Owner = Unowned>>(self) -> Language<'w, W, Self::Keys>
     where
         Self: Sized,
     {
@@ -445,7 +649,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
 
     /// The language with one more kind of fact, which no feature owns,
     /// read whole.
-    fn whole_fact<F: Union<W, Owner = Unowned>>(self) -> Language<'w, W>
+    fn whole_fact<F: Union<W, Owner = Unowned>>(self) -> Language<'w, W, Self::Keys>
     where
         Self: Sized,
     {
@@ -455,7 +659,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The language with the question that takes apart an equation of two
     /// values of holes; its rule is given as any other's. A language has
     /// one: a second is refused when the language is listed.
-    fn equation<E: Equation<W, Owner = Unowned>>(self) -> Language<'w, W>
+    fn equation<E: Equation<W, Owner = Unowned>>(self) -> With<'w, W, Self, EquationKey>
     where
         Self: Sized,
     {
@@ -465,7 +669,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The language run in a larger world `Whole`, of which its own is a
     /// part: each rule, join and equation is given that part. Rules over
     /// `Whole` may be listed after it.
-    fn lifted<Whole: AsRef<W> + Runs + 'w>(self) -> Language<'w, Whole>
+    fn lifted<Whole: AsRef<W> + Runs + 'w>(self) -> Language<'w, Whole, Self::Keys>
     where
         Self: Sized,
     {
@@ -749,7 +953,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, RuleKey<Q, Any, Unguarded>> {
         no_block::<Q>();
         Within::of(
             self.rules
@@ -768,7 +972,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     >(
         self,
         body: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, RuleKey<Q, Any, Unguarded>> {
         a_block::<Q>();
         Within::of(
             self.rules
@@ -816,7 +1020,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     pub fn contribute<Q: Question, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C + Clone + 'w>(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, RuleKey<Q, Any, Unguarded>> {
         const {
             assert!(
                 matches!(Q::LAW, Law::Contribution),
@@ -841,7 +1045,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, RuleKey<Q, Of<K>, Unguarded>> {
         no_block::<Q>();
         Within::of(
             self.rules
@@ -860,7 +1064,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
         self,
         guard: G,
         function: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, RuleKey<Q, Any, G>> {
         no_block::<Q>();
         Within::of(
             self.rules
@@ -878,7 +1082,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, ActionKey<A, Any>> {
         Within::of(
             self.rules
                 .listed()
@@ -896,7 +1100,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Language<'w, W>> {
+    ) -> Grown<'w, W, Ft, Rs, ActionKey<A, Of<K>>> {
         Within::of(
             self.rules
                 .listed()
@@ -905,12 +1109,14 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     }
 
     /// One of the feature's kinds of fact, read as it is told.
-    pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, Language<'w, W>> {
+    pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, Language<'w, W, Rs::Keys>> {
         Within::of(self.rules.listed().with_fact::<Fa, ReadAsTold>())
     }
 
     /// One of the feature's kinds of fact, read whole.
-    pub fn whole_fact<Fa: Union<W, Owner = Ft>>(self) -> Within<'w, W, Ft, Language<'w, W>> {
+    pub fn whole_fact<Fa: Union<W, Owner = Ft>>(
+        self,
+    ) -> Within<'w, W, Ft, Language<'w, W, Rs::Keys>> {
         Within::of(self.rules.listed().with_fact::<Fa, ReadWhole>())
     }
 }
@@ -950,14 +1156,16 @@ impl<W> Default for NothingIn<W> {
 
 impl Listing for Nothing {
     type Frames = ();
+    type Keys = Nil;
 }
 
 impl<W> Listing for NothingIn<W> {
     type Frames = ();
+    type Keys = Nil;
 }
 
 impl<'w> Rules<'w, Kept> for Nothing {
-    fn listed(self) -> Language<'w, Kept> {
+    fn listed(self) -> Language<'w, Kept, Nil> {
         Language::new()
     }
     fn declared(&self, _: Asked) -> Option<Declared> {
@@ -1022,7 +1230,7 @@ impl<'w> Rules<'w, Kept> for Nothing {
 }
 
 impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
-    fn listed(self) -> Language<'w, W> {
+    fn listed(self) -> Language<'w, W, Nil> {
         Language::new()
     }
     fn declared(&self, _: Asked) -> Option<Declared> {
@@ -1183,14 +1391,14 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 }
 
 /// A language, listed: each rule, each kind of fact and the equation kept
-/// flat, the types of each erased behind what the engine asks of it, so
-/// the type of a language is one whatever is listed, and a call finds its
-/// rule by its place and its question's rules by the question's type.
+/// flat, the types of each erased behind what the engine asks of it, so a
+/// call finds its rule by its place and its question's rules by the
+/// question's type. Its type carries its keys, `K`.
 ///
-/// Two rules of one key under `Override` are refused as the second is
-/// listed (`SOUND`), and so is a second equation:
+/// Refused when the language is compiled: two rules of one key under
+/// `Override` (`once`), and a second equation.
 ///
-/// ```should_panic
+/// ```compile_fail,E0080
 /// #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// use luminus_rules::{Kept, Question, Refusal, Rules, Value, ValueId, waits};
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -1210,7 +1418,7 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 /// let _ = luminus_rules::Nothing.answer(one).answer(two);
 /// ```
 ///
-/// ```should_panic
+/// ```compile_fail,E0080
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -1233,7 +1441,7 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 /// }
 /// let _ = Nothing.equation::<Equate>().lifted::<Whole>().equation::<Equate>();
 /// ```
-pub struct Language<'w, W> {
+pub struct Language<'w, W, K> {
     rules: Vec<Box<dyn Entry<'w, W> + 'w>>,
     /// The places of the rules of each question, in the order listed.
     of_question: Map<TypeId, Vec<u32>>,
@@ -1241,6 +1449,7 @@ pub struct Language<'w, W> {
     /// The place of each kind of fact.
     of_fact: Map<TypeId, u32>,
     equation: Option<Box<dyn EquationEntry<'w, W> + 'w>>,
+    keys: PhantomData<fn() -> K>,
 }
 
 /// The frames of a language's rules: each rule's in a table of its own,
@@ -1268,9 +1477,6 @@ impl<'w, W> Tables<'w, W> {
 trait Entry<'w, W>: 'w {
     /// The type of its question.
     fn question(&self) -> TypeId;
-    /// Its question's name, its pattern's, whether it is guarded, and
-    /// whether its question's law overrides: its key.
-    fn key(&self) -> (&'static str, &'static str, bool, bool);
     fn declared(&self, question: Asked) -> Declared;
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
     fn admits(&self, question: Asked, answer: ValueId) -> bool;
@@ -1336,14 +1542,6 @@ where
 {
     fn question(&self) -> TypeId {
         TypeId::of::<Q>()
-    }
-    fn key(&self) -> (&'static str, &'static str, bool, bool) {
-        (
-            std::any::type_name::<Q>(),
-            P::NAME,
-            Gd::GUARDED,
-            matches!(Q::LAW, Law::Override),
-        )
     }
     fn declared(&self, question: Asked) -> Declared {
         Q::of(question.value).declared()
@@ -1500,9 +1698,6 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
     fn question(&self) -> TypeId {
         self.entry.question()
     }
-    fn key(&self) -> (&'static str, &'static str, bool, bool) {
-        self.entry.key()
-    }
     fn declared(&self, question: Asked) -> Declared {
         self.entry.declared(question)
     }
@@ -1586,7 +1781,7 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
     }
 }
 
-impl<'w, W: Runs + 'w> Language<'w, W> {
+impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
     /// No rule and no fact.
     #[must_use]
     pub fn new() -> Self {
@@ -1596,13 +1791,32 @@ impl<'w, W: Runs + 'w> Language<'w, W> {
             facts: Vec::new(),
             of_fact: Map::default(),
             equation: None,
+            keys: PhantomData,
+        }
+    }
+}
+
+impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
+    /// The language, its keys `More`.
+    fn keyed<More>(self) -> Language<'w, W, More> {
+        Language {
+            rules: self.rules,
+            of_question: self.of_question,
+            facts: self.facts,
+            of_fact: self.of_fact,
+            equation: self.equation,
+            keys: PhantomData,
         }
     }
 
     /// The language with a rule of `Q` for the pattern `P`, guarded by
     /// `guard`, whose function is `function`. Refused where a rule of its
-    /// key is listed already, under `Override` (`SOUND`).
-    fn with_rule<Q, P, Gd, F, C>(self, function: F, guard: Gd) -> Self
+    /// key is listed already, under `Override` (`once`).
+    fn with_rule<Q, P, Gd, F, C>(
+        self,
+        function: F,
+        guard: Gd,
+    ) -> Language<'w, W, Added<K, RuleKey<Q, P, Gd>>>
     where
         Q: Declares,
         P: Pattern,
@@ -1610,23 +1824,18 @@ impl<'w, W: Runs + 'w> Language<'w, W> {
         F: Fn(Q, &'w W) -> C + Clone + 'w,
         C: Listed<'w, Q::Answer>,
     {
+        const { once::<K, RuleKey<Q, P, Gd>>() };
         self.listed_rule(Box::new(RuleOf::<Q, P, Gd, F, C> {
             function,
             guard,
             marker: PhantomData,
         }))
+        .keyed()
     }
 
     /// The language with the rule `entry`.
     fn listed_rule(mut self, entry: Box<dyn Entry<'w, W> + 'w>) -> Self {
-        let (name, pattern, guarded, overrides) = entry.key();
         let rules = self.of_question.entry(entry.question()).or_default();
-        let twice = overrides
-            && rules.iter().any(|&rule| {
-                let (_, other, other_guarded, _) = self.rules[rule as usize].key();
-                other == pattern && other_guarded == guarded
-            });
-        assert!(!twice, "two rules answer `{name}` for `{pattern}`");
         rules.push(self.rules.len() as u32);
         self.rules.push(entry);
         self
@@ -1645,19 +1854,16 @@ impl<'w, W: Runs + 'w> Language<'w, W> {
     }
 
     /// The language with the equation `E`: refused where it has one.
-    fn with_equation<E: Equation<W>>(mut self) -> Self {
-        assert!(
-            self.equation.is_none(),
-            "a language has one equation: the listing declares one already"
-        );
+    fn with_equation<E: Equation<W>>(mut self) -> Language<'w, W, Added<K, EquationKey>> {
+        const { once::<K, EquationKey>() };
         self.equation = Some(Box::new(EquationOf::<E>(PhantomData)));
-        self
+        self.keyed()
     }
 
     /// The language run in `Whole`, each entry given the part, in the
     /// order listed.
-    fn lifted_into<Whole: AsRef<W> + Runs + 'w>(self) -> Language<'w, Whole> {
-        let mut lifted = Language::<'w, Whole>::new();
+    fn lifted_into<Whole: AsRef<W> + Runs + 'w>(self) -> Language<'w, Whole, K> {
+        let mut lifted = Language::<'w, Whole, Nil>::new().keyed::<K>();
         for entry in self.rules {
             lifted = lifted.listed_rule(Box::new(Lifted::<_, W, Whole>::of(entry)));
         }
@@ -1671,17 +1877,18 @@ impl<'w, W: Runs + 'w> Language<'w, W> {
     }
 }
 
-impl<'w, W: Runs + 'w> Default for Language<'w, W> {
+impl<'w, W: Runs + 'w> Default for Language<'w, W, Nil> {
     fn default() -> Self {
         Language::new()
     }
 }
 
-impl<'w, W> Listing for Language<'w, W> {
+impl<'w, W, K: KeySet> Listing for Language<'w, W, K> {
     type Frames = Tables<'w, W>;
+    type Keys = K;
 }
 
-impl<'w, W: Runs + 'w> Rules<'w, W> for Language<'w, W> {
+impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     fn declared(&self, question: Asked) -> Option<Declared> {
         let rule = *self.of_question.get(&question.question)?.first()?;
         Some(self.rules[rule as usize].declared(question))
@@ -1795,12 +2002,12 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for Language<'w, W> {
         self.equation.as_ref()?.before(first, second, world)
     }
 
-    fn listed(self) -> Language<'w, W> {
+    fn listed(self) -> Language<'w, W, K> {
         self
     }
 }
 
-impl<'w, W: Runs + 'w> Language<'w, W> {
+impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
     /// The table of the rule `rule`'s frames, made where it first starts.
     fn table<'f>(
         &self,

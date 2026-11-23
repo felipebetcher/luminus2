@@ -902,7 +902,7 @@ The section adds four:
       measured in separate builds). Where it goes is not known; it is
       for when speed is worked on.
 13. A language has one equation: declaring one over a lifted listing
-    whose part declares one is refused as the language is listed
+    whose part declares one is refused when the language is compiled
     (`Language`, `luminus_rules`).
 14. Found by the first measure (`explore/core-first-program`), each a
     defect of the core that every form written on it would meet, so
