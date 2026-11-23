@@ -45,7 +45,10 @@ nothing.
   hole is made first, and names what the hole it types stands for. A
   hole that stands for a node posts its `Elaborate`, so the node is read
   once. A question of a node hole waits until it is filled and asks the
-  checker's question of what was written, as it was asked.
+  checker's question of what was written, as it was asked. A `_` written
+  where a value goes is no node a form writes: it is what the source
+  leaves out there, found as a binder a call leaves out is
+  (`Stands::LeftOut`).
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node

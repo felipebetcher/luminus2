@@ -958,6 +958,9 @@ pub enum Wrong {
     /// The entries of a call or a constructor, read against the binders
     /// of the callee's type (`language/syntax.md`, Application).
     Entries(EntriesWrong),
+    /// A `_` where a value of the program is asked: a hole stands only
+    /// where nothing runs (`language/syntax.md`, Holes; LUS2021).
+    HoleWhereItRuns,
     /// A rule of a feature the checker does not have yet, met inside a
     /// form it reads.
     Missing(Missing),

@@ -502,6 +502,17 @@ pub(crate) struct Binder {
     pub(crate) ends: bool,
 }
 
+/// How a value of `type_` is held where `asked` asks it: by the class of
+/// its type at the question's standing (`language/theory.md`, Classes).
+#[waits]
+pub fn held_where_asked<'w, 'b>(
+    asked: Asked,
+    type_: Value,
+    world: &'w World<'b>,
+) -> Result<Hold, Refusal> {
+    hold_of(asked, (type_, asked.context, None, asked.standing), world).await
+}
+
 /// How a binder of `type_`, read in `context`, written with `mark`,
 /// holds a value where `standing` says.
 #[waits]

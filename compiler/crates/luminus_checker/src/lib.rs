@@ -85,6 +85,7 @@ use crate::table::LevelsTold;
 
 pub use crate::convert::Comparison;
 pub use crate::evaluate::Reader;
+pub use crate::features::answers::{Hold, held_where_asked};
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
     levels_settled,

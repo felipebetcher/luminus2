@@ -235,8 +235,8 @@ pub(crate) fn lambda<'w, 'b>(
         // parameter, or at the lambda for a binder no parameter names.
         let left_out = crate::holes::Stands::LeftOut {
             statement: at.index,
-            call: at.node,
-            binder: index as u32,
+            node: at.node,
+            left: crate::holes::Left::Binder(index as u32),
         };
         let written_at = filled.read(world)[index].unwrap_or(at.node);
         let stands = crate::holes::Stands::Unwritten {

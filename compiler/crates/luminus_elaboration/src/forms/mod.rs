@@ -23,7 +23,9 @@ use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::holes::{Elaborate, Hole, KindOf, Locals, Reading, Stands, TypeOfHole, entry, made};
+use crate::holes::{
+    Elaborate, Hole, KindOf, Left, Locals, Reading, Stands, TypeOfHole, entry, made,
+};
 use crate::marks::marking;
 
 pub(crate) mod calls;
@@ -483,8 +485,8 @@ pub(crate) fn left_out<'w, 'b>(
 ) -> Result<Term, Refusal> {
     let stands = Stands::LeftOut {
         statement: at.index,
-        call,
-        binder,
+        node: call,
+        left: Left::Binder(binder),
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
     At { locals, ..at }.mention(world, cell)
