@@ -849,9 +849,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 _ => None,
             })
             .unwrap_or(space);
-        if task.space != space {
-            self.enlist(id);
-        }
         let waited_for: Vec<SpaceId> = openings
             .iter()
             .filter_map(|opening| match opening {
@@ -974,9 +971,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn add_task(&mut self, mut task: Task) -> TaskId {
         self.tasks_born += 1;
         task.born = self.tasks_born;
-        let id = self.tasks.insert(task);
-        self.enlist(id);
-        id
+        self.tasks.insert(task)
     }
 
     pub(crate) fn remove_task(&mut self, id: TaskId) {
@@ -1618,7 +1613,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         task.context.place = name;
         task.space = space;
         task.state = State::Resume(Reply::Run);
-        self.enlist(id);
     }
 
     /// The attempt's body answered: its space keeps the answer, and the
@@ -1635,6 +1629,5 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let task = self.task_mut(id);
         task.space = around;
         task.state = State::Waiting(space);
-        self.enlist(id);
     }
 }

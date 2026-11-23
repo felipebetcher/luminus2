@@ -552,7 +552,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for id in self.members_of(frame) {
             if id != opener {
                 self.task_mut(id).space = trial;
-                self.enlist(id);
             }
         }
         for id in inside.iter().copied() {
@@ -605,7 +604,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         task.context.place = body_place;
         task.space = trial;
         task.state = State::Resume(luminus_rules::Reply::Run);
-        self.enlist(opener);
         self.ready(opener);
     }
 }

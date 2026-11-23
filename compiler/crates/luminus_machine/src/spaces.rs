@@ -5,7 +5,10 @@
 //! against what is held and joined into its space's layer.
 //!
 //! Time, for now as Machine.v: O(the spaces around) to read or tell, and
-//! O(every space) to find what is made inside a space.
+//! O(every space) to find what is made inside a space. The tasks and the
+//! spaces inside a space are found among those live, by where each says
+//! it stands, its `space` or its `around`: O(the live tasks or spaces),
+//! one test of labels each, and nothing beside them to keep.
 
 use luminus_rules::Runs;
 use std::any::TypeId;
@@ -216,11 +219,6 @@ pub struct Space {
     pub waiter: Option<TaskId>,
     /// When it was made: a space made later at the same handle is another.
     pub born: u64,
-    /// The tasks and the spaces directly inside it, as they were put
-    /// there: one that has moved on since is passed over where they are
-    /// read.
-    pub members: Vec<TaskId>,
-    pub children: Vec<SpaceId>,
     /// The requirements of a later stage made in it, least first, until
     /// its attempt chooses them.
     pub choices: std::collections::BinaryHeap<std::cmp::Reverse<crate::task::ChoiceKey>>,
@@ -263,8 +261,6 @@ impl Space {
             waiter: None,
             born: 0,
             active: 0,
-            members: Vec::new(),
-            children: Vec::new(),
             choices: std::collections::BinaryHeap::new(),
             frozen: Vec::new(),
             whole_readers: luminus_structures::Set::new(),
@@ -397,76 +393,48 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn insert_space(&mut self, mut space: Space) -> SpaceId {
         self.born += 1;
         space.born = self.born;
-        let around = space.around;
         let id = self.spaces.insert(space);
         self.mark_stable(id);
-        if let Some(around) = around {
-            self.space_mut(around).children.push(id);
-        }
         id
     }
 
     /// The space now stands in `around`.
     pub(crate) fn move_space(&mut self, id: SpaceId, around: SpaceId) {
         self.space_mut(id).around = Some(around);
-        self.space_mut(around).children.push(id);
     }
 
-    /// The task now stands where its `space` says: it is listed there.
-    pub(crate) fn enlist(&mut self, id: TaskId) {
-        let space = self.task(id).space;
-        self.space_mut(space).members.push(id);
-    }
-
-    /// The spaces directly inside `id`.
+    /// The spaces directly inside `id`, in the order of their handles.
     pub(crate) fn children_of(&self, id: SpaceId) -> Vec<SpaceId> {
-        let mut seen = luminus_structures::Set::new();
-        self.space(id)
-            .children
-            .iter()
-            .copied()
-            .filter(|child| {
-                self.spaces
-                    .get(*child)
-                    .is_some_and(|inner| inner.around == Some(id))
-                    && seen.insert(*child)
-            })
+        self.spaces
+            .ids()
+            .filter(|inner| self.space(*inner).around == Some(id))
             .collect()
     }
 
-    /// The tasks directly inside `id`.
+    /// The tasks directly inside `id`, in the order of their handles.
     pub(crate) fn members_of(&self, id: SpaceId) -> Vec<TaskId> {
-        let mut seen = luminus_structures::Set::new();
-        self.space(id)
-            .members
-            .iter()
-            .copied()
-            .filter(|task| {
-                self.tasks
-                    .get(*task)
-                    .is_some_and(|inside| inside.space == id)
-                    && seen.insert(*task)
-            })
+        self.tasks
+            .ids()
+            .filter(|task| self.task(*task).space == id)
             .collect()
     }
 
     /// `id` and every space inside it, `id` first.
     pub(crate) fn subtree(&self, id: SpaceId) -> Vec<SpaceId> {
-        let mut spaces = vec![id];
-        let mut at = 0;
-        while at < spaces.len() {
-            let children = self.children_of(spaces[at]);
-            spaces.extend(children);
-            at += 1;
-        }
-        spaces
+        std::iter::once(id)
+            .chain(
+                self.spaces
+                    .ids()
+                    .filter(|inner| *inner != id && self.within(*inner, id)),
+            )
+            .collect()
     }
 
     /// Every task inside `id`.
     pub(crate) fn tasks_within(&self, id: SpaceId) -> Vec<TaskId> {
-        self.subtree(id)
-            .into_iter()
-            .flat_map(|space| self.members_of(space))
+        self.tasks
+            .ids()
+            .filter(|task| self.within(self.task(*task).space, id))
             .collect()
     }
 

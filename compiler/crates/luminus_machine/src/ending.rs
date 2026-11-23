@@ -39,7 +39,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
                 task.space = around;
                 task.state = State::Resume(Reply::Ended(answer));
-                self.enlist(waiter);
             }
             Some(Opening::Round {
                 space: round,
@@ -298,7 +297,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let inside = self.tasks_within(space);
         for id in self.members_of(space) {
             self.task_mut(id).space = around;
-            self.enlist(id);
         }
         for id in inside.iter().copied() {
             let task = self.task_mut(id);
