@@ -41,8 +41,9 @@ pub struct Frame {
     pub members: Vec<Laid>,
     /// The member each statement names: its definition or its former.
     named: Map<u32, Member>,
-    /// The constructors of each former of the block, by name.
-    constructors: Map<Member, Map<Box<str>, Member>>,
+    /// The constructors of each former of the block, by name; the one
+    /// with no name, by none.
+    constructors: Map<Member, Map<Option<Box<str>>, Member>>,
 }
 
 /// A member of the block in work, as the syntax gives it.
@@ -312,19 +313,18 @@ impl Frame {
     /// `statements`, the statements of the file: its maps of names made.
     pub fn new(block: Block, members: Vec<Laid>, statements: &[Statement<'_>]) -> Frame {
         let mut named = Map::new();
-        let mut constructors: Map<Member, Map<Box<str>, Member>> = Map::new();
+        let mut constructors: Map<Member, Map<Option<Box<str>>, Member>> = Map::new();
         for (index, laid) in members.iter().enumerate() {
             let member = Member::of_index(index);
             match laid.kind {
                 Laying::Constructor { former, node, .. } => {
                     let statement = statements[laid.statement as usize];
-                    if let Some(name) = statement.constructor(node).name {
-                        constructors
-                            .entry(former)
-                            .or_default()
-                            .entry(statement.token_text(name).into())
-                            .or_insert(member);
-                    }
+                    let name = statement.constructor(node).name;
+                    constructors
+                        .entry(former)
+                        .or_default()
+                        .entry(name.map(|name| statement.token_text(name).into()))
+                        .or_insert(member);
                 }
                 Laying::Definition | Laying::External | Laying::Former { .. } => {
                     named.entry(laid.statement).or_insert(member);
@@ -345,8 +345,12 @@ impl Frame {
         self.named.get(&statement).copied()
     }
 
-    /// The constructor of `former`, a `type` of the block, named `name`.
-    pub fn constructor(&self, former: Member, name: &str) -> Option<Member> {
-        self.constructors.get(&former)?.get(name).copied()
+    /// The constructor of `former`, a `type` of the block, named `name`;
+    /// with none, the one that has no name.
+    pub fn constructor(&self, former: Member, name: Option<&str>) -> Option<Member> {
+        self.constructors
+            .get(&former)?
+            .get(&name.map(Box::from))
+            .copied()
     }
 }

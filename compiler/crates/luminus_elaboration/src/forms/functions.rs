@@ -19,7 +19,12 @@
 //!   decides: the value is read with no type expected
 //!   (`Reading::Inferred`), and the type hole is of a sort written at the
 //!   statement's own place. The names after a binding are bound to the
-//!   hole of what it gives its name (`holes.rs`, `Stands::Binding`).
+//!   hole of what it gives its name (`holes.rs`, `Stands::Binding`). The
+//!   statements from a binding by a pattern on are a part of the block
+//!   (`Reading::Rest`), written once the statements before it are
+//!   checked, since what the pattern takes apart may wait on them: the
+//!   binding is statements that take a value apart (`matches.rs`,
+//!   `bound`), then the rest of the block.
 //!
 //! - **A lambda** is read against the type expected: its head, read with
 //!   `Final`, is a function type, of whose kind the lambda is, and its
@@ -28,8 +33,11 @@
 //!   not write, of the sort written at its parameter, under the binders
 //!   before it, which the checker's comparison of the lambda with the type
 //!   expected decides; a binder no parameter names has no name. Its
-//!   body is a hole under all of them. A parameter that is a pattern is
-//!   the decision tree's, counted apart.
+//!   body is a hole under all of them. A parameter that is a pattern is a
+//!   binder with no name, taken apart at the head of the body by the
+//!   decision tree (`matches.rs`, `parameter_taken`): the body is then a
+//!   part of its own (`Reading::Patterned`, `lambda_body`), written once
+//!   the lambda is checked and its binders' types told.
 //!
 //! A function inside a body binds `self` to itself, so it is no value of
 //! a sequence's binding: it is counted apart, with a function that writes
@@ -47,7 +55,7 @@ use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, at, binders, kind_hole, node_kinds, part, written};
+use crate::forms::{At, at, binders, kind_hole, matches, node_kinds, part, written};
 use crate::holes::{Elaborate, KindOf, Locals, Reading, Stands, TypeOfHole, made, made_giving};
 use crate::marks::{Marking, marking};
 
@@ -60,7 +68,9 @@ node_kinds!(
     MarkedSignature,
     MarkedValue,
     BlockForm,
-    LambdaForm
+    BlockRestForm,
+    LambdaForm,
+    LambdaBodyForm
 );
 
 pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
@@ -72,7 +82,9 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<MarkedSignature, _, _, _>(marked_signature)
         .perform_for::<MarkedValue, _, _, _>(marked_value)
         .perform_for::<BlockForm, _, _, _>(block)
+        .perform_for::<BlockRestForm, _, _, _>(block)
         .perform_for::<LambdaForm, _, _, _>(lambda)
+        .perform_for::<LambdaBodyForm, _, _, _>(lambda_body)
         .perform(find_kind)
 }
 
@@ -203,6 +215,8 @@ pub(crate) fn lambda<'w, 'b>(
         (Array::of(named, world), Array::of(filled, world))
     };
     let mut written_binders: Array<luminus_terms::Binder> = Array::new();
+    // The parameters that are patterns, each with the level of its binder.
+    let mut patterns: Array<(u32, Node)> = Array::new();
     let (mut scope, mut locals) = (at.scope, at.locals);
     for index in indices(0..named.len()) {
         let name = match filled.read(world)[index] {
@@ -211,8 +225,9 @@ pub(crate) fn lambda<'w, 'b>(
                 Pattern::Name(name) => Some(name),
                 Pattern::Hole => None,
                 _ => {
-                    let wrong = Wrong::Unwritten("a lambda's parameter that is a pattern");
-                    return Err(at.fault_at(world, node, wrong));
+                    let level = checker.scope_depth(scope);
+                    patterns = patterns.with((level, node), world);
+                    None
                 }
             },
         };
@@ -246,9 +261,20 @@ pub(crate) fn lambda<'w, 'b>(
         scope = checker.scope_bound(scope, value);
         locals = world.locals_with(locals, &[name]);
     }
+    // A body after parameters that are patterns is a part of its own,
+    // written once the lambda is checked and its binders' types told
+    // (`lambda_body`).
+    let reading = match patterns.is_empty() {
+        true => Reading::Value,
+        false => Reading::Patterned(world.patterned.intern(patterns.read(world).into())),
+    };
+    let node = match reading {
+        Reading::Patterned(_) => at.node,
+        _ => body,
+    };
     let (_, body) = part(
         (at, acting),
-        (body, Reading::Value),
+        (node, reading),
         (scope, locals, TypeOfHole::Made),
         world,
     )
@@ -256,6 +282,89 @@ pub(crate) fn lambda<'w, 'b>(
     let written = checker.growing();
     let term = written.function(type_.kind.written(), written_binders.read(world), body);
     crate::forms::written(at, term, acting, world).await
+}
+
+/// A lambda's body after its parameters that are patterns: each a binding
+/// by the pattern at the head of the body (`language/syntax.md`, Lambdas),
+/// of the type of the body there, taken apart by the decision tree
+/// (`matches.rs`, `parameter_taken`), then the body.
+#[waits]
+pub(crate) fn lambda_body<'w, 'b>(
+    action: Elaborate,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let (Expression::Lambda { body, .. }, Reading::Patterned(patterns)) =
+        (at.statement.expression(at.node), at.reading)
+    else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let patterns = Array::of(world.patterned.get(patterns).iter().copied(), world);
+    let of = world.stands.intern(Stands::Node {
+        statement: at.index,
+        node: at.node,
+        reading: at.reading,
+        locals: at.locals,
+    });
+    let unwritten = Stands::Unwritten {
+        of,
+        place: at.place(),
+    };
+    let rest = made(acting, unwritten, (at.scope, TypeOfHole::None), world).await?;
+    let mut statements: Array<Sequenced> = Array::new();
+    let mut names: Array<Option<Name>> = Array::new();
+    let (mut scope, mut locals) = (at.scope, at.locals);
+    for index in indices(0..patterns.len()) {
+        let parameter = patterns.read(world)[index];
+        let taken = matches::parameter_taken((at, acting), parameter, (scope, rest), world).await?;
+        scope = taken.scope;
+        locals = world.locals_with(locals, taken.names.read(world));
+        statements = statements.extended(taken.statements.read(world).iter().copied(), world);
+        let texts: Vec<Option<Name>> = taken
+            .names
+            .read(world)
+            .iter()
+            .map(|&name| text(at, name, world))
+            .collect();
+        names = names.extended(texts, world);
+    }
+    let (_, body) = part(
+        (at, acting),
+        (body, Reading::Value),
+        (scope, locals, TypeOfHole::Made),
+        world,
+    )
+    .await?;
+    let written = world.world.growing();
+    let term = written.sequence(&bounds(statements, world), names.read(world), body);
+    crate::forms::written(at, term, acting, world).await
+}
+
+/// The statements of a sequence `statements` are, as the store writes
+/// them.
+fn bounds(statements: Array<Sequenced>, world: &Elaborating<'_>) -> Vec<Bound> {
+    statements
+        .read(world)
+        .iter()
+        .map(|&statement| match statement {
+            Sequenced::Bind((type_, mark, constant, value)) => Bound::Bind {
+                type_,
+                mark,
+                constant,
+                value,
+            },
+            Sequenced::Take(taking) => Bound::Take {
+                value: taking.value,
+                type_: taking.type_,
+                constructor: taking.constructor,
+                count: taking.count,
+                hypotheses: taking.hypotheses.read(world).to_vec(),
+                others: taking.others.read(world).to_vec(),
+                default: taking.default,
+            },
+        })
+        .collect()
 }
 
 #[waits]
@@ -469,7 +578,31 @@ fn value<'w, 'b>(
 
 /// A binding of a sequence as written: its type, mark, whether it is a
 /// key, and its value.
-type Binding = (Term, Option<Class>, bool, Term);
+pub(crate) type Binding = (Term, Option<Class>, bool, Term);
+
+/// A statement of a block as written: a binding, or a statement that takes
+/// a value apart, which a binding by a pattern writes (`matches.rs`,
+/// `bound`).
+#[derive(Clone, Copy)]
+pub(crate) enum Sequenced {
+    Bind(Binding),
+    Take(Taking),
+}
+
+/// A statement that takes `value` apart, of the constructor `constructor`
+/// of its type, binding `count` names, its fields then one for each of
+/// `hypotheses`; the other constructors' branches, and the default's; and
+/// the type of the sequence, under the names before it.
+#[derive(Clone, Copy)]
+pub(crate) struct Taking {
+    pub value: Term,
+    pub type_: Term,
+    pub constructor: u32,
+    pub count: u32,
+    pub hypotheses: Array<Term>,
+    pub others: Array<(u32, luminus_terms::Branch)>,
+    pub default: Option<luminus_terms::Branch>,
+}
 
 #[waits]
 pub(crate) fn block<'w, 'b>(
@@ -496,42 +629,78 @@ fn block_written<'w, 'b>(
     }
     let items = Array::of(items, world);
     let count = items.len() - 1;
-    let mut bindings: Array<Binding> = Array::new();
+    // Read as the rest of a block, from the binding by a pattern there.
+    let from = match at.reading {
+        Reading::Rest(from) => from as usize,
+        _ => 0,
+    };
+    let mut bindings: Array<Sequenced> = Array::new();
     let mut names: Array<Option<Name>> = Array::new();
     let (mut scope, mut locals) = (at.scope, at.locals);
-    for index in indices(0..count) {
+    let mut rest = None;
+    for index in indices(from..count) {
         let item = items.read(world)[index];
+        if matches::by_pattern(at.statement, item) {
+            // The statements from a binding by a pattern on are a part of
+            // their own, written once those before are checked: what the
+            // pattern takes apart may wait on them.
+            if index != from || at.reading != Reading::Rest(from as u32) {
+                let reading = Reading::Rest(index as u32);
+                let (_, part) = part(
+                    (at, acting),
+                    (at.node, reading),
+                    (scope, locals, TypeOfHole::Made),
+                    world,
+                )
+                .await?;
+                rest = Some(part);
+                break;
+            }
+            let taken = matches::bound((at, acting), item, (scope, locals), world).await?;
+            scope = taken.scope;
+            locals = world.locals_with(locals, taken.names.read(world));
+            bindings = bindings.extended(taken.statements.read(world).iter().copied(), world);
+            let texts: Vec<Option<Name>> = taken
+                .names
+                .read(world)
+                .iter()
+                .map(|&name| text(at, name, world))
+                .collect();
+            names = names.extended(texts, world);
+            continue;
+        }
         let (binding, name, after) = statement((at, acting), item, (scope, locals), world).await?;
-        let checker = &world.world;
         scope = after;
         locals = world.locals_with(locals, &[name]);
-        let text = name.map(|name| checker.growing().name(at.statement.token_text(name)));
-        bindings = bindings.with(binding, world);
-        names = names.with(text, world);
+        bindings = bindings.with(Sequenced::Bind(binding), world);
+        names = names.with(text(at, name, world), world);
     }
-    let last = items.read(world)[count];
-    let (_, result) = part(
-        (at, acting),
-        (last, Reading::Value),
-        (scope, locals, TypeOfHole::Made),
-        world,
-    )
-    .await?;
-    if count == 0 {
+    let result = match rest {
+        Some(rest) => rest,
+        None => {
+            let last = items.read(world)[count];
+            let (_, result) = part(
+                (at, acting),
+                (last, Reading::Value),
+                (scope, locals, TypeOfHole::Made),
+                world,
+            )
+            .await?;
+            result
+        }
+    };
+    if bindings.is_empty() {
         return Ok(result);
     }
-    let statements: Vec<Bound> = bindings
-        .read(world)
-        .iter()
-        .map(|&(type_, mark, constant, value)| Bound::Bind {
-            type_,
-            mark,
-            constant,
-            value,
-        })
-        .collect();
+    let statements = bounds(bindings, world);
     let written = world.world.growing();
     Ok(written.sequence(&statements, names.read(world), result))
+}
+
+/// The name of a binder of the store that grows `name`, a token of `at`'s
+/// statement, gives it.
+fn text(at: At<'_>, name: Option<luminus_syntax::Token>, world: &Elaborating<'_>) -> Option<Name> {
+    name.map(|name| world.world.growing().name(at.statement.token_text(name)))
 }
 
 /// The binding the statement `item` of a block of `at`'s statement writes,

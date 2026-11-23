@@ -1,5 +1,7 @@
-//! A `match`, and the decision tree its rows are written as
-//! (`language/syntax.md`, `match`: Rows, The motive).
+//! The decision tree of patterns (`language/syntax.md`, `match`: Rows, The
+//! motive; Patterns in a binding; Lambdas): a `match`, a binding by a
+//! pattern with or without `else`, and a lambda's parameter that is a
+//! pattern, each written once here.
 //!
 //! - **The subject** is a hole for the scrutinee's node; its type is the
 //!   checker's `Infer` of it, where nothing runs.
@@ -36,6 +38,17 @@
 //! (co)pattern matching", 2018, section 5.2). A constructor no row names
 //! is never looked at: it goes to the default branch.
 //!
+//! **A binding by a pattern** (`bound`), `pattern = e; rest` or with
+//! `else`, is a row whose body is the rest of its block, before the
+//! branches after `else`, and the tree is walked along its path
+//! (`along`): each split there is a statement of the block that takes the
+//! place apart (`Take`), of the binding's constructor, the rest of the
+//! block its branch and the trees of the other rows its other branches;
+//! the type of the rest is a hole of the sort written at the statement.
+//! **A lambda's parameter that is a pattern** is a binder with no name,
+//! taken apart the same way at the head of the body
+//! (`parameter_taken`), from the binder's variable.
+//!
 //! The tree is walked whole before a term is written, as one decision:
 //! the walk asks what the checker says of each split, and counts the
 //! leaves that are code each row's body is taken at. A body taken at two
@@ -56,7 +69,7 @@ use luminus_checker::{
 };
 use luminus_elaborator::Role;
 use luminus_rules::{Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, indices, waits};
-use luminus_syntax::{Expression, Node, Pattern, Token};
+use luminus_syntax::{Expression, Node, Pattern, StatementForm, Token};
 use luminus_terms::{Branch, Default, Name, Term};
 
 use crate::Elaborating;
@@ -64,9 +77,10 @@ use crate::forms::calls::constructor_in;
 use crate::forms::entries::{
     Callee, One, Place as EntryPlace, Sign, applied, built, called, placed,
 };
+use crate::forms::functions::{Sequenced, Taking};
 use crate::forms::roles::role_written;
 use crate::forms::{At, at, node_kinds, part, written};
-use crate::holes::{Elaborate, Reading, Stands, TypeOfHole, made, place_of};
+use crate::holes::{Elaborate, Locals, Reading, Stands, TypeOfHole, made, place_of};
 
 pub struct Matches;
 impl Feature for Matches {}
@@ -216,14 +230,50 @@ fn tree<'w, 'b>(
         };
         first = first.with(tested(at, row, (Place::Subject, pattern), world)?, world);
     }
-    // The walk, by levels: `pending` holds every step found, and the step
-    // at `walked` is the next to walk.
     let root = Pending {
         rows: first,
         scope: at.scope,
         depth: outer,
         code: true,
     };
+    let (term, leaves) = tree_from(
+        (at, acting),
+        ((subject, scrutinee), motive),
+        rows,
+        root,
+        world,
+    )
+    .await?;
+    if shared(leaves, rows.len(), world) {
+        return Err(at.fault(world, Wrong::Unwritten("a row reached on two paths")));
+    }
+    Ok(term)
+}
+
+/// Whether a body, of one of `count` branches, is taken at two leaves of
+/// `leaves` that are code: a join point.
+fn shared(leaves: Array<(u32, bool)>, count: usize, world: &Elaborating<'_>) -> bool {
+    let mut taken = vec![0u32; count];
+    for &(branch, code) in leaves.read(world) {
+        taken[branch as usize] += u32::from(code);
+    }
+    taken.iter().any(|&count| count > 1)
+}
+
+/// The term the tree of `rows` writes from the step `root`, and the leaves
+/// it reaches, each with whether code runs there: the subject a hole
+/// mentioned where `at` stands, and the motive a hole of its scope.
+#[waits]
+fn tree_from<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    ((subject, scrutinee), motive): ((Term, Node), Cell),
+    rows: Array<(Node, Node)>,
+    root: Pending,
+    world: &'w Elaborating<'b>,
+) -> Result<(Term, Array<(u32, bool)>), Refusal> {
+    let outer = world.locals(at.locals).len() as u32;
+    // The walk, by levels: `pending` holds every step found, and the step
+    // at `walked` is the next to walk.
     let mut pending: Array<Pending> = Array::of([root], world);
     let mut steps: Array<Step> = Array::new();
     let mut leaves: Array<(u32, bool)> = Array::new();
@@ -317,14 +367,7 @@ fn tree<'w, 'b>(
         steps = steps.with(step, world);
     }
     // A body two leaves that are code take is a join point.
-    let shared = {
-        let mut taken = vec![0u32; rows.len()];
-        for &(branch, code) in leaves.read(world) {
-            taken[branch as usize] += u32::from(code);
-        }
-        taken.iter().any(|&count| count > 1)
-    };
-    if shared {
+    if shared(leaves, rows.len(), world) {
         return Err(at.fault(world, Wrong::Unwritten("a row reached on two paths")));
     }
     // The body of each leaf, in the order of the branches.
@@ -383,7 +426,10 @@ fn tree<'w, 'b>(
     for &(step, term) in bodies.read(world) {
         terms[step as usize] = Some(term);
     }
-    written_up(at, (subject, motive), (steps, terms), world)
+    Ok((
+        written_up(at, (subject, motive), (steps, terms), world)?,
+        leaves,
+    ))
 }
 
 /// The name `row` binds to `place`, the last it binds there.
@@ -482,8 +528,8 @@ fn tested<'b>(
                 return Ok(row);
             }
             Pattern::UnnamedConstructor { .. } => {
-                let wrong = Wrong::Unwritten("a pattern of a constructor with no name");
-                return Err(at.fault_at(world, pattern, wrong));
+                row.tests = row.tests.with((place, pattern), world);
+                return Ok(row);
             }
             Pattern::Tuple { .. } => {
                 return Err(at.fault_at(world, pattern, Wrong::Unwritten("a tuple pattern")));
@@ -571,8 +617,10 @@ fn split<'w, 'b>(
                 continue;
             };
             let pattern = tests[test].1;
-            let Pattern::Constructor { name, .. } = at.statement.pattern(pattern) else {
-                return Err(at.fault_at(world, pattern, Wrong::Malformed));
+            let name = match at.statement.pattern(pattern) {
+                Pattern::Constructor { name, .. } => Some(name),
+                Pattern::UnnamedConstructor { .. } => None,
+                _ => return Err(at.fault_at(world, pattern, Wrong::Malformed)),
             };
             let pattern_at = At {
                 node: pattern,
@@ -736,10 +784,13 @@ fn fields_placed<'w, 'b>(
     scope: Scope,
     world: &'w Elaborating<'b>,
 ) -> Result<Array<Option<Node>>, Refusal> {
-    let Pattern::Constructor { name, fields } = at.statement.pattern(pattern) else {
-        return Err(at.fault_at(world, pattern, Wrong::Malformed));
+    let (name, entries) = match at.statement.pattern(pattern) {
+        Pattern::Constructor { name, fields } => {
+            (Some(name), Array::of(fields.into_iter().flatten(), world))
+        }
+        Pattern::UnnamedConstructor { fields } => (None, Array::of(fields, world)),
+        _ => return Err(at.fault_at(world, pattern, Wrong::Malformed)),
     };
-    let entries = Array::of(fields.into_iter().flatten(), world);
     let pattern_at = At {
         node: pattern,
         scope,
@@ -778,4 +829,294 @@ fn fields_placed<'w, 'b>(
         }
     })?;
     Ok(Array::of(filled, world))
+}
+
+/// What a statement that binds by a pattern writes in front of the rest of
+/// its block: the statements, the names they bind, in order, and the scope
+/// after them.
+#[derive(Clone, Copy)]
+pub(crate) struct TakenApart {
+    pub statements: Array<Sequenced>,
+    pub names: Array<Option<Token>>,
+    pub scope: Scope,
+}
+
+/// A binding by a pattern, `pattern = e; rest` or `pattern = e else {
+/// branch* }; rest` (`language/syntax.md`, Patterns in a binding), the
+/// statement `item` of the block of `at`, at `scope` with the names
+/// `locals`. The binding is
+/// a row whose body is the rest of the block, before the branches after
+/// `else`, and the tree is walked along its path: each split there is a
+/// statement that takes the place apart (`Take`), whose constructor is the
+/// binding's, the rest of the block its branch, and the trees of the
+/// branches after `else` its other branches. The type of the rest is a hole
+/// of the sort written at the statement, which the block's decides.
+#[waits]
+pub(crate) fn bound<'w, 'b>(
+    (block, acting): (At<'b>, Acting),
+    item: Node,
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<TakenApart, Refusal> {
+    let (
+        true,
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits,
+        },
+    ) = (
+        by_pattern(block.statement, item),
+        block.statement.statement(item),
+    )
+    else {
+        return Err(block.fault_at(world, item, Wrong::Malformed));
+    };
+    let at = At {
+        node: item,
+        scope,
+        locals,
+        type_: None,
+        ..block
+    };
+    // The binding's row first, whose body is the rest of the block, then
+    // the branches after `else`.
+    let rows = {
+        let mut rows = Array::of([(pattern, item)], world);
+        for branch in exits.into_iter().flatten() {
+            let Some(branch) = block.statement.branch(branch) else {
+                return Err(at.fault(world, Wrong::Malformed));
+            };
+            rows = rows.with((branch.pattern, branch.body), world);
+        }
+        rows
+    };
+    let (_, subject) = part(
+        (at, acting),
+        (value, Reading::Value),
+        (scope, locals, TypeOfHole::Made),
+        world,
+    )
+    .await?;
+    let of = world.stands.intern(Stands::Node {
+        statement: block.index,
+        node: block.node,
+        reading: block.reading,
+        locals: block.locals,
+    });
+    let rest = made(
+        acting,
+        Stands::Unwritten {
+            of,
+            place: at.place(),
+        },
+        (scope, TypeOfHole::None),
+        world,
+    )
+    .await?;
+    let mut walked: Array<Row> = Array::new();
+    for branch in 0..rows.len() {
+        let (pattern, _) = rows.read(world)[branch];
+        let row = Row {
+            tests: Array::new(),
+            names: Array::new(),
+            branch: branch as u32,
+        };
+        walked = walked.with(tested(at, row, (Place::Subject, pattern), world)?, world);
+    }
+    let subject = (subject, value);
+    along((at, acting), (subject, rest), (rows, walked), scope, world).await
+}
+
+/// Whether the statement `item` binds by a pattern that takes a value
+/// apart: one that is no name and no `_`, or one with `else`.
+pub(crate) fn by_pattern(statement: luminus_syntax::Statement<'_>, item: Node) -> bool {
+    match statement.statement(item) {
+        StatementForm::Binding { pattern, exits, .. } => {
+            exits.is_some()
+                || !matches!(statement.pattern(pattern), Pattern::Name(_) | Pattern::Hole)
+        }
+        _ => false,
+    }
+}
+
+/// A lambda's parameter that is a pattern, the binder at `level`: a
+/// binding by the pattern at the head of the body (`language/syntax.md`,
+/// Lambdas), at `scope`, the scope of the body, where `at` stands; `rest`
+/// the hole of the type of the body there.
+#[waits]
+pub(crate) fn parameter_taken<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (level, pattern): (u32, Node),
+    (scope, rest): (Scope, Cell),
+    world: &'w Elaborating<'b>,
+) -> Result<TakenApart, Refusal> {
+    let rows = Array::of([(pattern, at.node)], world);
+    let row = Row {
+        tests: Array::new(),
+        names: Array::new(),
+        branch: 0,
+    };
+    let walked = Array::of(
+        [tested(at, row, (Place::Field(level), pattern), world)?],
+        world,
+    );
+    let depth = world.world.scope_depth(scope);
+    let variable = world
+        .world
+        .growing()
+        .variable(depth, depth - 1 - level)
+        .map_err(|_| at.fault(world, Wrong::Malformed))?;
+    along(
+        (at, acting),
+        ((variable, pattern), rest),
+        (rows, walked),
+        scope,
+        world,
+    )
+    .await
+}
+
+/// The statements a binding by a pattern writes along its path, its row the
+/// first of `walked`, the rows of `rows` tested, from `scope`: at each
+/// split a statement that takes the place apart, the trees of the other
+/// rows its other branches; the subject the value taken apart where it
+/// stands, with its node, and `rest` the hole of the type of the rest.
+#[waits]
+fn along<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    ((subject, value), rest): ((Term, Node), Cell),
+    (rows, walked): (Array<(Node, Node)>, Array<Row>),
+    scope: Scope,
+    world: &'w Elaborating<'b>,
+) -> Result<TakenApart, Refusal> {
+    let checker = &world.world;
+    let mut walked = walked;
+    let mut statements: Array<Sequenced> = Array::new();
+    let mut names: Array<Option<Token>> = Array::new();
+    let mut leaves: Array<(u32, bool)> = Array::new();
+    let mut inside = scope;
+    loop {
+        let binding = walked.read(world)[0];
+        let Some(&(place, tested_at)) = binding.tests.read(world).first() else {
+            break;
+        };
+        let depth = checker.scope_depth(inside);
+        let taken = place_written(at, (subject, place), depth, world)?;
+        let split = split(
+            (at, acting),
+            (place, taken, tested_at),
+            walked,
+            inside,
+            world,
+        )
+        .await?;
+        let mut own: Option<Entered> = None;
+        let mut others: Array<(u32, Branch)> = Array::new();
+        for index in indices(0..split.constructors.len()) {
+            let entered = split.constructors.read(world)[index];
+            if entered.rows.read(world).first().map(|row| row.branch) == Some(0) {
+                own = Some(entered);
+                continue;
+            }
+            let root = Pending {
+                rows: entered.rows,
+                scope: entered.scope,
+                depth: checker.scope_depth(entered.scope),
+                code: entered.fits,
+            };
+            let (term, reached) =
+                tree_from((at, acting), ((subject, value), rest), rows, root, world).await?;
+            leaves = leaves.extended(reached.read(world).iter().copied(), world);
+            let names = branch_names(at, (entered, depth), world);
+            let hypotheses = entered.hypotheses.read(world);
+            let branch = checker.growing().branch(&names, hypotheses, term);
+            others = others.with((entered.number, branch), world);
+        }
+        let default = match split.default {
+            Some(others) => {
+                let root = Pending {
+                    rows: others,
+                    scope: inside,
+                    depth,
+                    code: true,
+                };
+                let (term, reached) =
+                    tree_from((at, acting), ((subject, value), rest), rows, root, world).await?;
+                leaves = leaves.extended(reached.read(world).iter().copied(), world);
+                Some(checker.growing().branch(&[], &[], term))
+            }
+            None => None,
+        };
+        let Some(own) = own else {
+            return Err(at.fault_at(world, tested_at, Wrong::Malformed));
+        };
+        let bound = checker.scope_depth(own.scope) - depth;
+        let first = own.rows.read(world)[0];
+        names = names.extended(
+            (0..bound).map(|field| named_at(first, Place::Field(depth + field), world)),
+            world,
+        );
+        let type_ = {
+            let outer = world.locals(at.locals).len() as u32;
+            let renaming: Vec<u32> = (0..outer).map(|level| depth - 1 - level).collect();
+            checker
+                .growing()
+                .unknown(depth, rest, &renaming)
+                .map_err(|_| at.fault(world, Wrong::Malformed))?
+        };
+        let taking = Taking {
+            value: taken,
+            type_,
+            constructor: own.number,
+            count: bound,
+            hypotheses: own.hypotheses,
+            others,
+            default,
+        };
+        statements = statements.with(Sequenced::Take(taking), world);
+        inside = own.scope;
+        walked = own.rows;
+    }
+    let binding = walked.read(world)[0];
+    if binding
+        .names
+        .read(world)
+        .iter()
+        .any(|&(_, place)| place == Place::Subject)
+    {
+        let wrong = Wrong::Unwritten("a name of the value a binding takes apart");
+        return Err(at.fault(world, wrong));
+    }
+    if statements.is_empty() {
+        let wrong = Wrong::Unwritten("a binding by a pattern that tests nothing");
+        return Err(at.fault(world, wrong));
+    }
+    if shared(leaves, rows.len(), world) {
+        return Err(at.fault(world, Wrong::Unwritten("a row reached on two paths")));
+    }
+    Ok(TakenApart {
+        statements,
+        names,
+        scope: inside,
+    })
+}
+
+/// The names of the fields and hypotheses a branch binds, from `depth`
+/// on, as the first of its rows binds them.
+fn branch_names(
+    at: At<'_>,
+    (entered, depth): (Entered, u32),
+    world: &Elaborating<'_>,
+) -> Vec<Option<Name>> {
+    let written = world.world.growing();
+    let bound = world.world.scope_depth(entered.scope) - depth;
+    let first = entered.rows.read(world).first().copied();
+    (0..bound)
+        .map(|field| {
+            first
+                .and_then(|row| named_at(row, Place::Field(depth + field), world))
+                .map(|token| written.name(at.statement.token_text(token)))
+        })
+        .collect()
 }

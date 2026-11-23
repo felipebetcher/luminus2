@@ -126,11 +126,20 @@ pub enum KindOf {
 /// of its member; or as the value of a definition that writes no type,
 /// whose type is found from it: it is read with no type expected, whatever
 /// type it is checked against, so its node is read once.
+///
+/// A part a form writes by the decision tree of patterns is read as one
+/// too, so the form writes one layer and the checker checks it before the
+/// part is written: the statements of a block from a binding by a pattern
+/// on, at its place among the block's (`Rest`), and a lambda's body after
+/// its parameters that are patterns, each with the level of its binder
+/// (`Patterned`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Reading {
     Value,
     Signature,
     Inferred,
+    Rest(u32),
+    Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
 }
 
 /// The names of the variables of a scope, by level: a name the source

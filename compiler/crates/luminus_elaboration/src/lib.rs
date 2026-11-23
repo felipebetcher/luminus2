@@ -64,6 +64,9 @@ pub struct Elaborating<'b> {
     described: Interned<Hole>,
     /// What each type hole names, interned (`Stands::TypeOf`).
     stands: Interned<Stands>,
+    /// The parameters of lambdas that are patterns, each with the level of
+    /// its binder (`Reading::Patterned`).
+    patterned: Interned<Box<[(u32, luminus_syntax::Node)]>>,
     /// What the members' verdicts hold (`block.rs`).
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
@@ -127,6 +130,7 @@ impl<'b> Elaborating<'b> {
             syntax,
             described: Interned::new(),
             stands: Interned::new(),
+            patterned: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),

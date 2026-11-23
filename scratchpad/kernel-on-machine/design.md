@@ -1402,18 +1402,32 @@ type (521), a binder with a default (460), a comparison (404), `match`
 
 **Found writing one decision tree for patterns** (`explore/core-patterns`,
 the fifth mechanism of 8.4, `forms/matches.rs`).
-- **Its boundary.** A `match` on a `type`'s constructors, nested, with
-  names, `_`, `as`, a default branch, and the hypotheses of a branch.
-  Counted apart, each needing what is not written: a body two leaves that
-  are code take, and an or-pattern (a join point, the fourth mechanism); a
-  pattern on a record or a tuple, which opens it (`Open`, whose context
-  follows what the sequence around it fixed); a name of the value a
-  `match` takes apart, which binds it in front of its body by the rule of
-  a binding; a binding by a pattern, `else` and a lambda's parameter that
-  is a pattern, which the block writes as statements that take a value
-  apart (`Take`); a constructor with no name; a quotient. The default
-  branch states no hypothesis yet, which the checker allows and the terms
-  of today's elaborator hold.
+- **Its boundary.** A `match`, a binding by a pattern with or without
+  `else`, and a lambda's parameter that is a pattern: on a `type`'s
+  constructors, named or not, nested, with names, `_`, `as`, a default
+  branch, and the hypotheses of a branch. Counted apart, each needing
+  what is not written: a body two leaves that are code take, and an
+  or-pattern (a join point, the fourth mechanism); a tuple pattern, which
+  opens a tuple (`Open`, whose context follows what the sequence around
+  it fixed); a name of the value taken apart, which binds it in front of
+  its body by the rule of a binding; a quotient. The default branch
+  states no hypothesis yet, which the checker allows and the terms of
+  today's elaborator hold.
+- **A binding by a pattern, `else` and a lambda's parameter that is a
+  pattern** (`explore/pattern-bindings`) are the same tree, walked along
+  the binding's row: each split a statement that takes the place apart
+  (`Take`), the trees of the rows after `else` its other branches. What
+  such a form takes apart is a part of it, a hole read as the rest of
+  the block from the binding or as the lambda's body (`Reading::Rest`,
+  `Reading::Patterned`): written inside the form, a split waited on what
+  only the checked form tells (what a binding before it gives its name;
+  a lambda's binder types), and the form never ended. For the same
+  reason the checker's rule of a function requires each binder's type to
+  be the type expected's before it reads the binder's type.
+- **A call of a function with no binder** was written as its callee, as a
+  constructor with no field is: `way = pick()` bound `way` to the
+  function. Where the callee's type is a function type, the call is an
+  application, of no argument too.
 - **The branches of a `match` in a walk.** A walk that writes a term again
   closed a branch's names only with the term around it, so every branch
   after the first was read under the names of the ones before.
