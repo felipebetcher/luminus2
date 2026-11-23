@@ -180,7 +180,7 @@ impl<'b> Runs for Elaborating<'b> {
     }
 
     /// A member's fault, read off its own work (`faults.rs`).
-    fn failed(&self, met: luminus_rules::Met, under: &[luminus_rules::Asked]) -> Refusal {
+    fn failed(&self, met: luminus_rules::Met<'_>, under: &[luminus_rules::Asked]) -> Refusal {
         faults::refusal_of(self, met, under)
     }
 }

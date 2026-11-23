@@ -760,9 +760,10 @@ nothing reads the log.
   the hole; a conflict of `Unify`, or of the equation, at its flexible
   hole's node. Else it is the node of the innermost `Elaborate` it was
   met under, which carries its hole, its node's place and its member.
-- A group stuck on a hole is LUS2002 at the node the hole stands for or
-  was made at, the hole the task at the earliest place waited on; so is
-  a hole whose only solution would hold itself. A binder a call leaves
+- A group stuck on holes is LUS2002 for the hole its tasks waited on
+  that stands first in the source (`syntax.md`, What is left out), at
+  the node it stands for or was made at; so is a hole whose only
+  solution would hold itself. A binder a call leaves
   out that nothing decides is counted apart, as the stages after
   unification are not written.
 - A prune that cannot be made (`pruned_scope` finds a kept type naming a

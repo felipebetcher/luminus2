@@ -83,8 +83,9 @@ it is, and says where it replaces a scan of the machine by a structure
   work it is, as a try does, and is refused with what it met, as its
   world reads it with the questions and actions it was met under
   (`Runs::failed`; `ending.rs`): a refusal its rules gave, a required
-  question answered otherwise, the hole a stuck group waited on, at the
-  earliest place, or a hole bound to a value that reaches it. In that
+  question answered otherwise, every hole a stuck group waited on, for
+  the language to say which it names, or a hole bound to a value that
+  reaches it. In that
   order what it met first is the same in every order the engine runs
   in. Any other attempt gets the one fixed refusal, since what it meets
   first follows the order. Machine.v has no attempt in the order of the

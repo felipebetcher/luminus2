@@ -7,7 +7,7 @@
 use luminus_rules::Runs;
 use luminus_rules::{Answer, Met, Reason, Reply, Rules, ValueId};
 
-use crate::names::{Open, Place};
+use crate::names::{Key, Open, Place};
 use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State};
 use crate::{Machine, SpaceId, TaskId};
@@ -173,11 +173,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// has no attempt in the order of the source: there every failed
     /// attempt gets the fixed refusal.
     pub(crate) fn failed_with(&self, space: SpaceId, why: Option<&(Failure, Open)>) -> Answer {
-        let in_order =
-            matches!(self.space(space).kind, SpaceKind::Attempt) && self.opened_in_order(space);
-        let Some((failure, under)) = why.filter(|_| in_order) else {
+        let Some((failure, under)) = why.filter(|_| self.in_order(space)) else {
             return Self::refused(Reason::Conflicted);
         };
+        let described;
         let met = match *failure {
             Failure::Refused(refusal)
             | Failure::Unmet {
@@ -188,25 +187,65 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 refused: refusal, ..
             } => Met::Refused(refusal),
             Failure::Unmet { question, .. } => Met::Unmet(question),
-            Failure::Stuck { described, .. } => Met::Stuck(described),
+            Failure::Stuck {
+                described: hole, ..
+            } => {
+                described = hole;
+                Met::Stuck(described.as_slice())
+            }
             Failure::Cycle(hole, _) => Met::Cycle(self.description(hole)),
             Failure::Conflict(..) => Met::Clash,
         };
-        // What no task met, as a join refused where a space was kept, is
-        // met under what the attempt's waiter is under.
+        Err(self.world.failed(met, &self.met_under(space, *under)))
+    }
+
+    /// What `space`, refused as stuck, is refused with: an attempt opened in
+    /// the order of the source, with every hole its tasks waited on,
+    /// `waited`, the task at the earliest place first, for its world to say
+    /// which the refusal names; any other space, the one fixed refusal.
+    pub(crate) fn stuck_with(&self, space: SpaceId, waited: &[(Key, Failure, Open)]) -> Answer {
+        if !self.in_order(space) {
+            return Self::refused(Reason::Conflicted);
+        }
+        let mut holes: Vec<ValueId> = Vec::new();
+        for (_, failure, _) in waited {
+            if let Failure::Stuck {
+                described: Some(hole),
+                ..
+            } = failure
+                && !holes.contains(hole)
+            {
+                holes.push(*hole);
+            }
+        }
+        let under = waited.first().map_or(Open::NONE, |(_, _, under)| *under);
+        Err(self
+            .world
+            .failed(Met::Stuck(&holes), &self.met_under(space, under)))
+    }
+
+    /// Whether `space` is an attempt opened in the order of the source.
+    fn in_order(&self, space: SpaceId) -> bool {
+        matches!(self.space(space).kind, SpaceKind::Attempt) && self.opened_in_order(space)
+    }
+
+    /// The questions and actions what `space` met was met under, `open`,
+    /// innermost first; what no task met, as a join refused where a space
+    /// was kept, is met under what the attempt's waiter is under.
+    fn met_under(&self, space: SpaceId, open: Open) -> Vec<luminus_rules::Asked> {
         let asked = |open: Open| -> Vec<luminus_rules::Asked> {
             self.names
                 .asked_under(open)
                 .map(|key| self.names.key_name(key).question)
                 .collect()
         };
-        let mut under = asked(*under);
+        let mut under = asked(open);
         if under.is_empty()
             && let Some(waiter) = self.space(space).waiter
         {
             under = asked(self.task(waiter).context.open);
         }
-        Err(self.world.failed(met, &under))
+        under
     }
 
     /// A conflict, met in `space` by a task with the questions `under`

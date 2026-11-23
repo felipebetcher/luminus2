@@ -62,7 +62,7 @@ pub trait Runs: Shareable {
     /// so what it met first is the first in the source, the same in every
     /// order the engine runs in. An attempt in any other order is refused
     /// with `Conflicted`, whichever conflict it met first.
-    fn failed(&self, _met: Met, _under: &[crate::verbs::Asked]) -> Refusal {
+    fn failed(&self, _met: Met<'_>, _under: &[crate::verbs::Asked]) -> Refusal {
         Refusal::Reason(Reason::Conflicted)
     }
 }
@@ -70,16 +70,18 @@ pub trait Runs: Shareable {
 /// What an attempt opened in the order of the source failed with, as its
 /// world reads it (`Runs::failed`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Met {
+pub enum Met<'a> {
     /// A refusal: what its body answered, what a required question or a
     /// posted action gave, or what the language's equation refused two
     /// values of a hole with.
     Refused(Refusal),
     /// A required question that answered otherwise than required.
     Unmet(crate::verbs::Asked),
-    /// A wait no step could end: on a hole, with what its maker said it
-    /// is, read while the hole lives; none where it waited on no hole.
-    Stuck(Option<crate::ValueId>),
+    /// A group no step could move: what the maker of each hole its tasks
+    /// waited on said it is, read while the hole lives, the task at the
+    /// earliest place first; none where they waited on no hole. Which one
+    /// the refusal names is the language's to say.
+    Stuck(&'a [crate::ValueId]),
     /// A hole bound to a value that reaches it, with what its maker said it
     /// is.
     Cycle(Option<crate::ValueId>),

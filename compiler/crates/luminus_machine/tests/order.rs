@@ -291,7 +291,7 @@ impl Runs for Saying {
     fn spent(&self, (): ()) -> Refusal {
         Refusal::Reason(Reason::Spent)
     }
-    fn failed(&self, met: Met, _: &[luminus_rules::Asked]) -> Refusal {
+    fn failed(&self, met: Met<'_>, _: &[luminus_rules::Asked]) -> Refusal {
         match met {
             Met::Refused(refusal) => refusal,
             _ => Refusal::Reason(Reason::Conflicted),

@@ -494,8 +494,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             })
             .expect("a space refuses one stuck space");
         let waited = self.waited(earliest);
-        let first = waited.first().map(|(_, failure, under)| (*failure, *under));
-        let answer = self.failed_with(earliest, first.as_ref());
+        let answer = self.stuck_with(earliest, &waited);
         self.log_failures_first(waited);
         self.end(earliest, None, answer);
     }

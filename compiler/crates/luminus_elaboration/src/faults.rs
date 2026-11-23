@@ -11,17 +11,19 @@
 //! - **its place** is the node or token a rule placed it at while the
 //!   hole lived; else the node of the innermost `Elaborate` it was met
 //!   under;
-//! - **a wait no step could end** on a hole is LUS2002 at the node the
-//!   hole stands for or was made at, and so is a hole whose only solution
-//!   would hold itself; on no hole, at the innermost node. A binder a call
-//!   leaves out that nothing decides is counted apart: the stages after
-//!   unification that would find it are not written (`forms/entries.rs`);
+//! - **a group no step could move** is LUS2002 for the hole its tasks
+//!   waited on that stands first in the source (`language/syntax.md`,
+//!   What is left out), at the node it stands for or was made at; so is a
+//!   hole whose only solution would hold itself. On no hole, it is at the
+//!   innermost node. A binder a call leaves out that nothing decides is
+//!   counted apart: the stages after unification that would find it are
+//!   not written (`forms/entries.rs`);
 //! - **a failure no rule of the core can meet** (a fact's join refused, a
 //!   required question that answers otherwise) is a fault of the
 //!   elaborator, at the innermost node.
 //!
 //! Time: O(the questions and actions the failure was met under), and the
-//! chain of what a hole stands for.
+//! chain of what each hole waited on stands for.
 
 use std::any::TypeId;
 
@@ -39,7 +41,7 @@ pub(crate) const LEFT_OPEN: &str = "a binder left out that unification leaves op
 
 /// The refusal of a member's attempt in the order of the source that met
 /// `met` under `under`, innermost first.
-pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met, under: &[Asked]) -> Refusal {
+pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met<'_>, under: &[Asked]) -> Refusal {
     let checker = world.world();
     let member = under.iter().find_map(|asked| {
         (asked.question == TypeId::of::<Performed<ElaborateMember>>())
@@ -65,18 +67,51 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met, under: &[Asked]) -> 
             Some(place) => checker.placed_at_node(refusal, place),
             None => refusal,
         },
-        Met::Stuck(Some(described)) | Met::Cycle(Some(described)) => {
-            let stands = world.described(described).stands;
-            let place = world.made_at(stands).1.or(node);
-            match (met, world.pruned_from(stands)) {
-                (Met::Stuck(_), Stands::LeftOut { .. }) => at(place, Wrong::Unwritten(LEFT_OPEN)),
-                _ => at(place, Wrong::Undecided),
+        Met::Stuck(holes) => match first_in_source(world, holes) {
+            Some(stands) => {
+                let place = world.made_at(stands).1.or(node);
+                match world.pruned_from(stands) {
+                    Stands::LeftOut { .. } => at(place, Wrong::Unwritten(LEFT_OPEN)),
+                    _ => at(place, Wrong::Undecided),
+                }
             }
+            None => at(node, Wrong::Undecided),
+        },
+        Met::Cycle(Some(described)) => {
+            let stands = world.described(described).stands;
+            at(world.made_at(stands).1.or(node), Wrong::Undecided)
         }
-        Met::Stuck(None) | Met::Cycle(None) => at(node, Wrong::Undecided),
+        Met::Cycle(None) => at(node, Wrong::Undecided),
         Met::Unmet(_) | Met::Clash => at(node, Wrong::Malformed),
     };
     checker.of_member(refusal, member)
+}
+
+/// Of the holes `holes`, by what their makers said each is, what the one
+/// that stands first in the source stands for: by the bytes of the node
+/// each stands for or was made at, the first given where two are one.
+fn first_in_source(world: &Elaborating<'_>, holes: &[luminus_rules::ValueId]) -> Option<Stands> {
+    let at = |stands: Stands| {
+        let place = world.made_at(stands).1?;
+        let statement = world.syntax().statements[place.statement as usize];
+        let node = luminus_syntax::Node::from_word(place.node)?;
+        Some((place.statement, statement.node_bytes(node).start))
+    };
+    let mut first: Option<(Stands, Option<(u32, u32)>)> = None;
+    for &hole in holes {
+        let stands = world.described(hole).stands;
+        let place = at(stands);
+        let earlier = match (&first, place) {
+            (None, _) => true,
+            (Some((_, None)), Some(_)) => true,
+            (Some((_, Some(least))), Some(place)) => place < *least,
+            (Some(_), None) => false,
+        };
+        if earlier {
+            first = Some((stands, place));
+        }
+    }
+    first.map(|(stands, _)| stands)
 }
 
 impl Elaborating<'_> {
