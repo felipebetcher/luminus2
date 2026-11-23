@@ -287,13 +287,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         for space in spaces {
             machine.index_space(space);
-            if space != root {
-                machine.space_mut(root).children.push(space);
-            }
-        }
-        let ids: Vec<TaskId> = machine.tasks.ids().collect();
-        for id in ids {
-            machine.enlist(id);
         }
         machine
     }
@@ -840,9 +833,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
         }
         for id in self.tasks.ids() {
-            if !self.members_of(self.task(id).space).contains(&id) {
-                return Err(format!("task {id:?} is not listed in its space"));
-            }
             // A requirement in place that cannot go on has moved out.
             let task = self.task(id);
             if !task.queued
@@ -862,15 +852,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     "space {space:?} keeps the script {:?}, and its layer says {:?}",
                     self.space(space).script,
                     self.script_by_scan(space)
-                ));
-            }
-        }
-        for space in self.spaces.ids() {
-            if let Some(around) = self.space(space).around
-                && !self.children_of(around).contains(&space)
-            {
-                return Err(format!(
-                    "space {space:?} is not listed in the space around it"
                 ));
             }
         }

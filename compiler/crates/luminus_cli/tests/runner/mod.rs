@@ -99,13 +99,15 @@ pub fn base(limits: Limits) -> Arc<Base> {
             }
         }
     };
-    let made = cell.get_or_init(|| {
-        let roots = [(LIBRARY.to_owned(), library())];
-        let sources = Sources::load(&roots, &[], &Map::default(), 1)
-            .expect("the library of the tests is read");
-        Arc::new(Base::new(&sources, limits).0)
-    });
+    let made = cell.get_or_init(|| Arc::new(Base::new(&base_sources(), limits).0));
     Arc::clone(made)
+}
+
+/// What the base of the library is checked from: the root `std` with no
+/// path.
+pub fn base_sources() -> Sources {
+    let roots = [(LIBRARY.to_owned(), library())];
+    Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read")
 }
 
 /// One mark, or one diagnostic, as the two are compared: the file, the
