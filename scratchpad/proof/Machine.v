@@ -843,17 +843,19 @@ Fixpoint equal_through (fuel : nat) (eqs : list (nat * nat)) (seen : list nat) :
 Definition equations_of (m : machine) g : list (nat * nat) :=
   flat_map (fun h => flat_map (fun a => match a with Equated x y => [(x, y)] | Acted _ _ => [] end) (posted_of m h)) (chain m g).
 (* The value [g] settles hole [x] at: of the values its view holds equal
-   to the value [x] leads to, the least by the language's order; none
-   where [x] leads to no value. *)
+   to the value [x] leads to, each read where it leads, the least by the
+   language's order; none where [x] leads to no value. A value that
+   refers to a hole is read as that hole is: the value it leads to, or
+   none where it leads to no value. *)
 Definition settled_value (m : machine) g (x : nat) : option nat :=
-  match resolve (store_at m g) (Of_hole x) with
+  let s := store_at m g in
+  match resolve s (Of_hole x) with
   | At_hole _ => None
   | At_term w _ _ =>
       let eqs := equations_of m g in
-      match equal_through (S (length eqs)) eqs [w] with
-      | [] => None
-      | v :: vs => Some (fold_left (fun least u => if before u least then u else least) vs v)
-      end
+      let led := flat_map (fun v => match resolve s (Of_value v) with At_term u _ _ => [u] | At_hole _ => [] end)
+                          (equal_through (S (length eqs)) eqs [w]) in
+      Some (fold_left (fun least u => if before u least then u else least) led w)
   end.
 
 (* The questions open around a task of [g] that works for no question:

@@ -276,9 +276,9 @@ fn a_trial_reads_whole_the_total_of_its_frame_and_its_own() {
 }
 
 #[test]
-fn a_total_read_before_its_spaces_choice_is_stuck() {
+fn a_total_read_waits_for_its_spaces_choices() {
     let ending = check(
-        "a total read before a choice of its space, which waits for it",
+        "a total read in a try's body, beside a choice of the try: chosen first",
         rules(
             format!("(check 6 (lit 0) (check 4 (lit 0) {}))", whole("(ok 0)")),
             "(4 (tell (own 0 2) (lit 2) (ok 0)))",
@@ -286,17 +286,20 @@ fn a_total_read_before_its_spaces_choice_is_stuck() {
         Expected::Ends,
     );
     let Some(Run::Clean {
-        verdict, waited, ..
+        verdict,
+        waited,
+        facts,
+        ..
     }) = ending
     else {
         unreachable!()
     };
-    assert_eq!(verdict, "Number(0)", "the block is refused as stuck");
-    assert_eq!(waited.len(), 1, "{waited:?}");
-    assert!(
-        waited[0].starts_with("Stuck { waited: Some(Owned"),
-        "{waited:?}"
+    assert_eq!(
+        verdict, "Number(1)",
+        "the body reads the total and answers 0"
     );
+    assert!(waited.is_empty(), "{waited:?}");
+    assert_eq!(facts, vec![(2, 3)], "the total holds the choice's bit");
 }
 
 /// Not among `wide.ml`'s: the reader stands in an attempt inside the try,
