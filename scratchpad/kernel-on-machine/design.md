@@ -872,6 +872,62 @@ library taken from the elaborator of today:
    reader that needs it asks once the signature's holes are told, and a
    comparison needs it of the block's end, which checks it as it reads
    the facts about levels (`Need::KindIs`).
+
+   **Open: where a false need stands.** A need, a kind's or a level's,
+   names only the member whose question recorded it, so the fault of one
+   that is false at the block's end stands at the member, where today's
+   stands at the node of the comparison. Three ways were tried and fail:
+   - *A tell placed where it is told*: the engine hands the world the
+     questions and actions the teller is under, and the world places the
+     need at the innermost node, as it places a fault. The value of a
+     tell then depends on where the teller stands, which changes
+     Machine.v's `Tell`, and `DMemory.v`'s theorem that a question asked
+     again gives the same tells becomes "the same tells, each placed
+     where told", and the search with it: too much for where a fault
+     stands.
+   - *The need carries the term it was asked of*, placed at the end at
+     the node the term was written for: a leaf term (a mention of a
+     member) is written for many nodes, the store of values cannot be
+     walked while shared, and a map from term to its least node, kept
+     the same in every order, is a fact told for each node, which every
+     block pays for a fault few have.
+   - *The node in the question* (`Asked`): a place inside the structure
+     of a question, which splits its memo; or each need handed back up
+     to the node that asked it, which every rule of the checker would
+     have to carry.
+
+   A hypothesis for a later session: the end knows which needs are
+   false, the same in every order. A run again in the order of the
+   source, with that set known, turns the recording of a false need
+   into a conflict where it is recorded: the join of what was told
+   refuses it (`Met::Clash`), and the fault mechanism (### Faults)
+   places it at the innermost node; only a failing block pays. What
+   stands in its way:
+   - Levels fail together, around a cycle: no one need is false. The
+     run again would have to add the needs in its order to a system
+     kept as it goes and refuse the first that leaves it with no ranks,
+     an incremental search in the failing run only.
+   - The need recorded again must be known as the same one. A kind's
+     site is a name made by its run, and a level's site a site of the
+     store that grows, both new in the run again: a false need would be
+     named by what the source fixes (the place of the site's function
+     type, the path of the level) rather than by the cells of a run.
+   - A clash of the levels' join is today a fault of the elaborator at
+     the innermost node (`faults.rs`); it would be read as the need's
+     fault (`KindDiffers`, `Level`) where the fact clashed is the
+     block's levels.
+   - Some needs are recorded by the block's ends, outside every member
+     (the fields of a `type`, `features/levels.rs`): no node is around
+     them, and they stay at the member.
+
+   **Open: three reads of a site's kind inside a member.** A comparison
+   that keeps no needs (`Levels::Aside`), the unification of a kind hole
+   with a function type of a site (`rename.rs`), and a cast between two
+   function types (`equality.rs`) read the site's kind (`KindAt`), where
+   a comparison inside a member records a need. Each is the read that
+   hung before the needs; no program of the measure meets one now, but
+   nothing keeps one from waiting on its own member. Either each records
+   a need, or it is shown that the kind is answered wherever it is read.
 7. **Whether a value mentions a hole is a bit.** A term of the growing
    store gets its bit when it is written: set for `Unknown`, else the
    bits of its parts. A value gets its bit when the store keeps it, from
