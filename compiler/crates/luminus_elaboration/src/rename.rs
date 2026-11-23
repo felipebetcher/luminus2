@@ -922,12 +922,12 @@ pub enum Unification {
     /// is no variable. Once any is told, the pair is read again with it
     /// read through.
     Waits(Array<Cell>),
-    /// `hole` has no solution: a variable escapes, or it occurs in what
-    /// it would be.
-    Conflict { hole: Cell },
-    /// What `hole` would be holds `form`, a form the store that grows
-    /// does not write yet: not built, so no verdict of the program.
-    Unwritten { hole: Cell, form: &'static str },
+    /// The hole solved has no solution: a variable escapes, or it occurs
+    /// in what it would be.
+    Conflict,
+    /// What the hole solved would be holds this form, which the store that
+    /// grows does not write yet: not built, so no verdict of the program.
+    Unwritten(&'static str),
     /// The pair is read under a refinement the scope of `hole` lacks: what
     /// a branch taught, which decides the hole only where nothing else
     /// does (`language/syntax.md`, The motive and Unification). The pair
@@ -959,6 +959,21 @@ fn flexible(node: Node) -> Option<Flexible> {
         } => Some(Flexible { cell, scope, spine }),
         _ => None,
     }
+}
+
+/// The hole at the head of each side of the pair `question` asks to be
+/// one, as the comparison that asked met it, where it is one.
+pub(crate) fn heads_as_met(question: Unify, world: &Elaborating<'_>) -> [Option<Cell>; 2] {
+    let checker = &world.world;
+    let store = Reader::of(checker, checker.unified(question)).store();
+    let (left, right) = checker.unified_sides(question);
+    [left, right].map(|side| match store.node(side) {
+        Node::Waits {
+            head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+            ..
+        } => Some(cell),
+        _ => None,
+    })
 }
 
 /// What the rule for `Unify` is to do with the pair `question` asks to
@@ -1223,13 +1238,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 });
             }
             Err(Unrenamed::Escapes(_) | Unrenamed::Occurs) => {
-                return Ok(Unification::Conflict { hole: side.cell });
+                return Ok(Unification::Conflict);
             }
             Err(Unrenamed::Unwritable(form)) => {
-                return Ok(Unification::Unwritten {
-                    hole: side.cell,
-                    form,
-                });
+                return Ok(Unification::Unwritten(form));
             }
         };
         Ok(Unification::Solve {

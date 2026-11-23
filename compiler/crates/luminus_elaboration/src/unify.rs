@@ -24,8 +24,12 @@
 //!   - no rule fits until one of some holes is filled: for each, the
 //!     action is posted again with that hole among those it knows filled,
 //!     and that one reads the pair once the hole is filled;
-//!   - the pair cannot be one: a conflict, placed at the flexible hole's
-//!     node.
+//!   - the pair cannot be one: a conflict.
+//!
+//!   A conflict of the pair stands at the node of the hole at the head of
+//!   one of its sides as its comparison met it, the first in the source:
+//!   that pair is the action's value, the same in every order, where the
+//!   holes read through before the conflict was met are not.
 //!
 //!   A hole that stands for a node is decided by its node's form alone:
 //!   where it is the one to solve or to prune, the pair waits on it, and
@@ -54,8 +58,8 @@
 
 use luminus_checker::{Comparison, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid};
 use luminus_rules::{
-    Acting, Action, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId, attempt,
-    fill, final_value, indices, post, waits,
+    Acting, Action, Array, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId,
+    attempt, fill, final_value, indices, post, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
@@ -63,7 +67,7 @@ use std::cmp::Ordering;
 
 use crate::Elaborating;
 use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
-use crate::rename::{Prune, Unification, pruned_scope, unification};
+use crate::rename::{Prune, Unification, heads_as_met, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation. The
 /// hole names where it stands, so a conflict in it is placed at the hole's
@@ -183,35 +187,19 @@ fn unified<'w, 'b>(
         let filled = checker.unify_filled(action)[index];
         final_value::<Solved>(FactRef::Made(filled)).await;
     }
+    // Where a conflict of the pair stands: read off the pair as its
+    // comparison met it, which is the same in every order, and never off
+    // what was told before the conflict was met, which is not.
+    let met = met_at(action, world).await;
     let mut question = action;
     loop {
         let filled = checker.unify_filled(question);
         match unification(question, (filled, taught), world).await? {
             Unification::Same => return Ok(()),
-            // Both sides have a head once the holes known filled are read
-            // through: one of them was the flexible one, the one whose node
-            // comes first in the source, which is the same in every order;
-            // the holes are kept in the order they were numbered in, which
-            // is not.
             Unification::Rigid(left, right) => {
-                let at = |(_, entry): &(Cell, Hole)| {
-                    world
-                        .made_at(entry.stands)
-                        .1
-                        .map_or((u32::MAX, u32::MAX), |place| (place.statement, place.node))
-                };
-                let mut flexible: Option<(Cell, Hole)> = None;
-                for index in indices(0..checker.unify_filled(question).len()) {
-                    let hole = checker.unify_filled(question)[index];
-                    if let Some(found) = described(hole, world).await
-                        && flexible.is_none_or(|least| at(&found) < at(&least))
-                    {
-                        flexible = Some(found);
-                    }
-                }
                 return unify_rigid(question, (left, right), checker)
                     .await
-                    .map_err(|refused| placed(flexible, refused, world));
+                    .map_err(|refused| placed(met, refused, world));
             }
             // The kind is one part of the pair: the rest is compared once
             // it is read through.
@@ -222,22 +210,19 @@ fn unified<'w, 'b>(
                     .await
                     .is_some_and(|(_, entry)| world.decided_by_its_rule(entry.stands))
                 {
-                    post(checker.unify_once_filled(question, hole)).await;
-                    return Ok(());
+                    return waited(question, Array::of([hole], checker), world).await;
                 }
                 fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
-                question = checker.unify_once_filled(question, hole);
+                question = again(question, hole, world);
             }
             Unification::Solve { hole, spine, body } => {
-                let flexible = described(hole, world).await;
-                let Some((_, entry)) = flexible else {
-                    return Err(conflict(question, None, world));
+                let Some((_, entry)) = described(hole, world).await else {
+                    return Err(conflict(question, met, world));
                 };
                 // A hole its node's form decides is waited on, and read
                 // through once the form has written it.
                 if world.decided_by_its_rule(entry.stands) {
-                    post(checker.unify_once_filled(question, hole)).await;
-                    return Ok(());
+                    return waited(question, Array::of([hole], checker), world).await;
                 }
                 let type_ = match spine {
                     0 => None,
@@ -248,27 +233,28 @@ fn unified<'w, 'b>(
                     _ => None,
                 };
                 let solution = solution_of((entry, other), (spine, type_, body), world)
-                    .ok_or_else(|| conflict(question, flexible, world))?;
+                    .ok_or_else(|| conflict(question, met, world))?;
                 fill(acting, hole, checker.solved(solution)).await;
                 // Told at levels of its own, the solution is read again to
                 // fit as the pair asked.
                 if checker.unify_comparison(question) != Comparison::Fits {
                     return Ok(());
                 }
-                question = checker.unify_once_filled(question, hole);
+                question = again(question, hole, world);
             }
             Unification::Prune { prune, flexible } => {
                 match pruned((question, prune), acting, world).await? {
-                    Some(pruned) => question = checker.unify_once_filled(question, pruned),
+                    Some(pruned) => question = again(question, pruned, world),
                     // No hole can be made over the variables kept until
                     // one of the two is told.
                     None => {
                         let pruned = world.pruning(prune).hole();
-                        post(checker.unify_once_filled(question, pruned)).await;
-                        if flexible != pruned {
-                            post(checker.unify_once_filled(question, flexible)).await;
-                        }
-                        return Ok(());
+                        let holes = Array::of([pruned], checker);
+                        let holes = match flexible != pruned {
+                            true => holes.with(flexible, checker),
+                            false => holes,
+                        };
+                        return waited(question, holes, world).await;
                     }
                 }
             }
@@ -278,38 +264,73 @@ fn unified<'w, 'b>(
                 for index in indices(0..holes.read(checker).len()) {
                     let waits_on = holes.read(checker)[index];
                     final_value::<Solved>(FactRef::Made(waits_on)).await;
-                    question = checker.unify_once_filled(question, waits_on);
+                    question = again(question, waits_on, world);
                 }
             }
-            Unification::Waits(holes) => {
-                for index in indices(0..holes.read(checker).len()) {
-                    let waits_on = holes.read(checker)[index];
-                    post(checker.unify_once_filled(question, waits_on)).await;
-                }
-                return Ok(());
-            }
-            Unification::Conflict { hole } => {
-                let flexible = described(hole, world).await;
-                return Err(conflict(question, flexible, world));
-            }
+            Unification::Waits(holes) => return waited(question, holes, world).await,
+            Unification::Conflict => return Err(conflict(question, met, world)),
             // What a branch taught waits on the hole, and decides it last.
             Unification::Taught { hole } => {
-                post(checker.unify_once_filled(question, hole)).await;
                 // One trial for the pair, whichever holes were known
                 // told when it was met.
                 post(Taught(checker.unify_as_met(question))).await;
-                return Ok(());
+                return waited(question, Array::of([hole], checker), world).await;
             }
             // A solution the store cannot write yet is a form not built,
             // counted apart, and no fault of the program.
-            Unification::Unwritten { hole, form } => {
-                let flexible = described(hole, world).await;
+            Unification::Unwritten(form) => {
                 let member = checker.unify_member(question);
                 let refused = checker.member_fault(member, Wrong::Unwritten(form));
-                return Err(placed(flexible, refused, world));
+                return Err(placed(met, refused, world));
             }
         }
     }
+}
+
+/// The pair `question`, to be read again now that its rule has filled
+/// `hole`, which it reads through.
+fn again(question: Unify, hole: Cell, world: &Elaborating<'_>) -> Unify {
+    world.world.unify_once_filled(question, hole)
+}
+
+/// The pair `question` waits on `holes`, any of which may unblock it, and
+/// is read again once one is filled, with it read through: posted again
+/// for each, with that hole among those it knows filled.
+#[waits]
+fn waited<'w, 'b>(
+    question: Unify,
+    holes: Array<Cell>,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    for index in indices(0..holes.read(checker).len()) {
+        let waits_on = holes.read(checker)[index];
+        post(checker.unify_once_filled(question, waits_on)).await;
+    }
+    Ok(())
+}
+
+/// Where a conflict of the pair `question` stands: of the holes at the
+/// heads of its two sides as its comparison met them, the one whose node
+/// comes first in the source.
+#[waits]
+fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Cell, Hole)> {
+    let at = |(_, entry): &(Cell, Hole)| {
+        world
+            .made_at(entry.stands)
+            .1
+            .map_or((u32::MAX, u32::MAX), |place| (place.statement, place.node))
+    };
+    let mut flexible: Option<(Cell, Hole)> = None;
+    for head in heads_as_met(question, world) {
+        let Some(hole) = head else { continue };
+        if let Some(found) = described(hole, world).await
+            && flexible.is_none_or(|least| at(&found) < at(&least))
+        {
+            flexible = Some(found);
+        }
+    }
+    flexible
 }
 
 /// `hole`, with what its maker said it is, where it is a hole the space

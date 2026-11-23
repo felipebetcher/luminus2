@@ -114,8 +114,9 @@ nothing.
   world says as a fault (`Runs::failed`): its member is the
   `ElaborateMember` it was met under, whatever a rule wrote; its place
   the node a rule placed it at while the hole lived (the form's node, the
-  node of a refused term, the flexible hole's node for a conflict of
-  `Unify` or of the equation), else the innermost `Elaborate` it was met
+  node of a refused term, for a conflict of `Unify` the node of the hole
+  at the head of the pair as its comparison met it, and the hole's node
+  for a conflict of the equation), else the innermost `Elaborate` it was met
   under. A group stuck on a hole is LUS2002 at the hole's node, passing
   over a hole one rule alone decides where another is stuck with it. So a
   member's verdict always carries its fault, and nothing reads the log.
