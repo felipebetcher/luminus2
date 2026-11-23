@@ -739,26 +739,43 @@ spine is flexible.
 
 `Equate(Solution, Solution)` is an `Equation<Elaborating>`, an action
 owned by no feature. Its function reads the two terms at their one scope
-and requires that they are the same (`Converts`). A conflict there is reported at the hole: the engine's
-`Failure::Unequal` names two values and no hole
-(`luminus_machine/src/spaces.rs:87`), so it gains the hole `equated`
-was told.
+and requires that they are the same (`Converts`). A refusal there is
+placed at the hole's node by its function, while the hole lives, and
+the engine's `Failure::Unequal` carries it with the hole.
 
-**Faults.** A fault carries the node it is placed at (`FaultAt::Node`),
-set while the hole lives, so nothing reads a description after the run.
-- A fault of a form is placed at its node by the form's function; a
-  refusal of the checker's question of a node's term at the node, by the
-  question of the hole.
-- A conflict of `Unify` is placed at its flexible hole's node.
-- A conflict met deeper is placed at the innermost `Elaborate` of the
-  questions and actions it was met under (the log): `Elaborate` carries
-  its hole and its node's place, so the log alone places it, whether or
-  not the hole's space still stands; one in an equation's task, under the
-  action that filled the hole.
+**Faults.** A member's fault is read off its own work, and no rule has
+a field to fill for it. A member that fails is run again in an attempt
+in the order of the source (`attempt_in`); the engine refuses that
+attempt with what it met first, which its world says as a fault, given
+the questions and actions it was met under, innermost first
+(`Runs::failed`, `luminus_elaboration/src/faults.rs`). Its steps go in
+one order, so what it met first is the first in the source in every
+order the engine runs in. The member's verdict is that refusal, and
+nothing reads the log.
+- **Its member** is the `ElaborateMember` it was met under, whatever a
+  rule wrote: a fault of a member's work never lacks one.
+- **Its place** is set while the hole lives (`FaultAt::Node`): a fault of
+  a form at its node, by the form's function; a refusal of the
+  checker's question of a node's term at the node, by the question of
+  the hole; a conflict of `Unify`, or of the equation, at its flexible
+  hole's node. Else it is the node of the innermost `Elaborate` it was
+  met under, which carries its hole, its node's place and its member.
 - A group stuck on a hole is LUS2002 at the node the hole stands for or
-  was made at.
-- The first in the order of the source is the first a member's attempt
-  meets, run again in that order (`attempt_in`).
+  was made at, the hole the task at the earliest place waited on; so is
+  a hole whose only solution would hold itself. A binder a call leaves
+  out that nothing decides is counted apart, as the stages after
+  unification are not written.
+- A prune that cannot be made (`pruned_scope` finds a kept type naming a
+  variable dropped) waits on the pruned hole and the flexible one, as
+  any pair no rule fits: refused at once, it would refuse where another
+  equation told one of them first in one order and not in another.
+- **The block's ends** are asked in an action of their own (`EndBlock`),
+  run again in the order of the source where they fail, so a conflict
+  there is a refusal too. One that names a member is the one error of
+  its statement; one that names none, or a refusal of the block's
+  levels, is each member's that stood. Where in the source a fault of the
+  ends is placed is not built: they read terms written through, which
+  say no node.
 
 **The forms first.** These programs are elaborated end to end, the
 library taken from the elaborator of today:

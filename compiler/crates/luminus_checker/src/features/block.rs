@@ -108,7 +108,7 @@ impl Question for ElaborateBlock {
 /// What the elaborator's block says of each member, in the order of the
 /// text: that it stands, or its refusal; and the table of its levels.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Elaborated(Handle<(Said, Handle<Table>)>);
+pub struct Elaborated(Handle<(Said, Option<Handle<Table>>)>);
 
 /// Each member's refusal, where it has one, in the order of the text.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -131,9 +131,12 @@ impl World<'_> {
     }
 
     /// What the elaborator's block answers: each member's refusal, where
-    /// it has one, and its levels.
-    pub fn elaborated(&self, said: Said, levels: Settled) -> Elaborated {
-        Elaborated(self.elaborations.intern((said, levels.0)))
+    /// it has one, and its levels, where they settle.
+    pub fn elaborated(&self, said: Said, levels: Option<Settled>) -> Elaborated {
+        Elaborated(
+            self.elaborations
+                .intern((said, levels.map(|levels| levels.0))),
+        )
     }
 
     /// Each member's refusal, where it has one, in the order of the text.

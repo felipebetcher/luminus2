@@ -23,11 +23,13 @@
 //!   posts an action for each member, `ElaborateMember`: a type hole and a
 //!   body hole, declared then defined, each in an attempt of its own, all
 //!   members at once; a member that fails is run again in the order of the
-//!   source, which names its fault.
+//!   source, which is refused with its fault, read off its work
+//!   (`faults.rs`).
 
 #![feature(coroutines, coroutine_clone)]
 
 mod block;
+mod faults;
 mod forms;
 mod frame;
 mod holes;
@@ -63,11 +65,17 @@ pub struct Elaborating<'b> {
     locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(Cell, luminus_checker::Solved, luminus_checker::Solved)>,
-    /// The hole each `Elaborate` writes the node of, and the node's place
-    /// (`holes.rs`).
-    elaborations: Interned<(Cell, luminus_terms::SourcePlace)>,
+    /// The hole each `Elaborate` writes the node of, the node's place, and
+    /// the member whose work it is (`holes.rs`).
+    elaborations: Interned<(Cell, luminus_terms::SourcePlace, luminus_terms::Member)>,
     /// What each member's attempt read (`block.rs`).
     members_read: Interned<block::MemberRead>,
+    /// What each round of a block's ends asks (`block.rs`).
+    ends: Interned<(
+        luminus_checker::ElaborateBlock,
+        luminus_checker::BlockEnds,
+        u32,
+    )>,
     /// What each default carries: the scope of its call, the callee's
     /// type and the arguments up to its hole (`forms/entries.rs`).
     defaults: Interned<(
@@ -106,6 +114,7 @@ impl<'b> Elaborating<'b> {
             elaborations: Interned::new(),
             defaults: Interned::new(),
             members_read: Interned::new(),
+            ends: Interned::new(),
         }
     }
 
@@ -169,6 +178,11 @@ impl<'b> Runs for Elaborating<'b> {
     fn spent(&self, state: Self::State) -> Refusal {
         self.world.spent(state)
     }
+
+    /// A member's fault, read off its own work (`faults.rs`).
+    fn failed(&self, met: luminus_rules::Met, under: &[luminus_rules::Asked]) -> Refusal {
+        faults::refusal_of(self, met, under)
+    }
 }
 
 /// The checker's language, lifted, then the elaborator's own rules: the
@@ -191,9 +205,11 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::Verdict>()
+        .fact::<block::Ended>()
         .equation::<Equate>()
         .perform(unify::equate)
         .perform(block::elaborate_member)
+        .perform(block::end_block)
 }
 
 #[cfg(test)]

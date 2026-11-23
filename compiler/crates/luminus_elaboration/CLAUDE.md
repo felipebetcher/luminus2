@@ -43,11 +43,20 @@ nothing.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer.
-- **A fault is placed while its hole lives**: at the node of the form
-  that found it, at the node a refusal of a node's term was met under,
-  at the flexible hole's node for a conflict of `Unify`; a conflict met
-  deeper is placed by the log at the innermost `Elaborate` it was met
-  under, which carries its node (`measure.rs`).
+- **A member's fault is read off its own work** (`faults.rs`). A member
+  that fails is run again in an attempt in the order of the source, and
+  the engine refuses that attempt with what it met first, which the
+  world says as a fault (`Runs::failed`): its member is the
+  `ElaborateMember` it was met under, whatever a rule wrote; its place
+  the node a rule placed it at while the hole lived (the form's node, the
+  node of a refused term, the flexible hole's node for a conflict of
+  `Unify` or of the equation), else the innermost `Elaborate` it was met
+  under. A group stuck on a hole is LUS2002 at the hole's node. So a
+  member's verdict always carries its fault, and nothing reads the log.
+- **The block's ends** are asked in an action of their own (`EndBlock`),
+  in an attempt run again in the order of the source: a fault there that
+  names a member is the one error of its statement, and one that names
+  none, or a refusal of the levels, is each member's that stood.
 
 The tests are unit tests on terms written by hand into the store that
 grows (`tests.rs`).

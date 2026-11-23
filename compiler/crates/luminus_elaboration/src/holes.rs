@@ -119,12 +119,12 @@ pub struct Hole {
 
 /// That the node a hole stands for is written: an action, posted where
 /// the hole is made, whose function is its form's (`forms`). It carries
-/// the hole and the node's place, interned in the world, so a conflict met
-/// under it is placed at the node by the log alone, whether or not the
-/// hole's space still stands.
+/// the hole, the node's place and the member whose work it is, interned in
+/// the world, so a conflict met under it is placed at the node by the log
+/// alone, whether or not the hole's space still stands.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Elaborate {
-    pub(crate) written: Handle<(Cell, SourcePlace)>,
+    pub(crate) written: Handle<(Cell, SourcePlace, luminus_terms::Member)>,
     /// The form of the node, its subject: the function of the form
     /// performs it.
     pub form: NodeForm,
@@ -135,7 +135,7 @@ impl RuleValue for Elaborate {
         (self.written, self.form.word()).id()
     }
     fn of(id: ValueId) -> Elaborate {
-        let (written, form) = <(Handle<(Cell, SourcePlace)>, u32)>::of(id);
+        let (written, form) = <(Handle<(Cell, SourcePlace, luminus_terms::Member)>, u32)>::of(id);
         Elaborate {
             written,
             form: NodeForm::of_word(form),
@@ -144,56 +144,6 @@ impl RuleValue for Elaborate {
 }
 
 impl Elaborating<'_> {
-    /// What a hole stands for, said in full: the type of what, read
-    /// through each type hole and each prune. A loop down the chain.
-    pub(crate) fn stands_said(&self, stands: Stands) -> String {
-        let mut around = Vec::new();
-        let mut stands = stands;
-        loop {
-            stands = match stands {
-                Stands::TypeOf(of) => {
-                    around.push("TypeOf");
-                    *self.stands.get(of)
-                }
-                Stands::Unwritten { of, .. } => {
-                    around.push("Unwritten");
-                    *self.stands.get(of)
-                }
-                Stands::PrunedFrom(of) => {
-                    around.push("PrunedFrom");
-                    *self.stands.get(of)
-                }
-                _ => break,
-            };
-        }
-        let said = match stands {
-            Stands::Node {
-                statement, node, ..
-            } => format!(
-                "Node(`{}`)",
-                self.syntax.statements[statement as usize].node_text(node)
-            ),
-            Stands::LeftOut {
-                statement,
-                call,
-                binder,
-            } => format!(
-                "LeftOut(binder {binder} of `{}`)",
-                self.syntax.statements[statement as usize].node_text(call)
-            ),
-            stands => format!("{stands:?}"),
-        };
-        around
-            .iter()
-            .rev()
-            .fold(said, |inner, what| format!("{what}({inner})"))
-    }
-
-    /// What a hole a pruned one was pruned from stands for.
-    pub(crate) fn origin(&self, of: Handle<Stands>) -> Stands {
-        *self.stands.get(of)
-    }
-
     /// The hole an `Elaborate` writes the node of.
     pub(crate) fn elaborated_hole(&self, action: Elaborate) -> Cell {
         self.elaborations.get(action.written).0
@@ -202,6 +152,11 @@ impl Elaborating<'_> {
     /// The place of the node an `Elaborate` writes.
     pub fn elaborated_place(&self, action: Elaborate) -> SourcePlace {
         self.elaborations.get(action.written).1
+    }
+
+    /// The member whose work an `Elaborate` is.
+    pub(crate) fn elaborated_member(&self, action: Elaborate) -> luminus_terms::Member {
+        self.elaborations.get(action.written).2
     }
 }
 
@@ -280,7 +235,11 @@ pub(crate) fn made<'w, 'b>(
     } = stands
     {
         post(Elaborate {
-            written: world.elaborations.intern((made, place_of(statement, node))),
+            written: world.elaborations.intern((
+                made,
+                place_of(statement, node),
+                world.world.scope_member(scope),
+            )),
             form: world.node_form(stands),
         })
         .await;

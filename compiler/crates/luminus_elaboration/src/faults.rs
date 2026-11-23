@@ -1,0 +1,115 @@
+//! What a member's work met, said as a fault of the language
+//! (`scratchpad/kernel-on-machine/design.md`, Faults).
+//!
+//! A member that fails is run again in an attempt opened in the order of
+//! the source (`block.rs`). That attempt is refused with what it met
+//! first, which the engine hands the world with the questions and actions
+//! it was met under, innermost first (`Runs::failed`). So a member's fault
+//! is read off its own work, and no rule has a field to fill:
+//! - **its member** is the `ElaborateMember` it was met under, whatever
+//!   member the rule that met it wrote, or none;
+//! - **its place** is the node or token a rule placed it at while the
+//!   hole lived; else the node of the innermost `Elaborate` it was met
+//!   under;
+//! - **a wait no step could end** on a hole is LUS2002 at the node the
+//!   hole stands for or was made at, and so is a hole whose only solution
+//!   would hold itself; on no hole, at the innermost node. A binder a call
+//!   leaves out that nothing decides is counted apart: the stages after
+//!   unification that would find it are not written (`forms/entries.rs`);
+//! - **a failure no rule of the core can meet** (a fact's join refused, a
+//!   required question that answers otherwise) is a fault of the
+//!   elaborator, at the innermost node.
+//!
+//! Time: O(the questions and actions the failure was met under), and the
+//! chain of what a hole stands for.
+
+use std::any::TypeId;
+
+use luminus_checker::Wrong;
+use luminus_rules::{Asked, Met, Performed, Reason, Refusal, Value as _};
+use luminus_terms::SourcePlace;
+
+use crate::Elaborating;
+use crate::block::ElaborateMember;
+use crate::holes::{Elaborate, Stands};
+
+/// What a binder a call leaves out that nothing decides is counted apart
+/// as.
+pub(crate) const LEFT_OPEN: &str = "a binder left out that unification leaves open";
+
+/// The refusal of a member's attempt in the order of the source that met
+/// `met` under `under`, innermost first.
+pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met, under: &[Asked]) -> Refusal {
+    let checker = world.world();
+    let member = under.iter().find_map(|asked| {
+        (asked.question == TypeId::of::<Performed<ElaborateMember>>())
+            .then(|| ElaborateMember::of(asked.value).member)
+    });
+    let node = under.iter().find_map(|asked| {
+        (asked.question == TypeId::of::<Performed<Elaborate>>())
+            .then(|| world.elaborated_place(Elaborate::of(asked.value)))
+    });
+    let Some(member) = member else {
+        // Met in no member's work: what the try asks of the block's ends.
+        return match met {
+            Met::Refused(refusal) => refusal,
+            _ => Refusal::Reason(Reason::Conflicted),
+        };
+    };
+    let at = |place: Option<SourcePlace>, wrong| match place {
+        Some(place) => checker.node_fault(member, place, wrong),
+        None => checker.member_fault(member, wrong),
+    };
+    let refusal = match met {
+        Met::Refused(refusal) => match node {
+            Some(place) => checker.placed_at_node(refusal, place),
+            None => refusal,
+        },
+        Met::Stuck(Some(described)) | Met::Cycle(Some(described)) => {
+            let stands = world.described(described).stands;
+            let place = world.made_at(stands).1.or(node);
+            match (met, world.pruned_from(stands)) {
+                (Met::Stuck(_), Stands::LeftOut { .. }) => at(place, Wrong::Unwritten(LEFT_OPEN)),
+                _ => at(place, Wrong::Undecided),
+            }
+        }
+        Met::Stuck(None) | Met::Cycle(None) => at(node, Wrong::Undecided),
+        Met::Unmet(_) | Met::Clash => at(node, Wrong::Malformed),
+    };
+    checker.of_member(refusal, member)
+}
+
+impl Elaborating<'_> {
+    /// What `stands` comes to through each type hole and each prune, and
+    /// the node it stands for or was made at: a binder left out at its
+    /// call, a kind at its function. A loop down the chain.
+    pub(crate) fn made_at(&self, stands: Stands) -> (Stands, Option<SourcePlace>) {
+        let mut stands = stands;
+        loop {
+            stands = match stands {
+                Stands::Node {
+                    statement, node, ..
+                } => return (stands, Some(crate::holes::place_of(statement, node))),
+                Stands::LeftOut {
+                    statement, call, ..
+                } => return (stands, Some(crate::holes::place_of(statement, call))),
+                Stands::Kind { statement, node } => {
+                    return (stands, Some(crate::holes::place_of(statement, node)));
+                }
+                Stands::TypeOf(of) | Stands::Unwritten { of, .. } | Stands::PrunedFrom(of) => {
+                    *self.stands.get(of)
+                }
+            };
+        }
+    }
+
+    /// What `stands` comes to through each prune: a pruned hole stands for
+    /// what the hole it was pruned from stands for.
+    pub(crate) fn pruned_from(&self, stands: Stands) -> Stands {
+        let mut stands = stands;
+        while let Stands::PrunedFrom(of) = stands {
+            stands = *self.stands.get(of);
+        }
+        stands
+    }
+}

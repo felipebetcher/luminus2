@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use luminus_checker::{World, Wrong};
 use luminus_elaborator::{Names, Program};
-use luminus_machine::{Ending, Failure, Machine};
+use luminus_machine::{Ending, Machine};
 use luminus_rules::{Order, Refusal, Value as _, asked};
 use luminus_syntax::Statement;
 use luminus_terms::{
@@ -205,9 +205,7 @@ fn conducted(
             .members_said(luminus_checker::Elaborated::of(answer))
             .to_vec(),
         Some(Err(refusal)) => {
-            return stopped(CoreSaid::Stopped(
-                said_of(refusal, None, &machine, &world).describe(),
-            ));
+            return stopped(CoreSaid::Stopped(said_of(refusal, &world).describe()));
         }
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
@@ -230,10 +228,7 @@ fn conducted(
                 .collect();
             let core = members
                 .iter()
-                .find_map(|member| {
-                    said[member.index()]
-                        .map(|refused| said_of(refused, Some(*member), &machine, &world))
-                })
+                .find_map(|member| said[member.index()].map(|refused| said_of(refused, &world)))
                 .unwrap_or(CoreSaid::Stands);
             let parts = match (&core, today, &frozen) {
                 (CoreSaid::Stands, Some(today), Some(frozen))
@@ -264,37 +259,6 @@ impl CoreSaid {
     }
 }
 
-/// The fault of a refusal of `member`, where one is known: the refusal's
-/// own, or, where it is a conflict, the first failure of the run whose
-/// fault names the member, with its place in the log.
-pub(crate) fn member_fault<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
-    refusal: Refusal,
-    member: Option<Member>,
-    machine: &Machine<'w, Elaborating<'w>, R>,
-    world: &'w Elaborating<'w>,
-) -> Option<(luminus_checker::Fault, Option<usize>)> {
-    let checker = world.world();
-    checker
-        .fault_of(refusal)
-        .map(|fault| (fault, None))
-        .or_else(|| {
-            machine
-                .failures()
-                .iter()
-                .enumerate()
-                .filter_map(|(index, (_, failure))| match failure {
-                    Failure::Unmet {
-                        given: Err(given), ..
-                    }
-                    | Failure::Refused(given) => {
-                        checker.fault_of(*given).map(|fault| (fault, Some(index)))
-                    }
-                    _ => None,
-                })
-                .find(|(fault, _)| member.is_none() || fault.member == member)
-        })
-}
-
 /// What each member's body fact holds once the run has ended: its
 /// declaration, where the try told one.
 pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
@@ -317,49 +281,17 @@ pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     bodies
 }
 
-/// What a refusal of a member says: a conflict is the first failure of
-/// the run whose fault names the member. Its place is the node its fault
-/// was placed at, while the hole of the node lived; else the node of the
-/// innermost `Elaborate` the conflict was met under, which the log names;
-/// a field that is not positive, at the field.
-fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
-    refusal: Refusal,
-    member: Option<Member>,
-    machine: &Machine<'w, Elaborating<'w>, R>,
-    world: &'w Elaborating<'w>,
-) -> CoreSaid {
-    let Some((fault, logged)) = member_fault(refusal, member, machine, world) else {
-        if let Some(apart) = left_open(member, machine, world) {
-            return CoreSaid::Apart(apart);
-        }
-        let failures: Vec<String> = machine
-            .failures()
-            .iter()
-            .take(3)
-            .map(|(_, failure)| match failure {
-                Failure::Stuck {
-                    described: Some(described),
-                    ..
-                } => format!(
-                    "Stuck({})",
-                    world.stands_said(world.described(*described).stands)
-                ),
-                failure => format!("{failure:?}"),
-            })
-            .collect();
-        return CoreSaid::Stopped(format!("{refusal:?} {}", failures.join("; ")));
+/// What a refusal of a member says: its fault, which the member's attempt
+/// in the order of the source is refused with, read off its work
+/// (`faults.rs`), at the node or token it was placed at; a field that is
+/// not positive, at the field. A refusal with no fault is the engine's.
+fn said_of(refusal: Refusal, world: &Elaborating<'_>) -> CoreSaid {
+    let Some(fault) = world.world().fault_of(refusal) else {
+        return CoreSaid::Stopped(format!("{refusal:?}"));
     };
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }
-    let under = || {
-        let index = logged?;
-        machine.failed_under(index).find_map(|question| {
-            (question.question
-                == std::any::TypeId::of::<luminus_rules::Performed<crate::Elaborate>>())
-            .then(|| world.elaborated_place(crate::Elaborate::of(question.value)))
-        })
-    };
     let at_field = || match (fault.wrong, fault.member) {
         (Wrong::NotPositive { field }, Some(member)) => field_node(world, member, field),
         _ => None,
@@ -370,59 +302,15 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
         Some(statement.token_bytes(luminus_syntax::Token::from_word(place.token)?))
     };
     let bytes = at_token().or_else(|| {
-        fault
-            .node()
-            .or_else(under)
-            .or_else(at_field)
-            .and_then(|place| {
-                let statement = world.syntax().statements[place.statement as usize];
-                Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
-            })
+        fault.node().or_else(at_field).and_then(|place| {
+            let statement = world.syntax().statements[place.statement as usize];
+            Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
+        })
     });
     CoreSaid::Refused {
         wrong: wrong_name(fault.wrong),
         bytes,
     }
-}
-
-/// Where `member` was refused as stuck, and the first hole its own tasks
-/// waited on stands for a binder a call leaves out: the stages after unification
-/// that would find it (`forms/entries.rs`) are not written, so its
-/// definition is counted apart.
-fn left_open<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
-    member: Option<Member>,
-    machine: &Machine<'w, Elaborating<'w>, R>,
-    world: &'w Elaborating<'w>,
-) -> Option<&'static str> {
-    let member = member?;
-    let worked = std::any::TypeId::of::<luminus_rules::Performed<crate::block::ElaborateMember>>();
-    let first = machine
-        .failures()
-        .iter()
-        .enumerate()
-        .find_map(|(index, (_, failure))| {
-            let Failure::Stuck {
-                described: Some(described),
-                ..
-            } = failure
-            else {
-                return None;
-            };
-            machine
-                .failed_under(index)
-                .any(|question| {
-                    question.question == worked
-                        && crate::block::ElaborateMember::of(question.value).member == member
-                })
-                .then_some(*described)
-        })?;
-    // A pruned hole stands for what the hole it was pruned from stands for.
-    let mut stands = world.described(first).stands;
-    while let crate::Stands::PrunedFrom(of) = stands {
-        stands = world.origin(of);
-    }
-    matches!(stands, crate::Stands::LeftOut { .. })
-        .then_some("a binder left out that unification leaves open")
 }
 
 /// The node of the field at `field` among the fields of the constructor

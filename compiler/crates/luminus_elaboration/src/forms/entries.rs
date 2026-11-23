@@ -379,7 +379,7 @@ fn default_required<'w, 'b>(action: Defaulted, world: &'w Elaborating<'b>) -> Re
     }
     let asked = checker.asked_at(scope, hole);
     let Some(default) = callee_default(asked, (callee, values), checker).await? else {
-        return Err(checker.block_refusal(Wrong::Malformed));
+        return Err(checker.member_fault(checker.scope_member(scope), Wrong::Malformed));
     };
     let value = value_at(asked, hole, checker).await?;
     let same = (asked.context(), value, default, Comparison::Same);

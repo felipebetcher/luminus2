@@ -60,7 +60,10 @@ pub struct World<'b> {
     /// (`features/block.rs`, `Declare` and `Define`).
     pub(crate) declarings: Interned<crate::features::block::Declaring>,
     /// What the elaborator's blocks answer (`features/block.rs`).
-    pub(crate) elaborations: Interned<(crate::features::block::Said, Handle<crate::table::Table>)>,
+    pub(crate) elaborations: Interned<(
+        crate::features::block::Said,
+        Option<Handle<crate::table::Table>>,
+    )>,
     pub(crate) members_said: Interned<Box<[Option<Refusal>]>>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
@@ -423,11 +426,6 @@ impl<'b> World<'b> {
         self.block_fault(Some(member), wrong)
     }
 
-    /// A refusal for a fault of the whole block.
-    pub fn block_refusal(&self, wrong: Wrong) -> Refusal {
-        self.block_fault(None, wrong)
-    }
-
     /// A refusal for a fault of a member, or of the whole block.
     pub(crate) fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
         self.refusal(Fault {
@@ -452,6 +450,19 @@ impl<'b> World<'b> {
         })
     }
 
+    /// `refusal`, a fault of `member`'s work, said of `member`: the member
+    /// of a fault met in a member's work is where it was met, whatever the
+    /// rule that met it wrote. A refusal of the engine's stays as it is.
+    pub fn of_member(&self, refusal: Refusal, member: Member) -> Refusal {
+        match self.fault_of(refusal) {
+            Some(fault) if fault.member != Some(member) => self.refusal(Fault {
+                member: Some(member),
+                ..fault
+            }),
+            _ => refusal,
+        }
+    }
+
     /// A fault of `member` placed at the token `place` of the source.
     pub fn token_fault(&self, member: Member, place: TokenPlace, wrong: Wrong) -> Refusal {
         self.refusal(Fault {
@@ -466,10 +477,12 @@ impl<'b> World<'b> {
     /// said. A refusal of the engine's stays as it is.
     pub fn placed_at_node(&self, refusal: Refusal, place: luminus_terms::SourcePlace) -> Refusal {
         match self.fault_of(refusal) {
-            Some(fault) if fault.node().is_none() => self.refusal(Fault {
-                at: Some(FaultAt::Node(place)),
-                ..fault
-            }),
+            Some(fault) if fault.node().is_none() && fault.token().is_none() => {
+                self.refusal(Fault {
+                    at: Some(FaultAt::Node(place)),
+                    ..fault
+                })
+            }
             _ => refusal,
         }
     }
@@ -1096,6 +1109,10 @@ pub enum Wrong {
     /// that holds a hypothesis no step of the certificate reads
     /// (`features/decided.rs`).
     Unrefuted,
+    /// A hole nothing decides: the work that waits on it cannot go on, or
+    /// its only solution would hold itself (LUS2002, `language/syntax.md`,
+    /// What is left out). The elaborator's.
+    Undecided,
 }
 
 /// What a form needs of a feature the checker does not have yet.

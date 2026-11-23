@@ -26,13 +26,16 @@
 //!   its attempt.
 //! - A member whose attempt fails is run again with its steps taken in
 //!   the order of the source (`attempt_in(Order::Source, ..)`): the
-//!   verdict is the same in every order, and the fault that run meets is
-//!   the member's (`language/errors.md`, What a run reports). A member
-//!   that fails keeps its declared type, and nothing reads its body.
-//! - Then what the block asks of the members that stood (`BlockEnds`),
-//!   and its levels, read whole. A fault of the ends that names a member
-//!   is the one error of its statement, and the ends are asked again over
-//!   the members of the other statements.
+//!   verdict is the same in every order, and that run is refused with the
+//!   fault it meets first, the member's (`language/errors.md`, What a run
+//!   reports; `faults.rs`). A member that fails keeps its declared type,
+//!   and nothing reads its body.
+//! - Then what the block asks of the members that stood (`BlockEnds`), in
+//!   an action of its own (`EndBlock`), so a conflict there is a refusal
+//!   too; and its levels, read whole by the try. A fault of the ends that
+//!   names a member is the one error of its statement, and the ends are
+//!   asked again over the members of the other statements; one that names
+//!   none, or a refusal of the levels, is each member's that stood.
 //!
 //! The answer says, for each member, that it stands or its refusal.
 //!
@@ -40,7 +43,7 @@
 //! of a member that fails; a term read through once for each fact.
 
 use luminus_checker::{
-    ElaborateBlock, Elaborated, MemberFact, MemberPart, Solution, Solved, Source, Wrong,
+    BlockEnds, ElaborateBlock, Elaborated, MemberFact, MemberPart, Solution, Solved, Source, Wrong,
     levels_settled, value_at,
 };
 use luminus_rules::{
@@ -86,42 +89,150 @@ pub(crate) fn elaborate_block<'w, 'b>(
         }
         said = said.with(refused, checker);
     }
-    // A fault of the ends that names a member is the one error of its
-    // statement: the ends are asked again over the members of the others.
-    while let Err(refusal) = ask(checker.block_ends(stood.read(checker))).await {
-        let Some(member) = checker
+    // What the block asks of the members that stood, in an action of its
+    // own (`EndBlock`). A fault there that names a member is the one error
+    // of its statement, and the ends are asked again over the members of
+    // the other statements; one that names none is each member's.
+    let statement_of = |member: Member| world.syntax.frame.members[member.index()].statement;
+    let mut round = 0;
+    loop {
+        let ends = checker.block_ends(stood.read(checker));
+        post(EndBlock(world.ends.intern((question, ends, round)))).await;
+        let ended: Handle<Option<Refusal>> = final_value(owned(question, Ended(round))).await;
+        let Some(refusal) = *world.verdicts.get(ended) else {
+            break;
+        };
+        let named = checker
             .fault_of(refusal)
             .and_then(|fault| fault.member)
-            .filter(|member| stood.read(checker).contains(member))
-        else {
-            return Err(refusal);
+            .filter(|member| stood.read(checker).contains(member));
+        let refused = |other: &Member| match named {
+            Some(member) => statement_of(*other) == statement_of(member),
+            None => true,
         };
-        let statement = world.syntax.frame.members[member.index()].statement;
-        let in_statement =
-            |other: &Member| world.syntax.frame.members[other.index()].statement == statement;
+        said = refused_where(said, &stood, &refused, refusal, world);
         let left: Vec<Member> = stood
             .read(checker)
             .iter()
             .copied()
-            .filter(|other| !in_statement(other))
+            .filter(|other| !refused(other))
             .collect();
         stood = Array::of(left, checker);
-        let now: Vec<Option<Refusal>> = said
-            .read(checker)
-            .iter()
-            .enumerate()
-            .map(|(index, refused)| {
-                if index == member.index() {
-                    Some(refusal)
-                } else {
-                    *refused
-                }
-            })
-            .collect();
-        said = Array::of(now, checker);
+        round += 1;
     }
-    let levels = levels_settled(checker).await?;
+    // The levels of the block, read whole: where they do not settle, the
+    // refusal is each member's that stood.
+    let levels = match levels_settled(checker).await {
+        Ok(levels) => Some(levels),
+        Err(refusal) => {
+            said = refused_where(said, &stood, &|_| true, refusal, world);
+            None
+        }
+    };
     Ok(checker.elaborated(checker.elaborations_said(said.read(checker)), levels))
+}
+
+/// `said`, with `refusal` for each member of `stood` that `refused` holds.
+fn refused_where(
+    said: Array<Option<Refusal>>,
+    stood: &Array<Member>,
+    refused: &dyn Fn(&Member) -> bool,
+    refusal: Refusal,
+    world: &Elaborating<'_>,
+) -> Array<Option<Refusal>> {
+    let checker = &world.world;
+    let now: Vec<Option<Refusal>> = said
+        .read(checker)
+        .iter()
+        .enumerate()
+        .map(|(index, said)| {
+            let member = Member::of_index(index);
+            match stood.read(checker).contains(&member) && refused(&member) {
+                true => Some(refusal),
+                false => *said,
+            }
+        })
+        .collect();
+    Array::of(now, checker)
+}
+
+/// What the block asks of the members that stood at its end (`BlockEnds`),
+/// in a round of its try, interned in the world: an action, so the ends
+/// are asked in an attempt of their own, run again in the order of the
+/// source where it fails, and a conflict there is a refusal, as a member's
+/// is (`faults.rs`). It tells `Ended` of its round.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct EndBlock(Handle<(ElaborateBlock, BlockEnds, u32)>);
+
+impl Value for EndBlock {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> EndBlock {
+        EndBlock(Handle::of(id))
+    }
+}
+
+impl Action for EndBlock {}
+
+#[waits]
+pub(crate) fn end_block<'w, 'b>(
+    action: EndBlock,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let (block, ends, round) = *world.ends.get(action.0);
+    let refused = match attempt(acting, ends_stand(ends, world)).await {
+        Ok(()) => None,
+        Err(_) => attempt_in(acting, Order::Source, ends_stand(ends, world))
+            .await
+            .err(),
+    };
+    luminus_rules::tells::<Ended>()
+        .tell(block, Ended(round), world.verdicts.intern(refused))
+        .await;
+    Ok(())
+}
+
+/// That the ends `ends` stand.
+#[waits]
+fn ends_stand<'w, 'b>(ends: BlockEnds, _: &'w Elaborating<'b>) -> Result<(), Refusal> {
+    ask(ends).await
+}
+
+/// What the ends of a round said: none where they stand, or the refusal.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct Ended(pub u32);
+
+impl Value for Ended {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Ended {
+        Ended(u32::of(id))
+    }
+}
+
+impl Fact for Ended {
+    type Holds = Handle<Option<Refusal>>;
+}
+
+impl<'b> Join<Elaborating<'b>> for Ended {
+    /// Told once.
+    fn join(
+        self,
+        old: Handle<Option<Refusal>>,
+        new: Handle<Option<Refusal>>,
+        _: &Elaborating<'b>,
+    ) -> Option<Handle<Option<Refusal>>> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
+        true
+    }
+    fn holds_a_hole(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
+        false
+    }
 }
 
 /// Whether a member stands, or its refusal: told by its task once its

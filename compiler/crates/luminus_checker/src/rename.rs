@@ -951,7 +951,10 @@ pub enum Unification {
     /// A hole met with variables the inversion lacks, or one hole met with
     /// two spines, is pruned: once its performer makes the hole it is
     /// pruned to and fills it, the pair is read again with it filled.
-    Prune(Prune),
+    /// Where no hole can be made over the variables kept (`pruned_scope`),
+    /// the pair waits on the pruned hole and on `flexible`, the hole
+    /// solved, as `Waits` does.
+    Prune { prune: Prune, flexible: Cell },
 }
 
 /// A side whose head is a hole.
@@ -1105,7 +1108,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                     other => other,
                 });
             }
-            Err(Unrenamed::Pruned(prune)) => return Ok(Unification::Prune(prune)),
+            Err(Unrenamed::Pruned(prune)) => {
+                return Ok(Unification::Prune {
+                    prune,
+                    flexible: side.cell,
+                });
+            }
             Err(Unrenamed::Escapes(_) | Unrenamed::Occurs | Unrenamed::Unwritable) => {
                 return Ok(Unification::Conflict { hole: side.cell });
             }
@@ -1276,7 +1284,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         Some(
             match Pruning::dropping(one.cell, kept[..scope].into(), spine) {
-                Some(pruning) => Unification::Prune(self.world.prune(pruning)),
+                Some(pruning) => Unification::Prune {
+                    prune: self.world.prune(pruning),
+                    flexible: one.cell,
+                },
                 None => Unification::Same,
             },
         )

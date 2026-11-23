@@ -530,8 +530,7 @@ fn run<'w, 'b: 'w, Q: Question, R: Rules<'w, Elaborating<'b>>>(
 }
 
 /// What each member of the block says, with the terms `node_term` gives
-/// its nodes: that it stands or its refusal, and its fault, read as the
-/// measure reads it (`measure::member_fault`).
+/// its nodes: that it stands or its refusal, and its fault.
 fn said_by_hand<'b>(
     node_term: fn(At<'b>, &Elaborating<'b>) -> Term,
     world: &'b Elaborating<'b>,
@@ -549,14 +548,7 @@ fn said_by_hand<'b>(
         .to_vec();
     let faults = said
         .iter()
-        .enumerate()
-        .map(|(index, refused)| {
-            refused.and_then(|refused| {
-                let member = Some(Member::of_index(index));
-                crate::measure::member_fault(refused, member, &machine, world)
-                    .map(|(fault, _)| fault)
-            })
-        })
+        .map(|refused| refused.and_then(|refused| world.world().fault_of(refused)))
         .collect();
     (said, faults)
 }

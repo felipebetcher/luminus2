@@ -213,7 +213,13 @@ impl At<'_> {
 /// node.
 #[waits]
 pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Result<At<'b>, Refusal> {
-    let malformed = || world.world.block_refusal(Wrong::Malformed);
+    let malformed = move || {
+        let (member, place) = (
+            world.elaborated_member(action),
+            world.elaborated_place(action),
+        );
+        world.world.node_fault(member, place, Wrong::Malformed)
+    };
     let hole = world.elaborated_hole(action);
     let entry = entry(hole, world).await.ok_or_else(malformed)?;
     let Stands::Node {
