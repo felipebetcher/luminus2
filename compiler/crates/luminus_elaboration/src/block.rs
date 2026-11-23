@@ -36,15 +36,16 @@
 
 use luminus_checker::{
     ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, World, Wrong, levels_settled,
+    same_at, value_at,
 };
 use luminus_rules::{
     Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt, attempt_in,
     final_value, indices, owned, require_that, rule,
 };
 use luminus_structures::{Dictionary, Handle};
-use luminus_terms::{Declaration, Member, Term};
+use luminus_terms::{Declaration, Member, SourcePlace, Term};
 
-use luminus_syntax::{Node, NodeKind, Statement, StatementForm};
+use luminus_syntax::{Expression, Node, Statement, StatementForm};
 
 use crate::Elaborating;
 use crate::frame::{Laid, Laying};
@@ -127,30 +128,66 @@ fn member_task<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    let signature = match stands(member, None, world).await? {
-        Ok(hole) => Ok((
-            hole,
-            read_through(member, mention(checker, hole), world).await?,
-        )),
+    let laid = world.syntax.frame.members[member.index()];
+    let statement = world.syntax.statements[laid.statement as usize];
+    // Where nothing writes its type, the signature's attempt makes its
+    // body's hole, and its type is that hole's type.
+    let inferred = type_node(laid, statement).is_none();
+    let signature = match stands(member, Run::Signature, world).await? {
+        Ok(hole) => {
+            let (hole, body) = match inferred {
+                true => (type_of(world, member, hole)?, Some(hole)),
+                false => (hole, None),
+            };
+            let type_ = read_through(member, mention(checker, hole), world).await?;
+            Ok((hole, body, type_))
+        }
         Err(refused) => Err(refused),
     };
-    let laid = world.syntax.frame.members[member.index()];
     let told = match signature {
-        Ok((_, type_)) => Some((declared(laid.kind, type_), Source::Written)),
+        Ok((_, _, type_)) => Some((declared(laid.kind, type_), Source::Written)),
         Err(_) => None,
     };
     checker
         .tell_member(MemberFact::Signature(member), told)
         .await;
     let (told, refused) = match (signature, laid.kind) {
-        (Ok((hole, type_)), Laying::Definition) => match stands(member, Some(hole), world).await? {
-            Ok(body) => {
-                let body = read_through(member, mention(checker, body), world).await?;
-                (Some(Declaration::Definition { type_, body }), None)
+        // Its body was read with its type, which it gave.
+        (Ok((_, Some(body), signature)), Laying::Definition) => {
+            let written = read_through(member, mention(checker, body), world).await?;
+            let run = Run::Defined {
+                body,
+                signature,
+                written,
+            };
+            match stands(member, run, world).await? {
+                Ok(_) => (
+                    Some(Declaration::Definition {
+                        type_: signature,
+                        body: written,
+                    }),
+                    None,
+                ),
+                Err(refused) => (
+                    Some(Declaration::Declared { type_: signature }),
+                    Some(refused),
+                ),
             }
-            Err(refused) => (Some(Declaration::Declared { type_ }), Some(refused)),
-        },
-        (Ok((_, type_)), kind) => (Some(declared(kind, type_)), None),
+        }
+        (Ok((hole, None, type_)), Laying::Definition) => {
+            let run = Run::Body {
+                type_: hole,
+                signature: type_,
+            };
+            match stands(member, run, world).await? {
+                Ok(body) => {
+                    let body = read_through(member, mention(checker, body), world).await?;
+                    (Some(Declaration::Definition { type_, body }), None)
+                }
+                Err(refused) => (Some(Declaration::Declared { type_ }), Some(refused)),
+            }
+        }
+        (Ok((_, _, type_)), kind) => (Some(declared(kind, type_)), None),
         (Err(refused), _) => (None, Some(refused)),
     };
     if let Some(declaration) = told {
@@ -223,19 +260,36 @@ fn read_through<'w, 'b>(
         .map_err(|_| checker.member_fault(member, Wrong::Malformed))
 }
 
-/// Whether `member`'s signature stands, or its body where its type hole
-/// is given, asked in an attempt of its own that makes the member's hole:
-/// the hole, or its refusal as a run in the order of the source meets it.
+/// Whether the run `run` of `member` stands, asked in an attempt of its
+/// own that makes the member's hole: the hole (`run_of`), or its refusal
+/// as a run in the order of the source meets it.
 #[rule]
 fn stands<'w, 'b>(
     member: Member,
-    type_: Option<Cell>,
+    run: Run,
     world: &'w Elaborating<'b>,
 ) -> Result<Result<Cell, Refusal>, Refusal> {
-    if let Ok(hole) = attempt(run_of(member, type_, world)).await {
+    if let Ok(hole) = attempt(run_of(member, run, world)).await {
         return Ok(Ok(hole));
     }
-    Ok(attempt_in(Order::Source, run_of(member, type_, world)).await)
+    Ok(attempt_in(Order::Source, run_of(member, run, world)).await)
+}
+
+/// What an attempt of a member runs.
+#[derive(Clone, Copy, Debug)]
+enum Run {
+    /// Its signature; where nothing writes its type, its body read with
+    /// its type found from it.
+    Signature,
+    /// Its body, of the type hole `type_`, against its signature as told.
+    Body { type_: Cell, signature: Term },
+    /// Its definition, of the body its signature's attempt read, `body`,
+    /// as `written`, against its signature as told.
+    Defined {
+        body: Cell,
+        signature: Term,
+        written: Term,
+    },
 }
 
 /// The declaration of a member of the kind `kind` the frame gives, of
@@ -257,9 +311,9 @@ fn declared(kind: Laying, type_: Term) -> Declaration {
 }
 
 /// The node a member's type hole stands for, and how it is read: its
-/// written type; the signature of a function written with its body; the
-/// `type` or the constructor that declares it. None where nothing writes
-/// the type.
+/// written type; the signature of a function written with its body, under
+/// its mark or none; the `type` or the constructor that declares it. None
+/// where nothing writes the type.
 fn type_node(laid: Laid, statement: Statement<'_>) -> Option<(Node, Reading)> {
     match laid.kind {
         Laying::Former { node, .. } | Laying::Constructor { node, .. } => {
@@ -270,14 +324,29 @@ fn type_node(laid: Laid, statement: Statement<'_>) -> Option<(Node, Reading)> {
                 declared_type: Some(type_),
                 ..
             } => Some((type_, Reading::Value)),
-            StatementForm::Definition { value, .. }
-                if statement.kind(value) == NodeKind::Function =>
-            {
+            StatementForm::Definition { value, .. } if with_body(statement, value) => {
                 Some((value, Reading::Signature))
             }
             _ => None,
         },
     }
+}
+
+/// Whether `node` is a function written with its body, under a mark or
+/// none.
+fn with_body(statement: Statement<'_>, node: Node) -> bool {
+    let function = match statement.expression(node) {
+        Expression::Marked {
+            mark: Some(_),
+            operand,
+            ..
+        } => operand,
+        _ => node,
+    };
+    matches!(
+        statement.expression(function),
+        Expression::Function { body: Some(_), .. }
+    )
 }
 
 /// The node of a definition's value.
@@ -288,21 +357,24 @@ fn value_node(statement: Statement<'_>) -> Option<Node> {
     }
 }
 
-/// The steps of a member's signature, or of its body where its type hole
-/// is given: its hole made, standing for its node, and the checker's
-/// question asked of the declaration it writes.
+/// The steps of `run`: the member's hole made, standing for its node, and
+/// the checker's question asked of the declaration it writes. Where
+/// nothing writes its type, its signature is its body inferred, its type
+/// hole required to be what is found, then declared
+/// (`scratchpad/kernel-on-machine/design.md`, What a definition asks).
+/// A body is defined against its signature as told, and a body read with
+/// its signature as read through: terms with no hole, as every other
+/// reader reads them. The engine keeps no answer of a run that made a
+/// hole, so a question asked again of a hole reads its node again, with
+/// holes of its own. The hole made for the member's node: its type's, or
+/// its body's.
 #[rule]
-fn run_of<'w, 'b>(
-    member: Member,
-    type_: Option<Cell>,
-    world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
     let statement = world.syntax.statements[laid.statement as usize];
-    let Some(scope) = checker.member_scope(member, type_.is_some()) else {
-        return Err(checker.member_fault(member, Wrong::Malformed));
-    };
+    let malformed = checker.member_fault(member, Wrong::Malformed);
+    let scope = |defined| checker.member_scope(member, defined).ok_or(malformed);
     let locals = world.no_locals();
     let standing_for = |(node, reading)| Stands::Node {
         statement: laid.statement,
@@ -316,31 +388,81 @@ fn run_of<'w, 'b>(
             .unknown(0, hole, &[])
             .expect("a hole of no variable")
     };
-    match type_ {
-        None => {
-            let Some(node) = type_node(laid, statement) else {
-                return Err(checker.member_fault(
-                    member,
-                    Wrong::Unwritten("a definition with no written type"),
-                ));
-            };
-            let hole = made(standing_for(node), (scope, TypeOfHole::None), world).await?;
+    match (run, type_node(laid, statement)) {
+        (Run::Signature, Some(node)) => {
+            let hole = made(standing_for(node), (scope(false)?, TypeOfHole::None), world).await?;
             let declaring = (declared(laid.kind, mention(hole)), Source::Written);
             ask(checker.declare_question(member, declaring)).await?;
             Ok(hole)
         }
-        Some(type_) => {
-            let Some(value) = value_node(statement) else {
-                return Err(checker.member_fault(member, Wrong::Malformed));
+        (Run::Signature, None) => {
+            let value = match statement.statement(statement.root()) {
+                StatementForm::Definition { value, .. } => value,
+                StatementForm::External { .. } => {
+                    return Err(checker.member_fault(member, Wrong::Unwritten("an external")));
+                }
+                StatementForm::Declaration { .. } => {
+                    let wrong = Wrong::Unwritten("a forward declaration");
+                    return Err(checker.member_fault(member, wrong));
+                }
+                StatementForm::Binding { .. } => {
+                    let wrong = Wrong::Unwritten("names from a module");
+                    return Err(checker.member_fault(member, wrong));
+                }
+                _ => return Err(malformed),
             };
-            let node = (value, Reading::Value);
-            let hole = made(standing_for(node), (scope, TypeOfHole::Given(type_)), world).await?;
-            let declaration = Declaration::Definition {
+            let place = SourcePlace {
+                statement: laid.statement,
+                node: statement.root().word(),
+            };
+            let scope = scope(true)?;
+            let typed = (scope, TypeOfHole::Sorted(place));
+            let body = made(standing_for((value, Reading::Inferred)), typed, world).await?;
+            let type_ = type_of(world, member, body)?;
+            let asked = checker.asked_at(scope, mention(body));
+            let found = ask(checker.infer(asked)).await?;
+            let held = value_at(asked, mention(type_), checker).await?;
+            require_that(same_at(checker, asked, (held, checker.type_found(found)))).await;
+            let declaration = Declaration::Declared {
                 type_: mention(type_),
+            };
+            ask(checker.declare_question(member, (declaration, Source::Written))).await?;
+            Ok(body)
+        }
+        (
+            Run::Defined {
+                body,
+                signature,
+                written,
+            },
+            _,
+        ) => {
+            let definition = Declaration::Definition {
+                type_: signature,
+                body: written,
+            };
+            ask(checker.define_question(member, (definition, Source::Written))).await?;
+            Ok(body)
+        }
+        (Run::Body { type_, signature }, _) => {
+            let value = value_node(statement).ok_or(malformed)?;
+            let node = (value, Reading::Value);
+            let typed = (scope(true)?, TypeOfHole::Given(type_));
+            let hole = made(standing_for(node), typed, world).await?;
+            let declaration = Declaration::Definition {
+                type_: signature,
                 body: mention(hole),
             };
             ask(checker.define_question(member, (declaration, Source::Written))).await?;
             Ok(hole)
         }
     }
+}
+
+/// The type hole of `hole`, a hole `member`'s attempt made with one.
+fn type_of(world: &Elaborating<'_>, member: Member, hole: Cell) -> Result<Cell, Refusal> {
+    world
+        .hole(hole)
+        .and_then(|entry| entry.type_)
+        .ok_or_else(|| world.world.member_fault(member, Wrong::Malformed))
 }

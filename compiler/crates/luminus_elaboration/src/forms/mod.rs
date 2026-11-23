@@ -52,7 +52,7 @@ impl NodeForm {
     /// The name a definition counted apart is reported by.
     pub fn name(self) -> &'static str {
         match self.reading {
-            Reading::Value => self.kind.name(),
+            Reading::Value | Reading::Inferred => self.kind.name(),
             Reading::Signature => match self.kind {
                 NodeKind::Function => "Function as a signature",
                 NodeKind::Type => "Type as a signature",
@@ -71,6 +71,8 @@ impl NodeForm {
             (K::SelfType, Reading::Value) => TypeId::of::<types::SelfTypeForm>(),
             (K::Function, Reading::Signature) => TypeId::of::<functions::FunctionSignature>(),
             (K::Function, Reading::Value) => TypeId::of::<functions::FunctionValue>(),
+            (K::Marked, Reading::Signature) => TypeId::of::<functions::MarkedSignature>(),
+            (K::Marked, Reading::Value) => TypeId::of::<functions::MarkedValue>(),
             (K::Block, Reading::Value) => TypeId::of::<functions::BlockForm>(),
             (K::Name, Reading::Value) => TypeId::of::<mentions::NameForm>(),
             (K::SelfValue, Reading::Value) => TypeId::of::<mentions::SelfValueForm>(),
@@ -150,7 +152,11 @@ impl<'b> Elaborating<'b> {
         };
         NodeForm {
             kind: self.syntax.statements[statement as usize].kind(node),
-            reading,
+            // A value whose type is found from it is a value to its form.
+            reading: match reading {
+                Reading::Inferred => Reading::Value,
+                reading => reading,
+            },
         }
     }
 
@@ -246,6 +252,7 @@ pub(crate) fn binders<'w, 'b>(
                 "a binder with a default, given back or variadic",
             )));
         };
+        let (mark, constant, declared_type) = binder_marked(at.statement, declared_type);
         let (_, type_) = part(
             at,
             (declared_type, Reading::Value),
@@ -260,8 +267,8 @@ pub(crate) fn binders<'w, 'b>(
             luminus_terms::Binder {
                 type_,
                 name: Some(checker.growing().name(text)),
-                mark: None,
-                constant: false,
+                mark,
+                constant,
                 default: luminus_terms::Default::Written,
             },
             world,
@@ -270,6 +277,47 @@ pub(crate) fn binders<'w, 'b>(
         locals = world.locals_with(locals, &[Some(name)]);
     }
     Ok((written, scope, locals))
+}
+
+/// What the prefixes at the head of a binder's type `node` say of the
+/// binder (`language/theory.md`, Where marks are written): its class and
+/// whether it is a key, and the type under them. A mark on a sort, a
+/// `type` or a function is the type's own, and marks no binder.
+pub(crate) fn binder_marked(
+    statement: Statement<'_>,
+    node: Node,
+) -> (Option<luminus_terms::Class>, bool, Node) {
+    use luminus_syntax::Expression;
+    let Expression::Marked {
+        mark,
+        lowest: false,
+        constant,
+        operand,
+    } = statement.expression(node)
+    else {
+        return (None, false, node);
+    };
+    let own = matches!(
+        statement.expression(operand),
+        Expression::Sort | Expression::Type { .. } | Expression::Function { .. }
+    );
+    match own {
+        true => (None, false, node),
+        false => (mark.map(class_of), constant, operand),
+    }
+}
+
+/// The class a mark writes.
+pub(crate) fn class_of(mark: luminus_syntax::Mark) -> luminus_terms::Class {
+    use luminus_syntax::Mark;
+    use luminus_terms::Class;
+    match mark {
+        Mark::Free => Class::Free,
+        Mark::Linear => Class::Linear,
+        Mark::Ghost => Class::Ghost,
+        Mark::Tracked => Class::Tracked,
+        Mark::Proposition => Class::Proposition,
+    }
 }
 
 /// A kind hole: the kind of a function or a function type that writes no
