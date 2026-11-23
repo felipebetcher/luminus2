@@ -1540,6 +1540,16 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
          settled_at a (fun r -> same r (t pair [ t next [ lit 3 ]; b ]) (head b ret) (retn 2))));
       (20, eq (fun a b _ -> tell a (t pair [ t next [ lit 3 ]; b ])));
       (21, eq (fun a _ _ -> tell a (t pair [ lit 4; nat ]))) ], Answers 3;
+    "W1. a try's body reads ?a settled while a default of a later stage is still to choose: the try chooses it, then settles ?a at 4",
+    [ (10, attempt (giving 1 [ 50 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (lit 4) (retn 1) (retn 2))))
+             ret (fun _ -> retn 99));
+      (50, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
+    "W2. the same in an attempt that is no try, the default telling 4 where the first stage told next(3): settled at next(3)",
+    [ (10, holes 1 (fun _ -> attempt (giving 1 [ 20; 50 ] (fun hs ->
+                                 settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))))
+                               ret (fun _ -> retn 99)));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (50, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
     "F1. a read of whether ?a or ?b is filled goes on once a producer fills ?b",
     [ (10, giving 2 [ 20 ] (fun hs -> any_filled hs (head (List.nth hs 1) ret)));
       (20, eq (fun _ b _ -> tell b nat)) ], Answers 3;
@@ -1787,6 +1797,34 @@ let random_holes st inner =
           ret refuse_of)) ret (fun _ -> retn 99) in
     (name, (10, giving outer (List.map fst rules) body) :: rules @ inner_rules, None)
   end
+
+(* Random programs whose attempt's body reads a hole settled while
+   defaults of a later stage are still to choose: producers in the
+   attempt, of the first stage or the later one, tell holes values among
+   Nat, Bool, next(Nat) (which is Bool), List and Pair; the body reads the
+   hole settled and answers which value it is. *)
+let random_totals st =
+  let n = 3 in
+  let rec spec depth = match Random.State.int st (if depth = 0 then 4 else 6) with
+    | 0 -> Hole_ (Random.State.int st n) | 1 -> Atom nat | 2 -> Atom bool | 3 -> Atom 99
+    | 4 -> List_ (spec (depth - 1)) | _ -> Pair_ (spec (depth - 1), spec (depth - 1)) in
+  let rec built hs = function
+    | Atom 99 -> t next [ lit nat ] | Hole_ i -> List.nth hs i | Atom k -> lit k
+    | List_ x -> lst (built hs x) | Pair_ (a, b) -> t pair [ built hs a; built hs b ] in
+  let rec shown = function Atom 99 -> "next(Nat)" | Hole_ i -> show_spec (Hole_ i) | Atom k -> show_spec (Atom k)
+    | List_ x -> "List(" ^ shown x ^ ")" | Pair_ (a, b) -> "Pair(" ^ shown a ^ "," ^ shown b ^ ")" in
+  let producers = List.init (2 + Random.State.int st 2) (fun _ ->
+      (Random.State.bool st, List.init (1 + Random.State.int st 2) (fun _ -> (Random.State.int st n, spec 2)))) in
+  let rules = List.mapi (fun i (later, eqs) ->
+      ((if later then 50 else 20) + i,
+       given n (fun hs -> List.fold_right (fun (j, x) k -> tell (List.nth hs j) (built hs x) k) eqs (retn 0)))) producers in
+  let target = Random.State.int st n in
+  let answer r = same r (lit nat) (retn 1) (same r (lit bool) (retn 2) (same r (t next [ lit nat ]) (retn 3) (retn 4))) in
+  let body = attempt (giving n (List.map fst rules) (fun hs -> settled_at (List.nth hs target) answer)) ret (fun _ -> retn 99) in
+  let name = Printf.sprintf "%s; settled %s" (String.concat " | " (List.map (fun (later, eqs) ->
+      (if later then "later: " else "") ^ String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ shown x) eqs)) producers))
+      (show_spec (Hole_ target)) in
+  (name, (10, holes 1 (fun _ -> body)) :: rules)
 
 (* A program of the holes' store as a system, and a check of it: every
    order ends alike, decided, and as expected where something is. *)
@@ -2224,6 +2262,11 @@ let quick () =
   part "holes as a store of equations" (fun () -> List.iter check_holes holes_programs; List.length holes_programs);
   part "holes, random" (fun () -> random_holes_part 7 60);
   part "holes nested, random" (fun () -> random_nest_part 11 60);
+  part "holes settled beside defaults, random" (fun () ->
+      let st = Random.State.make [| 5 |] and saved = !cap in
+      cap := 5_000;
+      for _ = 1 to 60 do let name, rules = random_totals st in check_holes_opt (name, rules, None) done;
+      cap := saved; 60);
   List.iter (fun (name, confluent, roles) ->
       checking := confluent;
       part ("family " ^ name) (fun () -> let systems = product (defaults (roles ())) in List.iter check_system systems; List.length systems))

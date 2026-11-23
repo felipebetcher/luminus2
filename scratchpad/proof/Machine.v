@@ -157,8 +157,11 @@
      2. where its body answered `Refused d`, gives it;
      3. a trial whose body answered is kept, and a round whose answer
         moved starts again;
-     4. once the frame's body has answered, chooses its least item (the
-        least stage, then the earliest place in the text);
+     4. once the frame's body has answered, or waits only on a read of a
+        total (a fact read whole, or the value a hole is settled at),
+        chooses its least item (the least stage, then the earliest place
+        in the text): a body that waits so gives nothing more before it,
+        and the read is answered once no choice is left;
      5. is kept, where its body answered and nothing is open, blocked or
         left to choose inside it;
      6. else freezes a fact read whole, below;
@@ -1512,6 +1515,21 @@ Definition freeze (m : machine) g (c : nat) :=
   | _, _ => m
   end.
 
+(* A read of a total: a fact read whole, or the value a hole is settled
+   at. *)
+Definition reads_total (t : task) : bool :=
+  match prog_of t with
+  | Ask (Final f) _ => match whole (fact_code f) with Some _ => true | None => false end
+  | Ask (Ruled q _) _ => match role_of q with Settled => true | _ => false end
+  | _ => false
+  end.
+(* The body of [g] waits only on a read of a total: it can give nothing
+   more before the read is answered, and the read is answered once no
+   choice is left, so the group chooses its items before it. *)
+Definition body_reads_total (m : machine) g : bool :=
+  existsb (fun t => existsb (fun fr => match fr with MainOf g' => same_path g g' | _ => false end) (stack t)
+                    && reads_total t) (tasks m).
+
 (* The step of a settled group: open a trial, choose an item, be kept,
    freeze a fact read whole, or refuse one stuck group. *)
 Definition group_step (m : machine) g : option machine :=
@@ -1561,6 +1579,10 @@ Definition group_step (m : machine) g : option machine :=
           (* a block's group is the frame of a block without a try: it
              chooses its items, and its question answers once none is left *)
           | None, Block _ => or_else choose refuse
+          (* a body that waits only on a read of a total gives nothing more
+             before it: the group chooses its items, and freezes once none
+             is left *)
+          | None, (Frame | Try _) => if body_reads_total m g then or_else choose refuse else refuse
           | Some (Ok v), _ =>
               or_else choose (if negb (blocked || open) then Some (keep m g v) else refuse)
           | _, _ => refuse
