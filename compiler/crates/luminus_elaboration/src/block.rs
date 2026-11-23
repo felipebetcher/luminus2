@@ -80,10 +80,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
     }
     // A fault of the ends that names a member is the one error of its
     // statement: the ends are asked again over the members of the others.
-    loop {
-        let Err(refusal) = ask(checker.block_ends(stood.read(checker))).await else {
-            break;
-        };
+    while let Err(refusal) = ask(checker.block_ends(stood.read(checker))).await {
         let Some(member) = checker
             .fault_of(refusal)
             .and_then(|fault| fault.member)
