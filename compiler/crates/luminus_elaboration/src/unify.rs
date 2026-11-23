@@ -113,7 +113,8 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
 /// the least of: a kind, then a term, then another hole. Two terms are read
 /// together from the root, a node's tag, a hole's last, then what it
 /// holds of its own
-/// (a variable's level, the member a mention names, a sort's class, a
+/// (a variable's level, the member a mention names and, of two blocks,
+/// the blocks by their content (`Block::content_order`), a sort's class, a
 /// number, a field, a kind, an unknown's renaming), then how many parts
 /// it has and each part, the first first; the first difference decides,
 /// so two values that differ near the root are ordered there. What is
@@ -172,7 +173,16 @@ fn term_order(first: Term, second: Term, world: &Elaborating<'_>) -> Ordering {
                     Target::Own(member) => (0, member.index()),
                     Target::Imported(import) => (1, written.imported(import).1.index()),
                 };
-                member(a).cmp(&member(b))
+                // Members of two blocks are ordered by the blocks' content.
+                member(a).cmp(&member(b)).then_with(|| match (a, b) {
+                    (Target::Imported(a), Target::Imported(b)) => {
+                        luminus_terms::Block::content_order(
+                            written.imported(a).0,
+                            written.imported(b).0,
+                        )
+                    }
+                    _ => Ordering::Equal,
+                })
             }
             (Form::Sort(a, _), Form::Sort(b, _)) => a.cmp(&b),
             (
