@@ -899,14 +899,6 @@ pub(crate) enum InTable<'s> {
 }
 
 impl<'s> crate::elaboration::Elaboration<'s> {
-    /// The instance at a slot (`language/tokens.md`, The table of
-    /// instances). Only the module of the trait or of the former may
-    /// declare it (`definition.rs`, `state_instance`), and the one of the
-    /// two that reaches the other is the only one that can name both, so
-    /// the slot is read in the block in work, the file, and the modules of
-    /// the two: no other module may hold it. A failed instance with a type
-    /// keeps its slot, its member assumed at its declared type, so no
-    /// other instance takes its place. O(1) expected: three lookups.
     /// The block a key names by its address, of the file or of another
     /// module; none for zero, the block in work. O(1) expected.
     pub(crate) fn block_at(
@@ -923,43 +915,34 @@ impl<'s> crate::elaboration::Elaboration<'s> {
         names.blocks.get(place as usize)
     }
 
+    /// The instance at a slot (`language/tokens.md`, The table of
+    /// instances): one the block in work declared before the statement in
+    /// work, else what the blocks before it hold there
+    /// (`Names::instance_at`), where an instance of the block in work
+    /// whose type failed comes first among those that may be the one.
+    /// O(1) expected.
     pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
         if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
             return InTable::Declared(None, *member);
         }
         let names: &'s crate::names::Names = self.names;
-        if let Some((block, member)) = names.instances.get(&slot) {
-            return InTable::Declared(Some(block), *member);
+        let found = names.instance_at(self.program, slot);
+        if let crate::names::InstanceAt::Declared(block, member) = found {
+            return InTable::Declared(Some(block), member);
         }
         let own = |address: usize| address == 0 || names.holds(address);
-        let mut rests = None;
-        if own(slot.0.0) || own(slot.1.0) {
-            rests = self
-                .instances_failed
-                .first()
-                .map(|(name, _)| (*name, None))
-                .or(names
-                    .instances_failed
-                    .first()
-                    .map(|(name, failure)| (name.as_str(), Some(failure))));
+        if (own(slot.0.0) || own(slot.1.0))
+            && let Some((name, _)) = self.instances_failed.first()
+        {
+            return InTable::RestsOn(name, None);
         }
-        let program: &'s crate::names::Program = self.program;
-        for address in [slot.0.0, slot.1.0] {
-            if own(address) {
-                continue;
+        match found {
+            crate::names::InstanceAt::RestsOn(name, failure) => {
+                InTable::RestsOn(name, Some(failure))
             }
-            if let Some((found, failed)) = program.instance(address, slot) {
-                if let Some((block, member)) = found {
-                    return InTable::Declared(Some(block), *member);
-                }
-                rests = rests.or(failed
-                    .first()
-                    .map(|(name, failure)| (name.as_str(), Some(failure))));
+            crate::names::InstanceAt::Declared(..) | crate::names::InstanceAt::Absent => {
+                InTable::Absent
             }
-        }
-        match rests {
-            Some((name, failure)) => InTable::RestsOn(name, failure),
-            None => InTable::Absent,
         }
     }
 }

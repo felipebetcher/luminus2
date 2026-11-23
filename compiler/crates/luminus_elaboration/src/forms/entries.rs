@@ -140,6 +140,14 @@ pub(crate) fn callee_of_kind(kind: Kind) -> Callee {
     }
 }
 
+/// What fills a binder of a call: the node of an entry, or a term the
+/// elaborator wrote, as the operands of an operator.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Given {
+    Node(Node),
+    Term(Term),
+}
+
 /// The application of `called` to an argument for each binder of its
 /// type, written for the node of `at`: the `entries` of the node fill the
 /// binders from the one at `reached` on, read as `callee` and `one` say,
@@ -160,9 +168,9 @@ pub(crate) fn applied<'w, 'b>(
             false => Err(at.fault(world, Wrong::Entries(EntriesWrong::Count))),
         };
     };
-    // What is read of the binders before the holes are made: whether each
-    // has a default `= e`, and the entry of each the entries reach.
-    let (defaults, filled) = {
+    // The entry of each binder the entries reach, read before the holes
+    // are made.
+    let given = {
         let binders: Vec<_> = type_.binders(checker).collect();
         let signs: Vec<Sign<'_>> = binders
             .iter()
@@ -180,20 +188,82 @@ pub(crate) fn applied<'w, 'b>(
                     Place::Name(name) => at.fault_at_token(world, name, wrong),
                 }
             })?;
-        let defaults = binders
-            .iter()
-            .map(|(binder, _)| matches!(binder.default, Default::Given(_)));
-        (Array::of(defaults, world), Array::of(filled, world))
+        let before = std::iter::repeat_n(None, reached as usize);
+        Array::of(
+            before.chain(filled.into_iter().map(|entry| entry.map(Given::Node))),
+            world,
+        )
     };
+    arguments_written((at, acting), (called.term, type_, given), world).await
+}
+
+/// The application of `called` to `given`, terms the elaborator wrote for
+/// the node of `at`, each with a name: each fills the binder of its name,
+/// and else the next binder written, in order, as a call of the function
+/// with the names of its operands is placed (`language/tokens.md`,
+/// Operators); each binder they do not fill is left out.
+#[waits]
+pub(crate) fn applied_to<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (called, given): (Called, Array<(&'static str, Term)>),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let Some(type_) = called.type_ else {
+        return Err(at.fault(world, Wrong::Entries(EntriesWrong::Count)));
+    };
+    let given = {
+        let binders: Vec<_> = type_.binders(checker).collect();
+        let mut filled: Vec<Option<Given>> = vec![None; binders.len()];
+        let mut by_place = Vec::new();
+        for &(name, term) in given.read(world) {
+            match binders.iter().position(|&(_, named)| named == Some(name)) {
+                Some(position) if filled[position].is_none() => {
+                    filled[position] = Some(Given::Term(term));
+                }
+                _ => by_place.push(term),
+            }
+        }
+        let mut by_place = by_place.into_iter();
+        for (slot, (binder, _)) in filled.iter_mut().zip(&binders) {
+            if slot.is_none() && binder.default == Default::Written {
+                *slot = by_place.next().map(Given::Term);
+            }
+        }
+        if by_place.next().is_some() {
+            return Err(at.fault(world, Wrong::Entries(EntriesWrong::Count)));
+        }
+        Array::of(filled, world)
+    };
+    arguments_written((at, acting), (called.term, type_, given), world).await
+}
+
+/// `callee`, of the function type `type_`, applied to an argument for each
+/// of its binders, written for the node of `at`: what `given` fills each
+/// with, and a binder it fills with nothing left out, with its default
+/// `= e` an action of the last stage.
+#[waits]
+fn arguments_written<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (callee, type_, given): (Term, CalleeType, Array<Option<Given>>),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let defaults = Array::of(
+        type_
+            .binders(checker)
+            .map(|(binder, _)| matches!(binder.default, Default::Given(_))),
+        world,
+    );
     let mut arguments: Array<Term> = Array::new();
     for index in indices(0..defaults.len()) {
-        let entry = index
-            .checked_sub(reached as usize)
-            .and_then(|field| filled.read(world)[field]);
         // `_` in the place of a binder asks for it at this call, as `= _`
         // would: it is left out, and takes no default.
-        let argument = match entry {
-            Some(node) if matches!(at.statement.expression(node), Expression::Hole) => {
+        let argument = match given.read(world)[index] {
+            Some(Given::Term(term)) => term,
+            Some(Given::Node(node))
+                if matches!(at.statement.expression(node), Expression::Hole) =>
+            {
                 left_out(
                     (at, acting),
                     (at.node, index as u32),
@@ -202,7 +272,7 @@ pub(crate) fn applied<'w, 'b>(
                 )
                 .await?
             }
-            Some(node) => {
+            Some(Given::Node(node)) => {
                 part(
                     (at, acting),
                     (node, Reading::Value),
@@ -232,7 +302,7 @@ pub(crate) fn applied<'w, 'b>(
     // The callee's type is a function type: a call of one with no binder
     // is an application with no argument, not the callee.
     let written = checker.growing();
-    Ok(written.application(called.term, arguments.read(world)))
+    Ok(written.application(callee, arguments.read(world)))
 }
 
 /// Where a fault of the entries stands: at a node, or at the name of an

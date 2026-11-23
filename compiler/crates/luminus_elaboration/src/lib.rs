@@ -37,6 +37,7 @@ mod holes;
 mod marks;
 mod measure;
 mod rename;
+mod table;
 mod unify;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
@@ -96,6 +97,8 @@ pub struct Elaborating<'b> {
     kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Cell)>,
     /// What each `Give` carries (`holes.rs`).
     givings: Interned<holes::Giving>,
+    /// What each item of the table of instances carries (`table.rs`).
+    table_items: Interned<(Cell, u32, luminus_syntax::Node, holes::Locals)>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
     term_defaults: Interned<(
@@ -136,6 +139,7 @@ impl<'b> Elaborating<'b> {
             elaborations: Interned::new(),
             defaults: Interned::new(),
             term_defaults: Interned::new(),
+            table_items: Interned::new(),
             givings: Interned::new(),
             kinds: Interned::new(),
             members_read: Interned::new(),

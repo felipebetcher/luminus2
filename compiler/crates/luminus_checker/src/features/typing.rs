@@ -121,20 +121,70 @@ pub fn same_solutions<'w, 'b>(
     }
 }
 
-/// The member at the head of `type_`, read at its weak head where `at`
-/// stands, with the source it is of, where the head is a `type` applied
-/// to its arguments; none otherwise. A head that is a hole waits on it.
+/// The former at the head of `type_`, read at its weak head where `at`
+/// stands, with the source it is of: a `type`, or an `external` that
+/// gives a sort, applied to its arguments; none otherwise. A head that is
+/// a hole waits on it.
 #[waits]
 pub fn type_former<'w, 'b>(
     at: Asked,
     type_: crate::values::Value,
     world: &'w World<'b>,
 ) -> Result<Option<crate::values::Global>, Refusal> {
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let head = crate::features::weak_head(at, type_, world).await?;
-    Ok(match world.store.node(head) {
-        Node::Rigid { global, .. } => Some(global),
+    let store = &world.store;
+    let global = match store.node(head) {
+        Node::Rigid { global, .. } => return Ok(Some(global)),
+        Node::Waits {
+            head: crate::values::Head::Global(global, _),
+            spine,
+        } if store
+            .eliminations(spine)
+            .iter()
+            .all(|elimination| matches!(elimination, crate::values::Elimination::Apply(_))) =>
+        {
+            global
+        }
+        _ => return Ok(None),
+    };
+    let declared = here
+        .reader()
+        .declaration(global)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    Ok(match declared {
+        Some((luminus_terms::Declaration::External { .. }, _)) => Some(global),
         _ => None,
     })
+}
+
+/// The slot of the table of instances `type_` is at, read where `at`
+/// stands (`language/tokens.md`, The table of instances): the former at
+/// its head, which is the trait, and the former at the head of its first
+/// argument; none where either head is no former. Each head that is a
+/// hole waits on it.
+#[waits]
+pub fn slot_at<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Option<(crate::values::Global, crate::values::Global)>, Refusal> {
+    let Some(trait_) = type_former(at, type_, world).await? else {
+        return Ok(None);
+    };
+    let head = crate::features::weak_head(at, type_, world).await?;
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let Some(argument) = here
+        .reader()
+        .applied(head)
+        .and_then(|(_, _, arguments)| arguments.first().copied())
+    else {
+        return Ok(None);
+    };
+    Ok(type_former(at, argument, world)
+        .await?
+        .map(|former| (trait_, former)))
 }
 
 /// What `type_` is to a number written at it, read at its weak head where
@@ -340,6 +390,18 @@ impl World<'_> {
     ) -> Option<u32> {
         let constructors = self.source(former.source).constructors(former.member);
         Some(constructors.iter().position(|&each| each == member)? as u32)
+    }
+
+    /// `member` of `block`, a block the run admitted, as a value names it.
+    pub fn imported_global(
+        &self,
+        block: &std::sync::Arc<luminus_terms::Block>,
+        member: luminus_terms::Member,
+    ) -> crate::values::Global {
+        crate::values::Global {
+            source: self.store.source(block),
+            member,
+        }
     }
 
     /// The block a source of another block reads, where it is one.
