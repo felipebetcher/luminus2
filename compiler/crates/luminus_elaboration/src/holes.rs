@@ -145,16 +145,28 @@ impl RuleValue for Elaborate {
 
 impl Elaborating<'_> {
     /// What a hole stands for, said in full: the type of what, read
-    /// through each type hole.
+    /// through each type hole and each prune. A loop down the chain.
     pub(crate) fn stands_said(&self, stands: Stands) -> String {
-        match stands {
-            Stands::TypeOf(of) => format!("TypeOf({})", self.stands_said(*self.stands.get(of))),
-            Stands::Unwritten { of, .. } => {
-                format!("Unwritten({})", self.stands_said(*self.stands.get(of)))
-            }
-            Stands::PrunedFrom(of) => {
-                format!("PrunedFrom({})", self.stands_said(*self.stands.get(of)))
-            }
+        let mut around = Vec::new();
+        let mut stands = stands;
+        loop {
+            stands = match stands {
+                Stands::TypeOf(of) => {
+                    around.push("TypeOf");
+                    *self.stands.get(of)
+                }
+                Stands::Unwritten { of, .. } => {
+                    around.push("Unwritten");
+                    *self.stands.get(of)
+                }
+                Stands::PrunedFrom(of) => {
+                    around.push("PrunedFrom");
+                    *self.stands.get(of)
+                }
+                _ => break,
+            };
+        }
+        let said = match stands {
             Stands::Node {
                 statement, node, ..
             } => format!(
@@ -170,7 +182,11 @@ impl Elaborating<'_> {
                 self.syntax.statements[statement as usize].node_text(call)
             ),
             stands => format!("{stands:?}"),
-        }
+        };
+        around
+            .iter()
+            .rev()
+            .fold(said, |inner, what| format!("{what}({inner})"))
     }
 
     /// What a hole a pruned one was pruned from stands for.

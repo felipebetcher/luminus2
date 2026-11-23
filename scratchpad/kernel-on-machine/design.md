@@ -1110,13 +1110,41 @@ engine's layers in every answer.
   checker reads it where a call is opened (`computation.rs`,
   `goes_down_on_a_piece`), so `spend(n, fuel)` compared with `.Zero` ends
   (`tests/termination/fuel.lus`, `stuck`).
-- **The call form does not read its callee's binders**, so a call that
-  leaves out one with a default writes too few arguments: most of what
-  the core refuses where today stands (`Equal(m, l)`, `Malformed` at the
-  call).
 - **`self` in a function inside a body** names that function, which
   needs a binding that calls itself (a join point): such a function is
   counted apart, as one with a label or with no result.
+
+**Found writing the entries of a call** (`explore/core-entries`, the
+first mechanism of 8.4, `forms/entries.rs`).
+- **Its boundary.** It places the entries of a call or a constructor on
+  the binders of the callee's type, which the form asks of the checker
+  where nothing runs, and gives every binder a hole; a default `= e` is
+  an action of the last stage. It writes binders declared with `= _` and
+  `= e`. Not in it: a call of the function of an operation on two
+  operands, a form chosen by the role (mechanism 2), counted apart; an
+  argument that gives a new value, which today binds in front of its
+  statement (mechanism 6), refused by the checker as `NewValueInside`; the
+  stages between unification and the default, whose binders the measure
+  counts apart where a member is stuck first on one.
+- **Unify filled a kind hole and returned**, so two function types whose
+  kinds met at a hole compared no binder and no result; the pair is read
+  again.
+- **An attempt was kept with a hole it made open** where nothing inside
+  waited on it, and the member read it after, so the block hung. Each
+  member's attempt reads its terms through before it ends.
+- **A rule read its own member's `Signature`** to learn whether the
+  function type was a constructor's (`defaults_stand`); the property now
+  travels in the question, `Asked::whole`, as the whole body did.
+- **The check that a constructor's field default does not run reads the
+  class of the constructor's own type**, which reads every constructor's
+  signature, its own among them, inside its own signature attempt: the
+  block is stuck (`elaboration/default_fields.lus`, `Kept`, `Found`;
+  `calls.lus` and `messages.lus`, `Tagged`). As positivity, it belongs at
+  the block's end; not moved yet.
+- **A callee's type that is a function type only through a rule of
+  computation** is not read as one by the checker in the core
+  (`computation/polymorphic.lus`, `called`): it was `Malformed` before,
+  and is the form's LUS2010 now.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
