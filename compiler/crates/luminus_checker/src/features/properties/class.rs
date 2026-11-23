@@ -212,6 +212,16 @@ impl TypeClass {
             Class::Tracked | Class::Ghost => true,
         }
     }
+
+    /// Whether a mark written inside a type changes how a value of the
+    /// type is held at some instance: it holds the value otherwise than
+    /// the class does, or the type cannot have it. `ghost Natural` and
+    /// `free u64` change nothing; `ghost T` with `T: Type` does.
+    pub(crate) fn changed_by(self, mark: Class) -> bool {
+        let marked = self.marked(Some(mark));
+        (marked.in_program, marked.used_once) != (self.in_program, self.used_once)
+            || !self.takes(mark)
+    }
 }
 
 impl Reader<'_, '_> {

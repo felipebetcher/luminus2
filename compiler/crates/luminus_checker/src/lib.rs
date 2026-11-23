@@ -86,6 +86,7 @@ pub use crate::features::block::{
     levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
+pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::typing::{
     CalleeType, builds_erased, callee_default, callee_type, same_solutions, type_former,
     typed_alone, value_at,
@@ -253,6 +254,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
             feature
                 .answer(properties::of_type)
                 .answer(properties::fits)
+                .answer(properties::inside::mark_inside)
                 .answer(properties::positivity::constructed)
                 .answer(properties::positivity::positive)
                 .answer(properties::proofs::reads_proof)
