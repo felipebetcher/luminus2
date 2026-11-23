@@ -2133,6 +2133,25 @@ search catch it.
       `Fact: Ord` are order-free by convention, checked in tests. *Type:*
       a join of an unordered pair; a fact's order by a key of its
       content.
+    - **The form of a term still being written.** A rule of the checker
+      that reads a term as written, where the elaborator writes a hole,
+      sees the hole and not what it stands for: termination twice
+      (`form_through`), an action's name given to a constructor
+      (`held_as_name`); `calls_through` and other reads of a term's
+      syntax remain. *Verdict.* *Type:* the form of a term the checker
+      is given is read through its holes, and the raw form only by the
+      walks that write it.
+    - **A clock that sees what the block decides at its end.** A clock
+      read inside a member's attempt that sees the actions, the kinds
+      or the block whole waits on a statement told only once every
+      attempt has ended, and hangs it (`Clock::kind_found` was one).
+      *Type:* the clock of an attempt is a type of its own, which no
+      reading of the block's end takes.
+    - **The scope of the kernel of today.** The engine's verbs of scope
+      (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
+      `ask_on`, `Uses`) serve the kernel of today alone; they go with it
+      at step 8.5. Until then the structure test holds that only
+      `luminus_kernel` calls them, so nothing new comes to rest on them.
 
 #### D. The memory
 
