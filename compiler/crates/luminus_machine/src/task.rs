@@ -364,7 +364,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
                 // A settled read is answered by the space that settles the
                 // hole (`freezing.rs`).
-                Verb::Ask(Asking::Settled(hole)) => {
+                Verb::Ask(Asking::Settled(_, hole)) => {
                     Some(Wait::Fact(self.final_waits(task.space, hole.cell())))
                 }
                 Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
@@ -1270,7 +1270,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.note(id, Event::Force(slot, reading));
                 self.stays(id, Reply::Read(Ok(reading)));
             }
-            Asking::Settled(_) => unreachable!("a settled read waits for its space to answer it"),
+            Asking::Settled(..) => unreachable!("a settled read waits for its space to answer it"),
             // A hole as it is: the value it leads to now, or none (Machine.v
             // `AsItIs`). Only an action reads it, and an action's run is no
             // record.

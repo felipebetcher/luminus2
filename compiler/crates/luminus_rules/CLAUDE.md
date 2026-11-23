@@ -34,7 +34,8 @@ What a feature is written against, and all it sees of the engine:
   says it is, its description, which `description` reads, and which
   lives and dies with the hole), `at_least`, `final_value`,
   `settled_value` (the value a hole is settled at, the same in every
-  order; it, `as_it_is` and `any_filled` name a `Hole`, a cell that is
+  order, or none where nothing is left to give it one: it takes what
+  acts; it, `as_it_is` and `any_filled` name a `Hole`, a cell that is
   one, so none waits on a name),
   `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
   its steps are taken in; a block's question names its try's,

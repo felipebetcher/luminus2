@@ -422,10 +422,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The decision of a barrier, settled, the first that applies: the
     /// least choice inside it runs; else every fact read whole and every
     /// settled value its tasks wait to read is frozen, and the readers go
-    /// on; else the stuck space earliest in the text inside it is refused
-    /// (Machine.v `barrier_step`). It always has one.
+    /// on; else the earliest settled read of a hole with no value answers
+    /// that it is open; else the stuck space earliest in the text inside it
+    /// is refused (Machine.v `barrier_step`). It always has one.
     fn barrier_step(&mut self, space: SpaceId) -> bool {
-        if !self.choose(space) && !self.freeze(space) {
+        if !self.choose(space) && !self.freeze(space) && !self.answer_open(space) {
             self.refuse_stuck(space);
         }
         true

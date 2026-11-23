@@ -47,7 +47,9 @@ it is, and says where it replaces a scan of the machine by a structure
   a barrier's, a block's try, its space where it has none, or a trial,
   one decision at a time: the least choice inside it runs, whatever the
   bodies inside wait on; else every total its tasks wait to read is
-  frozen at once (`freezing.rs`); else the stuck space earliest in the
+  frozen at once (`freezing.rs`); else the earliest read of a hole's
+  settled value whose hole leads to no value answers that it is open,
+  "not proved" to a decider; else the stuck space earliest in the
   text is refused, logging what each task waited on under the block whose
   work the task's space is. A body a trial took answers its attempt only
   from the attempt.

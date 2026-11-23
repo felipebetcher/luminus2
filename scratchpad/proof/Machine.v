@@ -187,7 +187,13 @@
      2. else every fact read whole and every hole's settled value a task
         inside it waits to read is frozen, all at once, and the readers
         go on (below);
-     3. else the stuck group earliest in the text among those inside it
+     3. else the read of a hole's settled value whose hole leads to no
+        value, the earliest in the text inside it, answers that the hole
+        is open: "not proved" to a decider. It comes after the freeze,
+        since the readers a freeze lets go on propagate, and may still
+        give the hole a value; it is the same read as the freeze's, which
+        answers it where the hole has one;
+     4. else the stuck group earliest in the text among those inside it
         with nothing open inside (a trial counts whole), or itself where
         none is open, is refused. What that group's tasks waited on goes
         to the log.
@@ -1559,6 +1565,23 @@ Definition freeze (m : machine) (e : list nat * nat) :=
   | _, _ => m
   end.
 
+(* [t], inside [g], waits to read the value a hole made inside [g] is
+   settled at, and the hole leads to none: once no choice and no freeze is
+   left, the read answers that it is open, "not proved" to a decider. *)
+Definition reads_open (m : machine) g (t : task) : bool :=
+  match prog_of t with
+  | Ask (Ruled q [x]) _ =>
+      match role_of q with
+      | Settled =>
+          is_hole x &&
+          existsb (fun y => within m y g && negb (is_round m y) && made_here m y (hole_key x)
+                            && match settled_value m y x with Some _ => false | None => true end)
+                  (chain m (group_of t))
+      | _ => false
+      end
+  | _ => false
+  end.
+
 (* A barrier: a block's try, or its group where it has none; or a trial,
    which holds its frame's work under what its opener chose, and decides
    for it until it ends, so nothing of the frame is decided beside it. *)
@@ -1602,8 +1625,10 @@ Definition own_step (m : machine) g : option machine :=
 (* The decision of a block's barrier, settled, the first that applies:
    the least choice inside it, by stage and then place, runs; else every
    fact read whole and every hole's settled value its tasks wait to read
-   is frozen, and their readers go on; else the stuck group earliest in
-   the text inside it is refused. Each reads an absence: no choice before
+   is frozen, and their readers go on; else the settled read of a hole
+   that leads to no value, the earliest in the text, answers that the hole
+   is open; else the stuck group earliest in the text inside it is
+   refused. Each reads an absence: no choice before
    it, nothing more to tell, nothing to wake. *)
 Definition barrier_step (m : machine) g : option machine :=
   let ins e := within m (fst (fst e)) g in
@@ -1617,9 +1642,20 @@ Definition barrier_step (m : machine) g : option machine :=
                      (tasks m) with
       | e :: es => Some (fold_left freeze (e :: es) m)
       | [] =>
-          match least (fun a b => earlier a b) (stuck_inside m g) with
-          | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
-          | None => None
+          match least_at (fun t => within m (group_of t) g && reads_open m g t) before_opener (tasks m) with
+          | Some i =>
+              match nth_error (tasks m) i with
+              | Some t => match prog_of t with
+                          | Ask _ k => Some (replace m i [stays t (k (Refused 0))])
+                          | _ => None
+                          end
+              | None => None
+              end
+          | None =>
+              match least (fun a b => earlier a b) (stuck_inside m g) with
+              | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
+              | None => None
+              end
           end
       end
   end.

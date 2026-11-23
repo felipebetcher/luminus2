@@ -101,7 +101,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 (self.whole(fact).is_some() && self.waits(id) == Some(Wait::Fact(fact)))
                     .then_some(fact)
             }
-            State::Perform(Verb::Ask(Asking::Settled(hole))) => self
+            State::Perform(Verb::Ask(Asking::Settled(_, hole))) => self
                 .settled_value(self.task(id).space, hole.cell())
                 .map(|_| Fact::Made(hole.cell())),
             _ => None,
@@ -176,10 +176,57 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             }
             self.space_mut(space).whole_readers.remove(&id);
-            self.note(id, Event::Unkept);
-            self.task_mut(id).state = State::Resume(Reply::Answer(Ok(value)));
-            self.ready(id);
+            self.answer_total(id, Some(value));
         }
+        true
+    }
+
+    /// The reader of a total goes on with what it read: a fact read whole
+    /// its value, a settled read the value or, where the hole leads to
+    /// none, none.
+    fn answer_total(&mut self, id: TaskId, value: Option<ValueId>) {
+        self.note(id, Event::Unkept);
+        let reply = match self.task(id).state {
+            State::Perform(Verb::Ask(Asking::Settled(..))) => Reply::Read(Ok(value)),
+            _ => Reply::Answer(Ok(value.expect("a fact read whole has a value"))),
+        };
+        self.task_mut(id).state = State::Resume(reply);
+        self.ready(id);
+    }
+
+    /// The step of a barrier with no choice and no freeze left: the read of
+    /// a hole's settled value inside it whose hole leads to no value, the
+    /// earliest in the text, answers that it is open, "not proved" to a
+    /// decider (Machine.v `reads_open`). It comes after every freeze, whose
+    /// readers propagate and may still give the hole a value. False where
+    /// there is none.
+    pub(crate) fn answer_open(&mut self, barrier: SpaceId) -> bool {
+        let open = self.tasks_within(barrier).into_iter().filter(|id| {
+            let State::Perform(Verb::Ask(Asking::Settled(_, hole))) = self.task(*id).state else {
+                return false;
+            };
+            self.chain(self.task(*id).space)
+                .into_iter()
+                .find(|space| {
+                    !matches!(self.space(*space).kind, SpaceKind::Round { .. })
+                        && self.made_here(*space, Fact::Made(hole.cell()))
+                })
+                .is_some_and(|space| {
+                    self.within(space, barrier) && self.settled_value(space, hole.cell()).is_none()
+                })
+        });
+        let Some(earliest) = open.reduce(|least, other| {
+            let (a, b) = (self.task(other), self.task(least));
+            let earlier = self.names.earlier(a.context.place, b.context.place)
+                || (self.names.same_place(a.context.place, b.context.place)
+                    && self
+                        .names
+                        .earlier(self.space(a.space).name, self.space(b.space).name));
+            if earlier { other } else { least }
+        }) else {
+            return false;
+        };
+        self.answer_total(earliest, None);
         true
     }
 

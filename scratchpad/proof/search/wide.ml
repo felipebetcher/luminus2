@@ -1460,6 +1460,9 @@ let any_filled (xs : named list) (k : built) : built =
 (* The value [x] is settled at, once nothing in the group that made it can
    move. *)
 let settled_at (x : named) k = ask (fun d -> QSettled (x d)) k refuse_of
+(* The value [x] is settled at, given to [k]; or, where no choice and no
+   freeze is left and it leads to none, [open_]: "not proved". *)
+let settled_or (x : named) k (open_ : built) = ask (fun d -> QSettled (x d)) k (fun _ -> open_)
 (* What [x] leads to now, given to [filled]; or, where it is open,
    [open_]. *)
 let as_it_is (x : named) (filled : named -> built) (open_ : built) : built =
@@ -1839,6 +1842,15 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b nat));
       (23, on (fun a b c -> any_filled [ a; b ]
                  (as_it_is a (fun _ -> tell c nat (retn 0)) (tell c bool (retn 0))))) ], Differs;
+    (* "Not proved" (Machine.v, `reads_open`): a settled read of a hole
+       that leads to no value answers that it is open, once no freeze is
+       left. *)
+    "N1. a decider reads ?n settled, which nothing tells: not proved, 2",
+    [ (10, giving 1 [] (fun hs -> settled_or (List.nth hs 0) (fun _ -> retn 1) (retn 2))) ], Answers 2;
+    "N2. a reader of ?a settled tells ?b what it read; a decider of ?b, open at the first freeze, reads it at the second: Nat",
+    [ (10, giving 2 [ 20; 24 ] (fun hs -> settled_or (List.nth hs 1) ret (retn 2)));
+      (20, eq (fun a _ _ -> tell a nat));
+      (24, on (fun a b _ -> settled_at a (fun v -> tell b v (retn 0)))) ], Answers 3;
     "C6. a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: the body answers its attempt only from it, so it is as if the second never ran, refused as stuck",
     [ (10, giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
       (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));

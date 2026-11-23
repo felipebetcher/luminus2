@@ -214,10 +214,13 @@ pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
 }
 
 /// The value `hole` is settled at (`Asking::Settled`): what a term is
-/// written with once its holes are decided, the same in every order.
-pub fn settled_value<V: Value>(hole: crate::Hole) -> Once<V> {
-    once(Verb::Ask(Asking::Settled(hole)), |reply| {
-        V::of(answer(reply).expect("a settled value is no refusal"))
+/// written with once its holes are decided, the same in every order; or
+/// none, where it leads to no value once nothing is left to choose or
+/// freeze: "not proved" to a decider. It reads an absence, so only what
+/// acts makes it, with what the engine handed it (`Acting`).
+pub fn settled_value<V: Value>(acting: Acting, hole: crate::Hole) -> Once<Option<V>> {
+    once(Verb::Ask(Asking::Settled(acting, hole)), |reply| {
+        read::<V>(reply).expect("a settled value is read")
     })
 }
 

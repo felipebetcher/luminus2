@@ -448,9 +448,9 @@ enum Waiting {
 #[derive(Clone, Copy)]
 enum Reads {
     Value,
-    /// A hole as it is: its value, or, open, the refusal Machine.v gives,
-    /// whose data is 0.
-    AsItIs,
+    /// A hole as it is or settled: its value, or, open, the refusal
+    /// Machine.v gives, whose data is 0.
+    Lead,
     Done,
     Cell,
     Count,
@@ -666,8 +666,8 @@ impl Interpreter<'_> {
                         Ok(Code::of_option(found.map(Code::of)))
                     }
                     (Reads::CodeOf, Reply::Read(Err(refusal))) => Err(Code::of_refusal(refusal)),
-                    (Reads::AsItIs, Reply::Read(Ok(Some(value)))) => Ok(Code::of(value)),
-                    (Reads::AsItIs, Reply::Read(Ok(None))) => Err(Code::number(0)),
+                    (Reads::Lead, Reply::Read(Ok(Some(value)))) => Ok(Code::of(value)),
+                    (Reads::Lead, Reply::Read(Ok(None))) => Err(Code::number(0)),
                     (_, reply) => unreachable!("an ask is answered as it reads: {reply:?}"),
                 };
                 match read {
@@ -882,12 +882,13 @@ impl Interpreter<'_> {
                     QuestionName::AnyFilled(_) => unreachable!("read above"),
                     QuestionName::Settled(named) => (
                         Asking::Settled(
+                            Acting::raw(),
                             value(read, named)
                                 .hole()
                                 .and_then(Cell::hole)
                                 .expect("the search reads a settled value of a hole"),
                         ),
-                        Reads::Value,
+                        Reads::Lead,
                     ),
                     QuestionName::AsItIs(named) => (
                         Asking::AsItIs(
@@ -897,7 +898,7 @@ impl Interpreter<'_> {
                                 .and_then(Cell::hole)
                                 .expect("the search reads a hole as it is"),
                         ),
-                        Reads::AsItIs,
+                        Reads::Lead,
                     ),
                 };
                 (
