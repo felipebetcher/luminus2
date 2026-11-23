@@ -711,7 +711,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         {
             return self.answered_in_place(id, passed);
         }
-        let place = self.names.advance(frame.asker.place);
+        // A requirement set apart whose rule returned stands where it was
+        // required, before its requirer, which went on at the place after:
+        // what is left of it, the check of its answer, is its own, and in
+        // the order of the source it comes before what its requirer does
+        // next. Nothing it does there makes a name.
+        let place = match (task.frames.is_empty(), task.bottom) {
+            (true, Bottom::Requirement { .. }) => frame.asker.place,
+            _ => self.names.advance(frame.asker.place),
+        };
         let task = self.task_mut(id);
         task.context = Context {
             place,
