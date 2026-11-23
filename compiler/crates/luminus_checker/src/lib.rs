@@ -76,8 +76,9 @@ use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
 use crate::features::{
-    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
-    matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
+    actions, block, casts, constants, conversion, copies, decided, declarations, functions, known,
+    levels, matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing,
+    variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -88,6 +89,7 @@ use crate::table::LevelsTold;
 
 pub use crate::convert::Comparison;
 pub use crate::evaluate::Reader;
+pub use crate::features::actions::{ActionTold, ActionsToldSet, actions_told};
 pub use crate::features::answers::{Hold, held_where_asked};
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
@@ -254,6 +256,8 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
 pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
     NothingIn::new()
         .whole_fact::<LevelsTold>()
+        .whole_fact::<actions::ActionsTold>()
+        .fact::<actions::ActionsStated>()
         .fact::<member_facts::MemberFact>()
         .feature::<Typing, _>(|typing| typing.answer(typing::unread).answer(typing::check_by_type))
         .feature::<Conversion, _>(|feature| feature.answer(conversion::converts))

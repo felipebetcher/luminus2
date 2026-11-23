@@ -174,8 +174,15 @@ by path, and adding two is a merge.
   body against it. Its answer is what the block's analyses read.
 - The block's analyses are rules over its members' answers:
   - termination, over the mentions of the cycle;
-  - actions, the least set the rules allow over the cycle: a round,
-    started from "nothing acts";
+  - actions, the least set the rules allow over the cycle: each
+    member's attempt reads the members of the block as no action and
+    tells the block what it found, a fact read whole (its reason of its
+    own, the members it mentions where it runs, the members it read as
+    none); once the attempts have ended the block finds the least ranks
+    by one walk and states them, and asks again where they are stated
+    the questions of a member that read as none one found an action. A
+    round does not fit: the cycle goes through the checker's question of
+    a body, which assumes nothing of itself;
   - positivity, a round over the fields of the block's types;
   - levels: each fact a rule needs is told to the block, in the space
     where the rule runs (a fact `lower <= upper`, two mentions of one

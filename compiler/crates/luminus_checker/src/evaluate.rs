@@ -362,11 +362,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// Whether a definition unfolds for this reader (`World::unfolds`).
-    pub(crate) fn unfolds(self, global: Global) -> bool {
-        self.world.unfolds(self.clock, global)
-    }
-
     /// `function` given `arguments`.
     #[waits]
     pub fn apply<'a>(self, function: Value, arguments: &'a [Value]) -> Result<Value, Wrong> {

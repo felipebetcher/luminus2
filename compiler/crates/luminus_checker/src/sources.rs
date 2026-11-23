@@ -101,10 +101,6 @@ impl<'w> Frozen<'w> {
         self.block.form(term)
     }
 
-    pub(crate) fn acts(self, member: Member) -> Acts {
-        self.block.acts(member)
-    }
-
     pub(crate) fn termination(self, member: Member) -> Option<&'w Termination> {
         self.block.termination(member)
     }

@@ -318,7 +318,7 @@ impl Parts {
         Parts {
             uses: self.uses.join(world, other.uses),
             ends: self.ends.join(world, other.ends),
-            acting: self.acting.join(other.acting),
+            acting: self.acting.join(other.acting, world),
             asked: self.asked + other.asked,
             placed: self.placed + other.placed,
         }
@@ -405,7 +405,7 @@ pub(crate) fn absorb<'w, 'b>(
     Ok(Parts {
         uses,
         ends: ends.absorb(world, rest.ends),
-        acting: acting.join(rest.acting),
+        acting: acting.join(rest.acting, world),
         asked: count + rest.asked,
         placed: placed + rest.placed,
     })

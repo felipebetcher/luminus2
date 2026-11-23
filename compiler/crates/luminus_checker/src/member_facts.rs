@@ -13,10 +13,11 @@
 //! - **The one read of a declaration** (`Reader::declaration`): what the
 //!   clock lets the reader see, then the declaration. A block whose terms
 //!   are all written answers at once, from the world's table; the block
-//!   in work of the elaborator waits on the fact: `Body` where the reader
-//!   unfolds the member (`Reader::unfolds`), `Signature` elsewhere. A
-//!   computation reads it as a reply (`Wanted::Member`), a rule as the
-//!   fact's `Final`, through the one function that names the fact.
+//!   in work of the elaborator waits on the fact: `Body` where the clock
+//!   lets the reader unfold the member (`World::unfolds_on_clock`),
+//!   `Signature` elsewhere. A computation reads it as a reply
+//!   (`Wanted::Member`), a rule as the fact's `Final`, through the one
+//!   function that names the fact.
 //! - A cycle closes after its bodies are written, so no two bodies wait
 //!   on each other.
 //!
@@ -160,8 +161,8 @@ impl World<'_> {
     /// The one read of a declaration by a reader at `clock`, up to the
     /// wait: a member not declared yet on the clock has none; a member of
     /// the block in work of the elaborator waits on its fact, `Body` where
-    /// the reader unfolds it and `Signature` elsewhere; any other is read
-    /// at once.
+    /// the clock lets the reader unfold it and `Signature` elsewhere; any
+    /// other is read at once.
     pub(crate) fn reading(&self, clock: Clock, global: Global) -> Reading {
         let block = self.source(global.source);
         if global.source != Source::Work {
@@ -174,7 +175,7 @@ impl World<'_> {
             return Reading::Read(None);
         }
         if self.elaborating() {
-            return Reading::Waits(match self.unfolds(clock, global) {
+            return Reading::Waits(match self.unfolds_on_clock(clock, global) {
                 true => MemberFact::Body(global.member),
                 false => MemberFact::Signature(global.member),
             });
@@ -186,13 +187,14 @@ impl World<'_> {
         )
     }
 
-    /// Whether a definition unfolds for a reader at `clock`: one of the
-    /// block in work only once its cycle is whole on the clock, and a
-    /// lemma and an action never (`language/theory.md`, Lemmas; rule 6 of
-    /// Rules: a call of an action never reduces).
-    pub(crate) fn unfolds(&self, clock: Clock, global: Global) -> bool {
+    /// Whether the clock lets a definition unfold for a reader at
+    /// `clock`, whatever it states of being an action
+    /// (`Reader::unfolds_now`): one of the block in work only once its cycle
+    /// is whole on the clock, and a lemma never (`language/theory.md`,
+    /// Lemmas).
+    pub(crate) fn unfolds_on_clock(&self, clock: Clock, global: Global) -> bool {
         let block = self.source(global.source);
-        if block.gives_proof(global.member) || block.acts(global.member).is_action() {
+        if block.gives_proof(global.member) {
             return false;
         }
         if global.source != Source::Work {

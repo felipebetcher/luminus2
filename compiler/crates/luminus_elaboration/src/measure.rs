@@ -208,10 +208,9 @@ fn conducted(
     };
     let said = world.world().members_said(elaborated).to_vec();
     let kinds = kinds_found(&machine);
-    let levels = world.world().elaborated_levels(elaborated);
     let frozen = freeze(
         &world,
-        (frame, &bodies(&machine, &world), &kinds, levels),
+        (frame, &bodies(&machine, &world), &kinds, elaborated),
         order,
     );
     let admitted = frozen
@@ -375,15 +374,15 @@ fn wrong_name(wrong: Wrong) -> String {
 
 /// The block the core froze: each member's declaration as its fact holds
 /// it, `bodies`, written into a builder laid as the frame is, with the
-/// table of its levels the block's end settled; none where a member has
-/// none, or the levels did not settle.
+/// table of its levels the block's end settled and the actions its try
+/// stated; none where a member has none, or the levels did not settle.
 fn freeze(
     world: &Elaborating<'_>,
-    (frame, bodies, kinds, levels): (
+    (frame, bodies, kinds, elaborated): (
         &Frame,
         &[Option<Declaration>],
         &KindsFound,
-        Option<&luminus_checker::Table>,
+        luminus_checker::Elaborated,
     ),
     order: &dyn Fn(u32) -> Vec<Measure>,
 ) -> Option<Block> {
@@ -479,12 +478,20 @@ fn freeze(
             builder.close_cycle(&cycle);
         }
     }
+    // Which members are actions, as the block's try stated them.
+    let actions = world.world().elaborated_actions(elaborated);
+    for (index, &acts) in actions.iter().enumerate() {
+        if acts.is_action() {
+            builder.set_acts(Member::of_index(index), acts);
+        }
+    }
     let (mut block, frozen) = builder.freeze_with_sites().ok()?;
     // The ranks of the levels the block's end settled, the choice the
     // block is handed in with, each site of the store as freezing wrote
     // it, through the builder's; the rest of the table its check derives.
     let written = |site: luminus_terms::Site| frozen.get(sites.site(site)?.index()).copied()?;
-    levels?.ranks().state_written(&mut block, &written);
+    let levels = world.world().elaborated_levels(elaborated)?;
+    levels.ranks().state_written(&mut block, &written);
     Some(block)
 }
 

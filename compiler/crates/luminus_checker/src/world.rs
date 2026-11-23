@@ -81,10 +81,7 @@ pub struct World<'b> {
     /// (`features/block.rs`, `Declare` and `Define`).
     pub(crate) declarings: Interned<crate::features::block::Declaring>,
     /// What the elaborator's blocks answer (`features/block.rs`).
-    pub(crate) elaborations: Interned<(
-        crate::features::block::Said,
-        Option<Handle<crate::table::Table>>,
-    )>,
+    pub(crate) elaborations: Interned<crate::features::block::ElaboratedBlock>,
     pub(crate) members_said: Interned<Box<[Option<Refusal>]>>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
@@ -103,6 +100,15 @@ pub struct World<'b> {
     /// The sets of what rules tell of the block's levels, the values of
     /// the block's fact (`table.rs`).
     pub(crate) told_sets: InternedSets<crate::table::Told>,
+    /// The sets of members of the block in work an answer mentions where
+    /// it runs, unseen (`features/actions.rs`, `Acting`).
+    pub(crate) member_sets: InternedSets<Member>,
+    /// The sets of what members' attempts told of actions
+    /// (`features/actions.rs`, `ActionsTold`).
+    pub(crate) action_sets: InternedSets<crate::features::actions::ActionTold>,
+    /// Which members of the block in work are actions, as its try states
+    /// them (`features/actions.rs`, `ActionsStated`).
+    pub(crate) statements: Interned<Box<[luminus_terms::Acts]>>,
     /// The table of the block's levels, once found (`table.rs`).
     pub(crate) tables: Interned<crate::table::Table>,
     /// The layouts asked and found (`layout.rs`).
@@ -210,6 +216,9 @@ impl<'b> World<'b> {
             import_ways: Interned::new(),
             import_way_of: Filled::new(),
             told_sets: InternedSets::new(),
+            member_sets: InternedSets::new(),
+            action_sets: InternedSets::new(),
+            statements: Interned::new(),
             tables: Interned::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
@@ -642,10 +651,18 @@ pub struct ContextNode {
 /// block whole (`Ends`), once every member's facts are told; and the
 /// classes the kind of a function type reads, which wait on its own block
 /// (`Clock::kind_found`).
+///
+/// Which members of the block are actions the reader sees on every clock
+/// of a block handed in, which states them. In the elaborator's try they
+/// are found only once every member's attempt has ended, from what those
+/// attempts told (`features/actions.rs`): an attempt reads at a clock
+/// before them (`Clock::before_actions`), where each member of the block
+/// reads as no action.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Clock {
     declared: u32,
     position: u32,
+    actions: bool,
 }
 
 impl Clock {
@@ -655,6 +672,7 @@ impl Clock {
         Clock {
             declared: member.index() as u32,
             position: written.declared,
+            actions: true,
         }
     }
 
@@ -664,6 +682,7 @@ impl Clock {
         Clock {
             declared: u32::MAX,
             position: written.defined,
+            actions: true,
         }
     }
 
@@ -675,6 +694,7 @@ impl Clock {
         Clock {
             declared: member.index() as u32,
             position: written.defined,
+            actions: true,
         }
     }
 
@@ -683,6 +703,7 @@ impl Clock {
     pub(crate) const WORDS: Clock = Clock {
         declared: u32::MAX,
         position: 0,
+        actions: true,
     };
 
     /// The clock where the block is whole: every `type` has its
@@ -692,6 +713,7 @@ impl Clock {
         Clock {
             declared: u32::MAX,
             position: u32::MAX,
+            actions: true,
         }
     }
 
@@ -701,10 +723,14 @@ impl Clock {
     /// declaration: whether such a kind is found where the block is whole
     /// or otherwise is open (`scratchpad/kernel-on-machine/design.md`, A
     /// signature waits on itself through the kind of a function type).
+    /// A kind is asked inside a member's attempt as well as at the end,
+    /// and is one answer wherever it is asked, so it sees none of the
+    /// block's actions, which are found once every attempt has ended.
     pub(crate) const fn kind_found() -> Clock {
         Clock {
             declared: u32::MAX,
             position: u32::MAX,
+            actions: false,
         }
     }
 
@@ -723,6 +749,28 @@ impl Clock {
     /// Whether a cycle closed at `closed` is whole on the clock.
     pub(crate) fn closes(self, closed: u32) -> bool {
         closed < self.position
+    }
+
+    /// The clock of a member's attempt in the elaborator's try, where
+    /// which members of the block are actions is not found yet.
+    pub(crate) fn before_actions(self) -> Clock {
+        Clock {
+            actions: false,
+            ..self
+        }
+    }
+
+    /// Whether the reader sees which members of the block are actions.
+    pub(crate) fn sees_actions(self) -> bool {
+        self.actions
+    }
+
+    /// This clock, seeing the block's actions where `other` does.
+    pub(crate) fn seeing_actions_as(self, other: Clock) -> Clock {
+        Clock {
+            actions: other.actions,
+            ..self
+        }
     }
 }
 
@@ -804,6 +852,7 @@ impl Clock {
     pub const FINISHED: Clock = Clock {
         declared: 0,
         position: 0,
+        actions: true,
     };
 }
 

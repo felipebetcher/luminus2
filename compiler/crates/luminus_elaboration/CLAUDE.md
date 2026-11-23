@@ -123,6 +123,15 @@ nothing.
   under. A group stuck on a hole is LUS2002 at the hole's node, passing
   over a hole one rule alone decides where another is stuck with it. So a
   member's verdict always carries its fault, and nothing reads the log.
+- **Which members are actions** is found by the try (`actions_found`,
+  `block.rs`), since it depends on the bodies of the whole cycle: a
+  member's attempt reads each member of the block as no action and tells
+  what it found (`luminus_checker`, `actions.rs`); once every attempt has
+  ended the try reads that whole, finds the least set by one walk from
+  the members with a reason of their own, each at its rank, and states
+  it, which freezing writes into the block it hands in. A member whose
+  attempt read as none a member found an action has its questions asked
+  again at the end, where the actions are stated.
 - **The block's ends** are asked in an action of their own (`EndBlock`),
   in an attempt run again in the order of the source: a fault there that
   names a member is the one error of its statement, and one that names
