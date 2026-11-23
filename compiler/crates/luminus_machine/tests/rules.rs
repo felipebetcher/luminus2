@@ -850,6 +850,7 @@ fn two_values_apart_name_the_hole_they_were_told_of() {
                 hole,
                 first,
                 second,
+                ..
             } => Some((hole.is_hole(), first, second)),
             _ => None,
         })

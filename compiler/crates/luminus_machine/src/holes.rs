@@ -384,13 +384,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     ) {
         let (space, under) = (self.task(id).space, self.task(id).context.open);
         self.remove_task(id);
-        if answer.is_err() {
+        if let Err(refused) = answer {
             self.conflict(
                 space,
                 Failure::Unequal {
                     hole,
                     first,
                     second,
+                    refused,
                 },
                 under,
             );

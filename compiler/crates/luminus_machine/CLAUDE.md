@@ -80,8 +80,15 @@ it is, and says where it replaces a scan of the machine by a structure
   steps only where nothing outside can. It is a choice of the next step,
   so it changes no verdict, only which conflict is met first.
   Such an attempt logs the conflict that fails it, under the block whose
-  work it is, as a try does (`ending.rs`); its refusal stays the one
-  fixed refusal.
+  work it is, as a try does, and is refused with what it met, as its
+  world reads it with the questions and actions it was met under
+  (`Runs::failed`; `ending.rs`): a refusal its rules gave, a required
+  question answered otherwise, the hole a stuck group waited on, at the
+  earliest place, or a hole bound to a value that reaches it. In that
+  order what it met first is the same in every order the engine runs
+  in. Any other attempt gets the one fixed refusal, since what it meets
+  first follows the order. Machine.v has no attempt in the order of the
+  source; there every failed attempt gets the fixed refusal.
 - A hole is bound at most once in each layer, to a value or to another
   hole, and a space reads the holes through its own layer first, then the
   layers around it (`holes.rs`). The engine never unifies: where a tell

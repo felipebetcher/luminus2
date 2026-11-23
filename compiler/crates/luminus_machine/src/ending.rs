@@ -5,7 +5,7 @@
 //! or to move what is inside it.
 
 use luminus_rules::Runs;
-use luminus_rules::{Answer, Reason, Reply, Rules, ValueId};
+use luminus_rules::{Answer, Met, Reason, Reply, Rules, ValueId};
 
 use crate::names::{Open, Place};
 use crate::spaces::{Failure, SpaceKind};
@@ -157,9 +157,56 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// A space fails, or is refused as stuck: the attempt gets the one
-    /// fixed refusal (Machine.v `drop`).
+    /// fixed refusal (Machine.v `drop`), or, opened in the order of the
+    /// source, what it met as its world reads it (`failed_with`).
     pub(crate) fn fail(&mut self, space: SpaceId, why: Option<(Failure, Open)>) {
-        self.end(space, why, Self::refused(Reason::Conflicted));
+        let answer = self.failed_with(space, why.as_ref());
+        self.end(space, why, answer);
+    }
+
+    /// What `space`, failing for `why`, is refused with: an attempt opened
+    /// in the order of the source took its steps in one order, so what it
+    /// met first is the first in the source in every order the engine runs
+    /// in, and its world says what refusal that is (`Runs::failed`), read
+    /// while the space and its holes live. Any other space gets the one
+    /// fixed refusal, since what it met first follows the order. Machine.v
+    /// has no attempt in the order of the source: there every failed
+    /// attempt gets the fixed refusal.
+    pub(crate) fn failed_with(&self, space: SpaceId, why: Option<&(Failure, Open)>) -> Answer {
+        let in_order =
+            matches!(self.space(space).kind, SpaceKind::Attempt) && self.opened_in_order(space);
+        let Some((failure, under)) = why.filter(|_| in_order) else {
+            return Self::refused(Reason::Conflicted);
+        };
+        let met = match *failure {
+            Failure::Refused(refusal)
+            | Failure::Unmet {
+                given: Err(refusal),
+                ..
+            }
+            | Failure::Unequal {
+                refused: refusal, ..
+            } => Met::Refused(refusal),
+            Failure::Unmet { question, .. } => Met::Unmet(question),
+            Failure::Stuck { described, .. } => Met::Stuck(described),
+            Failure::Cycle(hole, _) => Met::Cycle(self.description(hole)),
+            Failure::Conflict(..) => Met::Clash,
+        };
+        // What no task met, as a join refused where a space was kept, is
+        // met under what the attempt's waiter is under.
+        let asked = |open: Open| -> Vec<luminus_rules::Asked> {
+            self.names
+                .asked_under(open)
+                .map(|key| self.names.key_name(key).question)
+                .collect()
+        };
+        let mut under = asked(*under);
+        if under.is_empty()
+            && let Some(waiter) = self.space(space).waiter
+        {
+            under = asked(self.task(waiter).context.open);
+        }
+        Err(self.world.failed(met, &under))
     }
 
     /// A conflict, met in `space` by a task with the questions `under`

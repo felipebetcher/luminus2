@@ -56,6 +56,35 @@ pub trait Runs: Shareable {
     /// What a run that began more waiting calls than its fuel is refused
     /// with.
     fn spent(&self, state: Self::State) -> Refusal;
+    /// What an attempt opened in the order of the source is refused with,
+    /// where it failed: what it `met`, with the questions and actions that
+    /// was met under, innermost first (`under`). Its steps go in one order,
+    /// so what it met first is the first in the source, the same in every
+    /// order the engine runs in. An attempt in any other order is refused
+    /// with `Conflicted`, whichever conflict it met first.
+    fn failed(&self, _met: Met, _under: &[crate::verbs::Asked]) -> Refusal {
+        Refusal::Reason(Reason::Conflicted)
+    }
+}
+
+/// What an attempt opened in the order of the source failed with, as its
+/// world reads it (`Runs::failed`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Met {
+    /// A refusal: what its body answered, what a required question or a
+    /// posted action gave, or what the language's equation refused two
+    /// values of a hole with.
+    Refused(Refusal),
+    /// A required question that answered otherwise than required.
+    Unmet(crate::verbs::Asked),
+    /// A wait no step could end: on a hole, with what its maker said it
+    /// is, read while the hole lives; none where it waited on no hole.
+    Stuck(Option<crate::ValueId>),
+    /// A hole bound to a value that reaches it, with what its maker said it
+    /// is.
+    Cycle(Option<crate::ValueId>),
+    /// A tell of a fact its join refused.
+    Clash,
 }
 
 /// A world that gives the runs nothing of its own: its `Kept` is where

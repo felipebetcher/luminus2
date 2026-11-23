@@ -240,33 +240,47 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// What the tasks of a space refused as stuck waited on, by the block
     /// whose work each task's space is, with the questions open around
-    /// the task. Then what the scripts of the spaces inside it, itself
-    /// included, wait for the store around to bind, by the block each
-    /// works for.
+    /// the task, the task at the earliest place first. Then what the
+    /// scripts of the spaces inside it, itself included, wait for the
+    /// store around to bind, by the block each works for.
     fn waited(&self, space: SpaceId) -> Vec<(crate::Key, Failure, crate::Open)> {
-        let tasks = self
+        let mut blocked: Vec<TaskId> = self
             .tasks_within(space)
             .into_iter()
             .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
-            .flat_map(|id| {
-                let block = self.block_around(self.task(id).space);
-                let under = self.task(id).context.open;
-                let facts = self.wait_facts(id);
-                let stuck: Vec<Failure> = if facts.is_empty() {
-                    vec![Failure::Stuck {
-                        waited: None,
-                        described: None,
-                    }]
-                } else {
-                    facts.into_iter().map(|fact| self.stuck_on(fact)).collect()
-                };
-                block.into_iter().flat_map(move |block| {
-                    stuck
-                        .clone()
-                        .into_iter()
-                        .map(move |failure| (block, failure, under))
-                })
-            });
+            .collect();
+        blocked.sort_by(|one, other| {
+            let (one, other) = (
+                self.task(*one).context.place,
+                self.task(*other).context.place,
+            );
+            if self.names.earlier(one, other) {
+                std::cmp::Ordering::Less
+            } else if self.names.earlier(other, one) {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        });
+        let tasks = blocked.into_iter().flat_map(|id| {
+            let block = self.block_around(self.task(id).space);
+            let under = self.task(id).context.open;
+            let facts = self.wait_facts(id);
+            let stuck: Vec<Failure> = if facts.is_empty() {
+                vec![Failure::Stuck {
+                    waited: None,
+                    described: None,
+                }]
+            } else {
+                facts.into_iter().map(|fact| self.stuck_on(fact)).collect()
+            };
+            block.into_iter().flat_map(move |block| {
+                stuck
+                    .clone()
+                    .into_iter()
+                    .map(move |failure| (block, failure, under))
+            })
+        });
         let scripts = self.subtree(space).into_iter().flat_map(|inner| {
             let block = self.block_around(inner);
             self.space(inner)
@@ -480,8 +494,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             })
             .expect("a space refuses one stuck space");
         let waited = self.waited(earliest);
+        let first = waited.first().map(|(_, failure, under)| (*failure, *under));
+        let answer = self.failed_with(earliest, first.as_ref());
         self.log_failures_first(waited);
-        self.fail(earliest, None);
+        self.end(earliest, None, answer);
     }
 
     // ------------------------------------------------------------ trials

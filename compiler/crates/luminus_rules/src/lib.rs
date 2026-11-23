@@ -34,7 +34,7 @@ pub use declared::{
     Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
     Shape, Stage, Union, Unowned,
 };
-pub use driving::{RunMeasure, Runs, run_measure};
+pub use driving::{Met, RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
 pub use listing::{
     Any, ByFact, ByQuestion, Candidate, EquationOf, FactOf, FrameRef, Guard, Joining, Keys, Lifted,

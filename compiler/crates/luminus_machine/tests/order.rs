@@ -10,8 +10,8 @@
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Acting, Action, Fact, Join, Kept, Order, Question, Refusal, Rules, Value, ValueId, asked,
-    attempt, attempt_in, final_value, owned, post, require, tells, waits,
+    Acting, Action, Fact, Join, Kept, Met, Order, Question, Reason, Refusal, Rules, Runs, Value,
+    ValueId, asked, attempt, attempt_in, final_value, owned, post, require, tells, waits,
 };
 
 macro_rules! a_number {
@@ -276,6 +276,95 @@ fn an_attempt_in_the_order_of_the_source_logs_its_first_conflict() {
         [vec![luminus_rules::refusal(1u64)]]
     );
     assert_eq!(logged(Tries { in_order: false }), [Vec::<Refusal>::new()]);
+}
+
+/// A world that says what an attempt in the order of the source met
+/// (`Runs::failed`): the refusal, where it met one.
+struct Saying(Kept);
+
+impl Runs for Saying {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.0
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        Refusal::Reason(Reason::Spent)
+    }
+    fn failed(&self, met: Met, _: &[luminus_rules::Asked]) -> Refusal {
+        match met {
+            Met::Refused(refusal) => refusal,
+            _ => Refusal::Reason(Reason::Conflicted),
+        }
+    }
+}
+
+#[waits]
+fn refuses_saying(question: RefusesWith, _: &Saying) -> Result<u32, Refusal> {
+    Err(luminus_rules::refusal(u64::from(question.0)))
+}
+
+#[waits]
+fn two_conflicts_saying(_: &Saying) -> Result<u32, Refusal> {
+    require(RefusesWith(1), &[], 0).await;
+    require(RefusesWith(2), &[], 0).await;
+    Ok(0)
+}
+
+/// The block answers what its attempt was refused with: the number of a
+/// refusal of the program, or 100 and the engine's reason.
+#[waits]
+fn says<'w>(question: Tries, world: &'w Saying) -> Result<u32, Refusal> {
+    let order = match question.in_order {
+        true => Order::Source,
+        false => Order::Any,
+    };
+    Ok(
+        match attempt_in(Acting::raw(), order, two_conflicts_saying(world)).await {
+            Ok(_) => 0,
+            Err(Refusal::Data(id)) => u64::of(id) as u32,
+            Err(Refusal::Reason(reason)) => 100 + reason as u32,
+        },
+    )
+}
+
+/// What the block answers in each run, over the engine's order and 200
+/// drawn ones.
+fn answered(block: Tries) -> Vec<Option<luminus_rules::Answer>> {
+    let mut answered: Vec<_> = std::iter::once(None)
+        .chain((1..=200).map(Some))
+        .map(|seed| {
+            let language = luminus_rules::NothingIn::<Saying>::new()
+                .answer(refuses_saying)
+                .block(says);
+            let world = Saying(Kept::new());
+            let mut machine = Machine::conduct(language, &world, &[asked(block)]);
+            if let Some(seed) = seed {
+                machine.draw_order(seed);
+            }
+            assert_eq!(
+                machine.run_checking(10_000, Machine::audit),
+                Ok(Ending::Done)
+            );
+            machine.verdict(asked(block))
+        })
+        .collect();
+    answered.sort_by_key(|answer| format!("{answer:?}"));
+    answered.dedup();
+    answered
+}
+
+/// An attempt in the order of the source is refused with what it met
+/// first, as its world says, the same in every order; an attempt in the
+/// engine's order with the one fixed refusal, since what it meets first
+/// follows the order.
+#[test]
+fn an_attempt_in_the_order_of_the_source_is_refused_with_what_it_met() {
+    assert_eq!(answered(Tries { in_order: true }), [Some(Ok(1u32.id()))]);
+    assert_eq!(
+        answered(Tries { in_order: false }),
+        [Some(Ok((100 + Reason::Conflicted as u32).id()))]
+    );
 }
 
 /// Whether the first member of `Waits` has stood: told by its task once

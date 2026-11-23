@@ -93,11 +93,12 @@ pub enum Failure {
         described: Option<ValueId>,
     },
     /// An equation of two values told of `hole` that the language's rule
-    /// found apart.
+    /// found apart, with the refusal it gave.
     Unequal {
         hole: Cell,
         first: ValueId,
         second: ValueId,
+        refused: Refusal,
     },
     /// A binding whose value reaches its own hole.
     Cycle(Cell, ValueId),
