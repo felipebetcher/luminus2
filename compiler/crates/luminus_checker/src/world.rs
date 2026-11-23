@@ -876,6 +876,9 @@ pub enum Wrong {
     /// An attribute of a declaration where its entry does not let it
     /// stand (`language/syntax.md`, Attributes; LUS1015).
     Attribute,
+    /// A name of an attribute that is no attribute (`language/syntax.md`,
+    /// Attributes; LUS1014).
+    UnknownAttribute,
     /// A term no typed term reduces to: a variable with no binder, a call
     /// of what is no function.
     Malformed,
