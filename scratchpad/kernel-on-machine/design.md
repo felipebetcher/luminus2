@@ -1184,6 +1184,40 @@ first mechanism of 8.4, `forms/entries.rs`).
   (`computation/polymorphic.lus`, `called`): it was `Malformed` before,
   and is the form's LUS2010 now.
 
+**Found writing a form chosen by the role of the head of a type**
+(`explore/core-roles`, the second mechanism of 8.4, `forms/roles.rs`).
+- **Its boundary.** A number at the `Natural`, an integer type of a
+  closed sign and width that holds it, or the `Integer`; a comparison
+  `==`, `!=` where a sort is expected, `Equal`, `Same` at floats, `Not`; a
+  lambda over the binders of the function type expected; `.Name`, as
+  before. A number and a comparison with nothing that tells the type take
+  their default in the last stage (`DefaultTerm`). Counted apart, each
+  needing a later search: a number whose fit is decided, at a part or a
+  rational, at a float; an order, whose `Order` the table gives; a
+  comparison that decides, by the table; two numbers of two systems,
+  which meet through a view; two addresses; a lambda's parameter that is
+  a pattern; `.()`, a tuple, a list.
+- **A value has identity and no equality** (`luminus_structures`,
+  `Identity`): comparing two values with `==` does not compile; whether a
+  value is a variable is read off its weak head (`Reader::is_variable`).
+- **A hole that stands for a node is decided by its form alone.** Unify
+  solved it where it met it first, and two holes told as one were one
+  class: a number's hole took the other side of an equation, and freezing
+  wrote whichever came first. Unify now waits on it (`unify.rs`).
+- **A solution is no question's subject.** A number stated the type its
+  type hole was told, which held a mention of another node's hole renamed
+  deeper, and the checker asked a question of it out of place. It states
+  the told type with every hole read through (`read_through`).
+- **Left: a hole told two values that convert keeps the first.**
+  `.Reflexivity`'s binder left out, against `Equal(natural(high_u8),
+  255)`, is told `natural(high_u8)` in one order and `255` in another,
+  and freezing writes the first: 35 definitions freeze other terms in
+  another order. Which wait moves the second pair ahead is not found.
+- **Left: where a conflict of `Unify` stands** is the first hole it knows
+  filled (`filled.first()`), and which holes it knows filled follows which
+  wait reached it: 8 definitions place a `Mismatch` at two nodes in two
+  orders (`arithmetic/view_of_a_type.lus`, `memory/contents.lus`).
+
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
 `Names` of the elaborator of today, so the switch cannot sit in that
