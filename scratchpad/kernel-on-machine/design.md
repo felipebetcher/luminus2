@@ -1759,9 +1759,8 @@ LVish's freeze after quiescence is its case of one barrier (Kuper et al.,
 
 What it replaces: the exception that a settled group chooses only where
 its body answered or reads a total (`body_reads_total`, Machine.v and
-`choosing.rs`), the unifier's action for each set of holes it knows
-filled, and the item of the table that leaves a binder of a type
-parameter alone because its wait met a trial.
+`choosing.rs`), and the unifier's action for each set of holes it knows
+filled.
 
 ### What the engine lacks
 
@@ -2032,8 +2031,36 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       going on, `waited` an `any_filled` on its holes and the loop going
       on, and `is_told` in `rename.rs` the read of entry 8, which drops
       the `told` threaded through the walks.
-    - *Rests on:* 8.
+    - *Rests on:* 8 and 13.
     - *Changes:* the core.
+
+13. **A value copied out of a hole is the value it is told first.**
+    - *Design:* a term is frozen with each hole at its settled value
+      (decision 2); `rename.rs` says no solution holds a copy of a hole's
+      value read before the hole settled.
+    - *Today:* that holds where the hole's mention can be written. Where
+      it cannot (a prune of it, or a value of its scope that is no
+      variable), `rename` reads the hole through, by `Final`, which answers
+      the value it was told first, and writes that value into the solution
+      of another hole. A hole told two values that convert is bound to
+      whichever came first, so the copy follows the order of the steps,
+      though the hole itself settles alike in every order. A pair read
+      again with its flexible hole read through, rather than solving it,
+      also leaves its value out of the values the hole is settled from.
+    - *Program:* `library/rationals.lus`, `rational_negation_twice_is_itself`:
+      the hole of `.Reflexivity`'s value is told `x` and
+      `rational_negation(rational_negation(x))`; a prune reads it through,
+      and branch `.Positive(p)` freezes the one told first. At 552a06d5 the
+      measure's orders (7, 1013) agree, and 4 of 20 others part there
+      (seeds 3, 4, 11, 19, `arithmetic/parts`); a change of the schedule
+      moves which.
+    - *What it needs:* the copy read at the hole's settled value, which
+      only a barrier answers (entries 1 and 2): measured with today's
+      engine, a settled read from the unifier panics ("a value is put back
+      only where it was taken") and leaves 45 definitions with no verdict.
+      Or a mention that drops the variables its renaming lacks, checked
+      where the hole is read through, so no copy is made.
+    - *Rests on:* 1 and 2. *Changes:* the core.
 
 #### C. The type holes
 
@@ -2158,8 +2185,10 @@ posted actions. The search checks every change meanwhile.
   `pick = function (T: Type = _, a: T) -> T`) is the checker's: its
   sequence asks each statement once the one before has answered, so the
   first waits for ever on what the second tells. Question Q12.
-- **The table's item at a binder whose type is a type parameter** waits
-  on the head of that parameter once entries 1, 2 and 9 hold.
+- **The table's item at a binder whose type is a type parameter** reads
+  the slot's trait at the call's arguments and waits on its head
+  (`binder_slot`); with entry 9 built, the measure shows no order in which
+  it freezes another term.
 - **A premise that asks for itself** (`traits/instance_errors.lus`,
   `asks`) is the core's: the chain of premises becomes questions, and
   the engine refuses one asked under itself. With entry 1 it reaches the
