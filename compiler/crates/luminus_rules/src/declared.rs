@@ -137,6 +137,13 @@ pub trait Action: Value {
     }
 }
 
+/// An action that reads a hole as it is (`as_it_is`), an absence where no
+/// barrier is: its function is handed an `Absence` in place of `Acting`
+/// (`perform_reading_absence`), and no other function is handed one. Only
+/// a rule that tells what every later filling keeps may declare it: the
+/// unifier.
+pub trait ReadsAbsence: Action {}
+
 /// An action as the listing holds it: what is listed and posted, beside
 /// questions, with no answer but that it holds.
 #[derive(Clone, Copy, Debug, luminus_rule::Identity)]
@@ -250,11 +257,17 @@ pub trait Equation<W: ?Sized>: Action {
     /// What the store reads of `value`: the hole it refers to, or its head,
     /// with its arguments pushed onto `parts` in order.
     fn shape(value: crate::ValueId, world: &W, parts: &mut Vec<crate::ValueId>) -> Shape;
-    /// Whether `first` comes before `second` in the language's order of
-    /// values, by what they hold and never by when they were made: of the
-    /// values a hole's equations take as one, the hole is settled at the
-    /// least (`settled_value`). None where the language gives no order for
-    /// the two; a hole is then settled at the value it is bound to, the
-    /// first told, which follows the order of the steps.
-    fn before(first: crate::ValueId, second: crate::ValueId, world: &W) -> Option<bool>;
+    /// The language's order of values, by what they hold and never by
+    /// when they were made: of the values a hole's equations take as one,
+    /// the hole is settled at the least (`settled_value`). It is total: two
+    /// values it finds `Equal` are written alike once their holes are read
+    /// through. A hole a value holds is ordered by what its maker said it
+    /// is (`hole`), which `described` reads: none for a hole the space
+    /// does not see made.
+    fn order(
+        first: crate::ValueId,
+        second: crate::ValueId,
+        world: &W,
+        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+    ) -> std::cmp::Ordering;
 }

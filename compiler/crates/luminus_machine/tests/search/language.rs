@@ -1001,8 +1001,13 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     }
     /// The order of the values' texts (`lang.ml`, `before`), a hole's text
     /// being one for every hole: the world holds no name of a cell.
-    fn before(first: ValueId, second: ValueId, _: &W) -> Option<bool> {
-        Some(content(Code::of(first)) < content(Code::of(second)))
+    fn order(
+        first: ValueId,
+        second: ValueId,
+        _: &W,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        content(Code::of(first)).cmp(&content(Code::of(second)))
     }
     /// A term, a hole, or an atom of its own (`lang.ml`, `shape_of`).
     fn shape(value: ValueId, _: &W, parts: &mut Vec<ValueId>) -> Shape {

@@ -78,6 +78,26 @@ impl Acting {
     }
 }
 
+/// What reads a hole as it is (`as_it_is`), and acts as `Acting` does:
+/// the engine makes one only for the function of an action whose type
+/// declares that it reads an absence (`ReadsAbsence`), so no other
+/// function can read one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Absence(Acting);
+
+impl Absence {
+    /// What the engine hands the function of an action that reads an
+    /// absence.
+    pub(crate) fn given() -> Absence {
+        Absence(Acting(()))
+    }
+
+    /// What acts, beside the read.
+    pub fn acting(self) -> Acting {
+        self.0
+    }
+}
+
 /// A fact a block owns: its kind, the block (the question it was asked
 /// as), and its form.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -159,7 +179,7 @@ pub enum Asking {
     /// (`Verb::Watch`); it says none.
     AnyFilled,
     /// The value a hole is settled at: at a barrier with no choice left,
-    /// the least, by the language's order (`Equation::before`), of the
+    /// the least, by the language's order (`Equation::order`), of the
     /// values its equations take as one; at a barrier with no freeze left
     /// either, none where it leads to no value. It reads an absence, so it
     /// takes what acts.

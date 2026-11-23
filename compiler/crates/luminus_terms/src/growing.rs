@@ -39,7 +39,9 @@
 //! the two, one site for each pair (`path`). What the store states of
 //! a site is its `OfSite`, as a builder's. Each import and each site is
 //! numbered by the place it was first made in, counted from zero: O(1),
-//! and as narrow as a node's field. `write_into` writes each site of the
+//! and as narrow as a node's field. That number follows the order terms
+//! were written in, so a site keeps where it was made (`SiteMade`), which
+//! does not, and is what an order of terms by what they hold reads. `write_into` writes each site of the
 //! store as a site of the builder, numbered as each is first met
 //! (`WrittenSites`), with what it states.
 //!
@@ -77,9 +79,9 @@ pub struct GrowingTerms<U> {
     /// with the terms, so a term written reaches any member a value it
     /// writes again reaches.
     imports: Interned<Imported>,
-    /// What the store states of each of its sites, numbered by place: a
-    /// site's index is its place.
-    sites: Arena<OfSite>,
+    /// What the store states of each of its sites, and where it was made,
+    /// numbered by place: a site's index is its place.
+    sites: Arena<(OfSite, SiteMade<U>)>,
     /// The site that is the path of a site of another block under a site
     /// of the store, once one is made for the pair.
     paths: Filled<(Site, Site), Site>,
@@ -151,9 +153,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         (block, *member)
     }
 
-    /// A new site of the block, which states `of`.
-    fn site(&self, of: OfSite) -> Site {
-        Site(Id::from_word(word_of(self.sites.push(of))).expect("a handle is no zero"))
+    /// A new site of the block, which states `of`, made where `made` says.
+    fn site(&self, of: OfSite, made: SiteMade<U>) -> Site {
+        Site(Id::from_word(word_of(self.sites.push((of, made)))).expect("a handle is no zero"))
     }
 
     /// The site of `inner`, a site of the block mentioned at `parent`,
@@ -163,10 +165,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         if let Some(site) = self.paths.get(&(parent, inner)) {
             return site;
         }
-        let site = self.site(OfSite {
-            path: Some((parent, inner)),
-            mentioned,
-        });
+        let site = self.site(
+            OfSite {
+                path: Some((parent, inner)),
+                mentioned,
+            },
+            SiteMade::Path(parent, inner),
+        );
         self.paths.fill((parent, inner), site);
         site
     }
@@ -181,7 +186,14 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     /// What the store states of one of its sites. O(1).
     #[must_use]
     pub fn of_site(&self, site: Site) -> OfSite {
-        *self.sites.get(handle_of(site.0.word()))
+        self.sites.get(handle_of(site.0.word())).0
+    }
+
+    /// Where one of its sites was made, which names it whatever the order
+    /// the sites were made in: its number does not. O(1).
+    #[must_use]
+    pub fn site_made(&self, site: Site) -> SiteMade<U> {
+        self.sites.get(handle_of(site.0.word())).1
     }
 
     fn words(&self, node: Id<Node>) -> &[u32] {
@@ -307,10 +319,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         if let Some(site) = self.written.get(&(place, mentioned)) {
             return site;
         }
-        let site = self.site(OfSite {
-            path: None,
-            mentioned,
-        });
+        let site = self.site(
+            OfSite {
+                path: None,
+                mentioned,
+            },
+            SiteMade::Written(place, mentioned),
+        );
         self.written.fill((place, mentioned), site);
         site
     }
@@ -323,10 +338,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         if let Some(site) = self.told.get(&(unknown, mentioned)) {
             return site;
         }
-        let site = self.site(OfSite {
-            path: None,
-            mentioned,
-        });
+        let site = self.site(
+            OfSite {
+                path: None,
+                mentioned,
+            },
+            SiteMade::Told(unknown, mentioned),
+        );
         self.told.fill((unknown, mentioned), site);
         site
     }
@@ -670,6 +688,17 @@ fn new_node(tag: Tag, field: u32, payload: u32) -> Node {
 pub struct SourcePlace {
     pub statement: u32,
     pub node: u32,
+}
+
+/// Where a site of the store was made: at a place in the source, by an
+/// unknown told at levels of its own, or as the path of a site of another
+/// block under one of the store; each with the import whose mention it is
+/// the site of, where it is one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SiteMade<U> {
+    Written(SourcePlace, Option<Import>),
+    Told(U, Option<Import>),
+    Path(Site, Site),
 }
 
 /// Why a variable was not written (`GrowingTerms::variable`, `unknown`).

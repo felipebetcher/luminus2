@@ -226,11 +226,12 @@ pub fn settled_value<V: Value>(acting: Acting, hole: crate::Hole) -> Once<Option
 
 /// `hole` as it is: the value it leads to now, or none where it is open
 /// (`Asking::AsItIs`). It waits for nothing, so its answer follows the
-/// order of the steps: an action reads it, with what the engine handed it
-/// (`Acting`), only to tell what the constraint it decides entails there,
-/// which every later filling of the hole keeps.
-pub fn as_it_is<V: Value>(acting: Acting, hole: crate::Hole) -> Once<Option<V>> {
-    once(Verb::Ask(Asking::AsItIs(acting, hole)), |reply| {
+/// order of the steps: only an action whose type declares it reads it
+/// (`ReadsAbsence`), with what the engine handed it (`Absence`), and only to
+/// tell what the constraint it decides entails there, which every later
+/// filling of the hole keeps.
+pub fn as_it_is<V: Value>(absence: crate::Absence, hole: crate::Hole) -> Once<Option<V>> {
+    once(Verb::Ask(Asking::AsItIs(absence.acting(), hole)), |reply| {
         read::<V>(reply).expect("a hole as it is is read")
     })
 }

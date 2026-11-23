@@ -25,6 +25,11 @@ nothing.
   of a value under a hole's scope, pruning, and what a pair asks of
   `Unify` (`unification`). This crate makes holes, keeps their entries
   and tells them.
+- **The order of solutions** (`order.rs`) is the language's order of
+  values (`Equation::order`), which a hole told two solutions that
+  convert is settled at the least of: total, and read off what a term
+  holds, a hole by what its maker said it is and a site by where it was
+  made, never by a number the order of the steps gave.
 - **Members read each other through facts of the block**: the block's
   try tells each member's `Signature` and `Body` once its attempt has
   ended, every hole read through (`block.rs`); the checker's readers wait
@@ -118,8 +123,9 @@ nothing.
   world says as a fault (`Runs::failed`): its member is the
   `ElaborateMember` it was met under, whatever a rule wrote; its place
   the node a rule placed it at while the hole lived (the form's node, the
-  node of a refused term, the flexible hole's node for a conflict of
-  `Unify` or of the equation), else the innermost `Elaborate` it was met
+  node of a refused term, for a conflict of `Unify` the node of the hole
+  at the head of the pair as its comparison met it, and the hole's node
+  for a conflict of the equation), else the innermost `Elaborate` it was met
   under. A group stuck on a hole is LUS2002 at the hole's node, passing
   over a hole one rule alone decides where another is stuck with it. So a
   member's verdict always carries its fault, and nothing reads the log.

@@ -643,8 +643,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The value `space` settles `hole` at (Machine.v `settled_value`): of
     /// the values the equations posted on its line hold equal to the value
     /// the hole leads to, each read where it leads, the least by the
-    /// language's order; none where it leads to no value. Where the language orders none of two, the
-    /// value it leads to.
+    /// language's order, which is total; none where it leads to no value.
     pub(crate) fn settled_value(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
         let Lead::Term(lead) = self.lead_hole(space, hole) else {
             return None;
@@ -669,15 +668,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         // A value that refers to a hole is read as that hole is: where it
         // leads.
+        let described = |hole: Cell| self.description_seen(space, hole);
         let mut least = lead;
         for value in equal {
             let Lead::Term(value) = self.lead_value(space, value) else {
                 continue;
             };
-            match self.rules.before(value, least, self.world) {
-                Some(true) => least = value,
-                Some(false) => {}
-                None => return Some(lead),
+            if self
+                .rules
+                .order_of_values((value, least), self.world, &described)
+                .is_lt()
+            {
+                least = value;
             }
         }
         Some(least)

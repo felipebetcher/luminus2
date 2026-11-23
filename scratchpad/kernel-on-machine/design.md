@@ -685,7 +685,7 @@ function is a loop: it reads each side at its weak head, with the holes
 filled read through, and does one of: the two are one; it fills the
 flexible hole; it prunes a hole and reads again; it posts a `Unify` for
 each pair of parts; it waits (`any_filled`) on the holes that may
-unblock it, and reads again; it refuses, at the flexible hole's node.
+unblock it, and reads again; it refuses.
 Each time it reads again a hole it waited on was filled, which is what
 ends the loop. A side whose head is `Head::Hole { cell, scope }` with a
 spine is flexible.
@@ -792,9 +792,12 @@ nothing reads the log.
 - **Its place** is set while the hole lives (`FaultAt::Node`): a fault of
   a form at its node, by the form's function; a refusal of the
   checker's question of a node's term at the node, by the question of
-  the hole; a conflict of `Unify`, or of the equation, at its flexible
-  hole's node. Else it is the node of the innermost `Elaborate` it was
-  met under, which carries its hole, its node's place and its member.
+  the hole; a conflict of `Unify` at the node of the hole at the head of
+  its pair as its comparison met it, the first in the source, which is
+  the action's value and so the same in every order; a conflict of the
+  equation at its hole's node. Else it is the node of the innermost
+  `Elaborate` it was met under, which carries its hole, its node's place
+  and its member.
 - A group stuck on holes is LUS2002 for the hole its tasks waited on
   that stands first in the source (`syntax.md`, What is left out), at
   the node it stands for or was made at; so is a hole whose only
@@ -1807,8 +1810,7 @@ LVish's freeze after quiescence is its case of one barrier (Kuper et al.,
   result; they wait for a measure that asks for them.
 
 What it replaces in the core: the unifier's action for each set of holes
-it knows filled, and the item of the table that leaves a binder of a type
-parameter alone because its wait met a trial.
+it knows filled.
 
 ### What the engine lacks
 
@@ -1870,26 +1872,29 @@ R4). What is left of it:
    equation that follows no order rests on 9. Which stuck space is
    refused first still reads the raw place of a space opened in a run.
    *Who:* `Unify` posts `Taught` from an equation's run.
+   *What the Rust needs to follow Machine.v:* Machine.v stands the task at
+   `0 :: code(Equated lo hi) :: at`, a step named by the pair's content;
+   the machine's steps are numbers given in the order they are made
+   (`names.rs`), so a step named by content needs the places to take a
+   step of that kind, ordered by the language's order of values.
 
 9. **A total order on the values an equation holds equal.**
    - *Design:* decision 2 freezes the holes' settled values: the least of
      the values the equations hold equal, by the language's order.
    - *Machine.v:* the search orders values by their texts, a total order.
      Where the language gives none, the read is the value the hole is
-     bound to, the first told.
-   - *Rust:* `Equation::before` gives `Option<bool>`. The core's
-     `content_order` passes over what is numbered by the order of the
-     steps (which hole, which site of a level, which import of one
-     member): two solutions that differ only there are read at the first
-     met. `before` is a plain function and cannot read a hole's
-     description, which is what orders two holes by the text.
-   - *Program:* `?a` told `F(?b)` and `F(?c)`, two holes made at two
-     places and told nothing more: the frozen term names the hole told
-     first.
-   - *Who:* every frozen term with such a hole; entry 8.
-   - *Rests on:* nothing. *Changes:* the types and the rules' API:
-     `before` gives an `Ordering`, total, and reads descriptions; the
-     store that grows numbers sites and imports by place.
+     bound to, the first told. It needs no change.
+   - *Rust, built:* `Equation::order` gives an `Ordering`, total, and is handed
+     a reader of descriptions; the engine settles a hole at the least
+     (`settled_value`, `holes.rs`). The core's (`order.rs`) reads a hole by
+     what its maker said it is, the place in the source first, and a site
+     of the store by where it was made (`SiteMade`), which the store that
+     grows keeps beside it. Two values it finds equal hold the same terms
+     but for holes their makers said the same of, which stand for one node
+     at one place.
+   - *Program:* `?a` told `(?c, Type)` and `(?b, Type)` in either order
+     settles at `(?b, Type)`, `?b` made at the earlier node
+     (`luminus_elaboration`, `tests.rs`).
 
 10. **One equation for one pair.** Machine.v posts the equation by the
     pair, as `(lo, hi)`: one task for two holes and either orientation
@@ -1898,6 +1903,11 @@ R4). What is left of it:
     holes, or both ways, runs twice, with holes of two names. *Changes:*
     the Rust follows Machine.v; a conflict is placed at the hole whose
     node comes first (question Q10). Rests on 9.
+    *What the Rust needs:* `Equation::equating` drops the hole and takes
+    the pair in the language's order (`Equation::order`, built), so its
+    value is one for either orientation; the hole a conflict stands at
+    comes from the holes the machine met the pair at, the least by node,
+    which the machine keeps beside the equation (`Failure::Unequal`).
 
 11. **A trial kept once its frame has no choice left.**
     - *Design:* not covered by Instants. A hypothesis for a type that
@@ -1925,23 +1935,47 @@ R4). What is left of it:
 Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
 `conversion.rs` (`Unify`'s holes known filled). No engine file.
 
-12. **One retry for each hole filled.**
-    - *Design:* a problem waits on any of the holes that block it, as
-      Agda's `Blocker` (`UnblockOnAny`), and is read again on the store
-      as it is when one is filled; it prunes an argument only where it is
-      rigid (Instants).
-    - *Today:* `Unify` posts one action for each set of holes it knows
-      filled, which grow as the subsets: four bindings and a
-      `congruence` of a lambda take 19505 steps, and the 5 definitions
-      at the bound reach it through them. It prunes wherever the
-      renaming lacks a variable, with no test of rigidity.
-    - *Program:* `?f(?x) = g(1)`, `?x` and `?f` told by two other
-      equations in either order; and `x1 = x0 + a; ...` with a
-      `congruence` of a lambda.
-    - *Rests on:* 9. The pruning only of rigid arguments rests on
-      nothing and can start at once.
-    - *Changes:* the core. The holes known filled go from the action's
-      value, and with them their sort by `Cell::index`.
+12. **One retry for each hole filled.** Built.
+    - The rule for `Unify` waits on any of the holes that block it
+      (`any_filled`, Agda's `UnblockOnAny`) and reads the pair again on
+      the store as it is (`as_it_is`); `Unify` keeps no holes known filled.
+      The read takes an `Absence`, which the engine hands only to the
+      function of an action that declares it reads one (`ReadsAbsence`):
+      `Unify`, and `Taught`, the same rule in its trial.
+    - It prunes an argument of a hole met only where the argument holds
+      rigidly a variable the inversion lacks; one that fails only for a
+      hole it holds, or for the hole solved, makes the pair wait. A
+      conflict stands at the hole at the head of the pair as met.
+    - Three things it needed to end alike in every order, each found as
+      a difference of `rational_negation_twice_is_itself` in 20 drawn
+      orders:
+      - each hole at a head of the pair as met is read once in a
+        reading: two reads of one hole in one reading saw two states;
+      - a side as met at a hole already told is solved all the same,
+        where it has a solution, so its value joins those the hole settles
+        from (`Equate`); read through and compared, it joined none;
+      - a hole told another hole of its scope ends its pair: read as it
+        is, it leads to an open hole, and was solved again without end.
+    - *Measure* (5527 definitions, the engine's order and seeds 7 and
+      1013): no difference between orders, none with no verdict, and one
+      at the bound, `asks` (`traits/instance_errors.lus`), which the
+      barrier put there. The five that reached the bound through the
+      per-set waits end.
+
+13. **A value copied out of a hole is the value it is told first.**
+    - `rename` reads a told hole through where its mention cannot be
+      written, and writes the value it reads into another hole's solution:
+      the value told first, where the hole is told two that convert.
+    - *Settled reads do not serve it.* A settled read made in propagation
+      freezes the hole at a barrier, and a pair that tells it after moves
+      it: the engine stops the run (a fact read whole moved). Measured: 185
+      definitions with no verdict and 39 differences between orders.
+    - *What holds now:* with each head read once and a told side solved,
+      the 20 drawn orders of `rational_negation_twice_is_itself` and the
+      whole measure agree. The copy itself can still follow the order where
+      a hole is told two values that convert before the copy is made; a
+      mention that drops the variables its renaming lacks, checked where
+      the hole is read through, would make no copy.
 
 #### C. The type holes
 
@@ -2087,8 +2121,10 @@ posted actions. The search checks every change meanwhile.
   `pick = function (T: Type = _, a: T) -> T`) is the checker's: its
   sequence asks each statement once the one before has answered, so the
   first waits for ever on what the second tells. Question Q12.
-- **The table's item at a binder whose type is a type parameter** waits
-  on the head of that parameter once entry 9 holds.
+- **The table's item at a binder whose type is a type parameter** reads
+  the slot's trait at the call's arguments and waits on its head
+  (`binder_slot`); with entry 9 built, the measure shows no order in which
+  it freezes another term.
 - **A premise that asks for itself** (`traits/instance_errors.lus`,
   `asks`) is the core's: the chain of premises becomes questions, and
   the engine refuses one asked under itself. With choices taken while a

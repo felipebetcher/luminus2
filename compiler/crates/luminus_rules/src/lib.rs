@@ -32,14 +32,14 @@ mod verbs;
 
 pub use declared::{
     Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
-    Shape, Stage, Union, Unowned,
+    ReadsAbsence, Shape, Stage, Union, Unowned,
 };
 pub use driving::{Met, RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
 pub use listing::{
     Any, ByFact, ByQuestion, Candidate, FrameRef, Guard, Joining, Language, Listed, Listing,
-    NeverGuard, Nothing, NothingIn, Of, Pattern, Performs, ReadAsTold, ReadWhole, Reading, Rules,
-    RunFrame, Step, Tables, Tries, Unguarded, Within, by_fact, by_question,
+    NeverGuard, Nothing, NothingIn, Of, Pattern, Performs, PerformsReading, ReadAsTold, ReadWhole,
+    Reading, Rules, RunFrame, Step, Tables, Tries, Unguarded, Within, by_fact, by_question,
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
@@ -56,5 +56,6 @@ pub use runs::{
 };
 pub use values::{Answer, Cell, CellKind, Half, Hole, Reason, Refusal, Value, ValueId};
 pub use verbs::{
-    Acting, Asked, Asking, FactRef, Order, Owned, Reply, Rule, ScopeChange, Told, Uses, Verb,
+    Absence, Acting, Asked, Asking, FactRef, Order, Owned, Reply, Rule, ScopeChange, Told, Uses,
+    Verb,
 };
