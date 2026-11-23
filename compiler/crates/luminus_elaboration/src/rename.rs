@@ -164,6 +164,9 @@ pub(crate) struct Unifying<'w, 'b> {
     prunings: &'w Interned<Pruning>,
     /// What each hole is, as its maker said (`holes.rs`).
     described: &'w Interned<crate::holes::Hole>,
+    /// Whether a hole may be solved by a pair read under a refinement its
+    /// scope lacks: only in the last stage (`Unification::Taught`).
+    taught: bool,
 }
 
 impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
@@ -754,6 +757,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
         reader: Reader::of(checker, under).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        taught: false,
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -917,6 +921,12 @@ pub enum Unification {
     /// What `hole` would be holds `form`, a form the store that grows
     /// does not write yet: not built, so no verdict of the program.
     Unwritten { hole: Cell, form: &'static str },
+    /// The pair is read under a refinement the scope of `hole` lacks: what
+    /// a branch taught, which decides the hole only where nothing else
+    /// does (`language/syntax.md`, The motive and Unification). The pair
+    /// waits on the hole, and a trial of the last stage solves it so
+    /// (`Taught`).
+    Taught { hole: Cell },
     /// A hole met with variables the inversion lacks, or one hole met with
     /// two spines, is pruned: once its performer makes the hole it is
     /// pruned to and fills it, the pair is read again with it filled.
@@ -950,7 +960,7 @@ fn flexible(node: Node) -> Option<Flexible> {
 #[waits]
 pub(crate) fn unification<'w, 'b>(
     question: Unify,
-    told: &'w [Cell],
+    (told, taught): (&'w [Cell], bool),
     world: &'w Elaborating<'b>,
 ) -> Result<Unification, luminus_rules::Refusal> {
     let checker = &world.world;
@@ -960,6 +970,7 @@ pub(crate) fn unification<'w, 'b>(
         reader: Reader::of(checker, pair).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        taught,
     };
     let sides = pair.subject().pair();
     let said = passed(unifying.unification_of(sides, told, comparison).await)?;
@@ -995,14 +1006,27 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 self.two_spines(one, other, told).await
             }
             (Some(one), Some(other)) => {
+                // A hole is solved with another only where it is made
+                // under it: a hole made under a branch's refinement, where
+                // the other is not, is solved, and never the other way.
+                let one_under = self.made_under(one.cell, other.cell).await;
+                let other_under = self.made_under(other.cell, one.cell).await;
                 let depth = |side: Flexible| store.length(side.scope);
-                let (first, second) = match depth(other) > depth(one) {
-                    true => ((other, left), (one, right)),
-                    false => ((one, right), (other, left)),
+                let (first, second) = match (one_under, other_under) {
+                    (true, false) => ((one, right), None),
+                    (false, true) => ((other, left), None),
+                    (false, false) => {
+                        let waits = Array::of([one.cell, other.cell], self.world);
+                        return Ok(Unification::Waits(waits));
+                    }
+                    (true, true) => match depth(other) > depth(one) {
+                        true => ((other, left), Some((one, right))),
+                        false => ((one, right), Some((other, left))),
+                    },
                 };
-                match self.pattern(first.0).await?.is_some() {
-                    true => self.solve(first.0, first.1, told, comparison).await,
-                    false => self.solve(second.0, second.1, told, comparison).await,
+                match (self.pattern(first.0).await?.is_some(), second) {
+                    (false, Some(second)) => self.solve(second.0, second.1, told, comparison).await,
+                    _ => self.solve(first.0, first.1, told, comparison).await,
                 }
             }
             // The side solved for is renamed as it was given, so that a
@@ -1063,6 +1087,39 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// waits on the hole of each binding until the binding is checked.
     /// None is left out of a hole the space does not describe. O(the
     /// scope).
+    /// Whether the pair is read under no refinement the scope of `hole`
+    /// lacks: what holds where the hole stands. A hole the space does not
+    /// describe sees every pair.
+    #[waits]
+    fn sees(self, hole: Cell) -> bool {
+        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(hole).await;
+        match described {
+            Some(described) => {
+                let scope = self.described.get(described).scope;
+                let own = self.world.scope_refinements(scope);
+                self.world.refinements_extend(own, self.reader.refinements)
+            }
+            None => true,
+        }
+    }
+
+    /// Whether the hole `inner` is made under the hole `outer`
+    /// (`World::scope_under_other`); a hole the space does not describe is
+    /// under every other, as its scope is not known to lack anything.
+    #[waits]
+    fn made_under(self, inner: Cell, outer: Cell) -> bool {
+        let inner: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(inner).await;
+        let outer: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(outer).await;
+        let scope = |described| self.described.get(described).scope;
+        match (inner.map(scope), outer.map(scope)) {
+            (Some(inner), Some(outer)) => self.world.scope_under_other(inner, outer),
+            _ => true,
+        }
+    }
+
     #[waits]
     fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
         let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
@@ -1101,6 +1158,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
         told: &'w [Cell],
         comparison: Comparison,
     ) -> Result<Unification, Wrong> {
+        if !self.taught && !self.sees(side.cell).await {
+            return Ok(Unification::Taught { hole: side.cell });
+        }
         let left_out = self.left_out(side.cell).await?;
         let Some((values, scope)) = self.spine_through(side, told, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
@@ -1458,6 +1518,7 @@ mod tests {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                taught: false,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -1641,6 +1702,7 @@ mod tests {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                taught: false,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())

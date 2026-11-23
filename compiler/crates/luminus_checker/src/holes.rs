@@ -164,6 +164,42 @@ impl World<'_> {
         self.depth(self.scope_parts(scope).0.context)
     }
 
+    /// Whether a hole of `inner` is made under one of `outer`: its scope
+    /// holds every variable of `outer`'s and every refinement in force
+    /// there. A branch's refinement is what the branch taught, so a hole of
+    /// a scope that lacks it is never told what holds under it
+    /// (`language/syntax.md`, Unification). O(the refinements of `inner`).
+    pub fn scope_under_other(&self, inner: Scope, outer: Scope) -> bool {
+        let (inner, _) = self.scope_parts(inner);
+        let (outer, _) = self.scope_parts(outer);
+        inner.depth >= outer.depth && self.refinements_extend(inner.refinements, outer.refinements)
+    }
+
+    /// Whether `inner` holds every refinement `outer` holds: it is
+    /// `outer`, or `outer` with more learned after. O(the refinements of
+    /// `inner`).
+    pub fn refinements_extend(
+        &self,
+        inner: crate::values::Refinements,
+        outer: crate::values::Refinements,
+    ) -> bool {
+        let mut at = inner;
+        loop {
+            if at == outer {
+                return true;
+            }
+            match at.0 {
+                Some(node) => at = self.store.refinements.get(node).rest,
+                None => return false,
+            }
+        }
+    }
+
+    /// The refinements in force where a hole of `scope` is read.
+    pub fn scope_refinements(&self, scope: Scope) -> crate::values::Refinements {
+        self.scope_parts(scope).0.refinements
+    }
+
     /// The member whose question made a hole of `scope`.
     pub fn scope_member(&self, scope: Scope) -> luminus_terms::Member {
         self.scope_parts(scope).1

@@ -27,6 +27,8 @@
 //!   (`faults.rs`).
 
 #![feature(coroutines, coroutine_clone)]
+// The listing of the language is a type nested once for each rule.
+#![recursion_limit = "256"]
 
 mod attributes;
 mod block;
@@ -229,6 +231,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::Ended>()
         .equation::<Equate>()
         .perform(unify::equate)
+        .perform(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)
         .perform(block::end_block)
