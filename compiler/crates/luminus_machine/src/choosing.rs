@@ -458,13 +458,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// of the run's posters (Machine.v `item_place`). False where it has
     /// none.
     fn choose(&mut self, space: SpaceId) -> bool {
+        let depth = self
+            .subtree(space)
+            .into_iter()
+            .flat_map(|holder| self.space(holder).choices.iter())
+            .map(|std::cmp::Reverse(key)| key.place.len())
+            .max()
+            .unwrap_or(0);
+        let runs = self.run_places(space, depth);
         let mut least: Option<(crate::task::ChoiceKey, SpaceId)> = None;
         for holder in self.subtree(space) {
             for std::cmp::Reverse(key) in self.space(holder).choices.iter() {
                 let task = self.choices.get(&key.number).expect("the task of a choice");
                 let standing = crate::task::ChoiceKey {
                     stage: key.stage,
-                    place: self.place_at(space, task.context),
+                    place: self.place_at(&runs, task.context),
                     number: key.number,
                 };
                 if least.as_ref().is_none_or(|(first, _)| standing < *first) {
@@ -507,35 +515,59 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         });
     }
 
-    /// Where the run `run` stands at the barrier `barrier`, its steps
-    /// outermost first: at the least place of the tasks inside it that
-    /// posted it, each read so where it stood in a run (Machine.v
-    /// `run_place`). `depth` bounds the runs nested.
-    fn run_place(&self, barrier: SpaceId, run: crate::Key, depth: usize) -> Option<Vec<u32>> {
-        let depth = depth.checked_sub(1)?;
-        self.subtree(barrier)
+    /// Where each run stands at the barrier `barrier`, its steps outermost
+    /// first, read up to `depth` runs deep (Machine.v `run_place`, whose
+    /// fuel is the depth): level by level, each run at the least place of
+    /// the tasks inside the barrier that posted it, a poster that stood in
+    /// a run read under where that run stood a level before.
+    fn run_places(
+        &self,
+        barrier: SpaceId,
+        depth: usize,
+    ) -> Vec<luminus_structures::Map<crate::Key, Vec<u32>>> {
+        let posters: Vec<crate::spaces::Poster> = self
+            .subtree(barrier)
             .into_iter()
-            .flat_map(|inner| self.space(inner).posters.iter())
-            .filter(|poster| poster.run == run)
-            .filter_map(|poster| match poster.outer {
-                None => Some(poster.inside.clone()),
-                Some(outer) => self.run_place(barrier, outer, depth).map(|mut place| {
-                    place.extend(poster.inside.iter().copied());
-                    place
-                }),
-            })
-            .min()
+            .flat_map(|inner| self.space(inner).posters.iter().cloned())
+            .collect();
+        let mut levels = vec![luminus_structures::Map::new()];
+        for _ in 0..depth {
+            let before: &luminus_structures::Map<crate::Key, Vec<u32>> =
+                levels.last().expect("a level");
+            let mut level: luminus_structures::Map<crate::Key, Vec<u32>> =
+                luminus_structures::Map::new();
+            for poster in &posters {
+                let place = match poster.outer {
+                    None => poster.inside.clone(),
+                    Some(outer) => match before.get(&outer) {
+                        Some(around) => around.iter().chain(&poster.inside).copied().collect(),
+                        None => continue,
+                    },
+                };
+                if level.get(&poster.run).is_none_or(|least| place < *least) {
+                    level.insert(poster.run, place);
+                }
+            }
+            levels.push(level);
+        }
+        levels
     }
 
-    /// Where a task at `context` stands at the barrier `barrier`, its steps
-    /// outermost first: in a run, its place inside the run under where the
-    /// run stands (Machine.v `item_place`).
-    fn place_at(&self, barrier: SpaceId, context: Context) -> Vec<u32> {
+    /// Where a task at `context` stands at a barrier whose runs stand at
+    /// `runs`, its steps outermost first: in a run, its place inside the
+    /// run under where the run stands, read as many runs deep as its place
+    /// has steps (Machine.v `item_place`).
+    fn place_at(
+        &self,
+        runs: &[luminus_structures::Map<crate::Key, Vec<u32>>],
+        context: Context,
+    ) -> Vec<u32> {
         let mut steps = self.names.steps(context.place);
         if let Some(run) = context.run {
-            let depth = steps.len();
-            if let Some(mut place) = self.run_place(barrier, run.action, depth) {
-                steps.truncate(depth - run.outside as usize);
+            let depth = steps.len().min(runs.len() - 1);
+            if let Some(place) = runs[depth].get(&run.action) {
+                let mut place = place.clone();
+                steps.truncate(steps.len() - run.outside as usize);
                 place.extend(steps.into_iter().rev());
                 return place;
             }
