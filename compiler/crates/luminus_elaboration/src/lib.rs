@@ -232,7 +232,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
                 .answer(forms::functions::kind_at)
         })
-        .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
+        .feature::<Conversion, _>(|conversion| conversion.perform_reading_absence(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::Verdict>()
@@ -240,7 +240,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::KindFound>()
         .equation::<Equate>()
         .perform(unify::equate)
-        .perform(unify::taught)
+        .perform_reading_absence(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)
         .perform(block::end_block)

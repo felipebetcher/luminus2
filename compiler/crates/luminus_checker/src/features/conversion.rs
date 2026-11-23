@@ -60,22 +60,20 @@ impl Feature for Conversion {}
 /// one at least a hole whose head it did not read (`holes.rs`): an
 /// action, posted by the comparison, since what makes the two one fills
 /// holes. Its mode is the comparison's there: where it is `Fits`, the
-/// left fits where the right is asked. It carries the holes its performer
-/// knows filled, which it reads through: a pair that waits on a hole is
-/// posted again with that hole among them (`luminus_elaboration`).
+/// left fits where the right is asked. Its performer reads the holes of
+/// the pair as they are (`luminus_rules::as_it_is`), so it declares that
+/// it reads an absence (`luminus_elaboration`, `unify.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Unify(Handle<Unifying>);
 
 /// What a `Unify` asks: the pair with all it was read under, the member
-/// whose question compared it, the mode and what it does with levels,
-/// and the holes known filled, in the order of their names.
+/// whose question compared it, the mode and what it does with levels.
 #[derive(Clone, Debug, luminus_rules::Identity)]
 pub(crate) struct Unifying {
     pair: ReadUnder<Sides>,
     member: Member,
     comparison: Comparison,
     levels: Levels,
-    filled: Box<[luminus_rules::Cell]>,
 }
 
 impl RuleValue for Unify {
@@ -90,6 +88,8 @@ impl RuleValue for Unify {
 impl luminus_rules::Action for Unify {
     type Owner = Conversion;
 }
+
+impl luminus_rules::ReadsAbsence for Unify {}
 
 impl World<'_> {
     /// That two values compare as `comparison`, with `levels`, read under
@@ -106,30 +106,6 @@ impl World<'_> {
             member,
             comparison,
             levels,
-            filled: Box::default(),
-        }))
-    }
-
-    /// `question` as its comparison met it: no hole known filled.
-    pub fn unify_as_met(&self, question: Unify) -> Unify {
-        let asked = self.unifies.get(question.0);
-        Unify(self.unifies.intern(Unifying {
-            filled: Box::default(),
-            ..asked.clone()
-        }))
-    }
-
-    /// `question`, with `hole` among the holes known filled.
-    pub fn unify_once_filled(&self, question: Unify, hole: luminus_rules::Cell) -> Unify {
-        let asked = self.unifies.get(question.0);
-        let mut filled = asked.filled.to_vec();
-        if !filled.contains(&hole) {
-            filled.push(hole);
-            filled.sort_by_key(|cell| cell.index());
-        }
-        Unify(self.unifies.intern(Unifying {
-            filled: filled.into(),
-            ..asked.clone()
         }))
     }
 
@@ -153,11 +129,6 @@ impl World<'_> {
     pub fn unify_comparison(&self, question: Unify) -> Comparison {
         self.unifies.get(question.0).comparison
     }
-
-    /// The holes a `Unify` knows filled, which it reads through.
-    pub fn unify_filled(&self, question: Unify) -> &[luminus_rules::Cell] {
-        &self.unifies.get(question.0).filled
-    }
 }
 
 /// Tells what `needs` needs of the levels, named by `member`, and posts a
@@ -174,7 +145,7 @@ fn needed<'w, 'b>(member: Member, needs: Array<Need>, world: &'w World<'b>) -> R
 }
 
 /// The two sides of a `Unify`, `left` and `right`, where both have a head
-/// now, as they read with the holes known filled read through: compared
+/// now, as they read with the holes filled read through: compared
 /// again as the comparison that posted it compared there, `Fits` or
 /// `Same`, and what that needs told and posted as there. The pair as it
 /// was given would meet its hole again.
