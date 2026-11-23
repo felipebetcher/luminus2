@@ -229,11 +229,10 @@ pub(crate) fn applied<'w, 'b>(
         };
         arguments = arguments.with(argument, world);
     }
+    // The callee's type is a function type: a call of one with no binder
+    // is an application with no argument, not the callee.
     let written = checker.growing();
-    Ok(match arguments.is_empty() {
-        true => called.term,
-        false => written.application(called.term, arguments.read(world)),
-    })
+    Ok(written.application(called.term, arguments.read(world)))
 }
 
 /// Where a fault of the entries stands: at a node, or at the name of an
