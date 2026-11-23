@@ -627,6 +627,54 @@ impl Names {
         })
     }
 
+    /// The constructors of `member`, a `type` of `block`, as the module
+    /// that holds the block knows them: this file, another module of the
+    /// run, or the shape of one. O(1) expected.
+    pub fn constructors_of<'n>(
+        &'n self,
+        program: &'n Program,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> &'n [Constructor] {
+        let address = Arc::as_ptr(block) as usize;
+        let names = match program.home(address) {
+            Some(module) => &module.names,
+            None => self,
+        };
+        let key = (address, member);
+        names
+            .types
+            .get(&key)
+            .or_else(|| program.shape(address)?.names.types.get(&key))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The block and the member that play `role` for the file: of a block
+    /// of the file before the one in work, or of the module of roles that
+    /// declares it where that module is below the file. None where the run
+    /// has no declaration of it the file sees. O(1) expected.
+    pub fn role_played<'n>(
+        &'n self,
+        program: &'n Program,
+        role: Role,
+    ) -> Option<(&'n Arc<Block>, Member)> {
+        if let Some((block, member)) = self.roles.get(&role) {
+            return Some((block, *member));
+        }
+        let (module, _) = program.roles.declaration(role)?;
+        if !self.header.below.reaches_roles_of(module) {
+            return None;
+        }
+        match program.module(program.roles.file(module))? {
+            Stands::Module(module) => module
+                .names
+                .roles
+                .get(&role)
+                .map(|(block, member)| (block, *member)),
+            _ => None,
+        }
+    }
+
     /// Whether a module below the file states a rule of computation.
     pub(crate) fn rules_below(&self) -> bool {
         self.header.below.rules

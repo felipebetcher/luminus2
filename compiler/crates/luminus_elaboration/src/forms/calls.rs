@@ -232,10 +232,9 @@ fn constructor_of<'w, 'b>(
             else {
                 return Err(at.fault(world, Wrong::Malformed));
             };
-            let constructor = world
-                .syntax
-                .names
-                .constructors(block, former.member)
+            let Syntax { names, program, .. } = world.syntax;
+            let constructor = names
+                .constructors_of(program, block, former.member)
                 .iter()
                 .find(|constructor| constructor.name.as_deref() == Some(text))
                 .ok_or_else(|| {
