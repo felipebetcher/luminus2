@@ -365,7 +365,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 // A settled read is answered by the space that settles the
                 // hole (`freezing.rs`).
                 Verb::Ask(Asking::Settled(hole)) => {
-                    Some(Wait::Fact(self.final_waits(task.space, hole)))
+                    Some(Wait::Fact(self.final_waits(task.space, hole.cell())))
                 }
                 Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
                     Some(waits) => waits
@@ -1054,7 +1054,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             } => self.require(id, question, uses, answer),
             Verb::Post { action, uses } => self.post(id, action, uses),
             Verb::Watch(hole) => {
-                self.task_mut(id).watching.push(hole);
+                self.task_mut(id).watching.push(hole.cell());
                 self.stays(id, Reply::Done);
             }
             Verb::Enter(change) => self.enter(id, change),
@@ -1271,17 +1271,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.stays(id, Reply::Read(Ok(reading)));
             }
             Asking::Settled(_) => unreachable!("a settled read waits for its space to answer it"),
-            // A hole as it is: the value it leads to now, or none; a cell
-            // that is no hole is itself (Machine.v `AsItIs`). Only an action
-            // reads it, and an action's run is no record.
+            // A hole as it is: the value it leads to now, or none (Machine.v
+            // `AsItIs`). Only an action reads it, and an action's run is no
+            // record.
             Asking::AsItIs(_, hole) => {
-                let read = if hole.is_hole() {
-                    match self.lead_hole(self.task(id).space, hole) {
-                        crate::holes::Lead::Term(value) => Some(value),
-                        crate::holes::Lead::Hole(_) => None,
-                    }
-                } else {
-                    Some(luminus_rules::Value::id(hole))
+                let read = match self.lead_hole(self.task(id).space, hole.cell()) {
+                    crate::holes::Lead::Term(value) => Some(value),
+                    crate::holes::Lead::Hole(_) => None,
                 };
                 self.stays(id, Reply::Read(Ok(read)));
             }

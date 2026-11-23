@@ -511,11 +511,14 @@ fn reading_through<'w, 'b>(
         next += 1;
         // A kind's site is no hole: it stays, read where the block is
         // whole (`kinds_found`).
-        if !cell.is_hole() || told.get(&cell, checker).is_some() {
+        let Some(hole) = cell.hole() else {
+            continue;
+        };
+        if told.get(&cell, checker).is_some() {
             continue;
         }
         let solved: Solved = if settled {
-            settled_value(cell).await
+            settled_value(hole).await
         } else {
             final_value(FactRef::Made(cell)).await
         };

@@ -692,7 +692,7 @@ impl Interpreter<'_> {
                             otherwise,
                             results,
                         });
-                        Verb::Watch(*hole)
+                        Verb::Watch(hole.hole().expect("the search watches holes"))
                     }
                     None => {
                         self.now = Now::Wait(Waiting::Ask {
@@ -884,6 +884,7 @@ impl Interpreter<'_> {
                         Asking::Settled(
                             value(read, named)
                                 .hole()
+                                .and_then(Cell::hole)
                                 .expect("the search reads a settled value of a hole"),
                         ),
                         Reads::Value,
@@ -893,6 +894,7 @@ impl Interpreter<'_> {
                             Acting::raw(),
                             value(read, named)
                                 .hole()
+                                .and_then(Cell::hole)
                                 .expect("the search reads a hole as it is"),
                         ),
                         Reads::AsItIs,

@@ -102,8 +102,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     .then_some(fact)
             }
             State::Perform(Verb::Ask(Asking::Settled(hole))) => self
-                .settled_value(self.task(id).space, hole)
-                .map(|_| Fact::Made(hole)),
+                .settled_value(self.task(id).space, hole.cell())
+                .map(|_| Fact::Made(hole.cell())),
             _ => None,
         }
     }
