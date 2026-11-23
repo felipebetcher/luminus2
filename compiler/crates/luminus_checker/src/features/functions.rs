@@ -460,6 +460,26 @@ pub(crate) fn check_function<'w, 'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        // The binder's type is the type asked's there: said before anything
+        // reads the binder's type, which waits on a hole only this decides
+        // where the elaborator left the type to it.
+        let depth = world.depth(context);
+        {
+            let written = here
+                .evaluate(context, binder.type_)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
+            let asked_type = reader
+                .binder_type(closure, variables.read(world))
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
+            require(
+                world.converts(asked, (context, written, asked_type, Comparison::Same)),
+                &[],
+                (),
+            )
+            .await;
+        }
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
         let whole = of_member || joins;
         let (type_, closed) = binder_checked(
@@ -473,17 +493,6 @@ pub(crate) fn check_function<'w, 'b>(
             let at = here.part(binder.type_, context, None);
             require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
         }
-        let asked_type = reader
-            .binder_type(closure, variables.read(world))
-            .await
-            .map_err(|wrong| here.refuse(wrong))?;
-        let depth = world.depth(context);
-        require(
-            world.converts(asked, (context, type_, asked_type, Comparison::Same)),
-            &[],
-            (),
-        )
-        .await;
         let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
