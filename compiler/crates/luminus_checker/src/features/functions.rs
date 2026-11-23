@@ -4,9 +4,10 @@
 //! A function type is a type where each binder is one and so is its
 //! result, under the binders, and a binder's mark fits the class of its
 //! type (`properties`); it stands at the `max` of their levels. Where its
-//! kind waits on a hole, no mark was written: the rule finds the kind as
-//! the language does (`language/theory.md`, Three kinds of function) and
-//! requires the hole to be it, which conversion asks of `Unify`. A
+//! kind waits on a hole, no mark was written, and the elaborator writes
+//! the kind the language gives it (`language/theory.md`, Three kinds of
+//! function); the rule reads it only once told, and `kind_read` says what
+//! the classes are that the language's rule reads. A
 //! function is checked against a function type of its kind, binder for
 //! binder, and its body against the result. A default stands where its
 //! binder does not run (`language/syntax.md`, Defaults). A call gives each binder an
@@ -78,8 +79,6 @@ pub(crate) fn infer_function_type<'w, 'b>(
     // The binders a key's type may not name (`constants.rs`).
     let keyed = (0..binders.len()).any(|index| binders.get(index).constant);
     let mut running = Running::default();
-    // Where the kind waits, whether a binder makes it run.
-    let mut binder_runs = false;
     let mut context = asked.context;
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
@@ -97,14 +96,6 @@ pub(crate) fn infer_function_type<'w, 'b>(
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
-        }
-        if matches!(kind, Kinded::Waits(_)) && !binder_runs {
-            binder_runs = binder.mark == Some(Class::Tracked) || {
-                let clock = crate::world::Clock::kind_found();
-                let class = world.property(Property::Class, type_, context, clock);
-                let class = TypeClass::of_word(ask(class).await?.0);
-                class.marked(binder.mark).known_used_once()
-            };
         }
         if keyed && binder.constant {
             running.key(here, (binders, index))?;
@@ -156,14 +147,9 @@ pub(crate) fn infer_function_type<'w, 'b>(
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let level = sort_level(asked, type_type, world).await?;
     levels = levels.with(level, world);
-    let kind = match kind {
-        Kinded::Is(kind) => kind,
-        Kinded::Waits(_) => kind_found(asked, (binder_runs, result, context), world).await?,
-    };
     if !defaulted.is_empty() {
         let result = evaluated(asked, (context, result), world).await?;
-        let erased = kind == Kind::Erased;
-        defaults_stand(asked, (defaulted, erased, result, context), world).await?;
+        defaults_stand(asked, (defaulted, kind, result, context), world).await?;
     }
     let store = &world.store;
     let sort = store.value(Node::Sort {
@@ -173,50 +159,58 @@ pub(crate) fn infer_function_type<'w, 'b>(
     answer(asked, (parts, sort), world).await
 }
 
-/// The kind of the function type `asked` asks of, whose kind waits on a
-/// hole (`language/theory.md`, Three kinds of function): erased where
-/// its result is a type, or where its result is of class `ghost` and no
-/// binder makes it run (`binder_runs`: one marked `tracked` or declared
-/// of a type known to be used once); it runs otherwise. The hole is
-/// required to be that kind: the function type with it is the same
-/// value as the one of the kind found.
+/// What the language's rule of the kind of a function type that writes no
+/// mark reads (`language/theory.md`, Three kinds of function), each class
+/// read where the block is whole. The rule is the elaborator's: it writes
+/// the kind, and this read says only what the classes are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KindRead {
+    /// The result is a type.
+    ResultIsAType,
+    Classes {
+        /// A binder is marked `tracked`, or declared of a type known to be
+        /// used once.
+        binder_used_once: bool,
+        /// The result is of class `ghost`.
+        result_ghost: bool,
+    },
+}
+
+/// What the kind of the function type `asked` asks of reads (`KindRead`).
 #[waits]
-fn kind_found<'w, 'b>(
-    asked: Asked,
-    (binder_runs, result, context): (bool, Term, crate::world::Context),
-    world: &'w World<'b>,
-) -> Result<Kind, Refusal> {
-    let here = Here::new(world, asked);
+pub fn kind_read<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<KindRead, Refusal> {
+    let Form::FunctionType {
+        binders, result, ..
+    } = world.source(asked.source).form(asked.term)
+    else {
+        return Err(Here::new(world, asked).refuse(Wrong::Malformed));
+    };
+    let clock = crate::world::Clock::kind_found();
+    let mut context = asked.context;
+    let mut binder_used_once = false;
+    for index in indices(0..binders.len()) {
+        let binder = binders.get(index);
+        let type_ = evaluated(asked, (context, binder.type_), world).await?;
+        if !binder_used_once {
+            binder_used_once = binder.mark == Some(Class::Tracked) || {
+                let class = world.property(Property::Class, type_, context, clock);
+                let class = TypeClass::of_word(ask(class).await?.0);
+                class.marked(binder.mark).known_used_once()
+            };
+        }
+        context = world.bind(context, type_, None);
+    }
     let result = evaluated(asked, (context, result), world).await?;
     let result = crate::features::weak_head(asked, result, world).await?;
-    let kind = if let Node::Sort { .. } = world.store.node(result) {
-        Kind::Erased
-    } else {
-        let clock = crate::world::Clock::kind_found();
-        let class = world.property(Property::Class, result, context, clock);
-        let class = TypeClass::of_word(ask(class).await?.0);
-        let ghost = class.in_program == Answer::No && class.used_once == Answer::No;
-        match ghost && !binder_runs {
-            true => Kind::Erased,
-            false => Kind::Runs,
-        }
-    };
-    let waits = evaluated(asked, (asked.context, asked.term), world).await?;
-    let Node::Waits {
-        head: Head::KindHole { closure, .. },
-        ..
-    } = world.store.node(waits)
-    else {
-        return Err(here.refuse(Wrong::Malformed));
-    };
-    let found = world.store.value(Node::FunctionType { kind, closure });
-    require(
-        world.converts(asked, (asked.context, waits, found, Comparison::Same)),
-        &[],
-        (),
-    )
-    .await;
-    Ok(kind)
+    if let Node::Sort { .. } = world.store.node(result) {
+        return Ok(KindRead::ResultIsAType);
+    }
+    let class = world.property(Property::Class, result, context, clock);
+    let class = TypeClass::of_word(ask(class).await?.0);
+    Ok(KindRead::Classes {
+        binder_used_once,
+        result_ghost: class.in_program == Answer::No && class.used_once == Answer::No,
+    })
 }
 
 /// A binder that writes a default and is no key: its position, where it
@@ -231,11 +225,17 @@ type Defaulted = (usize, Asked, Option<luminus_terms::Class>, Value, bool);
 /// it builds does: a default on a field of a type held `ghost` stands.
 /// `defaulted` holds, of each binder with a default, where it stands,
 /// its mark, its type and whether it gives the default; `result` is the
-/// result of the function type, read in `context`.
+/// result of the function type, read in `context`; `kind` its kind as
+/// written, which, where it waits on a hole, is read once told.
 #[waits]
 fn defaults_stand<'w, 'b>(
     asked: Asked,
-    (defaulted, erased, result, context): (Array<Defaulted>, bool, Value, Context),
+    (defaulted, kind, result, context): (
+        Array<Defaulted>,
+        Kinded<luminus_rules::Cell>,
+        Value,
+        Context,
+    ),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     // Of a declaration of a `type` that lacks constructors, judged where
@@ -253,7 +253,7 @@ fn defaults_stand<'w, 'b>(
         Some(_) => {
             hold_of(asked, (result, context, None, Standing::Runs), world).await? != Hold::Ghost
         }
-        None => !erased,
+        None => kind_told(asked, kind, world).await? != Kind::Erased,
     };
     for position in indices(0..defaulted.len()) {
         let (index, at, mark, type_, given) = defaulted.read(world)[position];
@@ -270,6 +270,25 @@ fn defaults_stand<'w, 'b>(
         }
     }
     Ok(())
+}
+
+/// The kind of the function type `asked` asks of, written `kind`: as
+/// written, or, where it waits on a hole, as the hole is told.
+#[waits]
+fn kind_told<'w, 'b>(
+    asked: Asked,
+    kind: Kinded<luminus_rules::Cell>,
+    world: &'w World<'b>,
+) -> Result<Kind, Refusal> {
+    if let Kinded::Is(kind) = kind {
+        return Ok(kind);
+    }
+    let value = evaluated(asked, (asked.context, asked.term), world).await?;
+    let value = crate::features::weak_head(asked, value, world).await?;
+    match world.store.node(value) {
+        Node::FunctionType { kind, .. } => Ok(kind),
+        _ => Err(Here::new(world, asked).refuse(Wrong::Malformed)),
+    }
 }
 
 #[waits]

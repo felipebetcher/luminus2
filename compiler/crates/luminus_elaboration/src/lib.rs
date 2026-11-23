@@ -85,6 +85,9 @@ pub struct Elaborating<'b> {
         luminus_checker::CalleeType,
         Box<[luminus_terms::Term]>,
     )>,
+    /// What each kind found reads: the scope of a function type, the
+    /// function type, and its kind hole (`forms/functions.rs`).
+    kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Cell)>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
     term_defaults: Interned<(
@@ -123,6 +126,7 @@ impl<'b> Elaborating<'b> {
             elaborations: Interned::new(),
             defaults: Interned::new(),
             term_defaults: Interned::new(),
+            kinds: Interned::new(),
             members_read: Interned::new(),
             ends: Interned::new(),
         }

@@ -25,8 +25,9 @@ nothing.
   ended, every hole read through (`block.rs`); the checker's readers wait
   on them (`luminus_checker`, `member_facts.rs`).
 - **What acts is an action**: a member's work (`ElaborateMember`), the
-  writing of a node (`Elaborate`), unification (`Unify`) and the
-  equation make holes, fill them or open attempts, each with the
+  writing of a node (`Elaborate`), the kind of a function type that
+  writes no mark (`FindKind`), unification (`Unify`) and the equation
+  make holes, fill them or open attempts, each with the
   `Acting` the engine hands its function; no question of this crate
   acts.
 - **A member's attempts** ask the checker's questions of terms with no
@@ -70,7 +71,8 @@ nothing.
   the node a rule placed it at while the hole lived (the form's node, the
   node of a refused term, the flexible hole's node for a conflict of
   `Unify` or of the equation), else the innermost `Elaborate` it was met
-  under. A group stuck on a hole is LUS2002 at the hole's node. So a
+  under. A group stuck on a hole is LUS2002 at the hole's node, passing
+  over a hole one rule alone decides where another is stuck with it. So a
   member's verdict always carries its fault, and nothing reads the log.
 - **The block's ends** are asked in an action of their own (`EndBlock`),
   in an attempt run again in the order of the source: a fault there that

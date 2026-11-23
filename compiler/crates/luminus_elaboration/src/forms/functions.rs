@@ -8,9 +8,10 @@
 //!   body a hole under them. It is checked against its signature, which
 //!   gives its result, so it writes none.
 //! - **The kind** is the mark's, `ghost` erased and `tracked` tracked;
-//!   where none is written it is a hole, which the checker's rule finds:
-//!   from the result for a function type, from the type expected for a
-//!   function.
+//!   where none is written it is a hole. A function type's is found by
+//!   the language's rule, from the classes of its result and its binders,
+//!   in an action of its own (`FindKind`), which alone decides it; a
+//!   function's is the kind of the type expected, through unification.
 //! - **A block** is a sequence: a binding for each statement, under the
 //!   names before it, then its value under all of them. A binding with a
 //!   written type is of a hole for that type; one with none, and a
@@ -35,14 +36,18 @@
 //!
 //! Time: O(the binders, or the statements), a hole for each part.
 
-use luminus_checker::{Scope, Wrong, value_at};
-use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, indices, waits};
+use luminus_checker::{KindRead, Scope, Solution, Wrong, kind_read, value_at};
+use luminus_rules::{
+    Acting, Action, Array, Cell, Feature, Refusal, Rules, Value, ValueId, Within, ask, fill,
+    indices, post, waits,
+};
+use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::forms::{At, at, binders, kind_hole, node_kinds, part, written};
-use crate::holes::{Elaborate, Locals, Reading, TypeOfHole};
+use crate::holes::{Elaborate, KindOf, Locals, Reading, TypeOfHole};
 use crate::marks::{Marking, marking};
 
 pub struct Functions;
@@ -67,6 +72,65 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<MarkedValue, _, _, _>(marked_value)
         .perform_for::<BlockForm, _, _, _>(block)
         .perform_for::<LambdaForm, _, _, _>(lambda)
+        .perform(find_kind)
+}
+
+/// The kind of a function type that writes no mark, written into its kind
+/// hole (`language/theory.md`, Three kinds of function): an action, since
+/// it fills the hole; the checker only reads the classes the rule reads
+/// (`luminus_checker::kind_read`). Interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FindKind(Handle<(Scope, Term, Cell)>);
+
+impl Value for FindKind {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> FindKind {
+        FindKind(Handle::of(id))
+    }
+}
+
+impl Action for FindKind {
+    type Owner = Functions;
+}
+
+/// That the kind hole `hole` of the function type `term`, written at
+/// `scope`, is found by the language's rule.
+#[waits]
+pub(crate) fn kind_found<'w, 'b>(
+    (scope, term, hole): (Scope, Term, Cell),
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    post(FindKind(world.kinds.intern((scope, term, hole)))).await;
+    Ok(())
+}
+
+/// The kind the language gives a function type that writes no mark:
+/// erased where its result is a type, or where its result is of class
+/// `ghost` and no binder makes it run; it runs otherwise. Where its
+/// classes read one another through a `type` of the block, the least that
+/// agrees with them.
+#[waits]
+fn find_kind<'w, 'b>(
+    action: FindKind,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let (scope, term, hole) = *world.kinds.get(action.0);
+    let kind = match kind_read(checker.asked_at(scope, term), checker).await? {
+        KindRead::ResultIsAType => Kind::Erased,
+        KindRead::Classes {
+            binder_used_once,
+            result_ghost,
+        } => match result_ghost && !binder_used_once {
+            true => Kind::Erased,
+            false => Kind::Runs,
+        },
+    };
+    fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
+    Ok(())
 }
 
 /// A lambda, over the binders of the function type expected of it.
@@ -258,16 +322,17 @@ pub(crate) fn marked_value<'w, 'b>(
     }
 }
 
-/// The kind a function writes, or a hole the checker's rule decides.
+/// The kind a function or a function type writes, or, where it writes
+/// none, a hole for it, the kind of `of`.
 #[waits]
 fn kind_of<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    marked: Option<Kind>,
+    (marked, of): (Option<Kind>, KindOf),
     world: &'w Elaborating<'b>,
 ) -> Result<Kinded<luminus_rules::Cell>, Refusal> {
     match marked {
         Some(kind) => Ok(Kinded::Is(kind)),
-        None => Ok(Kinded::Waits(kind_hole((at, acting), world).await?)),
+        None => Ok(Kinded::Waits(kind_hole((at, acting), of, world).await?)),
     }
 }
 
@@ -324,9 +389,13 @@ fn signature<'w, 'b>(
         world,
     )
     .await?;
-    let kind = kind_of((at, acting), marked, world).await?;
+    let kind = kind_of((at, acting), (marked, KindOf::FunctionType), world).await?;
     let written = world.world.growing();
-    Ok(written.function_type(kind, binders.read(world), result))
+    let term = written.function_type(kind, binders.read(world), result);
+    if let Kinded::Waits(hole) = kind {
+        kind_found((at.scope, term, hole), world).await?;
+    }
+    Ok(term)
 }
 
 /// The function `function` of `at`'s statement as a value, of the kind
@@ -361,7 +430,7 @@ fn value<'w, 'b>(
         world,
     )
     .await?;
-    let kind = kind_of((at, acting), marked, world).await?;
+    let kind = kind_of((at, acting), (marked, KindOf::Function), world).await?;
     let written = world.world.growing();
     Ok(written.function(kind, binders.read(world), body))
 }

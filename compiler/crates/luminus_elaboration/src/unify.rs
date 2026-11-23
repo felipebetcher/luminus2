@@ -145,7 +145,16 @@ pub(crate) fn unify<'w, 'b>(
             }
             // The kind is one part of the pair: the rest is compared once
             // it is read through.
+            // A kind the language's rule finds is waited on, as a hole its
+            // node's form decides.
             Unification::Kind { hole, kind } => {
+                if described(hole, world)
+                    .await
+                    .is_some_and(|(_, entry)| world.decided_by_its_rule(entry.stands))
+                {
+                    post(checker.unify_once_filled(question, hole)).await;
+                    return Ok(());
+                }
                 fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
                 question = checker.unify_once_filled(question, hole);
             }
@@ -156,7 +165,7 @@ pub(crate) fn unify<'w, 'b>(
                 };
                 // A hole its node's form decides is waited on, and read
                 // through once the form has written it.
-                if world.decided_by_its_form(entry.stands) {
+                if world.decided_by_its_rule(entry.stands) {
                     post(checker.unify_once_filled(question, hole)).await;
                     return Ok(());
                 }
@@ -282,7 +291,7 @@ fn solution_of(
                 // them, so another hole is told its mention, a term.
                 if other.scope == entry.scope
                     && identity
-                    && !world.decided_by_its_form(other.stands)
+                    && !world.decided_by_its_rule(other.stands)
                 {
                     return Some(Solution::Hole(unknown));
                 }
@@ -326,7 +335,7 @@ fn pruned<'w, 'b>(
         return Err(malformed());
     };
     // A hole its node's form decides is not pruned: the pair waits on it.
-    if world.decided_by_its_form(entry.stands) {
+    if world.decided_by_its_rule(entry.stands) {
         return Ok(None);
     }
     // The pruned hole's type, as told.

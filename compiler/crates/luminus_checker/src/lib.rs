@@ -86,6 +86,7 @@ pub use crate::features::block::{
     levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
+pub use crate::features::functions::{KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::typing::{
     CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,

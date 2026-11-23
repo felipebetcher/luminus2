@@ -23,7 +23,7 @@ use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::holes::{Elaborate, Hole, Locals, Reading, Stands, TypeOfHole, entry, made};
+use crate::holes::{Elaborate, Hole, KindOf, Locals, Reading, Stands, TypeOfHole, entry, made};
 use crate::marks::marking;
 
 pub(crate) mod calls;
@@ -422,16 +422,18 @@ pub(crate) fn binders<'w, 'b>(
 }
 
 /// A kind hole: the kind of the function or function type `at` writes
-/// with no mark, which the checker's rule finds.
+/// with no mark, `of` saying which, and so what decides it.
 #[waits]
 pub(crate) fn kind_hole<'w, 'b>(
     (at, acting): (At<'b>, Acting),
+    of: KindOf,
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
     let kind = Hole {
         stands: Stands::Kind {
             statement: at.index,
             node: at.node,
+            of,
         },
         scope: at.scope,
         type_: None,

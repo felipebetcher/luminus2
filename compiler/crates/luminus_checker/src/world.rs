@@ -601,8 +601,8 @@ pub struct ContextNode {
 /// before they are told: the clock of a declared type, or of a value read
 /// for its type, does not declare its member, and no body unfolds a
 /// definition of its own cycle. Only the block's end reads the
-/// block whole (`Ends`), once every member's facts are told; and the kind
-/// a function type finds, which waits on its own block
+/// block whole (`Ends`), once every member's facts are told; and the
+/// classes the kind of a function type reads, which wait on its own block
 /// (`Clock::kind_found`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Clock {
@@ -657,8 +657,8 @@ impl Clock {
         }
     }
 
-    /// The clock a kind that waits on a hole is found at, where the block
-    /// is whole. A field of a constructor of a `type` may read the class
+    /// The clock the classes a kind that waits on a hole reads are read
+    /// at (`kind_read`), where the block is whole. A field of a constructor of a `type` may read the class
     /// of its own `type` there, which reads the constructor's own
     /// declaration: whether such a kind is found where the block is whole
     /// or otherwise is open (`scratchpad/kernel-on-machine/design.md`, A

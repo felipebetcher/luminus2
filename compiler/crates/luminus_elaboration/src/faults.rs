@@ -89,8 +89,20 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met<'_>, under: &[Asked])
 
 /// Of the holes `holes`, by what their makers said each is, what the one
 /// that stands first in the source stands for: by the bytes of the node
-/// each stands for or was made at, the first given where two are one.
+/// each stands for or was made at, the first given where two are one. A
+/// hole one rule alone decides (`decided_by_its_rule`) is passed over
+/// where another is among them: its rule waits on what nothing decides,
+/// and that is what the group lacks.
 fn first_in_source(world: &Elaborating<'_>, holes: &[luminus_rules::ValueId]) -> Option<Stands> {
+    let undecided: Vec<luminus_rules::ValueId> = holes
+        .iter()
+        .copied()
+        .filter(|&hole| !world.decided_by_its_rule(world.described(hole).stands))
+        .collect();
+    let holes = match undecided.is_empty() {
+        true => holes,
+        false => &undecided[..],
+    };
     let at = |stands: Stands| {
         let place = world.made_at(stands).1?;
         let statement = world.syntax().statements[place.statement as usize];
@@ -128,7 +140,9 @@ impl Elaborating<'_> {
                 Stands::LeftOut {
                     statement, call, ..
                 } => return (stands, Some(crate::holes::place_of(statement, call))),
-                Stands::Kind { statement, node } => {
+                Stands::Kind {
+                    statement, node, ..
+                } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
                 }
                 Stands::TypeOf(of) | Stands::Unwritten { of, .. } | Stands::PrunedFrom(of) => {
