@@ -1038,7 +1038,9 @@ The section adds four:
   read under an instance is written at the site of its path from the
   block in work, which the store names with the member mentioned at
   each step (`World::path_written`). A level at a `max` or some steps
-  above a site is no term the store writes, and stays a conflict.
+  above a site is no term the store writes yet: `rename` refuses it by
+  name, as every form it does not write, and the rule for `Unify`
+  counts it apart (`Unification::Unwritten`), never as a conflict.
 - **How the checker reads them.** While the elaborator writes the
   block, the block in work's sites and imports are the store's
   (`World::work`): its rules read the paths, and tell their facts on
@@ -1389,6 +1391,52 @@ Counted apart the most: an external (715), a mark on a `type` or a
 type (521), a binder with a default (460), a comparison (404), `match`
 (332), an entry by name (173), a number (150), names from a module
 (135).
+
+**Found writing one decision tree for patterns** (`explore/core-patterns`,
+the fifth mechanism of 8.4, `forms/matches.rs`).
+- **Its boundary.** A `match` on a `type`'s constructors, nested, with
+  names, `_`, `as`, a default branch, and the hypotheses of a branch.
+  Counted apart, each needing what is not written: a body two leaves that
+  are code take, and an or-pattern (a join point, the fourth mechanism); a
+  pattern on a record or a tuple, which opens it (`Open`, whose context
+  follows what the sequence around it fixed); a name of the value a
+  `match` takes apart, which binds it in front of its body by the rule of
+  a binding; a binding by a pattern, `else` and a lambda's parameter that
+  is a pattern, which the block writes as statements that take a value
+  apart (`Take`); a constructor with no name; a quotient. The default
+  branch states no hypothesis yet, which the checker allows and the terms
+  of today's elaborator hold.
+- **The branches of a `match` in a walk.** A walk that writes a term again
+  closed a branch's names only with the term around it, so every branch
+  after the first was read under the names of the ones before.
+- **A part that is a hole is read as its term.** Termination read whether
+  a call's function is a mention, and how many binders a body is written
+  with, off the form as written, which a hole hides: every recursive
+  call was refused. `Reader::form_through` reads the form of a hole as
+  the term it was told, waiting for it.
+- **The motive.** A branch met the motive unknown and told it its own
+  type, which holds only under the branch's refinement (`transitivity`:
+  `a == b` where `a == c` is asked and the branch has `c` as `b`). Two
+  things say what the language says: a `match` checked where a type is
+  asked requires its motive to fit it before any branch is checked
+  (`check_match`), and a pair compared under a refinement the scope of
+  its flexible hole lacks decides that hole only in the last stage
+  (`Taught`), where nothing else did, as a default does.
+- **A hypothesis is required, not tested.** What a branch states was
+  tested, and a test waits at a hole, so the elaborator could write no
+  hypothesis whose parts unification decides. It is required, levels
+  aside; `Converts` and `Unify` carry the levels of their comparison.
+- **Two prunes made one cell.** In a drawn order, `set_nth` (`prelude`)
+  is `Malformed`: two values at two scopes told to one hole. The hole is
+  a pruned hole's type hole, and two prunes of two holes made the same
+  new cell: the open question of where an equation's task makes names
+  (Questions and actions), met by the measure now that `match` is
+  written.
+- **A verdict that follows the order, not explained.**
+  `fit_to_own_length_is_itself` (`bytes`) is counted apart in the engine's
+  order (a binder `self()` leaves out, left open) and stands in the drawn
+  ones; its recursive call is decided by inverting `fit`, a function
+  defined by `match`, which is a later stage.
 
 ### Nothing reads what is not known yet
 

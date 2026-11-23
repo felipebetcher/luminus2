@@ -67,13 +67,14 @@ impl Feature for Conversion {}
 pub struct Unify(Handle<Unifying>);
 
 /// What a `Unify` asks: the pair with all it was read under, the member
-/// whose question compared it, the mode, and the holes known filled, in
-/// the order of their names.
+/// whose question compared it, the mode and what it does with levels,
+/// and the holes known filled, in the order of their names.
 #[derive(Clone, Debug, luminus_rules::Identity)]
 pub(crate) struct Unifying {
     pair: ReadUnder<Sides>,
     member: Member,
     comparison: Comparison,
+    levels: Levels,
     filled: Box<[luminus_rules::Cell]>,
 }
 
@@ -91,18 +92,20 @@ impl luminus_rules::Action for Unify {
 }
 
 impl World<'_> {
-    /// That two values compare as `comparison`, read under all `pair` is
-    /// read under, where a question of `member` compared them.
+    /// That two values compare as `comparison`, with `levels`, read under
+    /// all `pair` is read under, where a question of `member` compared
+    /// them.
     pub(crate) fn unify(
         &self,
         pair: ReadUnder<Sides>,
         member: Member,
-        comparison: Comparison,
+        (comparison, levels): (Comparison, Levels),
     ) -> Unify {
         Unify(self.unifies.intern(Unifying {
             pair,
             member,
             comparison,
+            levels,
             filled: Box::default(),
         }))
     }
@@ -154,8 +157,8 @@ impl World<'_> {
 fn needed<'w, 'b>(member: Member, needs: Array<Need>, world: &'w World<'b>) -> Result<(), Refusal> {
     tell(world.told_of(member, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {
-        if let Need::Unify(pair, comparison) = needs.read(&world.kept)[index] {
-            post(world.unify(pair, member, comparison)).await;
+        if let Need::Unify(pair, comparison, levels) = needs.read(&world.kept)[index] {
+            post(world.unify(pair, member, (comparison, levels))).await;
         }
     }
     Ok(())
@@ -175,8 +178,9 @@ pub fn unify_rigid<'w, 'b>(
     let pair = world.unified(question);
     let member = world.unify_member(question);
     let comparison = world.unify_comparison(question);
+    let levels = world.unifies.get(question.0).levels;
     let reader = Reader::of(world, pair).in_run(region().await);
-    let holds = held(reader, pair.depth, (left, right), comparison).await;
+    let holds = held(reader, pair.depth, (left, right), (comparison, levels)).await;
     let needs = passed(holds)?
         .map_err(|wrong| world.member_fault(member, wrong))?
         .ok_or_else(|| {
@@ -198,7 +202,8 @@ pub fn unify_rigid<'w, 'b>(
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Converts(Handle<Compared>);
 
-/// What a `Converts` compares, and the question whose faults it places.
+/// What a `Converts` compares, how, and the question whose faults it
+/// places.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Compared {
     asked: Handle<Asked>,
@@ -206,6 +211,7 @@ pub(crate) struct Compared {
     found: Valued,
     expected: Valued,
     comparison: Comparison,
+    levels: Levels,
 }
 
 impl RuleValue for Converts {
@@ -240,6 +246,26 @@ impl World<'_> {
             found,
             expected,
             comparison,
+            levels: Levels::Told,
+        }))
+    }
+
+    /// That `stated` and `own`, read at `context`, are one at any levels,
+    /// the faults placed at `asked`: what a branch states is at every
+    /// level (`language/theory.md`, Universes), as a hypothesis states an
+    /// equation its unification left.
+    pub(crate) fn states(
+        &self,
+        asked: Asked,
+        (context, stated, own): (Context, Valued, Valued),
+    ) -> Converts {
+        Converts(self.compared.intern(Compared {
+            asked: self.asked.intern(asked),
+            context,
+            found: stated,
+            expected: own,
+            comparison: Comparison::Same,
+            levels: Levels::Aside,
         }))
     }
 
@@ -260,9 +286,16 @@ pub(crate) fn converts<'w, 'b>(question: Converts, world: &'w World<'b>) -> Resu
         found,
         expected,
         comparison,
+        levels,
     } = *world.compared.get(question.0);
     let asked = world.asked(asked);
-    let needs = compared(asked, (context, found, expected, comparison), world).await?;
+    let needs = compared(
+        asked,
+        (context, found, expected),
+        (comparison, levels),
+        world,
+    )
+    .await?;
     needed(asked.member, needs, world).await
 }
 
@@ -271,13 +304,14 @@ pub(crate) fn converts<'w, 'b>(question: Converts, world: &'w World<'b>) -> Resu
 #[waits]
 fn compared<'w, 'b>(
     asked: Asked,
-    (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
+    (context, found, expected): (Context, Valued, Valued),
+    (comparison, levels): (Comparison, Levels),
     world: &'w World<'b>,
 ) -> Result<Array<Need>, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    let holds = held(reader, depth, (found, expected), comparison)
+    let holds = held(reader, depth, (found, expected), (comparison, levels))
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     holds.ok_or_else(|| {
@@ -294,9 +328,9 @@ fn held<'w, 'b>(
     reader: Reader<'w, 'b>,
     depth: u32,
     (found, expected): (Valued, Valued),
-    comparison: Comparison,
+    (comparison, levels): (Comparison, Levels),
 ) -> Result<Option<Array<Need>>, Wrong> {
-    Comparing::new(reader, Levels::Told, Holes::Require)
+    Comparing::new(reader, levels, Holes::Require)
         .same(Array::new(), &[], depth, (found, expected), comparison)
         .await
 }

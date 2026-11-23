@@ -25,7 +25,7 @@
 //! each constructor where there is no default, beside the parts. Space:
 //! the fields and the equations of one constructor at a time.
 
-use luminus_rules::{Array, FrozenArray, InRun, Refusal, ask, indices, region, waits};
+use luminus_rules::{Array, FrozenArray, InRun, Refusal, ask, indices, region, require, waits};
 use luminus_terms::Term;
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Terms};
 
@@ -634,6 +634,82 @@ pub(crate) fn enter<'w, 'b, 'a>(
     }))
 }
 
+/// What the branch of a constructor of the type of a scrutinee is
+/// checked with, as the elaborator writes it: the language's rule
+/// (`enter`), read once, here.
+#[derive(Clone, Copy, Debug)]
+pub struct Branching {
+    /// Whether a value of the constructor is at the type of the scrutinee:
+    /// a branch where none is is no code.
+    pub fits: bool,
+    /// The fields bound, and what the unification solved in force.
+    pub context: Context,
+    pub fields: u32,
+    /// How many hypotheses the branch states, after its fields.
+    pub hypotheses: u32,
+}
+
+/// The `type` a value is taken apart by.
+#[derive(Clone, Copy, Debug)]
+pub struct Former {
+    pub former: Global,
+    pub parameters: u32,
+    pub constructors: u32,
+    /// Whether the type has indices.
+    pub indexed: bool,
+    /// Whether it is a quotient, whose one constructor is its class.
+    pub quotient: bool,
+}
+
+/// The `type` a value of `type_` is taken apart by, read where `at`
+/// stands. A type of another head has no constructors to look at.
+#[waits]
+pub fn taken_former<'w, 'b>(
+    at: Asked,
+    type_: Value,
+    world: &'w World<'b>,
+) -> Result<Former, Refusal> {
+    let here = Here::new(world, at).in_run(region().await);
+    let taken = taken_apart(here, type_).await?;
+    Ok(Former {
+        former: taken.former,
+        parameters: taken.parameters as u32,
+        constructors: taken.constructor_count(world) as u32,
+        indexed: taken.arguments(world).len() > taken.parameters,
+        quotient: taken.quotient,
+    })
+}
+
+/// What the branch of the constructor `number` is checked with in a
+/// `match` whose scrutinee is `at`'s term, of the type `type_`, where `at`
+/// stands.
+#[waits]
+pub fn branching<'w, 'b>(
+    at: Asked,
+    (type_, number): (Value, u32),
+    world: &'w World<'b>,
+) -> Result<Branching, Refusal> {
+    let here = Here::new(world, at).in_run(region().await);
+    let taken = taken_apart(here, type_).await?;
+    if number as usize >= taken.constructor_count(world) {
+        return Err(here.refuse(Wrong::Malformed));
+    }
+    let scrutinee = here
+        .evaluate(at.context, at.term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let (fits, entered) = match enter(here, taken, number, (scrutinee, type_)).await? {
+        Entry::Omitted(entered) => (false, entered),
+        Entry::Fits(entered) => (true, entered),
+    };
+    Ok(Branching {
+        fits,
+        context: entered.context,
+        fields: entered.fields as u32,
+        hypotheses: entered.equations.len() as u32,
+    })
+}
+
 /// The equations that are hypotheses: those whose two sides have one
 /// type.
 #[waits]
@@ -698,9 +774,10 @@ fn equality<'w, 'b>(
     })
 }
 
-/// Whether `stated`, read in `context`, is the `Equal` of an equation:
-/// at its type, of its left side and its right side. Levels aside: an
-/// equality is at every level.
+/// Whether `stated`, read in `context`, is an `Equal`; where it is, its
+/// type, its left side and its right side are required to be the
+/// equation's, levels aside: an equality is at every level. A side the
+/// elaborator wrote as a hole is so decided.
 #[waits]
 pub(crate) fn states_equation<'w, 'b>(
     here: Here<'w, 'b>,
@@ -711,25 +788,28 @@ pub(crate) fn states_equation<'w, 'b>(
     let Some(sides) = equality(here, context, stated).await? else {
         return Ok(false);
     };
-    let depth = here.world.depth(context);
     let own = [equation.left_type, equation.left, equation.right];
     for at in 0..3 {
-        let (stated, own) = (sides[at], own[at]);
-        if !same(here, context, depth, (stated, own))
-            .await
-            .map_err(|wrong| here.refuse(wrong))?
-        {
-            return Ok(false);
-        }
+        states(here, context, (sides[at], own[at])).await;
     }
     Ok(true)
 }
 
-/// Whether `stated`, read in `context`, says that the scrutinee is no
-/// value of the constructor `number`: `function (fields, Equal(scrutinee,
-/// .C(fields))) -> Empty`, the fields at their types; of a `type` with an
+/// Requires that `stated`, a part of what a branch states, read in
+/// `context`, is `own`, levels aside.
+#[waits]
+fn states<'w, 'b>(here: Here<'w, 'b>, context: Context, (stated, own): (Value, Value)) {
+    let asked = in_context(here, context).asked;
+    require(here.world.states(asked, (context, stated, own)), &[], ()).await;
+}
+
+/// Whether `stated`, read in `context`, has the shape of what says that
+/// the scrutinee is no value of the constructor `number`: `function
+/// (fields, Equal(scrutinee, .C(fields))) -> Empty`; of a `type` with an
 /// index, the `Equal` of the tuples of the indices and the value, at the
-/// tuple type of the indices and of the type at them.
+/// tuple type of the indices and of the type at them. Where it has, each
+/// field's type, and the type and sides of the `Equal`, are required to be
+/// those, levels aside (`states`).
 #[waits]
 fn states_exclusion<'w, 'b, 'a>(
     here: Here<'w, 'b>,
@@ -768,29 +848,22 @@ fn states_exclusion<'w, 'b, 'a>(
     let depth = world.depth(context);
     let variables =
         here.freeze_each((0..=fields as u32).map(|index| store.variable(depth + index)));
+    // Each binder's type is read under the binders before it.
+    let mut under = context;
     for index in 0..field_types.len() {
         let binder = reader
             .binder_type(closure, &variables[..index])
             .await
             .map_err(refuse)?;
-        if !same(
-            here,
-            context,
-            depth + index as u32,
-            (binder, field_types[index]),
-        )
-        .await
-        .map_err(refuse)?
-        {
-            return Ok(false);
-        }
+        states(here, under, (binder, field_types[index])).await;
+        under = world.bind(under, field_types[index], None);
     }
     let equation = reader
         .binder_type(closure, &variables[..fields])
         .await
         .map_err(refuse)?;
     let result = reader.result(closure, variables).await.map_err(refuse)?;
-    let inside = depth + fields as u32 + 1;
+    let inside = world.bind(under, equation, None);
     let result = here
         .weak_head(result)
         .await
@@ -814,15 +887,10 @@ fn states_exclusion<'w, 'b, 'a>(
         return Ok(false);
     }
     if taken.arguments(world).len() == taken.parameters {
-        return Ok(same(here, context, inside, (type_, scrutinee_type))
-            .await
-            .map_err(refuse)?
-            && same(here, context, inside, (left, scrutinee))
-                .await
-                .map_err(refuse)?
-            && same(here, context, inside, (right, value))
-                .await
-                .map_err(refuse)?);
+        states(here, inside, (type_, scrutinee_type)).await;
+        states(here, inside, (left, scrutinee)).await;
+        states(here, inside, (right, value)).await;
+        return Ok(true);
     }
     // Of a `type` with an index: the tuple type of the indices and of
     // the type at them, binder by binder.
@@ -840,10 +908,12 @@ fn states_exclusion<'w, 'b, 'a>(
     let Some(former_closure) = declared_closure(here, taken, taken.former).await? else {
         return Ok(false);
     };
-    let bound = here.freeze_each((0..indices as u32).map(|index| store.variable(inside + index)));
+    let depth_inside = world.depth(inside);
+    let bound =
+        here.freeze_each((0..indices as u32).map(|index| store.variable(depth_inside + index)));
     let mut of_former = here.freeze(&taken.arguments(world)[..taken.parameters]);
+    let mut under = inside;
     for index in 0..indices {
-        let at = inside + index as u32;
         let binder = reader
             .binder_type(tuple, &bound[..index])
             .await
@@ -852,12 +922,8 @@ fn states_exclusion<'w, 'b, 'a>(
             .binder_type(former_closure, of_former)
             .await
             .map_err(refuse)?;
-        if !same(here, context, at, (binder, own))
-            .await
-            .map_err(refuse)?
-        {
-            return Ok(false);
-        }
+        states(here, under, (binder, own)).await;
+        under = world.bind(under, own, None);
         of_former = here.with(of_former, bound[index]);
     }
     let last = reader.binder_type(tuple, bound).await.map_err(refuse)?;
@@ -866,13 +932,7 @@ fn states_exclusion<'w, 'b, 'a>(
         instance: taken.instance,
         arguments: store.values(of_former),
     });
-    let at = inside + indices as u32;
-    if !same(here, context, at, (last, family))
-        .await
-        .map_err(refuse)?
-    {
-        return Ok(false);
-    }
+    states(here, under, (last, family)).await;
     let constructed_type = here
         .weak_head(constructed_type)
         .await
@@ -898,12 +958,9 @@ fn states_exclusion<'w, 'b, 'a>(
             store.value(Node::Tuple(store.values(&own_right))),
         )
     };
-    Ok(same(here, context, inside, (left, own_left))
-        .await
-        .map_err(refuse)?
-        && same(here, context, inside, (right, own_right))
-            .await
-            .map_err(refuse)?)
+    states(here, inside, (left, own_left)).await;
+    states(here, inside, (right, own_right)).await;
+    Ok(true)
 }
 
 /// What the proof of a `match` on a class owes: the context of two

@@ -7,12 +7,13 @@
 //! Time: that of taking the scrutinee apart, beside the parts.
 
 use crate::values::Value;
-use luminus_rules::{Array, Boxed, Feature, Refusal, ask, region, waits};
+use luminus_rules::{Array, Boxed, Feature, Refusal, ask, region, require, waits};
 use luminus_terms::Form;
 use luminus_terms::Term;
 
 use crate::World;
 use crate::compile_time::decided;
+use crate::convert::Comparison;
 use crate::features::answers::{Event, Parts, Stands, answer, event, place};
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{
@@ -20,7 +21,7 @@ use crate::features::taking_apart::{
     taken_apart,
 };
 use crate::features::{Here, evaluated, weak_head};
-use crate::questions::Infer;
+use crate::questions::{Check, Infer};
 use crate::values::Node;
 use crate::world::{Asked, Standing, Typed, Wrong};
 
@@ -177,6 +178,36 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     }
     let type_ = motive_at(here, motive, scrutinee_value).await?;
     answer(asked, (parts, type_), world).await
+}
+
+/// A `match` checked where a type is asked: its motive at the scrutinee,
+/// read from the terms as they are written, none of them checked, is
+/// required to fit the type asked before any branch is checked against
+/// the motive, then the `match` is checked by its type (`typing.rs`). A
+/// rule says what it knows before it waits: where a type is asked, the
+/// motive is that type (`language/syntax.md`, The motive), and a branch
+/// that met the motive unknown would take it for its own type.
+#[waits]
+pub(crate) fn check_match<'w, 'b>(question: Check, world: &'w World<'b>) -> Result<Typed, Refusal> {
+    let asked = world.asked(question.0);
+    if let (
+        Form::Match {
+            scrutinee, motive, ..
+        },
+        Some(expected),
+    ) = (world.source(asked.source).form(asked.term), asked.expected)
+    {
+        let here = Here::new(world, asked).in_run(region().await);
+        let motive = world.source(asked.source).branch_form(motive).body;
+        let scrutinee = here
+            .evaluate(asked.context, scrutinee)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
+        let at = motive_at(here, Motive::Over(motive), scrutinee).await?;
+        let fits = (asked.context, at, expected, Comparison::Fits);
+        require(world.converts(asked, fits), &[], ()).await;
+    }
+    crate::features::typing::check_by_type(question, world).await
 }
 
 /// The value of the scrutinee, read where `here` stands, and whether a

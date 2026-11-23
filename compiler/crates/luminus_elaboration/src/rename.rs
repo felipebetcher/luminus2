@@ -68,7 +68,9 @@
 //!   store of values and the building of a context. They wait where the
 //!   reader waits, in the run of the rule for `Unify`.
 //! - A form no term of the store that grows writes, or one this rule does
-//!   not write yet, is refused (`Unrenamed::Unwritable`): a `cast`, a
+//!   not write yet, is refused by its name (`Unrenamed::Unwritable`), which
+//!   the rule for `Unify` counts apart and never takes for a conflict: a
+//!   `cast`, a
 //!   join point, a move, an array of one item repeated, a proof the
 //!   checker is not shown, `ap`, a family, what an allocation made; an
 //!   elimination by a `match`, a statement that takes a value apart or a
@@ -162,6 +164,9 @@ pub(crate) struct Unifying<'w, 'b> {
     prunings: &'w Interned<Pruning>,
     /// What each hole is, as its maker said (`holes.rs`).
     described: &'w Interned<crate::holes::Hole>,
+    /// Whether a hole may be solved by a pair read under a refinement its
+    /// scope lacks: only in the last stage (`Unification::Taught`).
+    taught: bool,
 }
 
 impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
@@ -197,6 +202,14 @@ pub(crate) struct Inversion<'w> {
     told: &'w [Cell],
 }
 
+/// A sort at a `max` or some steps above a level, or at a level read
+/// under a mention that writes no site: no term of the store that grows.
+const SORT: &str = "a sort at a level no site writes";
+
+/// A member of the block in work read under a mention, or a mention read
+/// where a mention on the way writes no site.
+const MENTION: &str = "a mention under a mention that writes no site";
+
 /// Why a value was not renamed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Unrenamed {
@@ -208,8 +221,10 @@ pub(crate) enum Unrenamed {
     /// A hole a value of whose scope is no variable, with the values of
     /// its scope.
     Waits { cell: Cell, scope: Environment },
-    /// A form this rule does not write.
-    Unwritable,
+    /// A form the store that grows does not write yet, by its name: no
+    /// fault of the program, so the rule for `Unify` counts it apart
+    /// (`Unification::Unwritten`).
+    Unwritable(&'static str),
     /// A hole met whose scope or spine names variables the inversion
     /// lacks: it is pruned first (`Unification::Prune`).
     Pruned(Prune),
@@ -369,7 +384,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         Ok(Ok(match store.node(value) {
             Node::Sort { class, level } => match self.sort_written(class, level) {
                 Some(sort) => sort,
-                None => return Ok(Err(Unrenamed::Unwritable)),
+                None => return Ok(Err(Unrenamed::Unwritable(SORT))),
             },
             Node::FunctionType { kind, closure } | Node::Function { kind, closure } => {
                 return self
@@ -400,7 +415,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 arguments,
             } => {
                 let Some(mention) = self.mention_written(global, instance) else {
-                    return Ok(Err(Unrenamed::Unwritable));
+                    return Ok(Err(Unrenamed::Unwritable(MENTION)));
                 };
                 match store.list(arguments) {
                     [] => mention,
@@ -425,7 +440,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     Head::Global(global, instance) => {
                         match self.mention_written(global, instance) {
                             Some(mention) => mention,
-                            None => return Ok(Err(Unrenamed::Unwritable)),
+                            None => return Ok(Err(Unrenamed::Unwritable(MENTION))),
                         }
                     }
                     Head::Hole { .. } => unreachable!("a hole's head is written by `hole_met`"),
@@ -441,23 +456,26 @@ impl<'w, 'b> Unifying<'w, 'b> {
                             Err(unrenamed) => return Ok(Err(unrenamed)),
                         }
                     }
-                    Head::Cast(_) | Head::Join(_) | Head::Repeated(_) | Head::Moved(_) => {
-                        return Ok(Err(Unrenamed::Unwritable));
+                    Head::Cast(_) => return Ok(Err(Unrenamed::Unwritable("a cast"))),
+                    Head::Join(_) => return Ok(Err(Unrenamed::Unwritable("a join point"))),
+                    Head::Repeated(_) => {
+                        return Ok(Err(Unrenamed::Unwritable("an array of one item repeated")));
                     }
+                    Head::Moved(_) => return Ok(Err(Unrenamed::Unwritable("a move"))),
                 };
                 return self.applied_written(at, spine, inversion, inner).await;
             }
             Node::Natural { natural, magnitude } => {
                 let Some(type_) = self.mention_written(natural, unsited(self.reader, natural))
                 else {
-                    return Ok(Err(Unrenamed::Unwritable));
+                    return Ok(Err(Unrenamed::Unwritable(MENTION)));
                 };
                 written.number(type_, false, store.words(magnitude))
             }
             Node::Offset { natural, by, rest } => {
                 let Some(type_) = self.mention_written(natural, unsited(self.reader, natural))
                 else {
-                    return Ok(Err(Unrenamed::Unwritable));
+                    return Ok(Err(Unrenamed::Unwritable(MENTION)));
                 };
                 match self.renamed(rest, inversion, inner).await? {
                     Ok(rest) => written.offset(type_, store.words(by), rest),
@@ -472,8 +490,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 Ok(type_) => written.number(type_, negative, store.words(magnitude)),
                 Err(unrenamed) => return Ok(Err(unrenamed)),
             },
-            Node::Proof { .. } | Node::Ap { .. } | Node::Family(_) | Node::Allocated { .. } => {
-                return Ok(Err(Unrenamed::Unwritable));
+            Node::Proof { .. } => {
+                return Ok(Err(Unrenamed::Unwritable(
+                    "a proof the checker is not shown",
+                )));
+            }
+            Node::Ap { .. } => return Ok(Err(Unrenamed::Unwritable("`ap`"))),
+            Node::Family(_) => return Ok(Err(Unrenamed::Unwritable("a family"))),
+            Node::Allocated { .. } => {
+                return Ok(Err(Unrenamed::Unwritable("what an allocation made")));
             }
         }))
     }
@@ -621,8 +646,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     }
                 }
                 Elimination::Project(field) => written.projection(at, field),
-                Elimination::Match(_) | Elimination::Take(_) | Elimination::Field { .. } => {
-                    return Ok(Err(Unrenamed::Unwritable));
+                Elimination::Match(_) => {
+                    return Ok(Err(Unrenamed::Unwritable("an elimination by a `match`")));
+                }
+                Elimination::Take(_) => {
+                    return Ok(Err(Unrenamed::Unwritable(
+                        "an elimination by a statement that takes a value apart",
+                    )));
+                }
+                Elimination::Field { .. } => {
+                    return Ok(Err(Unrenamed::Unwritable("a field of a cell")));
                 }
             };
         }
@@ -724,6 +757,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
         reader: Reader::of(checker, under).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        taught: false,
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -881,9 +915,18 @@ pub enum Unification {
     /// is no variable. Once any is told, the pair is read again with it
     /// read through.
     Waits(Array<Cell>),
-    /// `hole` has no solution: a variable escapes, it occurs in what it
-    /// would be, or what it would be is no term the store writes.
+    /// `hole` has no solution: a variable escapes, or it occurs in what
+    /// it would be.
     Conflict { hole: Cell },
+    /// What `hole` would be holds `form`, a form the store that grows
+    /// does not write yet: not built, so no verdict of the program.
+    Unwritten { hole: Cell, form: &'static str },
+    /// The pair is read under a refinement the scope of `hole` lacks: what
+    /// a branch taught, which decides the hole only where nothing else
+    /// does (`language/syntax.md`, The motive and Unification). The pair
+    /// waits on the hole, and a trial of the last stage solves it so
+    /// (`Taught`).
+    Taught { hole: Cell },
     /// A hole met with variables the inversion lacks, or one hole met with
     /// two spines, is pruned: once its performer makes the hole it is
     /// pruned to and fills it, the pair is read again with it filled.
@@ -917,7 +960,7 @@ fn flexible(node: Node) -> Option<Flexible> {
 #[waits]
 pub(crate) fn unification<'w, 'b>(
     question: Unify,
-    told: &'w [Cell],
+    (told, taught): (&'w [Cell], bool),
     world: &'w Elaborating<'b>,
 ) -> Result<Unification, luminus_rules::Refusal> {
     let checker = &world.world;
@@ -927,6 +970,7 @@ pub(crate) fn unification<'w, 'b>(
         reader: Reader::of(checker, pair).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        taught,
     };
     let sides = pair.subject().pair();
     let said = passed(unifying.unification_of(sides, told, comparison).await)?;
@@ -962,14 +1006,27 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 self.two_spines(one, other, told).await
             }
             (Some(one), Some(other)) => {
+                // A hole is solved with another only where it is made
+                // under it: a hole made under a branch's refinement, where
+                // the other is not, is solved, and never the other way.
+                let one_under = self.made_under(one.cell, other.cell).await;
+                let other_under = self.made_under(other.cell, one.cell).await;
                 let depth = |side: Flexible| store.length(side.scope);
-                let (first, second) = match depth(other) > depth(one) {
-                    true => ((other, left), (one, right)),
-                    false => ((one, right), (other, left)),
+                let (first, second) = match (one_under, other_under) {
+                    (true, false) => ((one, right), None),
+                    (false, true) => ((other, left), None),
+                    (false, false) => {
+                        let waits = Array::of([one.cell, other.cell], self.world);
+                        return Ok(Unification::Waits(waits));
+                    }
+                    (true, true) => match depth(other) > depth(one) {
+                        true => ((other, left), Some((one, right))),
+                        false => ((one, right), Some((other, left))),
+                    },
                 };
-                match self.pattern(first.0).await?.is_some() {
-                    true => self.solve(first.0, first.1, told, comparison).await,
-                    false => self.solve(second.0, second.1, told, comparison).await,
+                match (self.pattern(first.0).await?.is_some(), second) {
+                    (false, Some(second)) => self.solve(second.0, second.1, told, comparison).await,
+                    _ => self.solve(first.0, first.1, told, comparison).await,
                 }
             }
             // The side solved for is renamed as it was given, so that a
@@ -1030,6 +1087,39 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// waits on the hole of each binding until the binding is checked.
     /// None is left out of a hole the space does not describe. O(the
     /// scope).
+    /// Whether the pair is read under no refinement the scope of `hole`
+    /// lacks: what holds where the hole stands. A hole the space does not
+    /// describe sees every pair.
+    #[waits]
+    fn sees(self, hole: Cell) -> bool {
+        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(hole).await;
+        match described {
+            Some(described) => {
+                let scope = self.described.get(described).scope;
+                let own = self.world.scope_refinements(scope);
+                self.world.refinements_extend(own, self.reader.refinements)
+            }
+            None => true,
+        }
+    }
+
+    /// Whether the hole `inner` is made under the hole `outer`
+    /// (`World::scope_under_other`); a hole the space does not describe is
+    /// under every other, as its scope is not known to lack anything.
+    #[waits]
+    fn made_under(self, inner: Cell, outer: Cell) -> bool {
+        let inner: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(inner).await;
+        let outer: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(outer).await;
+        let scope = |described| self.described.get(described).scope;
+        match (inner.map(scope), outer.map(scope)) {
+            (Some(inner), Some(outer)) => self.world.scope_under_other(inner, outer),
+            _ => true,
+        }
+    }
+
     #[waits]
     fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
         let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
@@ -1068,6 +1158,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
         told: &'w [Cell],
         comparison: Comparison,
     ) -> Result<Unification, Wrong> {
+        if !self.taught && !self.sees(side.cell).await {
+            return Ok(Unification::Taught { hole: side.cell });
+        }
         let left_out = self.left_out(side.cell).await?;
         let Some((values, scope)) = self.spine_through(side, told, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
@@ -1104,8 +1197,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     flexible: side.cell,
                 });
             }
-            Err(Unrenamed::Escapes(_) | Unrenamed::Occurs | Unrenamed::Unwritable) => {
+            Err(Unrenamed::Escapes(_) | Unrenamed::Occurs) => {
                 return Ok(Unification::Conflict { hole: side.cell });
+            }
+            Err(Unrenamed::Unwritable(form)) => {
+                return Ok(Unification::Unwritten {
+                    hole: side.cell,
+                    form,
+                });
             }
         };
         Ok(Unification::Solve {
@@ -1343,7 +1442,7 @@ mod tests {
         Escapes(u32),
         Occurs,
         Waits(Cell),
-        Unwritable,
+        Unwritable(&'static str),
         Pruned,
         NoPattern,
     }
@@ -1366,7 +1465,7 @@ mod tests {
                 Err(Unrenamed::Escapes(level)) => Said::Escapes(level),
                 Err(Unrenamed::Occurs) => Said::Occurs,
                 Err(Unrenamed::Waits { cell, .. }) => Said::Waits(cell),
-                Err(Unrenamed::Unwritable) => Said::Unwritable,
+                Err(Unrenamed::Unwritable(form)) => Said::Unwritable(form),
                 Err(Unrenamed::Pruned(_)) => Said::Pruned,
             })
         }
@@ -1419,6 +1518,7 @@ mod tests {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                taught: false,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -1602,6 +1702,7 @@ mod tests {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                taught: false,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())
@@ -1626,6 +1727,9 @@ mod tests {
         let store = store(&world);
         let x0 = store.variable(0);
         let proof = store.value(Node::Proof { proposition: x0 });
-        assert_eq!(renamed(&world, (proof, &[x0], 1)), Some(Said::Unwritable));
+        assert_eq!(
+            renamed(&world, (proof, &[x0], 1)),
+            Some(Said::Unwritable("a proof the checker is not shown"))
+        );
     }
 }

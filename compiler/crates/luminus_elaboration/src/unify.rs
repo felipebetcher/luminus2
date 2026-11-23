@@ -54,8 +54,8 @@
 
 use luminus_checker::{Comparison, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid};
 use luminus_rules::{
-    Acting, Action, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId, fill,
-    final_value, indices, post, waits,
+    Acting, Action, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId, attempt,
+    fill, final_value, indices, post, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Kind, Kinded, Tag, Target, Term};
@@ -245,6 +245,49 @@ pub(crate) fn unify<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
+    unified((action, false), acting, world).await
+}
+
+/// That a pair a branch taught, read under a refinement its flexible
+/// hole's scope lacks, decides the hole where nothing else did: an action
+/// of the last stage, which solves it so in a trial, given up where the
+/// hole was decided otherwise (`Unification::Taught`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Taught(Unify);
+
+impl RuleValue for Taught {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Taught {
+        Taught(Unify::of(id))
+    }
+}
+
+impl Action for Taught {
+    fn stage(self) -> luminus_rules::Stage {
+        crate::forms::entries::DEFAULT
+    }
+}
+
+#[waits]
+pub(crate) fn taught<'w, 'b>(
+    action: Taught,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let _ = attempt(acting, unified((action.0, true), acting, world)).await;
+    Ok(())
+}
+
+/// The rule for `Unify`, `taught` where a pair read under a refinement the
+/// flexible hole's scope lacks may solve it.
+#[waits]
+fn unified<'w, 'b>(
+    (action, taught): (Unify, bool),
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
     let checker = &world.world;
     // Each hole the action knows filled, read once filled.
     for index in indices(0..checker.unify_filled(action).len()) {
@@ -254,7 +297,7 @@ pub(crate) fn unify<'w, 'b>(
     let mut question = action;
     loop {
         let filled = checker.unify_filled(question);
-        match unification(question, filled, world).await? {
+        match unification(question, (filled, taught), world).await? {
             Unification::Same => return Ok(()),
             // Both sides have a head once the holes known filled are read
             // through: one of them was the flexible one, the one whose node
@@ -350,6 +393,20 @@ pub(crate) fn unify<'w, 'b>(
             Unification::Conflict { hole } => {
                 let flexible = described(hole, world).await;
                 return Err(conflict(question, flexible, world));
+            }
+            // What a branch taught waits on the hole, and decides it last.
+            Unification::Taught { hole } => {
+                post(checker.unify_once_filled(question, hole)).await;
+                post(Taught(question)).await;
+                return Ok(());
+            }
+            // A solution the store cannot write yet is a form not built,
+            // counted apart, and no fault of the program.
+            Unification::Unwritten { hole, form } => {
+                let flexible = described(hole, world).await;
+                let member = checker.unify_member(question);
+                let refused = checker.member_fault(member, Wrong::Unwritten(form));
+                return Err(placed(flexible, refused, world));
             }
         }
     }
