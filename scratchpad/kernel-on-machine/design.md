@@ -1810,6 +1810,11 @@ R4). What is left of it:
    equation that follows no order rests on 9. Which stuck space is
    refused first still reads the raw place of a space opened in a run.
    *Who:* `Unify` posts `Taught` from an equation's run.
+   *What the Rust needs to follow Machine.v:* Machine.v stands the task at
+   `0 :: code(Equated lo hi) :: at`, a step named by the pair's content;
+   the machine's steps are numbers given in the order they are made
+   (`names.rs`), so a step named by content needs the places to take a
+   step of that kind, ordered by the language's order of values.
 
 9. **A total order on the values an equation holds equal.**
    - *Design:* decision 2 freezes the holes' settled values: the least of
@@ -1836,6 +1841,11 @@ R4). What is left of it:
     holes, or both ways, runs twice, with holes of two names. *Changes:*
     the Rust follows Machine.v; a conflict is placed at the hole whose
     node comes first (question Q10). Rests on 9.
+    *What the Rust needs:* `Equation::equating` drops the hole and takes
+    the pair in the language's order (`Equation::order`, built), so its
+    value is one for either orientation; the hole a conflict stands at
+    comes from the holes the machine met the pair at, the least by node,
+    which the machine keeps beside the equation (`Failure::Unequal`).
 
 11. **A trial kept once its frame has no choice left.**
     - *Design:* not covered by Instants. A hypothesis for a type that
@@ -1863,63 +1873,47 @@ R4). What is left of it:
 Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
 `conversion.rs` (`Unify`'s holes known filled). No engine file.
 
-12. **One retry for each hole filled.**
-    - *Design:* a problem waits on any of the holes that block it, as
-      Agda's `Blocker` (`UnblockOnAny`), and is read again on the store
-      as it is when one is filled; it prunes an argument only where it is
-      rigid (Instants).
-    - *Today:* `Unify` posts one action for each set of holes it knows
-      filled, which grow as the subsets: four bindings and a
-      `congruence` of a lambda take 19505 steps, and the 5 definitions
-      at the bound reach it through them. It prunes wherever the
-      renaming lacks a variable, with no test of rigidity.
-    - *Program:* `?f(?x) = g(1)`, `?x` and `?f` told by two other
-      equations in either order; and `x1 = x0 + a; ...` with a
-      `congruence` of a lambda.
-    - *Built:* the pruning only of rigid arguments (`rename.rs`,
-      `hole_met`): an argument of a hole met that holds rigidly a variable
-      the inversion lacks is pruned, whatever its form; one not written
-      only for a hole it holds, or for the hole solved, is neither pruned
-      nor refused, and the pair waits on the hole met and those holes. A
-      conflict of `Unify` stands at the hole at the head of its pair as
-      met (`unify.rs`, `met_at`), read off the action's value, never off
-      the holes known filled.
-    - *Left, once 8 lands:* the holes known filled go from `Unify`'s
-      value (`conversion.rs`, `filled`, `unify_once_filled`), and with them
-      their sort by `Cell::index`; `again` in `unify.rs` becomes the loop
-      going on, `waited` an `any_filled` on its holes and the loop going
-      on, and `is_told` in `rename.rs` the read of entry 8, which drops
-      the `told` threaded through the walks.
-    - *Rests on:* 8 and 13.
-    - *Changes:* the core.
+12. **One retry for each hole filled.** Built.
+    - The rule for `Unify` waits on any of the holes that block it
+      (`any_filled`, Agda's `UnblockOnAny`) and reads the pair again on
+      the store as it is (`as_it_is`); `Unify` keeps no holes known filled.
+      The read takes an `Absence`, which the engine hands only to the
+      function of an action that declares it reads one (`ReadsAbsence`):
+      `Unify`, and `Taught`, the same rule in its trial.
+    - It prunes an argument of a hole met only where the argument holds
+      rigidly a variable the inversion lacks; one that fails only for a
+      hole it holds, or for the hole solved, makes the pair wait. A
+      conflict stands at the hole at the head of the pair as met.
+    - Three things it needed to end alike in every order, each found as
+      a difference of `rational_negation_twice_is_itself` in 20 drawn
+      orders:
+      - each hole at a head of the pair as met is read once in a
+        reading: two reads of one hole in one reading saw two states;
+      - a side as met at a hole already told is solved all the same,
+        where it has a solution, so its value joins those the hole settles
+        from (`Equate`); read through and compared, it joined none;
+      - a hole told another hole of its scope ends its pair: read as it
+        is, it leads to an open hole, and was solved again without end.
+    - *Measure* (5527 definitions, the engine's order and seeds 7 and
+      1013): no difference between orders, none with no verdict, and one
+      at the bound, `asks` (`traits/instance_errors.lus`), which the
+      barrier put there. The five that reached the bound through the
+      per-set waits end.
 
 13. **A value copied out of a hole is the value it is told first.**
-    - *Design:* a term is frozen with each hole at its settled value
-      (decision 2); `rename.rs` says no solution holds a copy of a hole's
-      value read before the hole settled.
-    - *Today:* that holds where the hole's mention can be written. Where
-      it cannot (a prune of it, or a value of its scope that is no
-      variable), `rename` reads the hole through, by `Final`, which answers
-      the value it was told first, and writes that value into the solution
-      of another hole. A hole told two values that convert is bound to
-      whichever came first, so the copy follows the order of the steps,
-      though the hole itself settles alike in every order. A pair read
-      again with its flexible hole read through, rather than solving it,
-      also leaves its value out of the values the hole is settled from.
-    - *Program:* `library/rationals.lus`, `rational_negation_twice_is_itself`:
-      the hole of `.Reflexivity`'s value is told `x` and
-      `rational_negation(rational_negation(x))`; a prune reads it through,
-      and branch `.Positive(p)` freezes the one told first. At 552a06d5 the
-      measure's orders (7, 1013) agree, and 4 of 20 others part there
-      (seeds 3, 4, 11, 19, `arithmetic/parts`); a change of the schedule
-      moves which.
-    - *What it needs:* the copy read at the hole's settled value, which
-      only a barrier answers (entries 1 and 2): measured with today's
-      engine, a settled read from the unifier panics ("a value is put back
-      only where it was taken") and leaves 45 definitions with no verdict.
-      Or a mention that drops the variables its renaming lacks, checked
-      where the hole is read through, so no copy is made.
-    - *Rests on:* 1 and 2. *Changes:* the core.
+    - `rename` reads a told hole through where its mention cannot be
+      written, and writes the value it reads into another hole's solution:
+      the value told first, where the hole is told two that convert.
+    - *Settled reads do not serve it.* A settled read made in propagation
+      freezes the hole at a barrier, and a pair that tells it after moves
+      it: the engine stops the run (a fact read whole moved). Measured: 185
+      definitions with no verdict and 39 differences between orders.
+    - *What holds now:* with each head read once and a told side solved,
+      the 20 drawn orders of `rational_negation_twice_is_itself` and the
+      whole measure agree. The copy itself can still follow the order where
+      a hole is told two values that convert before the copy is made; a
+      mention that drops the variables its renaming lacks, checked where
+      the hole is read through, would make no copy.
 
 #### C. The type holes
 
