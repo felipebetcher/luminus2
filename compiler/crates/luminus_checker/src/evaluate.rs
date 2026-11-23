@@ -1086,7 +1086,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             .await
     }
 
-    /// The default `= e` of binder `index` of a function type, with
+    /// The default `= e` of binder `index` of a list of binders, with
     /// `before` the values of the binders before it; none where the
     /// binder writes no term for its default.
     #[waits]
@@ -1096,8 +1096,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         before: &'a [Value],
     ) -> Result<Option<Value>, Wrong> {
         let block = self.world.source(closure.source);
-        let Form::FunctionType { binders, .. } = block.form(closure.term) else {
-            return Err(Wrong::Malformed);
+        let binders = match block.form(closure.term) {
+            Form::FunctionType { binders, .. }
+            | Form::Function { binders, .. }
+            | Form::TupleType { binders } => binders,
+            _ => return Err(Wrong::Malformed),
         };
         let luminus_terms::Default::Given(default) = binders.get(before.len()).default else {
             return Ok(None);

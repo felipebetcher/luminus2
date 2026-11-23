@@ -382,7 +382,7 @@ impl Action for DefaultTerm {
 impl Elaborating<'_> {
     /// That `term`, written at `scope`, is `default` where nothing else
     /// decides it.
-    fn defaulted_term(&self, scope: Scope, term: Term, default: Term) -> DefaultTerm {
+    pub(crate) fn defaulted_term(&self, scope: Scope, term: Term, default: Term) -> DefaultTerm {
         DefaultTerm(self.term_defaults.intern((scope, term, default)))
     }
 }

@@ -61,7 +61,7 @@ impl Read {
     /// found from it is a value to its form.
     fn of(reading: Reading) -> Read {
         match reading {
-            Reading::Value | Reading::Inferred => Read::Value,
+            Reading::Value | Reading::Inferred | Reading::Subject => Read::Value,
             Reading::Signature => Read::Signature,
             Reading::Rest(_) => Read::Rest,
             Reading::Patterned(_) => Read::Patterned,
@@ -119,6 +119,7 @@ impl NodeForm {
             (K::Number, Read::Value) => TypeId::of::<roles::NumberForm>(),
             (K::Comparison, Read::Value) => TypeId::of::<roles::ComparisonForm>(),
             (K::Binders, Read::Value) => TypeId::of::<tuples::TupleTypeForm>(),
+            (K::Tuple, Read::Value) => TypeId::of::<tuples::TupleForm>(),
             _ => TypeId::of::<UnwrittenForm>(),
         }
     }
@@ -444,7 +445,7 @@ pub(crate) fn binders<'w, 'b>(
             },
             world,
         );
-        scope = checker.scope_bound(scope, value);
+        scope = checker.scope_bound(scope, value, mark);
         locals = world.locals_with(locals, &[Some(name)]);
     }
     Ok((written, scope, locals))

@@ -66,6 +66,12 @@ nothing.
   writes the member that plays the role there: a number, a comparison
   where a sort is expected. Where nothing tells the type, its default is
   an action of the last stage (`DefaultTerm`).
+- **A tuple type and a tuple** (`forms/tuples.rs`): a tuple type is written
+  over its binders as a function type is; a tuple is a callee whose
+  binders are those of the tuple type it is of, its entries placed on them
+  as a call's are. Where it has no type to take it makes its own of its
+  fields, from the source and the scope alone: at once where no type is
+  expected of it, else as its default in the last stage.
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/matches.rs`),
   walked whole as one decision before a term is written; a binding is

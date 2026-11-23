@@ -85,10 +85,10 @@ pub struct Elaborating<'b> {
         u32,
     )>,
     /// What each default carries: the scope of its call, the callee's
-    /// type and the arguments up to its hole (`forms/entries.rs`).
+    /// binders and the arguments up to its hole (`forms/entries.rs`).
     defaults: Interned<(
         luminus_checker::Scope,
-        luminus_checker::CalleeType,
+        luminus_checker::CalleeBinders,
         Box<[luminus_terms::Term]>,
     )>,
     /// What each kind found reads: the scope of a function type, the

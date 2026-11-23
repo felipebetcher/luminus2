@@ -3,8 +3,9 @@
 //! pattern with or without `else`, and a lambda's parameter that is a
 //! pattern, each written once here.
 //!
-//! - **The subject** is a hole for the scrutinee's node; its type is the
-//!   checker's `Infer` of it, where nothing runs.
+//! - **The subject** is a hole for the scrutinee's node, read with no type
+//!   expected; its type is the checker's `Infer` of it, where nothing
+//!   runs.
 //! - **The motive** is a hole made outside the `match`, of the sort
 //!   written at the `match`, mentioned under the scrutinee's binder and
 //!   not naming it: the type expected decides it, where the checker's
@@ -117,9 +118,11 @@ pub(crate) fn match_form<'w, 'b>(
         }
         rows
     };
+    // The subject is read with no type expected: its type is found from
+    // it.
     let (_, subject) = part(
         (at, acting),
-        (scrutinee, Reading::Value),
+        (scrutinee, Reading::Subject),
         (at.scope, at.locals, TypeOfHole::Made),
         world,
     )
@@ -769,7 +772,7 @@ fn stated<'w, 'b>(
         .await?;
         let value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
         hypotheses = hypotheses.with(type_, world);
-        scope = checker.scope_bound(scope, value);
+        scope = checker.scope_bound(scope, value, None);
     }
     Ok((scope, hypotheses))
 }
@@ -808,7 +811,8 @@ fn fields_placed<'w, 'b>(
     };
     let checker = &world.world;
     let signs: Vec<Sign<'_>> = type_
-        .binders(checker)
+        .binders()
+        .each(checker)
         .skip(parameters as usize)
         .map(|(binder, name)| Sign {
             name,
@@ -893,7 +897,7 @@ pub(crate) fn bound<'w, 'b>(
     };
     let (_, subject) = part(
         (at, acting),
-        (value, Reading::Value),
+        (value, Reading::Subject),
         (scope, locals, TypeOfHole::Made),
         world,
     )

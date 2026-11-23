@@ -961,6 +961,9 @@ pub enum Wrong {
     /// A `_` where a value of the program is asked: a hole stands only
     /// where nothing runs (`language/syntax.md`, Holes; LUS2021).
     HoleWhereItRuns,
+    /// A tuple where a type is written: a tuple is a value, of a tuple
+    /// type (`language/syntax.md`, Tuple types; LUS2036).
+    TupleWhereATypeGoes,
     /// A rule of a feature the checker does not have yet, met inside a
     /// form it reads.
     Missing(Missing),

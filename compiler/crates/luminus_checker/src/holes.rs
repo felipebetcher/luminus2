@@ -136,20 +136,40 @@ impl World<'_> {
         self.scope_where(context, under.clock, member)
     }
 
-    /// The scope under one more variable, of the type `type_`, which no
-    /// binding gives a value.
-    pub fn scope_bound(&self, scope: Scope, type_: crate::values::Value) -> Scope {
+    /// The scope under one more variable, of the type `type_`, its binder
+    /// written with `mark`, which no binding gives a value.
+    pub fn scope_bound(
+        &self,
+        scope: Scope,
+        type_: crate::values::Value,
+        mark: Option<luminus_terms::Class>,
+    ) -> Scope {
         let (under, member) = self.scope_parts(scope);
-        self.scope_where(self.bound(under.context, type_), under.clock, member)
+        let context = self.with_mark(self.bound(under.context, type_), mark);
+        self.scope_where(context, under.clock, member)
     }
 
-    /// The scope under one more variable, of the type `type_`, which a
-    /// binding gives the value of the hole `given`, whose scope is the
+    /// The mark written on the binder of the variable of `level` in
+    /// `scope`.
+    pub fn scope_mark(&self, scope: Scope, level: u32) -> Option<luminus_terms::Class> {
+        let context = self.scope_parts(scope).0.context;
+        self.variable_node(context, level)
+            .and_then(|node| node.mark)
+    }
+
+    /// The scope under one more variable, of the type `type_`, its binder
+    /// written with `mark`, which a binding gives the value of the hole
+    /// `given`, whose scope is the
     /// one `scope_bound` makes: the variable itself there, with no value.
     /// What a binding gives its name, its value or a new value, is known
     /// once the checker has checked the value (`binding_gives`), and what
     /// reads it waits on `given` until then.
-    pub fn scope_given(&self, scope: Scope, type_: crate::values::Value, given: Cell) -> Scope {
+    pub fn scope_given(
+        &self,
+        scope: Scope,
+        (type_, mark): (crate::values::Value, Option<luminus_terms::Class>),
+        given: Cell,
+    ) -> Scope {
         let (under, member) = self.scope_parts(scope);
         let bound = self.bound(under.context, type_);
         let value = self.store.value(Node::Waits {
@@ -159,7 +179,7 @@ impl World<'_> {
             },
             spine: Spine::NONE,
         });
-        let context = self.bind(under.context, type_, Some(value));
+        let context = self.with_mark(self.bind(under.context, type_, Some(value)), mark);
         self.scope_where(context, under.clock, member)
     }
 

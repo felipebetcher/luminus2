@@ -141,9 +141,13 @@ pub enum KindOf {
 
 /// How a node is read: as the value it writes, or as the type of the
 /// value it writes, as a function written with its body is the signature
-/// of its member; or as the value of a definition that writes no type,
-/// whose type is found from it: it is read with no type expected, whatever
-/// type it is checked against, so its node is read once.
+/// of its member; or as the value of a definition or a binding that
+/// writes no type, whose type is found from it: it is read with no type
+/// expected, whatever type it is checked against, so its node is read once,
+/// and what holds it writes the type found (`Inferred`); or as the subject
+/// of a step that reads its type, what stands before a postfix and what a
+/// `match` or a pattern takes apart, read with no type expected too, whose
+/// type nothing that holds it writes (`Subject`).
 ///
 /// A part a form writes by the decision tree of patterns is read as one
 /// too, so the form writes one layer and the checker checks it before the
@@ -156,6 +160,7 @@ pub enum Reading {
     Value,
     Signature,
     Inferred,
+    Subject,
     Rest(u32),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
 }
@@ -509,9 +514,14 @@ fn written_typed<'w, 'b>(
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = asked.of_term(term, Source::Written);
-    let expected = asked.expected();
+    // A tuple is checked, never inferred: its type is the type expected or
+    // the one its form makes (`forms/tuples.rs`), the hole's type.
+    let expected = match (asked.expected(), checker.growing().form(term)) {
+        (None, Form::Tuple { .. }) => type_,
+        (expected, _) => expected,
+    };
     let answered = match expected {
-        Some(_) => ask(checker.check(at)).await,
+        Some(expected) => ask(checker.check(at.expecting(Some(expected)))).await,
         None => ask(checker.infer(at)).await,
     };
     let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;

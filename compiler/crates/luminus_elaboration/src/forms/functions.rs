@@ -194,7 +194,7 @@ pub(crate) fn lambda<'w, 'b>(
     };
     // The parameter of each binder, placed as a call's entries are.
     let (named, filled) = {
-        let binders: Vec<_> = type_.binders(checker).collect();
+        let binders: Vec<_> = type_.binders().each(checker).collect();
         let signs: Vec<crate::forms::entries::Sign<'_>> = binders
             .iter()
             .map(|&(binder, name)| crate::forms::entries::Sign {
@@ -258,7 +258,7 @@ pub(crate) fn lambda<'w, 'b>(
             },
             world,
         );
-        scope = checker.scope_bound(scope, value);
+        scope = checker.scope_bound(scope, value, mark);
         locals = world.locals_with(locals, &[name]);
     }
     // A body after parameters that are patterns is a part of its own,
@@ -778,12 +778,12 @@ fn statement<'w, 'b>(
         node: item,
         mark,
     };
-    let bound = checker.scope_bound(scope, type_value);
+    let bound = checker.scope_bound(scope, type_value, mark);
     let gives = made(acting, binding, (bound, TypeOfHole::None), world).await?;
     let stands = value_stands(at, (value, reading), locals);
     let value_cell = made_giving(acting, stands, (scope, type_cell, gives), world).await?;
     let value = At { locals, ..at }.mention(world, value_cell)?;
-    let after = checker.scope_given(scope, type_value, gives);
+    let after = checker.scope_given(scope, (type_value, mark), gives);
     Ok(((type_, mark, constant, value), name, after))
 }
 
