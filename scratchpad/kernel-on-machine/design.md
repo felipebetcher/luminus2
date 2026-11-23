@@ -828,9 +828,14 @@ library taken from the elaborator of today:
    such a kind as its hole, a reader reads it with `Final`, and
    conversion that meets it requires `Unify`. A kind hole is told a
    kind, a third case of `Solution`. The language finds a kind where no
-   mark is written (`theory.md`, before Rules): that is a rule of
-   typing, so the checker's rule of a function type requires the hole to
-   be the kind it finds.
+   mark is written (`theory.md`, before Rules). The kind is part of the
+   term, which the program did not write, and in a cycle it is the least
+   of several that agree with the classes: a choice, so the elaborator's.
+   It writes it in an action of its own (`FindKind`,
+   `forms/functions.rs`), from the classes the checker reads
+   (`kind_read`), and the checker checks the function type as of the
+   kind told. The hole is decided by that rule alone, so unification
+   waits on it, as on a node's hole.
 7. **Whether a value mentions a hole is a bit.** A term of the growing
    store gets its bit when it is written: set for `Unknown`, else the
    bits of its parts. A value gets its bit when the store keeps it, from
@@ -938,25 +943,57 @@ The section adds four:
       `levels/structures.lus` are refused as stuck on holes of the core,
       with no fault.
     - **A signature waits on itself through the kind of a function
-      type** (`termination/fuel.lus`, `Tree` and `Fuel`). A constructor's
-      field `function (index: Natural) -> Self` writes no kind, so the
-      checker's rule of a function type finds it from the class of the
-      result (`kind_found`), asked where the block is whole; the class of
-      `Tree` reads the signature of each of its constructors, `Branch`'s
-      among them, whose `Signature` the try tells only once the attempt
-      that asks has ended. The class and the kind are a cycle: the field
-      is `ghost` where the function is erased, and the function is erased
-      where `Tree` is `ghost`. The kernel of today finds such kinds as the
-      least that agree with the classes: one found while the `type` lacks
-      constructors stands at the least so far, and once the type is whole
-      all are found together, up until none rises (`kinds_owed`,
-      `luminus_kernel/src/rules/count.rs`). The core has no counterpart: a
-      member's facts hold no hole, so a kind that waits on the block
-      cannot stand in a signature the block's wholeness waits on. To
-      decide: where such a kind is found (a choice of a later stage taken
-      least first and checked at the block's end, as positivity is, or a
-      fact of the block the signatures may name), and what a reader of
-      the signature sees meanwhile.
+      type** (`termination/fuel.lus`, `Tree` and `Fuel`; in
+      `usage/kinds.lus`, `Holder`, `Other`, `Alone`, `Pictured`). A
+      constructor's field `function (index: Natural) -> Self` writes no
+      kind. The elaborator finds it (`FindKind`) from the class of the
+      result, read where the block is whole; the class of `Tree` reads
+      the signature of each of its constructors, `Branch`'s among them,
+      whose `Signature` the try tells only once the attempt that asks has
+      ended. The class and the kind are a cycle: the field is `ghost`
+      where the function is erased, and the function is erased where
+      `Tree` is `ghost`. The group is stuck, LUS2002 at the function type.
+      The kernel of today finds such kinds as the least that agree with
+      the classes: one found while the `type` lacks constructors stands
+      at the least so far, and once the type is whole all are found
+      together, up until none rises (`kinds_owed`,
+      `luminus_kernel/src/rules/count.rs`). What the core lacks, found by
+      the programs of `usage/kinds.lus`:
+      - **The least first, checked at the block's end, refuses a
+        program.** `Holder = type { First(run: function (word: Word) ->
+        Self), Second(resource: Resource) }`: taken least, `run` is
+        erased; `Second` makes `Holder` used once, so the language's
+        kind is `Runs`, and a check at the end would refuse what the
+        language accepts. A kind taken while the type lacks a
+        constructor is no verdict.
+      - **The kind must be found after the signatures it reads are
+        told.** The least that agree is found once every constructor's
+        signature is there, its own among them. So a signature's
+        `Signature` must be told before its kinds are decided: a member's
+        facts may name a kind hole, and freezing reads it through at the
+        end. Today a hole made in an attempt is decided there, and a task
+        that waits on a fact made outside the attempt keeps it active
+        (`luminus_machine`, `Space::active`), so no attempt can hand a
+        kind to the try.
+      - **The cycle between the kind and the class is a cycle of
+        questions.** Once the signatures are told, the class of `Holder`
+        reads `run`'s kind, which reads the class of `Holder`. Read
+        through the hole with `Final`, it waits on itself. Read as a
+        question with an assumption, as the class is
+        (`Question::assumption`), the engine's rounds give the least that
+        agrees, as `kinds_owed` does: the class rule, meeting a kind hole
+        of a function type, asks the kind as a question the elaborator
+        answers (as `UnknownForm` is), and `FindKind` tells the hole that
+        answer.
+      - **A signature whose own check reads the kind waits for the
+        block.** `Pictured`'s `image: Image(Self, run)` compares `run`'s
+        type with `Image`'s binder, which reads `run`'s kind, inside the
+        signature's attempt, before the kind can be found. That
+        comparison is a check that needs the block whole, and goes at the
+        block's end, as positivity does.
+      Each is a change of where a fact may stand or where a check runs,
+      and the first needs the engine's attempts to hand a hole to the
+      try. To decide with the engine's session.
 
 **Levels in the store that grows.** A level of a block is a site
 (`luminus_terms/src/levels.rs`).
@@ -1177,8 +1214,9 @@ first mechanism of 8.4, `forms/entries.rs`).
     member's own cycle: the reading of each copy at the end, the
     definition's own among them;
   - the value of a definition that is no function (`formed`).
-  The one read past a member's clock left is the kind a function type
-  finds (`Clock::kind_found`), the open question below.
+  The one read past a member's clock left is the classes the kind of a
+  function type reads (`Clock::kind_found`, `kind_read`), the open
+  question above.
 - **A callee's type that is a function type only through a rule of
   computation** is not read as one by the checker in the core
   (`computation/polymorphic.lus`, `called`): it was `Malformed` before,
