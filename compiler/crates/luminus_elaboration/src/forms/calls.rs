@@ -13,10 +13,10 @@
 //! Time: O(the entries and the binders), a hole for each binder, and a
 //! lookup of the constructor by its name among those of its `type`.
 
-use luminus_checker::{EntriesWrong, Value, Wrong, type_former};
+use luminus_checker::{EntriesWrong, Global, Value, Wrong, type_former};
 use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, waits};
 use luminus_syntax::{Expression, Node, NodeKind, Postfix, Token};
-use luminus_terms::{Declaration, Read as _, Target, Term};
+use luminus_terms::{Declaration, Member, Read as _, Target, Term};
 
 use crate::forms::entries::{One, applied, built, called, callee_of_kind};
 use crate::forms::mentions::Named;
@@ -214,6 +214,20 @@ fn constructor_of<'w, 'b>(
     let Some(former) = type_former(asked, expected, checker).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
     };
+    let (mention, parameters, _) = constructor_in(at, (former, name), world)?;
+    Ok((mention, parameters))
+}
+
+/// The constructor named `name` of the `type` `former`, written at the
+/// node of `at`: its mention, how many parameters its `type` has, and the
+/// constructor.
+pub(crate) fn constructor_in<'b>(
+    at: At<'b>,
+    (former, name): (Global, Token),
+    world: &Elaborating<'b>,
+) -> Result<(Term, u32, Member), Refusal> {
+    let checker = &world.world;
+    let written = checker.growing();
     let text = at.statement.token_text(name);
     match checker.imported_block(former.source) {
         None => {
@@ -225,7 +239,11 @@ fn constructor_of<'w, 'b>(
             let member = frame.constructor(former.member, text).ok_or_else(|| {
                 at.fault(world, Wrong::Unwritten("a constructor its type has not"))
             })?;
-            Ok((written.mention_at(Target::Own(member), None), parameters))
+            Ok((
+                written.mention_at(Target::Own(member), None),
+                parameters,
+                member,
+            ))
         }
         Some(block) => {
             let Some(Declaration::Former { parameters, .. }) = block.declaration(former.member)
@@ -247,6 +265,7 @@ fn constructor_of<'w, 'b>(
             Ok((
                 written.mention(target, crate::forms::mentions::written_at(at)),
                 parameters,
+                constructor.member,
             ))
         }
     }
