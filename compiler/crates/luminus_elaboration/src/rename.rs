@@ -681,6 +681,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
         let depth = inversion.binders + inner;
         let scope = self.scope_through(scope, inversion.told).await?;
+        // What a branch taught is written of the final values of the holes
+        // it holds: a hole met is read through once told, and never written
+        // as its mention or pruned, so the trial follows from what holds at
+        // the last stage alone.
+        if self.taught && !inversion.told.contains(&cell) {
+            return Ok(Err(Unrenamed::Waits { cell, scope }));
+        }
         let indices = match self.pruning_of((cell, scope, spine), inversion, inner) {
             Some(Met::Whole(indices)) => indices,
             // A hole known told whose mention cannot be written is read
@@ -1096,16 +1103,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
             luminus_rules::description(hole).await;
         match described {
             Some(described) => {
-                let scope = self.described.get(described).scope;
-                let own = self.world.scope_refinements(scope);
+                let own = self.described.get(described).under;
                 self.world.refinements_extend(own, self.reader.refinements)
             }
             None => true,
         }
     }
 
-    /// Whether the hole `inner` is made under the hole `outer`
-    /// (`World::scope_under_other`); a hole the space does not describe is
+    /// Whether the hole `inner` is made under the hole `outer`: its scope
+    /// at least as deep, and every refinement the other was made under in
+    /// force where it was (`Hole::under`); a hole the space does not describe is
     /// under every other, as its scope is not known to lack anything.
     #[waits]
     fn made_under(self, inner: Cell, outer: Cell) -> bool {
@@ -1113,9 +1120,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
             luminus_rules::description(inner).await;
         let outer: Option<luminus_structures::Handle<crate::holes::Hole>> =
             luminus_rules::description(outer).await;
-        let scope = |described| self.described.get(described).scope;
-        match (inner.map(scope), outer.map(scope)) {
-            (Some(inner), Some(outer)) => self.world.scope_under_other(inner, outer),
+        let hole = |described| *self.described.get(described);
+        match (inner.map(hole), outer.map(hole)) {
+            (Some(inner), Some(outer)) => {
+                self.world.scope_depth(inner.scope) >= self.world.scope_depth(outer.scope)
+                    && self.world.refinements_extend(inner.under, outer.under)
+            }
             _ => true,
         }
     }
@@ -1183,6 +1193,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
         };
         let body = match renamed {
             Ok(body) => body,
+            // What a branch taught waits on the hole met alone.
+            Err(Unrenamed::Waits { cell, .. }) if self.taught => {
+                return Ok(Unification::Waits(Array::of([cell], self.world)));
+            }
             Err(Unrenamed::Waits { cell, scope }) => {
                 let met = self.store().environment_values(scope);
                 let blocking = self.waits(side.cell, &met);

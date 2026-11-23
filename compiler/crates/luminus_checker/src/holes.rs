@@ -164,17 +164,6 @@ impl World<'_> {
         self.depth(self.scope_parts(scope).0.context)
     }
 
-    /// Whether a hole of `inner` is made under one of `outer`: its scope
-    /// holds every variable of `outer`'s and every refinement in force
-    /// there. A branch's refinement is what the branch taught, so a hole of
-    /// a scope that lacks it is never told what holds under it
-    /// (`language/syntax.md`, Unification). O(the refinements of `inner`).
-    pub fn scope_under_other(&self, inner: Scope, outer: Scope) -> bool {
-        let (inner, _) = self.scope_parts(inner);
-        let (outer, _) = self.scope_parts(outer);
-        inner.depth >= outer.depth && self.refinements_extend(inner.refinements, outer.refinements)
-    }
-
     /// Whether `inner` holds every refinement `outer` holds: it is
     /// `outer`, or `outer` with more learned after. O(the refinements of
     /// `inner`).

@@ -110,6 +110,15 @@ impl World<'_> {
         }))
     }
 
+    /// `question` as its comparison met it: no hole known filled.
+    pub fn unify_as_met(&self, question: Unify) -> Unify {
+        let asked = self.unifies.get(question.0);
+        Unify(self.unifies.intern(Unifying {
+            filled: Box::default(),
+            ..asked.clone()
+        }))
+    }
+
     /// `question`, with `hole` among the holes known filled.
     pub fn unify_once_filled(&self, question: Unify, hole: luminus_rules::Cell) -> Unify {
         let asked = self.unifies.get(question.0);

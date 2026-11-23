@@ -62,7 +62,7 @@ use luminus_terms::{Binder, Form, Kind, Kinded, Tag, Target, Term};
 use std::cmp::Ordering;
 
 use crate::Elaborating;
-use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made};
+use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
 use crate::rename::{Prune, Unification, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation. The
@@ -383,6 +383,15 @@ fn unified<'w, 'b>(
                     }
                 }
             }
+            // In the trial of what a branch taught, each hole met is read
+            // once told, and the pair again.
+            Unification::Waits(holes) if taught => {
+                for index in indices(0..holes.read(checker).len()) {
+                    let waits_on = holes.read(checker)[index];
+                    final_value::<Solved>(FactRef::Made(waits_on)).await;
+                    question = checker.unify_once_filled(question, waits_on);
+                }
+            }
             Unification::Waits(holes) => {
                 for index in indices(0..holes.read(checker).len()) {
                     let waits_on = holes.read(checker)[index];
@@ -397,7 +406,9 @@ fn unified<'w, 'b>(
             // What a branch taught waits on the hole, and decides it last.
             Unification::Taught { hole } => {
                 post(checker.unify_once_filled(question, hole)).await;
-                post(Taught(question)).await;
+                // One trial for the pair, whichever holes were known
+                // told when it was met.
+                post(Taught(checker.unify_as_met(question))).await;
                 return Ok(());
             }
             // A solution the store cannot write yet is a form not built,
@@ -549,7 +560,9 @@ fn pruned<'w, 'b>(
         None => TypeOfHole::None,
     };
     let pruned_from = Stands::PrunedFrom(world.stands.intern(entry.stands));
-    let new = made(acting, pruned_from, (scope, typed), world).await?;
+    // Pruning writes the refinements of the scope again over the variables
+    // it keeps: the hole is made under its origin's.
+    let new = made_under(acting, pruned_from, (scope, typed, entry.under), world).await?;
     if let (Some(type_hole), Some(kept_type)) = (
         entry_of(new, world).await.and_then(|new| new.type_),
         kept_type,

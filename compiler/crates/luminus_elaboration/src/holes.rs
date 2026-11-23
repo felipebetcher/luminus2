@@ -150,6 +150,11 @@ pub struct Hole {
     /// Where it is the value of a binding of a sequence, the hole of what
     /// the binding gives its name (`Stands::Binding`).
     pub gives: Option<Cell>,
+    /// The refinements in force where it was made, as the contexts its
+    /// pairs are read in hold them: its scope's, or a pruned hole's origin's,
+    /// since pruning writes them again over the variables it keeps. A pair
+    /// read under more is what a branch taught (`rename.rs`, `sees`).
+    pub under: luminus_checker::Refinements,
 }
 
 /// That the node a hole stands for is written: an action, posted where
@@ -292,6 +297,18 @@ pub(crate) fn made<'w, 'b>(
     (scope, typed): (Scope, TypeOfHole),
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
+    let under = world.world.scope_refinements(scope);
+    made_under(acting, stands, (scope, typed, under), world).await
+}
+
+/// `made`, the hole made under the refinements `under` (`Hole::under`).
+#[waits]
+pub(crate) fn made_under<'w, 'b>(
+    acting: Acting,
+    stands: Stands,
+    (scope, typed, under): (Scope, TypeOfHole, luminus_checker::Refinements),
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
     let of = || world.stands.intern(stands);
     let type_stands = match typed {
         TypeOfHole::None | TypeOfHole::Given(_) => None,
@@ -308,6 +325,7 @@ pub(crate) fn made<'w, 'b>(
                     scope,
                     type_: None,
                     gives: None,
+                    under,
                 }),
             )
             .await,
@@ -321,6 +339,7 @@ pub(crate) fn made<'w, 'b>(
             scope,
             type_,
             gives: None,
+            under,
         },
         world,
     )
@@ -345,6 +364,7 @@ pub(crate) fn made_giving<'w, 'b>(
             scope,
             type_: Some(type_),
             gives: Some(gives),
+            under: world.world.scope_refinements(scope),
         },
         world,
     )
