@@ -199,16 +199,24 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 source: Source::Work,
                 member: former,
             };
-            let is_former_at = applied(world, result).is_some_and(|(global, arguments)| {
-                global == own_former
-                    && arguments.len() == of_former.binders
-                    && arguments[..parameters] == variables.read(world)[..parameters]
-            });
-            if is_former_at {
-                Ok(())
-            } else {
-                Err(refuse(Wrong::ConstructorResult))
+            let arguments = match applied(world, result) {
+                Some((global, arguments))
+                    if global == own_former && arguments.len() == of_former.binders =>
+                {
+                    Array::of(arguments, world)
+                }
+                _ => return Err(refuse(Wrong::ConstructorResult)),
+            };
+            // Each parameter is its variable, read at its weak head: an
+            // argument the elaborator writes is a hole until it is told.
+            for index in indices(0..parameters) {
+                let argument = arguments.read(world)[index];
+                let argument = reader.weak_head(argument).await.map_err(refuse)?;
+                if argument != variables.read(world)[index] {
+                    return Err(refuse(Wrong::ConstructorResult));
+                }
             }
+            Ok(())
         }
         Declaration::External {
             type_,
