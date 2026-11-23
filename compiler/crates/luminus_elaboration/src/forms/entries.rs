@@ -1,10 +1,12 @@
 //! The entries of a call over the binders of its callee
-//! (`language/syntax.md`, Application): what a call and a constructor
-//! write, each argument a hole.
+//! (`language/syntax.md`, Application): what a call, a constructor and a
+//! tuple write, each argument a hole.
 //!
 //! - **The binders** are those of the callee's type: the form asks the
 //!   checker's `Infer` of the callee where nothing runs, and reads the
-//!   function type it answers with `Final` where it waits on a hole.
+//!   function type it answers with `Final` where it waits on a hole. A
+//!   tuple's are those of the tuple type it is of (`forms/tuples.rs`):
+//!   either is the checker's `CalleeBinders`.
 //! - **One order.** The entries stand in the order of the declaration and
 //!   each is read by its place: one walk over the entries with a cursor
 //!   over the binders (`placed`). `name = e` fills the binder of that name,
@@ -12,16 +14,20 @@
 //!   written binder after it. A binder is written where it has no default,
 //!   and implicit where it has one. The one entry of a constructor that is
 //!   the bare name of one of its fields fills that field. At a counted
-//!   callee an entry by place is the bare name of its binder.
+//!   callee an entry by place is the bare name of its binder; whether a
+//!   constructor or a tuple is counted is the class of what it builds,
+//!   read only where an entry by place is not (`Naming::Built`).
 //! - **Every binder gets an argument, given or left out.** An entry is a
-//!   hole for its node; `_` asks for its binder at the call, as `= _`
-//!   would, and leaves it out. A binder left out is a hole that stands for it
+//!   hole for its node, made where its binder is met, or the hole a tuple
+//!   made for it before it read its binders; `_` asks for its binder at
+//!   the call, as `= _` would, and leaves it out. A binder left out is a hole that stands for it
 //!   (`Stands::LeftOut`), which unification decides where it can; the
 //!   checker's question of it refuses where the binder runs. A default
 //!   `= e` answers only where nothing else does: an action of the last
 //!   stage (`Defaulted`), which requires the hole to be `e` read at the
 //!   arguments before it, in a trial that is given up where the hole was
-//!   decided otherwise.
+//!   decided otherwise. Before it, the table of instances gives a binder
+//!   whose type is at a slot (`table.rs`).
 //!
 //! The other ways a binder left out is found (tokens, a type's one
 //! value, decided holes, the table of instances, a fact in scope, a
@@ -32,12 +38,12 @@
 //! binders; a hole for each binder, and an action for each default.
 
 use luminus_checker::{
-    CalleeType, Comparison, EntriesWrong, Scope, Wrong, builds_erased, callee_default, callee_type,
-    value_at,
+    CalleeBinders, CalleeType, Comparison, EntriesWrong, Scope, Wrong, builds_erased,
+    callee_default, callee_type, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Refusal, Stage, Value, ValueId, ask, attempt, indices, post, require,
-    waits,
+    Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, attempt, indices, post,
+    require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
@@ -57,12 +63,21 @@ pub(crate) const DEFAULT: Stage = Stage(7);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Callee {
     /// A function that runs, is tracked or is run by the checker, or a
-    /// constructor of a type not of class `ghost`: each written binder is
-    /// given under its name.
+    /// constructor or tuple of a type not of class `ghost`: each written
+    /// binder is given under its name.
     Counted,
-    /// An erased function, a type former, or a constructor of a type of
-    /// class `ghost`: read by place.
+    /// An erased function, a type former, or a constructor or tuple of a
+    /// type of class `ghost`: read by place.
     Erased,
+}
+
+/// How the entries are read where an entry given by its place is not the
+/// bare name of its binder: as the callee says, or as the class of the
+/// type its binders build says (`builds_erased`), read only there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Naming {
+    Callee(Callee),
+    Built,
 }
 
 /// What one entry that is a bare name means.
@@ -126,10 +141,12 @@ pub(crate) fn built<'w, 'b>(
     };
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, called.term);
-    Ok(match builds_erased(asked, type_, checker).await? {
-        true => Callee::Erased,
-        false => Callee::Counted,
-    })
+    Ok(
+        match builds_erased(asked, type_.binders(), checker).await? {
+            true => Callee::Erased,
+            false => Callee::Counted,
+        },
+    )
 }
 
 /// What a function of the kind `kind` is as a callee.
@@ -141,7 +158,8 @@ pub(crate) fn callee_of_kind(kind: Kind) -> Callee {
 }
 
 /// What fills a binder of a call: the node of an entry, or a term the
-/// elaborator wrote, as the operands of an operator.
+/// elaborator wrote, as the operands of an operator or the holes a tuple
+/// made for its entries.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Given {
     Node(Node),
@@ -149,11 +167,8 @@ pub(crate) enum Given {
 }
 
 /// The application of `called` to an argument for each binder of its
-/// type, written for the node of `at`: the `entries` of the node fill the
-/// binders from the one at `reached` on, read as `callee` and `one` say,
-/// and each binder they do not fill, the ones before `reached` among them,
-/// is left out. A callee whose type is no function type takes no entry,
-/// and is written alone.
+/// type, written for the node of `at` (`arguments`). A callee whose type is
+/// no function type takes no entry, and is written alone.
 #[waits]
 pub(crate) fn applied<'w, 'b>(
     (at, acting): (At<'b>, Acting),
@@ -161,40 +176,19 @@ pub(crate) fn applied<'w, 'b>(
     (callee, one): (Callee, One),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let checker = &world.world;
     let Some(type_) = called.type_ else {
         return match entries.is_empty() {
             true => Ok(called.term),
             false => Err(at.fault(world, Wrong::Entries(EntriesWrong::Count))),
         };
     };
-    // The entry of each binder the entries reach, read before the holes
-    // are made.
-    let given = {
-        let binders: Vec<_> = type_.binders(checker).collect();
-        let signs: Vec<Sign<'_>> = binders
-            .iter()
-            .skip(reached as usize)
-            .map(|&(binder, name)| Sign {
-                name,
-                implicit: binder.default != Default::Written,
-            })
-            .collect();
-        let filled =
-            placed(at, entries.read(world), &signs, (callee, one)).map_err(|(wrong, place)| {
-                let wrong = Wrong::Entries(wrong);
-                match place {
-                    Place::Node(node) => at.fault_at(world, node, wrong),
-                    Place::Name(name) => at.fault_at_token(world, name, wrong),
-                }
-            })?;
-        let before = std::iter::repeat_n(None, reached as usize);
-        Array::of(
-            before.chain(filled.into_iter().map(|entry| entry.map(Given::Node))),
-            world,
-        )
-    };
-    arguments_written((at, acting), (called.term, type_, given), world).await
+    let filling = (type_.binders(), entries, None, reached);
+    let naming = (Naming::Callee(callee), one);
+    let arguments = arguments((at, acting), filling, naming, world).await?;
+    // The callee's type is a function type: a call of one with no binder
+    // is an application with no argument, not the callee.
+    let written = world.world.growing();
+    Ok(written.application(called.term, arguments.read(world)))
 }
 
 /// The application of `called` to `given`, terms the elaborator wrote for
@@ -213,7 +207,7 @@ pub(crate) fn applied_to<'w, 'b>(
         return Err(at.fault(world, Wrong::Entries(EntriesWrong::Count)));
     };
     let given = {
-        let binders: Vec<_> = type_.binders(checker).collect();
+        let binders: Vec<_> = type_.binders().each(checker).collect();
         let mut filled: Vec<Option<Given>> = vec![None; binders.len()];
         let mut by_place = Vec::new();
         for &(name, term) in given.read(world) {
@@ -235,25 +229,132 @@ pub(crate) fn applied_to<'w, 'b>(
         }
         Array::of(filled, world)
     };
-    arguments_written((at, acting), (called.term, type_, given), world).await
+    let arguments = arguments_written((at, acting), (type_.binders(), given), world).await?;
+    Ok(checker
+        .growing()
+        .application(called.term, arguments.read(world)))
 }
 
-/// `callee`, of the function type `type_`, applied to an argument for each
-/// of its binders, written for the node of `at`: what `given` fills each
-/// with, and a binder it fills with nothing left out: the table of
-/// instances gives it where its type is at a slot, in an action of the
-/// fourth stage (`table.rs`), and its default `= e` where nothing else
-/// does, in an action of the last stage.
+/// The hole of an entry's value, and its mention where the node stands.
+pub(crate) type EntryHole = (Cell, Term);
+
+/// A hole for the value of each of `entries`, of the node of `at`, where
+/// it stands, of a type hole of the sort written at the entry, where a
+/// tuple that makes its own type writes it (`forms/tuples.rs`); none for
+/// `_`, which asks for its binder at the call, as `= _` would.
+#[waits]
+pub(crate) fn entry_holes<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    entries: Array<Node>,
+    world: &'w Elaborating<'b>,
+) -> Result<Array<Option<EntryHole>>, Refusal> {
+    let mut holes = Array::new();
+    for index in indices(0..entries.len()) {
+        let entry = entries.read(world)[index];
+        let value = at.statement.entry(entry).value;
+        let hole = match at.statement.expression(value) {
+            Expression::Hole => None,
+            _ => {
+                let sorted = TypeOfHole::Sorted(crate::holes::place_of(at.index, entry));
+                let typed = (at.scope, at.locals, sorted);
+                Some(part((at, acting), (value, Reading::Value), typed, world).await?)
+            }
+        };
+        holes = holes.with(hole, world);
+    }
+    Ok(holes)
+}
+
+/// An argument for each of `binders`, written for the node of `at`: the
+/// `entries` of the node fill the binders from the one at `reached` on,
+/// read as `naming` and `one` say, and each binder they do not fill, the
+/// ones before `reached` among them, is left out. The value of each entry
+/// is a hole made where its binder is met, in the order of the binders, or
+/// the hole `holes` made for it before the binders were read.
+#[waits]
+pub(crate) fn arguments<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (binders, entries, holes, reached): (
+        CalleeBinders,
+        Array<Node>,
+        Option<Array<Option<EntryHole>>>,
+        u32,
+    ),
+    (naming, one): (Naming, One),
+    world: &'w Elaborating<'b>,
+) -> Result<Array<Term>, Refusal> {
+    // The entry of each binder the entries reach, read before the holes
+    // are made.
+    let (filled, unnamed) = {
+        let signs: Vec<Sign<'_>> = binders
+            .each(&world.world)
+            .skip(reached as usize)
+            .map(|(binder, name)| Sign {
+                name,
+                implicit: binder.default != Default::Written,
+            })
+            .collect();
+        let Placing { filled, unnamed } =
+            placing(at, entries.read(world), &signs, one).map_err(|(wrong, place)| {
+                let wrong = Wrong::Entries(wrong);
+                match place {
+                    Place::Node(node) => at.fault_at(world, node, wrong),
+                    Place::Name(name) => at.fault_at_token(world, name, wrong),
+                }
+            })?;
+        (Array::of(filled, world), unnamed)
+    };
+    if let Some(value) = unnamed {
+        let callee = match naming {
+            Naming::Callee(callee) => callee,
+            Naming::Built => {
+                let checker = &world.world;
+                let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
+                match builds_erased(asked, binders, checker).await? {
+                    true => Callee::Erased,
+                    false => Callee::Counted,
+                }
+            }
+        };
+        if callee == Callee::Counted {
+            let wrong = Wrong::Entries(EntriesWrong::WithoutName);
+            return Err(at.fault_at(world, value, wrong));
+        }
+    }
+    let given = {
+        let statement = at.statement;
+        let read = |entry: usize| {
+            let value = statement.entry(entries.read(world)[entry]).value;
+            match holes.and_then(|holes| holes.read(world)[entry]) {
+                Some((_, mention)) => Given::Term(mention),
+                None => Given::Node(value),
+            }
+        };
+        let before = std::iter::repeat_n(None, reached as usize);
+        let placed: Vec<Option<Given>> = filled
+            .read(world)
+            .iter()
+            .map(|entry| entry.map(read))
+            .collect();
+        Array::of(before.chain(placed), world)
+    };
+    arguments_written((at, acting), (binders, given), world).await
+}
+
+/// An argument for each of `binders`, written for the node of `at`: what
+/// `given` fills each with, and a binder it fills with nothing left out:
+/// the table of instances gives it where its type is at a slot, in an
+/// action of the fourth stage (`table.rs`), and its default `= e` where
+/// nothing else does, in an action of the last stage.
 #[waits]
 fn arguments_written<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (callee, type_, given): (Term, CalleeType, Array<Option<Given>>),
+    (binders, given): (CalleeBinders, Array<Option<Given>>),
     world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    let checker = &world.world;
+) -> Result<Array<Term>, Refusal> {
     let defaults = Array::of(
-        type_
-            .binders(checker)
+        binders
+            .each(&world.world)
             .map(|(binder, _)| matches!(binder.default, Default::Given(_))),
         world,
     );
@@ -274,7 +375,7 @@ fn arguments_written<'w, 'b>(
                 )
                 .await?;
                 let arguments = arguments.with(hole, world);
-                post(world.table_item(at, type_, arguments.read(world))).await;
+                post(world.table_item(at, binders, arguments.read(world))).await;
                 hole
             }
             Some(Given::Node(node)) => {
@@ -296,19 +397,16 @@ fn arguments_written<'w, 'b>(
                 )
                 .await?;
                 let arguments = arguments.with(hole, world);
-                post(world.table_item(at, type_, arguments.read(world))).await;
+                post(world.table_item(at, binders, arguments.read(world))).await;
                 if defaults.read(world)[index] {
-                    post(world.defaulted(at.scope, type_, arguments.read(world))).await;
+                    post(world.defaulted(at.scope, binders, arguments.read(world))).await;
                 }
                 hole
             }
         };
         arguments = arguments.with(argument, world);
     }
-    // The callee's type is a function type: a call of one with no binder
-    // is an application with no argument, not the callee.
-    let written = checker.growing();
-    Ok(written.application(callee, arguments.read(world)))
+    Ok(arguments)
 }
 
 /// Where a fault of the entries stands: at a node, or at the name of an
@@ -320,9 +418,8 @@ pub(crate) enum Place {
     Name(Token),
 }
 
-/// The entry of each binder of `signs`, in their order, read as `callee`
-/// and `one` say; none for a binder the list leaves out. What is wrong
-/// with the entries, with the place it stands at, refuses.
+/// The value of the entry of each binder of `signs`, in their order, read
+/// as `callee` and `one` say (`placing`).
 pub(crate) fn placed(
     at: At<'_>,
     entries: &[Node],
@@ -330,21 +427,52 @@ pub(crate) fn placed(
     (callee, one): (Callee, One),
 ) -> Result<Vec<Option<Node>>, (EntriesWrong, Place)> {
     let statement = at.statement;
+    let Placing { filled, unnamed } = placing(at, entries, signs, one)?;
+    if let (Callee::Counted, Some(value)) = (callee, unnamed) {
+        return Err((EntriesWrong::WithoutName, Place::Node(value)));
+    }
+    Ok(filled
+        .into_iter()
+        .map(|entry| entry.map(|entry| statement.entry(entries[entry]).value))
+        .collect())
+}
+
+/// The entries placed on the binders: the entry of each binder, by its
+/// place among the entries; and the value of the first entry given by
+/// its place that is not the bare name of its binder, which a counted
+/// callee refuses (LUS2059).
+pub(crate) struct Placing {
+    pub filled: Vec<Option<usize>>,
+    pub unnamed: Option<Node>,
+}
+
+/// The entry of each binder of `signs`, by its place among `entries`, in
+/// their order, read as `one` says; none for a binder the list leaves out.
+/// What is wrong with the entries whatever the callee, with the place it
+/// stands at, refuses.
+pub(crate) fn placing(
+    at: At<'_>,
+    entries: &[Node],
+    signs: &[Sign<'_>],
+    one: One,
+) -> Result<Placing, (EntriesWrong, Place)> {
+    let statement = at.statement;
     let find = |text: &str| signs.iter().position(|sign| sign.name == Some(text));
-    let mut filled: Vec<Option<Node>> = vec![None; signs.len()];
+    let mut filled: Vec<Option<usize>> = vec![None; signs.len()];
     // One bare name of a constructor names its field.
     if let ([entry], One::Field) = (entries, one) {
         let written = statement.entry(*entry);
         if let (None, Some(name)) = (written.name, bare(statement, written.value))
             && let Some(position) = find(name)
         {
-            filled[position] = Some(written.value);
-            return Ok(filled);
+            filled[position] = Some(0);
+            let unnamed = None;
+            return Ok(Placing { filled, unnamed });
         }
     }
     let mut cursor = 0;
     let mut by_place: Vec<(Node, usize)> = Vec::new();
-    for &entry in entries {
+    for (index, &entry) in entries.iter().enumerate() {
         let written = statement.entry(entry);
         let position = match written.name {
             Some(name) => match find(statement.token_text(name)) {
@@ -368,21 +496,19 @@ pub(crate) fn placed(
                 None => return Err((EntriesWrong::Count, Place::Node(at.node))),
             },
         };
-        filled[position] = Some(written.value);
+        filled[position] = Some(index);
         cursor = position + 1;
     }
-    if callee == Callee::Counted {
-        // A binder with no name is given by its place alone.
-        let unnamed = by_place.iter().find(|&&(value, position)| {
+    // A binder with no name is given by its place alone.
+    let unnamed = by_place
+        .iter()
+        .find(|&&(value, position)| {
             signs[position]
                 .name
                 .is_some_and(|name| bare(statement, value) != Some(name))
-        });
-        if let Some(&(value, _)) = unnamed {
-            return Err((EntriesWrong::WithoutName, Place::Node(value)));
-        }
-    }
-    Ok(filled)
+        })
+        .map(|&(value, _)| value);
+    Ok(Placing { filled, unnamed })
 }
 
 /// The name an entry's value is, where it is a bare name.
@@ -395,11 +521,11 @@ fn bare<'s>(statement: Statement<'s>, value: Node) -> Option<&'s str> {
 
 /// That a binder a call leaves out, whose default is `e`, is `e` where
 /// nothing else decides it: an action of the last stage, which requires
-/// it in a trial. It carries the scope of the call, the callee's type,
+/// it in a trial. It carries the scope of the call, the callee's binders,
 /// and the arguments of the call up to the hole of the binder, its last,
 /// interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Defaulted(Handle<(Scope, CalleeType, Box<[Term]>)>);
+pub struct Defaulted(Handle<(Scope, CalleeBinders, Box<[Term]>)>);
 
 impl Value for Defaulted {
     fn id(self) -> ValueId {
@@ -420,7 +546,7 @@ impl Action for Defaulted {
 impl Elaborating<'_> {
     /// That the last of `arguments`, a hole for a binder of `callee` left
     /// out at `scope`, takes its default.
-    fn defaulted(&self, scope: Scope, callee: CalleeType, arguments: &[Term]) -> Defaulted {
+    fn defaulted(&self, scope: Scope, callee: CalleeBinders, arguments: &[Term]) -> Defaulted {
         Defaulted(self.defaults.intern((scope, callee, arguments.into())))
     }
 }

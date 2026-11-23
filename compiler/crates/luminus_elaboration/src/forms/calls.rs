@@ -4,9 +4,10 @@
 //! - **An operand** is its primary, then each postfix in the order
 //!   written, each taking what stands before it: one loop over the
 //!   postfixes, as rustc's MIR place is a local and a list of projections.
-//!   What stands before a postfix is a term at the operand's scope; a step
-//!   that needs its type asks the checker's `Infer` of it where nothing
-//!   runs and reads the head with `Final`.
+//!   What stands before a postfix is a term at the operand's scope, its
+//!   primary read with no type expected; a step that needs its type asks
+//!   the checker's `Infer` of it where nothing runs and reads the head
+//!   with `Final`.
 //! - **A call** `f(a, b)` is what stands before it, or the former a called
 //!   `Self` names, applied over the binders of its type, which the
 //!   entries fill (`entries.rs`). So a call on a call and a call through a
@@ -191,9 +192,15 @@ fn primary_written<'w, 'b>(
                 let wrong = Wrong::Unwritten("a function of an operation");
                 return Err(at.fault(world, wrong));
             }
+            // What stands before a postfix is read with no type expected:
+            // the postfix reads its type.
+            let reading = match first {
+                Some(_) => Reading::Subject,
+                None => Reading::Value,
+            };
             let (_, term) = part(
                 (at, acting),
-                (primary, Reading::Value),
+                (primary, reading),
                 (at.scope, at.locals, TypeOfHole::Made),
                 world,
             )

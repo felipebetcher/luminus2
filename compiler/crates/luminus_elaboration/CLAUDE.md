@@ -45,7 +45,10 @@ nothing.
   hole is made first, and names what the hole it types stands for. A
   hole that stands for a node posts its `Elaborate`, so the node is read
   once. A question of a node hole waits until it is filled and asks the
-  checker's question of what was written, as it was asked.
+  checker's question of what was written, as it was asked. A `_` written
+  where a value goes is no node a form writes: it is what the source
+  leaves out there, found as a binder a call leaves out is
+  (`Stands::LeftOut`).
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node
@@ -74,6 +77,12 @@ nothing.
   checker's reading (`luminus_checker::field_held`). A binder a call
   leaves out takes the instance at the slot of its type in an action of
   the fourth stage (`FromTable`), which requires it.
+- **A tuple type and a tuple** (`forms/tuples.rs`): a tuple type is written
+  over its binders as a function type is; a tuple is a callee whose
+  binders are those of the tuple type it is of, its entries placed on them
+  as a call's are. Where it has no type to take it makes its own of its
+  fields, from the source and the scope alone: at once where no type is
+  expected of it, else as its default in the last stage.
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/matches.rs`),
   walked whole as one decision before a term is written; a binding is

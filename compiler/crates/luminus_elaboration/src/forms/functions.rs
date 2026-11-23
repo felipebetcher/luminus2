@@ -194,7 +194,7 @@ pub(crate) fn lambda<'w, 'b>(
     };
     // The parameter of each binder, placed as a call's entries are.
     let (named, filled) = {
-        let binders: Vec<_> = type_.binders(checker).collect();
+        let binders: Vec<_> = type_.binders().each(checker).collect();
         let signs: Vec<crate::forms::entries::Sign<'_>> = binders
             .iter()
             .map(|&(binder, name)| crate::forms::entries::Sign {
@@ -235,8 +235,8 @@ pub(crate) fn lambda<'w, 'b>(
         // parameter, or at the lambda for a binder no parameter names.
         let left_out = crate::holes::Stands::LeftOut {
             statement: at.index,
-            call: at.node,
-            binder: index as u32,
+            node: at.node,
+            left: crate::holes::Left::Binder(index as u32),
         };
         let written_at = filled.read(world)[index].unwrap_or(at.node);
         let stands = crate::holes::Stands::Unwritten {
@@ -258,7 +258,7 @@ pub(crate) fn lambda<'w, 'b>(
             },
             world,
         );
-        scope = checker.scope_bound(scope, value);
+        scope = checker.scope_bound(scope, value, mark);
         locals = world.locals_with(locals, &[name]);
     }
     // A body after parameters that are patterns is a part of its own,
@@ -408,8 +408,8 @@ pub(crate) fn marked_signature<'w, 'b>(
 
 /// A value under a mark, as the mark reads (`marks.rs`): a sort of its
 /// class; a function of its kind; a type the mark changes nothing of,
-/// which the checker's rule says (`MarkInside`). A `type` nothing binds,
-/// and a value the checker computes, are counted apart.
+/// which the checker's rule says (`MarkInside`). A `type` nothing binds, a
+/// value the checker computes, and a mark on a `_` are counted apart.
 #[waits]
 pub(crate) fn marked_value<'w, 'b>(
     action: Elaborate,
@@ -426,6 +426,16 @@ pub(crate) fn marked_value<'w, 'b>(
         Marking::Sort { class, lowest, .. } => {
             let term = crate::forms::mentions::sort_written(at, class, lowest, world);
             written(at, term, acting, world).await
+        }
+        // A mark on a `_` states the class of a hole, which the checker's
+        // values do not hold open yet (`scratchpad/kernel-on-machine/
+        // design.md`, Question: the class of a sort at a hole).
+        Marking::Holding {
+            constant: false,
+            operand,
+            ..
+        } if at.statement.kind(operand) == luminus_syntax::NodeKind::Hole => {
+            Err(at.fault(world, Wrong::Unwritten("a mark on a `_`")))
         }
         Marking::Holding {
             class,
@@ -778,12 +788,12 @@ fn statement<'w, 'b>(
         node: item,
         mark,
     };
-    let bound = checker.scope_bound(scope, type_value);
+    let bound = checker.scope_bound(scope, type_value, mark);
     let gives = made(acting, binding, (bound, TypeOfHole::None), world).await?;
     let stands = value_stands(at, (value, reading), locals);
     let value_cell = made_giving(acting, stands, (scope, type_cell, gives), world).await?;
     let value = At { locals, ..at }.mention(world, value_cell)?;
-    let after = checker.scope_given(scope, type_value, gives);
+    let after = checker.scope_given(scope, (type_value, mark), gives);
     Ok(((type_, mark, constant, value), name, after))
 }
 

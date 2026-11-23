@@ -15,9 +15,9 @@
 //!   waited on that stands first in the source (`language/syntax.md`,
 //!   What is left out), at the node it stands for or was made at; so is a
 //!   hole whose only solution would hold itself. On no hole, it is at the
-//!   innermost node. A binder a call leaves out that nothing decides is
-//!   counted apart: the stages after unification that would find it are
-//!   not written (`forms/entries.rs`);
+//!   innermost node. What the source leaves out that nothing decides, a
+//!   binder a call leaves out or a `_`, is counted apart: the stages after
+//!   unification that would find it are not written (`forms/entries.rs`);
 //! - **a failure no rule of the core can meet** (a fact's join refused, a
 //!   required question that answers otherwise) is a fault of the
 //!   elaborator, at the innermost node.
@@ -33,11 +33,16 @@ use luminus_terms::SourcePlace;
 
 use crate::Elaborating;
 use crate::block::ElaborateMember;
-use crate::holes::{Elaborate, Stands};
+use crate::holes::{Elaborate, Left, Stands};
 
-/// What a binder a call leaves out that nothing decides is counted apart
-/// as.
-pub(crate) const LEFT_OPEN: &str = "a binder left out that unification leaves open";
+/// What the source leaves out that nothing decides is counted apart as:
+/// the stages after unification that would find it are not written.
+fn left_open(left: Left) -> &'static str {
+    match left {
+        Left::Binder(_) => "a binder left out that unification leaves open",
+        Left::Hole => "a `_` that unification leaves open",
+    }
+}
 
 /// The refusal of a member's attempt in the order of the source that met
 /// `met` under `under`, innermost first.
@@ -69,10 +74,12 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met<'_>, under: &[Asked])
         },
         Met::Stuck(holes) => match first_in_source(world, holes) {
             Some(stands) => {
-                let place = world.made_at(stands).1.or(node);
-                match world.pruned_from(stands) {
-                    Stands::LeftOut { .. } => at(place, Wrong::Unwritten(LEFT_OPEN)),
-                    _ => at(place, Wrong::Undecided),
+                let (stands, place) = world.made_at(stands);
+                match stands {
+                    Stands::LeftOut { left, .. } => {
+                        at(place.or(node), Wrong::Unwritten(left_open(left)))
+                    }
+                    _ => at(place.or(node), Wrong::Undecided),
                 }
             }
             None => at(node, Wrong::Undecided),
@@ -137,13 +144,13 @@ impl Elaborating<'_> {
                 Stands::Node {
                     statement, node, ..
                 } => return (stands, Some(crate::holes::place_of(statement, node))),
-                Stands::LeftOut {
-                    statement, call, ..
-                } => return (stands, Some(crate::holes::place_of(statement, call))),
                 Stands::Kind {
                     statement, node, ..
                 }
                 | Stands::Binding {
+                    statement, node, ..
+                }
+                | Stands::LeftOut {
                     statement, node, ..
                 } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
@@ -153,15 +160,5 @@ impl Elaborating<'_> {
                 }
             };
         }
-    }
-
-    /// What `stands` comes to through each prune: a pruned hole stands for
-    /// what the hole it was pruned from stands for.
-    pub(crate) fn pruned_from(&self, stands: Stands) -> Stands {
-        let mut stands = stands;
-        while let Stands::PrunedFrom(of) = stands {
-            stands = *self.stands.get(of);
-        }
-        stands
     }
 }

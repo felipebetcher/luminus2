@@ -23,7 +23,9 @@ use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::holes::{Elaborate, Hole, KindOf, Locals, Reading, Stands, TypeOfHole, entry, made};
+use crate::holes::{
+    Elaborate, Hole, KindOf, Left, Locals, Reading, Stands, TypeOfHole, entry, made,
+};
 use crate::marks::marking;
 
 pub(crate) mod calls;
@@ -33,6 +35,7 @@ pub(crate) mod matches;
 pub(crate) mod mentions;
 pub(crate) mod operators;
 pub(crate) mod roles;
+pub(crate) mod tuples;
 pub(crate) mod types;
 
 /// The form of a node: its kind, and how it is read.
@@ -59,7 +62,7 @@ impl Read {
     /// found from it is a value to its form.
     fn of(reading: Reading) -> Read {
         match reading {
-            Reading::Value | Reading::Inferred => Read::Value,
+            Reading::Value | Reading::Inferred | Reading::Subject => Read::Value,
             Reading::Signature => Read::Signature,
             Reading::Rest(_) => Read::Rest,
             Reading::Patterned(_) => Read::Patterned,
@@ -117,6 +120,8 @@ impl NodeForm {
             (K::Number, Read::Value) => TypeId::of::<roles::NumberForm>(),
             (K::Comparison, Read::Value) => TypeId::of::<operators::ComparisonForm>(),
             (K::Sum | K::Product, Read::Value) => TypeId::of::<operators::ArithmeticForm>(),
+            (K::Binders, Read::Value) => TypeId::of::<tuples::TupleTypeForm>(),
+            (K::Tuple, Read::Value) => TypeId::of::<tuples::TupleForm>(),
             _ => TypeId::of::<UnwrittenForm>(),
         }
     }
@@ -160,6 +165,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<matches::Matches, _>(matches::listed)
         .feature::<roles::Roles, _>(roles::listed)
         .feature::<operators::Operators, _>(operators::listed)
+        .feature::<tuples::Tuples, _>(tuples::listed)
 }
 
 /// A form no function reads yet: refused with its name.
@@ -447,7 +453,7 @@ pub(crate) fn binders<'w, 'b>(
             },
             world,
         );
-        scope = checker.scope_bound(scope, value);
+        scope = checker.scope_bound(scope, value, mark);
         locals = world.locals_with(locals, &[Some(name)]);
     }
     Ok((written, scope, locals))
@@ -488,8 +494,8 @@ pub(crate) fn left_out<'w, 'b>(
 ) -> Result<Term, Refusal> {
     let stands = Stands::LeftOut {
         statement: at.index,
-        call,
-        binder,
+        node: call,
+        left: Left::Binder(binder),
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
     At { locals, ..at }.mention(world, cell)

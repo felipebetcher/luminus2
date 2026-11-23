@@ -36,7 +36,8 @@
 use std::sync::Arc;
 
 use luminus_checker::{
-    CalleeType, Comparison, Global, Holds, Scope, Source, Wrong, binder_slot, field_held, value_at,
+    CalleeBinders, Comparison, Global, Holds, Scope, Source, Wrong, binder_slot, field_held,
+    value_at,
 };
 use luminus_elaborator::{InstanceAt, Key, Role};
 use luminus_rules::{Acting, Action, Array, Refusal, Stage, Value, ValueId, ask, require, waits};
@@ -176,7 +177,7 @@ pub struct FromTable(Handle<TableItem>);
 pub(crate) type TableItem = (Called, (u32, luminus_syntax::Node, Locals), Box<[Term]>);
 
 /// The call a binder is left out of: its scope and its callee's type.
-pub(crate) type Called = (Scope, CalleeType);
+pub(crate) type Called = (Scope, CalleeBinders);
 
 impl Value for FromTable {
     fn id(self) -> ValueId {
@@ -200,7 +201,7 @@ impl Elaborating<'_> {
     pub(crate) fn table_item(
         &self,
         at: At<'_>,
-        callee: CalleeType,
+        callee: CalleeBinders,
         arguments: &[Term],
     ) -> FromTable {
         let place = (at.index, at.node, at.locals);

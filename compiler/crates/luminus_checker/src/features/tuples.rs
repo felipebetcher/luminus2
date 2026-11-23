@@ -21,6 +21,7 @@ use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{constructor_binders, record_binders};
+use crate::features::typing::CalleeBinders;
 use crate::features::{Head, Here, evaluated, head_of};
 use crate::questions::{Check, Infer};
 use crate::values::{Global, Level, Node, Value};
@@ -106,8 +107,7 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
     // its fields are the record's (`language/theory.md`, Conversion and
     // equality, the rows).
     let record = fields_expected(here, reader, (expected, expected_head))
-        .await
-        .map_err(|wrong| here.refuse(wrong))?
+        .await?
         .map(|record| record.map(|(closure, given)| (closure, Array::of(given, world))));
     let Some(record) = record else {
         return Err(mismatch());
@@ -327,24 +327,64 @@ fn no_field_record<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool,
     Ok(reader.record_fields(constructor).await? == Some(0))
 }
 
+/// What a tuple written where a value of a type is asked fills
+/// (`language/syntax.md`, Tuple types).
+#[derive(Clone, Copy, Debug)]
+pub enum TupleExpected {
+    /// The binders of a tuple type.
+    Tuple(CalleeBinders),
+    /// The fields of the record a proof of an equality stands for, each
+    /// a proof of its row (`language/theory.md`, Conversion and equality).
+    Row,
+    /// None: the tuple is no value of the type.
+    Neither,
+}
+
+/// What a tuple written where a value of `expected` is asked fills. A head
+/// that is a hole waits on it.
+#[waits]
+pub fn tuple_expected<'w, 'b>(
+    asked: Asked,
+    expected: Value,
+    world: &'w World<'b>,
+) -> Result<TupleExpected, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let head = head_of(asked, (expected, Head::Type), world).await?;
+    if let Node::TupleType(_) = world.store.node(head) {
+        return Ok(TupleExpected::Tuple(CalleeBinders::of(head)));
+    }
+    let weak = here
+        .weak_head(expected)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    Ok(match here.reader().as_equality(weak) {
+        Some(_) => TupleExpected::Row,
+        None => TupleExpected::Neither,
+    })
+}
+
 /// The binders of the fields of a value of `expected`, at its weak head
-/// `expected_head`: of a tuple type, given nothing; of a proof of an
-/// equality that stands for a record, that record's, or none; none for
-/// any other type.
+/// `expected_head`, and the values given the binders before them: of a
+/// tuple type, given nothing; of a proof of an equality that stands for a
+/// record, that record's, or none; none for any other type.
 #[waits]
 fn fields_expected<'w, 'b>(
     here: Here<'w, 'b>,
     reader: Reader<'w, 'b>,
     (expected, expected_head): (Value, Value),
-) -> Result<Option<Option<(Closure, Vec<Value>)>>, Wrong> {
-    if let Node::TupleType(closure) = reader.world.store.node(expected_head) {
-        return Ok(Some(Some((closure, Vec::new()))));
-    }
-    let head = here.weak_head(expected).await?;
-    Ok(match reader.as_equality(head) {
-        Some(_) => Some(reader.record_closure(expected_head).await?),
-        None => None,
-    })
+) -> Result<Option<Option<(Closure, Vec<Value>)>>, Refusal> {
+    Ok(
+        match tuple_expected(here.asked, expected, here.world).await? {
+            TupleExpected::Tuple(binders) => Some(Some((binders.closure(here.world), Vec::new()))),
+            TupleExpected::Row => Some(
+                reader
+                    .record_closure(expected_head)
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?,
+            ),
+            TupleExpected::Neither => None,
+        },
+    )
 }
 
 /// The binders of a value of the `type` `global` at `arguments`, and the

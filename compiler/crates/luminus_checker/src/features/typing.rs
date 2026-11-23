@@ -171,7 +171,7 @@ pub fn type_former<'w, 'b>(
 #[waits]
 pub fn binder_slot<'w, 'b>(
     at: Asked,
-    (callee, before): (CalleeType, luminus_rules::Array<crate::values::Value>),
+    (callee, before): (CalleeBinders, luminus_rules::Array<crate::values::Value>),
     world: &'w World<'b>,
 ) -> Result<
     Option<(
@@ -181,9 +181,7 @@ pub fn binder_slot<'w, 'b>(
     )>,
     Refusal,
 > {
-    let Node::FunctionType { closure, .. } = world.store.node(callee.value) else {
-        return Err(world.fault(at, Wrong::Malformed));
-    };
+    let closure = callee.closure(world);
     let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let reader = here.reader();
     let depth = world.depth_of(at.context);
@@ -332,18 +330,16 @@ pub fn kind_of<'w, 'b>(
     kind.map_err(|wrong| here.refuse(wrong))
 }
 
-/// The value of the default `= e` of binder `index` of `callee`, where
-/// `at` stands, with `before` the values of the binders before it; none
+/// The value of the default `= e` of the binder of `callee` after
+/// `before`, the values of the binders before it, where `at` stands; none
 /// where the binder writes no term for its default.
 #[waits]
 pub fn callee_default<'w, 'b>(
     at: Asked,
-    (callee, before): (CalleeType, luminus_rules::Array<crate::values::Value>),
+    (callee, before): (CalleeBinders, luminus_rules::Array<crate::values::Value>),
     world: &'w World<'b>,
 ) -> Result<Option<crate::values::Value>, Refusal> {
-    let Node::FunctionType { closure, .. } = world.store.node(callee.value) else {
-        return Err(world.fault(at, Wrong::Malformed));
-    };
+    let closure = callee.closure(world);
     let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let default = here
         .reader()
@@ -352,54 +348,86 @@ pub fn callee_default<'w, 'b>(
     default.map_err(|wrong| here.refuse(wrong))
 }
 
-/// Whether `callee`, the type of a constructor, builds a value of a type
-/// of class `ghost` at its declaration (`language/syntax.md`,
-/// Application): its result read under its binders, each a new variable,
-/// so a type parameter counts as `linear`.
+/// Whether `callee`, the type of a constructor or a tuple type, builds a
+/// value of a type of class `ghost` at its declaration
+/// (`language/syntax.md`, Application): a constructor's result read under
+/// its binders, each a new variable, so a type parameter counts as
+/// `linear`; a tuple type itself, where `at` stands.
 #[waits]
 pub fn builds_erased<'w, 'b>(
     at: Asked,
-    callee: CalleeType,
+    callee: CalleeBinders,
     world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     use crate::features::properties::{
         Property,
         class::{Answer, TypeClass},
     };
-    let Node::FunctionType { closure, .. } = world.store.node(callee.value) else {
-        return Err(world.fault(at, Wrong::Malformed));
+    let (built, context) = match world.store.node(callee.value) {
+        Node::FunctionType { closure, .. } => {
+            let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+            let reader = here.reader();
+            let mut context = crate::world::Context::EMPTY;
+            let mut variables = luminus_rules::Array::new();
+            for _ in 0..reader.binders(closure) {
+                let type_ = reader.binder_type(closure, variables.read(world)).await;
+                let type_ = type_.map_err(|wrong| here.refuse(wrong))?;
+                let variable = world.store.variable(world.depth(context));
+                variables = variables.with(variable, world);
+                context = world.bind(context, type_, None);
+            }
+            let result = reader.result(closure, variables.read(world)).await;
+            (result.map_err(|wrong| here.refuse(wrong))?, context)
+        }
+        _ => (callee.value, at.context),
     };
-    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
-    let reader = here.reader();
-    let mut context = crate::world::Context::EMPTY;
-    let mut variables = luminus_rules::Array::new();
-    for _ in 0..reader.binders(closure) {
-        let type_ = reader.binder_type(closure, variables.read(world)).await;
-        let type_ = type_.map_err(|wrong| here.refuse(wrong))?;
-        let variable = world.store.variable(world.depth(context));
-        variables = variables.with(variable, world);
-        context = world.bind(context, type_, None);
-    }
-    let result = reader.result(closure, variables.read(world)).await;
-    let result = result.map_err(|wrong| here.refuse(wrong))?;
-    let class = crate::features::property_at(at, (Property::Class, result, context), world).await?;
+    let class = crate::features::property_at(at, (Property::Class, built, context), world).await?;
     let class = TypeClass::of_word(class);
     Ok(class.in_program == Answer::No && class.used_once == Answer::No)
 }
 
 impl CalleeType {
-    /// The binders of the function type, as written, in their order, with
-    /// the text of each one's name.
-    pub fn binders<'w>(
+    /// The binders of the function type.
+    pub fn binders(self) -> CalleeBinders {
+        CalleeBinders { value: self.value }
+    }
+}
+
+/// The binders the entries written after a callee fill
+/// (`language/syntax.md`, Application): of the function type of a function
+/// or a constructor, or of a tuple type, whose tuples take their entries
+/// as a call does. A function type or a tuple type, read.
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+pub struct CalleeBinders {
+    value: crate::values::Value,
+}
+
+impl CalleeBinders {
+    /// The binders of `value`, a function type or a tuple type.
+    pub(crate) fn of(value: crate::values::Value) -> CalleeBinders {
+        CalleeBinders { value }
+    }
+
+    /// What the binders are read under.
+    pub(crate) fn closure(self, world: &World<'_>) -> crate::values::Closure {
+        match world.store.node(self.value) {
+            Node::FunctionType { closure, .. } | Node::TupleType(closure) => closure,
+            _ => unreachable!("a callee's binders are of a function type or a tuple type"),
+        }
+    }
+
+    /// The binders, as written, in their order, with the text of each
+    /// one's name.
+    pub fn each<'w>(
         self,
         world: &'w World<'_>,
     ) -> impl Iterator<Item = (luminus_terms::Binder, Option<&'w str>)> + 'w {
-        let Node::FunctionType { closure, .. } = world.store.node(self.value) else {
-            unreachable!("a callee's type is a function type");
-        };
+        let closure = self.closure(world);
         let block = world.source(closure.source);
-        let luminus_terms::Form::FunctionType { binders, .. } = block.form(closure.term) else {
-            unreachable!("a function type's closure is of a function type");
+        let binders = match block.form(closure.term) {
+            luminus_terms::Form::FunctionType { binders, .. }
+            | luminus_terms::Form::TupleType { binders } => binders,
+            _ => unreachable!("a callee's binders are read off its closure"),
         };
         (0..binders.len()).map(move |index| {
             let binder = binders.get(index);
