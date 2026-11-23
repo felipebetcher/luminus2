@@ -54,6 +54,13 @@ pub use crate::unify::Equate;
 
 /// What the elaborator's rules share: the checker's world, the syntax of
 /// the block, and what each hole is, by content.
+/// A site of a kind nobody wrote: the function type it is the kind of, at
+/// its scope, and where the type is written.
+type KindSite = (
+    luminus_structures::Handle<(luminus_checker::Scope, luminus_terms::Term, Cell)>,
+    luminus_terms::SourcePlace,
+);
+
 pub struct Elaborating<'b> {
     world: World<'b>,
     syntax: Syntax<'b>,
@@ -91,6 +98,10 @@ pub struct Elaborating<'b> {
     /// What each kind found reads: the scope of a function type, the
     /// function type, and its kind hole (`forms/functions.rs`).
     kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Cell)>,
+    /// Of each site of a kind nobody wrote (`luminus_checker::KindAt`),
+    /// the function type it is the kind of, at its scope: filled where
+    /// the type is written, before the site is in any term.
+    kind_sites: luminus_structures::Filled<Cell, KindSite>,
     /// What each `Give` carries (`holes.rs`).
     givings: Interned<holes::Giving>,
     /// What each default of a term carries: its scope, the term and its
@@ -134,6 +145,7 @@ impl<'b> Elaborating<'b> {
             term_defaults: Interned::new(),
             givings: Interned::new(),
             kinds: Interned::new(),
+            kind_sites: luminus_structures::Filled::new(),
             members_read: Interned::new(),
             ends: Interned::new(),
         }
@@ -221,12 +233,14 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
             typing
                 .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
+                .answer(forms::functions::kind_at)
         })
         .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::Verdict>()
         .fact::<block::Ended>()
+        .fact::<block::KindFound>()
         .equation::<Equate>()
         .perform(unify::equate)
         .perform(holes::give)

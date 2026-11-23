@@ -1180,10 +1180,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     head: Head::Hole { cell, scope },
                     spine,
                 } if told.contains(&cell) => self.hole_opened(cell, scope, spine).await?,
+                // A kind at a site of the block is asked, not told: it is
+                // read through always.
                 Node::Waits {
                     head: Head::KindHole { cell, closure },
                     spine,
-                } if told.contains(&cell) => self.kind_opened(cell, closure, spine).await?,
+                } if told.contains(&cell) || !cell.is_hole() => {
+                    self.kind_opened(cell, closure, spine).await?
+                }
                 _ => return Ok(at),
             };
         }
@@ -1204,7 +1208,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 Node::Waits {
                     head: Head::KindHole { cell, closure },
                     spine,
-                } if told.contains(&cell) => self.kind_opened(cell, closure, spine).await?,
+                } if told.contains(&cell) || !cell.is_hole() => {
+                    self.kind_opened(cell, closure, spine).await?
+                }
                 _ => return Ok(at),
             };
             at = self.weak_head_where(next, Holes::Require).await?;

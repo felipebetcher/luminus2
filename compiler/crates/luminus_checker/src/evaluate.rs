@@ -987,9 +987,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
             }
             Head::KindHole { cell, closure } => {
+                // A site of the block is asked, which tells nothing: it is
+                // opened whatever the mode.
                 return match holes {
-                    Holes::Wait => self.kind_opened(cell, closure, spine).await.map(Some),
-                    Holes::Require => Ok(None),
+                    Holes::Require if cell.is_hole() => Ok(None),
+                    _ => self.kind_opened(cell, closure, spine).await.map(Some),
                 };
             }
         };

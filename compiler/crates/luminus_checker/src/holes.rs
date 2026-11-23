@@ -229,13 +229,14 @@ pub enum Holes {
 }
 
 /// Whether what a value read lets it be kept for every rule: it read no
-/// hole.
+/// hole, and no kind at a site of the block, which a round answers from
+/// what it assumes until it settles (`KindAt`).
 pub(crate) fn keeps(world: &World<'_>, reads: Reads) -> bool {
     !world
         .store
         .reads_of(reads)
         .iter()
-        .any(|wanted| matches!(wanted, Wanted::Hole(_)))
+        .any(|wanted| matches!(wanted, Wanted::Hole(_) | Wanted::Kind(_)))
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -289,11 +290,17 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// kind the hole stands for, once it is told.
     #[waits]
     pub fn kind_opened(self, cell: Cell, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
-        let Solution::Kind(kind) = self
-            .world
-            .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
-        else {
-            return Err(Wrong::Malformed);
+        // A kind no attempt decides is a site of the block: asked, not told.
+        let kind = if cell.is_hole() {
+            let Solution::Kind(kind) = self
+                .world
+                .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
+            else {
+                return Err(Wrong::Malformed);
+            };
+            kind
+        } else {
+            <crate::FoundKind as luminus_rules::Value>::of(self.reply(Wanted::Kind(cell)).await?).0
         };
         let node = match self.world.source(closure.source).form(closure.term) {
             Form::FunctionType { .. } => Node::FunctionType { kind, closure },

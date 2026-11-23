@@ -730,7 +730,7 @@ fn a_kind_that_grows_waits_on_its_unknown() {
             (&mut builder, &mut WrittenSites::default()),
             waits,
             &mut |_| None,
-            &mut |kind| (kind == 9).then_some(Kind::Erased),
+            &mut |kind| (kind == 9).then_some(Kinded::Is(Kind::Erased)),
         )
         .unwrap();
     let Form::FunctionType { kind, .. } = builder.form(written) else {

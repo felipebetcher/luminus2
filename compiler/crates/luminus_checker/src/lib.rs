@@ -90,7 +90,7 @@ pub use crate::features::block::{
     levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
-pub use crate::features::functions::{KindRead, kind_read};
+pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives};
 pub use crate::features::typing::{
@@ -98,7 +98,7 @@ pub use crate::features::typing::{
     number_type_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::holes::{Holes, Scope, Solution, Solved};
-pub use crate::member_facts::MemberFact;
+pub use crate::member_facts::{MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
 pub use crate::sources::SourceTerms;
