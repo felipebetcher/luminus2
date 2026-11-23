@@ -860,6 +860,7 @@ let sq = function
   | QRuledAt (k, l) -> Printf.sprintf "(ruled-at %d %d)" k l
   | QAnyFilled xs -> Printf.sprintf "(any-filled%s)" (String.concat "" (List.map (fun x -> " " ^ sv x) xs))
   | QSettled x -> Printf.sprintf "(settled %s)" (sv x)
+  | QAsItIs x -> Printf.sprintf "(as-it-is %s)" (sv x)
 let rec sp = function
   | PRet (Some v) -> Printf.sprintf "(ok %d)" v | PRet None -> "refused" | PRefuse d -> Printf.sprintf "(refuse %d)" d
   | PAsk (q, a, b) -> Printf.sprintf "(ask %s %s %s)" (sq q) (sp a) (sp b)
@@ -1459,6 +1460,10 @@ let any_filled (xs : named list) (k : built) : built =
 (* The value [x] is settled at, once nothing in the group that made it can
    move. *)
 let settled_at (x : named) k = ask (fun d -> QSettled (x d)) k refuse_of
+(* What [x] leads to now, given to [filled]; or, where it is open,
+   [open_]. *)
+let as_it_is (x : named) (filled : named -> built) (open_ : built) : built =
+  ask (fun d -> QAsItIs (x d)) filled (fun _ -> open_)
 let rec holes n k = if n = 0 then k [] else ask (fun _ -> QHole) (fun h -> holes (n - 1) (fun hs -> k (h :: hs))) refuse_of
 (* The [n] holes given in slot 0 of the scope: the parts of the term there. *)
 let given n (k : named list -> built) : built = fun d ->
@@ -1482,7 +1487,9 @@ let round q first again = ruled_at q 0 (fun r -> same r (lit 0) first (again r))
 let asks q k = ruled_at q 0 k refuse_of
 (* q25 and q26 ask themselves, assuming 0; q30 is of stage 1: a rule of it
    opens trials (`declare`). *)
-type holes_expect = Answers of int | Refuses
+(* [Differs]: the endings part by the order, as a rule that reads a hole
+   as it is and tells what it read makes them. *)
+type holes_expect = Answers of int | Refuses | Differs
 let holes_programs : (string * (int * built) list * holes_expect) list =
   let eq f = on (fun a b c -> f a b c (retn 0)) in
   let nat = lit nat and bool = lit bool in
@@ -1804,6 +1811,34 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     [ (10, giving 0 [ 22; 23 ] (fun _ -> retn 5));
       (22, member 58); (23, member 51);
       (58, default (fun p _ _ -> p) nat); (51, default (fun q _ _ -> q) bool) ], Answers 5;
+    (* A rule that reads a hole as it is (Machine.v, `AsItIs`), as the
+       unifier does: R1 and R3 tell only what the constraint they decide
+       entails there, R2 and R4 what they read. *)
+    "R1. ?b = ?a decided by reading ?a as it is: ?b told the value ?a leads to, or ?a itself where it is open; ?a = Nat beside: Nat in every order",
+    [ (10, giving 2 [ 20; 22 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, eq (fun a _ _ -> tell a nat));
+      (22, on (fun a b _ -> as_it_is a (fun v -> tell b v (retn 0)) (tell b a (retn 0)))) ], Answers 3;
+    "R2. a rule tells ?c = Nat where it reads ?a filled, ?c = Bool where it reads it open, ?a = Nat beside: the ending follows the order",
+    [ (10, giving 3 [ 20; 22 ] (fun hs -> head (List.nth hs 2) ret));
+      (20, eq (fun a _ _ -> tell a nat));
+      (22, on (fun a _ c -> as_it_is a (fun _ -> tell c nat (retn 0)) (tell c bool (retn 0)))) ], Differs;
+    "R3. ?a = ?b = ?c decided by a rule that waits on any of ?a and ?b, reads both again as they are and tells the others what the filled one leads to; ?a = Nat and ?b = Nat beside: Nat",
+    [ (10, giving 3 [ 20; 21; 23 ] (fun hs -> head (List.nth hs 2) ret));
+      (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b nat));
+      (23, on (fun a b c -> any_filled [ a; b ]
+                 (as_it_is a (fun v -> tell b v (tell c v (retn 0)))
+                    (as_it_is b (fun w -> tell a w (tell c w (retn 0))) (retn 1))))) ], Answers 3;
+    "R3b. the same, ?b = Bool beside: refused in every order",
+    [ (10, giving 3 [ 20; 21; 23 ] (fun hs -> head (List.nth hs 2) ret));
+      (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b bool));
+      (23, on (fun a b c -> any_filled [ a; b ]
+                 (as_it_is a (fun v -> tell b v (tell c v (retn 0)))
+                    (as_it_is b (fun w -> tell a w (tell c w (retn 0))) (retn 1))))) ], Refuses;
+    "R4. a rule that waits on any of ?a and ?b tells which woke it, ?c = Nat for ?a and Bool for ?b, both filled beside: the ending follows the order",
+    [ (10, giving 3 [ 20; 21; 23 ] (fun hs -> head (List.nth hs 2) ret));
+      (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b nat));
+      (23, on (fun a b c -> any_filled [ a; b ]
+                 (as_it_is a (fun _ -> tell c nat (retn 0)) (tell c bool (retn 0))))) ], Differs;
     "C6. a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: the body answers its attempt only from it, so it is as if the second never ran, refused as stuck",
     [ (10, giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
       (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));
@@ -1905,17 +1940,23 @@ let rec check_holes (name, rules, expected) = check_holes_opt (name, rules, Some
 and check_holes_opt (name, rules, expected) =
   let sys = holes_system rules in
   by_codes := false;
+  (* a program expected to end two ways has pairs that do not meet: they
+     are what it shows, no failure *)
+  let confluence_before = !confluence in
   let ends, was_cut, n = explore_with (lang sys) (lazy name) sys [0] [0] [] in
+  if expected = Some Differs then confluence := confluence_before;
   dump_system sys was_cut;
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
   if Sys.getenv_opt "SHOW" <> None then Printf.printf "%s (%d states)\n      %s\n%!" name n (String.concat "\n      " (List.map show_ending ends));
-  note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false) all;
+  let alike = match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false in
+  note c3 (if expected = Some Differs then not alike else alike) all;
   note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   note ch (ends <> [] && List.for_all (fun e -> match expected, List.assoc 0 e.verdicts with
       | None, _ -> true
       | Some (Answers h), Answer v -> v = h
       | Some Refuses, Refusal -> true
+      | Some Differs, _ -> true
       | _ -> false) ends) all
 let random_holes_part seed count =
   let st = Random.State.make [| seed |] in

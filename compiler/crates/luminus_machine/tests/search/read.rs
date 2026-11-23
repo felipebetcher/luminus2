@@ -169,6 +169,8 @@ pub enum Question {
     AnyFilled(Vec<Value>),
     /// The value a hole is settled at (lang.ml `QSettled`).
     Settled(Value),
+    /// What a hole leads to now, or that it is open (lang.ml `QAsItIs`).
+    AsItIs(Value),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -386,6 +388,7 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
             values.iter().map(value_of).collect::<Result<_, _>>()?,
         )),
         ("settled", [value]) => Ok(Question::Settled(value_of(value)?)),
+        ("as-it-is", [value]) => Ok(Question::AsItIs(value_of(value)?)),
         _ => Err(format!("not a question: `{expression}`")),
     }
 }
@@ -518,6 +521,9 @@ fn question_expression(question: &Question) -> Expression {
         ),
         Question::Settled(value) => {
             Expression::List(vec![word("settled"), value_expression(value)])
+        }
+        Question::AsItIs(value) => {
+            Expression::List(vec![word("as-it-is"), value_expression(value)])
         }
     }
 }

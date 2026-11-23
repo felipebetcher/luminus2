@@ -1621,6 +1621,30 @@ fn each_question_is_decided_where_it_is_listed() {
     );
 }
 
+/// A hole read as it is (`luminus_rules::as_it_is`) reads an absence where
+/// no barrier is: its answer follows the order of the steps, and only a
+/// rule that tells what every later filling keeps may read it
+/// (`luminus_rules`, `Asking::AsItIs`). That rule is the unifier: the
+/// read is made in its module alone.
+const READS_AS_IT_IS: &[&str] = &["luminus_elaboration/src/unify.rs"];
+
+#[test]
+fn a_hole_is_read_as_it_is_by_the_unifier_alone() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        if (text.contains("as_it_is(") || text.contains("Asking::AsItIs("))
+            && !READS_AS_IT_IS.contains(&name.as_str())
+            && name != "luminus_rules/src/requests.rs"
+            && !name.starts_with("luminus_machine/")
+        {
+            found.push(name);
+        }
+    }
+    assert!(found.is_empty(), "these read a hole as it is: {found:?}");
+}
+
 /// The elaborator writes no term but through a rule of the kernel, and
 /// tells no rule a type that no rule answered: it names no builder of
 /// terms, and no sort it makes up as the type of a part.

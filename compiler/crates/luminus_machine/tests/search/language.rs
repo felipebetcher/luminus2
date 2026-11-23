@@ -448,6 +448,9 @@ enum Waiting {
 #[derive(Clone, Copy)]
 enum Reads {
     Value,
+    /// A hole as it is: its value, or, open, the refusal Machine.v gives,
+    /// whose data is 0.
+    AsItIs,
     Done,
     Cell,
     Count,
@@ -663,6 +666,8 @@ impl Interpreter<'_> {
                         Ok(Code::of_option(found.map(Code::of)))
                     }
                     (Reads::CodeOf, Reply::Read(Err(refusal))) => Err(Code::of_refusal(refusal)),
+                    (Reads::AsItIs, Reply::Read(Ok(Some(value)))) => Ok(Code::of(value)),
+                    (Reads::AsItIs, Reply::Read(Ok(None))) => Err(Code::number(0)),
                     (_, reply) => unreachable!("an ask is answered as it reads: {reply:?}"),
                 };
                 match read {
@@ -882,6 +887,15 @@ impl Interpreter<'_> {
                                 .expect("the search reads a settled value of a hole"),
                         ),
                         Reads::Value,
+                    ),
+                    QuestionName::AsItIs(named) => (
+                        Asking::AsItIs(
+                            Acting::raw(),
+                            value(read, named)
+                                .hole()
+                                .expect("the search reads a hole as it is"),
+                        ),
+                        Reads::AsItIs,
                     ),
                 };
                 (

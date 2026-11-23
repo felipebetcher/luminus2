@@ -221,6 +221,17 @@ pub fn settled_value<V: Value>(hole: crate::Cell) -> Once<V> {
     })
 }
 
+/// `hole` as it is: the value it leads to now, or none where it is open
+/// (`Asking::AsItIs`). It waits for nothing, so its answer follows the
+/// order of the steps: an action reads it, with what the engine handed it
+/// (`Acting`), only to tell what the constraint it decides entails there,
+/// which every later filling of the hole keeps.
+pub fn as_it_is<V: Value>(acting: Acting, hole: crate::Cell) -> Once<Option<V>> {
+    once(Verb::Ask(Asking::AsItIs(acting, hole)), |reply| {
+        read::<V>(reply).expect("a hole as it is is read")
+    })
+}
+
 /// What a rule tells facts of the kind `Fa` with: only the feature that
 /// owns `Fa` is given one (`Within::tells`), or anyone where no feature
 /// does (`tells`).

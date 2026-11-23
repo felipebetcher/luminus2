@@ -105,6 +105,17 @@
      after that moves it is the same fault of the rules
      (`moved_frozen`). Read so, a hole two orders told two values is
      read alike (the holes' programs S1 to S3).
+   - A code the language reads as `AsItIs` is a read of a hole as it is,
+     which steps at once: the value the hole leads to now, or that it is
+     open. It reads an absence where no barrier is, so the read is no
+     threshold, and only a rule that tells what every later filling keeps
+     may make it: one that tells, from what it read, only what the
+     constraint it decides entails there, so that where the hole is filled
+     after, what it told meets the filling as an equation. The unifier is
+     that rule (solving a pattern, taking apart two rigid heads, pruning a
+     rigid argument). The search runs such a rule, which ends alike in
+     every order, and one that tells what it read, which does not (the
+     holes' programs R1 to R4).
    - A check is a task of its own, beside the rule that made it. A check
      of a later stage is an item, chosen later by the barrier around the
      group it was made in.
@@ -364,9 +375,10 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
    answers; as an action, which is posted, runs once in the group it is
    posted in and in each group inside, and keeps no answer; as the read
    whether any of the holes it names is filled, which says none of them;
-   or as the read of the value a hole is settled at, which the group that
-   made it answers at a barrier with no choice left (`freeze`). *)
-Inductive role := Question | Action | AnyFilled | Settled.
+   as the read of the value a hole is settled at, which the group that
+   made it answers at a barrier with no choice left (`freeze`); or as the
+   read of a hole as it is: what it leads to now, or that it is open. *)
+Inductive role := Question | Action | AnyFilled | Settled | AsItIs.
 
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -1261,6 +1273,18 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
           then Some (replace m i [stays t (k (Ok 0))]) else None
       (* the read of a settled value is answered at a barrier (`freeze`) *)
       | Settled => None
+      (* a hole as it is: the value it leads to now, or, open, a refusal;
+         a value that is no hole is itself *)
+      | AsItIs =>
+          match us with
+          | [x] => if is_hole x
+                   then match resolve (store_at m g) (Of_hole x) with
+                        | At_term v _ _ => Some (replace m i [stays t (k (Ok v))])
+                        | At_hole _ => Some (replace m i [stays t (k (Refused 0))])
+                        end
+                   else Some (replace m i [stays t (k (Ok x))])
+          | _ => None
+          end
       | _ =>
           (* a question of a later stage is not asked, but by its own check *)
           let checking := match stack t with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end in

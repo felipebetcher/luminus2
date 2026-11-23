@@ -1271,6 +1271,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.stays(id, Reply::Read(Ok(reading)));
             }
             Asking::Settled(_) => unreachable!("a settled read waits for its space to answer it"),
+            // A hole as it is: the value it leads to now, or none; a cell
+            // that is no hole is itself (Machine.v `AsItIs`). Only an action
+            // reads it, and an action's run is no record.
+            Asking::AsItIs(_, hole) => {
+                let read = if hole.is_hole() {
+                    match self.lead_hole(self.task(id).space, hole) {
+                        crate::holes::Lead::Term(value) => Some(value),
+                        crate::holes::Lead::Hole(_) => None,
+                    }
+                } else {
+                    Some(luminus_rules::Value::id(hole))
+                };
+                self.stays(id, Reply::Read(Ok(read)));
+            }
             Asking::AnyFilled => {
                 self.task_mut(id).watching.clear();
                 self.stays(id, Reply::Done);

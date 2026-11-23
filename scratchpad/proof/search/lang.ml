@@ -24,6 +24,7 @@ type question_e =
   | QRuledAt of int * int               (* a question asked on the view of the variable at a level *)
   | QAnyFilled of value list            (* whether any of the holes is filled (Machine.v, `AnyFilled`) *)
   | QSettled of value                   (* the value a hole is settled at (Machine.v, `Settled`) *)
+  | QAsItIs of value                    (* what a hole leads to now, or that it is open (Machine.v, `AsItIs`) *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -54,12 +55,15 @@ let block_key i = key_of (block_kind i) []
    are actions, posted once in a group and the groups inside it, and so is
    every code of a later stage, as only an action has one (1, 4, 30 and
    50 to 59, `declare` in wide.ml); 70 reads whether any of the holes it
-   names is filled; 71 the value a hole is settled at. *)
+   names is filled; 71 the value a hole is settled at; 72 what a hole
+   leads to now, or that it is open. *)
 let any_filled = 70
 let settled = 71
+let as_it_is = 72
 let role_of k =
   if (k >= 50 && k < 70) || k = 1 || k = 4 || k = 30 then Action
-  else if k = any_filled then AnyFilled else if k = settled then Settled else Question
+  else if k = any_filled then AnyFilled else if k = settled then Settled
+  else if k = as_it_is then AsItIs else Question
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
@@ -156,6 +160,7 @@ let question env = function
   | QRuledAt (k, l) -> Ruled (k, [l])
   | QAnyFilled xs -> Ruled (any_filled, List.map (value env) xs)
   | QSettled x -> Ruled (settled, [ value env x ])
+  | QAsItIs x -> Ruled (as_it_is, [ value env x ])
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -203,6 +208,7 @@ let pq = function
   | QRuledAt (k, l) -> Printf.sprintf "q%d [slot %d]" k l
   | QAnyFilled xs -> Printf.sprintf "AnyFilled [%s]" (String.concat ", " (List.map pv xs))
   | QSettled x -> "Settled " ^ pv x
+  | QAsItIs x -> "AsItIs " ^ pv x
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"

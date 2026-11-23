@@ -162,6 +162,12 @@ pub enum Asking {
     /// frame made it can move, the least, by the language's order
     /// (`Equation::before`), of the values its equations take as one.
     Settled(crate::Cell),
+    /// A hole as it is: the value it leads to now, or none where it is
+    /// open. It steps at once and reads an absence where no barrier is, so
+    /// only an action may make it, and only to tell what every later
+    /// filling keeps: a hole filled after meets what it told as an
+    /// equation (Machine.v `AsItIs`).
+    AsItIs(Acting, crate::Cell),
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
