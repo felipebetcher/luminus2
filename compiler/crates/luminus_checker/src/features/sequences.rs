@@ -6,7 +6,9 @@
 //!
 //! - A binding's type is a type, and its value has it. Its name is bound
 //!   with its value, so a type after it reads the value, but for a value
-//!   that runs a call that is no term (below).
+//!   that runs a call that is no term (below). That rule is one function
+//!   of the value's answer (`binding_gives`), which the elaborator reads
+//!   too, to bind the name where it makes holes.
 //! - A statement that opens a value takes a tuple or a value of a `type`
 //!   of one constructor apart: each name is a field, at the type of its
 //!   binder under the fields before it. Where the value is a variable
@@ -111,6 +113,27 @@ fn at(asked: Asked, context: Context) -> Asked {
     }
 }
 
+/// What a binding of a sequence gives its name (`language/syntax.md`,
+/// Blocks): a new value, known only by its type, where its value runs a
+/// call that is no term and the binding is not `ghost`; its value
+/// otherwise. The rule of the binding, read off the answer of its value,
+/// `value`: the elaborator reads it there too, to write what a hole's
+/// scope binds the name to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Gives {
+    Value,
+    NewValue,
+}
+
+/// What a binding marked `mark`, whose value answered `value`, gives its
+/// name. O(1).
+pub fn binding_gives(world: &World<'_>, value: Typed, mark: Option<luminus_terms::Class>) -> Gives {
+    match world.answer(value).acting.new_value && mark != Some(luminus_terms::Class::Ghost) {
+        true => Gives::NewValue,
+        false => Gives::Value,
+    }
+}
+
 #[waits]
 fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let here = Here::new(world, asked);
@@ -156,14 +179,12 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 // A `ghost` binding is erased, and the checker computes a
                 // constant: nothing is counted in either.
                 let ghost = mark == Some(luminus_terms::Class::Ghost) || constant;
-                let typed = {
-                    let answered = ask(world.check(Asked {
-                        standing: if ghost { Standing::Erased } else { standing },
-                        ..inside.part(value, context, Some(declared))
-                    }))
-                    .await?;
-                    parts.part(answered)
-                };
+                let answered = ask(world.check(Asked {
+                    standing: if ghost { Standing::Erased } else { standing },
+                    ..inside.part(value, context, Some(declared))
+                }))
+                .await?;
+                let typed = parts.part(answered);
                 // The checker computes a constant where code runs
                 // (`constants.rs`).
                 if constant && standing == Standing::Runs {
@@ -187,15 +208,16 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 parts = place(inside.asked, (parts, typed, stands), world).await?;
                 let ends = standing != Standing::Erased
                     && never_built(inside.asked, (declared, context), world).await?;
-                // A value that runs a call that is no term makes its name
-                // a new value, known only by its type; a sequence whose
-                // type is found from its result names none, so that its
-                // type names no variable bound inside it.
-                let (variable, new_value) = parts.bound();
-                let evaluated = match (new_value && !ghost, ending) {
-                    (true, Ending::Found) => return Err(inside.refuse(Wrong::NewValueInside)),
-                    (true, Ending::Checked { .. }) => None,
-                    (false, _) => {
+                // A sequence whose type is found from its result names no
+                // new value, so that its type names no variable bound
+                // inside it.
+                let (variable, _) = parts.bound();
+                let evaluated = match (binding_gives(world, answered, mark), ending) {
+                    (Gives::NewValue, Ending::Found) => {
+                        return Err(inside.refuse(Wrong::NewValueInside));
+                    }
+                    (Gives::NewValue, Ending::Checked { .. }) => None,
+                    (Gives::Value, _) => {
                         let read = (context, value);
                         let bound = features::evaluated(inside.asked, read, world).await?;
                         Some(bound)

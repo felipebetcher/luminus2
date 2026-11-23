@@ -142,6 +142,9 @@ impl Elaborating<'_> {
                 } => return (stands, Some(crate::holes::place_of(statement, call))),
                 Stands::Kind {
                     statement, node, ..
+                }
+                | Stands::Binding {
+                    statement, node, ..
                 } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
                 }

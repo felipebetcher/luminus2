@@ -317,14 +317,20 @@ fn has_a_type_of_its_own(at: At<'_>, node: Node) -> bool {
 fn role_written(at: At<'_>, role: Role, world: &Elaborating<'_>) -> Option<Term> {
     let (block, member) = world.syntax.names.role_played(world.syntax.program, role)?;
     let written = world.world.growing();
-    Some(written.mention(written.import(block, member), written_at(at)))
+    Some(written.mention(
+        Target::Imported(written.import(block, member)),
+        written_at(at),
+    ))
 }
 
 /// The mention of `global`, written where the node of `at` stands.
 fn global_written(at: At<'_>, global: luminus_checker::Global, world: &Elaborating<'_>) -> Term {
     let written = world.world.growing();
     match world.world.imported_block(global.source) {
-        Some(block) => written.mention(written.import(block, global.member), written_at(at)),
+        Some(block) => written.mention(
+            Target::Imported(written.import(block, global.member)),
+            written_at(at),
+        ),
         None => written.mention_at(Target::Own(global.member), None),
     }
 }
@@ -345,7 +351,10 @@ fn constructor_written(
         .get(number)
         .filter(|constructor| names.may_write(program, block, constructor))?;
     let written = world.world.growing();
-    Some(written.mention(written.import(block, constructor.member), written_at(at)))
+    Some(written.mention(
+        Target::Imported(written.import(block, constructor.member)),
+        written_at(at),
+    ))
 }
 
 /// That `term`, at a scope, is `default` where nothing else decides it: an

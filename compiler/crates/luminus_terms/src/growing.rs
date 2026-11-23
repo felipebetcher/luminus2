@@ -137,12 +137,12 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         }
     }
 
-    /// The target that mentions `member` of `block`, another block.
-    pub fn import(&self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target {
+    /// The import that names `member` of `block`, another block.
+    pub fn import(&self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Import {
         let handle = self
             .imports
             .intern(Imported(std::sync::Arc::clone(block), member));
-        Target::Imported(Import(word_of(handle) - 1))
+        Import(word_of(handle) - 1)
     }
 
     /// The block and the member an import of this store names.
@@ -949,7 +949,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> Writes for Growing<'_, U> {
         self.terms.name(text)
     }
     fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target {
-        self.terms.import(block, member)
+        Target::Imported(self.terms.import(block, member))
     }
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
         self.terms.mention_at(target, site)

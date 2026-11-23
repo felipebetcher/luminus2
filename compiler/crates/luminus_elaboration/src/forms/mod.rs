@@ -437,6 +437,7 @@ pub(crate) fn kind_hole<'w, 'b>(
         },
         scope: at.scope,
         type_: None,
+        gives: None,
     };
     Ok(luminus_rules::hole(acting, world.described.intern(kind)).await)
 }

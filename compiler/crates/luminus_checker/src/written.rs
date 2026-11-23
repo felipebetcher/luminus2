@@ -53,7 +53,7 @@ impl<R: Copy> Reader<'_, '_, R> {
                 None,
             ),
             Source::Imported(held) => {
-                let target = written.import(store.held(held), global.member);
+                let target = Target::Imported(written.import(store.held(held), global.member));
                 let site = match self.world.instance_sites(instance) {
                     Some(sites) if !sites.is_empty() => {
                         let (site, holder) = self.world.path_written(&sites)?;
@@ -98,10 +98,7 @@ impl crate::World<'_> {
             let mentioned = match holder.of_site(inner).mentioned {
                 Some(import) => {
                     let (block, member) = holder.imported(import);
-                    let Target::Imported(import) = written.import(block, member) else {
-                        return None;
-                    };
-                    Some(import)
+                    Some(written.import(block, member))
                 }
                 None => None,
             };

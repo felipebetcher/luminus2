@@ -133,6 +133,37 @@ impl World<'_> {
         self.scope_where(self.bound(under.context, type_), under.clock, member)
     }
 
+    /// The scope under one more variable, of the type `type_`, which a
+    /// binding gives the value of the hole `given`, whose scope is the
+    /// one `scope_bound` makes: the variable itself there, with no value.
+    /// What a binding gives its name, its value or a new value, is known
+    /// once the checker has checked the value (`binding_gives`), and what
+    /// reads it waits on `given` until then.
+    pub fn scope_given(&self, scope: Scope, type_: crate::values::Value, given: Cell) -> Scope {
+        let (under, member) = self.scope_parts(scope);
+        let bound = self.bound(under.context, type_);
+        let value = self.store.value(Node::Waits {
+            head: Head::Hole {
+                cell: given,
+                scope: self.environment(bound),
+            },
+            spine: Spine::NONE,
+        });
+        let context = self.bind(under.context, type_, Some(value));
+        self.scope_where(context, under.clock, member)
+    }
+
+    /// The values of the variables of `scope`, where it is read: each
+    /// variable itself, or what a binding gives it.
+    pub fn scope_environment(&self, scope: Scope) -> Environment {
+        self.environment(self.scope_parts(scope).0.context)
+    }
+
+    /// How many variables `scope` binds.
+    pub fn scope_depth(&self, scope: Scope) -> u32 {
+        self.depth(self.scope_parts(scope).0.context)
+    }
+
     /// The member whose question made a hole of `scope`.
     pub fn scope_member(&self, scope: Scope) -> luminus_terms::Member {
         self.scope_parts(scope).1

@@ -6,9 +6,19 @@
 //! effect.
 //!
 //! - **The description** (`Hole`): what the hole stands for, its scope,
-//!   and its type, a hole made with it; a type hole, a kind hole and a
-//!   pruned hole's type have none, since they are compared whole and
-//!   never applied.
+//!   and its type, a hole made with it; a type hole, a kind hole, a
+//!   pruned hole's type and the hole of what a binding gives have none,
+//!   since they are compared whole and never applied.
+//! - **What a binding of a sequence gives its name** is a hole
+//!   (`Stands::Binding`), made before the value's hole, which names it.
+//!   The scopes after the binding bind the name to it, so a hole made
+//!   after the binding is made at once, and what reads the name waits on
+//!   it. The question of the value's hole has the elaborator write it
+//!   (`Give`) once the checker has answered: the value, or the variable
+//!   itself where the binding gives a new value, by the rule of the
+//!   binding (`luminus_checker::binding_gives`). A value checked at two
+//!   standings gives one answer, as the rule reads only what the value
+//!   runs; two that differed would be a conflict at the binding.
 //! - **A hole that stands for a node** is made by `made`, which posts
 //!   `Elaborate` of it: so its node is read once, by the function of its
 //!   form (`forms`), which writes one layer and fills the hole with it.
@@ -40,7 +50,7 @@ use luminus_checker::{
     typed_alone, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Cell, FactRef, Refusal, Value as RuleValue, ValueId, ask, description,
+    Acting, Action, Cell, FactRef, Refusal, Value as RuleValue, ValueId, ask, description, fill,
     final_value, hole, post, require, waits,
 };
 use luminus_structures::Handle;
@@ -88,6 +98,17 @@ pub enum Stands {
         of: Handle<Stands>,
         place: luminus_terms::SourcePlace,
     },
+    /// What the binding the node `node` of a statement writes in a
+    /// sequence gives its name, marked `mark`: its value, or a new value,
+    /// as the language's rule for the binding says once the checker has
+    /// checked the value (`luminus_checker::binding_gives`). Its scope binds
+    /// the name with no value; the scopes after the binding bind it to
+    /// this hole (`Scope::scope_given`).
+    Binding {
+        statement: u32,
+        node: luminus_syntax::Node,
+        mark: Option<luminus_terms::Class>,
+    },
 }
 
 /// What a kind hole is the kind of, which says what decides it: the
@@ -126,6 +147,9 @@ pub struct Hole {
     pub scope: Scope,
     /// The hole that is its type; none for a type hole.
     pub type_: Option<Cell>,
+    /// Where it is the value of a binding of a sequence, the hole of what
+    /// the binding gives its name (`Stands::Binding`).
+    pub gives: Option<Cell>,
 }
 
 /// That the node a hole stands for is written: an action, posted where
@@ -178,6 +202,63 @@ impl Action for Elaborate {
     }
 }
 
+/// That the binding whose value is a hole gives its name what the
+/// language's rule says, `Gives`: an action the question of the value's
+/// hole posts once the checker has answered it, which fills the binding's
+/// hole (`Stands::Binding`) with the value's hole, or with the variable
+/// itself where it is a new value. Interned in the world: the binding's
+/// hole, the value's, what is given and the member whose work it is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Give(pub(crate) Handle<Giving>);
+
+/// What a `Give` carries.
+pub(crate) type Giving = (Cell, Cell, luminus_checker::Gives, luminus_terms::Member);
+
+impl RuleValue for Give {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Give {
+        Give(Handle::of(id))
+    }
+}
+
+impl Action for Give {}
+
+/// What a binding gives its name, written into its hole, at the scope
+/// of the hole, which binds the name with no value: the mention of its
+/// value's hole, made one variable out, or that variable.
+#[waits]
+pub(crate) fn give<'w, 'b>(
+    action: Give,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let (gives, value, given, member) = *world.givings.get(action.0);
+    let malformed = move || checker.member_fault(member, Wrong::Malformed);
+    let Some(binding) = entry(gives, world).await else {
+        return Err(malformed());
+    };
+    let written = checker.growing();
+    let depth = checker.scope_depth(binding.scope);
+    let term = match given {
+        luminus_checker::Gives::Value => {
+            let renaming: Vec<u32> = (1..depth).rev().collect();
+            written.unknown(depth, value, &renaming)
+        }
+        luminus_checker::Gives::NewValue => written.variable(depth, 0),
+    }
+    .map_err(|_| malformed())?;
+    fill(
+        acting,
+        gives,
+        checker.solved(Solution::Scoped(term, binding.scope)),
+    )
+    .await;
+    Ok(())
+}
+
 /// The place of a node of a statement.
 pub(crate) fn place_of(statement: u32, node: luminus_syntax::Node) -> SourcePlace {
     SourcePlace {
@@ -226,21 +307,60 @@ pub(crate) fn made<'w, 'b>(
                     stands,
                     scope,
                     type_: None,
+                    gives: None,
                 }),
             )
             .await,
         ),
         (_, None) => None,
     };
-    let made = hole(
+    described_made(
         acting,
-        world.described.intern(Hole {
+        Hole {
             stands,
             scope,
             type_,
-        }),
+            gives: None,
+        },
+        world,
     )
-    .await;
+    .await
+}
+
+/// A hole that stands for `stands`, the value of a binding of a sequence,
+/// at `scope`, of the type `type_`, a hole made before it; `gives` the
+/// hole of what the binding gives its name, which the question of this
+/// hole has the elaborator write (`Give`).
+#[waits]
+pub(crate) fn made_giving<'w, 'b>(
+    acting: Acting,
+    stands: Stands,
+    (scope, type_, gives): (Scope, Cell, Cell),
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    described_made(
+        acting,
+        Hole {
+            stands,
+            scope,
+            type_: Some(type_),
+            gives: Some(gives),
+        },
+        world,
+    )
+    .await
+}
+
+/// A hole made with the description `described`; one that stands for a
+/// node has its node written by `Elaborate`, posted here.
+#[waits]
+fn described_made<'w, 'b>(
+    acting: Acting,
+    described: Hole,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let Hole { stands, scope, .. } = described;
+    let made = hole(acting, world.described.intern(described)).await;
     if let Stands::Node {
         statement, node, ..
     } = stands
@@ -336,6 +456,19 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             None => ask(checker.infer(at)).await,
         };
         let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;
+        // The value of a binding: what the binding gives its name follows
+        // from its answer, by the language's rule, and the elaborator
+        // writes it.
+        if let Some(gives) = entry.gives
+            && let Some(Hole {
+                stands: Stands::Binding { mark, .. },
+                ..
+            }) = crate::holes::entry(gives, world).await
+        {
+            let given = luminus_checker::binding_gives(checker, answered, mark);
+            let giving = (gives, cell, given, asked.member());
+            post(Give(world.givings.intern(giving))).await;
+        }
         // Where no type is asked, the type found fits the hole's type,
         // which a prune of the hole reads.
         if let (Some(type_), None) = (type_, expected) {
@@ -398,8 +531,9 @@ impl Elaborating<'_> {
     /// alone (`scratchpad/kernel-on-machine/design.md`, Holes: a hole only
     /// one rule decides), which unification waits on in place of solving
     /// it: a hole that stands for a node, by its form, but `_`, which asks
-    /// for what unification finds; and the kind of a function type that
-    /// writes no mark, by the language's rule (`FindKind`).
+    /// for what unification finds; the kind of a function type that
+    /// writes no mark, by the language's rule (`FindKind`); and what a
+    /// binding gives its name, by the rule for the binding (`Give`).
     pub(crate) fn decided_by_its_rule(&self, stands: Stands) -> bool {
         match stands {
             Stands::Node {
@@ -411,7 +545,8 @@ impl Elaborating<'_> {
             Stands::Kind {
                 of: KindOf::FunctionType,
                 ..
-            } => true,
+            }
+            | Stands::Binding { .. } => true,
             _ => false,
         }
     }
