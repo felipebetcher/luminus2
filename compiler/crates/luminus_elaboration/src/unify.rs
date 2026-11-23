@@ -187,19 +187,16 @@ fn unified<'w, 'b>(
         let filled = checker.unify_filled(action)[index];
         final_value::<Solved>(FactRef::Made(filled)).await;
     }
-    // Where a conflict of the pair stands: read off the pair as its
-    // comparison met it, which is the same in every order, and never off
-    // what was told before the conflict was met, which is not.
-    let met = met_at(action, world).await;
     let mut question = action;
     loop {
         let filled = checker.unify_filled(question);
         match unification(question, (filled, taught), world).await? {
             Unification::Same => return Ok(()),
             Unification::Rigid(left, right) => {
-                return unify_rigid(question, (left, right), checker)
-                    .await
-                    .map_err(|refused| placed(met, refused, world));
+                return match unify_rigid(question, (left, right), checker).await {
+                    Ok(()) => Ok(()),
+                    Err(refused) => Err(placed(met_at(action, world).await, refused, world)),
+                };
             }
             // The kind is one part of the pair: the rest is compared once
             // it is read through.
@@ -217,7 +214,7 @@ fn unified<'w, 'b>(
             }
             Unification::Solve { hole, spine, body } => {
                 let Some((_, entry)) = described(hole, world).await else {
-                    return Err(conflict(question, met, world));
+                    return Err(conflict(question, met_at(action, world).await, world));
                 };
                 // A hole its node's form decides is waited on, and read
                 // through once the form has written it.
@@ -232,8 +229,10 @@ fn unified<'w, 'b>(
                     Form::Unknown { unknown, .. } => entry_of(unknown, world).await,
                     _ => None,
                 };
-                let solution = solution_of((entry, other), (spine, type_, body), world)
-                    .ok_or_else(|| conflict(question, met, world))?;
+                let Some(solution) = solution_of((entry, other), (spine, type_, body), world)
+                else {
+                    return Err(conflict(question, met_at(action, world).await, world));
+                };
                 fill(acting, hole, checker.solved(solution)).await;
                 // Told at levels of its own, the solution is read again to
                 // fit as the pair asked.
@@ -268,7 +267,9 @@ fn unified<'w, 'b>(
                 }
             }
             Unification::Waits(holes) => return waited(question, holes, world).await,
-            Unification::Conflict => return Err(conflict(question, met, world)),
+            Unification::Conflict => {
+                return Err(conflict(question, met_at(action, world).await, world));
+            }
             // What a branch taught waits on the hole, and decides it last.
             Unification::Taught { hole } => {
                 // One trial for the pair, whichever holes were known
@@ -281,7 +282,7 @@ fn unified<'w, 'b>(
             Unification::Unwritten(form) => {
                 let member = checker.unify_member(question);
                 let refused = checker.member_fault(member, Wrong::Unwritten(form));
-                return Err(placed(met, refused, world));
+                return Err(placed(met_at(action, world).await, refused, world));
             }
         }
     }
@@ -310,9 +311,11 @@ fn waited<'w, 'b>(
     Ok(())
 }
 
-/// Where a conflict of the pair `question` stands: of the holes at the
-/// heads of its two sides as its comparison met them, the one whose node
-/// comes first in the source.
+/// Where a conflict of the pair `question` stands, read once one is met:
+/// of the holes at the heads of its two sides as its comparison met them,
+/// the one whose node comes first in the source. That pair is the
+/// action's value, the same in every order; what was told before the
+/// conflict was met is not.
 #[waits]
 fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Cell, Hole)> {
     let at = |(_, entry): &(Cell, Hole)| {

@@ -352,9 +352,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// `value` written `inner` binders inside the solution, as it stands,
-    /// or, where that meets a conflict, with the told holes at its head
-    /// read through, and only then unfolded at its head: a call a told
-    /// hole stands for is written as the call.
+    /// or, where that meets a conflict or a prune, with the told holes at
+    /// its head read through, and only then unfolded at its head: a call a
+    /// told hole stands for is written as the call, and a prune is taken
+    /// only where nothing unfolding drops it.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
@@ -373,7 +374,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
         let opened = self.opened_through(value, inversion.told).await?;
         if !opened.identical(&value) {
-            return self.renamed(opened, inversion, inner).await;
+            let again = self.renamed(opened, inversion, inner).await?;
+            // A call whose unfolding is stuck where no hole blocks it, on a
+            // variable, is rigid (Agda, `hasBadRigid`, a neutral `Def`): a
+            // prune met in it stands, though the unfolding cannot be
+            // written. A hole that blocks it makes the pair wait instead
+            // (`spine_written`).
+            if let (Err(Unrenamed::Pruned(_)), Err(Unrenamed::Unwritable(_))) = (written, again) {
+                return Ok(written);
+            }
+            return Ok(again);
         }
         Ok(written)
     }
@@ -775,6 +785,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
     ) -> Result<Spined<'w>, Wrong> {
         let store = self.store();
         let eliminations = self.region.freeze(&store.eliminations(spine));
+        // An elimination that reads the hole's value, a `match` or what
+        // takes it apart, reduces once the hole is told: the pair waits on
+        // it, as a call stuck on it unfolded is.
+        if eliminations.iter().any(|elimination| {
+            !matches!(elimination, Elimination::Apply(_) | Elimination::Project(_))
+        }) {
+            return Ok(Spined::Waits(Array::new()));
+        }
         let [Elimination::Apply(arguments)] = eliminations[..] else {
             return Ok(
                 match self
