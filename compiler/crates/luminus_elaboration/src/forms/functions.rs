@@ -408,8 +408,8 @@ pub(crate) fn marked_signature<'w, 'b>(
 
 /// A value under a mark, as the mark reads (`marks.rs`): a sort of its
 /// class; a function of its kind; a type the mark changes nothing of,
-/// which the checker's rule says (`MarkInside`). A `type` nothing binds,
-/// and a value the checker computes, are counted apart.
+/// which the checker's rule says (`MarkInside`). A `type` nothing binds, a
+/// value the checker computes, and a mark on a `_` are counted apart.
 #[waits]
 pub(crate) fn marked_value<'w, 'b>(
     action: Elaborate,
@@ -426,6 +426,16 @@ pub(crate) fn marked_value<'w, 'b>(
         Marking::Sort { class, lowest, .. } => {
             let term = crate::forms::mentions::sort_written(at, class, lowest, world);
             written(at, term, acting, world).await
+        }
+        // A mark on a `_` states the class of a hole, which the checker's
+        // values do not hold open yet (`scratchpad/kernel-on-machine/
+        // design.md`, Question: the class of a sort at a hole).
+        Marking::Holding {
+            constant: false,
+            operand,
+            ..
+        } if at.statement.kind(operand) == luminus_syntax::NodeKind::Hole => {
+            Err(at.fault(world, Wrong::Unwritten("a mark on a `_`")))
         }
         Marking::Holding {
             class,
