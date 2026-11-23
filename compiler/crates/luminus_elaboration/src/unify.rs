@@ -26,6 +26,11 @@
 //!   - the pair cannot be one: a conflict, placed at the flexible hole's
 //!     node.
 //!
+//!   A hole that stands for a node is decided by its node's form alone:
+//!   where it is the one to solve or to prune, the pair waits on it, and
+//!   is read again once the form has written it, so what a node is never
+//!   follows which of its form and an equation came first.
+//!
 //!   Of two holes the one whose scope is deeper is solved. A solution that
 //!   is another hole of the solved hole's scope is told as that hole. A
 //!   solution with a spine is a function over the spine's binders, of the
@@ -149,6 +154,12 @@ pub(crate) fn unify<'w, 'b>(
                 let Some((_, entry)) = flexible else {
                     return Err(conflict(question, None, world));
                 };
+                // A hole its node's form decides is waited on, and read
+                // through once the form has written it.
+                if world.decided_by_its_form(entry.stands) {
+                    post(checker.unify_once_filled(question, hole)).await;
+                    return Ok(());
+                }
                 let type_ = match spine {
                     0 => None,
                     _ => Some(type_told((question, entry.type_), world).await?),
@@ -249,7 +260,7 @@ fn type_told<'w, 'b>(
 
 /// What a hole, `entry` what it is, is told: another hole of its scope
 /// where the solution is that hole, `other` what it is, mentioned in
-/// place, else the term at its scope; under a function over the `spine`
+/// place and decided by unification, else the term at its scope; under a function over the `spine`
 /// binders of its type, `type_`, where it has a spine.
 fn solution_of(
     (entry, other): (Hole, Option<Hole>),
@@ -266,7 +277,13 @@ fn solution_of(
                     .iter()
                     .enumerate()
                     .all(|(level, index)| index == renaming.len() - 1 - level as u32);
-                if other.scope == entry.scope && identity {
+                // Two holes told as one are one class, whose value either's
+                // solution gives; a hole its form decides is never one of
+                // them, so another hole is told its mention, a term.
+                if other.scope == entry.scope
+                    && identity
+                    && !world.decided_by_its_form(other.stands)
+                {
                     return Some(Solution::Hole(unknown));
                 }
             }
@@ -308,6 +325,10 @@ fn pruned<'w, 'b>(
     let Some(entry) = entry_of(hole, world).await else {
         return Err(malformed());
     };
+    // A hole its node's form decides is not pruned: the pair waits on it.
+    if world.decided_by_its_form(entry.stands) {
+        return Ok(None);
+    }
     // The pruned hole's type, as told.
     let type_ = match entry.type_ {
         Some(type_) => match checker.solution(final_value::<Solved>(FactRef::Made(type_)).await) {

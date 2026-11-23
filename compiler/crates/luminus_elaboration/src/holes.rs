@@ -382,6 +382,25 @@ fn mention<'w, 'b>(
     Some((cell, entry, type_term, in_place))
 }
 
+impl Elaborating<'_> {
+    /// Whether a hole that stands as `stands` does is decided by its
+    /// node's form alone (`scratchpad/kernel-on-machine/design.md`, Holes:
+    /// a hole only one rule decides), which unification waits on in place
+    /// of solving it: a hole that stands for a node, but `_`, which asks
+    /// for what unification finds.
+    pub(crate) fn decided_by_its_form(&self, stands: Stands) -> bool {
+        match stands {
+            Stands::Node {
+                statement, node, ..
+            } => {
+                self.syntax.statements[statement as usize].kind(node)
+                    != luminus_syntax::NodeKind::Hole
+            }
+            _ => false,
+        }
+    }
+}
+
 /// The node a hole stands for, where it stands for one.
 pub(crate) fn node_of(entry: Hole) -> Option<SourcePlace> {
     match entry.stands {
