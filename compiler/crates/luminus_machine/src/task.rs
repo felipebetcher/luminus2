@@ -1213,7 +1213,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.stays(id, Reply::Done);
             }
             Asking::NewHole(_, description) => {
-                self.note(id, Event::Unkept);
                 let cell = self.names.cell(CellKind::Hole, context.open, context.place);
                 let space = self.task(id).space;
                 let made = self.space_mut(space);
@@ -1307,7 +1306,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         };
         self.counts.rules_run += 1;
         let open = self.names.open(context.open, key, None);
-        let recording = (!action).then(|| self.start_recording());
+        // A block's question runs its try, a space of its own, and is asked
+        // once, by the conductor: its run is no record.
+        let block =
+            matches!(self.task(id).bottom, Bottom::Block(_)) && self.task(id).frames.is_empty();
+        let recording = (!action && !block).then(|| self.start_recording());
         let task = self.task_mut(id);
         task.frames.push(Frame {
             rule,
@@ -1491,7 +1494,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// next place, and the task as it was waits for it (Machine.v
     /// `attempted`).
     fn open(&mut self, id: TaskId, order: luminus_rules::Order) {
-        self.note(id, Event::Unkept);
         let task = self.task(id);
         assert_eq!(
             task.context.stage,

@@ -398,13 +398,15 @@ The engine's scope (`under`, `depth`, `variable_type`, `variable_value`, `in_for
 `ask_on`, `Uses`) goes with the kernel at 8.5: the checker keeps its
 context in its questions, and only the kernel reads the engine's.
 
-**The memory**: every question's answer is kept. Its record holds what
-the run read, asked and told, and the actions it posted, by value: where
-the answer is taken again they are posted again, and the dedup runs
-each once there, with the holes of that place. The exceptions for a run
-that made a hole, opened an attempt or made a choice go: no question can.
-An action run in place keeps its own record, not its poster's. Whether a
-question run in a round is kept too is decided with the machine.
+**The memory**: every question's answer is kept, but one whose run ran
+a round. Its record holds what the run read, asked and told, and the
+actions it posted, by value: where the answer is taken again they are
+posted again, and the dedup runs each once there, with the holes of that
+place. No question makes a hole, opens an attempt or makes a choice, and
+a block's question, whose rule is its try, keeps no record. An action
+keeps no record, and what it does, its requirements among it, is no part
+of its poster's. A run that ran a round stays unkept: `Memory.v` proves
+a record takes again only a run with no round (`kept_kind`).
 
 **The log**: a failure names the questions and the actions it was met
 under, innermost first.

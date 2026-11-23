@@ -2,9 +2,12 @@
 //! an answer is kept with what its run depended on, and taken again where
 //! the same question is asked and each of those still holds.
 //!
-//! A run is kept where it opened no attempt or trial, made no hole, ran no
-//! round and made no choice: then what it depended on are threshold reads,
-//! and what it did are tells. A record holds what a step of the run reads
+//! Every question's run is kept but one that ran a round
+//! (`../proof/rules/Memory.v`, `kept_kind`): no question makes a hole,
+//! opens an attempt or makes a choice, since only an action's function is
+//! handed what acts (`luminus_rules::Acting`), and a block's question,
+//! whose rule is its try, keeps no record. So what a run depended on are
+//! threshold reads, and what it did are tells and posts. A record holds what a step of the run reads
 //! (`scratchpad/proof/rules/Memory.v`, `step_moves`), each where the record
 //! is taken checked to answer as it did:
 //! - each fact read, by its value: at least the value asked (`AtLeast`),
@@ -22,8 +25,9 @@
 //! requirement it made has passed (README: once the run has finished
 //! whole), and what each requirement's run read and told is in the record
 //! of every question open where it was made. A name the run made is the
-//! same wherever the question is asked, as it is named by the question;
-//! a hole is not, so a run that makes one is not kept.
+//! same wherever the question is asked, as it is named by the question.
+//! An action keeps no record, and what it does, its requirements among
+//! it, is no part of its poster's run (`runs_recording`).
 //!
 //! The readings of the view (its depth, its types and values) are fixed by
 //! the key, which holds the view.
@@ -321,10 +325,27 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// A requirement is made by the task: it belongs to every run the task
-    /// is in, which waits for it.
+    /// The runs a step of the task is part of: those of its frames above
+    /// the innermost action's, an action's run being no record and adding
+    /// nothing to its poster's; with no action's frame, every run it is in.
+    fn runs_recording(&self, id: TaskId) -> Vec<RecordingId> {
+        let frames = &self.task(id).frames;
+        match frames
+            .iter()
+            .rposition(|frame| self.is_action(frame.question))
+        {
+            Some(action) => frames[action + 1..]
+                .iter()
+                .filter_map(|frame| frame.recording)
+                .collect(),
+            None => self.runs_of(id),
+        }
+    }
+
+    /// A requirement is made by the task: it belongs to every run the step
+    /// is part of, which waits for it.
     pub(crate) fn requirement_runs(&mut self, id: TaskId) -> Vec<RecordingId> {
-        let runs = self.runs_of(id);
+        let runs = self.runs_recording(id);
         for run in &runs {
             if let Some(recording) = self.memory.get(*run) {
                 recording.outstanding += 1;

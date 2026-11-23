@@ -477,7 +477,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// its settled frame: the trial takes what is inside the frame, and a
     /// copy is set aside (Machine.v `attempted`, `Trial`).
     fn open_trial(&mut self, opener: TaskId) {
-        self.note(opener, crate::memory::Event::Unkept);
         let frame = self.task(opener).space;
         let (tasks_before, spaces_before) = (self.tasks_born, self.born);
         let frame_choices = self.space(frame).choices.clone();
