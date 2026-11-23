@@ -184,15 +184,15 @@ fn imports(first: Option<Import>, second: Option<Import>, ordered: Ordered<'_, '
     }
 }
 
-/// Two sites of the store, none first, by where each was made. A path is
-/// read through its parent, as deep as the instances it stands under.
+/// Two sites of the store, none first, by where each was made. Two paths
+/// are ordered by their parents, then by their inner sites: a loop down
+/// the parents, as deep as the instances they stand under.
 fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) -> Ordering {
     let written = ordered.world.world.growing();
-    let (first, second) = match (first, second) {
+    let (mut first, mut second) = match (first, second) {
         (None, None) => return Ordering::Equal,
         (None, Some(_)) => return Ordering::Less,
         (Some(_), None) => return Ordering::Greater,
-        (Some(a), Some(b)) if a == b => return Ordering::Equal,
         (Some(a), Some(b)) => (a, b),
     };
     let rank = |made: &SiteMade<Cell>| match made {
@@ -200,19 +200,33 @@ fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) ->
         SiteMade::Told(..) => 1,
         SiteMade::Path(..) => 2,
     };
-    match (written.site_made(first), written.site_made(second)) {
-        (SiteMade::Written(a, x), SiteMade::Written(b, y)) => (a.statement, a.node)
-            .cmp(&(b.statement, b.node))
-            .then_with(|| imports(x, y, ordered)),
-        (SiteMade::Told(a, x), SiteMade::Told(b, y)) => {
-            holes(a, b, ordered).then_with(|| imports(x, y, ordered))
+    // The inner sites of the paths gone down, outermost first: each is
+    // another block's, numbered in that block, and decides only where the
+    // parents below it are one.
+    let mut inner = Vec::new();
+    let parents = loop {
+        if first == second {
+            break Ordering::Equal;
         }
-        // The inner site is another block's, numbered in that block.
-        (SiteMade::Path(a, x), SiteMade::Path(b, y)) => {
-            sites(Some(a), Some(b), ordered).then_with(|| x.cmp(&y))
-        }
-        (one, other) => rank(&one).cmp(&rank(&other)),
-    }
+        break match (written.site_made(first), written.site_made(second)) {
+            (SiteMade::Written(a, x), SiteMade::Written(b, y)) => (a.statement, a.node)
+                .cmp(&(b.statement, b.node))
+                .then_with(|| imports(x, y, ordered)),
+            (SiteMade::Told(a, x), SiteMade::Told(b, y)) => {
+                holes(a, b, ordered).then_with(|| imports(x, y, ordered))
+            }
+            (SiteMade::Path(a, x), SiteMade::Path(b, y)) => {
+                inner.push(x.cmp(&y));
+                (first, second) = (a, b);
+                continue;
+            }
+            (one, other) => rank(&one).cmp(&rank(&other)),
+        };
+    };
+    inner
+        .into_iter()
+        .rev()
+        .fold(parents, |order, inner| order.then(inner))
 }
 
 /// Two holes, by what their makers said they are; a hole no maker the
