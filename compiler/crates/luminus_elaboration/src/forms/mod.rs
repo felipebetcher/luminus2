@@ -18,7 +18,7 @@
 use std::any::TypeId;
 
 use luminus_checker::{Scope, Solution, Value, Wrong, value_at};
-use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, fill, waits};
+use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, fill, post, waits};
 use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
@@ -31,6 +31,7 @@ pub(crate) mod entries;
 pub(crate) mod functions;
 pub(crate) mod matches;
 pub(crate) mod mentions;
+pub(crate) mod operators;
 pub(crate) mod roles;
 pub(crate) mod types;
 
@@ -93,7 +94,8 @@ impl NodeForm {
             }
             (K::Match, Reading::Value) => TypeId::of::<matches::MatchForm>(),
             (K::Number, Reading::Value) => TypeId::of::<roles::NumberForm>(),
-            (K::Comparison, Reading::Value) => TypeId::of::<roles::ComparisonForm>(),
+            (K::Comparison, Reading::Value) => TypeId::of::<operators::ComparisonForm>(),
+            (K::Sum | K::Product, Reading::Value) => TypeId::of::<operators::ArithmeticForm>(),
             _ => TypeId::of::<UnwrittenForm>(),
         }
     }
@@ -124,13 +126,19 @@ pub(crate) fn listed<'w, 'b: 'w>(
     rules: impl Rules<'w, Elaborating<'b>>,
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
-        .feature::<Forms, _>(|forms| forms.perform(unwritten).perform(entries::defaulted))
+        .feature::<Forms, _>(|forms| {
+            forms
+                .perform(unwritten)
+                .perform(entries::defaulted)
+                .perform(crate::table::from_table)
+        })
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)
         .feature::<mentions::Mentions, _>(mentions::listed)
         .feature::<calls::Calls, _>(calls::listed)
         .feature::<matches::Matches, _>(matches::listed)
         .feature::<roles::Roles, _>(roles::listed)
+        .feature::<operators::Operators, _>(operators::listed)
 }
 
 /// A form no function reads yet: refused with its name.
@@ -448,7 +456,8 @@ pub(crate) fn kind_hole<'w, 'b>(
 /// A hole for the binder `binder` a call written by `call` of `at`'s
 /// statement leaves out, at `scope` with the names `locals`, with a type
 /// hole made with it; and its mention where it stands. Unification
-/// decides it.
+/// decides it, or the table of instances where its type is at a slot
+/// (`table.rs`).
 #[waits]
 pub(crate) fn left_out<'w, 'b>(
     (at, acting): (At<'b>, Acting),
@@ -462,5 +471,6 @@ pub(crate) fn left_out<'w, 'b>(
         binder,
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
+    post(world.table_item(cell, (at.index, call), locals)).await;
     At { locals, ..at }.mention(world, cell)
 }

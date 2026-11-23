@@ -60,9 +60,20 @@ nothing.
 - **A form chosen by the role of the head of a type** (`forms/roles.rs`)
   reads that head with `Final` through the checker's reading of what it
   is to the form (`number_type_at`, `compared_at`, `is_sort_at`), and
-  writes the member that plays the role there: a number, a comparison
-  where a sort is expected. Where nothing tells the type, its default is
-  an action of the last stage (`DefaultTerm`).
+  writes the member that plays the role there: a number. Where nothing
+  tells the type, its default is an action of the last stage
+  (`DefaultTerm`).
+- **An operator and a comparison** (`forms/operators.rs`) read the head of
+  the type of their operands the same way, and write the member the field
+  of the instance the table gives there holds (`table.rs`), applied to the
+  operands by the one loop that writes a call's arguments
+  (`forms/entries.rs`); the checker checks that call as any call.
+- **The table of instances** (`table.rs`) is a lookup by slot, the trait
+  and the former at the head of the type it is at, over the names
+  (`Names::instance_at`), and what a field of an instance holds is the
+  checker's reading (`luminus_checker::field_held`). A binder a call
+  leaves out takes the instance at the slot of its type in an action of
+  the fourth stage (`FromTable`), which requires it.
 - **What a statement declares besides its type** (`Declaring`, `block.rs`)
   is read from the syntax in its signature's attempt, so what does not fit
   is the member's fault: the kind the frame lays, what its attributes give
