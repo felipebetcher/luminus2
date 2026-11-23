@@ -914,11 +914,7 @@ impl<'s> Elaboration<'s> {
                 .find(|(_, its)| *its == member)
                 .map(|(role, _)| *role);
         };
-        self.names.role_of(block, member).or_else(|| {
-            self.program
-                .home(Arc::as_ptr(block) as usize)
-                .and_then(|module| module.names.role_of(block, member))
-        })
+        self.names.played(self.program, block, member)
     }
 }
 

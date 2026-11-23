@@ -610,10 +610,21 @@ impl Names {
 
     /// The role a member of a block of the file plays, where it plays one.
     /// O(1) expected.
-    pub fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
+    pub(crate) fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
         self.played
             .get(&(Arc::as_ptr(block) as usize, member))
             .copied()
+    }
+
+    /// The role a member of a block before the one in work plays: from
+    /// the roles of the file, or of the module that holds its block. O(1)
+    /// expected.
+    pub fn played(&self, program: &Program, block: &Arc<Block>, member: Member) -> Option<Role> {
+        self.role_of(block, member).or_else(|| {
+            program
+                .home(Arc::as_ptr(block) as usize)
+                .and_then(|module| module.names.role_of(block, member))
+        })
     }
 
     /// Whether a module below the file states a rule of computation.

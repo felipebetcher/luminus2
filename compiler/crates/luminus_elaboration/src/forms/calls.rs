@@ -22,7 +22,7 @@ use crate::forms::entries::{One, applied, built, called, callee_of_kind};
 use crate::forms::mentions::Named;
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
-use crate::{Elaborating, Laying};
+use crate::{Elaborating, Laying, Syntax};
 
 pub struct Calls;
 impl Feature for Calls {}
@@ -137,11 +137,12 @@ fn of_an_operation<'b>(at: At<'b>, primary: Node, world: &Elaborating<'b>) -> bo
         return false;
     };
     match world.named(at, at.statement.token_text(name)) {
-        Ok(Named::Imported(block, member)) => world
-            .syntax
-            .names
-            .role_of(block, member)
-            .is_some_and(luminus_elaborator::of_an_operation),
+        Ok(Named::Imported(block, member)) => {
+            let Syntax { names, program, .. } = world.syntax;
+            names
+                .played(program, block, member)
+                .is_some_and(luminus_elaborator::of_an_operation)
+        }
         _ => false,
     }
 }
