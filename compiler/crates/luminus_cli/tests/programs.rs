@@ -12,11 +12,9 @@
 //!   change that makes it wrong (`oracle/`);
 //! - `meetings`: a program rewritten so that a part of it passes through
 //!   one more feature is answered as it was (`meetings/`);
-//! - `measure`: each program is checked as written and nothing more is
-//!   asked of it, so that `LUMINUS_ELABORATION` writes the measure of the
-//!   elaborator's core once for each definition
-//!   (`scratchpad/kernel-on-machine/measure.py`). It fails only where a
-//!   program cannot be read or the compiler panics.
+//! - `measure`: the elaborator's core measured against today's on the
+//!   library and on each program, each definition once (`measure/`). It
+//!   runs alone, and takes `measure=`, `seeds=` and `definition=`.
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every
@@ -53,6 +51,7 @@
 //! and with the whole text of a diagnostic nobody marked. The run holds
 //! for each program its report and what each net keeps of it.
 
+mod measure;
 mod meetings;
 mod oracle;
 mod runner;
@@ -77,12 +76,11 @@ struct Nets {
     programs: bool,
     oracle: bool,
     meetings: bool,
-    measure: bool,
 }
 
 impl Nets {
     fn any(self) -> bool {
-        self.programs || self.oracle || self.meetings || self.measure
+        self.programs || self.oracle || self.meetings
     }
 }
 
@@ -130,6 +128,7 @@ enum Done {
 fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut named = Nets::default();
+    let mut measured = false;
     let mut unknown = None;
     arguments.retain(|argument| {
         let Some(net) = argument.strip_prefix("net=") else {
@@ -139,11 +138,18 @@ fn main() -> ExitCode {
             "programs" => named.programs = true,
             "oracle" => named.oracle = true,
             "meetings" => named.meetings = true,
-            "measure" => named.measure = true,
+            "measure" => measured = true,
             _ => unknown = Some(argument.clone()),
         }
         false
     });
+    let measure = match measure::take(&mut arguments) {
+        Ok(measure) => measure,
+        Err(wrong) => {
+            eprintln!("{wrong}");
+            return ExitCode::from(2);
+        }
+    };
     let taken = Tunings::take(&mut arguments);
     let oracle = oracle::Options::take(&mut arguments, taken);
     let mut meetings = meetings::Options::take(&mut arguments);
@@ -158,11 +164,23 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let filters = arguments;
+    if measured || measure.is_some() {
+        return match measure {
+            Some(measure) if measured && !named.any() => measure::run(&filters, &measure),
+            Some(_) if measured => {
+                eprintln!("the net `measure` runs alone");
+                ExitCode::from(2)
+            }
+            _ => {
+                eprintln!("`net=measure` and `measure=FILE` go together");
+                ExitCode::from(2)
+            }
+        };
+    }
     let asked = Nets {
         programs: taken == Tunings::All,
         oracle: taken == Tunings::All || oracle.asked(),
         meetings: meetings.asked(),
-        measure: false,
     };
     let nets = [named, asked]
         .into_iter()
@@ -171,7 +189,6 @@ fn main() -> ExitCode {
             programs: true,
             oracle: true,
             meetings: true,
-            measure: false,
         });
     if nets.meetings
         && let Err(how) = meetings.settle(&filters)

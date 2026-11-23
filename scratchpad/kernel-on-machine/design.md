@@ -1513,10 +1513,12 @@ fourth stage, `table.rs`, `forms/operators.rs`).
   of premises is no question; `traits/instance_errors.lus`, `asks`, ends
   with its binder left open.
 
-**The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
-read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
-`Names` of the elaborator of today, so the switch cannot sit in that
-crate.
+**The measure.** The net `measure` (`luminus_cli/tests/measure/`) hands
+the check a `Measure`, the file its lines go to, and `check_file`
+(`luminus_cli/src/check.rs`) runs the core: the core uses the `Names` of
+the elaborator of today, so the switch cannot sit in that crate. The
+library is measured once, as the base every program is checked over,
+and a program's run measures only what it checks.
 - After `elaborate` of each block, the core elaborates the same
   statements, with the same names and imported blocks.
 - It writes a line for each definition: today's verdict, the core's
