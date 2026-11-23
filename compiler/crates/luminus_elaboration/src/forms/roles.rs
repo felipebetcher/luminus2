@@ -338,11 +338,11 @@ fn constructor_written(
     world: &Elaborating<'_>,
 ) -> Option<Term> {
     let block = world.world.imported_block(former.source)?;
-    let constructor = world
-        .syntax
-        .names
-        .constructors_of(world.syntax.program, block, former.member)
-        .get(number)?;
+    let (names, program) = (world.syntax.names, world.syntax.program);
+    let constructor = names
+        .constructors_of(program, block, former.member)
+        .get(number)
+        .filter(|constructor| names.may_write(program, block, constructor))?;
     let written = world.world.growing();
     Some(written.mention(written.import(block, constructor.member), written_at(at)))
 }

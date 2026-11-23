@@ -82,6 +82,7 @@ impl NodeForm {
             (K::Marked, Reading::Signature) => TypeId::of::<functions::MarkedSignature>(),
             (K::Marked, Reading::Value) => TypeId::of::<functions::MarkedValue>(),
             (K::Block, Reading::Value) => TypeId::of::<functions::BlockForm>(),
+            (K::Lambda, Reading::Value) => TypeId::of::<functions::LambdaForm>(),
             (K::Name, Reading::Value) => TypeId::of::<mentions::NameForm>(),
             (K::SelfValue, Reading::Value) => TypeId::of::<mentions::SelfValueForm>(),
             (K::Sort, Reading::Value) => TypeId::of::<mentions::SortForm>(),

@@ -77,9 +77,9 @@ pub(crate) enum One {
 /// A binder as the entries read it: its name, and whether it is
 /// implicit, with a default.
 #[derive(Clone, Copy, Debug)]
-struct Sign<'t> {
-    name: Option<&'t str>,
-    implicit: bool,
+pub(crate) struct Sign<'t> {
+    pub name: Option<&'t str>,
+    pub implicit: bool,
 }
 
 /// The callee of a call, read: its term and its type, none where its type
@@ -240,7 +240,7 @@ pub(crate) fn applied<'w, 'b>(
 /// entry, where the rule is of the name (`language/syntax.md`,
 /// Application: a name that names no binder, a name given twice).
 #[derive(Clone, Copy)]
-enum Place {
+pub(crate) enum Place {
     Node(Node),
     Name(Token),
 }
@@ -248,7 +248,7 @@ enum Place {
 /// The entry of each binder of `signs`, in their order, read as `callee`
 /// and `one` say; none for a binder the list leaves out. What is wrong
 /// with the entries, with the place it stands at, refuses.
-fn placed(
+pub(crate) fn placed(
     at: At<'_>,
     entries: &[Node],
     signs: &[Sign<'_>],

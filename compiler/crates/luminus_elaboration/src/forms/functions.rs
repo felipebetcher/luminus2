@@ -19,6 +19,16 @@
 //!   (`Reading::Inferred`), and the type hole is of a sort written at the
 //!   statement's own place.
 //!
+//! - **A lambda** is read against the type expected: its head, read with
+//!   `Final`, is a function type, of whose kind the lambda is, and its
+//!   parameters are placed on that type's binders as a call's entries are
+//!   (`entries.rs`, `placed`). Each binder's type is a hole the lambda does
+//!   not write, of the sort written at its parameter, under the binders
+//!   before it, which the checker's comparison of the lambda with the type
+//!   expected decides; a binder no parameter names has no name. Its
+//!   body is a hole under all of them. A parameter that is a pattern is
+//!   the decision tree's, counted apart.
+//!
 //! A function inside a body binds `self` to itself, so it is no value of
 //! a sequence's binding: it is counted apart, with a function that writes
 //! no result, which gives `Unit`, and a block with no value.
@@ -38,7 +48,14 @@ use crate::marks::{Marking, marking};
 pub struct Functions;
 impl Feature for Functions {}
 
-node_kinds!(Functions: FunctionSignature, FunctionValue, MarkedSignature, MarkedValue, BlockForm);
+node_kinds!(
+    Functions: FunctionSignature,
+    FunctionValue,
+    MarkedSignature,
+    MarkedValue,
+    BlockForm,
+    LambdaForm
+);
 
 pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Functions, R>,
@@ -49,6 +66,106 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<MarkedSignature, _, _, _>(marked_signature)
         .perform_for::<MarkedValue, _, _, _>(marked_value)
         .perform_for::<BlockForm, _, _, _>(block)
+        .perform_for::<LambdaForm, _, _, _>(lambda)
+}
+
+/// A lambda, over the binders of the function type expected of it.
+#[waits]
+pub(crate) fn lambda<'w, 'b>(
+    action: Elaborate,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let Expression::Lambda { parameters, body } = at.statement.expression(at.node) else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let parameters = Array::of(parameters, world);
+    let checker = &world.world;
+    let Some(expected) = crate::forms::expected(at, world).await? else {
+        return Err(at.fault(world, Wrong::Unwritten("a lambda with no type expected")));
+    };
+    let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
+    let Some(type_) = luminus_checker::callee_type(asked, expected, checker).await? else {
+        let wrong = Wrong::Unwritten("a lambda where no function type is expected");
+        return Err(at.fault(world, wrong));
+    };
+    // The parameter of each binder, placed as a call's entries are.
+    let (named, filled) = {
+        let binders: Vec<_> = type_.binders(checker).collect();
+        let signs: Vec<crate::forms::entries::Sign<'_>> = binders
+            .iter()
+            .map(|&(binder, name)| crate::forms::entries::Sign {
+                name,
+                implicit: binder.default != luminus_terms::Default::Written,
+            })
+            .collect();
+        let callee = (
+            crate::forms::entries::Callee::Erased,
+            crate::forms::entries::One::ByPlace,
+        );
+        let filled = crate::forms::entries::placed(at, parameters.read(world), &signs, callee)
+            .map_err(|(wrong, _)| at.fault(world, Wrong::Entries(wrong)))?;
+        let named: Vec<_> = binders
+            .iter()
+            .map(|(binder, _)| (binder.mark, binder.constant))
+            .collect();
+        (Array::of(named, world), Array::of(filled, world))
+    };
+    let mut written_binders: Array<luminus_terms::Binder> = Array::new();
+    let (mut scope, mut locals) = (at.scope, at.locals);
+    for index in indices(0..named.len()) {
+        let name = match filled.read(world)[index] {
+            None => None,
+            Some(node) => match at.statement.pattern(node) {
+                Pattern::Name(name) => Some(name),
+                Pattern::Hole => None,
+                _ => {
+                    let wrong = Wrong::Unwritten("a lambda's parameter that is a pattern");
+                    return Err(at.fault_at(world, node, wrong));
+                }
+            },
+        };
+        // A type the lambda does not write, of the sort written at its
+        // parameter, or at the lambda for a binder no parameter names.
+        let left_out = crate::holes::Stands::LeftOut {
+            statement: at.index,
+            call: at.node,
+            binder: index as u32,
+        };
+        let written_at = filled.read(world)[index].unwrap_or(at.node);
+        let stands = crate::holes::Stands::Unwritten {
+            of: world.stands.intern(left_out),
+            place: crate::holes::place_of(at.index, written_at),
+        };
+        let hole = crate::holes::made(acting, stands, (scope, TypeOfHole::None), world).await?;
+        let type_ = At { locals, ..at }.mention(world, hole)?;
+        let value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
+        let (mark, constant) = named.read(world)[index];
+        let text = name.map(|name| checker.growing().name(at.statement.token_text(name)));
+        written_binders = written_binders.with(
+            luminus_terms::Binder {
+                type_,
+                name: text,
+                mark,
+                constant,
+                default: luminus_terms::Default::Written,
+            },
+            world,
+        );
+        scope = checker.scope_bound(scope, value);
+        locals = world.locals_with(locals, &[name]);
+    }
+    let (_, body) = part(
+        (at, acting),
+        (body, Reading::Value),
+        (scope, locals, TypeOfHole::Made),
+        world,
+    )
+    .await?;
+    let written = checker.growing();
+    let term = written.function(Kinded::Is(type_.kind), written_binders.read(world), body);
+    crate::forms::written(at, term, acting, world).await
 }
 
 #[waits]
