@@ -54,8 +54,6 @@ pub struct World<'b> {
     /// What holes are told, and the scopes they are told at (`holes.rs`).
     pub(crate) solutions: Interned<crate::holes::Solution>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
-    /// The holes pruned (`rename.rs`).
-    pub(crate) prunings: Interned<crate::rename::Pruning>,
     pub(crate) typed: Interned<TypedNode>,
     /// The members a block's ends are asked over (`features/block.rs`).
     pub(crate) stood: Interned<Box<[Member]>>,
@@ -162,7 +160,6 @@ impl<'b> World<'b> {
             unifies: Interned::new(),
             solutions: Interned::new(),
             scopes: Interned::new(),
-            prunings: Interned::new(),
             typed: Interned::new(),
             stood: Interned::new(),
             declarings: Interned::new(),
@@ -248,7 +245,7 @@ impl<'b> World<'b> {
     /// The context with one more variable, of `type_`, whose value is
     /// `value` where a binding gives one and the variable itself
     /// otherwise, which is no variable of the program and holds nothing.
-    pub(crate) fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
+    pub fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
         self.bind_variable(context, (type_, value), Variable::CLOSED)
     }
 
@@ -335,7 +332,7 @@ impl<'b> World<'b> {
 
     /// The context with `refinements` in force in place of its own. A
     /// context of no variable has nothing to refine.
-    pub(crate) fn refine(&self, context: Context, refinements: Refinements) -> Context {
+    pub fn refine(&self, context: Context, refinements: Refinements) -> Context {
         match self.context(context) {
             Some(node) => Context(Some(self.contexts.intern(ContextNode {
                 refinements,
@@ -346,16 +343,16 @@ impl<'b> World<'b> {
     }
 
     /// What the branches around a context learned of its variables.
-    pub(crate) fn refinements(&self, context: Context) -> Refinements {
+    pub fn refinements(&self, context: Context) -> Refinements {
         self.context(context)
             .map_or(Refinements::NONE, |node| node.refinements)
     }
 
-    pub(crate) fn depth(&self, context: Context) -> u32 {
+    pub fn depth(&self, context: Context) -> u32 {
         self.store.length(self.environment(context))
     }
 
-    pub(crate) fn environment(&self, context: Context) -> Environment {
+    pub fn environment(&self, context: Context) -> Environment {
         self.context(context)
             .map_or(Environment::EMPTY, |node| node.environment)
     }
@@ -375,7 +372,7 @@ impl<'b> World<'b> {
     }
 
     /// The type of the variable `index`, counted from the innermost.
-    pub(crate) fn type_of(&self, context: Context, index: u32) -> Option<Value> {
+    pub fn type_of(&self, context: Context, index: u32) -> Option<Value> {
         let mut at = context;
         for _ in 0..index {
             at = self.context(at)?.parent;
@@ -601,8 +598,8 @@ pub struct ContextNode {
 /// before they are told: the clock of a declared type, or of a value read
 /// for its type, does not declare its member, and no body unfolds a
 /// definition of its own cycle. Only the block's end reads the
-/// block whole (`Ends`), once every member's facts are told; and the kind
-/// a function type finds, which waits on its own block
+/// block whole (`Ends`), once every member's facts are told; and the
+/// classes the kind of a function type reads, which wait on its own block
 /// (`Clock::kind_found`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Clock {
@@ -657,8 +654,8 @@ impl Clock {
         }
     }
 
-    /// The clock a kind that waits on a hole is found at, where the block
-    /// is whole. A field of a constructor of a `type` may read the class
+    /// The clock the classes a kind that waits on a hole reads are read
+    /// at (`kind_read`), where the block is whole. A field of a constructor of a `type` may read the class
     /// of its own `type` there, which reads the constructor's own
     /// declaration: whether such a kind is found where the block is whole
     /// or otherwise is open (`scratchpad/kernel-on-machine/design.md`, A

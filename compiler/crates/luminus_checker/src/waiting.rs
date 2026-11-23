@@ -191,7 +191,7 @@ pub(crate) fn caught<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Wr
 /// computation read that was refused passed on as the refusal of the
 /// rule. A rule that reads a fault as "no" and refuses with the refusal
 /// as it was reads it through this.
-pub(crate) fn passed<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Refusal> {
+pub fn passed<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Refusal> {
     match result {
         Err(Wrong::Refused(refusal)) => Err(refusal),
         result => Ok(result),
@@ -320,7 +320,7 @@ pub(crate) fn answer_of<'w, 'b>(
 /// words of a fault, written once the rules ended. No rule drives it, so
 /// it has no reply and none to ask: none where it would wait for an
 /// answer, as where it faults.
-pub(crate) fn for_words<'w, T, Begin>(begin: Begin) -> Option<T>
+pub fn for_words<'w, T, Begin>(begin: Begin) -> Option<T>
 where
     Begin: for<'run> FnOnce(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + HoldsNoRegion + 'w,
 {

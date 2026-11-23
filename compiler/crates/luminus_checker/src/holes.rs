@@ -15,10 +15,12 @@
 //!   term holds a hole for its kind evaluates to a value that waits on it
 //!   (`Head::KindHole`), and opens to the function type or the function
 //!   of the kind the hole is told (`Solution::Kind`), read as a hole's head is.
-//!   The rule of a function type finds the kind where it waits, and the
-//!   rule of a function takes the kind of the type expected; each
+//!   The rule of a function takes the kind of the type expected, and
 //!   requires the hole to be that kind by requiring the value with the
-//!   hole to be the value with the kind (`features/functions.rs`).
+//!   hole to be the value with the kind (`features/functions.rs`). The
+//!   kind of a function type that writes no mark is the elaborator's to
+//!   write: the checker reads only the classes the language's rule reads
+//!   (`kind_read`), and checks the function type as of the kind told.
 //! - **Its head is read** through the hole's `Final`, which waits in
 //!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). A value
 //!   kept for every rule is never one that read a hole, nor one that
@@ -136,12 +138,8 @@ impl World<'_> {
         self.scope_parts(scope).1
     }
 
-    pub(crate) fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
+    pub fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
         *self.scopes.get(scope.0)
-    }
-
-    pub(crate) fn scope_of(&self, under: ReadUnder<()>, member: luminus_terms::Member) -> Scope {
-        Scope(self.scopes.intern((under, member)))
     }
 
     /// The question of `term`, a term of the store that grows, where a hole
@@ -242,12 +240,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// of its scope and the eliminations `spine`, opened: the term the
     /// hole stands for read under them, once the hole is told.
     #[waits]
-    pub(crate) fn hole_opened(
-        self,
-        cell: Cell,
-        scope: Environment,
-        spine: Spine,
-    ) -> Result<Value, Wrong> {
+    pub fn hole_opened(self, cell: Cell, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
         let Solution::Scoped(term, _) = self
             .world
             .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
@@ -264,12 +257,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// on the hole `cell`, with the eliminations `spine`, opened: of the
     /// kind the hole stands for, once it is told.
     #[waits]
-    pub(crate) fn kind_opened(
-        self,
-        cell: Cell,
-        closure: Closure,
-        spine: Spine,
-    ) -> Result<Value, Wrong> {
+    pub fn kind_opened(self, cell: Cell, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
         let Solution::Kind(kind) = self
             .world
             .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
@@ -408,9 +396,9 @@ mod tests {
         /// with one of a kind waits until the hole is told; or for good
         /// where it is not.
         KindWaits { told: bool },
-        /// The rule of a function type whose kind waits finds the kind
-        /// and requires the hole to be it, through `Unify`.
-        KindFound,
+        /// The rule of a function type whose kind waits checks it and
+        /// tells the hole nothing; `kind_read` says what its kind reads.
+        KindRead,
     }
 
     impl RuleValue for Scenario {
@@ -421,7 +409,7 @@ mod tests {
                 Scenario::Waits { told } => 3 + u32::from(told),
                 Scenario::Freezes => 5,
                 Scenario::KindWaits { told } => 6 + u32::from(told),
-                Scenario::KindFound => 8,
+                Scenario::KindRead => 8,
             };
             word.id()
         }
@@ -435,7 +423,7 @@ mod tests {
                 5 => Scenario::Freezes,
                 6 => Scenario::KindWaits { told: false },
                 7 => Scenario::KindWaits { told: true },
-                _ => Scenario::KindFound,
+                _ => Scenario::KindRead,
             }
         }
     }
@@ -696,9 +684,9 @@ mod tests {
                 }
                 Ok(0)
             }
-            Scenario::KindFound => {
+            Scenario::KindRead => {
                 // `function (x: Type) -> Type`, its kind `?k`, is a type
-                // whose result is a type: erased.
+                // whose result is a type; the checker tells `?k` nothing.
                 let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
                 let asked = Asked {
                     term: waits,
@@ -706,8 +694,10 @@ mod tests {
                     ..placed(world)
                 };
                 ask(world.infer(asked)).await?;
-                let solved = final_value::<Solved>(luminus_rules::FactRef::Made(cell)).await;
-                assert_eq!(world.solution(solved), Solution::Kind(Kind::Erased));
+                assert_eq!(
+                    crate::kind_read(asked, world).await?,
+                    crate::KindRead::ResultIsAType
+                );
                 Ok(0)
             }
             Scenario::Freezes => {
@@ -820,13 +810,10 @@ mod tests {
     }
 
     #[test]
-    fn a_function_type_requires_its_kind_hole_to_be_the_kind_it_finds() {
+    fn a_function_type_whose_kind_waits_is_checked_and_its_kind_left_to_the_elaborator() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        assert_eq!(told_with_unify(&world, Scenario::KindFound), Some(Ok(0)));
-        // The checker gives `Unify` no rule.
-        let world = World::new(&block, luminus_rules::Order::Any);
-        assert!(!matches!(told(&world, Scenario::KindFound), Some(Ok(_))));
+        assert_eq!(told(&world, Scenario::KindRead), Some(Ok(0)));
     }
 
     #[test]

@@ -76,6 +76,7 @@ pub enum Stands {
     Kind {
         statement: u32,
         node: luminus_syntax::Node,
+        of: KindOf,
     },
     /// The type of the hole that stands for what it names, made after
     /// it, interned in the world.
@@ -87,6 +88,16 @@ pub enum Stands {
         of: Handle<Stands>,
         place: luminus_terms::SourcePlace,
     },
+}
+
+/// What a kind hole is the kind of, which says what decides it: the
+/// language's rule of a function type that writes no mark (`FindKind`,
+/// `forms/functions.rs`), or the type expected of a function, through
+/// unification.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum KindOf {
+    FunctionType,
+    Function,
 }
 
 /// How a node is read: as the value it writes, or as the type of the
@@ -383,12 +394,13 @@ fn mention<'w, 'b>(
 }
 
 impl Elaborating<'_> {
-    /// Whether a hole that stands as `stands` does is decided by its
-    /// node's form alone (`scratchpad/kernel-on-machine/design.md`, Holes:
-    /// a hole only one rule decides), which unification waits on in place
-    /// of solving it: a hole that stands for a node, but `_`, which asks
-    /// for what unification finds.
-    pub(crate) fn decided_by_its_form(&self, stands: Stands) -> bool {
+    /// Whether a hole that stands as `stands` does is decided by one rule
+    /// alone (`scratchpad/kernel-on-machine/design.md`, Holes: a hole only
+    /// one rule decides), which unification waits on in place of solving
+    /// it: a hole that stands for a node, by its form, but `_`, which asks
+    /// for what unification finds; and the kind of a function type that
+    /// writes no mark, by the language's rule (`FindKind`).
+    pub(crate) fn decided_by_its_rule(&self, stands: Stands) -> bool {
         match stands {
             Stands::Node {
                 statement, node, ..
@@ -396,6 +408,10 @@ impl Elaborating<'_> {
                 self.syntax.statements[statement as usize].kind(node)
                     != luminus_syntax::NodeKind::Hole
             }
+            Stands::Kind {
+                of: KindOf::FunctionType,
+                ..
+            } => true,
             _ => false,
         }
     }

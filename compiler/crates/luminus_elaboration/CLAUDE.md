@@ -17,16 +17,22 @@ nothing.
   `names.rs`): the names of the file the blocks before give, and the
   modules of the run, each complete before the run and read by
   lookups, which the world holds (`Syntax`).
-- **What a value is** is the checker's: the walks over values
-  (`luminus_checker::unification`, `pruned_scope`, `rename`) are its, and
-  this crate makes holes, keeps their entries and tells them.
+- **What a value is** is the checker's, and this crate reads it through
+  the checker's reads: its reader, the store of values, weak heads,
+  evaluation and the building of a context, and a level or a mention
+  written back as a term. The walks that solve holes over those values
+  are this crate's (`rename.rs`): the inversion of a pattern, the writing
+  of a value under a hole's scope, pruning, and what a pair asks of
+  `Unify` (`unification`). This crate makes holes, keeps their entries
+  and tells them.
 - **Members read each other through facts of the block**: the block's
   try tells each member's `Signature` and `Body` once its attempt has
   ended, every hole read through (`block.rs`); the checker's readers wait
   on them (`luminus_checker`, `member_facts.rs`).
 - **What acts is an action**: a member's work (`ElaborateMember`), the
-  writing of a node (`Elaborate`), unification (`Unify`) and the
-  equation make holes, fill them or open attempts, each with the
+  writing of a node (`Elaborate`), the kind of a function type that
+  writes no mark (`FindKind`), unification (`Unify`) and the equation
+  make holes, fill them or open attempts, each with the
   `Acting` the engine hands its function; no question of this crate
   acts.
 - **A member's attempts** ask the checker's questions of terms with no
@@ -70,7 +76,8 @@ nothing.
   the node a rule placed it at while the hole lived (the form's node, the
   node of a refused term, the flexible hole's node for a conflict of
   `Unify` or of the equation), else the innermost `Elaborate` it was met
-  under. A group stuck on a hole is LUS2002 at the hole's node. So a
+  under. A group stuck on a hole is LUS2002 at the hole's node, passing
+  over a hole one rule alone decides where another is stuck with it. So a
   member's verdict always carries its fault, and nothing reads the log.
 - **The block's ends** are asked in an action of their own (`EndBlock`),
   in an attempt run again in the order of the source: a fault there that

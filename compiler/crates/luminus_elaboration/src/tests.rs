@@ -238,6 +238,7 @@ fn test_hole<'w, 'b>(
     let origin = world.stands.intern(Stands::Kind {
         statement: 0,
         node: luminus_syntax::Node::from_word(1).expect("a node"),
+        of: crate::holes::KindOf::Function,
     });
     let typed = match type_ {
         Some(_) => TypeOfHole::Made,

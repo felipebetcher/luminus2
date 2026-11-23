@@ -240,10 +240,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// clock shows of its definition, with the source its terms are in,
     /// waiting on its signature where it waits (`World::reading_whole`).
     #[luminus_rules::waits]
-    pub(crate) fn declaration_whole(
-        self,
-        global: Global,
-    ) -> Result<Option<(Declaration, Source)>, Wrong> {
+    pub fn declaration_whole(self, global: Global) -> Result<Option<(Declaration, Source)>, Wrong> {
         loop {
             match self.whole_now(global) {
                 Ok(read) => return read,
