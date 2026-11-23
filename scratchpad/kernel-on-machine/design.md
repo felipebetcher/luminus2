@@ -392,18 +392,18 @@ the action's steps at its second poster where the other took them at
 its first, so within more steps than a pair of questions takes (up to
 13 in the search's programs, `../proof/search/wide.ml`).
 
-**Question: an equation's task makes names.** Every task stands at a
-place of its own but an equation's: Machine.v puts each at its group's
-name, where the group's body starts too, since an equation makes no
-name. In the core it may: `Equate` requires `Converts`, which posts
-`Unify`, which runs in place on the equation's task and may prune, and a
-hole is named by its place, so a hole an equation prunes and one the
-body or another equation makes there would be one cell. No program of
-the measure makes one (a check that two holes of a live space never
-share a name finds none). Which equations a space holds follows the
-order the values came in, so no place given by the equation can make the
-names the same in every order; the way out is that an equation makes no
-name, as the model says, or a decision of where what it posts runs.
+**A hole is named by the run that makes it.** In a block's own work, by
+the block and its place there; in the run of an action, an equation
+among them, by the action, as it is posted, and its place inside the run
+(`../proof/Machine.v`, `hole_of`). Which poster runs an action first,
+and which equations a space holds, follow the order, so a place given to
+the run would name its holes otherwise in another order, and two
+equations of one space would name theirs alike. A place keeps the order
+of the text: choices, and which space is refused first. An action posted
+in a space and again in a space around it while the first lives runs in
+both, and the two runs are one: the hole each makes at one place is one
+hole, which stands in the outermost space that made it (`made_out`). The
+search's programs E1, E2 and A5 are the three cases.
 
 Every requirement is a `require` of a question or a `post` of an
 action, so it has a value the memory, the dedup and the log can name.
