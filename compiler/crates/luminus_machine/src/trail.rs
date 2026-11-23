@@ -277,6 +277,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.remove_task(id);
             } else if trail.touched_tasks.contains(&id) {
                 self.uncount(id);
+                self.unqueue(id);
                 let live = self.tasks.remove(id).expect("a live task");
                 self.drop_frames(live);
             } else {
@@ -312,6 +313,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for (id, mut task) in trail.tasks {
             task.counted = Vec::new();
             task.counted_for = None;
+            // It comes back off the queue, and is put on it below.
+            task.queued = false;
             Self::home(&mut task, trial, frame);
             self.tasks.restore(id, task);
             kept.push(id);

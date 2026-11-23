@@ -656,6 +656,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
+    /// The task leaves the queue, where it is on it: a task that goes takes
+    /// its place on the queue with it, so the queue names live tasks only.
+    pub(crate) fn unqueue(&mut self, id: TaskId) {
+        if self.tasks.get(id).is_some_and(|task| task.queued) {
+            let at = self
+                .runnable
+                .iter()
+                .position(|queued| *queued == id)
+                .expect("a queued task is on the queue");
+            self.runnable.take(at);
+            self.task_mut(id).queued = false;
+        }
+    }
+
     /// A fact changed: the tasks blocked on it look again.
     pub(crate) fn wake(&mut self, fact: Fact) {
         for id in self.waiting.remove(&fact).unwrap_or_default() {
@@ -931,6 +945,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return Err(format!(
                 "the index holds {indexed} holes, the spaces {holes}"
             ));
+        }
+        // The queue names each task on it once, and only a live one that
+        // knows it is queued.
+        let mut queued = luminus_structures::Set::new();
+        for id in self.runnable.iter() {
+            if !self.tasks.get(*id).is_some_and(|task| task.queued) {
+                return Err(format!("the queue names {id:?}, which is no task on it"));
+            }
+            if !queued.insert(*id) {
+                return Err(format!("the queue names {id:?} twice"));
+            }
+        }
+        for id in self.tasks.ids() {
+            if self.task(id).queued && !queued.contains(&id) {
+                return Err(format!("task {id:?} is queued and not on the queue"));
+            }
         }
         for id in self.tasks.ids() {
             let task = self.task(id);

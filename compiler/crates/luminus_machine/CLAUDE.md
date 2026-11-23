@@ -41,7 +41,10 @@ it is, and says where it replaces a scan of the machine by a structure
   (`choosing.rs`): it opens a trial for its least choice, restarts a
   round from what it answered, freezes a fact read whole, or refuses
   what is stuck, logging what each task waited on under the block whose
-  work the task's space is.
+  work the task's space is. An attempt chooses once its body has
+  answered, or waits only on a read of a total (a fact read whole, a
+  hole's settled value): such a body gives nothing more before it, and
+  the read is answered once no choice is left.
 - An action posted (`Verb::Post`) is a fact of the layer of the space
   it is posted in (`Fact::Posted`, by its key: the action on its view):
   where that space or one around it holds it, it runs no more; else it

@@ -369,9 +369,38 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     }
                 }
             }
+            // A body that waits only on a read of a total gives nothing
+            // more before it: the space chooses its items, and freezes once
+            // none is left.
+            (None, SpaceKind::Attempt | SpaceKind::Try(_)) if self.body_reads_total(space) => {
+                if !self.choose(space) {
+                    self.freeze_or_refuse(space);
+                }
+            }
             _ => self.freeze_or_refuse(space),
         }
         true
+    }
+
+    /// Whether the body of `space` waits on a read of a total: a fact read
+    /// whole, or the value a hole is settled at (Machine.v
+    /// `body_reads_total`).
+    fn body_reads_total(&self, space: SpaceId) -> bool {
+        let Some(task) = self
+            .space(space)
+            .waiter
+            .and_then(|body| self.tasks.get(body))
+        else {
+            return false;
+        };
+        self.within(task.space, space)
+            && match task.state {
+                State::Perform(luminus_rules::Verb::Ask(luminus_rules::Asking::Settled(_))) => true,
+                State::Perform(luminus_rules::Verb::Ask(luminus_rules::Asking::Final(fact))) => {
+                    self.whole(self.fact_seen(fact)).is_some()
+                }
+                _ => false,
+            }
     }
 
     /// The last step of a settled space but a refusal is to freeze a fact

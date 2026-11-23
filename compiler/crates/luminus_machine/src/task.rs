@@ -982,6 +982,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn remove_task(&mut self, id: TaskId) {
         self.touch_task(id);
         self.uncount(id);
+        self.unqueue(id);
         let task = self.tasks.remove(id).expect("a live task");
         self.wake_answering();
         for frame in task.frames {
