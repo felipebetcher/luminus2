@@ -498,7 +498,11 @@ both block rules ask, over the members that stood.
     holes of its own, which unification then has to make one. Two kind
     holes it cannot make one (`T = function (x: N) -> N;` asked `Unify`
     of itself). A body read through has no hole, so nothing is read
-    twice.
+    twice. The answer of a run that made holes is one its asker's space
+    can keep: the holes are made there, and every reader inside sees
+    them. Kept for the askers in that space and the spaces inside it, a
+    node is read once, as `NodeTerm` says; an asker outside runs it
+    again, with holes of its own.
   - **The value is read with no type expected** (`Reading::Inferred`):
     its form sees none, whatever type it is checked against, so a
     binding of a block, whose sequence asks only `Check` of the value,
@@ -886,7 +890,7 @@ engine's layers in every answer.
   core now makes at most two holes in a member's attempt (`run_of`).
   The engine's fix is one line, the body at `0 :: n` for every attempt
   but a try, as for a trial; Machine.v and the corpus change with it,
-  so it is the engine's to make.
+  and the core's bound of two holes goes.
 - **A side met with a hole is not opened.** A comparison that requires
   opened both sides at their weak heads before it looked for a hole,
   and the rule for `Unify` opened both again; `rename`, meeting a hole in
@@ -922,18 +926,23 @@ engine's layers in every answer.
   only where the hole is read through, or the inversion leaves out a
   place of the scope whose value is the binding's: the solution then
   names the variables the value names, which is what the binding is.
-  The second is the smaller change, and the one I would take; it needs
-  the scope of a hole to say which of its variables are bound with a
-  value, which `Scope` does not hold today.
-- **Question: a recursive call on a variable unfolds without end.**
+  Decided: the second. The checker reads a bound variable as its value
+  everywhere, so a solution that names the binding's value says what the
+  binding is, and a hole's spine is its variables with no value
+  (elaboration-zoo applies a fresh meta to the bound variables of its
+  context, never the defined ones). The scope of a hole says which of
+  its variables are bound with a value.
+- **A recursive call on a variable unfolds without end.**
   `call_opened` (`computation.rs`) unfolds a call and reads the result
   at its weak head; `spend(n, fuel)`, whose body calls `spend` again,
   unfolds for ever where it is compared with `.Zero`
   (`tests/termination/fuel.lus`, `stuck`), until the budget of the
   computation, after gigabytes. Nothing of the elaborator is in it.
   `elaboration/bindings`, `elaboration/sequence_errors` and
-  `termination/fuel` are measured apart for that and for the question
-  above.
+  `termination/fuel` are measured apart for that and for the binding
+  above. The cause is found first: the kernel of today checks
+  `fuel.lus`. And a limit only refuses, so a run that grows past what
+  the program holds is a defect even where the budget stops it.
 - **The call form does not read its callee's binders**, so a call that
   leaves out one with a default writes too few arguments: most of what
   the core refuses where today stands (`Equal(m, l)`, `Malformed` at the
