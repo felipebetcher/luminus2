@@ -55,15 +55,24 @@ pub enum Stands {
     PrunedFrom(Cell),
     /// The type of another hole.
     TypeOf(Cell),
+    /// The type a definition does not write: of the hole `of`, its value,
+    /// the definition at `place`. It is of the sort written there.
+    Unwritten {
+        of: Cell,
+        place: luminus_terms::SourcePlace,
+    },
 }
 
 /// How a node is read: as the value it writes, or as the type of the
 /// value it writes, as a function written with its body is the signature
-/// of its member.
+/// of its member; or as the value of a definition that writes no type,
+/// whose type is found from it: it is read with no type expected, whatever
+/// type it is checked against, so its node is read once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Reading {
     Value,
     Signature,
+    Inferred,
 }
 
 /// The names of the variables of a scope, by level: a name the source
@@ -162,6 +171,9 @@ pub(crate) enum TypeOfHole {
     Made,
     /// A hole made before it.
     Given(Cell),
+    /// A type hole made with it, which stands for the type of a definition
+    /// that writes none, at the place (`Stands::Unwritten`).
+    Sorted(luminus_terms::SourcePlace),
 }
 
 /// A hole made at `scope`, standing for `stands`, of the type `typed`
@@ -182,6 +194,18 @@ pub(crate) fn made<'w, 'b>(
                 type_,
                 Hole {
                     stands: Stands::TypeOf(cell),
+                    scope,
+                    type_: None,
+                },
+            );
+            Some(type_)
+        }
+        TypeOfHole::Sorted(place) => {
+            let type_ = hole().await;
+            world.holes.fill(
+                type_,
+                Hole {
+                    stands: Stands::Unwritten { of: cell, place },
                     scope,
                     type_: None,
                 },
@@ -235,11 +259,15 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         require_that(same_at(checker, asked, (type_, expected))).await;
     }
     match entry.stands {
-        Stands::Node { .. } => {
+        Stands::Node { reading, .. } => {
             if !in_place {
                 return Err(checker.fault(asked, Wrong::Malformed));
             }
-            let Written(term) = ask(world.node_term(cell, expected))
+            let read_at = match reading {
+                Reading::Inferred => None,
+                Reading::Value | Reading::Signature => expected,
+            };
+            let Written(term) = ask(world.node_term(cell, read_at))
                 .await
                 .map_err(|refused| placed(asked, refused, world))?;
             let at = asked.of_term(term, Source::Written);
@@ -256,6 +284,20 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             let type_ = expected
                 .or(type_)
                 .ok_or_else(|| checker.fault(asked, Wrong::Malformed))?;
+            typed_alone(asked, type_, checker).await
+        }
+        // Where a type is written, its type is a sort written there: the
+        // type a definition does not write is of the sort written at the
+        // definition, where no sort of its value stands, so the sort is no
+        // level its value holds.
+        Stands::Unwritten { place, .. } => {
+            let type_ = match expected {
+                Some(expected) => expected,
+                None => {
+                    let sort = checker.growing().sort(None, place);
+                    value_at(asked.of_term(sort, Source::Written), sort, checker).await?
+                }
+            };
             typed_alone(asked, type_, checker).await
         }
     }

@@ -23,6 +23,12 @@ nothing.
   try tells each member's `Signature` and `Body` once its attempt has
   ended, every hole read through (`block.rs`); the checker's readers wait
   on them (`luminus_checker`, `member_facts.rs`).
+- **A member's attempts** ask the checker's questions of terms with no
+  hole where they can: a body is defined against its signature as told,
+  and a definition that writes no type has its body inferred in its
+  signature's attempt, then defined as read through. The engine keeps no
+  answer of a run that made a hole, so a question asked again of a hole
+  reads its node again (`block.rs`).
 - **A hole** is made inside the attempt that decides it, by `made`, which
   writes its entry. Only the rule for `Unify` tells a hole a term, and the
   rule for `Prune` the hole it prunes.

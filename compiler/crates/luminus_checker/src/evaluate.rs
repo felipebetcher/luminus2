@@ -930,6 +930,23 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.open_where(value, Holes::Wait).await
     }
 
+    /// `value` with each hole at its head read through, once told, and
+    /// nothing else opened: no definition is unfolded.
+    #[waits]
+    pub(crate) fn holes_read(self, value: Value) -> Result<Value, Wrong> {
+        let mut value = value;
+        loop {
+            let Node::Waits { head, spine } = self.store().node(value) else {
+                return Ok(value);
+            };
+            value = match head {
+                Head::Hole { cell, scope } => self.hole_opened(cell, scope, spine).await?,
+                Head::KindHole { cell, closure } => self.kind_opened(cell, closure, spine).await?,
+                _ => return Ok(value),
+            };
+        }
+    }
+
     /// `value` opened one step, as `open` opens it, a hole at its head
     /// read as `holes` says.
     #[waits]

@@ -484,19 +484,46 @@ both block rules ask, over the members that stood.
   `body_asked` reads the class of the declared type before the body is
   checked (`block.rs:262`). Where the type is found from the body, that
   read waits for the body, and the body waits for it. So where nothing
-  writes the type, one attempt asks `Infer` of the body hole at the
-  standing of a body and requires the type hole to be what it finds.
-  `Declare` and `Define` follow in the same attempt.
+  writes the type, the signature's attempt makes the body hole, asks
+  `Infer` of it and requires the type hole to be what it finds, then
+  asks `Declare`. `Infer` is asked where nothing runs (`Standing::Erased`):
+  the standing of a body is read off its type, which is not found yet,
+  and erased is where the fewest things are refused; `Define` checks the
+  body again at its own standing.
+  - **`Define` follows in an attempt of its own**, of the body as read
+    through, not in the same attempt. The engine keeps no answer of a run
+    that made a hole, not even in the space that asked it, so `NodeTerm`
+    is not kept once for each pair: a second question of the body hole
+    (`Define` checks it, `Infer` inferred it) reads its node again, with
+    holes of its own, which unification then has to make one. Two kind
+    holes it cannot make one (`T = function (x: N) -> N;` asked `Unify`
+    of itself). A body read through has no hole, so nothing is read
+    twice.
+  - **The value is read with no type expected** (`Reading::Inferred`):
+    its form sees none, whatever type it is checked against, so a
+    binding of a block, whose sequence asks only `Check` of the value,
+    reads it as the definition's body is read.
+  - **The type hole is of the sort written at the definition's own
+    place** (`Stands::Unwritten`): `Declare` and a sequence's binding
+    infer the type of the type. The place is the statement's, not the
+    value's, where a sort or a mention of the value stands: `x = Type`
+    at the value's place would make the type a level of itself.
 - A type written, or the signature of a function written with its body,
-  is the type hole's node.
+  under a `ghost` or `tracked` mark or none, is the type hole's node.
+- **A body is defined against its signature as told**, the term read
+  through, not the type hole: `Define` infers the declared type again
+  at the clock of the definition, and asking of the type hole there
+  reads the signature's node again in the body's attempt, with a kind
+  hole of its own.
 
 **A hole that stands for a node.** The rules for `Check` and `Infer` of
 an `UnknownForm`:
 - A hole for a node is asked where it stands (`under` 0); anywhere else
   is a fault of the elaborator.
 - The rule asks `NodeTerm { hole, expected }`: the term written for
-  the node at the type asked, kept once for each pair, so the node is
-  read once.
+  the node at the type asked. It is meant to be kept once for each
+  pair, so that the node is read once; it is not (What a definition
+  asks): its run makes holes, and the engine keeps no such answer.
 - It requires `same(?a, term)` at the hole's scope.
 - It asks the question it was asked, at the same context, standing and
   type, of that term (source `Written`), and answers what it answers.
@@ -846,6 +873,75 @@ the member's task to tell in the try, needs every rule of the checker
 that tells a fact to carry it in its answer. That is a copy of the
 engine's layers in every answer.
 
+**Found writing the forms of a function and a block**
+(`explore/core-functions`).
+- **A hole made in an attempt's body is named as one its waiter makes.**
+  A frame's attempt runs its body at the next place itself, not under
+  it, and its waiter goes on at the place after (`open`, `task.rs`;
+  Machine.v `attempted`, `at_ := n` but for a trial). So a body's second
+  step and the waiter's first are one place, and a hole each makes there
+  is one cell. A member whose attempt failed and ran again in the order
+  of the source made a third hole where the first run had made its
+  second: the entries of the holes (`Filled`) were filled twice. The
+  core now makes at most two holes in a member's attempt (`run_of`).
+  The engine's fix is one line, the body at `0 :: n` for every attempt
+  but a try, as for a trial; Machine.v and the corpus change with it,
+  so it is the engine's to make.
+- **A side met with a hole is not opened.** A comparison that requires
+  opened both sides at their weak heads before it looked for a hole,
+  and the rule for `Unify` opened both again; `rename`, meeting a hole in
+  a side, opened the side at its head. Each unfolds a call, and a
+  recursive definition on a variable unfolds without end
+  (`tests/termination/fuel.lus`, `kept`: `Is(spend(n, fuel))` written
+  twice, each with holes). Now (`convert.rs`, `rename.rs`):
+  - a side at a hole as it stands goes to `Unify` with the other as it
+    stands; two calls of one definition are compared as written before
+    either is opened; then each side is opened, and a hole met behind
+    one goes to `Unify` with that side opened to it;
+  - the rule for `Unify` reads the told holes at each head and opens
+    nothing else: two rigid sides go to the stages of the comparison,
+    as written first;
+  - two calls of one definition are compared as written where they
+    mention holes, by a test that reads each hole it meets once told.
+    A value written with holes waits on them wherever it is read, told
+    or not, so a shortcut that refused them refused every call the
+    elaborator writes;
+  - `rename` reads the told holes at the head of a side before it opens
+    the side, so a call a hole stands for is written as the call;
+  - a hole met with two spines is pruned, and the pair waits on it, to
+    be read again with it read through: read again at once, it met the
+    same hole and pruned it again, without end.
+- **Question: a hole under a binding is no pattern.** The checker binds
+  a variable of a sequence with its value, so the values of the scope
+  of a hole written after `a = n` are `[n, n]`: no pattern, and `Unify`
+  waits for ever (`{ a = n; a }`, the result's hole), or, nested,
+  requires itself without end (`{ a = { b = n; b }; a }`). Every
+  statement after a binding meets it. Lean keeps a let-bound variable
+  in a metavariable's context as itself. Here either a hole's mention
+  reads a bound variable of its scope as the variable, and the value
+  only where the hole is read through, or the inversion leaves out a
+  place of the scope whose value is the binding's: the solution then
+  names the variables the value names, which is what the binding is.
+  The second is the smaller change, and the one I would take; it needs
+  the scope of a hole to say which of its variables are bound with a
+  value, which `Scope` does not hold today.
+- **Question: a recursive call on a variable unfolds without end.**
+  `call_opened` (`computation.rs`) unfolds a call and reads the result
+  at its weak head; `spend(n, fuel)`, whose body calls `spend` again,
+  unfolds for ever where it is compared with `.Zero`
+  (`tests/termination/fuel.lus`, `stuck`), until the budget of the
+  computation, after gigabytes. Nothing of the elaborator is in it.
+  `elaboration/bindings`, `elaboration/sequence_errors` and
+  `termination/fuel` are measured apart for that and for the question
+  above.
+- **The call form does not read its callee's binders**, so a call that
+  leaves out one with a default writes too few arguments: most of what
+  the core refuses where today stands (`Equal(m, l)`, `Malformed` at the
+  call).
+- **`self` in a function inside a body** names that function, which
+  needs a binding that calls itself (a join point): such a function is
+  counted apart, as one with a label or with no result.
+
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
 `Names` of the elaborator of today, so the switch cannot sit in that
@@ -859,6 +955,9 @@ crate.
   difference names the first node where they part. The language decides
   which is right; the line only finds the place.
 - A definition with a node no rule reads yet is counted apart.
+
+Each branch below was measured before the two were merged; the merge
+is measured once the programs that grow without bound are fixed.
 
 The programs net (`net=programs`), run with the variable set, gives the
 table, each definition counted once (its first line). Of 5449
@@ -882,6 +981,31 @@ blocks not admitted are the `type`s of `inductive/positivity_errors.lus`
 the core now reaches and refuses with LUS5004 at today's place; the
 block it froze holds them. Counted apart the most: a function read as
 its signature (2778), a definition with no written type (1575).
+
+The programs net, run with the variable set, gives the table, each
+definition counted once (its first line). At `explore/core-functions`,
+with `elaboration/bindings`, `elaboration/sequence_errors` and
+`termination/fuel` left out (they grow without bound, above), beside
+`explore/one-store` (6239b6c7) counted the same way, every program in:
+
+| | core-functions | one-store |
+|---|---|---|
+| definitions | 5409 | 5449 |
+| the same | 493 | 387 |
+| counted apart | 3738 | 4780 |
+| refused by the core where today stands, with a fault | 439 | 164 |
+| refused with no fault | 619 | 96 |
+| both stand, the terms part | 2 | 2 |
+| frozen blocks the checker does not admit | 0 | 0 |
+
+Of those refused with a fault, 397 are `Malformed` at a call that leaves
+out a binder with a default. Of those with no fault, 548 are a group
+stuck on a block's fact told inside an attempt (A block's fact told
+inside an attempt), and 68 on holes, most under a binding (above).
+Counted apart the most: an external (715), a mark on a `type` or a
+type (521), a binder with a default (460), a comparison (404), `match`
+(332), an entry by name (173), a number (150), names from a module
+(135).
 
 ### Nothing reads what is not known yet
 

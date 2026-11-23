@@ -351,6 +351,11 @@ impl<'b> World<'b> {
         *self.typed.get(typed.0)
     }
 
+    /// The type an answer of typing found.
+    pub fn type_found(&self, typed: Typed) -> Value {
+        self.answer(typed).type_
+    }
+
     /// A refusal for a fault of `term`.
     pub fn fault(&self, at: Asked, wrong: Wrong) -> Refusal {
         match wrong {

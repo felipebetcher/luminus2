@@ -203,7 +203,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value` written `inner` binders inside the solution, as it stands,
-    /// or, where that meets a conflict, unfolded at its head.
+    /// or, where that meets a conflict, with the told holes at its head
+    /// read through, and only then unfolded at its head: a call a told
+    /// hole stands for is written as the call.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
@@ -212,6 +214,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             Err(Unrenamed::Escapes(_) | Unrenamed::Occurs | Unrenamed::Waits { .. })
         ) {
             return Ok(written);
+        }
+        let through = self.through_told(value, inversion.told).await?;
+        if through != value {
+            return self.renamed(through, inversion, inner).await;
         }
         let opened = self.opened_through(value, inversion.told).await?;
         if opened != value {
@@ -842,9 +848,6 @@ pub enum Unification {
     Solve { hole: Cell, spine: u32, body: Term },
     /// Tell `hole`, which a function type's kind waits on, `kind`.
     Kind { hole: Cell, kind: Kind },
-    /// One hole met with two spines was pruned where they differ: read
-    /// the pair again.
-    Again,
     /// Both sides have a head, as they read with the holes known told
     /// read through: compare these two again (`unify_rigid`).
     Rigid(Value, Value),
@@ -908,8 +911,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         (written_left, written_right): (Value, Value),
         told: &'w [Cell],
     ) -> Result<Unification, Wrong> {
-        let left = self.opened_through(written_left, told).await?;
-        let right = self.opened_through(written_right, told).await?;
+        // Each side is read with the told holes at its head read through,
+        // and opened no further: a side at a hole is solved with the other
+        // as it stands, and two rigid sides are compared by the stages of
+        // a comparison, as written first, which open what they need. So a
+        // call is not unfolded here, which for a recursive definition on a
+        // variable would not end.
+        let left = self.through_told(written_left, told).await?;
+        let right = self.through_told(written_right, told).await?;
         if left == right {
             return Ok(Unification::Same);
         }
@@ -1027,7 +1036,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         for &value in raw {
             let value = match variable_level(store.node(value)) {
                 Some(_) => value,
-                None => self.opened_through(value, told).await?,
+                None => self.through_told(value, told).await?,
             };
             opened = opened.with(value, self.world);
         }
@@ -1050,11 +1059,31 @@ impl<'w, 'b> Reader<'w, 'b> {
         for &value in values {
             let value = match variable_level(store.node(value)) {
                 Some(_) => value,
-                None => self.opened_through(value, told).await?,
+                None => self.through_told(value, told).await?,
             };
             opened = store.push(opened, value);
         }
         Ok(opened)
+    }
+
+    /// `value` with each hole at its head that is among `told` read
+    /// through, and nothing else opened.
+    #[waits]
+    fn through_told(self, value: Value, told: &'w [Cell]) -> Result<Value, Wrong> {
+        let mut at = value;
+        loop {
+            at = match self.store().node(at) {
+                Node::Waits {
+                    head: Head::Hole { cell, scope },
+                    spine,
+                } if told.contains(&cell) => self.hole_opened(cell, scope, spine).await?,
+                Node::Waits {
+                    head: Head::KindHole { cell, closure },
+                    spine,
+                } if told.contains(&cell) => self.kind_opened(cell, closure, spine).await?,
+                _ => return Ok(at),
+            };
+        }
     }
 
     /// `value` opened at its weak head, reading no hole but those of
@@ -1098,6 +1127,8 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// One hole met with two spines: pruned to the places where the two
     /// are one variable, or waited on where a place holds no variable.
+    /// A pruned hole is told the hole it was pruned to, so the pair waits
+    /// on it, to be read again with it read through.
     #[waits]
     fn two_spines(
         self,
@@ -1116,7 +1147,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(self.waits(one.cell, &both));
         };
         self.reply(Wanted::Prune(prune)).await?;
-        Ok(Unification::Again)
+        Ok(self.waits(one.cell, &[]))
     }
 
     /// The pruning of one hole met with two spines, the values `first`
