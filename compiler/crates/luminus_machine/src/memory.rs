@@ -459,6 +459,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .events(noted)
             .filter(|event| matches!(event, Noted::Tell(..) | Noted::Posted(..)))
             .collect();
+        let mut posted = 0;
         for event in done {
             match event {
                 Noted::Tell(fact, value) => {
@@ -468,7 +469,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         return true;
                     }
                 }
-                Noted::Posted(action, uses) => self.posted_again(id, action, uses),
+                Noted::Posted(action, uses) => {
+                    self.posted_again(id, (action, uses), posted);
+                    posted += 1;
+                }
                 _ => unreachable!("only what a run did is done again"),
             }
         }

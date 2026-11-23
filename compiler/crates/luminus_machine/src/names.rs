@@ -156,13 +156,19 @@ impl Names {
 
     /// The first step of a rule asked at `place`: `0 :: place`.
     pub fn enter(&mut self, place: Place) -> Place {
+        self.child(place, 0)
+    }
+
+    /// The place `nth :: place`: where the `nth` of the tasks a step at
+    /// `place` makes beside itself stands, the step going on past it.
+    pub fn child(&mut self, place: Place, nth: u32) -> Place {
         let outer = match place.here {
             None => None,
             Some(here) => Some(self.places.push(place.outer, here)),
         };
         Place {
             outer,
-            here: Some(0),
+            here: Some(nth),
         }
     }
 

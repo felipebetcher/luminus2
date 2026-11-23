@@ -7,7 +7,7 @@
 use luminus_rules::Runs;
 use luminus_rules::{Answer, Reason, Reply, Rules, ValueId};
 
-use crate::names::{Context, Open, Place};
+use crate::names::{Open, Place};
 use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State};
 use crate::{Machine, SpaceId, TaskId};
@@ -48,10 +48,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }) => {
                 assert_eq!(round, space, "the waiter waits for this round");
                 let passed = self.passed(question, answer);
-                let place = self.names.advance(asker.place);
-                let task = self.task_mut(waiter);
-                task.context = Context { place, ..asker };
-                task.state = State::Resume(Reply::Answer(passed));
+                self.takes(waiter, asker, Reply::Answer(passed), crate::task::At::Next);
             }
             _ => unreachable!("the waiter's last opening is what it waits for"),
         }

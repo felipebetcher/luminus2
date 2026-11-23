@@ -13,6 +13,13 @@
 //! tells is part of the requirer's run, as a question's is; moved out, it
 //! records a run of its own, which the requirer's runs wait for.
 //!
+//! A task with no frame left, a requirement set apart or one made beside
+//! its maker, takes its last reply as its answer, in that step (`takes`):
+//! its asker is no frame of its own, so it stands at no place after its
+//! ask, which is its maker's next. Every other task stands at a place of
+//! its own: the tasks one step makes beside it stand each at a place under
+//! that step's (`Names::child`).
+//!
 //! An attempt's body is written in its rule, so the task that opens it
 //! runs it: when it opens, the frame as it was is kept as the waiter's
 //! continuation (Machine.v's `awaiting`), and when the attempt ends, that
@@ -73,10 +80,12 @@ pub struct Required {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bottom {
     /// A requirement that waited, moved to a task of its own, with the
-    /// run it records from there.
+    /// run it records from there and the questions open where it was
+    /// required, which a conflict of its answer is logged under.
     Requirement {
         required: Required,
         own: Option<crate::memory::RecordingId>,
+        under: crate::Open,
     },
     /// A block's question: its verdict.
     Block(Asked),
@@ -261,6 +270,15 @@ impl Task {
             watching: Vec::new(),
         }
     }
+}
+
+/// Where a task takes a reply: one place on, as after a step that makes
+/// a name, or where it stands, as after a tell or a read (Machine.v
+/// `goes_on`, `stays`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum At {
+    Next,
+    Same,
 }
 
 /// Why a task cannot step.
@@ -540,15 +558,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             };
             return self.answered_in_place(id, answer);
         }
-        let Some(frame) = task.frames.last() else {
-            let answer = match reply {
-                Reply::Answer(answer) | Reply::Ended(answer) => answer,
-                _ => unreachable!("a task with no frame is given an answer"),
-            };
-            self.task_mut(id).state = State::Return(answer);
-            return;
-        };
-        let rule = frame.rule;
+        let rule = task
+            .frames
+            .last()
+            .expect("a task with no frame takes its reply as its answer")
+            .rule;
         let step = self.rules.resume(&mut self.frames, rule, reply, self.world);
         self.stepped(id, step);
     }
@@ -691,6 +705,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// `Back`), which reads it as its question passes it. A round's rule
     /// returns to its round as it answered: its asker reads it when the
     /// round ends.
+    ///
+    /// A requirement in place gives its answer to its requirer, which goes
+    /// on where it was put when the requirement was asked; any other task
+    /// goes on as `takes` says.
     fn back_to(&mut self, id: TaskId, answer: Answer) {
         let frame = self.task_mut(id).frames.pop().expect("a frame returned");
         self.rules.remove(&mut self.frames, frame.rule);
@@ -711,21 +729,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         {
             return self.answered_in_place(id, passed);
         }
-        // A requirement set apart whose rule returned stands where it was
-        // required, before its requirer, which went on at the place after:
-        // what is left of it, the check of its answer, is its own, and in
-        // the order of the source it comes before what its requirer does
-        // next. Nothing it does there makes a name.
-        let place = match (task.frames.is_empty(), task.bottom) {
-            (true, Bottom::Requirement { .. }) => frame.asker.place,
-            _ => self.names.advance(frame.asker.place),
-        };
-        let task = self.task_mut(id);
-        task.context = Context {
-            place,
-            ..frame.asker
-        };
-        task.state = State::Resume(Reply::Answer(passed));
+        self.takes(id, frame.asker, Reply::Answer(passed), At::Next);
     }
 
     /// Whether `question` is an action, which keeps no answer.
@@ -860,7 +864,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.requirement_runs(id)
         };
         let own = (!action).then(|| self.start_recording());
-        let bottom = Bottom::Requirement { required, own };
+        let bottom = Bottom::Requirement {
+            required,
+            own,
+            under: requirer.open,
+        };
         let moved = self.add_task(Task {
             born: 0,
             queued: false,
@@ -886,8 +894,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// round.
     fn return_to_bottom(&mut self, id: TaskId, answer: Answer) {
         match self.task(id).bottom {
-            Bottom::Requirement { required, own } => {
-                let (space, under) = (self.task(id).space, self.task(id).context.open);
+            Bottom::Requirement {
+                required,
+                own,
+                under,
+            } => {
+                let space = self.task(id).space;
                 let belongs_to = std::mem::take(&mut self.task_mut(id).belongs_to);
                 self.remove_task(id);
                 if self.requirement_holds(space, required, answer, under) {
@@ -982,14 +994,37 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     fn goes_on(&mut self, id: TaskId, reply: Reply) {
-        let place = self.names.advance(self.task(id).context.place);
-        let task = self.task_mut(id);
-        task.context.place = place;
-        task.state = State::Resume(reply);
+        self.takes(id, self.task(id).context, reply, At::Next);
     }
 
     fn stays(&mut self, id: TaskId, reply: Reply) {
-        self.task_mut(id).state = State::Resume(reply);
+        self.takes(id, self.task(id).context, reply, At::Same);
+    }
+
+    /// The task takes `reply` in the context `asker`, at its place or one
+    /// step on: its top frame takes it there. A task with no frame, one
+    /// that only asks its question, takes the reply as its answer: it goes
+    /// to its bottom in this step, and stands at no place again. Its asker
+    /// is no frame of its own, and the place after its ask is its maker's
+    /// next, where a requirement set apart and its requirer, which goes on
+    /// past it, tied in the order of the source. This is the one place a
+    /// task takes a reply.
+    pub(crate) fn takes(&mut self, id: TaskId, asker: Context, reply: Reply, at: At) {
+        if self.task(id).frames.is_empty() {
+            let answer = match reply {
+                Reply::Answer(answer) | Reply::Ended(answer) => answer,
+                _ => unreachable!("a task with no frame is given an answer"),
+            };
+            self.task_mut(id).state = State::Return(answer);
+            return;
+        }
+        let place = match at {
+            At::Next => self.names.advance(asker.place),
+            At::Same => asker.place,
+        };
+        let task = self.task_mut(id);
+        task.context = Context { place, ..asker };
+        task.state = State::Resume(reply);
     }
 
     fn perform(&mut self, id: TaskId, verb: Verb) {
@@ -1045,6 +1080,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 Bottom::Requirement {
                     required,
                     own: None,
+                    under: context.open,
                 },
                 context,
                 space,
@@ -1094,8 +1130,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// (`memory.rs`): listed in the task's space where it is not posted
     /// around, and required by a task of its own, or a choice of its
     /// stage, since the task that takes the record goes on with its
-    /// answer.
-    pub(crate) fn posted_again(&mut self, id: TaskId, action: Asked, uses: luminus_rules::Uses) {
+    /// answer. The `nth` action the record posts stands at the `nth` place
+    /// under the ask, where the question's rule would have run: each at a
+    /// place of its own, before the taker's next step.
+    pub(crate) fn posted_again(
+        &mut self,
+        id: TaskId,
+        (action, uses): (Asked, luminus_rules::Uses),
+        nth: u32,
+    ) {
         let (context, space) = (self.task(id).context, self.task(id).space);
         if !self.posted_from(id, space, action, uses) {
             return;
@@ -1113,8 +1156,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Bottom::Requirement {
                 required,
                 own: None,
+                under: context.open,
             },
-            context,
+            Context {
+                place: self.names.child(context.place, nth),
+                ..context
+            },
             space,
         );
         if stage > Stage::PROPAGATION {
