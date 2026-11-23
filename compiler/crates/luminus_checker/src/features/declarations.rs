@@ -211,8 +211,12 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
             // argument the elaborator writes is a hole until it is told.
             for index in indices(0..parameters) {
                 let argument = arguments.read(world)[index];
-                let argument = reader.weak_head(argument).await.map_err(refuse)?;
-                if argument != variables.read(world)[index] {
+                let variable = world.store.variable_level(variables.read(world)[index]);
+                let is = match variable {
+                    Some(level) => reader.is_variable(argument, level).await.map_err(refuse)?,
+                    None => false,
+                };
+                if !is {
                     return Err(refuse(Wrong::ConstructorResult));
                 }
             }

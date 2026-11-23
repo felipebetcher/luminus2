@@ -420,11 +420,11 @@ fn sized_stated<'w, 'b>(
 /// The record of a field), its arguments `values`, which the question of
 /// the call asks: the type of the address whose field its `field` is, in
 /// normal form, a `Pointer` of the record.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct OuterResult(Handle<Asked>, Values);
 
 /// The type of a value, as a question answers it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct TypeAnswer(pub(crate) Value);
 
 impl luminus_rules::Value for OuterResult {

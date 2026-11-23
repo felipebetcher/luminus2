@@ -19,7 +19,7 @@
 )]
 #![allow(internal_features)]
 
-pub use luminus_rule::waits;
+pub use luminus_rule::{Identity, waits};
 
 mod declared;
 mod driving;

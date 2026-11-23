@@ -799,7 +799,7 @@ fn states_exclusion<'w, 'b, 'a>(
         Node::Rigid {
             global, arguments, ..
         } => {
-            arguments == ValueList::NONE
+            store.list(arguments).is_empty()
                 && matches!(
                     world.source(global.source).known(global.member),
                     Some(Known::Empty)

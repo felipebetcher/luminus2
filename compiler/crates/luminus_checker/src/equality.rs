@@ -45,6 +45,7 @@
 //! heads applies one comparison of its two types. Space: the values
 //! those make, and one block for each shape of row read in the check.
 
+use luminus_structures::Identity as _;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -242,11 +243,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                         self.weak_head(equality.left).await?,
                         self.weak_head(equality.right).await?,
                     );
-                    if let (Node::Natural { .. }, Node::Natural { .. }) =
-                        (store.node(left), store.node(right))
+                    if let (
+                        Node::Natural { magnitude: one, .. },
+                        Node::Natural {
+                            magnitude: other, ..
+                        },
+                    ) = (store.node(left), store.node(right))
                     {
                         return self
-                            .known_of(equality, if left == right { unit } else { empty })
+                            .known_of(equality, if one == other { unit } else { empty })
                             .await
                             .map(Some);
                     }
@@ -313,9 +318,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                         (Some(left), Some(right)) => {
                             let left = self.weak_head(left).await?;
                             let right = self.weak_head(right).await?;
-                            self.known_of(equality, if left == right { unit } else { empty })
-                                .await
-                                .map(Some)
+                            match (self.literal_number(left), self.literal_number(right)) {
+                                (Some(one), Some(other)) => self
+                                    .known_of(equality, if one == other { unit } else { empty })
+                                    .await
+                                    .map(Some),
+                                _ => Ok(None),
+                            }
                         }
                         _ => Ok(None),
                     };
@@ -895,7 +904,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let other = self.project(right, field).await?;
             let before = self.binder_type(closure, ones.read()).await?;
             let after = self.binder_type(closure, others.read()).await?;
-            let seen = if before == after {
+            let seen = if before.identical(&after) {
                 one
             } else {
                 self.cast(before, after, one)
@@ -982,7 +991,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let to = self.weak_head(cast.to).await?;
         let mut used = 0;
         let mut opened = None;
-        if from == to {
+        if from.identical(&to) {
             opened = Some(cast.value);
         } else {
             match (store.node(from), store.node(to)) {

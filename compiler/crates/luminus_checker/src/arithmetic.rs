@@ -24,6 +24,7 @@
 //! denominator fit 32 bits, and in the region past them, so no coefficient
 //! outlives the comparison that read it.
 
+use luminus_structures::Identity as _;
 use std::borrow::Cow;
 
 use luminus_structures::{Integer, Rational};
@@ -111,7 +112,7 @@ impl<'w> Linear<'w> {
     /// changed where it is met already, the atom after the others where
     /// it is not. O(atoms), frozen where `run` reads.
     fn add_atom(self, run: impl InRun<'w>, atom: Value, coefficient: Coefficient<'w>) -> Self {
-        let atoms = match self.atoms.iter().position(|(at, _)| *at == atom) {
+        let atoms = match self.atoms.iter().position(|(at, _)| at.identical(&atom)) {
             Some(index) => {
                 let sum = self.atoms[index].1.rational().plus(&coefficient.rational());
                 let sum = Coefficient::of(run, sum);
@@ -321,8 +322,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 // unless it computes to a number.
                 let next = if self.operation(value).await?.is_some() {
                     let head = self.weak_head(value).await?;
-                    (head != value && !matches!(self.linear_head(head).await?, Read::Atom))
-                        .then_some(head)
+                    (!head.identical(&value)
+                        && !matches!(self.linear_head(head).await?, Read::Atom))
+                    .then_some(head)
                 } else {
                     self.open(value).await?
                 };
@@ -422,7 +424,8 @@ impl<'w> Comparing<'w, '_> {
                 // The two values themselves, each its one atom, are what
                 // is being compared: they were found not one as they
                 // stand.
-                let asked = pair == (left, right) || pair == (right, left);
+                let asked = (pair.0.identical(&left) && pair.1.identical(&right))
+                    || (pair.0.identical(&right) && pair.1.identical(&left));
                 if asked {
                     continue;
                 }

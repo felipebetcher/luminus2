@@ -87,7 +87,7 @@ impl Feature for Copies {}
 
 /// Whether a copy stands: the value of a definition that runs at its
 /// instance arguments, each other binder the variable of its level.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct Copied(Value);
 
 impl luminus_rules::Value for Copied {
@@ -592,7 +592,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         && arguments
             .iter()
             .enumerate()
-            .all(|(level, &argument)| argument == store.variable(level as u32));
+            .all(|(level, &argument)| store.variable_level(argument) == Some(level as u32));
     let reading = Reading {
         source,
         instance,
@@ -619,7 +619,8 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
             .map_err(|wrong| here.refuse(wrong))?;
         if binder.constant || chosen {
             let argument = arguments.get(index).copied();
-            let given = argument.filter(|&argument| argument != store.variable(index as u32));
+            let given =
+                argument.filter(|&argument| store.variable_level(argument) != Some(index as u32));
             context = world.bind_variable(context, (type_, given), Variable::CONSTANT);
             declared = world.bind_variable(declared, (declared_type, None), Variable::CONSTANT);
             continue;

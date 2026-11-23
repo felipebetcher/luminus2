@@ -7,7 +7,10 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Refusal, Value as _, ValueId};
-use luminus_structures::{Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
+use luminus_structures::Identity as _;
+use luminus_structures::{
+    Filled, Handle, Identified, Interned, InternedSets, Kept, Set, Shareable,
+};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read as _, Term};
 
 use crate::computation::Rules;
@@ -570,7 +573,7 @@ impl Variable {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct ContextNode {
     pub(crate) type_: Value,
     pub(crate) parent: Context,
@@ -777,7 +780,7 @@ pub enum Standing {
 }
 
 /// A question about a term of the block in work.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct Asked {
     pub(crate) term: Term,
     /// The terms `term` is read in: a part has its whole's.
@@ -820,7 +823,7 @@ pub(crate) enum WholeIs {
 pub struct Typed(pub(crate) Handle<TypedNode>);
 
 /// The type, and the share of each analysis (`features/answers.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct TypedNode {
     pub(crate) type_: Value,
     /// What it used, and what flows out of it (`features/uses.rs`).
@@ -863,7 +866,7 @@ pub enum EntriesWrong {
 }
 
 /// Why a block is refused.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub enum Wrong {
     /// A former whose type is not its parameters, then binders, then a
     /// sort (`language/syntax.md`, Inductive types).
@@ -1195,7 +1198,7 @@ impl World<'_> {
         let world = self;
         let store = &world.store;
         let mut levels = Vec::new();
-        let mut seen: Set<Value> = Set::default();
+        let mut seen: Set<Identified<Value>> = Set::default();
         let mut stack = vec![value];
         let in_closure =
             |closure: Closure, before: u32, stack: &mut Vec<Value>| -> Result<(), Wrong> {
@@ -1210,7 +1213,7 @@ impl World<'_> {
                 Ok(())
             };
         while let Some(value) = stack.pop() {
-            if !seen.insert(value) {
+            if !seen.insert(Identified(value)) {
                 continue;
             }
             match store.node(value) {
@@ -1311,10 +1314,10 @@ impl World<'_> {
                         .list(arguments)
                         .iter()
                         .skip(parameters)
-                        .any(|&argument| argument == field)
+                        .any(|argument| argument.identical(&field))
                 }
-                Node::Tuple(fields) => store.list(fields).contains(&field),
-                Node::Offset { rest, .. } => rest == field,
+                Node::Tuple(fields) => store.list(fields).iter().any(|part| part.identical(&field)),
+                Node::Offset { rest, .. } => rest.identical(&field),
                 _ => false,
             };
             if holds {

@@ -873,6 +873,16 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.weak_head_where(value, Holes::Wait).await
     }
 
+    /// Whether `value` is the variable at `level`: its weak head, every
+    /// hole at its head read through, is that variable with nothing
+    /// applied. A hole told later does not change it, as it changes what a
+    /// value that waits on the hole is as it stands.
+    #[waits]
+    pub fn is_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
+        let head = self.weak_head(value).await?;
+        Ok(self.store().variable_level(head) == Some(level))
+    }
+
     /// `value` opened as `weak_head` opens it, a hole at its head read
     /// as `holes` says: through, or not at all (`holes.rs`). A head that
     /// read a hole or stopped at one is not kept.

@@ -1207,7 +1207,7 @@ fn matches<'w, 'b, 'a>(
             },
             _ => false,
         },
-        Pattern::Binder(level) => value == store.variable(*level),
+        Pattern::Binder(level) => reader.is_variable(value, *level).await?,
         Pattern::Own(given) => {
             applied(
                 reader,
@@ -1454,9 +1454,7 @@ fn applied<'w, 'b, 'a>(
                 return Ok(false);
             }
             for level in 0..arguments.len() {
-                if reader.weak_head(arguments[level]).await?
-                    != reader.store().variable(level as u32)
-                {
+                if !reader.is_variable(arguments[level], level as u32).await? {
                     return Ok(false);
                 }
             }

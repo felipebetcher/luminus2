@@ -305,7 +305,7 @@ mod tests {
         Value as RuleValue, ValueId, ask, asked, fill, final_value, hole, owned, post, region,
         require, tells, waits,
     };
-    use luminus_structures::Handle;
+    use luminus_structures::{Handle, Identity as _};
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
     use super::{Solution, Solved};
@@ -331,7 +331,7 @@ mod tests {
     impl Feature for Testing {}
 
     /// A value of the checker as a value of the engine.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
     struct Valued(Value);
 
     impl Half for Valued {
@@ -550,7 +550,7 @@ mod tests {
     ) -> Result<(), Refusal> {
         let pair = world.unified(question);
         let sort = world.store.written.sort_at(None, None);
-        let (left, right) = pair.subject;
+        let (left, right) = pair.subject.pair();
         for index in luminus_rules::indices(0..2) {
             let [one, other] = [[left, right][index], [left, right][1 - index]];
             match (world.store.node(one), world.store.node(other)) {
@@ -634,7 +634,10 @@ mod tests {
                     panic!("a mention of a hole waits on it");
                 };
                 let type_ = evaluated(sort, world).await?;
-                assert_eq!(world.store.environment_values(scope), [type_]);
+                assert!(matches!(
+                    &world.store.environment_values(scope)[..],
+                    [value] if value.identical(&type_)
+                ));
                 require(HeadOf(Valued(value)), &[], Valued(type_)).await;
                 if telling {
                     fill(

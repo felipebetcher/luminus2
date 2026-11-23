@@ -39,7 +39,7 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::holes::Holes;
 use crate::table::ToldSet;
-use crate::values::{ReadUnder, Value as Valued};
+use crate::values::{ReadUnder, Sides, Value as Valued};
 use crate::waiting::passed;
 use crate::world::{Asked, Context, Wrong};
 
@@ -69,9 +69,9 @@ pub struct Unify(Handle<Unifying>);
 /// What a `Unify` asks: the pair with all it was read under, the member
 /// whose question compared it, the mode, and the holes known filled, in
 /// the order of their names.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Debug, luminus_rules::Identity)]
 pub(crate) struct Unifying {
-    pair: ReadUnder<(Valued, Valued)>,
+    pair: ReadUnder<Sides>,
     member: Member,
     comparison: Comparison,
     filled: Box<[luminus_rules::Cell]>,
@@ -95,7 +95,7 @@ impl World<'_> {
     /// read under, where a question of `member` compared them.
     pub(crate) fn unify(
         &self,
-        pair: ReadUnder<(Valued, Valued)>,
+        pair: ReadUnder<Sides>,
         member: Member,
         comparison: Comparison,
     ) -> Unify {
@@ -122,13 +122,13 @@ impl World<'_> {
     }
 
     /// The two values a `Unify` asks of, with all they are read under.
-    pub fn unified(&self, question: Unify) -> ReadUnder<(Valued, Valued)> {
+    pub fn unified(&self, question: Unify) -> ReadUnder<Sides> {
         self.unifies.get(question.0).pair
     }
 
     /// The two values a `Unify` asks of.
     pub fn unified_sides(&self, question: Unify) -> (Valued, Valued) {
-        self.unifies.get(question.0).pair.subject
+        self.unifies.get(question.0).pair.subject.pair()
     }
 
     /// The member whose question compared the two values: a fact of the
@@ -199,7 +199,7 @@ pub fn unify_rigid<'w, 'b>(
 pub struct Converts(Handle<Compared>);
 
 /// What a `Converts` compares, and the question whose faults it places.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Compared {
     asked: Handle<Asked>,
     context: Context,

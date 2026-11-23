@@ -29,6 +29,7 @@
 use luminus_rules::{
     Array, Chain, Feature, FrozenMap, InRun, Refusal, ask, indices, region, waits,
 };
+use luminus_structures::Identified;
 use luminus_terms::arithmetic::Certificate;
 use luminus_terms::{Form, Judgment, Term};
 
@@ -202,7 +203,7 @@ fn refuted<'w, 'b, 'a>(
         .read(world)
         .iter()
         .fold(FrozenMap::new(), |reaches, &(of, word)| {
-            reaches.insert(reader, of, reader.own(world.reach(word)))
+            reaches.insert(reader, Identified(of), reader.own(world.reach(word)))
         });
     let (hypotheses, proved) = (reader.store().list(opened.hypotheses), opened.proved);
     let count = reader.world.depth(opened.context);

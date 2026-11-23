@@ -549,17 +549,23 @@ impl<'w> Walk<'w, '_> {
                 return Ok(true);
             }
         }
-        let type_ = self.reader.weak_head(type_).await?;
-        if !parameters
-            .iter()
-            .any(|parameter| parameter.variable == type_)
-        {
-            return Ok(false);
+        // The parameter whose variable the type is, at its weak head.
+        let mut found = None;
+        for at in 0..parameters.len() {
+            if let Some(level) = self.reader.store().variable_level(parameters[at].variable)
+                && self.reader.is_variable(type_, level).await?
+            {
+                found = Some(level);
+                break;
+            }
         }
+        let Some(level) = found else {
+            return Ok(false);
+        };
         for at in 0..parameters.len() {
             if let Some((Judgment::Objective, of)) =
                 crate::propositions::judgment_goal(self.reader, parameters[at].type_).await?
-                && self.reader.weak_head(of).await? == type_
+                && self.reader.is_variable(of, level).await?
             {
                 return Ok(true);
             }

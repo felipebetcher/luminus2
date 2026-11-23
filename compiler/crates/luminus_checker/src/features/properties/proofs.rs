@@ -33,7 +33,7 @@ use crate::world::{Asked, Context, Wrong};
 /// What a term reads out of a value: of the type `whole` read in
 /// `context`, a value of the type `read` read in `read_context`. A
 /// `match` reads by its motive, and takes the value apart.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Reading {
     pub(crate) whole: Value,
     pub(crate) context: Context,
@@ -264,10 +264,12 @@ impl<'w> Walk<'w, '_> {
     /// Whether `value` is `variable`, or holds it under constructors only.
     #[waits]
     pub(super) fn under_constructors(self, value: Value, variable: Value) -> Result<bool, Wrong> {
-        let value = self.reader.weak_head(value).await?;
-        if value == variable {
+        if let Some(level) = self.reader.store().variable_level(variable)
+            && self.reader.is_variable(value, level).await?
+        {
             return Ok(true);
         }
+        let value = self.reader.weak_head(value).await?;
         let Some((global, arguments)) = self
             .reader
             .rigid_parts(value)

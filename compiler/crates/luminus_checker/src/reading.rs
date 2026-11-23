@@ -58,7 +58,7 @@
 use std::collections::BTreeMap;
 
 use luminus_rules::{FrozenArray, FrozenMap, InRun, Region, waits};
-use luminus_structures::{Integer, Rational};
+use luminus_structures::{Identified, Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Declaration, Known, Operation};
 
@@ -194,7 +194,7 @@ pub(crate) struct State<'w> {
     /// The types of the variables a binder read made, in order.
     bound: FrozenArray<'w, Value>,
     /// What each type a `depth` reads reaches, where it is given.
-    depths: FrozenMap<'w, Value, &'w Reach>,
+    depths: FrozenMap<'w, Identified<Value>, &'w Reach>,
     /// The types a `depth` reads that were not given, each with the
     /// types bound where it was met.
     wanted: FrozenArray<'w, (Value, FrozenArray<'w, Value>)>,
@@ -212,7 +212,7 @@ pub(crate) struct State<'w> {
     atoms: FrozenArray<'w, (Value, Sort, u32)>,
     /// What each value met was read as, at a sort: a value met again is
     /// read once.
-    read: FrozenMap<'w, (Value, Sort), &'w Polynomial>,
+    read: FrozenMap<'w, (Identified<Value>, Sort), &'w Polynomial>,
     /// The unknown of each product of unknowns met.
     product_unknowns: FrozenMap<'w, &'w [u32], u32>,
     /// The calls read as unknowns: which call, and its operands.
@@ -261,7 +261,11 @@ const CASES: u8 = 5;
 impl<'w> State<'w> {
     /// A reading in `region` under `depth` variables, the binders of a
     /// closed goal, given what the types a `depth` reads reach.
-    fn new(region: Region<'w>, depth: u32, depths: FrozenMap<'w, Value, &'w Reach>) -> Self {
+    fn new(
+        region: Region<'w>,
+        depth: u32,
+        depths: FrozenMap<'w, Identified<Value>, &'w Reach>,
+    ) -> Self {
         State {
             region,
             depth,
@@ -491,7 +495,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     #[waits]
     pub(crate) fn read_hole<'a>(
         self,
-        (depth, depths): (u32, FrozenMap<'w, Value, &'w Reach>),
+        (depth, depths): (u32, FrozenMap<'w, Identified<Value>, &'w Reach>),
         hypotheses: &'a [Value],
         goal: Value,
     ) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
@@ -881,13 +885,15 @@ impl<'w, 'b> Hole<'w, 'b> {
         value: Value,
         sort: Sort,
     ) -> Result<(State<'w>, Polynomial), Wrong> {
-        if let Some(read) = state.read.get(&(value, sort)) {
+        if let Some(read) = state.read.get(&(Identified(value), sort)) {
             return Ok((state, read.clone()));
         }
         let (mut state, read) = self.read_number_once(state, value, sort).await?;
-        state.read = state
-            .read
-            .insert(state.region, (value, sort), state.region.own(read.clone()));
+        state.read = state.read.insert(
+            state.region,
+            (Identified(value), sort),
+            state.region.own(read.clone()),
+        );
         Ok((state, read))
     }
 
@@ -998,7 +1004,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         of: Value,
     ) -> Result<(State<'w>, Option<Polynomial>), Wrong> {
         let mut state = state;
-        let bounds = match state.depths.get(&of) {
+        let bounds = match state.depths.get(&Identified(of)) {
             Some(Reach::Bounds(bounds)) => bounds.as_slice(),
             Some(_) => return Ok((state, None)),
             None => {
@@ -1021,10 +1027,11 @@ impl<'w, 'b> Hole<'w, 'b> {
                     }
                     // A part nothing computes reaches itself: its `depth`
                     // is an atom.
-                    state.depths =
-                        state
-                            .depths
-                            .insert(state.region, part, state.region.own(Reach::Atom));
+                    state.depths = state.depths.insert(
+                        state.region,
+                        Identified(part),
+                        state.region.own(Reach::Atom),
+                    );
                     let store = self.store();
                     let applied = Elimination::Apply(store.values(&[part]));
                     let part_depth = store.value(Node::Waits {

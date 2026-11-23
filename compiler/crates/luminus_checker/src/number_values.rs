@@ -36,7 +36,7 @@ use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
 use crate::evaluate::Reader;
 use crate::member_facts::Now;
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::values::{Closure, Elimination, Global, Head, Instance, Magnitude, Node, Spine, Value};
 use crate::world::Wrong;
 
 /// What a type is to a number written at it.
@@ -416,6 +416,21 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The bits a float literal is made of, where a value is one: the
     /// float of a call of the member stated `from_bits`, at a precision
     /// and a word (`language/values.md`, Literals, Floats).
+    /// The sign and the magnitude of a number or a word written closed,
+    /// `value` at its weak head: two of one type are one value where these
+    /// are.
+    pub(crate) fn literal_number(self, value: Value) -> Option<(bool, Magnitude)> {
+        match self.store().node(value) {
+            Node::Natural { magnitude, .. } => Some((false, magnitude)),
+            Node::Word {
+                negative,
+                magnitude,
+                ..
+            } => Some((negative, magnitude)),
+            _ => None,
+        }
+    }
+
     pub fn float_literal(self, value: Value) -> Option<Value> {
         let store = self.store();
         let Node::Waits {

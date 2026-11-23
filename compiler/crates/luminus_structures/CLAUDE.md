@@ -7,6 +7,11 @@ uses it. Nothing here knows a term or a rule.
   the dense vector it indexes.
 - `InternTable<T>`: makes equal things one id, for things their owner
   holds. The caller gives the hash and says whether a candidate is the one.
+- `Identity`: whether two are one object as they stand, which every
+  type with equality has by it. A handle whose object may still wait (a
+  value of the checker that waits on a hole) has identity and no
+  equality, so comparing it with `==` does not compile; `Identified`
+  keys a map by identity.
 - `Names`: each text once, as a `Name`.
 - `Memo<K, V>`: a map of answers that forgets what was added since a mark,
   or asks again about each.

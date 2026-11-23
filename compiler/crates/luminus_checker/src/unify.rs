@@ -44,7 +44,7 @@ use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, State
 use crate::world::{Context, Wrong};
 
 /// Two values a branch takes to be one, each with its type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct Equation {
     pub left: Value,
     pub right: Value,

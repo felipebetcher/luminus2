@@ -1,4 +1,4 @@
-# `#[waits]`
+# `#[waits]` and `#[derive(Identity)]`
 
 The attribute every function that may wait is written with. It makes a
 function written with `.await` a call that runs where it is awaited, on
@@ -13,6 +13,12 @@ the body, and the macro decides none.
 What a function is for is what it is listed as: a function the listing
 names answers a question, and the engine begins its call on a run of its
 own (`luminus_rules`, `listing.rs`, `driving.rs`).
+
+`#[derive(Identity)]` (`identity.rs`) gives a structure `PartialEq`,
+`Eq` and `Hash` by the identity of each of its parts
+(`luminus_structures`, `Identity`), so a structure that holds a handle
+with identity and no equality, a value of the checker, is interned and
+kept as a key.
 
 It reads and writes the function's syntax tree with `syn` and `quote`,
 and points a mistake at the writer's code. What the types refuse of a

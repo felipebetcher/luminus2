@@ -141,7 +141,7 @@ pub trait Action: Value {
 
 /// An action as the listing holds it: what is listed and posted, beside
 /// questions, with no answer but that it holds.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rule::Identity)]
 pub struct Performed<A>(pub A);
 
 impl<A: Action> Value for Performed<A> {

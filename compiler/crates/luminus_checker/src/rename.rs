@@ -64,6 +64,7 @@
 //! the nodes written.
 
 use luminus_rules::{Array, Cell, region, waits};
+use luminus_structures::Identity as _;
 use luminus_terms::{
     Binder, Declaration, Default, Form, Kind, Kinded, Site, Target, Term, Unwritten,
 };
@@ -214,7 +215,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
         for (place, &value) in values.iter().enumerate() {
-            let level = variable_level(store.node(value))?;
+            let level = store.variable_level(value)?;
             levels.push((level, place as u32));
         }
         levels.sort_unstable_by_key(|&(level, _)| level);
@@ -319,11 +320,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(written);
         }
         let through = self.through_told(value, inversion.told).await?;
-        if through != value {
+        if !through.identical(&value) {
             return self.renamed(through, inversion, inner).await;
         }
         let opened = self.opened_through(value, inversion.told).await?;
-        if opened != value {
+        if !opened.identical(&value) {
             return self.renamed(opened, inversion, inner).await;
         }
         Ok(written)
@@ -658,14 +659,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut scope_kept = Vec::new();
         let mut indices = Vec::new();
         for value in store.environment_values(scope) {
-            let binder = binder_of(variable_level(store.node(value))?, inversion, inner);
+            let binder = binder_of(store.variable_level(value)?, inversion, inner);
             scope_kept.push(binder.is_some());
             indices.extend(binder.map(|binder| depth - 1 - binder));
         }
         let mut spine_kept = Vec::new();
         if let [Elimination::Apply(arguments)] = store.eliminations(spine)[..] {
             for &argument in store.list(arguments) {
-                let Some(level) = variable_level(store.node(argument)) else {
+                let Some(level) = store.variable_level(argument) else {
                     spine_kept.clear();
                     break;
                 };
@@ -853,7 +854,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut pruned = crate::world::Context::EMPTY;
         for place in 0..kept.len() {
-            let Some(level) = variable_level(store.node(kept[place])) else {
+            let Some(level) = store.variable_level(kept[place]) else {
                 return Err(Wrong::Malformed);
             };
             let type_ = world
@@ -987,7 +988,7 @@ pub fn unification<'w, 'b>(
     let pair = world.unified(question);
     let comparison = world.unify_comparison(question);
     let reader = Reader::of(world, pair).in_run(region().await);
-    let sides = pair.subject;
+    let sides = pair.subject.pair();
     let said = crate::waiting::passed(reader.unification_of(sides, told, comparison).await)?;
     said.map_err(|wrong| world.member_fault(world.unify_member(question), wrong))
 }
@@ -1012,7 +1013,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         // variable would not end.
         let left = self.through_told(written_left, told).await?;
         let right = self.through_told(written_right, told).await?;
-        if left == right {
+        if left.identical(&right) {
             return Ok(Unification::Same);
         }
         let store = self.store();
@@ -1143,7 +1144,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut opened = Array::new();
         for &value in raw {
-            let value = match variable_level(store.node(value)) {
+            let value = match store.variable_level(value) {
                 Some(_) => value,
                 None => self.through_told(value, told).await?,
             };
@@ -1160,13 +1161,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         let values = self.region.freeze(&store.environment_values(scope));
         if values
             .iter()
-            .all(|&value| variable_level(store.node(value)).is_some())
+            .all(|&value| store.variable_level(value).is_some())
         {
             return Ok(scope);
         }
         let mut opened = Environment::EMPTY;
         for &value in values {
-            let value = match variable_level(store.node(value)) {
+            let value = match store.variable_level(value) {
                 Some(_) => value,
                 None => self.through_told(value, told).await?,
             };
@@ -1274,8 +1275,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let mut kept = Vec::with_capacity(first.len());
         for (&a, &b) in first.iter().zip(second) {
-            variable_level(store.node(a))?;
-            variable_level(store.node(b))?;
+            let (a, b) = (store.variable_level(a)?, store.variable_level(b)?);
             kept.push(a == b);
         }
         let spine = match store.eliminations(one.spine).is_empty() {
@@ -1300,17 +1300,6 @@ fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
     match global.source {
         crate::values::Source::Imported(_) => reader.store().instance(Instance::OWN, None),
         crate::values::Source::Work | crate::values::Source::Written => Instance::OWN,
-    }
-}
-
-/// The level of a value that is a variable and nothing more.
-fn variable_level(node: Node) -> Option<u32> {
-    match node {
-        Node::Waits {
-            head: Head::Variable(level),
-            spine: crate::values::Spine::NONE,
-        } => Some(level),
-        _ => None,
     }
 }
 

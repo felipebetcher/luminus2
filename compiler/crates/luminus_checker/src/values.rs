@@ -50,6 +50,7 @@ use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use luminus_rules::Identity;
 use luminus_structures::{Filled, Handle, Interned, Queue, Set};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
@@ -58,20 +59,51 @@ use crate::waiting::{Reads, Wanted};
 use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+///
+/// It has identity and no equality (`luminus_structures`, `identity.rs`):
+/// a value may wait on a hole, and two that differ as they stand may be
+/// one once it is told. Whether it is a variable, a constructor or a
+/// number is read off its weak head (`Reader::is_variable`, `weak_head`);
+/// whether two values are one is conversion's to say. So comparing two
+/// with `==` does not compile:
+///
+/// ```compile_fail,E0369
+/// fn one(a: luminus_checker::Value, b: luminus_checker::Value) -> bool {
+///     a == b
+/// }
+/// ```
+#[derive(Clone, Copy, Debug)]
 pub struct Value(pub(crate) Handle<Noted<Node>>);
+
+impl luminus_structures::Identity for Value {
+    fn identical(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+    fn hash_identity<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
 
 /// A structure of the store, and whether it mentions a hole, which the
 /// structure determines.
-#[derive(PartialEq, Eq, Hash, Debug)]
+#[derive(Debug, Identity)]
 pub struct Noted<T> {
     item: T,
     mentions_hole: bool,
 }
 
+/// A list of values of the store, and whether it mentions a hole, as
+/// `Noted`: its items have identity and no equality, so it is a structure
+/// of its own.
+#[derive(Debug, Identity)]
+pub struct NotedValues {
+    item: Box<[Value]>,
+    mentions_hole: bool,
+}
+
 /// A type asked, or none where a term is inferred, as a value of the
 /// engine.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub struct Expected(pub Option<Value>);
 
 impl luminus_rules::Value for Expected {
@@ -157,7 +189,7 @@ impl Instance {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Environment(pub(crate) Option<Handle<EnvironmentNode>>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub struct EnvironmentNode {
     pub(crate) value: Value,
     pub(crate) parent: Environment,
@@ -198,11 +230,32 @@ pub struct StatementClosure {
 
 /// A list of values, interned: the arguments of a call, the fields of a
 /// tuple.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Values(pub(crate) Option<Handle<Noted<Box<[Value]>>>>);
+///
+/// It has identity and no equality, as a value has.
+#[derive(Clone, Copy, Debug)]
+pub struct Values(pub(crate) Option<Handle<NotedValues>>);
+
+impl luminus_structures::Identity for Values {
+    fn identical(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+    fn hash_identity<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
 
 impl Values {
     pub const NONE: Values = Values(None);
+}
+
+/// The two sides of a comparison.
+#[derive(Clone, Copy, Debug, Identity)]
+pub struct Sides(pub Value, pub Value);
+
+impl Sides {
+    pub fn pair(self) -> (Value, Value) {
+        (self.0, self.1)
+    }
 }
 
 /// A universe level: the `max` of atoms, each a level of a block read
@@ -233,7 +286,7 @@ pub(crate) type At = (Source, Instance, Site);
 pub(crate) type ImportWay = Handle<Box<[u32]>>;
 
 /// What a value waits on.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub enum Head {
     /// A variable, by its level.
     Variable(u32),
@@ -269,7 +322,7 @@ pub enum Head {
 
 /// A value kept for every rule, with the answers computing it read
 /// (`waiting.rs`, `Reads`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub(crate) struct Kept {
     pub(crate) value: Value,
     pub(crate) reads: Reads,
@@ -278,7 +331,7 @@ pub(crate) struct Kept {
 /// A value of the type `from` seen at the type `to`. The proof that the
 /// two are equal is no part of it: no rule reads it
 /// (`language/theory.md`, Cast).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub struct Cast {
     pub(crate) from: Value,
     pub(crate) to: Value,
@@ -288,7 +341,7 @@ pub struct Cast {
 /// A function no term writes, applied by computing (`equality.rs`): what
 /// the binders and the results of the types an `Equal` stands for are
 /// read from.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub enum Family {
     /// The type of the binder `index` of the form of `closure`, a
     /// function type, a tuple type or the type of a constructor, the
@@ -321,7 +374,7 @@ pub enum Family {
 }
 
 /// What is done to a value that waits.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub enum Elimination {
     Apply(Values),
     Project(u32),
@@ -345,7 +398,7 @@ pub enum Elimination {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Spine(pub(crate) Option<Handle<SpineNode>>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub struct SpineNode {
     pub(crate) elimination: Elimination,
     pub(crate) rest: Spine,
@@ -357,7 +410,7 @@ impl Spine {
 }
 
 /// A value at its head.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub enum Node {
     Sort {
         class: Option<Class>,
@@ -448,7 +501,7 @@ pub struct Magnitude(pub(crate) Option<Handle<Box<[u32]>>>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Refinements(pub(crate) Option<Handle<RefinementNode>>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub struct RefinementNode {
     pub(crate) level: u32,
     pub(crate) value: Value,
@@ -464,7 +517,7 @@ impl Refinements {
 /// which says what unfolds; the refinements in force; the context, which
 /// gives the type a variable's `match` is taken by; and the depth past
 /// which a comparison binds.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, Identity)]
 pub struct ReadUnder<T> {
     pub(crate) subject: T,
     pub(crate) clock: Clock,
@@ -494,7 +547,7 @@ pub struct Store {
     pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
     nodes: Interned<Noted<Node>>,
     environments: Interned<EnvironmentNode>,
-    lists: Interned<Noted<Box<[Value]>>>,
+    lists: Interned<NotedValues>,
     spines: Interned<SpineNode>,
     pub(crate) levels: Interned<Box<[LevelAtom]>>,
     pub(crate) instances: Interned<InstanceNode>,
@@ -660,12 +713,25 @@ impl Store {
         })
     }
 
+    /// The level of the variable `value` is as it stands, with nothing
+    /// applied. A variable stays one, so `Some` is settled; `None` is not
+    /// where `value` waits on a hole (`Reader::is_variable` reads it).
+    pub fn variable_level(&self, value: Value) -> Option<u32> {
+        match self.node(value) {
+            Node::Waits {
+                head: Head::Variable(level),
+                spine: Spine::NONE,
+            } => Some(level),
+            _ => None,
+        }
+    }
+
     pub fn values(&self, values: &[Value]) -> Values {
         if values.is_empty() {
             return Values::NONE;
         }
         let mentions_hole = values.iter().any(|&value| self.mentions_hole(value));
-        Values(Some(self.lists.intern(Noted {
+        Values(Some(self.lists.intern(NotedValues {
             item: values.into(),
             mentions_hole,
         })))

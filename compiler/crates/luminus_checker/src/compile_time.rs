@@ -74,7 +74,7 @@ impl World<'_> {
             .store
             .lookup(node.environment, 0)
             .ok_or(Wrong::Malformed)?;
-        if value != self.store.variable(level) {
+        if self.store.variable_level(value) != Some(level) {
             let names = region.freeze(&self.named(value).await?);
             for &name in names {
                 if !self.closed_variable(region, clock, context, name).await? {

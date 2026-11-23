@@ -36,7 +36,7 @@ use crate::values::{Global, Instance, Node, Value, Values as ValueList};
 use crate::world::Wrong;
 
 /// A bound a type reaches.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) enum Bound {
     /// A `Natural`: the level.
     Number(Value),

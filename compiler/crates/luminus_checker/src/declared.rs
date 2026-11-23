@@ -54,6 +54,10 @@
 use luminus_structures::{Integer, natural};
 use luminus_terms::{Declaration, Known, NumberOf, Operation, Stating, Table};
 
+/// The level of a variable no context holds: what an equation of a
+/// result type is read at.
+const NAMED: u32 = u32::MAX;
+
 use crate::evaluate::Reader;
 use crate::number_values::{NumberType, fits};
 use crate::values::{
@@ -127,7 +131,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return self.float_by_equation(fields, word_type).await;
         };
         // A variable no context holds: the value the equation is read at.
-        let named = store.variable(u32::MAX);
+        let named = store.variable(NAMED);
         let equation = self.binder_type(fields, self.freeze(&[named])).await?;
         let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
@@ -203,7 +207,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Ok(parameters) = self.parameters_of_constructor(constructor).await else {
                 continue;
             };
-            if arguments.get(parameters as usize..) != Some(&[named][..]) {
+            let index = parameters as usize;
+            if arguments.len() != index + 1 || !self.is_variable(arguments[index], NAMED).await? {
                 continue;
             };
             let other = self.weak_head(other).await?;
@@ -409,12 +414,17 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn bits_side(self, side: Value, named: Value) -> Result<Option<Global>, Wrong> {
         let mut at = side;
         loop {
-            if let Some((global, _, arguments)) = self.applied(at)
-                && let Some(Known::NumberOf {
-                    number: NumberOf::Bits,
-                    ..
-                }) = self.known(global)
-                && arguments.last() == Some(&named)
+            let bits =
+                self.applied(at)
+                    .and_then(|(global, _, arguments)| match self.known(global) {
+                        Some(Known::NumberOf {
+                            number: NumberOf::Bits,
+                            ..
+                        }) => arguments.last().map(|&last| (global, last)),
+                        _ => None,
+                    });
+            if let Some((global, last)) = bits
+                && self.is_named(last, named).await?
             {
                 return Ok(Some(global));
             }
@@ -450,7 +460,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn number_side(self, side: Value, named: Value, bits: u32) -> Result<Option<Side>, Wrong> {
         let mut at = side;
         loop {
-            if self.reads_number_of(at, named) {
+            if self.reads_number_of(at, named).await? {
                 return Ok(Some(Side::Number));
             }
             let modulo = self.applied(at).and_then(|(global, _, arguments)| {
@@ -461,10 +471,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                             ..
                         }),
                         &[read, by],
-                    ) if self.reads_number_of(read, named) => Some(by),
+                    ) => Some((read, by)),
                     _ => None,
                 }
             });
+            let modulo = match modulo {
+                Some((read, by)) => self.reads_number_of(read, named).await?.then_some(by),
+                None => None,
+            };
             if let Some(by) = modulo {
                 let by = self.closed(by).await?;
                 let size = natural::shifted_left(&[1], u64::from(bits));
@@ -485,17 +499,31 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// Whether a value is the number of `named`: a call of a member
     /// stated the number of a word, at it.
-    fn reads_number_of(self, value: Value, named: Value) -> bool {
-        let Some((global, _, arguments)) = self.applied(value) else {
-            return false;
-        };
-        matches!(
-            self.known(global),
-            Some(Known::NumberOf {
-                number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
-                ..
-            })
-        ) && arguments.last() == Some(&named)
+    #[waits]
+    fn reads_number_of(self, value: Value, named: Value) -> Result<bool, Wrong> {
+        let last =
+            self.applied(value)
+                .and_then(|(global, _, arguments)| match self.known(global) {
+                    Some(Known::NumberOf {
+                        number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
+                        ..
+                    }) => arguments.last().copied(),
+                    _ => None,
+                });
+        Ok(match last {
+            Some(last) => self.is_named(last, named).await?,
+            None => false,
+        })
+    }
+
+    /// Whether `value`, at its weak head, is `named`, the variable an
+    /// equation is read at.
+    #[waits]
+    fn is_named(self, value: Value, named: Value) -> Result<bool, Wrong> {
+        Ok(match self.store().variable_level(named) {
+            Some(level) => self.is_variable(value, level).await?,
+            None => false,
+        })
     }
 
     /// A value as a closed number or a closed word, where it is one.

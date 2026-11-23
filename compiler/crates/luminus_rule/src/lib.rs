@@ -8,10 +8,14 @@
 //! It reads and writes the function's syntax tree with `syn` and `quote`,
 //! and reports a mistake at the writer's code.
 //!
+//! `#[derive(Identity)]` gives a structure the equality of its parts'
+//! identity (`identity.rs`).
+//!
 //! Time: O(the tokens of the function).
 
 mod awaits;
 mod call;
+mod identity;
 mod waits;
 
 use proc_macro::TokenStream;
@@ -21,4 +25,13 @@ use proc_macro::TokenStream;
 #[proc_macro_attribute]
 pub fn waits(arguments: TokenStream, item: TokenStream) -> TokenStream {
     call::waits(arguments.into(), item.into()).into()
+}
+
+/// `PartialEq`, `Eq` and `Hash` by the identity of each part
+/// (`identity.rs`).
+#[proc_macro_derive(Identity)]
+pub fn identity(item: TokenStream) -> TokenStream {
+    identity::derive(item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

@@ -22,6 +22,7 @@ use luminus_rules::{
     Array, InRun, Question, Refusal, ValueId, ask, indices, region, require, waits,
 };
 use luminus_structures::Handle;
+use luminus_structures::Identity as _;
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Table};
 
 use super::class::{Answer, TypeClass};
@@ -132,7 +133,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
             Ok(())
         };
     }
-    if result != head {
+    if !result.identical(&head) {
         return Ok(());
     }
     let class = ask(world.property(Property::Class, type_, Context::EMPTY, clock))

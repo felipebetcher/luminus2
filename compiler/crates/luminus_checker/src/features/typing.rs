@@ -140,7 +140,7 @@ pub fn type_former<'w, 'b>(
 /// A callee's type read as a function type, as the entries of its call
 /// read it (`luminus_elaboration`, `forms/entries.rs`): its kind, and its
 /// binders as written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct CalleeType {
     pub kind: luminus_terms::Kind,
     /// The function type, read.

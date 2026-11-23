@@ -58,6 +58,7 @@
 //! and the type of the value two branches take apart, each read once.
 
 use luminus_rules::{Array, FrozenArray, InRun, Region, Value as _, waits};
+use luminus_structures::Identity as _;
 use luminus_terms::{
     Branch, Declaration, Form, OneKind, SequenceStatement, StatementCursor, Terms,
 };
@@ -67,7 +68,7 @@ use crate::features::properties::{Answered, Property};
 use crate::holes::Holes;
 use crate::universes::Pairing;
 use crate::values::{
-    Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement,
+    Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Sides, Spine, Statement,
     StatementClosure, Value,
 };
 use crate::waiting::{Wanted, caught};
@@ -82,7 +83,7 @@ pub struct AtMost {
 
 /// A fact about levels a comparison needs to hold: the rule that asked
 /// for the comparison tells it to the block's table.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub enum Need {
     /// A fact about levels.
     Level(AtMost),
@@ -99,7 +100,7 @@ pub enum Need {
     /// compare as the comparison did where it met them (`holes.rs`): each
     /// as it stands, so that what is written of it keeps its folded form;
     /// the reader opens it as the comparison did, by the clock it carries.
-    Unify(ReadUnder<(Value, Value)>, Comparison),
+    Unify(ReadUnder<Sides>, Comparison),
 }
 
 /// What a comparison does with the facts about levels it meets.
@@ -114,7 +115,7 @@ pub enum Levels {
 }
 
 /// A part of a comparison whose parts must all hold, read at its depth.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) enum Part {
     Values(Value, Value),
     /// Two `match`es that wait on one value, the first.
@@ -128,7 +129,7 @@ pub(crate) enum Part {
 
 /// What two branches take apart: the value, and the constructor they
 /// are for, none for a default branch.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Arm {
     taken: Value,
     constructor: Option<u32>,
@@ -187,7 +188,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         right: Value,
         comparison: Comparison,
     ) -> Result<bool, Wrong> {
-        if left == right {
+        if left.identical(&right) {
             return Ok(true);
         }
         let comparing = Comparing::new(self, Levels::Aside, Holes::Wait);
@@ -235,7 +236,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         (left, right): (Value, Value),
         comparison: Comparison,
     ) -> Result<Option<Array<Need>>, Wrong> {
-        if left == right {
+        if left.identical(&right) {
             return Ok(Some(needs));
         }
         let comparing = self.reading(Reader {
@@ -251,7 +252,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         if self.holes == Holes::Require {
             let reader = comparing.reader;
             if at_hole(reader, left) || at_hole(reader, right) {
-                let unify = Need::Unify(reader.under((left, right)), comparison);
+                let unify = Need::Unify(reader.under(Sides(left, right)), comparison);
                 return Ok(Some(needs.with(unify, &reader.world.kept)));
             }
             let written = comparing
@@ -278,7 +279,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 }
             };
             if let Some(pair) = met {
-                let unify = Need::Unify(reader.under(pair), comparison);
+                let unify = Need::Unify(reader.under(Sides(pair.0, pair.1)), comparison);
                 return Ok(Some(needs.with(unify, &reader.world.kept)));
             }
         }
@@ -417,7 +418,10 @@ impl<'w, 'b> Comparing<'w, 'b> {
         if one.is_none() && other.is_none() {
             return Ok(None);
         }
-        if rows.contains(&(left, right)) {
+        if rows
+            .iter()
+            .any(|(one, other)| one.identical(&left) && other.identical(&right))
+        {
             return Ok(Some(needs));
         }
         // What a side stands for: a side that is no equality, or whose
@@ -430,7 +434,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
             Some(equality) => reader.row(equality).await?.unwrap_or(right),
             None => right,
         };
-        if (left_row, right_row) == (left, right) {
+        if left_row.identical(&left) && right_row.identical(&right) {
             return Ok(None);
         }
         let inside = self.with(rows, (left, right));
@@ -592,7 +596,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let reader = self.reader;
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
-        if left == right {
+        if left.identical(&right) {
             return Ok(Some(needs));
         }
         // An array fits the list of its cells (`language/memory.md`,
@@ -1017,7 +1021,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         depth: u32,
         (left, right): (Statement, Statement),
     ) -> Result<Option<Array<Need>>, Wrong> {
-        if left == right {
+        if left.identical(&right) {
             return Ok(Some(needs));
         }
         let store = self.reader.store();

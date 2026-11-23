@@ -63,6 +63,7 @@ use luminus_rules::{
     Array, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, ValueId, ask,
     indices, region, waits,
 };
+use luminus_structures::Identity as _;
 use luminus_structures::{Boxed, Handle, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Table, Term};
 
@@ -269,7 +270,7 @@ impl Property {
 }
 
 /// A property asked of a type, where it is read.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct PropertyAsked {
     pub(crate) property: Property,
     pub(crate) type_: Value,
@@ -1204,7 +1205,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             let inner = store.lookup(closure.environment, index);
             let outer = store.lookup(environment, index);
             if let Some(inner) = inner
-                && inner != outer.unwrap_or(inner)
+                && !inner.identical(&outer.unwrap_or(inner))
                 && self.mentions_declared(inner).await?
             {
                 return Ok(Next::Answer(0));

@@ -7,7 +7,7 @@
 
 use std::hash::Hash;
 
-use luminus_structures::{Handle, InternedSet};
+use luminus_structures::{Handle, Identity, InternedSet};
 
 /// A value, as the engine holds it: a word that a type's `id` makes and its
 /// `of` reads back. It has equality and no order, and only this crate
@@ -37,8 +37,9 @@ pub const fn ValueId(word: u64) -> ValueId {
     ValueId { word }
 }
 
-/// A type the engine can hold.
-pub trait Value: Copy + Eq + Hash + 'static {
+/// A type the engine can hold. It has identity (`Identity`), and need
+/// have no equality: a value of the checker that waits on a hole does not.
+pub trait Value: Copy + Identity + 'static {
     fn id(self) -> ValueId;
     fn of(id: ValueId) -> Self;
 }

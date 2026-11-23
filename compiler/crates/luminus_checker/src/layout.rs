@@ -86,6 +86,7 @@ use luminus_rules::{
     Array, Chain, Feature, FrozenArray, InRun, Question, Refusal, Spent, Value as _, ValueId,
     indices, region, waits,
 };
+use luminus_structures::Identity as _;
 
 use crate::features::properties::Answered;
 use luminus_structures::{Handle, Integer, Interned, natural};
@@ -179,7 +180,7 @@ impl Question for Laying {
 }
 
 /// A layout found: its value, its size and alignment, and its niche.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Laid {
     value: Value,
     size: u64,
@@ -1885,7 +1886,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
 fn field_of(unsigned: &[Option<(Value, u32)>], value: Value) -> Option<usize> {
     unsigned
         .iter()
-        .position(|field| field.is_some_and(|(variable, _)| variable == value))
+        .position(|field| field.is_some_and(|(variable, _)| variable.identical(&value)))
 }
 
 /// How a class marked on a sort holds its values.

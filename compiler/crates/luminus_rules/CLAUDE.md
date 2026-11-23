@@ -3,7 +3,8 @@
 What a feature is written against, and all it sees of the engine:
 
 - `Value` and `ValueId`: every value the engine holds is a word it can be
-  read back from; equal values give one word. A word has no order and
+  read back from; identical values give one word. A value has identity
+  (`luminus_structures`, `Identity`) and need have no equality. A word has no order and
   only this crate reads it: a type made of numbers, handles and sets is
   made of the `Value`s this crate gives them, a pair among them, since
   the word of a handle is numbered by the order of the steps.
