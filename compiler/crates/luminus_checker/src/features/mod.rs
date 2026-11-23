@@ -275,16 +275,16 @@ impl<R: Copy> Here<'_, '_, R> {
     }
 }
 
-/// The answer of `property` of `type_`, read in `context` where the
-/// whole block is read, which the question `asked` needs: a refusal that
-/// names no term is placed at `asked`.
+/// The answer of `property` of `type_`, read in `context` at the clock of
+/// the question `asked`, which needs it: a refusal that names no term is
+/// placed at `asked`.
 #[waits]
 pub(crate) fn property_at<'w, 'b>(
     asked: Asked,
     (property, type_, context): (Property, Value, Context),
     world: &'w World<'b>,
 ) -> Result<u64, Refusal> {
-    let question = world.property(property, type_, context, world.whole_clock());
+    let question = world.property(property, type_, context, asked.clock);
     let answer = ask(question)
         .await
         .map_err(|refusal| world.placed(asked, refusal))?;

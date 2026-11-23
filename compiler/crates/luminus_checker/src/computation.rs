@@ -79,10 +79,7 @@ impl Rules {
         let reader = Reader {
             world,
             region: (),
-            clock: Clock {
-                declared: 0,
-                position: 0,
-            },
+            clock: Clock::FINISHED,
             refinements: Refinements::NONE,
             context: Context::EMPTY,
             depth: 0,

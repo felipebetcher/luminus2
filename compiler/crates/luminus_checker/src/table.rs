@@ -381,6 +381,7 @@ pub(crate) type Refused = (Option<Blame>, Wrong);
 #[luminus_rules::waits]
 pub(crate) fn formers_definable<'w, 'b>(
     world: &'w World<'b>,
+    ends: crate::features::block::Ends,
 ) -> Result<luminus_structures::Array<Site>, luminus_rules::Refusal> {
     let mut definable = luminus_structures::Array::new();
     let count = world.block.members().count();
@@ -391,6 +392,7 @@ pub(crate) fn formers_definable<'w, 'b>(
             member,
         };
         let declared = crate::member_facts::whole_declaration_of(
+            crate::world::Clock::whole(ends),
             global,
             crate::member_facts::MemberFact::Signature,
             world,

@@ -33,7 +33,7 @@ use crate::features::block::Declaring;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
-use crate::world::{Asked, Clock, Context, Wrong};
+use crate::world::{Asked, Context, Wrong};
 
 pub struct Declarations;
 impl Feature for Declarations {}
@@ -107,14 +107,13 @@ impl Telescope {
 
 #[waits]
 pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
-    let block = world.block;
+    let Declaring {
+        member,
+        declaration,
+        source,
+        clock,
+    } = *world.declarings.get(question.0);
     let malformed = move || world.member_fault(member, Wrong::Malformed);
-    let written = block.written(member).ok_or_else(malformed)?;
-    let clock = Clock {
-        declared: member.index() as u32,
-        position: written.declared,
-    };
     // A declared type is read where nothing runs.
     let at = move |context| Asked {
         term: declaration.type_(),
@@ -153,6 +152,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 },
                 former_source,
             )) = crate::member_facts::whole_declaration_of(
+                clock,
                 crate::values::Global {
                     source: crate::values::Source::Work,
                     member: former,

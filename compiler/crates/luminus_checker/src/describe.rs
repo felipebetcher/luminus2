@@ -89,10 +89,7 @@ impl World<'_> {
         let reader = Reader {
             world: self,
             region: (),
-            clock: Clock {
-                declared: u32::MAX,
-                position: 0,
-            },
+            clock: Clock::WORDS,
             refinements: Refinements::NONE,
             context: crate::world::Context::EMPTY,
             depth: 0,

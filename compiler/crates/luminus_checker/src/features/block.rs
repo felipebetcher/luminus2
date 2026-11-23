@@ -7,10 +7,14 @@
 //! it is an action as the block states (`actions.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
-//! the first in it, whichever member was checked first; then that no
-//! instance binder grows around a cycle (`termination/instances.rs`), and
-//! that each member stated a name the rules know has its shape
-//! (`known.rs`).
+//! the first in it, whichever member was checked first. Each member is
+//! read at its own clock, which never shows its own facts (`Clock`).
+//! What needs the block whole is asked at its end (`BlockEnds`), which
+//! alone holds the whole clock (`Ends`): what a `type`'s declarations
+//! owed of a class while it lacked constructors, positivity, what the
+//! checker computes, that no instance binder grows around a cycle
+//! (`termination/instances.rs`), the copies, and that each member stated
+//! a name the rules know has its shape (`known.rs`).
 //!
 //! Last, the block reads whole what its rules told of its levels
 //! (`table.rs`, `LevelsTold`): the engine answers once nothing in the
@@ -163,8 +167,36 @@ pub struct Declare(Handle<Declaring>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Define(Handle<Declaring>);
 
-/// A member, its declaration, and the source its terms are in.
-pub(crate) type Declaring = (Member, Declaration, Source);
+/// A member, its declaration, the source its terms are in, and the clock
+/// its declared type is read at: the member's own, or the block's whole
+/// at its end.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Declaring {
+    pub(crate) member: Member,
+    pub(crate) declaration: Declaration,
+    pub(crate) source: Source,
+    pub(crate) clock: Clock,
+}
+
+/// What reads the block whole: its try, which reads each member's
+/// declaration to ask its questions, and its ends, asked once every
+/// member's facts are told. No member's work holds one, so no rule it
+/// runs reads the block past its own clock, where it would wait on its
+/// own member's facts (`Clock`): a check that needs the block whole is
+/// asked at its end, as positivity is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Ends(());
+
+/// A question only the block's end asks, whose rule reads the block
+/// whole: each is made from an `Ends`.
+pub(crate) trait AtTheEnd: Question {}
+
+impl Ends {
+    /// The block's end, in the rule of a question it asked.
+    pub(crate) fn of<Q: AtTheEnd>(_: Q) -> Ends {
+        Ends(())
+    }
+}
 
 impl Value for Declare {
     fn id(self) -> ValueId {
@@ -186,13 +218,22 @@ impl Value for Define {
 
 impl World<'_> {
     /// Whether `member`'s declared type, of `declaration` in `source`, is a
-    /// type.
+    /// type, read at the member's clock.
     pub fn declare_question(
         &self,
         member: Member,
         (declaration, source): (Declaration, Source),
     ) -> Declare {
-        Declare(self.declarings.intern((member, declaration, source)))
+        let clock = self
+            .block
+            .written(member)
+            .map_or(Clock::FINISHED, |written| Clock::of_type(member, written));
+        Declare(self.declarings.intern(Declaring {
+            member,
+            declaration,
+            source,
+            clock,
+        }))
     }
 
     /// Whether `member`'s body, of `declaration` in `source`, has its
@@ -202,7 +243,33 @@ impl World<'_> {
         member: Member,
         (declaration, source): (Declaration, Source),
     ) -> Define {
-        Define(self.declarings.intern((member, declaration, source)))
+        let clock = self
+            .block
+            .written(member)
+            .map_or(Clock::FINISHED, Clock::of_body);
+        Define(self.declarings.intern(Declaring {
+            member,
+            declaration,
+            source,
+            clock,
+        }))
+    }
+
+    /// The declaration of a `type`'s member asked again where the block is
+    /// whole, at its end: what its checks owed of a class where the
+    /// `type` lacked constructors is judged there (`World::declaring`).
+    fn declare_at_end(
+        &self,
+        member: Member,
+        (declaration, source): (Declaration, Source),
+        ends: Ends,
+    ) -> Declare {
+        Declare(self.declarings.intern(Declaring {
+            member,
+            declaration,
+            source,
+            clock: Clock::whole(ends),
+        }))
     }
 }
 
@@ -228,15 +295,16 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     if let Err(wrong) = world.rules {
         return Err(world.block_fault(None, wrong));
     }
+    let ends = Ends(());
     let count = world.block.members().count();
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        let declared = declared(member, world).await?;
+        let declared = declared(member, ends, world).await?;
         ask(world.declare_question(member, declared)).await?;
     }
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        let declared = declared(member, world).await?;
+        let declared = declared(member, ends, world).await?;
         ask(world.define_question(member, declared)).await?;
     }
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
@@ -245,9 +313,12 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     settle(world, told).await
 }
 
-/// What a block asks once its members stand, of the members that stood:
-/// that the `type`s being declared stand in each constructor only
-/// positively, that no instance binder grows around a cycle, that each copy the block
+/// What a block asks once its members stand, of the members that stood,
+/// where the block is whole (`Ends`): what the declarations of its
+/// `type`s owed of a class while a `type` lacked constructors, that the
+/// `type`s being declared stand in each constructor only positively, that
+/// the value the checker computes of each definition is a value form,
+/// that no instance binder grows around a cycle, that each copy the block
 /// reaches stands, and that each member that states a name the rules know
 /// has its shape. Each block's rule asks it, then reads its levels whole
 /// (`settle`).
@@ -279,20 +350,53 @@ impl World<'_> {
     }
 }
 
+impl AtTheEnd for BlockEnds {}
+
 #[waits]
 pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> Result<(), Refusal> {
+    let ends = Ends::of(question);
     let count = world.stood.get(question.0).len();
     let member_at = move |index: usize| world.stood.get(question.0)[index];
+    // What the declarations of a `type` owed of a class while it lacked
+    // constructors (`World::declaring`), each declaration asked again.
+    for index in indices(0..count) {
+        let member = member_at(index);
+        let Some(written) = world.block.written(member) else {
+            continue;
+        };
+        if world.declaring(Clock::of_type(member, written)) {
+            let declared = declared(member, ends, world).await?;
+            ask(world.declare_at_end(member, declared, ends)).await?;
+        }
+    }
     // The `type`s being declared stand in each constructor that stood only
     // positively (`positivity.rs`), read where every body is told.
     for index in indices(0..count) {
-        ask(Positive(member_at(index))).await?;
+        ask(Positive::at_end(member_at(index), ends)).await?;
+    }
+    // The value the checker computes of a definition is a value form
+    // (`constants.rs`), computed where the block is whole, as a copy is.
+    for index in indices(0..count) {
+        let member = member_at(index);
+        let declared = declared(member, ends, world).await?;
+        if let Some(body) = body_asked(member, declared, world).await?
+            && body.standing == Standing::Erased
+        {
+            let whole = Asked {
+                clock: Clock::whole(ends),
+                ..body
+            };
+            let here = Here::new(world, whole).in_run(region().await);
+            here.formed(body.expected)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
+        }
     }
     // No instance binder grows around a cycle (`termination/instances.rs`).
     let mut bodies = Array::new();
     for index in indices(0..count) {
         let member = member_at(index);
-        let declared = declared(member, world).await?;
+        let declared = declared(member, ends, world).await?;
         if let Some(body) = body_asked(member, declared, world).await? {
             let typed = ask(world.check(body)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
@@ -301,14 +405,15 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     termination::instances::grows(world, bodies.read(world))?;
     // Each copy the block reaches stands (`copies.rs`).
     for index in indices(0..count) {
-        if let Some(copy) = crate::features::copies::own_copy(member_at(index), world).await? {
+        if let Some(copy) = crate::features::copies::own_copy(member_at(index), ends, world).await?
+        {
             ask(copy).await?;
         }
     }
     for index in indices(0..count) {
         let member = member_at(index);
         if world.block.known(member).is_some() {
-            ask(StatedKnown(member)).await?;
+            ask(StatedKnown::at_end(member, ends)).await?;
         }
     }
     Ok(())
@@ -319,7 +424,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
 /// refuses the block.
 #[waits]
 pub fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
-    let definable = table::formers_definable(world).await?;
+    let definable = table::formers_definable(world, Ends(())).await?;
     match table::settle(world, told, definable.read(world)) {
         Ok(table) => Ok(Settled(world.tables.intern(table))),
         Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),
@@ -346,31 +451,27 @@ impl World<'_> {
     pub fn member_scope(&self, member: Member, defined: bool) -> Option<crate::holes::Scope> {
         let written = self.block.written(member)?;
         let clock = match defined {
-            false => Clock {
-                declared: member.index() as u32,
-                position: written.declared,
-            },
-            true => Clock {
-                declared: self.block.members().count() as u32,
-                position: written.defined,
-            },
+            false => Clock::of_type(member, written),
+            true => Clock::of_body(written),
         };
         Some(self.scope_where(Context::EMPTY, clock, member))
     }
 }
 
 /// The declaration of `member`, its body where it has one, with the
-/// source its terms are in.
+/// source its terms are in, read where the block is whole.
 #[waits]
 fn declared<'w, 'b>(
     member: Member,
+    ends: Ends,
     world: &'w World<'b>,
 ) -> Result<(Declaration, Source), Refusal> {
     let global = crate::values::Global {
         source: Source::Work,
         member,
     };
-    crate::member_facts::whole_declaration_of(global, crate::member_facts::MemberFact::Body, world)
+    let body = crate::member_facts::MemberFact::Body;
+    crate::member_facts::whole_declaration_of(Clock::whole(ends), global, body, world)
         .await?
         .map_err(|wrong| world.member_fault(member, wrong))?
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))
@@ -392,15 +493,12 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
 
 #[waits]
 pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
-    let written = world
-        .block
-        .written(member)
-        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
-    let clock = Clock {
-        declared: member.index() as u32,
-        position: written.declared,
-    };
+    let Declaring {
+        member,
+        declaration,
+        source,
+        clock,
+    } = *world.declarings.get(question.0);
     let type_ = asked(member, (declaration.type_(), source), clock);
     // A constructor's declared type says so to the rules that read it.
     let type_ = match declaration {
@@ -410,9 +508,10 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
                 member: former,
             };
             let signature = crate::member_facts::MemberFact::Signature;
-            let declared = crate::member_facts::whole_declaration_of(former, signature, world)
-                .await?
-                .map_err(|wrong| world.member_fault(member, wrong))?;
+            let declared =
+                crate::member_facts::whole_declaration_of(clock, former, signature, world)
+                    .await?
+                    .map_err(|wrong| world.member_fault(member, wrong))?;
             let Some((Declaration::Former { parameters, .. }, _)) = declared else {
                 return Err(world.member_fault(member, Wrong::Malformed));
             };
@@ -461,10 +560,7 @@ fn body_asked<'w, 'b>(
     let Declaration::Definition { type_, body } = declaration else {
         return Ok(None);
     };
-    let clock = Clock {
-        declared: world.block.members().count() as u32,
-        position: written.defined,
-    };
+    let clock = Clock::of_body(written);
     let reader = Reader {
         world,
         region: region().await,
@@ -501,18 +597,16 @@ fn body_asked<'w, 'b>(
 
 #[waits]
 pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
+    let Declaring {
+        member,
+        declaration,
+        source,
+        ..
+    } = *world.declarings.get(question.0);
     let Some(body_asked) = body_asked(member, (declaration, source), world).await? else {
         return Ok(());
     };
     let body_typed = ask(world.check(body_asked)).await?;
-    // The value the checker computes is a value form (`constants.rs`).
-    if body_asked.standing == Standing::Erased {
-        let here = Here::new(world, body_asked).in_run(region().await);
-        here.formed(body_asked.expected)
-            .await
-            .map_err(|wrong| here.refuse(wrong))?;
-    }
     let body = body_asked.term;
     let type_ = declaration.type_();
     let written = world
@@ -520,14 +614,7 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     // What its declared type reached is its question's answer again.
-    let declared = asked(
-        member,
-        (type_, source),
-        Clock {
-            declared: member.index() as u32,
-            position: written.declared,
-        },
-    );
+    let declared = asked(member, (type_, source), Clock::of_type(member, written));
     let declared_typed = ask(world.infer(declared)).await?;
     termination::member_ends(
         world,

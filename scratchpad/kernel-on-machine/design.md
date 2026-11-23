@@ -556,7 +556,8 @@ scope)`, interned.
     (); b: a = ()`), so a try that ran every signature first would wait
     for ever.
   - A reader of the member it checks never reads that member's facts:
-    waiting on its own `Body` would wait for ever. What it needs is a
+    waiting on its own `Body` would wait for ever. The clock says it
+    (Found writing the entries of a call, below). What it needs is a
     property of where it is asked, carried by the question. Whether a
     function is its member's whole body (`check_function`): the
     question holds the term that is its member's whole body
@@ -1135,12 +1136,30 @@ first mechanism of 8.4, `forms/entries.rs`).
 - **A rule read its own member's `Signature`** to learn whether the
   function type was a constructor's (`defaults_stand`); the property now
   travels in the question, `Asked::whole`, as the whole body did.
-- **The check that a constructor's field default does not run reads the
-  class of the constructor's own type**, which reads every constructor's
-  signature, its own among them, inside its own signature attempt: the
-  block is stuck (`elaboration/default_fields.lus`, `Kept`, `Found`;
-  `calls.lus` and `messages.lus`, `Tagged`). As positivity, it belongs at
-  the block's end; not moved yet.
+- **No rule of a member reads its own member's facts.** Every read of
+  the block in work goes through the reader's `Clock`, whose fields are
+  private: a declared type's clock does not declare its member, and no
+  body unfolds a definition of its own cycle, so neither reaches the
+  member's own `Signature` or `Body`. A read past what the clock shows of
+  a definition (a former's constructors) takes the clock too, and a
+  member the clock does not declare is not read. The clock where the
+  block is whole is made only from `Ends`, which the block's try and its
+  end hold (`features/block.rs`); the questions only the end asks
+  (`Positive`, `StatedKnown`, `Copied`) are made from it. Three checks
+  that needed the block whole moved to the end:
+  - what a check owes of a class in a declaration of a `type` that lacks
+    constructors at its clock (`World::declaring`: `Fits`, the defaults
+    of a function type, `Stated`, `Constructed`, a key's type): it is not
+    judged there, and the end asks the declaration again at the whole
+    clock, as the kernel of today judges such obligations once the
+    `type`s are whole (`count.rs`, `oblige`);
+  - what the checker computes (`Computed`, a call of a function the
+    checker runs, a `constant` binding), which reads the bodies of the
+    member's own cycle: the reading of each copy at the end, the
+    definition's own among them;
+  - the value of a definition that is no function (`formed`).
+  The one read past a member's clock left is the kind a function type
+  finds (`Clock::kind_found`), the open question below.
 - **A callee's type that is a function type only through a rule of
   computation** is not read as one by the checker in the core
   (`computation/polymorphic.lus`, `called`): it was `Malformed` before,

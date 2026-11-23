@@ -57,7 +57,16 @@ impl Feature for KnownNames {}
 /// That a member of the block in work has the shape of the name it is
 /// stated to be.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct StatedKnown(pub Member);
+pub struct StatedKnown(Member);
+
+impl StatedKnown {
+    /// The question of `member`, which the block's end asks.
+    pub(crate) fn at_end(member: Member, _: crate::features::block::Ends) -> StatedKnown {
+        StatedKnown(member)
+    }
+}
+
+impl crate::features::block::AtTheEnd for StatedKnown {}
 
 impl RuleValue for StatedKnown {
     fn id(self) -> ValueId {
@@ -88,11 +97,7 @@ pub(crate) fn stated_known<'w, 'b>(
     let reader = Reader {
         world,
         region: region().await,
-        // The whole block declared and defined.
-        clock: Clock {
-            declared: u32::MAX,
-            position: u32::MAX,
-        },
+        clock: Clock::whole(crate::features::block::Ends::of(question)),
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,

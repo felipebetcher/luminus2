@@ -411,6 +411,7 @@ fn mentioned<'w, 'b>(
 ) -> Result<Acting, Refusal> {
     let block = world.source(global.source);
     let declared = crate::member_facts::whole_declaration_of(
+        asked.clock,
         global,
         crate::member_facts::MemberFact::Signature,
         world,
@@ -495,7 +496,7 @@ fn used_once<'w, 'b>(
     (type_, context, mark): (Value, Context, Option<Class>),
     world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
-    let class = ask(world.property(Property::Class, type_, context, world.whole_clock()))
+    let class = ask(world.property(Property::Class, type_, context, asked.clock))
         .await
         .map_err(|refusal| world.placed(asked, refusal))?;
     Ok(TypeClass::of_word(class.0).marked(mark).known_used_once())
@@ -517,8 +518,7 @@ fn holding<'w, 'b>(
     (type_, context, mark): (Value, Context, Option<Class>),
     world: &'w World<'b>,
 ) -> Result<Holding, Refusal> {
-    let clock = world.whole_clock();
-    let class = ask(world.property(Property::Class, type_, context, clock))
+    let class = ask(world.property(Property::Class, type_, context, asked.clock))
         .await
         .map_err(|refusal| world.placed(asked, refusal))?;
     let class = TypeClass::of_word(class.0).marked(mark);
@@ -528,7 +528,7 @@ fn holding<'w, 'b>(
             code: false,
         });
     }
-    let code = ask(world.property(Property::Code, type_, context, clock))
+    let code = ask(world.property(Property::Code, type_, context, asked.clock))
         .await
         .map_err(|refusal| world.placed(asked, refusal))?;
     Ok(Holding {

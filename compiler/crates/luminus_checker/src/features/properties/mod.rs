@@ -478,9 +478,10 @@ impl World<'_> {
         OfType::new(self, asked, false)
     }
 
-    /// That `type_`, read where `at` is, fits `fit`.
+    /// That `type_`, read where `at` is, fits `fit`, read at `at`'s
+    /// clock.
     pub(crate) fn fits(&self, at: Asked, type_: Value, context: Context, fit: Fit) -> Fits {
-        let type_ = self.property(fit.property(), type_, context, self.whole_clock());
+        let type_ = self.property(fit.property(), type_, context, at.clock);
         Fits(self.properties.fitting.intern(Fitting {
             at: self.asked.intern(at),
             type_,
@@ -1850,6 +1851,11 @@ pub(crate) fn of_type<'w, 'b>(question: OfType, world: &'w World<'b>) -> Result<
 pub(crate) fn fits<'w, 'b>(question: Fits, world: &'w World<'b>) -> Result<(), Refusal> {
     let fitting = *world.properties.fitting.get(question.0);
     let at = world.asked(fitting.at);
+    // Of a declaration of a `type` that lacks constructors, judged where
+    // the block is whole, at its end.
+    if world.judged_at(at.clock).is_none() {
+        return Ok(());
+    }
     let answer = ask(fitting.type_)
         .await
         .map_err(|refusal| world.placed(at, refusal))?

@@ -143,7 +143,16 @@ impl Question for Constructed {
 /// every definition of the block is told: in a constructor's declaration
 /// it would read a body of its own cycle before the body is written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Positive(pub(crate) Member);
+pub struct Positive(Member);
+
+impl Positive {
+    /// The question of `member`, which the block's end asks.
+    pub(crate) fn at_end(member: Member, _: crate::features::block::Ends) -> Positive {
+        Positive(member)
+    }
+}
+
+impl crate::features::block::AtTheEnd for Positive {}
 
 impl luminus_rules::Value for Positive {
     fn id(self) -> ValueId {
@@ -216,18 +225,16 @@ impl ConstructorRead {
     }
 }
 
-/// The constructor `member`, of `declaration` in `source`, read.
+/// The constructor `member`, of `declaration` in `source`, read at
+/// `clock`.
 #[waits]
 fn constructor_read<'w, 'b>(
     member: Member,
-    (declaration, source): (Declaration, Source),
+    (declaration, source, clock): (Declaration, Source, Clock),
     world: &'w World<'b>,
 ) -> Result<ConstructorRead, Refusal> {
-    let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
-    let (Declaration::Constructor { type_, former, .. }, Some(written)) =
-        (declaration, block.written(member))
-    else {
+    let Declaration::Constructor { type_, former, .. } = declaration else {
         return Err(malformed());
     };
     let Some((
@@ -238,6 +245,7 @@ fn constructor_read<'w, 'b>(
         },
         former_source,
     )) = crate::member_facts::whole_declaration_of(
+        clock,
         crate::values::Global {
             source: crate::values::Source::Work,
             member: former,
@@ -249,10 +257,6 @@ fn constructor_read<'w, 'b>(
     .map_err(|wrong| world.member_fault(member, wrong))?
     else {
         return Err(malformed());
-    };
-    let clock = Clock {
-        declared: member.index() as u32,
-        position: written.declared,
     };
     let mut read = ConstructorRead {
         type_,
@@ -288,7 +292,7 @@ fn result_walk<'w, 'b>(read: &ConstructorRead, world: &'w World<'b>) -> Walk<'w,
                 .read(world)
                 .last()
                 .map_or(Context::EMPTY, |field| field.context),
-            clock: world.whole_clock(),
+            clock: read.clock,
             facts: crate::values::Values::NONE,
             standing: super::Standing::NONE,
             inside: None,
@@ -302,8 +306,18 @@ pub(crate) fn constructed<'w, 'b>(
     question: Constructed,
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
-    let read = constructor_read(member, (declaration, source), world).await?;
+    let Declaring {
+        member,
+        declaration,
+        source,
+        clock,
+    } = *world.declarings.get(question.0);
+    // What a constructor states of its fields reads the class of its own
+    // `type`: judged where the block is whole, at its end.
+    let Some(clock) = world.judged_at(clock) else {
+        return Ok(());
+    };
+    let read = constructor_read(member, (declaration, source, clock), world).await?;
     let (type_, fields, parameters) = (read.type_, read.fields, read.parameters);
     let refuse = move |term, wrong| world.fault(read.at(member, term), wrong);
     let here = Here::new(world, read.at(member, type_)).in_run(region().await);
@@ -325,14 +339,10 @@ pub(crate) fn constructed<'w, 'b>(
             if held.read(world)[at_field] {
                 continue;
             }
-            let class = ask(world.property(
-                Property::Class,
-                field.type_,
-                field.context,
-                world.whole_clock(),
-            ))
-            .await
-            .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
+            let class =
+                ask(world.property(Property::Class, field.type_, field.context, read.clock))
+                    .await
+                    .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
             if !TypeClass::of_word(class.0).proposition {
                 return Err(refuse(field.term, Wrong::NotHeldByProof));
             }
@@ -346,7 +356,7 @@ pub(crate) fn constructed<'w, 'b>(
                 Property::Class.of_part(field.mark),
                 field.type_,
                 field.context,
-                world.whole_clock(),
+                read.clock,
             ))
             .await
             .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
@@ -362,11 +372,13 @@ pub(crate) fn constructed<'w, 'b>(
 #[waits]
 pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
+    let clock = Clock::whole(crate::features::block::Ends::of(question));
     let global = crate::values::Global {
         source: crate::values::Source::Work,
         member,
     };
     let Some((declaration, source)) = crate::member_facts::whole_declaration_of(
+        clock,
         global,
         crate::member_facts::MemberFact::Body,
         world,
@@ -379,19 +391,15 @@ pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Resu
     if !matches!(declaration, Declaration::Constructor { .. }) {
         return Ok(());
     }
-    let read = constructor_read(member, (declaration, source), world).await?;
+    let read = constructor_read(member, (declaration, source, clock), world).await?;
     let fields = read.fields;
     let refuse = move |term, wrong| world.fault(read.at(member, term), wrong);
     for at_field in indices(0..fields.len()) {
         let field = fields.read(world)[at_field];
-        let positive = ask(world.property(
-            Property::Positive,
-            field.type_,
-            field.context,
-            world.whole_clock(),
-        ))
-        .await
-        .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
+        let positive =
+            ask(world.property(Property::Positive, field.type_, field.context, read.clock))
+                .await
+                .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
         if positive.0 == 0 {
             let field_index = Some(at_field as u32);
             return Err(refuse(

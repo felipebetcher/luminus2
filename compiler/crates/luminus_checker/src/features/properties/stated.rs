@@ -31,7 +31,7 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::block::Declaring;
 use crate::values::{Closure, Environment, Instance, Node, Refinements, Value};
-use crate::world::{Asked, Clock, Context, Wrong};
+use crate::world::{Asked, Context, Wrong};
 
 /// What the class of a member's declared type must bear out: the
 /// declaration `Declare` checks.
@@ -57,21 +57,20 @@ impl Question for Stated {
 
 #[waits]
 pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
+    let Declaring {
+        member,
+        declaration,
+        source,
+        clock,
+    } = *world.declarings.get(question.0);
     let block = world.block;
-    let Some(written) = block.written(member) else {
-        return Err(world.member_fault(member, Wrong::Malformed));
-    };
     let at = Asked {
         term: declaration.type_(),
         source,
         context: Context::EMPTY,
         expected: None,
         member,
-        clock: Clock {
-            declared: member.index() as u32,
-            position: written.declared,
-        },
+        clock,
         standing: crate::world::Standing::Erased,
         whole: None,
     };
@@ -89,7 +88,11 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
         .evaluate(source, Instance::OWN, Environment::EMPTY, at.term)
         .await;
     let type_ = type_.map_err(refuse)?;
-    let clock = world.whole_clock();
+    // What the class must bear out of a declaration of a `type` that lacks
+    // constructors is judged where the block is whole, at its end.
+    let Some(clock) = world.judged_at(clock) else {
+        return Ok(());
+    };
     if block.gives_proof(member) {
         let class = ask(world.property(Property::Class, type_, Context::EMPTY, clock))
             .await
@@ -178,7 +181,7 @@ fn passes_no_opened<'w, 'b>(
         context: Context::EMPTY,
         depth: 0,
     };
-    let clock = world.whole_clock();
+    let clock = at.clock;
     let binders = match world.source(closure.source).form(closure.term) {
         Form::FunctionType { binders, .. } => binders,
         _ => return Err(refuse(Wrong::Malformed)),
@@ -234,7 +237,7 @@ fn holds_opened<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     let property = Property::Holds(Sought::Opened);
-    let holds = ask(world.property(property, type_, context, world.whole_clock()))
+    let holds = ask(world.property(property, type_, context, at.clock))
         .await
         .map_err(|refusal| world.placed(at, refusal))?;
     Ok(holds.0 != 0)

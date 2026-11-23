@@ -130,7 +130,7 @@ use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
 use crate::features::{Here, never_built, weak_head};
 use crate::propositions::judgment_goal;
 use crate::values::{Global, Instance, Node, Value};
-use crate::world::{Asked, Context, Standing, Typed, Wrong};
+use crate::world::{Asked, Clock, Context, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it. Paths are
 /// ordered by what they are (`PathNode`), never by their handles.
@@ -1481,13 +1481,13 @@ fn facts_in<'w, 'b>(reader: Reader<'w, 'b>, context: Context) -> Result<Vec<Valu
 fn path_closed<'w, 'b>(
     world: &'w World<'b>,
     region: Region<'w>,
-    context: Context,
+    (clock, context): (Clock, Context),
     path: Option<Path>,
 ) -> Result<bool, Wrong> {
     match path {
         Some(path) => {
             world
-                .closed_variable(region, context, world.path_node(path).level)
+                .closed_variable(region, clock, context, world.path_node(path).level)
                 .await
         }
         None => Ok(false),
@@ -1762,14 +1762,9 @@ fn holds_mark<'w, 'b>(
     (type_, context): (Value, Context),
     world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
-    let holds = ask(world.property(
-        Property::Holds(Sought::Frame),
-        type_,
-        context,
-        world.whole_clock(),
-    ))
-    .await
-    .map_err(|refusal| world.placed(asked, refusal))?;
+    let holds = ask(world.property(Property::Holds(Sought::Frame), type_, context, asked.clock))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
     Ok(holds.0 != 0)
 }
 
@@ -1898,7 +1893,7 @@ fn judged<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     let property = Property::Judgment(judgment);
-    let alone = ask(world.property(property, type_, asked.context, world.whole_clock()))
+    let alone = ask(world.property(property, type_, asked.context, asked.clock))
         .await
         .map_err(|refusal| world.placed(asked, refusal))?;
     if Judged::of_word(alone.0).holds() {
@@ -1918,7 +1913,7 @@ fn judged<'w, 'b>(
             property,
             type_,
             context: asked.context,
-            clock: world.whole_clock(),
+            clock: asked.clock,
             facts: world.store.values(&facts),
             standing: Standings::NONE,
             inside: None,
@@ -1984,7 +1979,7 @@ pub(crate) fn looks_at<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Uses, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
-    let constant = path_closed(world, here.region, asked.context, path)
+    let constant = path_closed(world, here.region, (asked.clock, asked.context), path)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     if asked.standing != Standing::Runs
@@ -2019,6 +2014,7 @@ pub(crate) fn branch_binders<'w, 'b>(
     let mut ended = false;
     let declared = match constructor {
         Some(constructor) => crate::member_facts::whole_declaration_of(
+            asked.clock,
             constructor,
             crate::member_facts::MemberFact::Signature,
             world,

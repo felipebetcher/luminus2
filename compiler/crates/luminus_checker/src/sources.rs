@@ -113,6 +113,11 @@ impl<'w> Frozen<'w> {
         self.block.written(member)
     }
 
+    pub(crate) fn constructors(self, former: Member) -> &'w [Member] {
+        use luminus_terms::Read as _;
+        self.block.constructors(former)
+    }
+
     pub(crate) fn gives_proof(self, member: Member) -> bool {
         self.block.gives_proof(member)
     }

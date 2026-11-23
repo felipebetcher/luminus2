@@ -672,7 +672,7 @@ impl Here<'_, '_> {
                 );
             }
             let wholes = world
-                .taken_from(region, refinements, level)
+                .taken_from(region, self.asked.clock, refinements, level)
                 .await
                 .map_err(refuse)?;
             for &whole in wholes {
@@ -733,7 +733,7 @@ pub(crate) fn mentioned<'w, 'b>(
         )
         && !block
             .termination(global.member)
-            .is_some_and(|termination| termination.closed < here.asked.clock.position);
+            .is_some_and(|termination| here.asked.clock.closes(termination.closed));
     if of_cycle {
         reaching.add_reached(
             world,

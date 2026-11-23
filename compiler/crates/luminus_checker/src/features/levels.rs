@@ -17,7 +17,7 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::block::Declaring;
 use crate::values::{Environment, Instance, Node, Refinements, Source};
-use crate::world::{Asked, Clock, Context, Wrong};
+use crate::world::{Asked, Context, Wrong};
 
 pub struct Levels;
 impl Feature for Levels {}
@@ -47,12 +47,14 @@ impl Question for FieldsFit {
 
 #[waits]
 pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
-    let block = world.block;
+    let Declaring {
+        member,
+        declaration,
+        source,
+        clock,
+    } = *world.declarings.get(question.0);
     let malformed = move || world.member_fault(member, Wrong::Malformed);
-    let (Declaration::Constructor { type_, former, .. }, Some(written)) =
-        (declaration, block.written(member))
-    else {
+    let Declaration::Constructor { type_, former, .. } = declaration else {
         return Err(malformed());
     };
     let Some((
@@ -63,6 +65,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
         },
         former_source,
     )) = crate::member_facts::whole_declaration_of(
+        clock,
         crate::values::Global {
             source: crate::values::Source::Work,
             member: former,
@@ -74,10 +77,6 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     .map_err(|wrong| world.member_fault(member, wrong))?
     else {
         return Err(malformed());
-    };
-    let clock = Clock {
-        declared: member.index() as u32,
-        position: written.declared,
     };
     let at = move |term, context| Asked {
         term,

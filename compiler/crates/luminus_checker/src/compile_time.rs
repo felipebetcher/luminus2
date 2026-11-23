@@ -25,7 +25,7 @@ use luminus_terms::{Class, Declaration, Form, Known};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Value};
-use crate::world::{Bound, Context, Wrong};
+use crate::world::{Bound, Clock, Context, Wrong};
 use luminus_rules::{Chain, InRun, Region, waits};
 
 /// Whether a binder of `type_`, read by `reader`, is chosen at compile
@@ -60,6 +60,7 @@ impl World<'_> {
     pub(crate) fn closed_variable<'w>(
         &'w self,
         region: Region<'w>,
+        clock: Clock,
         context: Context,
         level: u32,
     ) -> Result<bool, Wrong> {
@@ -76,17 +77,17 @@ impl World<'_> {
         if value != self.store.variable(level) {
             let names = region.freeze(&self.named(value).await?);
             for &name in names {
-                if !self.closed_variable(region, context, name).await? {
+                if !self.closed_variable(region, clock, context, name).await? {
                     return Ok(false);
                 }
             }
             return Ok(true);
         }
         let wholes = self
-            .taken_from(region, self.refinements(context), level)
+            .taken_from(region, clock, self.refinements(context), level)
             .await?;
         for &whole in wholes {
-            if self.closed_variable(region, context, whole).await? {
+            if self.closed_variable(region, clock, context, whole).await? {
                 return Ok(true);
             }
         }
@@ -98,11 +99,12 @@ impl World<'_> {
     pub(crate) fn all_closed<'w>(
         &'w self,
         region: Region<'w>,
+        clock: Clock,
         context: Context,
         levels: &'w [u32],
     ) -> Result<bool, Wrong> {
         for &level in levels {
-            if !self.closed_variable(region, context, level).await? {
+            if !self.closed_variable(region, clock, context, level).await? {
                 return Ok(false);
             }
         }
@@ -112,22 +114,21 @@ impl World<'_> {
 
 /// Whether the checker computes `value`, the subject of a branch read by
 /// `reader`, in each copy: it comes to a constructor, or stops only at
-/// constants of the definition.
+/// constants of the definition. It is read at the reader's clock, as
+/// everything its member's check reads: a call of a definition of the
+/// member's own cycle is read as written there (`language/syntax.md`,
+/// When a definition unfolds).
 #[waits]
 pub(crate) fn decided<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<bool, Wrong> {
     let world = reader.world;
-    let whole = Reader {
-        clock: world.whole_clock(),
-        ..reader
-    };
-    let value = whole.weak_head(value).await?;
+    let value = reader.weak_head(value).await?;
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
     let names = reader.freeze(&world.named(value).await?);
     Ok(!names.is_empty()
         && world
-            .all_closed(reader.region, reader.context, names)
+            .all_closed(reader.region, reader.clock, reader.context, names)
             .await?)
 }
 
@@ -143,12 +144,8 @@ pub(crate) fn value_form<'w, 'b>(
     let world = reader.world;
     let store = &world.store;
     let context = reader.context;
-    // Every definition of the block unfolds: a copy is computed where the
-    // block is whole.
-    let reader = Reader {
-        clock: world.whole_clock(),
-        ..reader
-    };
+    // A copy is computed where the block is whole: the reader is the
+    // block's end's, or a copy's (`copies.rs`).
     let mut stack = Chain::EMPTY.with(reader, (value, type_));
     while let Some(((value, type_), rest)) = stack.pop() {
         stack = rest;
@@ -253,8 +250,10 @@ pub(crate) fn value_form<'w, 'b>(
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
                 let names = reader.freeze(&world.named(value).await?);
-                let constants =
-                    !names.is_empty() && world.all_closed(reader.region, context, names).await?;
+                let constants = !names.is_empty()
+                    && world
+                        .all_closed(reader.region, reader.clock, context, names)
+                        .await?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;
                 }

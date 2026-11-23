@@ -100,7 +100,8 @@ pub(crate) fn infer_function_type<'w, 'b>(
         }
         if matches!(kind, Kinded::Waits(_)) && !binder_runs {
             binder_runs = binder.mark == Some(Class::Tracked) || {
-                let class = world.property(Property::Class, type_, context, world.whole_clock());
+                let clock = crate::world::Clock::kind_found();
+                let class = world.property(Property::Class, type_, context, clock);
                 let class = TypeClass::of_word(ask(class).await?.0);
                 class.marked(binder.mark).known_used_once()
             };
@@ -113,11 +114,19 @@ pub(crate) fn infer_function_type<'w, 'b>(
             let chosen = chosen_type(reader, type_)
                 .await
                 .map_err(|wrong| here.refuse(wrong))?;
+            // Of a declaration of a `type` that lacks constructors, no
+            // binder is read to run, which refuses nothing: the block's end
+            // asks the declaration again where the block is whole.
             let mut runs = !chosen;
             if runs {
-                let class = world.property(Property::Class, type_, context, world.whole_clock());
-                let class = TypeClass::of_word(ask(class).await?.0);
-                runs = class.marked(binder.mark) != TypeClass::GHOST;
+                runs = match world.judged_at(asked.clock) {
+                    Some(clock) => {
+                        let class = world.property(Property::Class, type_, context, clock);
+                        let class = TypeClass::of_word(ask(class).await?.0);
+                        class.marked(binder.mark) != TypeClass::GHOST
+                    }
+                    None => false,
+                };
             }
             running.note(world, runs);
         }
@@ -183,7 +192,8 @@ fn kind_found<'w, 'b>(
     let kind = if let Node::Sort { .. } = world.store.node(result) {
         Kind::Erased
     } else {
-        let class = world.property(Property::Class, result, context, world.whole_clock());
+        let clock = crate::world::Clock::kind_found();
+        let class = world.property(Property::Class, result, context, clock);
         let class = TypeClass::of_word(ask(class).await?.0);
         let ghost = class.in_program == Answer::No && class.used_once == Answer::No;
         match ghost && !binder_runs {
@@ -228,6 +238,12 @@ fn defaults_stand<'w, 'b>(
     (defaulted, erased, result, context): (Array<Defaulted>, bool, Value, Context),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
+    // Of a declaration of a `type` that lacks constructors, judged where
+    // the block is whole, at its end: a constructor's fields run as the
+    // class of its own `type` says.
+    if world.judged_at(asked.clock).is_none() {
+        return Ok(());
+    }
     // The defaults on a constructor's parameters are its former's.
     let parameters = match asked.whole_is() {
         Some(crate::world::WholeIs::ConstructorType { parameters }) => Some(parameters as usize),
@@ -622,13 +638,6 @@ pub(crate) fn infer_application<'w, 'b>(
         result,
     };
     let parts = event(asked, (parts, Event::Call(call)), world).await?;
-    // A call of a function the checker runs gives a value form where code
-    // runs (`constants.rs`).
-    if kind == Kind::Checked && asked.standing == Standing::Runs {
-        here.formed(Some(result))
-            .await
-            .map_err(|wrong| here.refuse(wrong))?;
-    }
     answer(asked, (parts, result), world).await
 }
 
@@ -718,8 +727,10 @@ fn builds<'w, 'b>(
     let (global, _) = here
         .reader()
         .global(source, crate::values::Instance::OWN, target, site);
+    let clock = here.asked.clock;
     let read = move |member| {
         whole_declaration_of(
+            clock,
             crate::values::Global {
                 source: global.source,
                 member,

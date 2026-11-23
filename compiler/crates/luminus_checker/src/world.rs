@@ -33,6 +33,11 @@ pub struct World<'b> {
     pub(crate) told_members: Interned<Option<(Declaration, crate::values::Source)>>,
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
+    /// The last constructor of the block in work, where it has one, and
+    /// where it is written: a clock that does not declare it reads the
+    /// declarations of a `type` that lacks constructors
+    /// (`World::declaring`).
+    last_constructor: Option<(Member, luminus_terms::Written)>,
     /// Whether the block's question is the checker's or the elaborator's:
     /// the block's facts are its.
     elaborating: bool,
@@ -131,8 +136,15 @@ impl<'b> World<'b> {
     /// `elaborating`: what it reads as it is made (the rules of
     /// computation) is read as the block in work is.
     fn made(block: &'b Block, order: luminus_rules::Order, elaborating: bool) -> World<'b> {
+        let frozen = crate::sources::Frozen::of(block);
+        let last_constructor = frozen
+            .members()
+            .filter_map(|former| frozen.constructors(former).last().copied())
+            .max_by_key(|constructor| constructor.index())
+            .and_then(|constructor| Some((constructor, frozen.written(constructor)?)));
         let mut world = World {
-            block: crate::sources::Frozen::of(block),
+            block: frozen,
+            last_constructor,
             elaborating,
             declarations: Filled::new(),
             told_members: Interned::new(),
@@ -178,6 +190,28 @@ impl<'b> World<'b> {
             true => levels_told(ElaborateBlock(self.order)),
             false => levels_told(self.admitting()),
         }
+    }
+
+    /// Whether `clock` reads the declarations of a `type` of the block in
+    /// work that lacks constructors: what a check owes of a class there
+    /// is judged where the block is whole, at its end, which asks the
+    /// declaration again (`features/block.rs`, `Ends`). The class of a
+    /// `type` read before its last constructor is the least its fields
+    /// allow so far (`properties/mod.rs`, `Shape::Ahead`), which is no
+    /// verdict. Only the declaration of a former or a constructor stands
+    /// at such a clock: a block lays its `type`s before its definitions.
+    pub(crate) fn declaring(&self, clock: Clock) -> bool {
+        self.last_constructor
+            .is_some_and(|(constructor, written)| !clock.declares(constructor, written))
+    }
+
+    /// The clock a check of a class asked at `clock` is judged at, where
+    /// it is judged there: none where `clock` reads the declarations of a
+    /// `type` that lacks constructors, where the check is owed to the
+    /// block's end, which asks the declaration again where the block is
+    /// whole (`World::declaring`).
+    pub(crate) fn judged_at(&self, clock: Clock) -> Option<Clock> {
+        (!self.declaring(clock)).then_some(clock)
     }
 
     /// Whether the block's question is the elaborator's.
@@ -534,10 +568,86 @@ pub struct ContextNode {
 /// Where in the block a term is read: the members it sees declared and
 /// the position of the clock (`language/syntax.md`, Termination), which
 /// says which definitions of the block unfold.
+///
+/// A member's work reads the block at its own clock: its declared type
+/// where the members before it are declared, its body where it is
+/// defined. Neither sees the member's own facts before they are told: the
+/// clock of a declared type does not declare its member, and no body
+/// unfolds a definition of its own cycle. Only the block's end reads the
+/// block whole (`Ends`), once every member's facts are told; and the kind
+/// a function type finds, which waits on its own block
+/// (`Clock::kind_found`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Clock {
-    pub(crate) declared: u32,
-    pub(crate) position: u32,
+    declared: u32,
+    position: u32,
+}
+
+impl Clock {
+    /// The clock of `member`'s declared type, written at `written`: the
+    /// members before it are declared.
+    pub(crate) fn of_type(member: Member, written: luminus_terms::Written) -> Clock {
+        Clock {
+            declared: member.index() as u32,
+            position: written.declared,
+        }
+    }
+
+    /// The clock of a body written at `written`: every member is
+    /// declared.
+    pub(crate) fn of_body(written: luminus_terms::Written) -> Clock {
+        Clock {
+            declared: u32::MAX,
+            position: written.defined,
+        }
+    }
+
+    /// The clock of the words of a fault, which read every declaration
+    /// with no wait and unfold nothing of the block.
+    pub(crate) const WORDS: Clock = Clock {
+        declared: u32::MAX,
+        position: 0,
+    };
+
+    /// The clock where the block is whole: every `type` has its
+    /// constructors and every definition its body. Only the block's end
+    /// holds it.
+    pub(crate) fn whole(_: crate::features::block::Ends) -> Clock {
+        Clock {
+            declared: u32::MAX,
+            position: u32::MAX,
+        }
+    }
+
+    /// The clock a kind that waits on a hole is found at, where the block
+    /// is whole. A field of a constructor of a `type` may read the class
+    /// of its own `type` there, which reads the constructor's own
+    /// declaration: whether such a kind is found where the block is whole
+    /// or otherwise is open (`scratchpad/kernel-on-machine/design.md`, A
+    /// signature waits on itself through the kind of a function type).
+    pub(crate) const fn kind_found() -> Clock {
+        Clock {
+            declared: u32::MAX,
+            position: u32::MAX,
+        }
+    }
+
+    /// Whether a member written at `written`, the member `member`, is
+    /// declared on the clock.
+    pub(crate) fn declares(self, member: Member, written: luminus_terms::Written) -> bool {
+        (member.index() as u32) < self.declared && written.declared <= self.position
+    }
+
+    /// Whether a `type` defined at `defined` has its constructors on the
+    /// clock.
+    pub(crate) fn defines(self, defined: u32) -> bool {
+        defined <= self.position
+    }
+
+    /// Whether a cycle closed at `closed` is whole on the clock.
+    pub(crate) fn closes(self, closed: u32) -> bool {
+        closed < self.position
+    }
 }
 
 impl Asked {
@@ -1106,6 +1216,7 @@ impl World<'_> {
     pub(crate) fn taken_from<'w>(
         &'w self,
         region: luminus_rules::Region<'w>,
+        clock: Clock,
         refinements: Refinements,
         level: u32,
     ) -> Result<&'w [u32], Wrong> {
@@ -1120,13 +1231,13 @@ impl World<'_> {
                 Node::Rigid {
                     global, arguments, ..
                 } => {
-                    let parameters = match self.declaration_whole(region, global).await? {
+                    let parameters = match self.declaration_whole(region, clock, global).await? {
                         Some((Declaration::Constructor { former, .. }, _)) => {
                             let former = crate::values::Global {
                                 source: global.source,
                                 member: former,
                             };
-                            match self.declaration_whole(region, former).await? {
+                            match self.declaration_whole(region, clock, former).await? {
                                 Some((Declaration::Former { parameters, .. }, _)) => {
                                     parameters as usize
                                 }
@@ -1196,15 +1307,6 @@ impl World<'_> {
                 .map(|index| binders.get(index).mark)
                 .collect(),
             _ => Vec::new(),
-        }
-    }
-
-    /// The clock where the block is whole: a class is judged where every
-    /// `type` has its constructors and every definition its body.
-    pub(crate) fn whole_clock(&self) -> Clock {
-        Clock {
-            declared: self.block.members().count() as u32,
-            position: u32::MAX,
         }
     }
 

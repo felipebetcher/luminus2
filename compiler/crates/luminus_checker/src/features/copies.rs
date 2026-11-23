@@ -22,11 +22,13 @@
 //! **Its own reading.** Each definition of the block in work that runs
 //! is asked at its own binders, each instance binder a variable no
 //! program gives (`Bound::Constant`). There a layout stuck only at
-//! such variables waits for the copies, which give them values; what the
-//! checker computes was judged where the term was checked
-//! (`constants.rs`), so only the copies it reaches and the layouts are
-//! asked. A copy it reaches that does not stand is `CopyFails` at the
-//! call that demanded it, in the member the block holds.
+//! such variables waits for the copies, which give them values. What the
+//! checker computes is computed there as at any copy, where the block is
+//! whole: a `constant` binding, the argument of a key and a call of a
+//! function the checker runs come to value forms, stopped only at the
+//! instance binders (`constants.rs`). A copy it reaches that does not
+//! stand is `CopyFails` at the call that demanded it, in the member the
+//! block holds.
 //!
 //! **The reading** walks the parts of the body that run, as evaluation
 //! reads them under the copy's values, on a stack (`Form::parts_as`
@@ -36,9 +38,10 @@
 //!   function that runs, a binding of a sequence), has a layout
 //!   (`layout.rs`): laid out, or stuck only at instance binders not given,
 //!   or at a call through one (`NoLayout`, LUS6002);
-//! - at a copy, the argument of an instance binder at a call that runs,
-//!   a `constant` binding and a call of a function the checker runs come
-//!   to value forms (`compile_time::value_form`);
+//! - the argument of a key at a call that runs, at a copy the argument
+//!   of any instance binder, a `constant` binding and a call of a
+//!   function the checker runs come to value forms
+//!   (`compile_time::value_form`);
 //! - a call of a definition that runs whose instance arguments are
 //!   value forms naming no variable asks that copy;
 //! - a call of a declared function erases at the copy no binder that is
@@ -77,7 +80,7 @@ use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
 use crate::layout::{Inside, layout_answered};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
-use crate::world::{Asked, Context, Standing, Variable, Wrong};
+use crate::world::{Asked, Clock, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
 impl Feature for Copies {}
@@ -95,6 +98,8 @@ impl luminus_rules::Value for Copied {
         Copied(Value(Handle::of(id)))
     }
 }
+
+impl crate::features::block::AtTheEnd for Copied {}
 
 impl Question for Copied {
     type Answer = ();
@@ -125,10 +130,10 @@ fn copy_of(
 /// the source its terms are in.
 #[waits]
 fn runs<'w, 'b>(
-    global: Global,
+    (clock, global): (Clock, Global),
     world: &'w World<'b>,
 ) -> Result<Result<Option<(Term, Source)>, Wrong>, Refusal> {
-    let declared = whole_declaration_of(global, MemberFact::Body, world).await?;
+    let declared = whole_declaration_of(clock, global, MemberFact::Body, world).await?;
     let Ok(Some((Declaration::Definition { body, .. }, source))) = declared else {
         return Ok(declared.map(|_| None));
     };
@@ -168,18 +173,20 @@ struct Reading {
     source: Source,
     instance: Instance,
     member: Member,
+    /// Where the block is whole: a copy is computed at its end.
+    clock: Clock,
 }
 
 impl Reading {
     /// The question a fault of `term`, read in `context`, is placed at.
-    fn at(self, world: &World<'_>, term: Term, context: Context) -> Asked {
+    fn at(self, term: Term, context: Context) -> Asked {
         Asked {
             term,
             source: self.source,
             context,
             expected: None,
             member: self.member,
-            clock: world.whole_clock(),
+            clock: self.clock,
             standing: Standing::Runs,
             whole: None,
         }
@@ -354,11 +361,19 @@ fn waits_for_copies<'w, 'b>(
         Node::Waits {
             head: Head::Variable(level),
             ..
-        } => world.closed_variable(reader.region, context, level).await?,
+        } => {
+            world
+                .closed_variable(reader.region, reader.clock, context, level)
+                .await?
+        }
         _ => false,
     };
     let names = reader.freeze(&world.named(type_).await?);
-    Ok(through || !names.is_empty() && world.all_closed(reader.region, context, names).await?)
+    Ok(through
+        || !names.is_empty()
+            && world
+                .all_closed(reader.region, reader.clock, context, names)
+                .await?)
 }
 
 /// Whether `value` names variables, read in `context`, and each is closed.
@@ -366,11 +381,11 @@ fn waits_for_copies<'w, 'b>(
 fn named_closed<'w, 'b>(
     world: &'w World<'b>,
     region: Region<'w>,
-    context: Context,
+    (clock, context): (Clock, Context),
     value: Value,
 ) -> Result<bool, Wrong> {
     let names = region.freeze(&world.named(value).await?);
-    Ok(!names.is_empty() && world.all_closed(region, context, names).await?)
+    Ok(!names.is_empty() && world.all_closed(region, clock, context, names).await?)
 }
 
 /// The function type of a callee, at its weak head `callee`: of the
@@ -429,7 +444,7 @@ fn argument_chosen<'w, 'b>(
     let before = before.read(here.world);
     let type_ = reader.binder_type(closure, &before[..index]).await?;
     let chosen = key || chosen_type(reader, type_).await?;
-    if chosen && !own {
+    if chosen && (key || !own) {
         value_form(here.reader(), before[index], Some(type_)).await?;
     }
     Ok((type_, chosen))
@@ -557,7 +572,8 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         [Elimination::Apply(arguments)] => store.list(arguments),
         _ => return Err(world.block_fault(None, Wrong::Malformed)),
     };
-    let Some((body, source)) = runs(global, world)
+    let clock = Clock::whole(crate::features::block::Ends::of(question));
+    let Some((body, source)) = runs((clock, global), world)
         .await?
         .map_err(|wrong| world.block_fault(None, wrong))?
     else {
@@ -586,6 +602,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
             Source::Work | Source::Written => global.member,
             Source::Imported(_) => Member::of_index(0),
         },
+        clock,
     };
     let region = region().await;
     // The binders, each at the copy and as declared, where its class may
@@ -595,7 +612,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     let mut erased: Array<u32> = Array::new();
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
-        let here = Here::new(world, reading.at(world, binder.type_, context)).in_run(region);
+        let here = Here::new(world, reading.at(binder.type_, context)).in_run(region);
         let (type_, declared_type, chosen) = reading
             .binder_at_copy(here, (context, declared), binder.type_)
             .await
@@ -632,7 +649,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     let mut parts = Array::of([(inside, context)], world);
     while let Some(&(term, context)) = parts.read(world).last() {
         parts = parts.prefix(parts.len() - 1);
-        let here = Here::new(world, reading.at(world, term, context)).in_run(region);
+        let here = Here::new(world, reading.at(term, context)).in_run(region);
         walked().await;
         match block.form(term) {
             Form::Function {
@@ -647,8 +664,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let mut inner = context;
                 for index in indices(0..binders.len()) {
                     let binder = binders.get(index);
-                    let here =
-                        Here::new(world, reading.at(world, binder.type_, inner)).in_run(region);
+                    let here = Here::new(world, reading.at(binder.type_, inner)).in_run(region);
                     let type_ = reading
                         .evaluate(here, inner, binder.type_)
                         .await
@@ -709,12 +725,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     Kind::Runs => {}
                     // A call of a function the checker runs is computed.
                     Kind::Checked => {
-                        if !own {
-                            reading
-                                .call_formed(here, context, term)
-                                .await
-                                .map_err(|wrong| here.refuse(wrong))?;
-                        }
+                        reading
+                            .call_formed(here, context, term)
+                            .await
+                            .map_err(|wrong| here.refuse(wrong))?;
                         continue;
                     }
                     // A call of an erased or a tracked function is no code.
@@ -728,8 +742,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         parts = parts.with((argument, context), world);
                         continue;
                     }
-                    let here =
-                        Here::new(world, reading.at(world, argument, context)).in_run(region);
+                    let here = Here::new(world, reading.at(argument, context)).in_run(region);
                     let (key, mark) = binder_of(world, closure, index);
                     let before = values.prefix(index + 1);
                     let (type_, chosen) =
@@ -750,14 +763,14 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let Some(named) = named else {
                     continue;
                 };
-                let declaration = whole_declaration_of(named.0, MemberFact::Body, world)
+                let declaration = whole_declaration_of(clock, named.0, MemberFact::Body, world)
                     .await?
                     .map_err(|wrong| world.fault(here.asked, wrong))?;
                 let runs_named = match declaration {
                     Some((Declaration::Definition { .. }, _))
                         if instances.read(world).iter().any(Option::is_some) =>
                     {
-                        runs(named.0, world)
+                        runs((clock, named.0), world)
                             .await?
                             .map_err(|wrong| world.fault(here.asked, wrong))?
                             .is_some()
@@ -861,7 +874,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     .map(|(constructor, _, arguments)| (constructor, Array::of(arguments, world)));
                 let declared = match rigid {
                     Some((constructor, ..)) => {
-                        whole_declaration_of(constructor, MemberFact::Signature, world)
+                        whole_declaration_of(clock, constructor, MemberFact::Signature, world)
                             .await?
                             .map_err(refuse)?
                     }
@@ -882,7 +895,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     }
                     continue;
                 }
-                let closed = named_closed(world, region, context, value)
+                let closed = named_closed(world, region, (clock, context), value)
                     .await
                     .map_err(|wrong| here.refuse(wrong))?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
@@ -897,7 +910,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let mut cursor = statements.start().word();
                 while let Some((statement, next)) = statements.read(statements.at(cursor)) {
                     cursor = next.word();
-                    let here = Here::new(world, reading.at(world, term, inner)).in_run(region);
+                    let here = Here::new(world, reading.at(term, inner)).in_run(region);
                     let reader = here.reader_in(inner);
                     match statement {
                         SequenceStatement::Bind {
@@ -907,20 +920,16 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                             value,
                             ..
                         } => {
-                            let here =
-                                Here::new(world, reading.at(world, type_, inner)).in_run(region);
+                            let here = Here::new(world, reading.at(type_, inner)).in_run(region);
                             let (declared, bound) = reading
                                 .bound_read(here, inner, (type_, value))
                                 .await
                                 .map_err(|wrong| here.refuse(wrong))?;
                             if constant {
-                                if !own {
-                                    let at = Here::new(world, reading.at(world, value, inner))
-                                        .in_run(region);
-                                    value_form(at.reader(), bound, Some(declared))
-                                        .await
-                                        .map_err(|wrong| at.refuse(wrong))?;
-                                }
+                                let at = Here::new(world, reading.at(value, inner)).in_run(region);
+                                value_form(at.reader(), bound, Some(declared))
+                                    .await
+                                    .map_err(|wrong| at.refuse(wrong))?;
                                 inner = world.bind_variable(
                                     inner,
                                     (declared, Some(bound)),
@@ -965,9 +974,14 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                             });
                             let known = match rigid {
                                 Some((global, arguments)) => {
-                                    match whole_declaration_of(global, MemberFact::Signature, world)
-                                        .await?
-                                        .map_err(|wrong| world.fault(here.asked, wrong))?
+                                    match whole_declaration_of(
+                                        clock,
+                                        global,
+                                        MemberFact::Signature,
+                                        world,
+                                    )
+                                    .await?
+                                    .map_err(|wrong| world.fault(here.asked, wrong))?
                                     {
                                         Some((Declaration::Constructor { number, .. }, _)) => {
                                             Some((number, arguments))
@@ -1007,7 +1021,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                     break;
                                 }
                                 None => {
-                                    let closed = named_closed(world, region, inner, taken)
+                                    let closed = named_closed(world, region, (clock, inner), taken)
                                         .await
                                         .map_err(|wrong| here.refuse(wrong))?;
                                     for branch in
@@ -1060,13 +1074,14 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
 #[waits]
 pub(crate) fn own_copy<'w, 'b>(
     member: Member,
+    ends: crate::features::block::Ends,
     world: &'w World<'b>,
 ) -> Result<Option<Copied>, Refusal> {
     let global = Global {
         source: Source::Work,
         member,
     };
-    let Some((body, source)) = runs(global, world)
+    let Some((body, source)) = runs((Clock::whole(ends), global), world)
         .await?
         .map_err(|wrong| world.member_fault(member, wrong))?
     else {

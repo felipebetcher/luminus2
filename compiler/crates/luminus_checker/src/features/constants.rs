@@ -36,7 +36,11 @@
 //! a constructor with its fields in the program, a tuple, a number, a
 //! function, a type, the name of a definition, a static address and an
 //! address at an offset of value forms, read where every definition of the
-//! block unfolds, as a copy is computed.
+//! block unfolds, as a copy is computed. That reads the bodies of the
+//! member's own cycle, so it is judged at the block's end, by the reading
+//! of each copy, the definition's own among them (`copies.rs`); the value
+//! of a definition that is no function, by the end itself
+//! (`block.rs`).
 //!
 //! **Where paths meet** (`sequences.rs`, and the call of a join point in
 //! `functions.rs`). The head of a loop, a join point that calls itself by
@@ -118,7 +122,7 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
         }
         let context = asked.context;
         let closed = world
-            .closed_variable(region, context, level)
+            .closed_variable(region, asked.clock, context, level)
             .await
             .map_err(|wrong| here.refuse(wrong))?;
         if closed {
@@ -143,9 +147,5 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
             ));
         }
     }
-    let type_ = world.answer(typed).type_;
-    here.formed(Some(type_))
-        .await
-        .map_err(|wrong| here.refuse(wrong))?;
     Ok(())
 }
