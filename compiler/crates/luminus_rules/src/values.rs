@@ -183,6 +183,23 @@ impl Cell {
     pub fn is_hole(self) -> bool {
         self.kind() == CellKind::Hole
     }
+
+    /// The cell as a hole, where it is one.
+    pub fn hole(self) -> Option<Hole> {
+        self.is_hole().then_some(Hole(self))
+    }
+}
+
+/// A cell that is a hole: what a read of a hole's value, settled or as it
+/// is, and a wait on a hole filled name, so none of them can name a cell
+/// that holds nothing and wait on it for ever.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Hole(Cell);
+
+impl Hole {
+    pub fn cell(self) -> Cell {
+        self.0
+    }
 }
 
 impl Value for Cell {
