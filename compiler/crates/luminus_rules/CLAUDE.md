@@ -19,8 +19,7 @@ What a feature is written against, and all it sees of the engine:
   which decides the value a hole is settled at: a language declares one
   with `equation`)
   and `Fact` (what it holds, and where it is read
-  whole, the value it starts from, and its order, by which a space
-  freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
+  whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins, when it is final and whether it holds a hole, given the
   language's shared state: a fact's value may be a handle to what is
   interned there by its content.

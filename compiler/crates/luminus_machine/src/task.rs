@@ -376,6 +376,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     None => None,
                 },
                 Verb::Open(..) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
+                // A body a trial took answers its attempt only from the
+                // attempt: it waits until the trial is kept, or, failed,
+                // gives it back as it was (Machine.v `answering`).
+                Verb::Close(_) => match task.openings.last() {
+                    Some(Opening::Attempt { space, .. }) if *space != task.space => {
+                        Some(Wait::Answering)
+                    }
+                    _ => None,
+                },
                 _ => None,
             },
         }
@@ -1574,14 +1583,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// An attempt of the task opens a space: its body runs in it, at the
     /// next place, and the task as it was waits for it (Machine.v
-    /// `attempted`).
+    /// `attempted`). An attempt of a later stage never steps here: it waits
+    /// as an opener (`waits`), and its frame opens it as a trial
+    /// (`choosing.rs`, `open_trial`).
     fn open(&mut self, id: TaskId, order: luminus_rules::Order) {
         let task = self.task(id);
-        assert_eq!(
-            task.context.stage,
-            Stage::PROPAGATION,
-            "an attempt of a later stage opens a trial, not built yet"
-        );
         let (context, around) = (task.context, task.space);
         let try_ = self.is_block(self.frame_of(around))
             && self.names.open_count(context.open) == 1

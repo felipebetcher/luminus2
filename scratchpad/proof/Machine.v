@@ -1478,15 +1478,16 @@ Definition waited (m : machine) g : list (nat * met) :=
                      | _, _ => [] end) (filter (fun h => within m (gid h) g) (groups m)).
 
 (* The fact read whole that [t], inside [g], waits to read, with the
-   group that freezes it: of the groups on [t]'s line inside [g], the
-   innermost on whose line to its frame it is told; or the hole whose
-   settled value [t] waits to read, with the innermost such group on
-   whose line to its frame it was made, where that group's view leads it
-   to a value. A hole's values only grow, as a fact read whole does: the
-   values its equations hold equal (`settled_value`). *)
+   group that freezes it: of the groups on [t]'s line inside [g] but
+   rounds, the innermost on whose line to its frame it is told; or the
+   hole whose settled value [t] waits to read, with the innermost such
+   group on whose line to its frame it was made, where that group's view
+   leads it to a value. A round never freezes: its run may start again.
+   A hole's values only grow, as a fact read whole does: the values its
+   equations hold equal (`settled_value`). *)
 Definition reads_whole (m : machine) g (t : task) : option (list nat * nat) :=
   let at_ c := option_map (fun y => (y, c))
-                 (List.find (fun y => within m y g && made_here m y c) (chain m (group_of t))) in
+                 (List.find (fun y => within m y g && negb (is_round m y) && made_here m y c) (chain m (group_of t))) in
   match prog_of t with
   | Ask (Final f) _ => let c := fact_code f in
                        match whole c with Some _ => at_ c | None => None end

@@ -37,14 +37,20 @@ it is, and says where it replaces a scan of the machine by a structure
   early, or joined by a join that refuses, it would make the verdict
   follow the order: in one order the attempt meets the conflict and is
   given up, in another the try does and the block is refused.
-- A space takes a step of its own only where nothing inside it can move
-  (`choosing.rs`): it opens a trial for its least choice, restarts a
-  round from what it answered, freezes a fact read whole, or refuses
-  what is stuck, logging what each task waited on under the block whose
-  work the task's space is. An attempt chooses once its body has
-  answered, or waits only on a read of a total (a fact read whole, a
-  hole's settled value): such a body gives nothing more before it, and
-  the read is answered once no choice is left.
+- A space steps only where it is stable: nothing inside it can move and
+  nothing outside its frame can still wake a task in it, a task that goes
+  on at any one of several holes waiting so on each (`choosing.rs`).
+  Every other step is monotone, and these read absence, innermost first.
+  A space's own steps read only its own work: it opens a trial for a task
+  of it waiting to open one, gives its body's refusal, keeps a trial,
+  restarts a round from what it answered, or keeps itself. The others are
+  a barrier's, a block's try, its space where it has none, or a trial,
+  one decision at a time: the least choice inside it runs, whatever the
+  bodies inside wait on; else every total its tasks wait to read is
+  frozen at once (`freezing.rs`); else the stuck space earliest in the
+  text is refused, logging what each task waited on under the block whose
+  work the task's space is. A body a trial took answers its attempt only
+  from the attempt.
 - An action posted (`Verb::Post`) is a fact of the layer of the space
   it is posted in (`Fact::Posted`, by its key: the action on its view):
   where that space or one around it holds it, it runs no more; else it
@@ -60,9 +66,9 @@ it is, and says where it replaces a scan of the machine by a structure
   the holes named by `Verb::Watch` before it) goes on once one has a
   head, and waits on each.
 - A read of the value a hole is settled at (`Asking::Settled`) waits,
-  and is answered as a fact read whole is (`freezing.rs`): by the space
-  whose frame made the hole, once nothing in it can move, with the least,
-  by the language's order (`Equation::before`), of the values the
+  and is answered as a fact read whole is (`freezing.rs`): at a barrier
+  with no choice left, by the space whose frame made the hole, with the
+  least, by the language's order (`Equation::before`), of the values the
   equations posted on its line hold equal to the one the hole leads to
   (`settled_value`). The language's equation may take two values that
   are not one term as one, and the hole is bound to the first told, which
@@ -77,12 +83,12 @@ it is, and says where it replaces a scan of the machine by a structure
   names the questions of its teller; only its block's question is open in
   it.
 - A fact can be listed read whole (`whole_fact`, a `luminus_rules::Union`),
-  with the value it starts from, the union's identity. A settled space with no
-  choice left freezes it at what was told of it there, or at that value
-  where nothing was, and answers the tasks inside it that wait to read
-  it. A write that moves
-  it after is a fault of the rules: the run ends there, naming the
-  fact and the two spaces (`freezing.rs`).
+  with the value it starts from, the union's identity. A barrier with no
+  choice left freezes it, for each task inside it that waits to read it,
+  at what was told of it on the reader's line, or at that value where
+  nothing was, and answers the reader. A write that moves it after is a
+  fault of the rules: the run ends there, naming the fact and the two
+  spaces (`freezing.rs`).
 - An attempt opened in the order of the source (`Order::Source`) takes,
   of the tasks inside it that can step, the one at the earliest place,
   one step at a time; a space inside it that may take its step at an

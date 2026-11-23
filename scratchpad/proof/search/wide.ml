@@ -1804,6 +1804,10 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     [ (10, giving 0 [ 22; 23 ] (fun _ -> retn 5));
       (22, member 58); (23, member 51);
       (58, default (fun p _ _ -> p) nat); (51, default (fun q _ _ -> q) bool) ], Answers 5;
+    "C6. a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: the body answers its attempt only from it, so it is as if the second never ran, refused as stuck",
+    [ (10, giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
+      (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));
+      (51, on (fun a _ _ -> attempt (tell a nat (tell a bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 99;
   ]
 
 (* Random programs of the holes' store: three holes, two or three

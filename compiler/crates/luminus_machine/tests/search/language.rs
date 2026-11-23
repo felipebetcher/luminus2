@@ -227,12 +227,13 @@ impl Value for Posted {
 }
 
 impl luminus_rules::Action for Posted {
-    /// Of stage 1 but 60 to 69 (`wide.ml`, `declare`).
+    /// Of stage 1 but 60 to 69, which propagate, and 58 and 59, of stage
+    /// 2 (`wide.ml`, `declare`).
     fn stage(self) -> Stage {
-        if (60..70).contains(&self.kind) {
-            Stage::PROPAGATION
-        } else {
-            Stage(1)
+        match self.kind {
+            60..=69 => Stage::PROPAGATION,
+            58 | 59 => Stage(2),
+            _ => Stage(1),
         }
     }
 }

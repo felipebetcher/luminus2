@@ -324,9 +324,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Labels { enter, exit },
             nearest,
         ));
-        // What named `around` as its nearest attempt, or the trial around
-        // `around` as its nearest trial, now names the trial between.
-        let (attempt, trial) = (around, self.trial_around(around));
+        // What named the attempt `around` is in (itself, or the one around
+        // a round) as its nearest attempt, or the trial around `around` as
+        // its nearest trial, now names the trial between.
+        let (attempt, trial) = (self.attempt_of(around), self.trial_around(around));
         let mut pending: Vec<SpaceId> = self
             .children_of(around)
             .into_iter()

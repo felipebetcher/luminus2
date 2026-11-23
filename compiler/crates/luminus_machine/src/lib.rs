@@ -693,15 +693,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// A step of a settled space: only a stable space may have one, and the
-    /// innermost first. The spaces that may be stable are walked from the
-    /// latest entry down, so a space comes after every space inside it; a
-    /// stable space that did not step and does not defer keeps every space
-    /// around it from settling, and the one met last of those is the least,
-    /// so one comparison tells whether one is inside. A space found no
-    /// longer stable leaves the set. A space around one of `queued`, the
-    /// spaces of tasks that may step, is passed over.
+    /// innermost first (Machine.v `settled`). The spaces that may be stable
+    /// are walked from the latest entry down, so a space comes after every
+    /// space inside it, and the first that has a step takes it: no space
+    /// inside it is stable with one. A space found no longer stable leaves
+    /// the set. A space around one of `queued`, the spaces of tasks that
+    /// may step, is passed over.
     fn step_any_space(&mut self, queued: Option<&[SpaceId]>) -> bool {
-        let mut lowest_blocking: Option<luminus_structures::Label> = None;
         let mut at = self.stable.last();
         while let Some((label, id)) = at {
             at = self.stable.before(&self.order, label);
@@ -718,13 +716,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             if queued.is_some_and(|queued| queued.iter().any(|inner| self.within(*inner, id))) {
                 continue;
             }
-            if self.step_space(id, lowest_blocking) {
+            if self.step_space(id) {
                 self.steps += 1;
                 self.step_ends();
                 return true;
-            }
-            if self.spaces.get(id).is_some() && !self.deferring(id) {
-                lowest_blocking = Some(label);
             }
         }
         false
