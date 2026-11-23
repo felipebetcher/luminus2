@@ -396,6 +396,23 @@ whose refusal is a conflict. `Machine.v` has no such verb; it is a
 required question whose rule is the body, with no key, no view of its
 own and no memory, so the machine's requirement stands for it.
 
+An action is a question's code the language reads as one (`role_of`):
+a check of it posts it, and it runs once in the group it is posted in
+and in each group inside, a group that lists it or one around it taking
+no step for it; the equation the machine posts where two values meet at
+a hole is posted the same way. The Rust engine posts an action by its
+key, the action on its view, as `Machine.v` lists it by its key and the
+answer its check requires; the search's language makes the answer part
+of the action, so the two name the same posts. A code may also be read
+as whether any of the holes it names is filled (`AnyFilled`), which the
+Rust engine reads after a `Watch` of each hole. A hole's description
+(`luminus_rules::hole`) is not in `Machine.v`: Design.v's surface, which
+the catalogue builds against, has no value a hole is made with. It is
+kept in the space that made the hole and goes with it, as the holes a
+group made are, which is all that orders could tell apart. The memory's
+posted actions are not in the proofs either: they are in
+`rules/Memory.v`, which `rules/check.sh` does not reach today.
+
 The Rust engine also opens an attempt in the order of the source
 (`Order::Source`): of its tasks that can step, the one at the earliest
 place steps. That is a choice of `pick`, which every order theorem

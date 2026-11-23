@@ -355,7 +355,7 @@ action is declared, as a question is, and a question cannot act.
   a hole, since taking them apart fills holes.
 
 **How it is listed**: `.answer(f)` and `.answer_for::<K>(f)`, a function
-that answers a question (today `.rule`, `.rule_for`); `.perform(f)` and
+that answers a question; `.perform(f)` and
 `.perform_for::<K>(f)`, a function that performs an action; `.block`,
 `.fact`, `.equation`, `.feature`, `.lifted` as they are. A function
 answers `fn(Q, &W)`, and performs `fn(A, Acting, &W)`.
@@ -389,7 +389,27 @@ takes `world`.
 
 A hole's description lives and dies with the hole, so a name the engine
 gives again after an attempt failed finds the new description, not the
-old one.
+old one. The engine keeps it in the space that made the hole, beside the
+hole, and a record of the memory that read it checks it again where it
+is taken. So nothing reads a hole's description once its space is gone:
+whatever places a fault at a hole's node does so while the hole lives,
+in the run, and not from the log after it.
+
+**Where a posted action runs**: at whichever of its posters posts it
+first in the space, in place on that poster's run, or as a task beside
+it where it waits. A later-stage action is a choice at its poster's
+place, so choices stay in the order of the text. The machine's
+equation is posted by the same rule. The search says the rule holds:
+every order ends alike, and two steps meet again, the one order taking
+the action's steps at its second poster where the other took them at
+its first, so within more steps than a pair of questions takes (up to
+13 in the search's programs, `../proof/search/wide.ml`).
+
+**A run cut back**: a requirement of a computation whose body waits runs
+apart as a copy of its requirer's run, and the requirer's run is cut
+back to the frame of the requirement, which recorded where it ends when
+it began (`luminus_rules::runs::cut`). No reply stands for it, so no
+other request of the run can be handed it.
 
 **What goes**: `require_that` (each use becomes a `require` of a
 question or a `post` of an action, so every requirement has a value the
