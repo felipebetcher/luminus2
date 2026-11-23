@@ -660,6 +660,26 @@ impl Names {
         }
     }
 
+    /// Where a block before the one in work stands, fixed by the source:
+    /// the place of the module that holds it among the modules
+    /// (`Module::order`), this file's own for a block of the file, and its
+    /// place among the blocks of that module. Two runs that hold both
+    /// blocks order them alike, whatever order their steps took. None for
+    /// a block no module holds. O(1) expected.
+    pub fn block_order<'n>(
+        &'n self,
+        program: &'n Program,
+        block: &Arc<Block>,
+    ) -> Option<((u32, &'n str), u32)> {
+        let address = Arc::as_ptr(block) as usize;
+        let names = match self.order.contains_key(&address) {
+            true => self,
+            false => &program.home(address)?.names,
+        };
+        let module = (names.header.height, names.header.name.as_str());
+        Some((module, *names.order.get(&address)?))
+    }
+
     /// The role a member of a block of the file plays, where it plays one.
     /// O(1) expected.
     pub(crate) fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {

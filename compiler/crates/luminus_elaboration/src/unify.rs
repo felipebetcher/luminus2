@@ -113,8 +113,9 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
 /// the least of: a kind, then a term, then another hole. Two terms are read
 /// together from the root, a node's tag, a hole's last, then what it
 /// holds of its own
-/// (a variable's level, the member a mention names, a sort's class, a
-/// number, a field, a kind, an unknown's renaming), then how many parts
+/// (a variable's level, the member a mention names, by where the source
+/// puts its block, a sort's class, a number, a field, a kind, an unknown's
+/// renaming), then how many parts
 /// it has and each part, the first first; the first difference decides,
 /// so two values that differ near the root are ordered there. What is
 /// numbered by the order of the steps is passed over: which hole, which
@@ -168,9 +169,13 @@ fn term_order(first: Term, second: Term, world: &Elaborating<'_>) -> Ordering {
         let own = match (one, other) {
             (Form::Variable(a), Form::Variable(b)) => a.cmp(&b),
             (Form::Mention(a, _), Form::Mention(b, _)) => {
+                let (names, program) = (world.syntax.names, world.syntax.program);
                 let member = |target: Target| match target {
-                    Target::Own(member) => (0, member.index()),
-                    Target::Imported(import) => (1, written.imported(import).1.index()),
+                    Target::Own(member) => (None, member.index()),
+                    Target::Imported(import) => {
+                        let (block, member) = written.imported(import);
+                        (Some(names.block_order(program, block)), member.index())
+                    }
                 };
                 member(a).cmp(&member(b))
             }
