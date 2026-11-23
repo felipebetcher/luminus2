@@ -240,6 +240,12 @@ const FUNCTIONS: [(Operation, Role); 9] = [
     (Operation::Maximum, Role::Maximum),
 ];
 
+/// Whether `role` is the function of an operation, which a call of it
+/// whose entries are its two operands is read as.
+pub fn of_an_operation(role: Role) -> bool {
+    FUNCTIONS.iter().any(|&(_, function)| function == role)
+}
+
 impl Operation {
     /// The operation an operator of arithmetic stands for.
     fn of_arithmetic(operator: TokenKind) -> Option<Self> {

@@ -20,7 +20,10 @@
 //!   stands or its refusal, which the try reads. A term with its holes
 //!   read through is written again into the store that grows
 //!   (`GrowingTerms::written_through`), once each hole it reaches is
-//!   bound.
+//!   bound, by the attempt that made the holes before it ends: a hole is
+//!   decided in the attempt that makes it, so one nothing decides is a
+//!   group the engine refuses as stuck there, and no hole is read after
+//!   its attempt.
 //! - A member whose attempt fails is run again with its steps taken in
 //!   the order of the source (`attempt_in(Order::Source, ..)`): the
 //!   verdict is the same in every order, and the fault that run meets is
@@ -37,7 +40,7 @@
 //! of a member that fails; a term read through once for each fact.
 
 use luminus_checker::{
-    ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, World, Wrong, levels_settled,
+    ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, Wrong, levels_settled,
     value_at,
 };
 use luminus_rules::{
@@ -191,23 +194,11 @@ pub(crate) fn elaborate_member<'w, 'b>(
     let ElaborateMember { block, member } = action;
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
-    let statement = world.syntax.statements[laid.statement as usize];
-    // Where nothing writes its type, the signature's attempt makes its
-    // body's hole, and its type is that hole's type.
-    let inferred = type_node(laid, statement).is_none();
-    let signature = match stands((member, acting), Run::Signature, world).await? {
-        Ok(hole) => {
-            let (hole, body) = match inferred {
-                true => (type_of(member, hole, world).await?, Some(hole)),
-                false => (hole, None),
-            };
-            let type_ = read_through(member, mention(checker, hole), world).await?;
-            Ok((hole, body, type_))
-        }
-        Err(refused) => Err(refused),
-    };
+    // Where nothing writes its type, the signature's attempt reads its
+    // body too, and its type is that body's type.
+    let signature = stands((member, acting), Run::Signature, world).await?;
     let told = match signature {
-        Ok((_, _, type_)) => Some((declared(laid.kind, type_), Source::Written)),
+        Ok(read) => Some((declared(laid.kind, read.term()), Source::Written)),
         Err(_) => None,
     };
     checker
@@ -215,13 +206,14 @@ pub(crate) fn elaborate_member<'w, 'b>(
         .await;
     let (told, refused) = match (signature, laid.kind) {
         // Its body was read with its type, which it gave.
-        (Ok((_, Some(body), signature)), Laying::Definition) => {
-            let written = read_through(member, mention(checker, body), world).await?;
-            let run = Run::Defined {
-                body,
-                signature,
-                written,
-            };
+        (
+            Ok(MemberRead::Inferred {
+                type_: signature,
+                body: written,
+            }),
+            Laying::Definition,
+        ) => {
+            let run = Run::Defined { signature, written };
             match stands((member, acting), run, world).await? {
                 Ok(_) => (
                     Some(Declaration::Definition {
@@ -236,20 +228,23 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 ),
             }
         }
-        (Ok((hole, None, type_)), Laying::Definition) => {
+        (Ok(MemberRead::Signature { hole, type_: term }), Laying::Definition) => {
             let run = Run::Body {
                 type_: hole,
-                signature: type_,
+                signature: term,
             };
             match stands((member, acting), run, world).await? {
-                Ok(body) => {
-                    let body = read_through(member, mention(checker, body), world).await?;
-                    (Some(Declaration::Definition { type_, body }), None)
-                }
-                Err(refused) => (Some(Declaration::Declared { type_ }), Some(refused)),
+                Ok(read) => (
+                    Some(Declaration::Definition {
+                        type_: term,
+                        body: read.term(),
+                    }),
+                    None,
+                ),
+                Err(refused) => (Some(Declaration::Declared { type_: term }), Some(refused)),
             }
         }
-        (Ok((_, _, type_)), kind) => (Some(declared(kind, type_)), None),
+        (Ok(read), kind) => (Some(declared(kind, read.term())), None),
         (Err(refused), _) => (None, Some(refused)),
     };
     let told = told.map(|declaration| (declaration, Source::Written));
@@ -260,19 +255,11 @@ pub(crate) fn elaborate_member<'w, 'b>(
     Ok(())
 }
 
-/// The mention of `hole`, a hole of no variable.
-fn mention(checker: &World<'_>, hole: Cell) -> Term {
-    checker
-        .growing()
-        .unknown(0, hole, &[])
-        .expect("a hole of no variable")
-}
-
 /// `term`, a term of the store that grows under no binder, written again
 /// there with every hole it reaches read through: each hole's final
-/// solution, once the attempt that made it is kept, and the holes that
-/// mentions, each once. A hole still open is a group the engine refuses
-/// as stuck, so the walk meets none.
+/// solution, and the holes that mentions, each once. It runs in the
+/// attempt that made the holes, so it waits for each to be decided there,
+/// and a hole nothing decides is a group the engine refuses as stuck.
 ///
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
 /// the holes; then the walk (`GrowingTerms::written_through`).
@@ -320,18 +307,41 @@ fn read_through<'w, 'b>(
 }
 
 /// Whether the run `run` of `member` stands, asked in an attempt of its
-/// own that makes the member's hole: the hole (`run_of`), or its refusal
-/// as a run in the order of the source meets it.
+/// own that makes the member's hole: what it read (`run_of`), or its
+/// refusal as a run in the order of the source meets it.
 #[waits]
 fn stands<'w, 'b>(
     (member, acting): (Member, Acting),
     run: Run,
     world: &'w Elaborating<'b>,
-) -> Result<Result<Cell, Refusal>, Refusal> {
-    if let Ok(hole) = attempt(acting, run_of((member, acting), run, world)).await {
-        return Ok(Ok(hole));
+) -> Result<Result<MemberRead, Refusal>, Refusal> {
+    let read = match attempt(acting, run_of((member, acting), run, world)).await {
+        Ok(read) => Ok(read),
+        Err(_) => attempt_in(acting, Order::Source, run_of((member, acting), run, world)).await,
+    };
+    Ok(read.map(|read| *world.members_read.get(read)))
+}
+
+/// What a member's attempt read, every hole it made read through before
+/// it ends (`run_of`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum MemberRead {
+    /// A type written: the hole of its node, and its term.
+    Signature { hole: Cell, type_: Term },
+    /// A type found from the body: the type, and the body.
+    Inferred { type_: Term, body: Term },
+    /// A body.
+    Body(Term),
+}
+
+impl MemberRead {
+    /// The term of the member's node: its type, or its body.
+    fn term(self) -> Term {
+        match self {
+            MemberRead::Signature { type_, .. } | MemberRead::Inferred { type_, .. } => type_,
+            MemberRead::Body(body) => body,
+        }
     }
-    Ok(attempt_in(acting, Order::Source, run_of((member, acting), run, world)).await)
 }
 
 /// What an attempt of a member runs.
@@ -342,13 +352,9 @@ enum Run {
     Signature,
     /// Its body, of the type hole `type_`, against its signature as told.
     Body { type_: Cell, signature: Term },
-    /// Its definition, of the body its signature's attempt read, `body`,
-    /// as `written`, against its signature as told.
-    Defined {
-        body: Cell,
-        signature: Term,
-        written: Term,
-    },
+    /// Its definition, of the body its signature's attempt read,
+    /// `written`, against its signature as told.
+    Defined { signature: Term, written: Term },
 }
 
 /// The declaration of a member of the kind `kind` the frame gives, of
@@ -423,14 +429,16 @@ fn value_node(statement: Statement<'_>) -> Option<Node> {
 /// (`scratchpad/kernel-on-machine/design.md`, What a definition asks).
 /// A body is defined against its signature as told, and a body read with
 /// its signature as read through: terms with no hole, as every other
-/// reader reads them. The hole made for the member's node: its type's, or
-/// its body's.
+/// reader reads them. A hole is decided in the attempt that makes it: the
+/// attempt reads its terms through before it ends, so a hole nothing
+/// decides is a group the engine refuses as stuck there, and no hole is
+/// read after its attempt.
 #[waits]
 fn run_of<'w, 'b>(
     (member, acting): (Member, Acting),
     run: Run,
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Handle<MemberRead>, Refusal> {
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
     let statement = world.syntax.statements[laid.statement as usize];
@@ -455,7 +463,10 @@ fn run_of<'w, 'b>(
             let hole = made(acting, standing_for(node), typed, world).await?;
             let declaring = (declared(laid.kind, mention(hole)), Source::Written);
             ask(checker.declare_question(member, declaring)).await?;
-            Ok(hole)
+            let type_ = read_through(member, mention(hole), world).await?;
+            Ok(world
+                .members_read
+                .intern(MemberRead::Signature { hole, type_ }))
         }
         (Run::Signature, None) => {
             let value = match statement.statement(statement.root()) {
@@ -500,22 +511,19 @@ fn run_of<'w, 'b>(
                 type_: mention(type_),
             };
             ask(checker.declare_question(member, (declaration, Source::Written))).await?;
-            Ok(body)
+            let type_ = read_through(member, mention(type_), world).await?;
+            let body = read_through(member, mention(body), world).await?;
+            Ok(world
+                .members_read
+                .intern(MemberRead::Inferred { type_, body }))
         }
-        (
-            Run::Defined {
-                body,
-                signature,
-                written,
-            },
-            _,
-        ) => {
+        (Run::Defined { signature, written }, _) => {
             let definition = Declaration::Definition {
                 type_: signature,
                 body: written,
             };
             ask(checker.define_question(member, (definition, Source::Written))).await?;
-            Ok(body)
+            Ok(world.members_read.intern(MemberRead::Body(written)))
         }
         (Run::Body { type_, signature }, _) => {
             let value = value_node(statement).ok_or(malformed)?;
@@ -527,7 +535,8 @@ fn run_of<'w, 'b>(
                 body: mention(hole),
             };
             ask(checker.define_question(member, (declaration, Source::Written))).await?;
-            Ok(hole)
+            let body = read_through(member, mention(hole), world).await?;
+            Ok(world.members_read.intern(MemberRead::Body(body)))
         }
     }
 }

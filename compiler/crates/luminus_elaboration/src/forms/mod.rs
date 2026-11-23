@@ -26,6 +26,7 @@ use crate::Elaborating;
 use crate::holes::{Elaborate, Hole, Locals, Reading, Stands, TypeOfHole, entry, made};
 
 pub(crate) mod calls;
+pub(crate) mod entries;
 pub(crate) mod functions;
 pub(crate) mod matches;
 pub(crate) mod mentions;
@@ -115,7 +116,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
     rules: impl Rules<'w, Elaborating<'b>>,
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
-        .feature::<Forms, _>(|forms| forms.perform(unwritten))
+        .feature::<Forms, _>(|forms| forms.perform(unwritten).perform(entries::defaulted))
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)
         .feature::<mentions::Mentions, _>(mentions::listed)
@@ -159,6 +160,13 @@ impl At<'_> {
     pub(crate) fn fault(self, world: &Elaborating<'_>, wrong: Wrong) -> Refusal {
         let checker = &world.world;
         checker.node_fault(checker.scope_member(self.scope), self.place(), wrong)
+    }
+
+    /// A fault of `node`, a node of this node's statement.
+    pub(crate) fn fault_at(self, world: &Elaborating<'_>, node: Node, wrong: Wrong) -> Refusal {
+        let checker = &world.world;
+        let place = crate::holes::place_of(self.index, node);
+        checker.node_fault(checker.scope_member(self.scope), place, wrong)
     }
 
     /// The mention of `hole`, a hole of this node's scope, where the node
@@ -315,8 +323,9 @@ pub(crate) fn part<'w, 'b>(
 
 /// The binders written by the `Binder` nodes `nodes` of `at`'s statement,
 /// at `scope` with the names `locals`: a type hole for each, under the
-/// binders before it. The binders, and the scope and the names under all
-/// of them.
+/// binders before it, and its default: `= _` found at each call, `= e` a
+/// hole for `e` of the binder's type, under the binders before it. The
+/// binders, and the scope and the names under all of them.
 #[waits]
 pub(crate) fn binders<'w, 'b>(
     (at, acting): (At<'b>, Acting),
@@ -332,22 +341,36 @@ pub(crate) fn binders<'w, 'b>(
         let luminus_syntax::BinderForm::Binder {
             name,
             declared_type,
-            default: None,
+            default,
         } = at.statement.binder(node)
         else {
-            return Err(at.fault(
-                world,
-                Wrong::Unwritten("a binder with a default, given back or variadic"),
-            ));
+            return Err(at.fault(world, Wrong::Unwritten("a binder given back or variadic")));
         };
         let (mark, constant, declared_type) = binder_marked(at.statement, declared_type);
-        let (_, type_) = part(
+        let (type_hole, type_) = part(
             (at, acting),
             (declared_type, Reading::Value),
             (scope, locals, TypeOfHole::None),
             world,
         )
         .await?;
+        let default = match default {
+            None => luminus_terms::Default::Written,
+            Some(default) => match at.statement.expression(default) {
+                luminus_syntax::Expression::Hole => luminus_terms::Default::Found,
+                _ => {
+                    let typed = TypeOfHole::Given(type_hole);
+                    let (_, value) = part(
+                        (at, acting),
+                        (default, Reading::Value),
+                        (scope, locals, typed),
+                        world,
+                    )
+                    .await?;
+                    luminus_terms::Default::Given(value)
+                }
+            },
+        };
         let value =
             luminus_checker::value_at(checker.asked_at(scope, type_), type_, checker).await?;
         let text = at.statement.token_text(name);
@@ -357,7 +380,7 @@ pub(crate) fn binders<'w, 'b>(
                 name: Some(checker.growing().name(text)),
                 mark,
                 constant,
-                default: luminus_terms::Default::Written,
+                default,
             },
             world,
         );

@@ -23,16 +23,21 @@
 //!     there, as it was asked: where the term stands, whether it is its
 //!     member's whole body and what it uses are properties of where it is
 //!     asked, which the question carries and the hole does not. A refusal
-//!     is placed at the node.
+//!     is placed at the node. Where no type is asked, the type found is
+//!     required to fit the hole's type: a hole only ever inferred, as a
+//!     callee, is pruned as any other, and a prune reads its type.
 //!   - A hole no node gives (a binder left out, a type, a pruned hole)
 //!     answers its type, or the type asked, with no use: it does not wait
-//!     on its value, which unification may need its type to find.
+//!     on its value, which unification may need its type to find. A binder
+//!     left out where it runs is refused: a written binder that runs is
+//!     never left out, and a token is found by the search for tokens.
 //!
 //! Time: O(the scope of the hole) for each question, besides what the
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Comparison, Infer, Scope, Solution, Source, Typed, Wrong, typed_alone, value_at,
+    Asked, Check, Comparison, EntriesWrong, Infer, Scope, Solution, Source, Standing, Typed, Wrong,
+    typed_alone, value_at,
 };
 use luminus_rules::{
     Acting, Action, Cell, FactRef, Refusal, Value as RuleValue, ValueId, ask, description,
@@ -63,8 +68,9 @@ pub enum Stands {
         call: luminus_syntax::Node,
         binder: u32,
     },
-    /// The hole it was pruned from.
-    PrunedFrom(Cell),
+    /// What the hole it was pruned from stands for, interned in the
+    /// world: a pruned hole stands for the same.
+    PrunedFrom(Handle<Stands>),
     /// The kind of the function or function type a node of a statement
     /// writes with no mark.
     Kind {
@@ -138,6 +144,40 @@ impl RuleValue for Elaborate {
 }
 
 impl Elaborating<'_> {
+    /// What a hole stands for, said in full: the type of what, read
+    /// through each type hole.
+    pub(crate) fn stands_said(&self, stands: Stands) -> String {
+        match stands {
+            Stands::TypeOf(of) => format!("TypeOf({})", self.stands_said(*self.stands.get(of))),
+            Stands::Unwritten { of, .. } => {
+                format!("Unwritten({})", self.stands_said(*self.stands.get(of)))
+            }
+            Stands::PrunedFrom(of) => {
+                format!("PrunedFrom({})", self.stands_said(*self.stands.get(of)))
+            }
+            Stands::Node {
+                statement, node, ..
+            } => format!(
+                "Node(`{}`)",
+                self.syntax.statements[statement as usize].node_text(node)
+            ),
+            Stands::LeftOut {
+                statement,
+                call,
+                binder,
+            } => format!(
+                "LeftOut(binder {binder} of `{}`)",
+                self.syntax.statements[statement as usize].node_text(call)
+            ),
+            stands => format!("{stands:?}"),
+        }
+    }
+
+    /// What a hole a pruned one was pruned from stands for.
+    pub(crate) fn origin(&self, of: Handle<Stands>) -> Stands {
+        *self.stands.get(of)
+    }
+
     /// The hole an `Elaborate` writes the node of.
     pub(crate) fn elaborated_hole(&self, action: Elaborate) -> Cell {
         self.elaborations.get(action.written).0
@@ -269,6 +309,22 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     if matches!(entry.stands, Stands::Node { .. }) && !in_place {
         return Err(checker.fault(asked, Wrong::Malformed));
     }
+    // A written binder that runs is never left out, and a token left out
+    // is found by the search for tokens alone.
+    if let Stands::LeftOut {
+        statement, call, ..
+    } = entry.stands
+    {
+        let wrong = match asked.standing() {
+            Standing::Erased => None,
+            Standing::Runs => Some(Wrong::Entries(EntriesWrong::Count)),
+            Standing::Tracked => Some(Wrong::Unwritten("a token left out")),
+        };
+        if let Some(wrong) = wrong {
+            let place = place_of(statement, call);
+            return Err(checker.node_fault(asked.member(), place, wrong));
+        }
+    }
     let expected = asked.expected();
     let type_ = match type_term {
         Some(term) => {
@@ -293,7 +349,15 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             Some(_) => ask(checker.check(at)).await,
             None => ask(checker.infer(at)).await,
         };
-        return answered.map_err(|refused| checker.placed_at_node(refused, place));
+        let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;
+        // Where no type is asked, the type found fits the hole's type,
+        // which a prune of the hole reads.
+        if let (Some(type_), None) = (type_, expected) {
+            let found = checker.type_found(answered);
+            let fits = (asked.context(), found, type_, Comparison::Fits);
+            require(checker.converts(asked, fits), &[], ()).await;
+        }
+        return Ok(answered);
     }
     let type_ = match (expected, type_, entry.stands) {
         (Some(expected), _, _) => expected,

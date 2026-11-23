@@ -66,6 +66,15 @@ pub struct Elaborating<'b> {
     /// The hole each `Elaborate` writes the node of, and the node's place
     /// (`holes.rs`).
     elaborations: Interned<(Cell, luminus_terms::SourcePlace)>,
+    /// What each member's attempt read (`block.rs`).
+    members_read: Interned<block::MemberRead>,
+    /// What each default carries: the scope of its call, the callee's
+    /// type and the arguments up to its hole (`forms/entries.rs`).
+    defaults: Interned<(
+        luminus_checker::Scope,
+        luminus_checker::CalleeType,
+        Box<[luminus_terms::Term]>,
+    )>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -95,6 +104,8 @@ impl<'b> Elaborating<'b> {
             locals: Interned::new(),
             equations: Interned::new(),
             elaborations: Interned::new(),
+            defaults: Interned::new(),
+            members_read: Interned::new(),
         }
     }
 

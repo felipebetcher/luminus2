@@ -49,26 +49,31 @@ pub(crate) fn name<'w, 'b>(
     written(at, term, acting, world).await
 }
 
-impl Elaborating<'_> {
-    /// What the name `text`, written at the node of `at`, stands for.
-    pub(crate) fn name_written(
-        &self,
-        at: At<'_>,
-        text: &str,
-    ) -> Result<luminus_terms::Term, Refusal> {
-        let (place, locals) = (written_at(at), at.locals);
-        let statement = place.statement;
-        let written = self.world.growing();
-        let source = self.syntax.statements[statement as usize];
-        let names = self.locals(locals);
-        let depth = names.len() as u32;
-        if let Some(level) = names
+/// What a name stands for, in the order the name is looked up.
+pub(crate) enum Named<'b> {
+    /// A variable of the hole's scope, by its level.
+    Variable(u32),
+    /// A member of the block in work.
+    Own(luminus_terms::Member),
+    /// A member of another block.
+    Imported(
+        &'b std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    ),
+}
+
+impl<'b> Elaborating<'b> {
+    /// What the name `text`, written at the node of `at`, stands for: a
+    /// variable of the scope, the innermost first; a member of the block
+    /// in work its statement names; what the names of the file give it.
+    pub(crate) fn named(&self, at: At<'b>, text: &str) -> Result<Named<'b>, Refusal> {
+        let source = at.statement;
+        if let Some(level) = self
+            .locals(at.locals)
             .iter()
             .rposition(|name| name.is_some_and(|name| source.token_text(name) == text))
         {
-            return written
-                .variable(depth, depth - 1 - level as u32)
-                .map_err(|_| at.fault(self, Wrong::Malformed));
+            return Ok(Named::Variable(level as u32));
         }
         let frame = self.syntax.frame;
         let own = frame.members.iter().position(|laid| {
@@ -76,19 +81,36 @@ impl Elaborating<'_> {
                 && named_as(self.syntax.statements[laid.statement as usize]) == Some(text)
         });
         if let Some(index) = own {
-            return Ok(
-                written.mention_at(Target::Own(luminus_terms::Member::of_index(index)), None)
-            );
+            return Ok(Named::Own(luminus_terms::Member::of_index(index)));
         }
-        match self.syntax.names.stands(text, statement) {
-            Some(Stands::Member(block, member)) => {
-                Ok(written.mention(written.import(block, *member), place))
-            }
+        match self.syntax.names.stands(text, at.index) {
+            Some(Stands::Member(block, member)) => Ok(Named::Imported(block, *member)),
             Some(Stands::Module(_)) => Err(at.fault(self, Wrong::Unwritten("a module"))),
             Some(Stands::Failed(_)) => {
                 Err(at.fault(self, Wrong::Unwritten("a name of a failed definition")))
             }
             None => Err(at.fault(self, Wrong::Unwritten("a name nothing binds"))),
+        }
+    }
+
+    /// The term the name `text`, written at the node of `at`, stands for.
+    pub(crate) fn name_written(
+        &self,
+        at: At<'b>,
+        text: &str,
+    ) -> Result<luminus_terms::Term, Refusal> {
+        let written = self.world.growing();
+        match self.named(at, text)? {
+            Named::Variable(level) => {
+                let depth = self.locals(at.locals).len() as u32;
+                written
+                    .variable(depth, depth - 1 - level)
+                    .map_err(|_| at.fault(self, Wrong::Malformed))
+            }
+            Named::Own(member) => Ok(written.mention_at(Target::Own(member), None)),
+            Named::Imported(block, member) => {
+                Ok(written.mention(written.import(block, member), written_at(at)))
+            }
         }
     }
 }

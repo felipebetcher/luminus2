@@ -9,8 +9,8 @@ use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Acting, Action, Cell, Fact, FactRef, Feature, Join, Order, Question, Refusal, Rules,
-    Value as RuleValue, ValueId, asked, attempt, fill, final_value, owned, post, require, symbol,
-    tells, waits,
+    Value as RuleValue, ValueId, asked, attempt, fill, final_value, owned, post, require, tells,
+    waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -235,7 +235,10 @@ fn test_hole<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
-    let origin = symbol().await;
+    let origin = world.stands.intern(Stands::Kind {
+        statement: 0,
+        node: luminus_syntax::Node::from_word(1).expect("a node"),
+    });
     let typed = match type_ {
         Some(_) => TypeOfHole::Made,
         None => TypeOfHole::None,
@@ -350,9 +353,10 @@ fn scenario_played<'w, 'b>(
             let Form::Unknown { unknown: new, .. } = written.form(pruned) else {
                 panic!("the pruned hole is told the hole it is pruned to");
             };
+            let origin = entry(c, world).await.map(|entry| entry.stands);
             assert_eq!(
                 entry(new, world).await.map(|entry| entry.stands),
-                Some(Stands::PrunedFrom(c))
+                origin.map(|origin| Stands::PrunedFrom(world.stands.intern(origin)))
             );
             assert_eq!(pruned, mention(2, new, &[1]));
             let expected = written.tuple(&[mention(1, new, &[0]), variable(1, 0)]);

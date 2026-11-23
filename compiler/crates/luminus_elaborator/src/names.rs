@@ -610,7 +610,7 @@ impl Names {
 
     /// The role a member of a block of the file plays, where it plays one.
     /// O(1) expected.
-    pub(crate) fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
+    pub fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
         self.played
             .get(&(Arc::as_ptr(block) as usize, member))
             .copied()

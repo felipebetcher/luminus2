@@ -329,11 +329,23 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     world: &'w Elaborating<'w>,
 ) -> CoreSaid {
     let Some((fault, logged)) = member_fault(refusal, member, machine, world) else {
+        if let Some(apart) = left_open(member, machine, world) {
+            return CoreSaid::Apart(apart);
+        }
         let failures: Vec<String> = machine
             .failures()
             .iter()
             .take(3)
-            .map(|(_, failure)| format!("{failure:?}"))
+            .map(|(_, failure)| match failure {
+                Failure::Stuck {
+                    described: Some(described),
+                    ..
+                } => format!(
+                    "Stuck({})",
+                    world.stands_said(world.described(*described).stands)
+                ),
+                failure => format!("{failure:?}"),
+            })
             .collect();
         return CoreSaid::Stopped(format!("{refusal:?} {}", failures.join("; ")));
     };
@@ -364,6 +376,46 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
         wrong: wrong_name(fault.wrong),
         bytes,
     }
+}
+
+/// Where `member` was refused as stuck, and the first hole its own tasks
+/// waited on stands for a binder a call leaves out: the stages after unification
+/// that would find it (`forms/entries.rs`) are not written, so its
+/// definition is counted apart.
+fn left_open<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    member: Option<Member>,
+    machine: &Machine<'w, Elaborating<'w>, R>,
+    world: &'w Elaborating<'w>,
+) -> Option<&'static str> {
+    let member = member?;
+    let worked = std::any::TypeId::of::<luminus_rules::Performed<crate::block::ElaborateMember>>();
+    let first = machine
+        .failures()
+        .iter()
+        .enumerate()
+        .find_map(|(index, (_, failure))| {
+            let Failure::Stuck {
+                described: Some(described),
+                ..
+            } = failure
+            else {
+                return None;
+            };
+            machine
+                .failed_under(index)
+                .any(|question| {
+                    question.question == worked
+                        && crate::block::ElaborateMember::of(question.value).member == member
+                })
+                .then_some(*described)
+        })?;
+    // A pruned hole stands for what the hole it was pruned from stands for.
+    let mut stands = world.described(first).stands;
+    while let crate::Stands::PrunedFrom(of) = stands {
+        stands = world.origin(of);
+    }
+    matches!(stands, crate::Stands::LeftOut { .. })
+        .then_some("a binder left out that unification leaves open")
 }
 
 /// The node of the field at `field` among the fields of the constructor

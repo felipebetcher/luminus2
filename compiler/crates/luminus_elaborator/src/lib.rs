@@ -68,6 +68,7 @@ pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
     Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
 };
+pub use operators::of_an_operation;
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;

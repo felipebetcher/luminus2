@@ -6,6 +6,9 @@
 //!   with the holes the action knows filled read through, and says what
 //!   to do (`luminus_checker::unification`), and the function does it:
 //!   - the two are one: done;
+//!   - a function type whose kind waits on a hole, against one with a
+//!     kind: the hole is told the kind, and the pair read again, so its
+//!     binders and its result are compared too;
 //!   - a pattern `?a(x̄) = v`: `?a` is filled with the inversion of `x̄`
 //!     over `v` as it stands, so a mention stays a mention (`rename`);
 //!     where the pair was met by `fits`, each level where `fits` allows
@@ -135,9 +138,11 @@ pub(crate) fn unify<'w, 'b>(
                     .await
                     .map_err(|refused| placed(flexible, refused, world));
             }
+            // The kind is one part of the pair: the rest is compared once
+            // it is read through.
             Unification::Kind { hole, kind } => {
                 fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
-                return Ok(());
+                question = checker.unify_once_filled(question, hole);
             }
             Unification::Solve { hole, spine, body } => {
                 let flexible = described(hole, world).await;
@@ -226,8 +231,9 @@ fn made_at(entry: Hole, world: &Elaborating<'_>) -> Option<luminus_terms::Source
             Stands::Kind { statement, node } => {
                 return Some(crate::holes::place_of(statement, node));
             }
-            Stands::TypeOf(of) | Stands::Unwritten { of, .. } => *world.stands.get(of),
-            Stands::PrunedFrom(_) => return None,
+            Stands::TypeOf(of) | Stands::Unwritten { of, .. } | Stands::PrunedFrom(of) => {
+                *world.stands.get(of)
+            }
         };
     }
 }
@@ -320,7 +326,8 @@ fn pruned<'w, 'b>(
         Some(_) => TypeOfHole::Made,
         None => TypeOfHole::None,
     };
-    let new = made(acting, Stands::PrunedFrom(hole), (scope, typed), world).await?;
+    let pruned_from = Stands::PrunedFrom(world.stands.intern(entry.stands));
+    let new = made(acting, pruned_from, (scope, typed), world).await?;
     if let (Some(type_hole), Some(kept_type)) = (
         entry_of(new, world).await.and_then(|new| new.type_),
         kept_type,
