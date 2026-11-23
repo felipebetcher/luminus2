@@ -29,6 +29,7 @@ order.
 
 import argparse
 import collections
+import ctypes
 import os
 import re
 import subprocess
@@ -41,6 +42,7 @@ ROUND = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(ROUND))
 COMPILER = os.path.join(REPOSITORY, "compiler")
 TESTS = os.path.join(REPOSITORY, "tests")
+LIBPROC = ctypes.CDLL("libproc.dylib") if sys.platform == "darwin" else None
 
 FIELDS = ["file", "begins", "name", "order", "steps", "today", "core", "admitted", "terms",
           "engine's order"]
@@ -93,7 +95,25 @@ def programs_under(directory, under=""):
     return found
 
 
-def resident_bytes(pid):
+class RusageInfo(ctypes.Structure):
+    """`rusage_info_v2` of <sys/resource.h>, read by `proc_pid_rusage`."""
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(name, ctypes.c_uint64) for name in (
+        "user_time", "system_time", "pkg_idle_wkups", "interrupt_wkups", "pageins",
+        "wired_size", "resident_size", "phys_footprint", "proc_start_abstime",
+        "proc_exit_abstime", "child_user_time", "child_system_time", "child_pkg_idle_wkups",
+        "child_interrupt_wkups", "child_pageins", "child_elapsed_abstime", "diskio_bytesread",
+        "diskio_byteswritten")]
+
+
+def footprint_bytes(pid):
+    """The memory a process holds. On macOS its physical footprint, which
+    counts the pages the system compressed: the resident size leaves them
+    out, so a process that grows under pressure stays small by it."""
+    if sys.platform == "darwin":
+        info = RusageInfo()
+        if LIBPROC.proc_pid_rusage(pid, 2, ctypes.byref(info)) == 0:
+            return info.phys_footprint
+        return 0
     shown = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True)
     return int(shown.stdout.strip() or 0) * 1024
 
@@ -111,7 +131,7 @@ def run(binary, filter_, seeds, cap, seconds):
                                    env=environment, stdout=subprocess.DEVNULL, stderr=errors)
         started, highest, stopped = time.monotonic(), 0, None
         while process.poll() is None:
-            highest = max(highest, resident_bytes(process.pid))
+            highest = max(highest, footprint_bytes(process.pid))
             if highest > cap:
                 stopped = f"past {cap / (1 << 30):g} GB"
             elif time.monotonic() - started > seconds:
