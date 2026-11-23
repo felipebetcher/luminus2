@@ -64,7 +64,15 @@ pub(crate) fn infer_number<'w, 'b>(
     let fits = match (number_type, rest) {
         (NumberType::Natural(_), _) => !negative,
         (NumberType::Fixed { signed, bits }, None) => fits(signed, bits, negative, magnitude),
-        (NumberType::Fixed { .. } | NumberType::Open | NumberType::Other, _) => {
+        (
+            NumberType::Fixed { .. }
+            | NumberType::Open
+            | NumberType::Integer { .. }
+            | NumberType::Fraction
+            | NumberType::Float
+            | NumberType::Other,
+            _,
+        ) => {
             return Err(here.refuse(Wrong::NoNumber));
         }
     };

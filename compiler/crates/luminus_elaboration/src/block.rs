@@ -373,8 +373,8 @@ pub(crate) fn elaborate_member<'w, 'b>(
     Ok(())
 }
 
-/// `term`, a term of the store that grows under no binder, written again
-/// there with every hole it reaches read through: each hole's final
+/// `term`, a term of the store that grows under `depth` binders, written
+/// again there with every hole it reaches read through: each hole's final
 /// solution, and the holes that mentions, each once. It runs in the
 /// attempt that made the holes, so it waits for each to be decided there,
 /// and a hole nothing decides is a group the engine refuses as stuck.
@@ -382,9 +382,9 @@ pub(crate) fn elaborate_member<'w, 'b>(
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
 /// the holes; then the walk (`GrowingTerms::written_through`).
 #[waits]
-fn read_through<'w, 'b>(
+pub(crate) fn read_through<'w, 'b>(
     member: Member,
-    term: Term,
+    (depth, term): (u32, Term),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
@@ -410,7 +410,7 @@ fn read_through<'w, 'b>(
     };
     written
         .written_through(
-            0,
+            depth,
             term,
             &mut |cell| match solution(cell) {
                 Some(Solution::Scoped(term, _)) => Some(term),
@@ -755,7 +755,7 @@ fn run_of<'w, 'b>(
             ask(checker.declare_question(member, declared))
                 .await
                 .map_err(|refused| checker.placed_at_node(refused, place))?;
-            let type_ = read_through(member, mention(hole), world).await?;
+            let type_ = read_through(member, (0, mention(hole)), world).await?;
             Ok(world.members_read.intern(MemberRead::Signature {
                 hole,
                 type_,
@@ -802,8 +802,8 @@ fn run_of<'w, 'b>(
                 type_: mention(type_),
             };
             ask(checker.declare_question(member, (declaration, Source::Written))).await?;
-            let type_ = read_through(member, mention(type_), world).await?;
-            let body = read_through(member, mention(body), world).await?;
+            let type_ = read_through(member, (0, mention(type_)), world).await?;
+            let body = read_through(member, (0, mention(body)), world).await?;
             Ok(world
                 .members_read
                 .intern(MemberRead::Inferred { type_, body }))
@@ -826,7 +826,7 @@ fn run_of<'w, 'b>(
                 body: mention(hole),
             };
             ask(checker.define_question(member, (declaration, Source::Written))).await?;
-            let body = read_through(member, mention(hole), world).await?;
+            let body = read_through(member, (0, mention(hole)), world).await?;
             Ok(world.members_read.intern(MemberRead::Body(body)))
         }
     }

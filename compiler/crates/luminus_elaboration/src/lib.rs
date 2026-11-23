@@ -85,6 +85,13 @@ pub struct Elaborating<'b> {
         luminus_checker::CalleeType,
         Box<[luminus_terms::Term]>,
     )>,
+    /// What each default of a term carries: its scope, the term and its
+    /// default (`forms/roles.rs`).
+    term_defaults: Interned<(
+        luminus_checker::Scope,
+        luminus_terms::Term,
+        luminus_terms::Term,
+    )>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -115,6 +122,7 @@ impl<'b> Elaborating<'b> {
             equations: Interned::new(),
             elaborations: Interned::new(),
             defaults: Interned::new(),
+            term_defaults: Interned::new(),
             members_read: Interned::new(),
             ends: Interned::new(),
         }

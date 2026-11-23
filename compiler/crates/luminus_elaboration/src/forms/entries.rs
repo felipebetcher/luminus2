@@ -51,7 +51,7 @@ use crate::holes::{Reading, TypeOfHole};
 /// a binder a call leaves out (`language/syntax.md`, What is left out):
 /// tokens, a type's one value, decided holes, the table of instances, a
 /// fact in scope, a hypothesis, then the default.
-const DEFAULT: Stage = Stage(7);
+pub(crate) const DEFAULT: Stage = Stage(7);
 
 /// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

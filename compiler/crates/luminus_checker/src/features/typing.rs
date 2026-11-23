@@ -137,6 +137,85 @@ pub fn type_former<'w, 'b>(
     })
 }
 
+/// What `type_` is to a number written at it, read at its weak head where
+/// `at` stands (`number_values.rs`, `number_type`): the one reading the
+/// checker's rule of a number and the elaborator's form of one share. A
+/// head that is a hole waits on it.
+#[waits]
+pub fn number_type_at<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<crate::number_values::NumberType, Refusal> {
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let head = crate::features::weak_head(at, type_, world).await?;
+    here.reader()
+        .number_type(head)
+        .await
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// What a type is to a proposition that compares two of its values
+/// (`language/values.md`, Operators, Propositions): two numbers meet by
+/// their systems, two floats are compared by IEEE 754's `Same`, two
+/// addresses by the equality of their addresses, and any other two by
+/// `Equal`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Compared {
+    Number(crate::number_values::NumberType),
+    Float,
+    Address,
+    Other,
+}
+
+/// What `type_` is to a proposition that compares two of its values, read
+/// at its weak head where `at` stands. A head that is a hole waits on it.
+#[waits]
+pub fn compared_at<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Compared, Refusal> {
+    use crate::number_values::NumberType;
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let head = crate::features::weak_head(at, type_, world).await?;
+    let reader = here.reader();
+    let number = reader
+        .number_type(head)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    Ok(match number {
+        NumberType::Float => Compared::Float,
+        NumberType::Other => match reader.applied(head) {
+            Some((global, ..))
+                if matches!(
+                    reader.known(global),
+                    Some(luminus_terms::Known::Former {
+                        table: Some(luminus_terms::Table::Address),
+                        ..
+                    })
+                ) =>
+            {
+                Compared::Address
+            }
+            _ => Compared::Other,
+        },
+        number => Compared::Number(number),
+    })
+}
+
+/// Whether `type_`, read at its weak head where `at` stands, is a sort. A
+/// head that is a hole waits on it.
+#[waits]
+pub fn is_sort_at<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<bool, Refusal> {
+    let head = crate::features::weak_head(at, type_, world).await?;
+    Ok(matches!(world.store.node(head), Node::Sort { .. }))
+}
+
 /// A callee's type read as a function type, as the entries of its call
 /// read it (`luminus_elaboration`, `forms/entries.rs`): its kind, and its
 /// binders as written.

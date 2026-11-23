@@ -39,7 +39,8 @@ use crate::member_facts::Now;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Magnitude, Node, Spine, Value};
 use crate::world::Wrong;
 
-/// What a type is to a number written at it.
+/// What a type is to a number written at it (`language/values.md`,
+/// Literals): the role of its head.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NumberType {
     /// The `Natural`.
@@ -48,6 +49,12 @@ pub enum NumberType {
     Fixed { signed: bool, bits: u32 },
     /// An integer type whose sign or width is not closed.
     Open,
+    /// The `Integer`, whose constructors hold a number of `natural`.
+    Integer { integer: Global, natural: Global },
+    /// A `Part` or a `Rational`: a number there is a fraction.
+    Fraction,
+    /// A float: a number there is the float of it.
+    Float,
     /// No type of numbers.
     Other,
 }
@@ -145,6 +152,15 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         Ok(match self.known(global) {
             Some(Known::Natural) if arguments.is_empty() => NumberType::Natural(global),
+            Some(Known::Integer { natural }) if arguments.is_empty() => NumberType::Integer {
+                integer: global,
+                natural: self.global(global.source, instance, natural, None).0,
+            },
+            Some(Known::Part | Known::Rational) => NumberType::Fraction,
+            Some(Known::Former {
+                table: Some(luminus_terms::Table::Float),
+                ..
+            }) => NumberType::Float,
             Some(Known::FixedInteger { sign, width }) if arguments.len() == 2 => {
                 let mut numbers = [None; 2];
                 for position in 0..2 {

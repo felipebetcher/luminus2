@@ -42,7 +42,14 @@ nothing.
   checker's question of what was written, as it was asked.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
-  part; the hole is filled with that layer.
+  part; the hole is filled with that layer. A hole that stands for a node
+  is decided by its form alone: unification waits on it (`unify.rs`).
+- **A form chosen by the role of the head of a type** (`forms/roles.rs`)
+  reads that head with `Final` through the checker's reading of what it
+  is to the form (`number_type_at`, `compared_at`, `is_sort_at`), and
+  writes the member that plays the role there: a number, a comparison
+  where a sort is expected. Where nothing tells the type, its default is
+  an action of the last stage (`DefaultTerm`).
 - **What a statement declares besides its type** (`Declaring`, `block.rs`)
   is read from the syntax in its signature's attempt, so what does not fit
   is the member's fault: the kind the frame lays, what its attributes give

@@ -88,11 +88,12 @@ pub use crate::features::block::{
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::typing::{
-    CalleeType, builds_erased, callee_default, callee_type, same_solutions, type_former,
-    typed_alone, value_at,
+    CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,
+    number_type_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::holes::{Scope, Solution, Solved};
 pub use crate::member_facts::MemberFact;
+pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
 pub use crate::rename::{Prune, Pruning, Unification, pruned_scope, unification};
 pub use crate::table::Table;
