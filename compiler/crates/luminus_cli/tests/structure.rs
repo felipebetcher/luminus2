@@ -1191,6 +1191,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          which the run is said bounded and answers nothing",
     ),
     (
+        "luminus_machine/src/names.rs",
+        &["EQUATION"],
+        "the step under a tell's place that the equations it made stand under, after \
+         every step a task takes there: a place, which bounds nothing",
+    ),
+    (
         "luminus_machine/src/lib.rs",
         &["QUANTUM"],
         "how many steps a task takes before the others have a turn: the order of the \
