@@ -10,6 +10,15 @@
 //!   binders the solution stands under, sorted by level: O(n log n) to
 //!   make, O(log n) to read. A variable bound inside the value, while it
 //!   is renamed, is a binder of the solution past those.
+//! - **A place a binding gives a value is left out** of the inversion
+//!   (`left_out`): the checker reads the name as its value, so the value
+//!   at that place where the hole is mentioned is the binding's, which
+//!   need not be a variable, and a solution names it through the
+//!   variables the value names. The hole's scope says which places these
+//!   are: it binds such a name to the hole of what its binding gives
+//!   (`Stands::Binding`), read through, the variable itself where the
+//!   binding gives a new value. Reading it waits until the binding is
+//!   checked.
 //! - **What is written is folded**: a definition that waits is written as
 //!   its mention, applied. A closure is read by evaluating its form under
 //!   new variables, binder by binder, and writing what that gives.
@@ -160,6 +169,8 @@ impl Elaborating<'_> {
 pub(crate) struct Unifying<'w, 'b> {
     reader: Reader<'w, 'b>,
     prunings: &'w Interned<Pruning>,
+    /// What each hole is, as its maker said (`holes.rs`).
+    described: &'w Interned<crate::holes::Hole>,
 }
 
 impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
@@ -228,17 +239,20 @@ pub(crate) type Renamed = Result<Term, Unrenamed>;
 impl<'w, 'b> Unifying<'w, 'b> {
     /// The inversion of `values`, the values of a hole's scope and then
     /// the arguments of its spine, read where `around` variables stand,
-    /// for a solution of `solved`; none where they are not distinct
-    /// variables. O(n log n).
+    /// for a solution of `solved`, but the places of its scope `left_out`
+    /// says; none where the others are not distinct variables. O(n log n).
     pub(crate) fn invert(
         self,
-        values: &[Value],
+        (values, left_out): (&[Value], &[bool]),
         around: u32,
         solved: Cell,
     ) -> Option<Inversion<'w>> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
         for (place, &value) in values.iter().enumerate() {
+            if left_out.get(place) == Some(&true) {
+                continue;
+            }
             let level = store.variable_level(value)?;
             levels.push((level, place as u32));
         }
@@ -720,6 +734,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
     let unifying = Unifying {
         reader: Reader::of(checker, under).in_run(region().await),
         prunings: &world.prunings,
+        described: &world.described,
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -800,7 +815,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 .type_of(context, around - 1 - level)
                 .ok_or(Wrong::Malformed)?;
             let before = self
-                .invert(&kept[..place], around, pruning.hole())
+                .invert((&kept[..place], &[]), around, pruning.hole())
                 .ok_or(Wrong::Malformed)?;
             let Ok(term) = self.rename(type_, before).await? else {
                 return Ok(None);
@@ -816,7 +831,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             pruned = world.bind(pruned, value, None);
         }
         let all = self
-            .invert(kept, around, pruning.hole())
+            .invert((kept, &[]), around, pruning.hole())
             .ok_or(Wrong::Malformed)?;
         // What the branches around knew of the variables kept, renamed
         // over them, outermost refinement first.
@@ -922,6 +937,7 @@ pub(crate) fn unification<'w, 'b>(
     let unifying = Unifying {
         reader: Reader::of(checker, pair).in_run(region().await),
         prunings: &world.prunings,
+        described: &world.described,
     };
     let sides = pair.subject().pair();
     let said = passed(unifying.unification_of(sides, told, comparison).await)?;
@@ -962,7 +978,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     true => ((other, left), (one, right)),
                     false => ((one, right), (other, left)),
                 };
-                match self.pattern(first.0).is_some() {
+                match self.pattern(first.0).await?.is_some() {
                     true => self.solve(first.0, first.1, told, comparison).await,
                     false => self.solve(second.0, second.1, told, comparison).await,
                 }
@@ -1006,9 +1022,51 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// The inversion of a flexible side, where it is a pattern.
-    fn pattern(self, side: Flexible) -> Option<Inversion<'w>> {
-        let (values, _) = self.spine_values(side)?;
-        self.invert(&values, self.depth, side.cell)
+    #[waits]
+    fn pattern(self, side: Flexible) -> Result<Option<Inversion<'w>>, Wrong> {
+        let left_out = self.left_out(side.cell).await?;
+        let Some((values, _)) = self.spine_values(side) else {
+            return Ok(None);
+        };
+        Ok(self.invert((&values, left_out), self.depth, side.cell))
+    }
+
+    /// Which places of the scope of the hole `cell` its inversion leaves
+    /// out: those a binding gives a value
+    /// (`scratchpad/kernel-on-machine/design.md`, a hole under a binding).
+    /// A place is kept where its value in the hole's scope, the hole of
+    /// what a binding gives read through, is the variable of that place,
+    /// which no binding gives a value; a solution names any other through
+    /// the variables that value names, as the checker reads the name. It
+    /// waits on the hole of each binding until the binding is checked.
+    /// None is left out of a hole the space does not describe. O(the
+    /// scope).
+    #[waits]
+    fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
+        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(cell).await;
+        let Some(described) = described else {
+            return Ok(&[]);
+        };
+        let scope = self.described.get(described).scope;
+        let store = self.store();
+        let values = self
+            .region
+            .freeze(&store.environment_values(self.world.scope_environment(scope)));
+        let mut left_out = Array::new();
+        for place in luminus_rules::indices(0..values.len()) {
+            let mut value = values[place];
+            if let Node::Waits {
+                head: Head::Hole { cell, scope },
+                spine,
+            } = store.node(value)
+            {
+                value = self.hole_opened(cell, scope, spine).await?;
+            }
+            let kept = store.variable_level(value) == Some(place as u32);
+            left_out = left_out.with(!kept, self.world);
+        }
+        Ok(left_out.read(self.world))
     }
 
     /// The flexible side `side` solved as `value`, the holes `told` read
@@ -1021,13 +1079,20 @@ impl<'w, 'b> Unifying<'w, 'b> {
         told: &'w [Cell],
         comparison: Comparison,
     ) -> Result<Unification, Wrong> {
-        let Some((values, scope)) = self.spine_through(side, told).await? else {
+        let left_out = self.left_out(side.cell).await?;
+        let Some((values, scope)) = self.spine_through(side, told, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
         };
-        let Some(inversion) = self.invert(values, self.depth, side.cell) else {
+        let Some(inversion) = self.invert((values, left_out), self.depth, side.cell) else {
             // No pattern until the hole solved, or a hole at the head of a
-            // value of its scope or spine, is told.
-            return Ok(self.waits(side.cell, values));
+            // value of its scope or spine that is not left out, is told.
+            let kept: Vec<Value> = values
+                .iter()
+                .enumerate()
+                .filter(|&(place, _)| left_out.get(place) != Some(&true))
+                .map(|(_, &value)| value)
+                .collect();
+            return Ok(self.waits(side.cell, &kept));
         };
         let inversion = Inversion { told, ..inversion };
         let renamed = match comparison {
@@ -1062,13 +1127,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// The values of the scope of a flexible side, then the arguments of
-    /// its spine, each that is no variable opened with the holes `told`
-    /// read through; none where its spine is more than one application.
+    /// its spine, each that is no variable and not `left_out` opened with
+    /// the holes `told` read through; none where its spine is more than
+    /// one application.
     #[waits]
     fn spine_through(
         self,
         side: Flexible,
         told: &'w [Cell],
+        left_out: &'w [bool],
     ) -> Result<Option<(&'w [Value], usize)>, Wrong> {
         let store = self.store();
         let Some((raw, scope)) = self
@@ -1078,9 +1145,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
             return Ok(None);
         };
         let mut opened = Array::new();
-        for &value in raw {
+        for place in luminus_rules::indices(0..raw.len()) {
+            let value = raw[place];
             let value = match store.variable_level(value) {
                 Some(_) => value,
+                None if left_out.get(place) == Some(&true) => value,
                 None => self.through_told(value, told).await?,
             };
             opened = opened.with(value, self.world);
@@ -1182,8 +1251,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
         told: &'w [Cell],
     ) -> Result<Unification, Wrong> {
         let (Some((first, scope)), Some((second, _))) = (
-            self.spine_through(one, told).await?,
-            self.spine_through(other, told).await?,
+            self.spine_through(one, told, &[]).await?,
+            self.spine_through(other, told, &[]).await?,
         ) else {
             return Ok(self.waits(one.cell, &[]));
         };
@@ -1299,7 +1368,8 @@ mod tests {
             (value, values, around): (Value, Values, u32),
             solved: Cell,
         ) -> Result<Said, Wrong> {
-            let Some(inversion) = self.invert(self.store().list(values), around, solved) else {
+            let Some(inversion) = self.invert((self.store().list(values), &[]), around, solved)
+            else {
                 return Ok(Said::NoPattern);
             };
             Ok(match self.rename(value, inversion).await? {
@@ -1354,10 +1424,12 @@ mod tests {
         let reader = reader(world, (Refinements::NONE, Context::EMPTY, around));
         let values = store(world).values(scope);
         let prunings = Interned::new();
+        let described = Interned::new();
         for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
+                described: &described,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -1535,10 +1607,12 @@ mod tests {
         let four = world.refine(four, known);
         let reader = reader(&world, (known, four, 4));
         let prunings = Interned::new();
+        let described = Interned::new();
         let pruned = for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
+                described: &described,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())

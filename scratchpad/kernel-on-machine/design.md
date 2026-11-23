@@ -1118,40 +1118,38 @@ engine's layers in every answer.
   - a hole met with two spines is pruned, and the pair waits on it, to
     be read again with it read through: read again at once, it met the
     same hole and pruned it again, without end.
-- **Question: a hole under a binding is no pattern.** The checker binds
-  a variable of a sequence with its value, so the values of the scope
-  of a hole written after `a = n` are `[n, n]`: no pattern, and the group
-  is stuck on the hole (`elaboration/bindings.lus`: `typed`, `nested`,
-  `ignored`). Every statement after a binding meets it. Lean keeps a
-  let-bound variable in a metavariable's context as itself. Here either a
-  hole's mention reads a bound variable of its scope as the variable, and
-  the value only where the hole is read through, or the inversion leaves
-  out a place of the scope whose value is the binding's: the solution
-  then names the variables the value names, which is what the binding
-  is. Decided: the second. The checker reads a bound variable as its
-  value everywhere, so a solution that names the binding's value says
-  what the binding is, and a hole's spine is its variables with no value
-  (elaboration-zoo applies a fresh meta to the bound variables of its
-  context, never the defined ones). The scope of a hole says which of
-  its variables are bound with a value.
-  - **Not built: the scope cannot say it yet.** `Equate` compares a
-    hole's two values at the hole's scope: the form's term for `{ a = n;
-    a }`'s result is `a`, the solution the inversion writes is `n`, and
-    they are one only where the scope binds `a` to `n`. So the core's
-    scope must bind a variable with its value exactly where the checker
-    does. The checker does not always: a binding whose value runs a call
-    that is no term is a new value, with none (`syntax.md`, Blocks;
-    `sequences.rs`, `parts.bound`). That is found by checking the value,
-    at the standing the block is checked at, which the form that makes
-    the holes of the statements after it does not know, and a node can be
-    checked at two standings (a definition with no type is inferred where
-    nothing runs, then defined at its own). Ways out, each a decision:
-    the language makes the transparency of a binding a property of its
-    written form, which the form can read; or a
-    hole's scope binds the variable with a value that waits on the
-    checker's verdict on the binding, a head of its own read through once
-    told; or the binding's value is required where its holes are read in
-    place, and a hole's scope is the context of that question.
+- **A hole under a binding.** The checker binds a variable of a
+  sequence with its value, so the values of the scope of a hole written
+  after `a = n` are `[n, n]` where it is mentioned: no pattern. The
+  inversion leaves out a place of the scope whose value is the
+  binding's, and the solution names the variables the value names,
+  which is what the binding is (elaboration-zoo applies a fresh meta to
+  the bound variables of its context, never the defined ones). So the
+  hole's scope says which places a binding gives a value, and binds each
+  to it exactly where the checker does, for `Equate` compares a hole's
+  two values at the hole's scope: the form's term for `{ a = n; a }`'s
+  result is `a`, the inversion's `n`.
+  - **What a binding gives is a hole the elaborator fills.** The checker
+    does not always give the name its value: a binding whose value runs
+    a call that is no term gives a new value (`syntax.md`, Blocks). That
+    is the rule `binding_gives` (`sequences.rs`), a function of the
+    value's answer. The block's form makes, for each binding, a hole of
+    what it gives (`Stands::Binding`), at the scope that binds the name
+    with no value, before the value's hole, which names it; the scopes
+    after the binding bind the name to that hole. The question of the
+    value's hole, which the checker asks where it checks the binding,
+    posts `Give` with what the rule says of its answer, and `Give` fills
+    the hole: the value's hole, or the variable itself. A hole made
+    after the binding is made at once; what reads the name, the
+    inversion among them (`rename.rs`, `left_out`), waits on the hole.
+    Unification waits on it too, as on any hole one rule decides.
+  - **Two standings give one answer.** A definition with no type is
+    inferred where nothing runs, then defined at its own standing, so
+    the value's hole is asked twice. The rule reads only whether the
+    value runs a call that is no term, which rule 6 finds with no read of
+    the standing (`actions.rs`, `called`), so the two agree; two that
+    differed would fill the hole twice, a conflict at the binding. No
+    binding of the measure is asked at two standings.
   - A prune that kept every place made `nested` grow without end: one
     hole met with two spines, one at every place once the holes told
     were read through, was pruned to all its places, a hole equal to the

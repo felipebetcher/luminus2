@@ -18,7 +18,8 @@
 //!   statement whose value is discarded, are of a type hole its value
 //!   decides: the value is read with no type expected
 //!   (`Reading::Inferred`), and the type hole is of a sort written at the
-//!   statement's own place.
+//!   statement's own place. The names after a binding are bound to the
+//!   hole of what it gives its name (`holes.rs`, `Stands::Binding`).
 //!
 //! - **A lambda** is read against the type expected: its head, read with
 //!   `Final`, is a function type, of whose kind the lambda is, and its
@@ -47,7 +48,7 @@ use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::forms::{At, at, binders, kind_hole, node_kinds, part, written};
-use crate::holes::{Elaborate, KindOf, Locals, Reading, TypeOfHole};
+use crate::holes::{Elaborate, KindOf, Locals, Reading, Stands, TypeOfHole, made, made_giving};
 use crate::marks::{Marking, marking};
 
 pub struct Functions;
@@ -469,11 +470,9 @@ fn block_written<'w, 'b>(
     let (mut scope, mut locals) = (at.scope, at.locals);
     for index in indices(0..count) {
         let item = items.read(world)[index];
-        let (binding, name) = statement((at, acting), item, (scope, locals), world).await?;
-        let (type_, ..) = binding;
+        let (binding, name, after) = statement((at, acting), item, (scope, locals), world).await?;
         let checker = &world.world;
-        let type_value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
-        scope = checker.scope_bound(scope, type_value);
+        scope = after;
         locals = world.locals_with(locals, &[name]);
         let text = name.map(|name| checker.growing().name(at.statement.token_text(name)));
         bindings = bindings.with(binding, world);
@@ -505,14 +504,19 @@ fn block_written<'w, 'b>(
 }
 
 /// The binding the statement `item` of a block of `at`'s statement writes,
-/// at `scope` with the names `locals`, and the name it binds.
+/// at `scope` with the names `locals`, the name it binds and the scope
+/// after it. Its type hole is made first, then the hole of what it gives
+/// its name, under the name, then its value's hole, whose question has
+/// the elaborator write what the binding gives (`holes.rs`, `Give`): the
+/// scope after binds the name to that hole, so a hole made after the
+/// binding is made at once, and only what reads the name waits on it.
 #[waits]
 fn statement<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     item: Node,
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
-) -> Result<(Binding, Option<luminus_syntax::Token>), Refusal> {
+) -> Result<(Binding, Option<luminus_syntax::Token>, Scope), Refusal> {
     let source = at.statement;
     let (name, declared, value) = match source.statement(item) {
         StatementForm::Definition {
@@ -538,55 +542,58 @@ fn statement<'w, 'b>(
         StatementForm::Write { .. } => return Err(at.fault(world, Wrong::Unwritten("a write"))),
         _ => return Err(at.fault(world, Wrong::Malformed)),
     };
-    let binding = match declared {
+    // A binding with a written type is of a hole for that type; one with
+    // none, or a statement whose value is dropped, of a type hole its
+    // value decides, of a sort written at the statement's own place.
+    let (reading, mark, constant, type_cell) = match declared {
         Some(declared) => {
             let (mark, constant, declared) = marking(source, declared).of_binder(declared);
-            let (type_cell, type_) = part(
+            let (type_cell, _) = part(
                 (at, acting),
                 (declared, Reading::Value),
                 (scope, locals, TypeOfHole::None),
                 world,
             )
             .await?;
-            let (_, value) = part(
-                (at, acting),
-                (value, Reading::Value),
-                (scope, locals, TypeOfHole::Given(type_cell)),
-                world,
-            )
-            .await?;
-            (type_, mark, constant, value)
+            (Reading::Value, mark, constant, type_cell)
         }
         None => {
             let place = SourcePlace {
                 statement: at.index,
                 node: item.word(),
             };
-            let (cell, value) = part(
-                (at, acting),
-                (value, Reading::Inferred),
-                (scope, locals, TypeOfHole::Sorted(place)),
-                world,
-            )
-            .await?;
-            let type_ = type_mention((at, cell), locals, world).await?;
-            (type_, None, false, value)
+            let of = world
+                .stands
+                .intern(value_stands(at, (value, Reading::Inferred), locals));
+            let unwritten = Stands::Unwritten { of, place };
+            let type_cell = made(acting, unwritten, (scope, TypeOfHole::None), world).await?;
+            (Reading::Inferred, None, false, type_cell)
         }
     };
-    Ok((binding, name))
+    let checker = &world.world;
+    let type_ = At { locals, ..at }.mention(world, type_cell)?;
+    let type_value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
+    let binding = Stands::Binding {
+        statement: at.index,
+        node: item,
+        mark,
+    };
+    let bound = checker.scope_bound(scope, type_value);
+    let gives = made(acting, binding, (bound, TypeOfHole::None), world).await?;
+    let stands = value_stands(at, (value, reading), locals);
+    let value_cell = made_giving(acting, stands, (scope, type_cell, gives), world).await?;
+    let value = At { locals, ..at }.mention(world, value_cell)?;
+    let after = checker.scope_given(scope, type_value, gives);
+    Ok(((type_, mark, constant, value), name, after))
 }
 
-/// The mention of the type hole of `hole`, a hole of a part of the node
-/// of `at` with the names `locals`, where it stands.
-#[waits]
-fn type_mention<'w, 'b>(
-    (at, hole): (At<'b>, luminus_rules::Cell),
-    locals: Locals,
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    let type_ = crate::holes::entry(hole, world)
-        .await
-        .and_then(|entry| entry.type_)
-        .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
-    At { locals, ..at }.mention(world, type_)
+/// What the hole of the value `node` of a binding of `at`'s statement,
+/// read as `reading` with the names `locals`, stands for.
+fn value_stands(at: At<'_>, (node, reading): (Node, Reading), locals: Locals) -> Stands {
+    Stands::Node {
+        statement: at.index,
+        node,
+        reading,
+        locals,
+    }
 }

@@ -91,6 +91,8 @@ pub struct Elaborating<'b> {
     /// What each kind found reads: the scope of a function type, the
     /// function type, and its kind hole (`forms/functions.rs`).
     kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Cell)>,
+    /// What each `Give` carries (`holes.rs`).
+    givings: Interned<holes::Giving>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
     term_defaults: Interned<(
@@ -130,6 +132,7 @@ impl<'b> Elaborating<'b> {
             elaborations: Interned::new(),
             defaults: Interned::new(),
             term_defaults: Interned::new(),
+            givings: Interned::new(),
             kinds: Interned::new(),
             members_read: Interned::new(),
             ends: Interned::new(),
@@ -226,6 +229,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::Ended>()
         .equation::<Equate>()
         .perform(unify::equate)
+        .perform(holes::give)
         .perform(block::elaborate_member)
         .perform(block::end_block)
 }
