@@ -83,7 +83,11 @@
      list. The machine posts the equation of two values that meet at a
      hole the same way ("the holes"). Every order ends alike with it: the
      run once in a group around stands for the run inside, whose view
-     holds the view around (`../search/`, the holes' programs A1 to A4).
+     holds the view around (`../search/`, the holes' programs A1 to A5,
+     E2). Posted inside first, it runs in both groups, and the two runs
+     are one: what they make is named by the action, so the hole each
+     makes at one place of the run is one hole, which stands in the
+     outermost group that made it (`made_out`).
    - A code the language reads as `AnyFilled` is a read of whether any
      of the holes it names has a head: it goes on once one has, and says
      none; it waits on each.
@@ -206,7 +210,14 @@
      So a program that runs in sequence names its cells as Design.v does.
    - A cell is named by where it was made (Design.v's `cell_name`), a
      group by where its body starts, and no step does arithmetic on a
-     name: names are compared, never computed with. The order theorems
+     name: names are compared, never computed with. A hole made in the
+     run of an action or an equation is named by the run, by its value,
+     and its place inside it (`hole_of`), not by where the run stands:
+     which poster runs an action first, and which equations a group
+     holds, follow the order, so a place given to the run would name its
+     holes otherwise in another order, and two equations of one group
+     would name theirs alike (the holes' program E1). A place keeps the
+     order of the text: choices, and which group is refused first. The order theorems
      are equalities of what the machine holds, its lists read as
      multisets.
 
@@ -241,6 +252,7 @@ Record task := Task {
   group_of : list nat;
   place_of : list nat;
   stage_of : nat;                       (* the stage of the question it runs *)
+  run_of : option (nat * nat);          (* the action whose run makes its holes, and how many steps of its place are outside the run; none for a block's own work *)
 }.
 
 (* A round: a question that asks itself, [x] what it assumes of itself,
@@ -257,6 +269,14 @@ Definition act_eqb (x y : act) : bool :=
   | Acted k a, Acted k' a' => Nat.eqb k k' && Nat.eqb a a'
   | Equated a b, Equated a' b' => Nat.eqb a a' && Nat.eqb b b'
   | _, _ => false
+  end.
+
+(* The run of an action, which names the holes it makes: an action
+   posted, by its value, or the equation of two values. *)
+Definition act_run (x : act) : nat :=
+  match x with
+  | Acted k a => Cantor.to_nat (0, Cantor.to_nat (k, a))
+  | Equated a b => Cantor.to_nat (1, Cantor.to_nat (a, b))
   end.
 
 (* A group is named by the place its body starts at; Root by the empty
@@ -506,6 +526,19 @@ Definition faulted (m : machine) (why : met) : machine :=
 
 Definition set_group (m : machine) (h : group) :=
   with_groups m (map (fun x => if same_path (gid x) (gid h) then h else x) (groups m)).
+(* Hole [n] made in [g]: a group inside [g] that made it, by a run of the
+   same value, gives it up, so a hole stands in one group of each line,
+   the outermost that made it. *)
+Definition made_out (m : machine) g (n : nat) : machine :=
+  let m1 := with_groups m (map (fun h => if strictly m (gid h) g
+                                         then Group (gid h) (up h) (kind h) (layer h) (filter (fun c => negb (Nat.eqb c n)) (made h))
+                                                    (main h) (ends h) (frozen h) (posted h)
+                                         else h) (groups m)) in
+  match find_group m1 g with
+  | Some h => if existsb (Nat.eqb n) (made h) then m1
+              else set_group m1 (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h))
+  | None => m1
+  end.
 (* [a] posted in [g]: listed there, so it runs no more in [g] nor in a
    group inside it. *)
 Definition posting (m : machine) g (a : act) : machine :=
@@ -513,13 +546,26 @@ Definition posting (m : machine) g (a : act) : machine :=
   | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (a :: posted h))
   | None => m
   end.
+(* The hole [t] makes where it stands: in a block's own work, named by
+   the block and its place there (Design.v's `cell_name`); in the run of
+   an action, by the run and its place inside the run, as a hole no
+   question open makes, whose place is outermost the run. An action runs
+   once in a group and the groups inside it, and an equation is an
+   action, so no two runs on a group's line make one name but runs of one
+   value, which make one hole (`made_out`); and no name follows which
+   poster ran the action first. *)
+Definition hole_of (t : task) : nat :=
+  match run_of t with
+  | None => cell_name Hole (map fst (open_of t)) (place_of t)
+  | Some (r, outside) => Cantor.to_nat (1, path_code (firstn (length (place_of t) - outside) (place_of t) ++ [r]))
+  end.
 Definition goes_on (t : task) (p : prog) :=
-  Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (advance (place_of t)) (stage_of t).
+  Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (advance (place_of t)) (stage_of t) (run_of t).
 (* A tell or a read makes no name, and takes no place of its own. *)
 Definition stays (t : task) (p : prog) :=
-  Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (place_of t) (stage_of t).
+  Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (place_of t) (stage_of t) (run_of t).
 Definition moved (t : task) g :=
-  Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (place_of t) (stage_of t).
+  Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (place_of t) (stage_of t) (run_of t).
 (* A task is known by its position in the list of tasks; [i]'s replaced
    by [ts]. *)
 Definition without {A} (i : nat) (l : list A) := firstn i l ++ skipn (S i) l.
@@ -715,9 +761,10 @@ Definition cycle_in (s : list (nat * nat)) : option (nat * nat) :=
                       | Refers _ => false
                       end) (seen_bindings [] s).
 
-(* How deep the group that made hole [y] is: the length of its chain. *)
-Definition depth_of (m : machine) (y : nat) : nat :=
-  match List.find (fun h => existsb (Nat.eqb y) (made h)) (groups m) with Some h => length (chain m (gid h)) | None => 0 end.
+(* How deep the group on [g]'s line that made hole [y] is: the length of
+   its chain. *)
+Definition depth_of (m : machine) g (y : nat) : nat :=
+  match List.find (fun h => existsb (Nat.eqb y) (made_of m h)) (chain m g) with Some h => length (chain m h) | None => 0 end.
 
 (* What [g] sees of the holes: the bindings of the layers of its chain,
    its own first, rounds and trials as every other group. *)
@@ -778,11 +825,12 @@ Definition block_open (m : machine) g : list (nat * option nat) :=
   end.
 
 (* The task that takes the equation [a = b] apart, in [g]: it runs the
-   language's rule on the two values, in either order the same task, and
-   makes no name. It works for the block of [g]. *)
+   language's rule on the two values, in either order the same task, as
+   a run of its own, under the group's name. It works for the block of
+   [g]. *)
 Definition equating (m : machine) g (a b : nat) : task :=
   let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
-  Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g g 0.
+  Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g (0 :: g) 0 (Some (act_run (Equated lo hi), length g)).
 
 (* The equation [a = b] posted in [g], as an action is: a task takes it
    apart, where it is posted neither in [g] nor in a group around. *)
@@ -808,7 +856,7 @@ Definition equated (m : machine) g (a b : side) : machine :=
   match resolve s a, resolve s b with
   | At_hole x, At_hole y =>
       if Nat.eqb x y then m
-      else if Nat.ltb (depth_of m x) (depth_of m y) || (Nat.eqb (depth_of m x) (depth_of m y) && Nat.ltb x y)
+      else if Nat.ltb (depth_of m g x) (depth_of m g y) || (Nat.eqb (depth_of m g x) (depth_of m g y) && Nat.ltb x y)
            then bound_in m g y x (fun _ => false) else bound_in m g x y (fun _ => false)
   | At_hole x, At_term w _ _ | At_term w _ _, At_hole x => bound_in m g x w (fun _ => false)
   | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else equation_posted m g v w
@@ -876,7 +924,7 @@ Definition resume (m : machine) g (r : result) (at_ : option (list nat)) :=
   match List.find (fun e => same_path (fst (fst e)) g) (awaiting m) with
   | Some (_, k, t) =>
       let p := match at_ with Some p => p | None => place_of t end in
-      with_awaiting (with_tasks m (Task (k r) (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) p (stage_of t)
+      with_awaiting (with_tasks m (Task (k r) (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) p (stage_of t) (run_of t)
                                    :: tasks m))
                     (filter (fun e => negb (same_path (fst (fst e)) g)) (awaiting m))
   | None => m
@@ -952,9 +1000,10 @@ Definition keep (m : machine) g (v : nat) :=
       conflict m u (Clash f w)
   | inl m1 =>
       let m2 := match find_group m1 u with
-                | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h) (frozen h)
+                | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h)
                                                 (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of m g) ++ posted h))
                 | None => m1 end in
+      let m2 := fold_left (fun m' n => made_out m' u n) (made_of m g) m2 in
       let m3 := rehomed m2 g u in
       let m4 := Machine (tasks m3) (filter (fun h => negb (same_path (gid h) g)) (groups m3)) (awaiting m3) (items m3)
                         (filter (fun e => negb (same_path (trial_of e) g)) (aside m3))
@@ -986,13 +1035,13 @@ Definition enter_rule (m : machine) (i : nat) (t : task) (q : nat) (us : list na
           match assumed (declare q) with
           | None =>
               replace m i [Task (rule q) (back :: stack t) v (forces_of t) ((key, None) :: open_of t) (group_of t) at_
-                                (stage (declare q))]
+                                (stage (declare q)) (run_of t)]
           | Some x =>
-              let start := Task (rule q) [MainOf at_] v (forces_of t) ((key, Some x) :: open_of t) at_ at_ (stage (declare q)) in
+              let start := Task (rule q) [MainOf at_] v (forces_of t) ((key, Some x) :: open_of t) at_ at_ (stage (declare q)) (run_of t) in
               let m1 := replace m i [] in
               Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] [] [] :: groups m1)
                       ((at_, fun r => Ret r, Task (Ret (Ok 0)) (back :: stack t) (scope_of t) (forces_of t) (open_of t)
-                                                  (group_of t) (place_of t) (stage_of t)) :: awaiting m1)
+                                                  (group_of t) (place_of t) (stage_of t) (run_of t)) :: awaiting m1)
                       (items m1) (aside m1) (verdicts m1) (said m1) (steps m1)
           end
       end
@@ -1004,7 +1053,7 @@ Definition enter_rule (m : machine) (i : nat) (t : task) (q : nat) (us : list na
    so the next run reads it there. *)
 Definition again (m : machine) g (q key x y : nat) (start : task) :=
   let begun := Task (prog_of start) (stack start) (scope_of start) (forces_of start) ((key, Some y) :: tl (open_of start))
-                    g (place_of start) (stage_of start) in
+                    g (place_of start) (stage_of start) (run_of start) in
   let m1 := cleared m g in
   Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] [] [] :: groups m1) (awaiting m1) (items m1)
           (aside m1) (verdicts m1) (said m1) (steps m1).
@@ -1030,8 +1079,8 @@ Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
   | [] => replace m i []
   | Back k q sc fo op pl st :: rest =>
       match q with
-      | Some q => replace m i [Task (k (passed q r)) rest sc fo op (group_of t) (advance pl) st]
-      | None => replace m i [Task (k r) rest sc fo op (group_of t) (place_of t) st]
+      | Some q => replace m i [Task (k (passed q r)) rest sc fo op (group_of t) (advance pl) st (run_of t)]
+      | None => replace m i [Task (k r) rest sc fo op (group_of t) (place_of t) st (run_of t)]
       end
   | MainOf g :: _ =>
       match find_group m g with
@@ -1094,9 +1143,9 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
             | _ => m1
             end in
   let at_ := match kd with Trial => 0 :: n | _ => n end in
-  Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) :: tasks m2)
+  Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) (run_of t) :: tasks m2)
           (Group n g kd [] [] None [] [] [] :: groups m2)
-          ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t)) :: awaiting m2)
+          ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t) (run_of t)) :: awaiting m2)
           (items m2) (aside m2) (verdicts m2) (said m2) (steps m2).
 
 (* A block's question that has its answer waits for the rest of its work,
@@ -1157,10 +1206,12 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
                 else enter_rule m i t q us k)
       end
   | Ask (NewCell kd) k =>
-      let n := cell_name kd (map fst (open_of t)) (place_of t) in
-      let m1 := match kd, find_group m g with
-                | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h))
-                | _, _ => m end in
+      (* a hole a group on [g]'s line made, a run of the same value made:
+         it is that hole *)
+      let n := match kd with Hole => hole_of t | Name => cell_name Name (map fst (open_of t)) (place_of t) end in
+      let m1 := match kd with
+                | Hole => if made_around m g (hole_key n) then m else made_out m g n
+                | Name => m end in
       Some (replace m1 i [goes_on t (k (Ok n))])
   | Ask q k => Some (replace m i [stays t (k (reading t q))])
   | Tell (Made x) v k =>
@@ -1209,7 +1260,8 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       let action := Acted key a in
       let posts := match role_of q with Action => true | _ => false end in
       let item := Task (Ask (Ruled q us) (fun r => Ret r)) [CheckOf q a] (scope_of t) (forces_of t) (open_of t) g
-                       (place_of t) (stage_of t) in
+                       (place_of t) (stage_of t)
+                       (if posts then Some (act_run action, length (place_of t)) else run_of t) in
       if posts && posted_around m g action then Some (replace m i [goes_on t k])
       else let m0 := if posts then posting m g action else m in
       if Nat.eqb (stage (declare q)) 0 then Some (replace m0 i [goes_on t k; item])
@@ -1220,7 +1272,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       | None => Some (replace m i [goes_on t (k (Refused put_refused))])
       | Some (sc', fo') =>
           Some (replace m i [Task body (Back k None (scope_of t) (forces_of t) (open_of t) (place_of t) (stage_of t) :: stack t)
-                                  sc' fo' (open_of t) g (place_of t) (stage_of t)])
+                                  sc' fo' (open_of t) g (place_of t) (stage_of t) (run_of t)])
       end
   | Attempt body k =>
       (* a trial opens as a step of its frame, settled *)
@@ -1512,7 +1564,8 @@ Fixpoint run (fuel : nat) (pick : nat -> nat) (m : machine) : machine :=
 Definition conductor (blocks : list nat) (given : list (nat * nat)) (answered : list (nat * result)) : machine :=
   let asked := filter (fun b => negb (existsb (fun e => Nat.eqb (fst e) b) answered)) (nodup Nat.eq_dec blocks) in
   let bs := combine (seq 0 (length asked)) asked in
-  Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0) bs)
+  Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0
+                             None) bs)
           (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] [] []) bs ++ [Group [] [] Root given [] None [] [] []])
           [] [] [] answered [] 0.
 

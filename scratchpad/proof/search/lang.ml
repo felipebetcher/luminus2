@@ -72,8 +72,11 @@ let shape_of v =
    `equate`), as the checker's conversion does: a hole on either side is
    told the other side, two values alike are passed, two heads apart
    refuse, and two values with one head are taken apart argument by
-   argument. It reads no hole: what a hole holds the engine meets when
-   the hole is told. *)
+   argument. Two values of the head [through] are taken apart through a
+   hole the rule makes, as a prune makes one: every argument of either
+   is told that hole. It reads no hole: what a hole holds the engine
+   meets when the hole is told. *)
+let through = 6
 let equate a b =
   let rec go = function
     | [] -> Ret (Ok 0)
@@ -81,6 +84,10 @@ let equate a b =
     | (a, b) :: rest when Engine.is_hole a -> Tell (Made a, b, go rest)
     | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
     | (a, b) :: rest -> (match shape_of a, shape_of b with
+        | Rigid (h, xs), Rigid (k, ys) when h = through && k = through && List.length xs = List.length ys ->
+            Ask (NewCell Hole, fun r -> match r with
+                | Ok n -> go (List.map (fun x -> (x, n)) (xs @ ys) @ rest)
+                | Refused _ -> Ret (Refused 1))
         | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
         | _ -> Ret (Refused 1)) in
   go [ (a, b) ]

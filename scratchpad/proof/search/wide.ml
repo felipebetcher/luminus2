@@ -150,9 +150,13 @@ let equating (t : task0) = match t.stack with [ EquateOf _ ] -> true | _ -> fals
    bindings a layer holds, or in what a task has told yet, mean the same. *)
 let meaning (m : machine) g =
   let chain = Engine.chain m g in
-  let rec tells acc = function
-    | Ret (Ok _) -> Some acc | Tell (Made x, v, k) -> tells ((x, v) :: acc) k | _ -> None in
-  let pending = List.filter_map (fun (t : task0) -> if equating t && List.mem t.group_of chain then Some (tells [] t.prog_of) else None) m.tasks in
+  (* a hole the task has still to make is the one its run names at its
+     place *)
+  let rec tells (t : task0) place acc = function
+    | Ret (Ok _) -> Some acc | Tell (Made x, v, k) -> tells t place ((x, v) :: acc) k
+    | Ask (NewCell Hole, k) -> tells t (Engine.advance place) acc (k (Ok (Engine.hole_of { t with place_of = place })))
+    | _ -> None in
+  let pending = List.filter_map (fun (t : task0) -> if equating t && List.mem t.group_of chain then Some (tells t t.place_of [] t.prog_of) else None) m.tasks in
   if List.mem None pending then None else
   let eqs = List.concat_map (fun h -> Engine.bindings (Engine.layer_of m h)) chain @ List.concat_map Option.get pending in
   let s = Hashtbl.create 8 in
@@ -495,11 +499,12 @@ let places_fresh (m : machine) =
 
 let broken = ref (0, 0, None)
 let broken_why = Hashtbl.create 16
-(* A task that takes an equation apart runs no question, makes no name
-   and reads nothing: the place discipline and the shape of a question's
-   task are not of it. It stands in a live group and only tells, until it
-   answers. *)
-let rec only_tells = function Ret _ -> true | Tell (Made _, _, k) -> only_tells k | _ -> false
+(* A task that takes an equation apart runs no question and reads
+   nothing: the place discipline and the shape of a question's task are
+   not of it. It stands in a live group, and makes holes of its own run
+   and tells, until it answers. *)
+let rec only_tells = function Ret _ -> true | Tell (Made _, _, k) -> only_tells k
+  | Ask (NewCell Hole, k) -> only_tells (k (Ok 0)) | _ -> false
 let rec checks_of ?l (m : machine) =
   let equations_tell = List.for_all (fun (t : task0) -> not (equating t) ||
       (only_tells t.prog_of && List.exists (fun h -> h.gid = t.group_of) m.groups)) m.tasks in
@@ -510,6 +515,9 @@ let rec checks_of ?l (m : machine) =
   let blocks = List.filter_map (fun g -> match g.kind with Block q -> Some q | _ -> None) m.groups in
   let left_ = List.map (fun (q, _) -> key_of q []) m.verdicts in
   let distinct l = List.length (List.sort_uniq compare l) = List.length l in
+  (* no two holes a group sees share a name: the groups of its line made
+     each name once *)
+  let made_once = List.for_all (fun g -> distinct (List.concat_map (fun h -> Engine.made_of m h) (Engine.chain m g.gid))) m.groups in
   let find g = List.find_opt (fun h -> h.gid = g) m.groups in
   let is_group g = find g <> None in
   let up_of g = match find g with Some h -> h.up | None -> [] in
@@ -781,7 +789,8 @@ let rec checks_of ?l (m : machine) =
     ("tree", tree); ("waiters", waiters_ok); ("in groups", in_groups); ("trials set aside once", aside_once); ("set aside only for live trials", aside_live);
     ("every trial set aside", trial_aside); ("nothing set aside waits for its trial", aside_fresh);
     ("trial holds frame", frame_ok); ("openers at distinct places", distinct openers); ("items at distinct places", distinct item_places);
-    ("one try, one group per block", distinct open_tries && distinct blocks); ("an equation's task only tells", equations_tell) ] in
+    ("one try, one group per block", distinct open_tries && distinct blocks); ("an equation's task only makes holes and tells", equations_tell);
+    ("a hole made once on each line", made_once) ] in
   (* what a trial set aside gives back is sound too (rules/Preserved.v, sound) *)
   let restored = List.concat_map (fun (Aside (x, _)) ->
       List.map (fun (k, v) -> ("restored: " ^ k, v)) (checks_of ?l (Engine.ended m x None (Refused Engine.taken_back)))) m.aside in
@@ -1464,6 +1473,7 @@ let giving n qs last = holes n (fun hs ->
 (* The first three holes given, of those of a term of three or fewer: a
    rule names only as many as it is given. *)
 let on k = given 3 (fun hs -> k (List.nth hs 0) (List.nth hs 1) (List.nth hs 2))
+let four k = given 4 (fun hs -> k (List.nth hs 0) (List.nth hs 1) (List.nth hs 2) (List.nth hs 3))
 (* A question that asks itself: its first run, from 0, and the next. *)
 let round q first again = ruled_at q 0 (fun r -> same r (lit 0) first (again r)) refuse_of
 let asks q k = ruled_at q 0 k refuse_of
@@ -1500,6 +1510,22 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
          let after = tell b nat (head a ret) in
          attempt (tell b nat (tell a (lst bool) (check_at 61 0 (retn 0)))) (fun _ -> after) (fun _ -> after)));
       (61, on (fun a b _ -> head b (fun h -> tell a (lst h) (retn 0)))) ], Answers list_;
+    "A5. an action posted in an attempt, then in its frame while the attempt lives, runs in both, each run making a hole of its own",
+    [ (10, giving 3 [ 24; 25 ] (fun hs ->
+         let b = List.nth hs 1 and c = List.nth hs 2 in
+         attempt (check_at 60 0 (tell b nat (head c (fun _ -> retn 0)))) (fun _ -> retn 1) (fun _ -> retn 2)));
+      (24, on (fun _ b c -> head b (fun _ -> check_at 60 0 (tell c nat (retn 0)))));
+      (25, eq (fun _ b _ -> tell b nat));
+      (60, on (fun a _ _ -> holes 1 (fun hs -> tell a (lst (List.nth hs 0)) (retn 0)))) ], Answers 1;
+    "E1. two equations of one group, each taken apart through a hole it makes: Thr(?x,Nat) = Thr(Nat,?x) and Thr(?u,Bool) = Thr(Bool,?u): ?x = Nat",
+    [ (10, giving 4 [ 20; 21 ] (fun hs -> head (List.nth hs 2) ret));
+      (20, four (fun a _ x _ -> tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0))));
+      (21, four (fun _ b _ u -> tell b (t through [ u; bool ]) (tell b (t through [ bool; u ]) (retn 0)))) ], Answers 3;
+    "E2. an equation taken apart through a hole it makes, in an attempt and again in its frame while the attempt lives",
+    [ (10, giving 2 [ 24 ] (fun hs ->
+         let a = List.nth hs 0 and x = List.nth hs 1 in
+         attempt (tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0))) (fun _ -> head x ret) (fun _ -> retn 99)));
+      (24, on (fun a x _ -> tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0)))) ], Answers 3;
     "F1. a read of whether ?a or ?b is filled goes on once a producer fills ?b",
     [ (10, giving 2 [ 20 ] (fun hs -> any_filled hs (head (List.nth hs 1) ret)));
       (20, eq (fun _ b _ -> tell b nat)) ], Answers 3;
