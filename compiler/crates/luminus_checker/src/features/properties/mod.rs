@@ -829,7 +829,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         }
         let shape = match store.node(type_) {
             Node::Sort { .. } => Shape::Sort,
-            Node::FunctionType { kind, closure } => Shape::Function { kind, closure },
+            Node::FunctionType { kind, closure } => Shape::Function {
+                kind: self.reader.kind(kind).await?,
+                closure,
+            },
             Node::TupleType(closure) => Shape::Tuple(closure),
             Node::Rigid {
                 global,

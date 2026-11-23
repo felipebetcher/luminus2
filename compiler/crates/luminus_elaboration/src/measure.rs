@@ -209,7 +209,8 @@ fn conducted(
         }
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
-    let frozen = freeze(&world, (frame, &bodies(&machine, &world)), order);
+    let kinds = kinds_found(&machine);
+    let frozen = freeze(&world, (frame, &bodies(&machine, &world), &kinds), order);
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
@@ -281,6 +282,30 @@ pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     bodies
 }
 
+/// The kinds the block's end found at its sites (`block::KindFound`), by the
+/// place of each function type.
+type KindsFound = luminus_structures::Map<(u32, u32), luminus_terms::Kind>;
+
+/// The kinds the block's end found, read from the facts in Root.
+fn kinds_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    machine: &Machine<'w, Elaborating<'w>, R>,
+) -> KindsFound {
+    machine
+        .root_facts()
+        .into_iter()
+        .filter_map(|(fact, value)| match fact {
+            luminus_machine::Fact::Owned { kind, form, .. }
+                if kind == std::any::TypeId::of::<crate::block::KindFound>() =>
+            {
+                let found = crate::block::KindFound::of(form);
+                let kind = <luminus_checker::FoundKind as luminus_rules::Value>::of(value).0;
+                Some(((found.statement, found.node), kind))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// What a refusal of a member says: its fault, which the member's attempt
 /// in the order of the source is refused with, read off its work
 /// (`faults.rs`), at the node or token it was placed at; a field that is
@@ -350,7 +375,7 @@ fn wrong_name(wrong: Wrong) -> String {
 /// member has none.
 fn freeze(
     world: &Elaborating<'_>,
-    (frame, bodies): (&Frame, &[Option<Declaration>]),
+    (frame, bodies, kinds): (&Frame, &[Option<Declaration>], &KindsFound),
     order: &dyn Fn(u32) -> Vec<Measure>,
 ) -> Option<Block> {
     let growing = world.world().growing();
@@ -361,9 +386,17 @@ fn freeze(
     let declarations: Vec<Declaration> = bodies.iter().copied().collect::<Option<_>>()?;
     // The sites of the store, numbered as freezing first meets each.
     let mut sites = WrittenSites::default();
+    // A kind nobody wrote, a site of the block, is written as the block's
+    // end found it (`KindFound`).
+    let kind_of = |site: luminus_rules::Cell| {
+        let (_, _, place) = world.world.kind_sites.get(&site)?;
+        kinds
+            .get(&(place.statement, place.node))
+            .map(|kind| luminus_terms::Kinded::Is(*kind))
+    };
     let write = |into: (&mut TermBuilder, &mut WrittenSites), term: Term| {
         growing
-            .write_into(into, term, &mut |_| None, &mut |_| None)
+            .write_into(into, term, &mut |_| None, &mut |site| kind_of(site))
             .ok()
     };
     for (index, declaration) in declarations.iter().enumerate() {

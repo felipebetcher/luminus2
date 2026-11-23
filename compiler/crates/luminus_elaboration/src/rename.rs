@@ -316,7 +316,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             Node::FunctionType { kind, closure } => {
                 return self
-                    .binding(closure, Kinded::Is(kind), inversion, inner, true)
+                    .binding(closure, kind.written(), inversion, inner, true)
                     .await;
             }
             Node::Rigid {
@@ -388,7 +388,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             },
             Node::FunctionType { kind, closure } | Node::Function { kind, closure } => {
                 return self
-                    .binding(closure, Kinded::Is(kind), inversion, inner, false)
+                    .binding(closure, kind.written(), inversion, inner, false)
                     .await;
             }
             Node::TupleType(closure) => {
@@ -1040,23 +1040,34 @@ impl<'w, 'b> Unifying<'w, 'b> {
             // mention stays a mention where nothing below it must open.
             (Some(one), None) => self.solve(one, written_right, told, comparison).await,
             (None, Some(other)) => self.solve(other, written_left, told, comparison).await,
-            (None, None) => Ok(match (store.node(left), store.node(right)) {
-                (
-                    Node::Waits {
-                        head: Head::KindHole { cell, .. },
-                        ..
+            (None, None) => {
+                let told = match (store.node(left), store.node(right)) {
+                    (
+                        Node::Waits {
+                            head: Head::KindHole { cell, .. },
+                            ..
+                        },
+                        Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+                    )
+                    | (
+                        Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+                        Node::Waits {
+                            head: Head::KindHole { cell, .. },
+                            ..
+                        },
+                    ) => Some((cell, kind)),
+                    _ => None,
+                };
+                Ok(match told {
+                    // A hole met with a kind at a site of the block is told
+                    // the kind the block gives the site.
+                    Some((hole, kind)) => Unification::Kind {
+                        hole,
+                        kind: self.kind(kind).await?,
                     },
-                    Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                )
-                | (
-                    Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                    Node::Waits {
-                        head: Head::KindHole { cell, .. },
-                        ..
-                    },
-                ) => Unification::Kind { hole: cell, kind },
-                _ => Unification::Rigid(left, right),
-            }),
+                    None => Unification::Rigid(left, right),
+                })
+            }
         }
     }
 
@@ -1614,7 +1625,7 @@ mod tests {
         let term = written.function(Kind::Runs, &[binder(sort)], body);
         let environment = store.push(store.push(Environment::EMPTY, x0), x1);
         let function = store.value(Node::Function {
-            kind: Kind::Runs,
+            kind: luminus_checker::FunctionKind::Is(Kind::Runs),
             closure: Closure {
                 source: Source::Written,
                 instance: Instance::OWN,

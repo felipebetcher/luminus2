@@ -43,8 +43,8 @@
 //! of a member that fails; a term read through once for each fact.
 
 use luminus_checker::{
-    BlockEnds, ElaborateBlock, Elaborated, MemberFact, MemberPart, Solution, Solved, Source, Wrong,
-    levels_settled, value_at,
+    BlockEnds, ElaborateBlock, Elaborated, FoundKind, KindAt, MemberFact, MemberPart, Solution,
+    Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
@@ -122,6 +122,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
         stood = Array::of(left, checker);
         round += 1;
     }
+    kinds_found(question, stood, world).await;
     // The levels of the block, read whole: where they do not settle, the
     // refusal is each member's that stood.
     let levels = match levels_settled(checker).await {
@@ -132,6 +133,94 @@ pub(crate) fn elaborate_block<'w, 'b>(
         }
     };
     Ok(checker.elaborated(checker.elaborations_said(said.read(checker)), levels))
+}
+
+/// Each kind nobody wrote in a member that stood, a site of the block
+/// (`KindAt`), asked once the members are told, and told as `KindFound`,
+/// which freezing writes. It runs before the levels are read whole, which
+/// the classes it reads may tell.
+#[waits]
+fn kinds_found<'w, 'b>(
+    question: ElaborateBlock,
+    stood: Array<Member>,
+    world: &'w Elaborating<'b>,
+) -> () {
+    let checker = &world.world;
+    let written = checker.growing();
+    let members = stood;
+    for index in indices(0..members.len()) {
+        let member = members.read(checker)[index];
+        let told: luminus_checker::Told =
+            final_value(owned(question, MemberFact::Body(member))).await;
+        let Some(declaration) = checker.told_declaration(told.id()) else {
+            continue;
+        };
+        let body = match declaration {
+            luminus_terms::Declaration::Definition { body, .. } => Some(body),
+            _ => None,
+        };
+        let sites = Array::of(
+            std::iter::once(declaration.type_())
+                .chain(body)
+                .flat_map(|term| written.unknowns(term))
+                .filter(|cell| !cell.is_hole()),
+            checker,
+        );
+        for at in indices(0..sites.len()) {
+            let site = sites.read(checker)[at];
+            if let (Ok(found), Some((_, _, place))) =
+                (ask(KindAt(site)).await, checker.kind_sites.get(&site))
+            {
+                luminus_rules::tells::<KindFound>()
+                    .tell(question, KindFound::at(place), found)
+                    .await;
+            }
+        }
+    }
+}
+
+/// The kind found at a site of the block (`KindAt`), by the place of the
+/// function type it is the kind of, told once.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct KindFound {
+    pub statement: u32,
+    pub node: u32,
+}
+
+impl KindFound {
+    pub(crate) fn at(place: luminus_terms::SourcePlace) -> KindFound {
+        KindFound {
+            statement: place.statement,
+            node: place.node,
+        }
+    }
+}
+
+impl Value for KindFound {
+    fn id(self) -> ValueId {
+        (self.statement, self.node).id()
+    }
+    fn of(id: ValueId) -> KindFound {
+        let (statement, node) = <(u32, u32)>::of(id);
+        KindFound { statement, node }
+    }
+}
+
+impl Fact for KindFound {
+    type Holds = FoundKind;
+}
+
+impl<'b> Join<Elaborating<'b>> for KindFound {
+    /// Told once.
+    fn join(self, old: FoundKind, new: FoundKind, _: &Elaborating<'b>) -> Option<FoundKind> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: FoundKind, _: &Elaborating<'b>) -> bool {
+        true
+    }
+    fn holds_a_hole(self, _: FoundKind, _: &Elaborating<'b>) -> bool {
+        false
+    }
 }
 
 /// `said`, with `refusal` for each member of `stood` that `refused` holds.
@@ -420,7 +509,9 @@ fn reading_through<'w, 'b>(
     while next < pending.len() {
         let cell = pending.read(checker)[next];
         next += 1;
-        if told.get(&cell, checker).is_some() {
+        // A kind's site is no hole: it stays, read where the block is
+        // whole (`kinds_found`).
+        if !cell.is_hole() || told.get(&cell, checker).is_some() {
             continue;
         }
         let solved: Solved = if settled {
@@ -446,7 +537,8 @@ fn reading_through<'w, 'b>(
                 _ => None,
             },
             &mut |cell| match solution(cell) {
-                Some(Solution::Kind(kind)) => Some(kind),
+                Some(Solution::Kind(kind)) => Some(luminus_terms::Kinded::Is(kind)),
+                _ if !cell.is_hole() => Some(luminus_terms::Kinded::Waits(cell)),
                 _ => None,
             },
         )

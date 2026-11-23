@@ -433,10 +433,12 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
         Answer::Maybe => return Ok(Err(Stuck)),
         Answer::Yes => {}
     }
+    let runs = match store.node(type_) {
+        Node::FunctionType { kind, .. } => reader.kind(kind).await.map_err(fault)? == Kind::Runs,
+        _ => false,
+    };
     let laid = match store.node(type_) {
-        Node::FunctionType {
-            kind: Kind::Runs, ..
-        } => {
+        Node::FunctionType { .. } if runs => {
             return Ok(Ok(reader.scalar(
                 words,
                 ScalarKind::Code as usize,
@@ -1461,7 +1463,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let type_ = self.weak_head(type_).await?;
         match store.node(type_) {
             Node::Sort { .. } => Ok(Some(Held::Ghost)),
-            Node::FunctionType { kind, .. } => Ok(Some(if kind == Kind::Runs {
+            Node::FunctionType { kind, .. } => Ok(Some(if self.kind(kind).await? == Kind::Runs {
                 Held::Program
             } else {
                 Held::Ghost

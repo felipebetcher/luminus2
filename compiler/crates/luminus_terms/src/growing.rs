@@ -534,7 +534,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         (builder, sites): (&mut TermBuilder, &mut WrittenSites),
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
-        kinds: &mut impl FnMut(U) -> Option<Kind>,
+        kinds: &mut impl FnMut(U) -> Option<Kinded<U>>,
     ) -> Result<Term, WriteError<U>> {
         let mut into = IntoBuilder {
             builder,
@@ -556,7 +556,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         depth: u32,
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
-        kinds: &mut impl FnMut(U) -> Option<Kind>,
+        kinds: &mut impl FnMut(U) -> Option<Kinded<U>>,
     ) -> Result<Term, WriteError<U>> {
         self.read_through(&mut Growing { terms: self, depth }, term, holes, kinds)
     }
@@ -569,7 +569,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         target: &mut T,
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
-        kinds: &mut impl FnMut(U) -> Option<Kind>,
+        kinds: &mut impl FnMut(U) -> Option<Kinded<U>>,
     ) -> Result<Term, WriteError<U>> {
         let stacks = Stacks::default();
         WritingInto {
@@ -716,6 +716,14 @@ trait Writes {
     ) -> Site;
     /// The target that mentions `member` of `block`, another block.
     fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target;
+    /// The kind a node holds for an unknown of `from` the walk keeps, the
+    /// kind it stands for not given: the store, which writes into
+    /// itself, keeps it; a builder, which holds no unknown, cannot.
+    fn kept_kind<U: Copy + Eq + std::hash::Hash + Shareable>(
+        &mut self,
+        from: &GrowingTerms<U>,
+        unknown: U,
+    ) -> Option<Kinded<u32>>;
     fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term;
     /// The node whose words `encode` writes.
     fn encoded(
@@ -732,34 +740,34 @@ trait Writes {
     fn binding(
         &mut self,
         tag: Tag,
-        kind: Kind,
+        kind: Kinded<u32>,
         binders: &[(Self::Bound, Binder)],
         inside: Option<Term>,
     ) -> Term {
         let bound: Vec<Self::Bound> = binders.iter().map(|(bound, _)| *bound).collect();
         self.close(&bound);
         self.written(|encoder| {
-            encoder.binding(
-                tag,
-                Kinded::Is(kind),
-                binders.iter().map(|(_, binder)| *binder),
-                inside,
-            )
+            encoder.binding(tag, kind, binders.iter().map(|(_, binder)| *binder), inside)
         })
     }
     fn function_type(
         &mut self,
-        kind: Kind,
+        kind: Kinded<u32>,
         binders: &[(Self::Bound, Binder)],
         result: Term,
     ) -> Term {
         self.binding(Tag::FunctionType, kind, binders, Some(result))
     }
-    fn function(&mut self, kind: Kind, binders: &[(Self::Bound, Binder)], body: Term) -> Term {
+    fn function(
+        &mut self,
+        kind: Kinded<u32>,
+        binders: &[(Self::Bound, Binder)],
+        body: Term,
+    ) -> Term {
         self.binding(Tag::Function, kind, binders, Some(body))
     }
     fn tuple_type(&mut self, binders: &[(Self::Bound, Binder)]) -> Term {
-        self.binding(Tag::TupleType, Kind::Runs, binders, None)
+        self.binding(Tag::TupleType, Kinded::Is(Kind::Runs), binders, None)
     }
     fn application(&mut self, function: Term, arguments: &[Term]) -> Term {
         self.written(|encoder| encoder.application(function, arguments))
@@ -880,6 +888,13 @@ impl Writes for IntoBuilder<'_> {
     }
     /// The parents a path stands under are written first, outermost
     /// first: a loop over the path, which nests nothing.
+    fn kept_kind<U: Copy + Eq + std::hash::Hash + Shareable>(
+        &mut self,
+        _: &GrowingTerms<U>,
+        _: U,
+    ) -> Option<Kinded<u32>> {
+        None
+    }
     fn site<U: Copy + Eq + std::hash::Hash + Shareable>(
         &mut self,
         from: &GrowingTerms<U>,
@@ -954,6 +969,14 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> Writes for Growing<'_, U> {
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
         self.terms.mention_at(target, site)
     }
+    /// The store writes into itself: an unknown is its own.
+    fn kept_kind<V: Copy + Eq + std::hash::Hash + Shareable>(
+        &mut self,
+        from: &GrowingTerms<V>,
+        unknown: V,
+    ) -> Option<Kinded<u32>> {
+        Some(from.kind_word(Kinded::Waits(unknown)))
+    }
     /// The store writes into itself: a site is its own.
     fn site<V: Copy + Eq + std::hash::Hash + Shareable>(
         &mut self,
@@ -1022,13 +1045,24 @@ impl<U, H, K> WritingInto<'_, U, H, K>
 where
     U: Copy + Eq + std::hash::Hash + Shareable,
     H: FnMut(U) -> Option<Term>,
-    K: FnMut(U) -> Option<Kind>,
+    K: FnMut(U) -> Option<Kinded<U>>,
 {
-    /// The kind a term states, or the one its unknown stands for.
-    fn kind(&mut self, kind: Kinded<U>) -> Result<Kind, WriteError<U>> {
+    /// The kind a term states, or the one its unknown stands for, or the
+    /// unknown kept, where `kinds` says to keep it and the target can.
+    fn kind<T: Writes>(
+        &mut self,
+        target: &mut T,
+        kind: Kinded<U>,
+    ) -> Result<Kinded<u32>, WriteError<U>> {
         match kind {
-            Kinded::Is(kind) => Ok(kind),
-            Kinded::Waits(unknown) => (self.kinds)(unknown).ok_or(WriteError::Untold(unknown)),
+            Kinded::Is(kind) => Ok(Kinded::Is(kind)),
+            Kinded::Waits(unknown) => match (self.kinds)(unknown) {
+                Some(Kinded::Is(kind)) => Ok(Kinded::Is(kind)),
+                Some(Kinded::Waits(kept)) => target
+                    .kept_kind(self.from, kept)
+                    .ok_or(WriteError::Untold(unknown)),
+                None => Err(WriteError::Untold(unknown)),
+            },
         }
     }
 
@@ -1174,7 +1208,7 @@ where
             } => {
                 let (binders, result) = self.binders(builder, binders, Some(result))?;
                 let result = result.expect("a function type has a result");
-                let kind = self.kind(kind)?;
+                let kind = self.kind(builder, kind)?;
                 builder.function_type(kind, &binders, result)
             }
             Form::Function {
@@ -1183,7 +1217,7 @@ where
                 body,
             } => {
                 let (binders, body) = self.binders(builder, binders, Some(body))?;
-                let kind = self.kind(kind)?;
+                let kind = self.kind(builder, kind)?;
                 builder.function(kind, &binders, body.expect("a function has a body"))
             }
             Form::TupleType { binders } => {

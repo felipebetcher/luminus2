@@ -223,12 +223,14 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
             typing
                 .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
+                .answer(forms::functions::kind_at)
         })
         .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::Verdict>()
         .fact::<block::Ended>()
+        .fact::<block::KindFound>()
         .equation::<Equate>()
         .perform(unify::equate)
         .perform(unify::taught)

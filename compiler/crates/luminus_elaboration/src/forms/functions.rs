@@ -37,7 +37,7 @@
 //!
 //! Time: O(the binders, or the statements), a hole for each part.
 
-use luminus_checker::{KindRead, Scope, Solution, Wrong, kind_read, value_at};
+use luminus_checker::{FoundKind, KindAt, KindRead, Scope, Solution, Wrong, kind_read, value_at};
 use luminus_rules::{
     Acting, Action, Array, Cell, Feature, Refusal, Rules, Value, ValueId, Within, ask, fill,
     indices, post, waits,
@@ -120,7 +120,34 @@ fn find_kind<'w, 'b>(
 ) -> Result<(), Refusal> {
     let checker = &world.world;
     let (scope, term, hole) = *world.kinds.get(action.0);
-    let kind = match kind_read(checker.asked_at(scope, term), checker).await? {
+    let kind = kind_by_rule(kind_read(checker.asked_at(scope, term), checker).await?);
+    fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
+    Ok(())
+}
+
+/// The kind at a site of the block (`KindAt`), by the language's rule, from
+/// the classes of the function type whose kind it is: a question, so the
+/// class of a `type` that reads it, and that it reads, settle together at
+/// the least that agrees.
+#[waits]
+pub(crate) fn kind_at<'w, 'b>(
+    question: KindAt,
+    world: &'w Elaborating<'b>,
+) -> Result<FoundKind, Refusal> {
+    let checker = &world.world;
+    let Some((scope, term, _)) = checker.kind_sites.get(&question.0) else {
+        return Err(Refusal::Reason(luminus_rules::Reason::NoEntry));
+    };
+    let read = kind_read(checker.asked_at(scope, term), checker).await?;
+    Ok(FoundKind(kind_by_rule(read)))
+}
+
+/// The language's rule of the kind of a function type that writes no mark
+/// (`language/theory.md`, Three kinds of function): erased where its result
+/// is a type, or where its result is of class `ghost` and no binder makes
+/// it run; it runs otherwise.
+fn kind_by_rule(read: KindRead) -> Kind {
+    match read {
         KindRead::ResultIsAType => Kind::Erased,
         KindRead::Classes {
             binder_used_once,
@@ -129,9 +156,7 @@ fn find_kind<'w, 'b>(
             true => Kind::Erased,
             false => Kind::Runs,
         },
-    };
-    fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
-    Ok(())
+    }
 }
 
 /// A lambda, over the binders of the function type expected of it.
@@ -229,7 +254,7 @@ pub(crate) fn lambda<'w, 'b>(
     )
     .await?;
     let written = checker.growing();
-    let term = written.function(Kinded::Is(type_.kind), written_binders.read(world), body);
+    let term = written.function(type_.kind.written(), written_binders.read(world), body);
     crate::forms::written(at, term, acting, world).await
 }
 
@@ -390,11 +415,17 @@ fn signature<'w, 'b>(
         world,
     )
     .await?;
-    let kind = kind_of((at, acting), (marked, KindOf::FunctionType), world).await?;
+    // A kind nobody wrote is a site of the block: a name, which no attempt
+    // decides, asked of the block (`KindAt`).
+    let kind = match marked {
+        Some(kind) => Kinded::Is(kind),
+        None => Kinded::Waits(luminus_rules::symbol().await),
+    };
     let written = world.world.growing();
     let term = written.function_type(kind, binders.read(world), result);
-    if let Kinded::Waits(hole) = kind {
-        kind_found((at.scope, term, hole), world).await?;
+    if let Kinded::Waits(site) = kind {
+        let place = crate::holes::place_of(at.index, at.node);
+        world.world.kind_sites.fill(site, (at.scope, term, place));
     }
     Ok(term)
 }

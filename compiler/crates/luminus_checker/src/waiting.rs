@@ -57,6 +57,8 @@ pub(crate) enum Wanted {
     Property(OfType),
     /// What a hole stands for, once it is told (`holes.rs`).
     Hole(luminus_rules::Cell),
+    /// The kind at a site of the block (`KindAt`).
+    Kind(luminus_rules::Cell),
     /// A fact of a member of the block in work (`member_facts.rs`).
     Member(crate::member_facts::MemberFact),
 }
@@ -301,6 +303,7 @@ pub(crate) fn answer_of<'w, 'b>(
                 .await
                 .id()
         }
+        Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
         Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))
             .await
             .id(),

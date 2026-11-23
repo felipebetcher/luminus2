@@ -114,6 +114,18 @@ pub(crate) enum Told {
         lower: Level,
         at: Blame,
     },
+    /// The kind at a site of the block is `kind` (`Need::KindIs`).
+    KindIs {
+        site: luminus_rules::Cell,
+        kind: luminus_terms::Kind,
+        at: Blame,
+    },
+    /// The kinds at two sites of the block are one (`Need::KindsOne`).
+    KindsOne {
+        one: luminus_rules::Cell,
+        other: luminus_rules::Cell,
+        at: Blame,
+    },
 }
 
 /// What the rules told of the block's levels: one fact of the block, read
@@ -187,6 +199,18 @@ impl World<'_> {
             Told::AtMost { .. } => 0,
             Told::One { .. } => 1,
             Told::Field { .. } => 2,
+            Told::KindIs { .. } => 3,
+            Told::KindsOne { .. } => 4,
+        };
+        // Of a kind's site, the member whose question needed it, then the
+        // kind, then the site by its number: two that differ only by their
+        // sites are of one member and one kind, the only things their
+        // fault names, so which is read first changes no fault.
+        let kind_rank = |kind: luminus_terms::Kind| kind as u8;
+        let site = |told: &Told| match *told {
+            Told::KindIs { site, .. } => (site.index(), 0),
+            Told::KindsOne { one, other, .. } => (one.index(), other.index()),
+            _ => (0, 0),
         };
         let levels = |pairs: [(Level, Level); 2]| {
             pairs
@@ -235,6 +259,20 @@ impl World<'_> {
                     .then_with(|| self.instance_order(right, other_right))
                     .then(kind.cmp(&other_kind))
                     .then(at.cmp(&other_at)),
+                (
+                    Told::KindIs { kind, at, .. },
+                    Told::KindIs {
+                        kind: other_kind,
+                        at: other_at,
+                        ..
+                    },
+                ) => at
+                    .cmp(&other_at)
+                    .then(kind_rank(kind).cmp(&kind_rank(other_kind)))
+                    .then_with(|| site(first).cmp(&site(second))),
+                (Told::KindsOne { at, .. }, Told::KindsOne { at: other_at, .. }) => at
+                    .cmp(&other_at)
+                    .then_with(|| site(first).cmp(&site(second))),
                 _ => Ordering::Equal,
             })
     }
@@ -262,6 +300,16 @@ impl World<'_> {
                     left,
                     right,
                     kind,
+                    at: at(),
+                }),
+                Need::KindIs(site, kind) => Some(Told::KindIs {
+                    site,
+                    kind,
+                    at: at(),
+                }),
+                Need::KindsOne(one, other) => Some(Told::KindsOne {
+                    one,
+                    other,
                     at: at(),
                 }),
                 // Required by the rule that compared (`features/conversion.rs`).
@@ -434,6 +482,9 @@ pub(crate) fn settle(
                 kind,
                 at,
             } => ones.push((global, left, right, kind, at)),
+            // Checked where the block's end reads the set
+            // (`features/block.rs`, `settle`).
+            Told::KindIs { .. } | Told::KindsOne { .. } => {}
         }
     }
     let mut table = Table::default();

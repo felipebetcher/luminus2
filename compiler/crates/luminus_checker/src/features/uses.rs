@@ -1118,13 +1118,13 @@ pub(crate) fn event<'w, 'b>(
         Event::Mention { global, type_ } => {
             let erased = !here.uncounted() && {
                 let head = weak_head(asked, type_, world).await?;
-                matches!(
-                    world.store.node(head),
-                    Node::FunctionType {
-                        kind: Kind::Erased,
-                        ..
+                let kind = match world.store.node(head) {
+                    Node::FunctionType { kind, .. } => {
+                        Some(crate::features::typing::kind_of(asked, kind, world).await?)
                     }
-                ) || declared_ghost(asked, (global, type_), world).await?
+                    _ => None,
+                };
+                kind == Some(Kind::Erased) || declared_ghost(asked, (global, type_), world).await?
             };
             if erased {
                 let flows = using

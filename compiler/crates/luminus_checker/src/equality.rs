@@ -58,8 +58,8 @@ use luminus_terms::{
 use crate::evaluate::Reader;
 use crate::features::properties::class::TypeClass;
 use crate::values::{
-    Cast, Closure, Elimination, Environment, Family, Global, Head, Instance, Node, Spine, Value,
-    Values as ValueList,
+    Cast, Closure, Elimination, Environment, Family, FunctionKind, Global, Head, Instance, Node,
+    Spine, Value, Values as ValueList,
 };
 use crate::world::Wrong;
 use luminus_rules::{FrozenArray, InRun, waits};
@@ -80,8 +80,9 @@ pub(crate) struct Equality {
 enum Shape {
     /// `(t0, ..., tn)`: a tuple type of fields of the types given.
     Fields(u32),
-    /// `function (x0: b0, x1: b1(x0), ...) -> r(x0, ...)`, of a kind.
-    Over(Kind, u32),
+    /// `function (x0: b0, x1: b1(x0), ...) -> r(x0, ...)`, of the kind
+    /// its reader gives it (`Reader::over`).
+    Over(u32),
     /// `(to: function (p: A) -> B, back: function (q: B) -> A)`.
     BothWays,
 }
@@ -503,7 +504,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The row at a function type: under its binders, the equality of
     /// the two sides called on them.
     #[waits]
-    fn pointwise(self, equality: Equality, kind: Kind, closure: Closure) -> Result<Value, Wrong> {
+    fn pointwise(
+        self,
+        equality: Equality,
+        kind: FunctionKind,
+        closure: Closure,
+    ) -> Result<Value, Wrong> {
         let store = self.store();
         let count = self.binders(closure) as u32;
         let mut parts: &[Value] = &[];
@@ -522,7 +528,19 @@ impl<'w, 'b> Reader<'w, 'b> {
                 right: equality.right,
             }),
         );
-        self.shaped(Shape::Over(kind, count), parts).await
+        self.over(kind, count, parts).await
+    }
+
+    /// The row `Shape::Over(count)` given `parts`, a function type of
+    /// `kind`: the kind is the value's, as a row is of no block that has
+    /// sites.
+    #[waits]
+    fn over(self, kind: FunctionKind, count: u32, parts: &'w [Value]) -> Result<Value, Wrong> {
+        let value = self.shaped(Shape::Over(count), parts).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(value) else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(self.store().value(Node::FunctionType { kind, closure }))
     }
 
     /// The type of the binder `index` of `closure` after `given`, as the
@@ -640,9 +658,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => false,
         };
         Ok(match node {
-            Node::FunctionType { kind, closure } => {
-                Some(TypeHead::Function(kind, self.binders(closure)))
-            }
+            Node::FunctionType { kind, closure } => Some(TypeHead::Function(
+                self.kind(kind).await?,
+                self.binders(closure),
+            )),
             Node::TupleType(closure) => Some(TypeHead::Tuple(self.binders(closure))),
             Node::Rigid { global, .. } => Some(TypeHead::Former(global)),
             Node::Waits {
@@ -765,7 +784,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 );
                 parts = parts.push(
                     self,
-                    self.shaped(Shape::Over(Kind::Erased, index - first), over)
+                    self.over(FunctionKind::Is(Kind::Erased), index - first, over)
                         .await?,
                 );
             }
@@ -989,6 +1008,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         let eliminations = self.freeze(&store.eliminations(spine));
         let from = self.weak_head(cast.from).await?;
         let to = self.weak_head(cast.to).await?;
+        // Two function types cast one to the other where their kinds are
+        // one.
+        let kinds = match (store.node(from), store.node(to)) {
+            (Node::FunctionType { kind: one, .. }, Node::FunctionType { kind: other, .. }) => {
+                Some((one, other))
+            }
+            _ => None,
+        };
+        let kinds_one = match kinds {
+            Some((one, other)) => {
+                let one = self.kind(one).await?;
+                let other = self.kind(other).await?;
+                one == other
+            }
+            None => false,
+        };
         let mut used = 0;
         let mut opened = None;
         if from.identical(&to) {
@@ -1000,15 +1035,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     opened = self.cast_fields(one, other, cast.value).await?;
                 }
                 (
-                    Node::FunctionType {
-                        kind: one_kind,
-                        closure: one,
-                    },
-                    Node::FunctionType {
-                        kind: other_kind,
-                        closure: other,
-                    },
-                ) if one_kind == other_kind => {
+                    Node::FunctionType { closure: one, .. },
+                    Node::FunctionType { closure: other, .. },
+                ) if kinds_one => {
                     if let Some(&Elimination::Apply(arguments)) = eliminations.first() {
                         opened = self
                             .cast_called((one, other), cast.value, store.list(arguments))
@@ -1386,7 +1415,7 @@ fn written(shape: Shape) -> (Block, Term) {
     };
     let given_count = match shape {
         Shape::Fields(count) => count,
-        Shape::Over(_, count) => count + 1,
+        Shape::Over(count) => count + 1,
         Shape::BothWays => 2,
     };
     let given: Vec<_> = (0..given_count).map(|_| builder.bind()).collect();
@@ -1399,7 +1428,7 @@ fn written(shape: Shape) -> (Block, Term) {
             }
             builder.tuple_type(&fields)
         }
-        Shape::Over(kind, count) => {
+        Shape::Over(count) => {
             let mut binders = Vec::with_capacity(count as usize);
             for (index, &family_given) in given.iter().take(count as usize).enumerate() {
                 let family = builder.variable(family_given);
@@ -1420,7 +1449,7 @@ fn written(shape: Shape) -> (Block, Term) {
                 .map(|(variable, _)| builder.variable(*variable))
                 .collect();
             let result = builder.application(family, &all);
-            builder.function_type(kind, &binders, result)
+            builder.function_type(Kind::Erased, &binders, result)
         }
         Shape::BothWays => {
             let arrow = |builder: &mut TermBuilder, from, to| {

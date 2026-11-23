@@ -221,7 +221,7 @@ pub fn is_sort_at<'w, 'b>(
 /// binders as written.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct CalleeType {
-    pub kind: luminus_terms::Kind,
+    pub kind: crate::values::FunctionKind,
     /// The function type, read.
     value: crate::values::Value,
 }
@@ -239,6 +239,19 @@ pub fn callee_type<'w, 'b>(
         Node::FunctionType { kind, .. } => Some(CalleeType { kind, value: read }),
         _ => None,
     })
+}
+
+/// The kind `kind` of a function type stands for where `at` stands
+/// (`Reader::kind`).
+#[waits]
+pub fn kind_of<'w, 'b>(
+    at: Asked,
+    kind: crate::values::FunctionKind,
+    world: &'w World<'b>,
+) -> Result<luminus_terms::Kind, Refusal> {
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let kind = here.reader().kind(kind).await;
+    kind.map_err(|wrong| here.refuse(wrong))
 }
 
 /// The value of the default `= e` of binder `index` of `callee`, where

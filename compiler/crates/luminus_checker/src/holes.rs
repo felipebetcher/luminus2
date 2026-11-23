@@ -21,6 +21,14 @@
 //!   kind of a function type that writes no mark is the elaborator's to
 //!   write: the checker reads only the classes the language's rule reads
 //!   (`kind_read`), and checks the function type as of the kind told.
+//! - **A kind at a site of the block is no hole**: a function type or a
+//!   function whose term names a site (a cell that is no hole) evaluates
+//!   to one of that site (`FunctionKind::Site`), and nothing that opens a
+//!   value reads its kind. A reader that needs the kind asks the block
+//!   (`Reader::kind`, `KindAt`) once each hole of the site's function type
+//!   is told, so an attempt that never tells one is stuck on it; a
+//!   comparison needs it of the block's end (`convert.rs`,
+//!   `Need::KindIs`).
 //! - **Its head is read** through the hole's `Final`, which waits in
 //!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). A value
 //!   kept for every rule is never one that read a hole, nor one that
@@ -46,7 +54,9 @@ use luminus_terms::{Form, Kind, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Closure, Environment, Head, Instance, Node, ReadUnder, Source, Spine, Value};
+use crate::values::{
+    Closure, Environment, FunctionKind, Head, Instance, Node, ReadUnder, Source, Spine, Value,
+};
 use crate::waiting::{Reads, Wanted};
 use crate::world::{Asked, Wrong};
 
@@ -254,13 +264,14 @@ pub enum Holes {
 }
 
 /// Whether what a value read lets it be kept for every rule: it read no
-/// hole.
+/// hole, and no kind at a site of the block, which a round answers from
+/// what it assumes until it settles (`KindAt`).
 pub(crate) fn keeps(world: &World<'_>, reads: Reads) -> bool {
     !world
         .store
         .reads_of(reads)
         .iter()
-        .any(|wanted| matches!(wanted, Wanted::Hole(_)))
+        .any(|wanted| matches!(wanted, Wanted::Hole(_) | Wanted::Kind(_)))
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -329,6 +340,50 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.eliminated(value, spine).await
     }
 
+    /// The kind `kind` stands for: at a site of the block, as the block
+    /// whole decides it (`KindAt`).
+    #[waits]
+    pub fn kind(self, kind: FunctionKind) -> Result<Kind, Wrong> {
+        let site = match kind {
+            FunctionKind::Is(kind) => return Ok(kind),
+            FunctionKind::Site(site) => site,
+        };
+        // The site's kind reads the classes of its function type, which a
+        // hole not told yet leaves open: the reader waits on each such
+        // hole where it stands, so an attempt that never tells one is
+        // stuck on its own hole, not on the question.
+        if let Some((_, term, _)) = self.world.kind_sites.get(&site) {
+            self.holes_told(term).await?;
+        }
+        let found = self.reply(Wanted::Kind(site)).await?;
+        Ok(<crate::FoundKind as luminus_rules::Value>::of(found).0)
+    }
+
+    /// Waits until each hole `term` reaches is told: its own, and those
+    /// their solutions mention. O(the holes reached).
+    #[waits]
+    fn holes_told(self, term: Term) -> Result<(), Wrong> {
+        let world = self.world;
+        let written = world.growing();
+        let mut pending = luminus_rules::Array::of(written.unknowns(term), world);
+        let mut seen: luminus_structures::Dictionary<Cell, ()> =
+            luminus_structures::Dictionary::new();
+        let mut next = 0;
+        while next < pending.len() {
+            let cell = pending.read(world)[next];
+            next += 1;
+            if !cell.is_hole() || seen.get(&cell, world).is_some() {
+                continue;
+            }
+            seen = seen.insert(cell, (), world);
+            let solved = Solved::of(self.reply(Wanted::Hole(cell)).await?);
+            if let Solution::Scoped(inner, _) = world.solution(solved) {
+                pending = pending.extended(written.unknowns(inner), world);
+            }
+        }
+        Ok(())
+    }
+
     /// The function type or the function of `closure`, whose kind waits
     /// on the hole `cell`, with the eliminations `spine`, opened: of the
     /// kind the hole stands for, once it is told.
@@ -340,6 +395,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Err(Wrong::Malformed);
         };
+        let kind = FunctionKind::Is(kind);
         let node = match self.world.source(closure.source).form(closure.term) {
             Form::FunctionType { .. } => Node::FunctionType { kind, closure },
             Form::Function { .. } => Node::Function { kind, closure },
@@ -377,6 +433,7 @@ mod tests {
     use crate::convert::Comparison;
     use crate::evaluate::Reader;
     use crate::features::conversion::{Conversion, Unify};
+    use crate::values::FunctionKind;
     use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
     use crate::waiting::passed;
     use crate::world::{Asked, Clock, Context, Standing};
@@ -630,7 +687,14 @@ mod tests {
                         head: Head::KindHole { cell, .. },
                         ..
                     },
-                    Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+                    Node::FunctionType {
+                        kind: FunctionKind::Is(kind),
+                        ..
+                    }
+                    | Node::Function {
+                        kind: FunctionKind::Is(kind),
+                        ..
+                    },
                 ) => fill(acting, cell, world.solved(Solution::Kind(kind))).await,
                 _ => {}
             }
@@ -751,7 +815,7 @@ mod tests {
                 };
                 assert!(world.mentions_hole(value));
                 let runs = world.store.value(Node::FunctionType {
-                    kind: Kind::Runs,
+                    kind: FunctionKind::Is(Kind::Runs),
                     closure,
                 });
                 require(Converts(Valued(value), Valued(runs)), &[], true).await;

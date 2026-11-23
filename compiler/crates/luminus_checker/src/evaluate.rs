@@ -41,8 +41,8 @@ use crate::World;
 use crate::holes::{Holes, keeps};
 use crate::member_facts::Now;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
-    Source, Spine, Statement, StatementClosure, Store, Value,
+    Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Kept, Node, ReadUnder,
+    Refinements, Source, Spine, Statement, StatementClosure, Store, Value,
 };
 use crate::waiting::caught;
 use crate::world::{Clock, Context, Wrong};
@@ -218,23 +218,23 @@ impl<'w, 'b> Reader<'w, 'b> {
                 store.value(Node::Sort { class, level })
             }
             Form::FunctionType {
-                kind: Kinded::Is(kind),
-                ..
-            } => store.value(Node::FunctionType { kind, closure }),
-            Form::Function {
-                kind: Kinded::Is(kind),
-                ..
-            } => store.value(Node::Function { kind, closure }),
-            Form::FunctionType {
                 kind: Kinded::Waits(cell),
                 ..
             }
             | Form::Function {
                 kind: Kinded::Waits(cell),
                 ..
-            } => store.value(Node::Waits {
+            } if cell.is_hole() => store.value(Node::Waits {
                 head: Head::KindHole { cell, closure },
                 spine: Spine::NONE,
+            }),
+            Form::FunctionType { kind, .. } => store.value(Node::FunctionType {
+                kind: FunctionKind::of(kind),
+                closure,
+            }),
+            Form::Function { kind, .. } => store.value(Node::Function {
+                kind: FunctionKind::of(kind),
+                closure,
             }),
             Form::Application {
                 function,

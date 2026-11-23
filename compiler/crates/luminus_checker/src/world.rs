@@ -22,6 +22,14 @@ use crate::values::{
     Closure, Elimination, Environment, Head, Node, Refinements, Spine, Store, Value,
 };
 
+/// A site of a kind nobody wrote: the function type it is the kind of, at
+/// its scope, and where the type is written.
+pub type KindSite = (
+    crate::holes::Scope,
+    luminus_terms::Term,
+    luminus_terms::SourcePlace,
+);
+
 /// The block in work, and what the rules share.
 pub struct World<'b> {
     /// The members of the block in work, their names, sites and imports.
@@ -97,6 +105,11 @@ pub struct World<'b> {
     pub(crate) rows: crate::equality::Rows,
     /// The rows of the table of known names (`features/known.rs`).
     pub(crate) known_rows: crate::features::known::Rows,
+    /// Of each site of a kind nobody wrote (`KindAt`), the function type
+    /// it is the kind of, at its scope, and where the type is written:
+    /// filled where the elaborator writes the type, before the site is in
+    /// any term.
+    pub kind_sites: Filled<luminus_rules::Cell, KindSite>,
 }
 
 // The rules share the world by `&`, so all it holds is `Shareable`: what
@@ -180,6 +193,7 @@ impl<'b> World<'b> {
             kept: Kept::new(),
             rows: crate::equality::Rows::default(),
             known_rows: crate::features::known::Rows::new(),
+            kind_sites: Filled::new(),
         };
         world.rules = Rules::read(&world);
         world
@@ -968,6 +982,10 @@ pub enum Wrong {
     /// otherwise than the mark its type asks (`language/theory.md`, The
     /// class).
     MarksDiffer,
+    /// A function type that writes no kind, compared inside a member as
+    /// of a kind its block, found whole, does not give it
+    /// (`language/theory.md`, Three kinds of function).
+    KindDiffers,
     /// A declared type or former whose type ends in a bare `Type`, which
     /// states no class (`language/theory.md`, The class).
     BareType,

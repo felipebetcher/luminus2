@@ -404,7 +404,7 @@ fn callee_type<'w, 'b>(
             let declared = reader.declared_type(global, instance).await?;
             let declared = reader.weak_head(declared).await?;
             match store.node(declared) {
-                Node::FunctionType { kind, closure } => Some((kind, closure)),
+                Node::FunctionType { kind, closure } => Some((reader.kind(kind).await?, closure)),
                 _ => None,
             }
         }
@@ -419,14 +419,16 @@ fn callee_type<'w, 'b>(
                 Some(type_) => {
                     let type_ = reader.weak_head(type_).await?;
                     match store.node(type_) {
-                        Node::FunctionType { kind, closure } => Some((kind, closure)),
+                        Node::FunctionType { kind, closure } => {
+                            Some((reader.kind(kind).await?, closure))
+                        }
                         _ => None,
                     }
                 }
                 None => None,
             }
         }
-        (Node::Function { kind, closure }, None) => Some((kind, closure)),
+        (Node::Function { kind, closure }, None) => Some((reader.kind(kind).await?, closure)),
         _ => None,
     })
 }
