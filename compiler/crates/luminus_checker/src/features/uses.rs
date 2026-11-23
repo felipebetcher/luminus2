@@ -1112,9 +1112,10 @@ pub(crate) fn event<'w, 'b>(
             let flows = using.counting.add_uses(world, uses);
             using.counting.flow(world, flows);
         }
-        // A mention of an erased function stands only where no value
-        // must exist.
-        Event::Mention { type_, .. } => {
+        // A mention of an erased function, or of a declared value its
+        // mark holds `ghost` (`language/syntax.md`, Declared values: an
+        // erased constant), stands only where no value must exist.
+        Event::Mention { global, type_ } => {
             let erased = !here.uncounted() && {
                 let head = weak_head(asked, type_, world).await?;
                 matches!(
@@ -1123,7 +1124,7 @@ pub(crate) fn event<'w, 'b>(
                         kind: Kind::Erased,
                         ..
                     }
-                )
+                ) || declared_ghost(asked, (global, type_), world).await?
             };
             if erased {
                 let flows = using
@@ -2062,6 +2063,35 @@ pub(crate) fn branch_binders<'w, 'b>(
         );
     }
     Ok((binders, ended))
+}
+
+/// Whether `global`, of type `type_`, is a declared value whose written
+/// mark holds it `ghost`: an erased constant.
+#[waits]
+fn declared_ghost<'w, 'b>(
+    asked: Asked,
+    (global, type_): (crate::values::Global, Value),
+    world: &'w World<'b>,
+) -> Result<bool, Refusal> {
+    let declared = crate::member_facts::declaration_of(asked.clock, global, world)
+        .await?
+        .map_err(|wrong| world.fault(asked, wrong))?;
+    let Some((
+        luminus_terms::Declaration::External {
+            mark: Some(mark), ..
+        },
+        _,
+    )) = declared
+    else {
+        return Ok(false);
+    };
+    let hold = hold_of(
+        asked,
+        (type_, asked.context, Some(mark), Standing::Runs),
+        world,
+    )
+    .await?;
+    Ok(hold == Hold::Ghost)
 }
 
 #[cfg(test)]
