@@ -146,8 +146,23 @@ pub(crate) fn sort<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let at = at(action, world).await?;
-    let term = world.world.growing().sort(None, written_at(at));
+    let term = sort_written(at, None, false, world);
     written(at, term, acting, world).await
+}
+
+/// The sort of `class` written by the node of `at`: at a site of its own,
+/// or at the lowest level where it is written `lowest`.
+pub(crate) fn sort_written(
+    at: At<'_>,
+    class: Option<luminus_terms::Class>,
+    lowest: bool,
+    world: &Elaborating<'_>,
+) -> luminus_terms::Term {
+    let written = world.world.growing();
+    match lowest {
+        true => written.sort_at(class, None),
+        false => written.sort(class, written_at(at)),
+    }
 }
 
 /// The place in the source a node is written at, which keys the site of

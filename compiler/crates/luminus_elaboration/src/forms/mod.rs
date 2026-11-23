@@ -24,6 +24,7 @@ use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::holes::{Elaborate, Hole, Locals, Reading, Stands, TypeOfHole, entry, made};
+use crate::marks::marking;
 
 pub(crate) mod calls;
 pub(crate) mod entries;
@@ -367,7 +368,8 @@ pub(crate) fn binders<'w, 'b>(
         else {
             return Err(at.fault(world, Wrong::Unwritten("a binder given back or variadic")));
         };
-        let (mark, constant, declared_type) = binder_marked(at.statement, declared_type);
+        let (mark, constant, declared_type) =
+            marking(at.statement, declared_type).of_binder(declared_type);
         let (type_hole, type_) = part(
             (at, acting),
             (declared_type, Reading::Value),
@@ -409,47 +411,6 @@ pub(crate) fn binders<'w, 'b>(
         locals = world.locals_with(locals, &[Some(name)]);
     }
     Ok((written, scope, locals))
-}
-
-/// What the prefixes at the head of a binder's type `node` say of the
-/// binder (`language/theory.md`, Where marks are written): its class and
-/// whether it is a key, and the type under them. A mark on a sort, a
-/// `type` or a function is the type's own, and marks no binder.
-pub(crate) fn binder_marked(
-    statement: Statement<'_>,
-    node: Node,
-) -> (Option<luminus_terms::Class>, bool, Node) {
-    use luminus_syntax::Expression;
-    let Expression::Marked {
-        mark,
-        lowest: false,
-        constant,
-        operand,
-    } = statement.expression(node)
-    else {
-        return (None, false, node);
-    };
-    let own = matches!(
-        statement.expression(operand),
-        Expression::Sort | Expression::Type { .. } | Expression::Function { .. }
-    );
-    match own {
-        true => (None, false, node),
-        false => (mark.map(class_of), constant, operand),
-    }
-}
-
-/// The class a mark writes.
-pub(crate) fn class_of(mark: luminus_syntax::Mark) -> luminus_terms::Class {
-    use luminus_syntax::Mark;
-    use luminus_terms::Class;
-    match mark {
-        Mark::Free => Class::Free,
-        Mark::Linear => Class::Linear,
-        Mark::Ghost => Class::Ghost,
-        Mark::Tracked => Class::Tracked,
-        Mark::Proposition => Class::Proposition,
-    }
 }
 
 /// A kind hole: the kind of the function or function type `at` writes

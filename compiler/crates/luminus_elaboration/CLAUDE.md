@@ -43,6 +43,11 @@ nothing.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer.
+- **A mark** is read in one place (`marks.rs`): what the prefixes at the
+  head of a node say, by what they stand before. Every reader branches on
+  that answer: a binder's class, a sort's, a function's kind, a `type`'s
+  class (the frame and its forms), and a mark inside a type, which the
+  checker's `MarkInside` judges since the term keeps no trace of it.
 - **A member's fault is read off its own work** (`faults.rs`). A member
   that fails is run again in an attempt in the order of the source, and
   the engine refuses that attempt with what it met first, which the

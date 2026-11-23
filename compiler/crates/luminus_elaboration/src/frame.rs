@@ -26,8 +26,10 @@
 //! Time: O(the members of the block) to make; a lookup O(1) expected.
 
 use luminus_structures::Map;
-use luminus_syntax::{Expression, Node, Statement, StatementForm};
+use luminus_syntax::{BinderForm, Children, Expression, Node, Postfix, Statement, StatementForm};
 use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
+
+use crate::marks::{Marking, marking};
 
 /// What the frame of a block holds.
 pub struct Frame {
@@ -65,22 +67,144 @@ pub enum Laying {
     },
 }
 
-/// The `type` a statement defines, where it defines one: its node, its
-/// parameters and its constructors.
-fn type_of(statement: Statement<'_>) -> Option<(Node, u32, Vec<Node>)> {
+/// The `type` a statement defines, where it defines one, under the mark
+/// of its class or none (`marks.rs`).
+#[derive(Clone, Copy)]
+pub(crate) struct TypeDefined<'t> {
+    /// The node of the `type`, under its mark.
+    pub node: Node,
+    /// The class its mark states.
+    pub class: Option<Class>,
+    /// Its parameters and indices, as written.
+    pub binders: Option<Children<'t>>,
+    /// How many of its binders, from the first, are parameters.
+    pub parameters: u32,
+    pub constructors: Children<'t>,
+}
+
+impl TypeDefined<'_> {
+    /// Its parameters and indices, in order.
+    pub(crate) fn binders(self) -> impl Iterator<Item = Node> {
+        self.binders.into_iter().flatten()
+    }
+}
+
+/// The `type` `statement` defines, where it defines one.
+pub(crate) fn type_defined(statement: Statement<'_>) -> Option<TypeDefined<'_>> {
     let StatementForm::Definition { value, .. } = statement.statement(statement.root()) else {
         return None;
     };
+    let (class, node) = match marking(statement, value) {
+        Marking::Type(class, node) => (Some(class), node),
+        Marking::Plain => (None, value),
+        _ => return None,
+    };
     let Expression::Type {
-        parameters,
+        parameters: binders,
         constructors,
         ..
-    } = statement.expression(value)
+    } = statement.expression(node)
     else {
         return None;
     };
-    let parameters = parameters.map_or(0, |parameters| parameters.count() as u32);
-    Some((value, parameters, constructors.collect()))
+    let written: Vec<Node> = binders.into_iter().flatten().collect();
+    Some(TypeDefined {
+        node,
+        class,
+        binders,
+        parameters: stated_parameters(statement, &written, constructors),
+        constructors,
+    })
+}
+
+/// How many of the binders of a `type`, `binders`, are parameters, and
+/// not indices: the longest run of them, from the first, that the result
+/// every constructor writes repeats as written, each by its name in its
+/// place (`language/syntax.md`, Parameters and indices). A parameter with
+/// a default that a result leaves out is read as repeated, and the rule of
+/// a constructor refuses the result that finds another value for it. A
+/// constructor that writes no result repeats them all.
+///
+/// Time: O(the constructors times the binders).
+fn stated_parameters(
+    statement: Statement<'_>,
+    binders: &[Node],
+    constructors: Children<'_>,
+) -> u32 {
+    let name = |binder: Node| match statement.binder(binder) {
+        BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
+            Some(statement.token_text(name))
+        }
+        BinderForm::Variadic | BinderForm::Error => None,
+    };
+    let has_default = |binder: Node| {
+        matches!(
+            statement.binder(binder),
+            BinderForm::Binder {
+                default: Some(_),
+                ..
+            } | BinderForm::Given {
+                default: Some(_),
+                ..
+            }
+        )
+    };
+    let mut stated = binders.len();
+    for constructor in constructors {
+        let Some(result) = statement.constructor(constructor).result else {
+            continue;
+        };
+        let entries: Vec<Node> = match statement.expression(result) {
+            Expression::Operand { primary, postfixes }
+                if matches!(statement.expression(primary), Expression::SelfType) =>
+            {
+                let mut postfixes = postfixes.into_iter();
+                match (
+                    postfixes.next().map(|first| statement.postfix(first)),
+                    postfixes.next(),
+                ) {
+                    (Some(Postfix::Call(entries)), None) => entries.into_iter().collect(),
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
+        // A positional entry goes to the next parameter that writes no
+        // default, and a named one to the parameter of its name; a
+        // parameter with a default that the result leaves out is found
+        // there, and counts as repeated.
+        let is_name = |entry: Node, parameter: Node| {
+            matches!(
+                statement.expression(statement.entry(entry).value),
+                Expression::Name(written) if name(parameter) == Some(statement.token_text(written))
+            )
+        };
+        let mut positional = entries
+            .iter()
+            .filter(|entry| statement.entry(**entry).name.is_none());
+        let repeated = binders
+            .iter()
+            .take_while(|parameter| {
+                let named = entries.iter().find(|entry| {
+                    name(**parameter).is_some()
+                        && statement
+                            .entry(**entry)
+                            .name
+                            .map(|written| statement.token_text(written))
+                            == name(**parameter)
+                });
+                match (named, has_default(**parameter)) {
+                    (Some(entry), _) => is_name(*entry, **parameter),
+                    (None, true) => true,
+                    (None, false) => positional
+                        .next()
+                        .is_some_and(|entry| is_name(*entry, **parameter)),
+                }
+            })
+            .count();
+        stated = stated.min(repeated);
+    }
+    stated as u32
 }
 
 impl Frame {
@@ -96,8 +220,10 @@ impl Frame {
         for &index in block {
             let statement = statements[index as usize];
             let former = builder.reserve();
-            match type_of(statement) {
-                Some((node, parameters, constructors)) => {
+            match type_defined(statement) {
+                Some(defined) => {
+                    let (node, constructors) = (defined.node, defined.constructors);
+                    let parameters = defined.parameters;
                     members.push(Laid {
                         statement: index,
                         kind: Laying::Former { node, parameters },

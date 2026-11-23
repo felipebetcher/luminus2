@@ -58,6 +58,7 @@ use luminus_syntax::{Expression, Node, Statement, StatementForm};
 use crate::Elaborating;
 use crate::frame::{Laid, Laying};
 use crate::holes::{Reading, Stands, TypeOfHole, made};
+use crate::marks::{Marking, marking};
 
 /// The question of the block in work, its try taking its steps in `order`.
 pub fn block_question(order: Order) -> ElaborateBlock {
@@ -508,15 +509,11 @@ fn type_node(laid: Laid, statement: Statement<'_>) -> Option<(Node, Reading)> {
     }
 }
 
-/// Whether `node` is a function written with its body, under a mark or
-/// none.
+/// Whether `node` is a function written with its body, under the mark
+/// of its kind or none.
 fn with_body(statement: Statement<'_>, node: Node) -> bool {
-    let function = match statement.expression(node) {
-        Expression::Marked {
-            mark: Some(_),
-            operand,
-            ..
-        } => operand,
+    let function = match marking(statement, node) {
+        Marking::Kind(_, function) => function,
         _ => node,
     };
     matches!(

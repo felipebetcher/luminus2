@@ -26,13 +26,14 @@
 //! Time: O(the binders, or the statements), a hole for each part.
 
 use luminus_checker::{Scope, Wrong, value_at};
-use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, indices, waits};
-use luminus_syntax::{Expression, Mark, Node, Pattern, StatementForm};
+use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, indices, waits};
+use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, at, binder_marked, binders, kind_hole, node_kinds, part, written};
+use crate::forms::{At, at, binders, kind_hole, node_kinds, part, written};
 use crate::holes::{Elaborate, Locals, Reading, TypeOfHole};
+use crate::marks::{Marking, marking};
 
 pub struct Functions;
 impl Feature for Functions {}
@@ -48,28 +49,6 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<MarkedSignature, _, _, _>(marked_signature)
         .perform_for::<MarkedValue, _, _, _>(marked_value)
         .perform_for::<BlockForm, _, _, _>(block)
-}
-
-/// The function a mark stands on, and the kind it writes: `ghost` erased,
-/// `tracked` tracked.
-fn marked_function(at: At<'_>) -> Option<(Node, Kind)> {
-    let Expression::Marked {
-        mark: Some(mark),
-        lowest: false,
-        constant: false,
-        operand,
-    } = at.statement.expression(at.node)
-    else {
-        return None;
-    };
-    let Expression::Function { .. } = at.statement.expression(operand) else {
-        return None;
-    };
-    match mark {
-        Mark::Ghost => Some((operand, Kind::Erased)),
-        Mark::Tracked => Some((operand, Kind::Tracked)),
-        Mark::Free | Mark::Linear | Mark::Proposition => None,
-    }
 }
 
 #[waits]
@@ -95,6 +74,8 @@ pub(crate) fn function_value<'w, 'b>(
     written(at, term, acting, world).await
 }
 
+/// A signature under a mark is that of a function written with its body,
+/// whose kind the mark states (`block.rs`, `type_node`).
 #[waits]
 pub(crate) fn marked_signature<'w, 'b>(
     action: Elaborate,
@@ -102,13 +83,17 @@ pub(crate) fn marked_signature<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let at = at(action, world).await?;
-    let Some((function, kind)) = marked_function(at) else {
-        return Err(at.fault(world, Wrong::Unwritten("Marked as a signature")));
+    let Marking::Kind(kind, function) = marking(at.statement, at.node) else {
+        return Err(at.fault(world, Wrong::Malformed));
     };
     let term = signature((at, acting), (function, Some(kind)), world).await?;
     written(at, term, acting, world).await
 }
 
+/// A value under a mark, as the mark reads (`marks.rs`): a sort of its
+/// class; a function of its kind; a type the mark changes nothing of,
+/// which the checker's rule says (`MarkInside`). A `type` nothing binds,
+/// and a value the checker computes, are counted apart.
 #[waits]
 pub(crate) fn marked_value<'w, 'b>(
     action: Elaborate,
@@ -116,12 +101,44 @@ pub(crate) fn marked_value<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let at = at(action, world).await?;
-    let Some((function, kind)) = marked_function(at) else {
-        return Err(at.fault(world, Wrong::Unwritten("Marked")));
-    };
-    let whole = at.whole_value(world);
-    let term = value((at, acting), (function, Some(kind), whole), world).await?;
-    written(at, term, acting, world).await
+    match marking(at.statement, at.node) {
+        Marking::Kind(kind, function) => {
+            let whole = at.whole_value(world);
+            let term = value((at, acting), (function, Some(kind), whole), world).await?;
+            written(at, term, acting, world).await
+        }
+        Marking::Sort { class, lowest, .. } => {
+            let term = crate::forms::mentions::sort_written(at, class, lowest, world);
+            written(at, term, acting, world).await
+        }
+        Marking::Holding {
+            class,
+            constant: false,
+            operand,
+        } => {
+            let typed = match at.type_ {
+                Some(type_) => TypeOfHole::Given(type_),
+                None => TypeOfHole::None,
+            };
+            let (_, term) = part(
+                (at, acting),
+                (operand, at.reading),
+                (at.scope, at.locals, typed),
+                world,
+            )
+            .await?;
+            written(at, term, acting, world).await?;
+            let checker = &world.world;
+            ask(checker.mark_inside(checker.asked_at(at.scope, term), class)).await
+        }
+        // `constant` stands at the head of the type of a binder.
+        Marking::Holding { constant: true, .. } => Err(at.fault(world, Wrong::MarkDoesNotFit)),
+        Marking::Type(..) => Err(at.fault(world, Wrong::Unwritten("a `type` nothing binds"))),
+        Marking::Constant(_) => {
+            Err(at.fault(world, Wrong::Unwritten("a value the checker computes")))
+        }
+        Marking::Plain => Err(at.fault(world, Wrong::Malformed)),
+    }
 }
 
 /// The kind a function writes, or a hole the checker's rule decides.
@@ -337,7 +354,7 @@ fn statement<'w, 'b>(
     };
     let binding = match declared {
         Some(declared) => {
-            let (mark, constant, declared) = binder_marked(source, declared);
+            let (mark, constant, declared) = marking(source, declared).of_binder(declared);
             let (type_cell, type_) = part(
                 (at, acting),
                 (declared, Reading::Value),
