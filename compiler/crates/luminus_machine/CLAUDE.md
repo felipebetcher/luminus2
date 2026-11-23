@@ -110,7 +110,14 @@ it is, and says where it replaces a scan of the machine by a structure
   takes an answer again where what its run read still holds
   (`memory.rs`).
 - Names: places, scopes, keys and cells as Design.v makes them
-  (`names.rs`).
+  (`names.rs`), but a hole made in the run of an action, an equation
+  among them: it is named by the action, as it is posted, and its place
+  inside the run (Machine.v `hole_of`), so neither which poster ran the
+  action first nor which equations a space holds names it. A place keeps
+  the order of the text. An action posted in a space and again in a
+  space around it while the first lives runs in both, and the two runs
+  are one: the hole each makes at one place is one hole, which stands in
+  the outermost space that made it (`made_out`), one space on each line.
 
 A task that can step is on a queue; one that cannot waits on the fact it
 read, and a tell of that fact wakes it. `Machine::audit` checks every

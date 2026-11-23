@@ -25,7 +25,7 @@ mod task;
 mod trail;
 
 pub use freezing::Fault;
-pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
+pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place, Run};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
 use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Runs, Stage, Uses, Verb};
@@ -119,9 +119,10 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// How many tasks were made: each is born with the count.
     tasks_born: u64,
     memory: memory::Memory,
-    /// The space each hole was made in, each block's try, and each block's
-    /// space: an index of what the spaces hold (`made`, their kinds).
-    makers: Map<luminus_rules::Cell, SpaceId>,
+    /// The spaces each hole was made in, one on each line (`made_out`),
+    /// each block's try, and each block's space: an index of what the
+    /// spaces hold (`made`, their kinds).
+    makers: Map<luminus_rules::Cell, Vec<SpaceId>>,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
     /// The spaces that may be stable, by their entries.
@@ -217,6 +218,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 open: Open::NONE,
                 place,
                 stage: Stage::PROPAGATION,
+                run: None,
             };
             tasks.insert(Task::asking(
                 Verb::Ask(luminus_rules::Asking::Ruled(*block, Uses::NONE)),
@@ -834,9 +836,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for space in self.spaces.ids() {
             for cell in &self.space(space).made {
                 holes += 1;
-                if self.makers.get(cell) != Some(&space) {
+                if !self.makers_of(*cell).contains(&space) {
                     return Err(format!(
                         "the index has hole {cell:?} made elsewhere than {space:?}"
+                    ));
+                }
+                if let Some(other) = self.makers_of(*cell).iter().find(|other| {
+                    **other != space && (self.within(space, **other) || self.within(**other, space))
+                }) {
+                    return Err(format!(
+                        "hole {cell:?} is made in {space:?} and in {other:?}, on one line"
                     ));
                 }
             }
@@ -861,10 +870,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 ));
             }
         }
-        if holes != self.makers.len() {
+        let indexed: usize = self.makers.values().map(Vec::len).sum();
+        if holes != indexed {
             return Err(format!(
-                "the index holds {} holes, the spaces {holes}",
-                self.makers.len()
+                "the index holds {indexed} holes, the spaces {holes}"
             ));
         }
         for id in self.tasks.ids() {
@@ -888,7 +897,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// What the maker of `hole` said it is, where the hole is in a space
     /// that stands: a hole of a space that failed has none.
     pub fn description(&self, hole: luminus_rules::Cell) -> Option<luminus_rules::ValueId> {
-        let maker = *self.makers.get(&hole)?;
+        let maker = *self.makers_of(hole).first()?;
         self.space(maker).descriptions.get(&hole).copied()
     }
 

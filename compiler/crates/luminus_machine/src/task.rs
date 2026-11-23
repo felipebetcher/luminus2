@@ -435,10 +435,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// What the maker of `hole` said it is, where `space` sees the space
     /// that made it.
     pub(crate) fn description_seen(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
-        let maker = *self.makers.get(&hole)?;
-        if !self.within(space, maker) {
-            return None;
-        }
+        let maker = self.maker_around(space, hole)?;
         self.space(maker).descriptions.get(&hole).copied()
     }
 
@@ -1260,16 +1257,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.stays(id, Reply::Done);
             }
             Asking::NewHole(_, description) => {
-                let cell = self.names.cell(CellKind::Hole, context.open, context.place);
+                let cell =
+                    self.names
+                        .cell(CellKind::Hole, context.open, context.place, context.run);
                 let space = self.task(id).space;
-                let made = self.space_mut(space);
-                made.made.push(cell);
-                made.descriptions.insert(cell, description);
-                self.makers.insert(cell, space);
+                // A hole a space on this one's line made, a run of the same
+                // action made: it is that hole.
+                if self.maker_around(space, cell).is_none() {
+                    self.made_out(space, cell, description);
+                }
                 self.goes_on(id, Reply::Answer(Ok(luminus_rules::Value::id(cell))));
             }
             Asking::NewName => {
-                let cell = self.names.cell(CellKind::Name, context.open, context.place);
+                let cell =
+                    self.names
+                        .cell(CellKind::Name, context.open, context.place, context.run);
                 self.goes_on(id, Reply::Answer(Ok(luminus_rules::Value::id(cell))));
             }
             Asking::Description(hole) => {
@@ -1316,6 +1318,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 around: context.open,
                 place,
                 stage,
+                run: context.run,
             };
             let around = self.task(id).space;
             let round = self.add_space(
@@ -1358,6 +1361,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let block =
             matches!(self.task(id).bottom, Bottom::Block(_)) && self.task(id).frames.is_empty();
         let recording = (!action && !block).then(|| self.start_recording());
+        // An action's rule runs as a run of its own, which names the holes
+        // made in it: the action, and the steps of its place inside it.
+        let run = if action {
+            Some(crate::Run {
+                action: key,
+                outside: self.names.depth_of_place(context.place),
+            })
+        } else {
+            context.run
+        };
         let task = self.task_mut(id);
         task.frames.push(Frame {
             rule,
@@ -1373,6 +1386,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             open,
             place,
             stage,
+            run,
         };
         task.state = State::Resume(Reply::Start);
     }
@@ -1402,6 +1416,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             open,
             place: start.place,
             stage: start.stage,
+            run: start.run,
         };
         let mut task = Task::asking(Verb::Leave, Bottom::Body(round), context, round);
         task.frames.push(Frame {

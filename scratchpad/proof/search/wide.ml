@@ -839,6 +839,12 @@ let rec tree v =
     (* a code is made after its parts; one that is not came from a value
        that met a code by chance *)
     | Some (a, b) when a >= v || b >= v -> by_codes := true; Printf.sprintf "(raw %d)" v
+    (* the run of an equation (Machine.v `act_run`): its two values in the
+       order of their text, as the machine orders them by codes the table
+       gave out *)
+    | Some (1, b) when code b <> None ->
+        let x, y = match code b with Some (x, y) -> tree x, tree y | None -> assert false in
+        Printf.sprintf "(p 1 (p %s %s))" (min x y) (max x y)
     | Some (a, b) -> Printf.sprintf "(p %s %s)" (tree a) (tree b)
     (* a few more than a code: codes are 16 apart *)
     | None -> match List.find_opt (fun k -> code (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
