@@ -79,30 +79,42 @@ pub trait Question: Value {
 }
 
 /// A fact a block owns, by its form. Its order is by what the form is:
-/// of facts of its kind read whole, a space freezes the least first.
+/// of facts of its kind read whole, a space freezes the least first. It
+/// is read as it is told (`Join`) or whole (`Union`), as the language
+/// lists it.
 pub trait Fact: Value + Ord {
     type Holds: Value;
     /// The feature that tells it.
     type Owner: Feature = Unowned;
-    /// Where it is read whole, a set many rules add to, the value it
-    /// starts from: the join's identity, so that a tell of it moves
-    /// nothing. A `Final` read of it that its value does not answer waits
-    /// until the space that owns it has settled with no choice left, and
-    /// gets what was told of it there, or this value where nothing was; a
-    /// write after that moves it is a fault of the rules.
-    fn whole(self) -> Option<Self::Holds> {
-        None
-    }
 }
 
-/// How a fact joins, in a language whose rules share `W`: its value may
-/// be a handle to what is interned in `W` by its content, and its join
-/// reads it there. A fact whose join reads nothing of the world joins in
-/// every language, as a rule that names no world runs in every one.
+/// How a fact read as it is told joins, in a language whose rules share
+/// `W`: its value may be a handle to what is interned in `W` by its
+/// content, and its join reads it there. A fact whose join reads nothing
+/// of the world joins in every language, as a rule that names no world
+/// runs in every one.
 pub trait Join<W: ?Sized>: Fact {
     /// The fact told `old`, then `new`; `None` refuses.
     fn join(self, old: Self::Holds, new: Self::Holds, world: &W) -> Option<Self::Holds>;
     fn is_final(self, value: Self::Holds, world: &W) -> bool;
+    /// Whether `value` mentions a hole, read in the world, where a
+    /// handle's content is: a block's fact may hold none.
+    fn holds_a_hole(self, value: Self::Holds, world: &W) -> bool;
+}
+
+/// How a fact read whole joins, in a language whose rules share `W`: a
+/// set many rules add to. A `Final` read of it waits until the space that
+/// owns it has settled with no choice left, and gets what was told of it
+/// there, or `empty` where nothing was; a write after that moves it is a
+/// fault of the rules. Its union gives a value, so it never refuses: what
+/// attempts inside a try told of it, held in their layers and joined as
+/// each is kept, meets in any order with no conflict.
+pub trait Union<W: ?Sized>: Fact {
+    /// The value it starts from: the union's identity, so that a tell of
+    /// it moves nothing.
+    fn empty(self) -> Self::Holds;
+    /// The fact told `old`, then `new`.
+    fn union(self, old: Self::Holds, new: Self::Holds, world: &W) -> Self::Holds;
     /// Whether `value` mentions a hole, read in the world, where a
     /// handle's content is: a block's fact may hold none.
     fn holds_a_hole(self, value: Self::Holds, world: &W) -> bool;

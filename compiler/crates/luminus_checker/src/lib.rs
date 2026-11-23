@@ -192,7 +192,7 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
 /// own.
 pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
     NothingIn::new()
-        .fact::<LevelsTold>()
+        .whole_fact::<LevelsTold>()
         .fact::<member_facts::MemberFact>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {

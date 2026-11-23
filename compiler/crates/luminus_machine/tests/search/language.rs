@@ -1,7 +1,8 @@
 //! The search's language, as a language of the engine: the questions are
 //! the kinds of `wide.ml` (`Kind`), each answered by interpreting the
 //! program the system gives it, as `lang.ml`'s `prog` builds a `prog`;
-//! a block's two facts join as `wide.ml`'s `improve` says (`Numbered`).
+//! a block's facts join as `wide.ml`'s `improve` says (`Numbered`,
+//! `Gathered`).
 //!
 //! A value is a number of the design: a small number, or the code of a
 //! Cantor pair, kept as the tree of pairs it codes (`Code`), so that it
@@ -220,9 +221,8 @@ pub fn asked(kind: u32) -> Asked {
 }
 
 /// A block's fact 0 joins by the greatest, final at 2; its fact 1 by the
-/// union of bits, final at 3. Fact 2 joins by the union and is read whole,
-/// and fact 3 joins where equal, as `wide.ml`'s facts 0 and 1 of "facts
-/// read whole"; neither is ever final.
+/// union of bits, final at 3; its fact 3 where equal, as `wide.ml`'s fact
+/// 1 of "facts read whole", never final. Fact 2 is `Gathered`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Numbered(pub u32);
 
@@ -237,15 +237,12 @@ impl Value for Numbered {
 
 impl luminus_rules::Fact for Numbered {
     type Holds = Code;
-    fn whole(self) -> Option<Code> {
-        (self.0 == 2).then(|| Code::number(0))
-    }
 }
 
 impl<W: ?Sized> luminus_rules::Join<W> for Numbered {
     fn join(self, old: Code, new: Code, _: &W) -> Option<Code> {
         match self.0 {
-            1 | 2 => Some(old.union(new)),
+            1 => Some(old.union(new)),
             3 => (old == new).then_some(old),
             _ => Some(old.max(new)),
         }
@@ -264,6 +261,41 @@ impl<W: ?Sized> luminus_rules::Join<W> for Numbered {
             }
             _ => self.0 != 1,
         }
+    }
+    fn holds_a_hole(self, value: Code, _: &W) -> bool {
+        value.holds_a_hole()
+    }
+}
+
+/// A block's fact 2, read whole: the union of bits, from 0, as `wide.ml`'s
+/// fact 0 of "facts read whole". Its form is the number 2, as the corpus
+/// writes it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct Gathered;
+
+impl Gathered {
+    const NUMBER: u32 = 2;
+}
+
+impl Value for Gathered {
+    fn id(self) -> ValueId {
+        u64::from(Gathered::NUMBER).id()
+    }
+    fn of(_: ValueId) -> Gathered {
+        Gathered
+    }
+}
+
+impl luminus_rules::Fact for Gathered {
+    type Holds = Code;
+}
+
+impl<W: ?Sized> luminus_rules::Union<W> for Gathered {
+    fn empty(self) -> Code {
+        Code::number(0)
+    }
+    fn union(self, old: Code, new: Code, _: &W) -> Code {
+        old.union(new)
     }
     fn holds_a_hole(self, value: Code, _: &W) -> bool {
         value.holds_a_hole()
@@ -421,11 +453,17 @@ fn cell_fact(code: Code) -> FactRef {
 
 fn fact(results: &[Code], fact: &FactName) -> FactRef {
     match fact {
-        FactName::Owned { block, number } => FactRef::Owned {
-            kind: TypeId::of::<Numbered>(),
-            block: asked(FIRST_BLOCK + block),
-            form: Numbered(*number).id(),
-        },
+        FactName::Owned { block, number } => {
+            let (kind, form) = match *number {
+                Gathered::NUMBER => (TypeId::of::<Gathered>(), Gathered.id()),
+                number => (TypeId::of::<Numbered>(), Numbered(number).id()),
+            };
+            FactRef::Owned {
+                kind,
+                block: asked(FIRST_BLOCK + block),
+                form,
+            }
+        }
         FactName::Cell(index) => cell_fact(latest(results, *index)),
         FactName::Coded(index) => cell_fact(latest(results, *index).before()),
         FactName::Named(cell) => cell_fact(value(results, cell)),
@@ -861,6 +899,7 @@ impl Coroutine<Reply> for Equating<'_> {
 pub fn language<'w>(system: System) -> impl Rules<'w, Kept> {
     NothingIn::<Kept>::new()
         .fact::<Numbered>()
+        .whole_fact::<Gathered>()
         .equation::<Equate>()
         .rule(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
         .rule(Equating::new)

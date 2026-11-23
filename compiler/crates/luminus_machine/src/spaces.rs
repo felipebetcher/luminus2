@@ -789,8 +789,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// fact read whole, the frame inside the block's try. What a space
     /// tells of such a fact is what its rules found: kept with the space,
     /// or dropped with it. Every read of it waits for the try to freeze
-    /// it, and its join never refuses, so the order the spaces inside end
-    /// in does not show.
+    /// it, and its join is a union, which cannot refuse, so the order the
+    /// spaces inside end in does not show.
     pub(crate) fn takes_tell(&self, id: SpaceId, fact: Fact) -> bool {
         self.made_here(id, fact)
             || match fact {

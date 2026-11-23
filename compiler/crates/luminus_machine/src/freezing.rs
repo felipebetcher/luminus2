@@ -1,8 +1,8 @@
 //! Facts read whole (Machine.v `whole`, `held_whole`, `reads_whole`,
 //! `to_freeze`, `answered`, `freeze`, `moved_frozen`, `faulted`).
 //!
-//! A fact can be declared read whole (`luminus_rules::Fact::whole`), with
-//! the value it starts from: a set many rules add to. A `Final` read of it
+//! A fact can be listed read whole (`luminus_rules::Union`), with the
+//! value it starts from: a set many rules add to. A `Final` read of it
 //! that its value does not answer waits. A settled space answers it, as
 //! the last step it takes before it refuses what is stuck, where no choice
 //! of its attempt is left: it freezes the fact at what it holds, what was

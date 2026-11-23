@@ -1,7 +1,7 @@
 //! Facts read whole: `wide.ml`'s programs of "facts read whole", each run
 //! in many orders. Block 0's fact 2 is a set of bits that many rules add
-//! to, read whole; its fact 3 is told once (`search/language.rs`,
-//! `Numbered`). Kinds 6, 7 and 8 add bits 1, 2 and 4; kind 4 is of a later
+//! to, read whole (`search/language.rs`, `Gathered`); its fact 3 is told
+//! once (`Numbered`). Kinds 6, 7 and 8 add bits 1, 2 and 4; kind 4 is of a later
 //! stage. A clean run is one that ends without the fault: every clean run
 //! of a program ends alike.
 

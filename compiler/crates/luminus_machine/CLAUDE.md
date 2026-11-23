@@ -32,8 +32,9 @@ it is, and says where it replaces a scan of the machine by a structure
 - Inside the try, a fact read whole told in an attempt is held in the
   attempt's layer, joined into the space around when it is kept and
   dropped when it fails (`takes_tell`). Every read of it waits for the
-  try to freeze it, and its join never refuses, so the order the attempts
-  end in does not show. Any other block's fact told in an attempt is an
+  try to freeze it, and its join is a union, which cannot refuse
+  (`luminus_rules::Union`), so the order the attempts end in does not
+  show. Any other block's fact told in an attempt is an
   ask: it steps where the try holds the value, and waits otherwise. Read
   early, or joined by a join that refuses, it would make the verdict
   follow the order: in one order the attempt meets the conflict and is
@@ -49,8 +50,8 @@ it is, and says where it replaces a scan of the machine by a structure
   own question, then under the tell that made it, so a conflict in it
   names the questions of its teller; only its block's question is open in
   it.
-- A fact can be declared read whole (`luminus_rules::Fact::whole`), with
-  the value it starts from, the join's identity. A settled space with no
+- A fact can be listed read whole (`whole_fact`, a `luminus_rules::Union`),
+  with the value it starts from, the union's identity. A settled space with no
   choice left freezes it at what was told of it there, or at that value
   where nothing was, and answers the tasks inside it that wait to read
   it. A write that moves
@@ -157,9 +158,7 @@ Proved over Machine.v (`scratchpad/proof/rules/`):
 Both rest on what is assumed, and checked rather than proved: the
 invariants of a reached machine (`Machine::audit` at every step of the
 tests, the search on every state of the model); that every run ends (the
-budget refuses where one would not); that the join of a fact read whole
-never refuses, so what attempts inside a try told of it meets in any
-order; that a rule is a deterministic
+budget refuses where one would not); that a rule is a deterministic
 function of its question and its replies (nothing shared but
 `Shareable`); that each fact's join is commutative, idempotent and
 associative (checked on the values met, in tests); that the value a fact
@@ -170,7 +169,10 @@ same as one told it); and that a join
 reads the shared world only through the handles of its two values, the
 content of its result a function of their contents. Machine.v holds a
 value as a number; a handle interned in the world by its content stands
-for one, as equal contents are one handle.
+for one, as equal contents are one handle. That the join of a fact read
+whole never refuses, so what attempts inside a try told of it meets in
+any order, is no assumption: such a fact is a `luminus_rules::Union`,
+whose union gives a value.
 
 ## How it is checked
 
