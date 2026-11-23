@@ -24,8 +24,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Array, Fact, Join, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask,
-    asked, attempt, final_value, indices, owned, require, tells, waits,
+    Action, Array, Fact, Join, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId,
+    ask, asked, attempt, final_value, indices, owned, post, require, tells, waits,
 };
 use luminus_structures::{Id, Interner};
 
@@ -283,12 +283,7 @@ impl Value for One {
     }
 }
 
-impl Question for One {
-    type Answer = bool;
-    const REQUIRED: bool = true;
-    fn join(self, first: bool, second: bool) -> Option<bool> {
-        Some(first || second)
-    }
+impl Action for One {
     fn stage(self) -> Stage {
         Stage(1)
     }
@@ -311,15 +306,15 @@ fn joined_then_ranked(question: One, _: &Kept) -> Result<bool, Refusal> {
 }
 
 #[waits]
-fn one<'w>(question: One, world: &'w Kept) -> Result<bool, Refusal> {
+fn one<'w>(question: One, world: &'w Kept) -> Result<(), Refusal> {
     if attempt(joined_then_ranked(question, world)).await.is_ok() {
-        return Ok(true);
+        return Ok(());
     }
     // A cycle: the calls are told apart, and unfold.
     tells::<Joined>()
         .tell(question.block, Joined(question.at), false)
         .await;
-    Ok(false)
+    Ok(())
 }
 
 /// The writer's block, in its try: its comparisons and its ranks are
@@ -327,18 +322,13 @@ fn one<'w>(question: One, world: &'w Kept) -> Result<bool, Refusal> {
 #[waits]
 fn block(question: Block, _: &Kept) -> Result<bool, Refusal> {
     for at in indices(0..question.comparisons()) {
-        // The join's unit: either answer agrees with it.
-        require(
-            One {
-                block: question,
-                at,
-            },
-            &[],
-            false,
-        )
+        post(One {
+            block: question,
+            at,
+        })
         .await;
     }
-    require(Settle(question), &[], true).await;
+    post(Settle(question)).await;
     Ok(true)
 }
 
@@ -355,12 +345,7 @@ impl Value for Settle {
     }
 }
 
-impl Question for Settle {
-    type Answer = bool;
-    const REQUIRED: bool = true;
-    fn join(self, first: bool, second: bool) -> Option<bool> {
-        (first == second).then_some(first)
-    }
+impl Action for Settle {
     fn stage(self) -> Stage {
         Stage(2)
     }
@@ -396,7 +381,7 @@ impl<W: ?Sized> Join<W> for RanksOf {
 }
 
 #[waits]
-fn settle<'w>(question: Settle, world: &'w Kept) -> Result<bool, Refusal> {
+fn settle<'w>(question: Settle, world: &'w Kept) -> Result<(), Refusal> {
     let block = question.0;
     let mut joined = Array::new();
     for at in indices(0..block.comparisons()) {
@@ -406,7 +391,7 @@ fn settle<'w>(question: Settle, world: &'w Kept) -> Result<bool, Refusal> {
     let least = LeastRanks::new(block.facts(joined.read(world)), block.levels);
     let ranks = ask(least).await?;
     tells::<RanksOf>().tell(block, RanksOf, ranks).await;
-    Ok(true)
+    Ok(())
 }
 
 /// The block's verdict, and its ranks where it stood.
@@ -416,8 +401,8 @@ fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>
         .fact::<Joined>()
         .fact::<RanksOf>()
         .answer(least_ranks)
-        .answer(one)
-        .answer(settle)
+        .perform(one)
+        .perform(settle)
         .block(block);
     let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);

@@ -90,8 +90,8 @@ pub fn handed(verb: Verb) -> Once<Reply> {
     once(verb, |reply| reply)
 }
 
-/// The question as the engine holds it.
-pub fn asked<Q: Question>(question: Q) -> Asked {
+/// A question, or an action (`Performed`), as the engine holds it.
+pub fn asked<Q: crate::declared::Declares>(question: Q) -> Asked {
     Asked {
         question: std::any::TypeId::of::<Q>(),
         value: question.id(),
@@ -139,6 +139,25 @@ pub fn require<Q: Question>(question: Q, uses: &[u32], answer: Q::Answer) -> Onc
             question: asked(question),
             uses: Uses::of(uses),
             answer: answer.id(),
+        },
+        |_| (),
+    )
+}
+
+/// Posts `action` in the space: it runs once there and in each space
+/// inside it, a value posted there or in a space around running no more;
+/// in place where it can, apart where it waits. A refusal of it is a
+/// conflict, which no rule sees.
+pub fn post<A: crate::declared::Action>(action: A) -> Once<()> {
+    post_on(action, &[])
+}
+
+/// `post`, on the view of the variables at `uses`.
+pub fn post_on<A: crate::declared::Action>(action: A, uses: &[u32]) -> Once<()> {
+    once(
+        Verb::Post {
+            action: asked(crate::declared::Performed(action)),
+            uses: Uses::of(uses),
         },
         |_| (),
     )
@@ -266,6 +285,36 @@ pub fn hole() -> Once<Cell> {
     once(Verb::Ask(Asking::NewCell(CellKind::Hole)), |reply| {
         Cell::of(answer(reply).expect("a hole is made"))
     })
+}
+
+/// Goes on once any of `holes` is filled: it has a head. It says none,
+/// since which one is first follows the order of the steps.
+pub fn any_filled(holes: &[Cell]) -> AnyFilled<'_> {
+    AnyFilled { holes, at: 0 }
+}
+
+/// A wait on any of several holes, as `any_filled` makes it: each hole
+/// watched, then the wait.
+#[derive(Clone, Copy)]
+pub struct AnyFilled<'a> {
+    holes: &'a [Cell],
+    at: usize,
+}
+
+impl Coroutine<Reply> for AnyFilled<'_> {
+    type Yield = Verb;
+    type Return = ();
+
+    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, ()> {
+        let this = self.get_mut();
+        let verb = match this.holes.get(this.at) {
+            Some(hole) => Verb::Watch(*hole),
+            None if this.at == this.holes.len() => Verb::Ask(Asking::AnyFilled),
+            None => return CoroutineState::Complete(()),
+        };
+        this.at += 1;
+        CoroutineState::Yielded(verb)
+    }
 }
 
 /// A name: an identity that holds nothing, one for each question.

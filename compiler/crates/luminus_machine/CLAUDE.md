@@ -44,6 +44,20 @@ it is, and says where it replaces a scan of the machine by a structure
   round from what it answered, freezes a fact read whole, or refuses
   what is stuck, logging what each task waited on under the block whose
   work the task's space is.
+- An action posted (`Verb::Post`) is a fact of the layer of the space
+  it is posted in (`Fact::Posted`, by its key: the action on its view):
+  where that space or one around it holds it, it runs no more; else it
+  is required as a question is, in place where it can, apart where it
+  waits, a choice of its stage where its stage is later. What a kept
+  space posted joins the space around, and a space dropped drops it, as
+  every fact of a layer. An action keeps no answer: its run is no
+  record, and adds nothing to its poster's, which records that it posted
+  it; a record taken again posts it again there (`memory.rs`). The
+  language's equation is an action the engine posts where two values
+  meet at a hole, by the same rule.
+- A read of whether any of several holes is filled (`Asking::AnyFilled`,
+  the holes named by `Verb::Watch` before it) goes on once one has a
+  head, and waits on each.
 - A failure is logged with the questions the task that met it was asked
   under, innermost first (`Machine::failed_under`): the questions open
   around it, out to its block's. A task of an equation is asked under its
@@ -73,8 +87,9 @@ it is, and says where it replaces a scan of the machine by a structure
 - A hole is bound at most once in each layer, to a value or to another
   hole, and a space reads the holes through its own layer first, then the
   layers around it (`holes.rs`). The engine never unifies: where a tell
-  meets two values that are not one, a task in the teller's space asks
-  the language's equation of the two (`luminus_rules::Equation`), and a
+  meets two values that are not one, the engine posts the language's
+  equation of the two in the teller's space (`luminus_rules::Equation`,
+  an action), and a
   refusal fails the attempt it is in; a language that declares none
   reads each value as a head of its own, so two values conflict. The
   task works for the block whose work the space is, so it reads that

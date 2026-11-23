@@ -303,9 +303,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.wake(fact);
     }
 
-    /// A task in `space` that asks the language's equation of `first` and
-    /// `second`, two values told of `hole` (Machine.v `equating`): a
-    /// refusal of it fails the attempt the space is in, naming the hole.
+    /// The language's equation of `first` and `second`, two values told of
+    /// `hole`, posted in `space` as an action is (Machine.v
+    /// `equation_posted`): where it is posted there or in a space around
+    /// already, nothing; else a task in `space` performs it, and a refusal
+    /// of it fails the attempt the space is in, naming the hole.
     /// Where the language declares none, the task refuses. It works for
     /// the block whose work `space` is, as every task in it does, so it
     /// reads that block's facts: its question is open, assuming nothing.
@@ -334,22 +336,30 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             first,
             second,
         };
+        let equation = self.rules.equating(hole, first, second, self.world);
+        if let Some(equation) = equation {
+            let posted = Fact::Posted(self.names.key(equation, None));
+            if self.innermost_holder(space, posted).is_some() {
+                return;
+            }
+            self.space_mut(space)
+                .layer
+                .set(posted, luminus_rules::Value::id(()));
+            self.holders.entry(posted).or_default().push(space);
+        }
         let mut task = Task::asking(luminus_rules::Verb::Leave, bottom, context, space);
-        let started = self
-            .rules
-            .equating(hole, first, second, self.world)
-            .and_then(|question| {
-                let declared = self.rules.declared(question)?;
-                let (rule, dispatch) = self.first_rule(question, declared)?;
-                Some(Frame {
-                    rule,
-                    question,
-                    key: self.names.key(question, None),
-                    asker: context,
-                    dispatch,
-                    recording: None,
-                })
-            });
+        let started = equation.and_then(|question| {
+            let declared = self.rules.declared(question)?;
+            let (rule, dispatch) = self.first_rule(question, declared)?;
+            Some(Frame {
+                rule,
+                question,
+                key: self.names.key(question, None),
+                asker: context,
+                dispatch,
+                recording: None,
+            })
+        });
         task.state = match started {
             Some(frame) => {
                 task.context.open = self.names.equation_open(open, frame.key, teller);

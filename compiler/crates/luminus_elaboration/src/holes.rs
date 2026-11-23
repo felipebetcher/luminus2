@@ -368,7 +368,7 @@ impl Elaborating<'_> {
         &self,
         question: luminus_rules::Asked,
     ) -> Option<(u32, luminus_syntax::Node)> {
-        if question.question != std::any::TypeId::of::<crate::Equate>() {
+        if question.question != std::any::TypeId::of::<luminus_rules::Performed<crate::Equate>>() {
             return None;
         }
         self.node_of_hole(self.equations.get(crate::Equate::of(question.value).0).0)

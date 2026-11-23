@@ -235,6 +235,8 @@ pub struct Task {
     pub space: SpaceId,
     pub openings: Vec<Opening>,
     pub state: State,
+    /// The holes watched for the next read of whether any is filled.
+    pub watching: Vec<Cell>,
 }
 
 impl Task {
@@ -264,6 +266,7 @@ impl Task {
             space: self.space,
             openings: self.openings.iter().map(Opening::shallow).collect(),
             state: self.state.shallow(),
+            watching: self.watching.clone(),
         }
     }
 
@@ -280,6 +283,7 @@ impl Task {
             space,
             openings: Vec::new(),
             state: State::Perform(verb),
+            watching: Vec::new(),
         }
     }
 }
@@ -361,6 +365,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         .map(Wait::Fact),
                     fact => self.tell_waits(id, fact, value).map(Wait::Fact),
                 },
+                Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
+                    Some(waits) => waits
+                        .first()
+                        .copied()
+                        .map(Wait::Fact)
+                        .or(Some(Wait::Fact(Fact::Unmade(luminus_rules::Value::id(()))))),
+                    None => None,
+                },
                 Verb::Open(_) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
                 _ => None,
             },
@@ -407,6 +419,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
+    /// What a read of whether any watched hole is filled waits on: the
+    /// hole each leads to; none where one has a head (Machine.v `waits_on`,
+    /// `AnyFilled`). Watching none, it waits on nothing that can come.
+    fn filled_waits(&self, id: TaskId) -> Option<Vec<Fact>> {
+        let task = self.task(id);
+        let holes = task.watching.iter().copied().filter(|hole| hole.is_hole());
+        let mut waits = Vec::new();
+        for hole in holes {
+            if self.hole_head(task.space, hole).is_some() {
+                return None;
+            }
+            waits.push(self.final_waits(task.space, hole));
+        }
+        Some(waits)
+    }
+
     /// What a read of `hole` final waits on: the hole it leads to.
     fn final_waits(&self, space: SpaceId, hole: Cell) -> Fact {
         match self.lead_hole(space, hole) {
@@ -446,6 +474,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     fact => vec![fact],
                 }
             }
+            (Some(Wait::Fact(_)), State::Perform(Verb::Ask(Asking::AnyFilled))) => {
+                self.filled_waits(id).unwrap_or_default()
+            }
             (Some(Wait::Fact(fact)), _) => vec![fact],
             _ => Vec::new(),
         }
@@ -473,7 +504,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let own = match fact {
             Fact::Owned { block, .. } => self.names.outermost(task.context.open) == Some(block),
             Fact::Made(cell) => cell.is_hole(),
-            Fact::Unmade(_) => false,
+            Fact::Unmade(_) | Fact::Posted(_) => false,
         };
         let outside_try = matches!(fact, Fact::Owned { .. }) && self.is_block(self.frame_of(space));
         if !own || outside_try {
@@ -691,7 +722,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.task_mut(id).state = State::Return(answer);
             return;
         }
-        self.remember(id, frame.key, frame.recording, answer);
+        if !self.is_action(frame.question) {
+            self.remember(id, frame.key, frame.recording, answer);
+        }
         let passed = self.passed(frame.question, answer);
         let task = self.task(id);
         if let Some(Opening::Requirement {
@@ -710,6 +743,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             ..frame.asker
         };
         task.state = State::Resume(Reply::Answer(passed));
+    }
+
+    /// Whether `question` is an action, which keeps no answer.
+    pub(crate) fn is_action(&self, question: Asked) -> bool {
+        self.rules
+            .declared(question)
+            .is_some_and(|declared| declared.action)
     }
 
     /// An answer as its question passes it.
@@ -806,6 +846,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Requirement::Computation(at) => State::Cut(at),
         };
         let state = std::mem::replace(&mut task.state, goes_on);
+        // What the state reads of the holes watched goes with it.
+        let watching = std::mem::take(&mut task.watching);
         let (context, space) = (task.context, task.space);
         task.context = requirer;
         // The requirer stands where the first attempt the requirement
@@ -840,9 +882,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             })
             .collect();
         // From here it records its run, and the requirer's runs wait for
-        // it to pass.
-        let belongs_to = self.requirement_runs(id);
-        let own = Some(self.start_recording());
+        // it to pass; an action records none, and the requirer's runs
+        // record that it was posted.
+        let action = match of {
+            Requirement::Question(required) => self.is_action(required.question),
+            Requirement::Computation(_) => false,
+        };
+        let belongs_to = if action {
+            Vec::new()
+        } else {
+            self.requirement_runs(id)
+        };
+        let own = (!action).then(|| self.start_recording());
         let bottom = match of {
             Requirement::Question(required) => Bottom::Requirement { required, own },
             Requirement::Computation(_) => {
@@ -862,6 +913,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             space,
             openings,
             state,
+            watching,
         });
         for waited in waited_for {
             self.space_mut(waited).waiter = Some(moved);
@@ -1055,58 +1107,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 question,
                 uses,
                 answer,
-            } => {
-                let task = self.task(id);
-                let (context, space) = (task.context, task.space);
-                let stage = self
-                    .rules
-                    .declared(question)
-                    .map_or(Stage::PROPAGATION, |declared| declared.stage);
-                let ask = Verb::Ask(Asking::Ruled(question, uses));
-                if stage == Stage::PROPAGATION {
-                    // It runs in place, as a question asked here would.
-                    let required = Required {
-                        question,
-                        required: answer,
-                    };
-                    let requirer = Context {
-                        place: self.names.advance(context.place),
-                        ..context
-                    };
-                    let task = self.task_mut(id);
-                    let base = task.frames.len();
-                    task.openings.push(Opening::Requirement {
-                        base,
-                        requirer,
-                        of: Requirement::Question(required),
-                    });
-                    task.state = State::Perform(ask);
-                    // An order drawn may take the requirer's next step
-                    // first, as where the requirement had waited; else the
-                    // question is asked in this step.
-                    if self.draw(2) == Some(1) {
-                        self.set_apart(id);
-                    } else {
-                        self.ask(id, Asking::Ruled(question, uses));
-                    }
-                } else {
-                    let required = Required {
-                        question,
-                        required: answer,
-                    };
-                    let checking = Task::asking(
-                        ask,
-                        Bottom::Requirement {
-                            required,
-                            own: None,
-                        },
-                        context,
-                        space,
-                    );
-                    self.note(id, Event::Unkept);
-                    self.add_choice(space, stage, checking);
-                    self.goes_on(id, Reply::Done);
-                }
+            } => self.require(id, question, uses, answer),
+            Verb::Post { action, uses } => self.post(id, action, uses),
+            Verb::Watch(hole) => {
+                self.task_mut(id).watching.push(hole);
+                self.stays(id, Reply::Done);
             }
             Verb::Requires(at) => self.requires(id, at),
             Verb::Holds(holds) => self.computation_ended(id, holds),
@@ -1125,6 +1130,128 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Verb::Open(order) => self.open(id, order),
             Verb::Close(answer) => self.close(id, answer),
         }
+    }
+
+    /// The answer `question` must have, required by the task: in place,
+    /// as a question asked there would run; an action of a later stage is a
+    /// choice of the task's space.
+    fn require(&mut self, id: TaskId, question: Asked, uses: luminus_rules::Uses, answer: ValueId) {
+        let task = self.task(id);
+        let (context, space) = (task.context, task.space);
+        let stage = self
+            .rules
+            .declared(question)
+            .map_or(Stage::PROPAGATION, |declared| declared.stage);
+        let ask = Verb::Ask(Asking::Ruled(question, uses));
+        let required = Required {
+            question,
+            required: answer,
+        };
+        if stage > Stage::PROPAGATION {
+            let checking = Task::asking(
+                ask,
+                Bottom::Requirement {
+                    required,
+                    own: None,
+                },
+                context,
+                space,
+            );
+            self.add_choice(space, stage, checking);
+            return self.goes_on(id, Reply::Done);
+        }
+        let requirer = Context {
+            place: self.names.advance(context.place),
+            ..context
+        };
+        let task = self.task_mut(id);
+        let base = task.frames.len();
+        task.openings.push(Opening::Requirement {
+            base,
+            requirer,
+            of: Requirement::Question(required),
+        });
+        task.state = State::Perform(ask);
+        // An order drawn may take the requirer's next step first, as where
+        // the requirement had waited; else the question is asked in this
+        // step.
+        if self.draw(2) == Some(1) {
+            self.set_apart(id);
+        } else {
+            self.ask(id, Asking::Ruled(question, uses));
+        }
+    }
+
+    /// An action posted by the task, on the view `uses` names (Machine.v
+    /// `step_task`, a check of an action): where its key is posted in the
+    /// task's space or a space around, it runs no more; else it is listed
+    /// in the space, a fact of its layer, and required as a question is.
+    /// The run that posts it records it, so a record taken again posts it
+    /// again (`memory.rs`).
+    fn post(&mut self, id: TaskId, action: Asked, uses: luminus_rules::Uses) {
+        self.note(id, Event::Posted(action, uses));
+        let space = self.task(id).space;
+        if self.posted_from(id, space, action, uses) {
+            self.require(id, action, uses, ().id());
+        } else {
+            self.goes_on(id, Reply::Done);
+        }
+    }
+
+    /// An action a record posted, posted again where the record is taken
+    /// (`memory.rs`): listed in the task's space where it is not posted
+    /// around, and required by a task of its own, or a choice of its
+    /// stage, since the task that takes the record goes on with its
+    /// answer.
+    pub(crate) fn posted_again(&mut self, id: TaskId, action: Asked, uses: luminus_rules::Uses) {
+        let (context, space) = (self.task(id).context, self.task(id).space);
+        if !self.posted_from(id, space, action, uses) {
+            return;
+        }
+        let stage = self
+            .rules
+            .declared(action)
+            .map_or(Stage::PROPAGATION, |declared| declared.stage);
+        let required = Required {
+            question: action,
+            required: ().id(),
+        };
+        let requiring = Task::asking(
+            Verb::Ask(Asking::Ruled(action, uses)),
+            Bottom::Requirement {
+                required,
+                own: None,
+            },
+            context,
+            space,
+        );
+        if stage > Stage::PROPAGATION {
+            self.add_choice(space, stage, requiring);
+        } else {
+            let requiring = self.add_task(requiring);
+            self.ready(requiring);
+        }
+    }
+
+    /// `action`, on the view `uses` names from the task's scope, listed in
+    /// `space`: false where it is posted there or in a space around
+    /// already.
+    pub(crate) fn posted_from(
+        &mut self,
+        id: TaskId,
+        space: SpaceId,
+        action: Asked,
+        uses: luminus_rules::Uses,
+    ) -> bool {
+        let scope = self.task(id).context.scope;
+        let view = self.names.view_of(scope, uses.levels()).unwrap_or(None);
+        let posted = Fact::Posted(self.names.key(action, view));
+        if self.innermost_holder(space, posted).is_some() {
+            return false;
+        }
+        self.space_mut(space).layer.set(posted, ().id());
+        self.holders.entry(posted).or_default().push(space);
+        true
     }
 
     fn ask(&mut self, id: TaskId, asking: Asking) {
@@ -1188,6 +1315,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let reading = self.names.in_force(context.forces, slot).flatten();
                 self.note(id, Event::Force(slot, reading));
                 self.stays(id, Reply::Read(Ok(reading)));
+            }
+            Asking::AnyFilled => {
+                self.task_mut(id).watching.clear();
+                self.stays(id, Reply::Done);
             }
             Asking::NewCell(kind) => {
                 if kind == CellKind::Hole {
@@ -1263,7 +1394,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.start_round(round);
             return;
         }
-        if self.take(id, question, key) {
+        // An action keeps no answer: its run is no record, and records
+        // nothing of its poster's.
+        let action = declared.is_some_and(|declared| declared.action);
+        if !action && self.take(id, question, key) {
             return;
         }
         let Some((rule, dispatch)) =
@@ -1273,7 +1407,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         };
         self.counts.rules_run += 1;
         let open = self.names.open(context.open, key, None);
-        let recording = Some(self.start_recording());
+        let recording = (!action).then(|| self.start_recording());
         let task = self.task_mut(id);
         task.frames.push(Frame {
             rule,
@@ -1400,7 +1534,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let own = match fact {
             Fact::Owned { block, .. } => self.names.outermost(task.context.open) == Some(block),
             Fact::Made(cell) => cell.is_hole(),
-            Fact::Unmade(_) => false,
+            Fact::Unmade(_) | Fact::Posted(_) => false,
         };
         let outside_try =
             matches!(fact, Fact::Owned { .. }) && self.is_block(self.frame_of(task.space));

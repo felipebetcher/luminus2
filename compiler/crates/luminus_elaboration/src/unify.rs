@@ -30,7 +30,8 @@
 //!   elaboration-zoo prunes. The memory keeps no run that made a hole,
 //!   nor any run around one, so a `Prune` asked in another space runs
 //!   there: it makes its hole and tells the pruned one there too.
-//! - **`Equate`**, the language's `Equation`: two values of one hole, at
+//! - **`Equate`**, the language's `Equation`, an action the engine posts
+//!   where two values meet at a hole: two values of one hole, at
 //!   its one scope, are the same value (`luminus_checker::same_solutions`).
 //!
 //! Time: each `Unify` O(the nodes written, and the values read to write
@@ -43,7 +44,7 @@ use luminus_checker::{
     unify_rigid,
 };
 use luminus_rules::{
-    Cell, Equation, FactRef, Question, Refusal, Shape, Value as RuleValue, ValueId, fill,
+    Action, Cell, Equation, FactRef, Question, Refusal, Shape, Value as RuleValue, ValueId, fill,
     final_value, indices, require, waits,
 };
 use luminus_structures::Handle;
@@ -67,12 +68,7 @@ impl RuleValue for Equate {
     }
 }
 
-impl Question for Equate {
-    type Answer = ();
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
-}
+impl Action for Equate {}
 
 impl<'b> Equation<Elaborating<'b>> for Equate {
     fn equating(hole: Cell, first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Equate {

@@ -29,7 +29,8 @@ use std::pin::Pin;
 use luminus_structures::{Id, Slots};
 
 use crate::declared::{
-    Declared, Equation, Fact, Feature, Join, Kind, Law, Question, Shape, Union, Unowned,
+    Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
+    Shape, Union, Unowned,
 };
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
@@ -310,7 +311,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering;
     fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
 
-    /// The question that takes apart `first = second`, two values told of
+    /// The action that takes apart `first = second`, two values told of
     /// `hole`, where the language declares one (`Equation`).
     fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked>;
     /// The value that refers to `hole`.
@@ -393,6 +394,58 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     {
         no_block::<Q>();
         RuleOf::new(function, guard, self)
+    }
+
+    /// The language with a function that performs an action no feature
+    /// owns, for any subject.
+    #[allow(clippy::type_complexity)]
+    fn perform<A: Action<Owner = Unowned>, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+        self,
+        function: F,
+    ) -> Answering<
+        'w,
+        Performed<A>,
+        Any,
+        Unguarded,
+        impl Fn(Performed<A>, &'w W) -> C,
+        C,
+        W::State,
+        Self,
+    >
+    where
+        Self: Sized,
+    {
+        RuleOf::new(
+            move |action: Performed<A>, world| function(action.0, world),
+            Unguarded,
+            self,
+        )
+    }
+
+    /// The language with a function that performs an action for subjects
+    /// of the kind `K`, which no feature owns.
+    #[allow(clippy::type_complexity)]
+    fn perform_for<K: Kind<Owner = Unowned>, A: Action, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+        self,
+        function: F,
+    ) -> Answering<
+        'w,
+        Performed<A>,
+        Of<K>,
+        Unguarded,
+        impl Fn(Performed<A>, &'w W) -> C,
+        C,
+        W::State,
+        Self,
+    >
+    where
+        Self: Sized,
+    {
+        RuleOf::new(
+            move |action: Performed<A>, world| function(action.0, world),
+            Unguarded,
+            self,
+        )
     }
 
     /// The language with one more kind of fact, which no feature owns,
@@ -503,10 +556,7 @@ fn no_block<Q: Question>() {
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// struct Equate;
 /// impl Value for Equate { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Equate { Equate } }
-/// impl Question for Equate {
-///     type Answer = ();
-///     fn join(self, (): (), (): ()) -> Option<()> { Some(()) }
-/// }
+/// impl Action for Equate {}
 /// impl<W> Equation<W> for Equate {
 ///     fn equating(_: Cell, _: ValueId, _: ValueId, _: &W) -> Equate { Equate }
 ///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
@@ -823,6 +873,62 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         Within::of(RuleOf::new(function, guard, self.rules))
     }
 
+    /// A function that performs one of the feature's actions, for any
+    /// subject.
+    #[allow(clippy::type_complexity)]
+    pub fn perform<A: Action<Owner = Ft>, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+        self,
+        function: F,
+    ) -> Within<
+        'w,
+        W,
+        Ft,
+        Answering<
+            'w,
+            Performed<A>,
+            Any,
+            Unguarded,
+            impl Fn(Performed<A>, &'w W) -> C,
+            C,
+            W::State,
+            Rs,
+        >,
+    > {
+        Within::of(RuleOf::new(
+            move |action: Performed<A>, world| function(action.0, world),
+            Unguarded,
+            self.rules,
+        ))
+    }
+
+    /// A function that performs any action, for subjects of one of the
+    /// feature's kinds.
+    #[allow(clippy::type_complexity)]
+    pub fn perform_for<K: Kind<Owner = Ft>, A: Action, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+        self,
+        function: F,
+    ) -> Within<
+        'w,
+        W,
+        Ft,
+        Answering<
+            'w,
+            Performed<A>,
+            Of<K>,
+            Unguarded,
+            impl Fn(Performed<A>, &'w W) -> C,
+            C,
+            W::State,
+            Rs,
+        >,
+    > {
+        Within::of(RuleOf::new(
+            move |action: Performed<A>, world| function(action.0, world),
+            Unguarded,
+            self.rules,
+        ))
+    }
+
     /// One of the feature's kinds of fact, read as it is told.
     pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, FactOf<Fa, Rs>> {
         Within::of(FactOf::new(self.rules))
@@ -1111,7 +1217,7 @@ impl Message {
     }
 }
 
-impl<Q: Question, P: Pattern, Gd: Guard<Q>, F, R, Rest: Listing> RuleOf<Q, P, Gd, F, R, Rest> {
+impl<Q: Declares, P: Pattern, Gd: Guard<Q>, F, R, Rest: Listing> RuleOf<Q, P, Gd, F, R, Rest> {
     /// Refused when the language is compiled: two rules of one key.
     const SOUND: () = {
         if matches!(Q::LAW, Law::Override)
@@ -1160,14 +1266,14 @@ pub struct RunOf<'w, C, S>(PhantomData<&'w ()>, PhantomData<fn() -> (C, S)>);
 
 /// A rule's frame: its question, until its run begins at its first
 /// resume; then its run, paused where it waits.
-pub enum RunFrame<'w, Q: Question, S> {
+pub enum RunFrame<'w, Q: Declares, S> {
     Unbegun(Q),
     Paused(Paused<'w, Result<Q::Answer, Refusal>, S>),
     /// Its run is taken out of it to be driven, or has answered.
     Out,
 }
 
-impl<Q: Question, S: Copy> Clone for RunFrame<'_, Q, S> {
+impl<Q: Declares, S: Copy> Clone for RunFrame<'_, Q, S> {
     fn clone(&self) -> Self {
         match self {
             RunFrame::Unbegun(question) => RunFrame::Unbegun(*question),
@@ -1177,7 +1283,7 @@ impl<Q: Question, S: Copy> Clone for RunFrame<'_, Q, S> {
     }
 }
 
-impl<'w, Q: Question, P: Pattern, Gd: Guard<Q>, F, C, S: Copy + 'static, Rest: Listing> Listing
+impl<'w, Q: Declares, P: Pattern, Gd: Guard<Q>, F, C, S: Copy + 'static, Rest: Listing> Listing
     for RuleOf<Q, P, Gd, F, RunOf<'w, C, S>, Rest>
 {
     type Frames = (Slots<RunFrame<'w, Q, S>>, Slots<Gd::Running>, Rest::Frames);
@@ -1193,7 +1299,7 @@ impl<'w, Q: Question, P: Pattern, Gd: Guard<Q>, F, C, S: Copy + 'static, Rest: L
 }
 
 /// A rule's run went on as `ran`: kept in its frame where it waits.
-fn settled<'w, Q: Question, S>(
+fn settled<'w, Q: Declares, S>(
     runs: &mut Slots<RunFrame<'w, Q, S>>,
     frame: FrameRef,
     ran: Ran<'w, Q::Answer, S>,
@@ -1210,7 +1316,7 @@ fn settled<'w, Q: Question, S>(
 }
 
 /// The run of a rule's frame, taken out of it to be driven.
-fn taken_out<'w, Q: Question, S>(
+fn taken_out<'w, Q: Declares, S>(
     runs: &mut Slots<RunFrame<'w, Q, S>>,
     frame: FrameRef,
 ) -> RunFrame<'w, Q, S> {
@@ -1224,7 +1330,7 @@ fn taken_out<'w, Q: Question, S>(
 impl<
     'w,
     W: Runs + 'w,
-    Q: Question,
+    Q: Declares,
     P: Pattern,
     Gd: Guard<Q>,
     F: Fn(Q, &'w W) -> C,
@@ -1236,13 +1342,7 @@ impl<
         if !Self::mine(question) {
             return self.rest.declared(question);
         }
-        let asked = Q::of(question.value);
-        Some(Declared {
-            subject: asked.subject(),
-            law: Q::LAW,
-            stage: asked.stage(),
-            assumption: asked.assumption().map(Value::id),
-        })
+        Some(Q::of(question.value).declared())
     }
 
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
@@ -1635,7 +1735,7 @@ impl<'w, W: Runs + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W> for Equa
         self.rest.holds_a_hole(fact, form, value, world)
     }
     fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
-        Some(asked(E::equating(hole, first, second, world)))
+        Some(asked(Performed(E::equating(hole, first, second, world))))
     }
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
         E::hole(hole, world)

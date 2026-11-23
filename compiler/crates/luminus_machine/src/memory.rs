@@ -13,7 +13,10 @@
 //! - each question asked, with what the questions open said of its key:
 //!   not open, or open with what it assumed, since a question open where
 //!   the record is taken answers from what it assumes, not from its rule;
-//! - each tell, done again by the machine's tell where the record is taken.
+//! - each tell, done again by the machine's tell where the record is taken;
+//! - each action posted, posted again where the record is taken, where it
+//!   is not posted around, by a task of its own (`posted_again`). An
+//!   action keeps no record of its own and adds none to its poster's.
 //!
 //! A requirement the run made is part of it: the run is kept once every
 //! requirement it made has passed (README: once the run has finished
@@ -66,6 +69,9 @@ enum Noted {
     Open(Key, Option<Option<ValueId>>),
     /// A tell.
     Tell(Fact, ValueId),
+    /// An action posted, on the view of the variables it names: posted
+    /// again where the record is taken.
+    Posted(Asked, luminus_rules::Uses),
     /// What a run noted, frozen when it ended: every event of it, named
     /// and not copied.
     Segment(Segment),
@@ -117,6 +123,7 @@ pub enum Event {
     Force(u32, Option<ValueId>),
     Open(Key, Option<Option<ValueId>>),
     Tell(Fact, ValueId),
+    Posted(Asked, luminus_rules::Uses),
     /// Something a record does not hold: the run is not kept.
     Unkept,
 }
@@ -277,6 +284,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Event::Force(slot, value) => recording.noted.push(Noted::Force(slot, value)),
             Event::Open(key, assumed) => recording.noted.push(Noted::Open(key, assumed)),
             Event::Tell(fact, value) => recording.noted.push(Noted::Tell(fact, value)),
+            Event::Posted(action, uses) => recording.noted.push(Noted::Posted(action, uses)),
             Event::Unkept => {
                 recording.unkept = true;
                 recording.noted = Vec::new();
@@ -421,18 +429,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .all()[at];
         let (answer, noted) = (record.answer, record.noted);
         self.counts.taken_from_memory += 1;
-        let tells: Vec<(Fact, ValueId)> = self
+        let done: Vec<Noted> = self
             .memory
             .events(noted)
-            .filter_map(|event| match event {
-                Noted::Tell(fact, value) => Some((fact, value)),
-                _ => None,
-            })
+            .filter(|event| matches!(event, Noted::Tell(..) | Noted::Posted(..)))
             .collect();
-        for (fact, value) in tells {
-            if !self.tell_fact(id, fact, value) {
-                // The tell conflicted, as it would have run: the task is gone.
-                return true;
+        for event in done {
+            match event {
+                Noted::Tell(fact, value) => {
+                    if !self.tell_fact(id, fact, value) {
+                        // The tell conflicted, as it would have run: the
+                        // task is gone.
+                        return true;
+                    }
+                }
+                Noted::Posted(action, uses) => self.posted_again(id, action, uses),
+                _ => unreachable!("only what a run did is done again"),
             }
         }
         if let Some(asker) = self
@@ -463,6 +475,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
                 _ => self.tell_waits(id, fact, value).is_none(),
             },
+            // Posting depends on nothing: it is done again where taken.
+            Noted::Posted(..) => true,
             Noted::Segment(_) => unreachable!("segments are opened by `events`"),
         })
     }

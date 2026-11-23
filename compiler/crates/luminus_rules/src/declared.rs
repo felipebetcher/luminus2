@@ -11,7 +11,7 @@ pub enum Law {
     Contribution,
 }
 
-/// When a question runs: the first stage propagates; a later one is a
+/// When an action runs: the first stage propagates; a later one is a
 /// choice, made where nothing else can move. Stages are ordered keys, so
 /// a feature adds one without the engine changing.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -47,9 +47,6 @@ pub trait Question: Value {
     /// What it is about: the kind a rule's pattern names, where it has one.
     fn subject(self) -> Option<std::any::TypeId> {
         None
-    }
-    fn stage(self) -> Stage {
-        Stage::PROPAGATION
     }
     /// Two answers given to the question, joined; `None` refuses.
     fn join(self, first: Self::Answer, second: Self::Answer) -> Option<Self::Answer>;
@@ -120,14 +117,107 @@ pub trait Union<W: ?Sized>: Fact {
     fn holds_a_hole(self, value: Self::Holds, world: &W) -> bool;
 }
 
-/// What the engine reads of a question's declaration.
+/// An action: an effect, which makes or fills holes or opens attempts, a
+/// plain type whose value is what is done. It is posted (`post`): it runs
+/// once in the space it is posted in and in each space inside it, a value
+/// posted there or in a space around running no more; its refusal is a
+/// conflict; nothing of it is kept as an answer. A question cannot act, so
+/// what acts is an action.
+pub trait Action: Value {
+    /// The feature it belongs to.
+    type Owner: Feature = Unowned;
+    /// What it is about: the kind a function's pattern names, where it
+    /// has one.
+    fn subject(self) -> Option<std::any::TypeId> {
+        None
+    }
+    /// When it runs: the first stage propagates; a later one is a choice,
+    /// an item, made where nothing else can move (a default, or a
+    /// candidate tried in a trial).
+    fn stage(self) -> Stage {
+        Stage::PROPAGATION
+    }
+}
+
+/// An action as the listing holds it: what is listed and posted, beside
+/// questions, with no answer but that it holds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Performed<A>(pub A);
+
+impl<A: Action> Value for Performed<A> {
+    fn id(self) -> crate::ValueId {
+        self.0.id()
+    }
+    fn of(id: crate::ValueId) -> Self {
+        Performed(A::of(id))
+    }
+}
+
+/// What the listing reads of what it lists, a question or an action
+/// (`Performed`): the one declaration the engine dispatches on.
+pub trait Declares: Value {
+    type Answer: Value;
+    const LAW: Law;
+    const BLOCK: bool;
+    fn declared(self) -> Declared;
+    fn join(self, first: Self::Answer, second: Self::Answer) -> Option<Self::Answer>;
+    fn admits(self, answer: Self::Answer) -> bool;
+}
+
+impl<Q: Question> Declares for Q {
+    type Answer = Q::Answer;
+    const LAW: Law = Q::LAW;
+    const BLOCK: bool = Q::BLOCK;
+    fn declared(self) -> Declared {
+        Declared {
+            subject: self.subject(),
+            law: Q::LAW,
+            stage: Stage::PROPAGATION,
+            assumption: self.assumption().map(Value::id),
+            action: false,
+        }
+    }
+    fn join(self, first: Q::Answer, second: Q::Answer) -> Option<Q::Answer> {
+        Question::join(self, first, second)
+    }
+    fn admits(self, answer: Q::Answer) -> bool {
+        Question::admits(self, answer)
+    }
+}
+
+impl<A: Action> Declares for Performed<A> {
+    type Answer = ();
+    const LAW: Law = Law::Override;
+    const BLOCK: bool = false;
+    fn declared(self) -> Declared {
+        Declared {
+            subject: self.0.subject(),
+            law: Law::Override,
+            stage: self.0.stage(),
+            assumption: None,
+            action: true,
+        }
+    }
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+    fn admits(self, (): ()) -> bool {
+        true
+    }
+}
+
+/// What the engine reads of what a rule answers or performs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Declared {
-    /// The kind of its subject (`Question::subject`).
+    /// The kind of its subject (`Question::subject`, `Action::subject`).
     pub subject: Option<std::any::TypeId>,
     pub law: Law,
+    /// An action's; a question's is the first.
     pub stage: Stage,
     pub assumption: Option<crate::ValueId>,
+    /// Whether it is an action: posted, run once in a space, kept by no
+    /// memory.
+    pub action: bool,
 }
 
 /// What the store of holes reads of a value (Machine.v, `shape`): the
@@ -139,17 +229,17 @@ pub enum Shape {
 }
 
 /// How a language takes apart an equation of two values of holes, in a
-/// language whose rules share `W` (Machine.v, "the holes"): a question of
-/// two values, whose rule tells the equations of their parts and refuses
-/// where two heads are apart. The engine binds a hole once in each layer
-/// and never unifies: where a tell meets two values that are not one
-/// value, it asks this question in a task of the teller's space, and a
-/// refusal fails the attempt that space is in. A language that declares
-/// none reads every value as a head of its own, so two values that are not
-/// one conflict.
-pub trait Equation<W: ?Sized>: Question {
-    /// The question of `first = second`, two values told of `hole`: the
-    /// hole names where the equation stands, for a fault to be placed.
+/// language whose rules share `W` (Machine.v, "the holes"): an action on
+/// two values, whose function tells the equations of their parts and
+/// refuses where two heads are apart. The engine binds a hole once in each
+/// layer and never unifies: where a tell meets two values that are not
+/// one value, it posts this action in the teller's space, as an action is
+/// posted, and a refusal fails the attempt that space is in. A language
+/// that declares none reads every value as a head of its own, so two
+/// values that are not one conflict.
+pub trait Equation<W: ?Sized>: Action {
+    /// The action `first = second`, two values told of `hole`: the hole
+    /// names where the equation stands, for a fault to be placed.
     fn equating(
         hole: crate::values::Cell,
         first: crate::ValueId,

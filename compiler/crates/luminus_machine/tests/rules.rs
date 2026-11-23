@@ -375,7 +375,7 @@ impl Value for Holes {
 }
 
 macro_rules! on_holes {
-    ($type:ident, $stage:expr) => {
+    ($type:ident) => {
         #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         struct $type(Holes);
         impl Value for $type {
@@ -391,18 +391,36 @@ macro_rules! on_holes {
             fn join(self, first: u32, second: u32) -> Option<u32> {
                 Some(first.max(second))
             }
+        }
+    };
+}
+on_holes!(Opens);
+on_holes!(First);
+on_holes!(Second);
+on_holes!(Read);
+
+/// A choice of the first later stage, on the two holes: a trial.
+macro_rules! tried_on_holes {
+    ($type:ident) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        struct $type(Holes);
+        impl Value for $type {
+            fn id(self) -> ValueId {
+                self.0.id()
+            }
+            fn of(id: ValueId) -> Self {
+                $type(Holes::of(id))
+            }
+        }
+        impl luminus_rules::Action for $type {
             fn stage(self) -> Stage {
-                Stage($stage)
+                Stage(1)
             }
         }
     };
 }
-on_holes!(Opens, 0);
-on_holes!(First, 0);
-on_holes!(Second, 0);
-on_holes!(FirstTry, 1);
-on_holes!(SecondTry, 1);
-on_holes!(Read, 0);
+tried_on_holes!(FirstTry);
+tried_on_holes!(SecondTry);
 
 /// What `h` holds.
 #[waits]
@@ -419,8 +437,8 @@ fn trials(_: Block, _: &Kept) -> Result<u32, Refusal> {
         g: hole().await,
     };
     require(Opens(holes), &[], 0).await;
-    require(FirstTry(holes), &[], 0).await;
-    require(SecondTry(holes), &[], 0).await;
+    luminus_rules::post(FirstTry(holes)).await;
+    luminus_rules::post(SecondTry(holes)).await;
     Ok(0)
 }
 
@@ -473,9 +491,9 @@ fn tells_one_and_fails(holes: Holes, _: &Kept) -> Result<u32, Refusal> {
 
 /// A trial that fills `h` with 1, and fails.
 #[waits]
-fn first_try<'w>(question: FirstTry, world: &'w Kept) -> Result<u32, Refusal> {
+fn first_try<'w>(question: FirstTry, world: &'w Kept) -> Result<(), Refusal> {
     let _ = attempt(tells_one_and_fails(question.0, world)).await;
-    Ok(0)
+    Ok(())
 }
 
 #[waits]
@@ -487,11 +505,9 @@ fn tells_two(holes: Holes, _: &Kept) -> Result<u32, Refusal> {
 
 /// A trial that fills `g` with 1 and `h` with 2.
 #[waits]
-fn second_try<'w>(question: SecondTry, world: &'w Kept) -> Result<u32, Refusal> {
-    match attempt(tells_two(question.0, world)).await {
-        Ok(_) => Ok(0),
-        Err(_) => Ok(1),
-    }
+fn second_try<'w>(question: SecondTry, world: &'w Kept) -> Result<(), Refusal> {
+    let _ = attempt(tells_two(question.0, world)).await;
+    Ok(())
 }
 
 #[waits]
@@ -512,8 +528,8 @@ fn an_answer_read_in_a_failed_trial_is_not_taken_after() {
                 .answer(opens)
                 .answer(first)
                 .answer(second)
-                .answer(first_try)
-                .answer(second_try)
+                .perform(first_try)
+                .perform(second_try)
                 .answer(in_trials);
             let world = Kept::new();
             let mut machine = Machine::conduct(language, &world, &[asked(Block(4))]);
@@ -907,5 +923,133 @@ fn two_values_apart_name_the_hole_they_were_told_of() {
         unequal,
         [(true, 2u32.id(), 4u32.id())],
         "the conflict names the hole the block made"
+    );
+}
+
+/// That a hole holds 5: an action, which fills it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct FillFive(Cell);
+
+impl Value for FillFive {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Self {
+        FillFive(Cell::of(id))
+    }
+}
+
+impl luminus_rules::Action for FillFive {}
+
+#[waits]
+fn fill_five(action: FillFive, _: &Kept) -> Result<(), Refusal> {
+    fill(action.0, 5u32).await;
+    Ok(())
+}
+
+/// One, having posted that its hole holds 5.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Posts(Cell);
+
+impl Value for Posts {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Self {
+        Posts(Cell::of(id))
+    }
+}
+
+impl Question for Posts {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[waits]
+fn posts(question: Posts, _: &Kept) -> Result<u32, Refusal> {
+    luminus_rules::post(FillFive(question.0)).await;
+    Ok(1)
+}
+
+/// Asks `Posts` in an attempt that then fails, which drops the filling,
+/// and again outside it: where the answer is taken from the memory, the
+/// action it posted is posted again there.
+#[waits]
+fn posts_again<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
+    let cell = hole().await;
+    let _ = attempt(asks_then_fails(cell, world)).await;
+    let one = ask(Posts(cell)).await?;
+    let held: u32 = final_value(luminus_rules::FactRef::Made(cell)).await;
+    Ok(one + held)
+}
+
+#[waits]
+fn asks_then_fails(cell: Cell, _: &Kept) -> Result<u32, Refusal> {
+    ask(Posts(cell)).await?;
+    Err(luminus_rules::refusal(0u32))
+}
+
+#[test]
+fn an_answer_taken_again_posts_again_what_its_run_posted() {
+    for remembers in [false, true] {
+        let language = luminus_rules::Nothing
+            .answer(posts)
+            .perform(fill_five)
+            .answer(posts_again);
+        let world = Kept::new();
+        let mut machine = Machine::conduct(language, &world, &[asked(Block(5))]);
+        machine.remembers(remembers);
+        assert_eq!(
+            machine.run_checking(10_000, Machine::audit),
+            Ok(Ending::Done)
+        );
+        assert_eq!(
+            machine.verdict(asked(Block(5))),
+            Some(Ok(6u32.id())),
+            "the hole holds 5 outside the attempt (answers kept: {remembers})"
+        );
+        assert_eq!(
+            machine.answers_taken(),
+            u64::from(remembers),
+            "the second `Posts` is taken from the memory where it keeps answers"
+        );
+    }
+}
+
+/// Posts `FillFive` twice in one space and once in an attempt inside it:
+/// it runs once, as the one tell of the hole that is no equation shows.
+#[waits]
+fn posts_thrice<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
+    let cell = hole().await;
+    luminus_rules::post(FillFive(cell)).await;
+    luminus_rules::post(FillFive(cell)).await;
+    attempt(posts_inside(cell, world)).await?;
+    Ok(final_value(luminus_rules::FactRef::Made(cell)).await)
+}
+
+#[waits]
+fn posts_inside(cell: Cell, _: &Kept) -> Result<u32, Refusal> {
+    luminus_rules::post(FillFive(cell)).await;
+    Ok(0)
+}
+
+#[test]
+fn an_action_posted_here_or_around_runs_no_more() {
+    let language = luminus_rules::Nothing
+        .perform(fill_five)
+        .answer(posts_thrice);
+    let world = Kept::new();
+    let mut machine = Machine::conduct(language, &world, &[asked(Block(6))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    assert_eq!(machine.verdict(asked(Block(6))), Some(Ok(5u32.id())));
+    assert_eq!(
+        machine.counts().rules_run,
+        2,
+        "the block's rule and one run of the action"
     );
 }

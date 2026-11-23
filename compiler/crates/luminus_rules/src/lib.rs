@@ -29,7 +29,8 @@ mod values;
 mod verbs;
 
 pub use declared::{
-    Declared, Equation, Fact, Feature, Join, Kind, Law, Question, Shape, Stage, Union, Unowned,
+    Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
+    Shape, Stage, Union, Unowned,
 };
 pub use driving::{RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
@@ -40,9 +41,9 @@ pub use listing::{
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
-    Attempt, Once, RequireThat, Tells, Under, ask, ask_on, asked, at_least, attempt, attempt_in,
-    depth, fill, final_value, handed, hole, in_force, owned, refusal, refused, require,
-    require_that, symbol, tells, under, variable_type, variable_value,
+    AnyFilled, Attempt, Once, RequireThat, Tells, Under, any_filled, ask, ask_on, asked, at_least,
+    attempt, attempt_in, depth, fill, final_value, handed, hole, in_force, owned, post, post_on,
+    refusal, refused, require, require_that, symbol, tells, under, variable_type, variable_value,
 };
 pub use runs::{
     Begins, Begun, Call, Chain, Cut, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,

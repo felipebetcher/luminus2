@@ -7,18 +7,26 @@ What a feature is written against, and all it sees of the engine:
   only this crate reads it: a type made of numbers, handles and sets is
   made of the `Value`s this crate gives them, a pair among them, since
   the word of a handle is numbered by the order of the steps.
-- `Question` (its answer, its law, its stage, how two answers join, what
-  it assumes of itself, whether it is a block's, whether it restricts:
-  `REQUIRED`, never asked), `Equation` (the question
-  that takes apart two values of holes, what a value's shape is, and the
-  value of a hole: a language declares one with `equation`) and `Fact` (what it holds, and where it is read
+- `Question` (its answer, its law, how two answers join, what it
+  assumes of itself, whether it is a block's, whether it restricts:
+  `REQUIRED`, never asked), a function of what it reads, whose answer the
+  memory keeps; `Action` (its stage: the first propagates, a later one is
+  a choice), an effect, posted and run once in each space, which keeps no
+  answer; `Equation` (the action that takes apart two values of holes,
+  which the engine posts where they meet at a hole, what a value's shape
+  is, and the value of a hole: a language declares one with `equation`)
+  and `Fact` (what it holds, and where it is read
   whole, the value it starts from, and its order, by which a space
   freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins, when it is final and whether it holds a hole, given the
   language's shared state: a fact's value may be a handle to what is
   interned there by its content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
-  `require`, `require_that` (a requirement of a computation: its body
+  `require`, `post` (an action, run once in the space it is posted in
+  and in each space inside it, a value posted there or in a space around
+  running no more; in place where it can, apart where it waits; a
+  refusal of it is a conflict), `any_filled` (goes on once one of several
+  holes has a head, and says none), `require_that` (a requirement of a computation: its body
   runs in place, on its requirer's run, and a refusal of it is a
   conflict; where the body goes on apart, the requirer's run is cut back
   to the requirement, `runs::cut`), `at_least`, `final_value`, `hole`,
@@ -38,7 +46,9 @@ What a feature is written against, and all it sees of the engine:
   its fuel, and what one past it is refused with (`Runs`,
   `driving.rs`); `Kept` is a world that gives them nothing more.
 - A rule is a `#[waits]` function of its question and the world, listed
-  with `answer` or `answer_for`, and the engine begins its call on a run
+  with `answer` or `answer_for`, or of its action, listed with `perform`
+  or `perform_for` (`Performed`, what the listing dispatches on beside a
+  question: `Declares`), and the engine begins its call on a run
   of its own and drives it (`driving.rs`, the one driver): a step of the
   rule is the run taken up with a reply until it waits again, its frames
   kept as bytes of its own where it waits. A rule's own state is its

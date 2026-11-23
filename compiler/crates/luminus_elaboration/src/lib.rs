@@ -187,7 +187,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
     elaborating
         .fact::<block::Verdict>()
         .equation::<Equate>()
-        .answer(unify::equate)
+        .perform(unify::equate)
 }
 
 #[cfg(test)]

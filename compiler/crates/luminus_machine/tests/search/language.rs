@@ -187,14 +187,6 @@ impl Value for Kind {
 
 impl luminus_rules::Question for Kind {
     type Answer = Code;
-    /// 1, 4, 30 and 50 to 59 are of stage 1 (`wide.ml`, `declare`).
-    fn stage(self) -> Stage {
-        if matches!(self.0, 1 | 4 | 30 | 50..=59) {
-            Stage(1)
-        } else {
-            Stage::PROPAGATION
-        }
-    }
     fn join(self, first: Code, second: Code) -> Option<Code> {
         if self.0 == 5 {
             (first == second).then_some(first)
@@ -205,6 +197,88 @@ impl luminus_rules::Question for Kind {
     /// 2, 25, 26 and 40 to 49 ask themselves, assuming 0.
     fn assumption(self) -> Option<Code> {
         matches!(self.0, 2 | 25 | 26 | 40..=49).then(|| Code::number(0))
+    }
+}
+
+/// Whether a kind is an action (lang.ml `role_of`): 60 to 69, and the
+/// kinds of a later stage, 1, 4, 30 and 50 to 59, as only an action has
+/// one.
+pub fn is_action(kind: u32) -> bool {
+    matches!(kind, 1 | 4 | 30 | 50..=69)
+}
+
+/// A kind that is an action, posted by a check with the answer it
+/// requires (Machine.v `Acted`): its rule is the kind's, whose answer must
+/// agree with that one, as a check's does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Posted {
+    pub kind: u32,
+    pub required: Code,
+}
+
+impl Value for Posted {
+    fn id(self) -> ValueId {
+        (self.kind, self.required).id()
+    }
+    fn of(id: ValueId) -> Posted {
+        let (kind, required) = <(u32, Code)>::of(id);
+        Posted { kind, required }
+    }
+}
+
+impl luminus_rules::Action for Posted {
+    /// Of stage 1 but 60 to 69 (`wide.ml`, `declare`).
+    fn stage(self) -> Stage {
+        if (60..70).contains(&self.kind) {
+            Stage::PROPAGATION
+        } else {
+            Stage(1)
+        }
+    }
+}
+
+/// What a kind, asked or checked, is to the engine: a question, or an
+/// action posted with what it requires.
+fn asked_kind(kind: u32, required: Code) -> luminus_rules::Asked {
+    if is_action(kind) {
+        luminus_rules::asked(luminus_rules::Performed(Posted { kind, required }))
+    } else {
+        asked(kind)
+    }
+}
+
+/// The run of a posted kind: its program, whose answer must agree with
+/// what the check requires; where it does not, it refuses with its
+/// answer.
+#[derive(Clone, Copy)]
+pub struct Agreeing<'w> {
+    running: Interpreter<'w>,
+    posted: Posted,
+}
+
+impl Coroutine<Reply> for Agreeing<'_> {
+    type Yield = Verb;
+    type Return = Result<(), Refusal>;
+
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<(), Refusal>> {
+        let this = self.get_mut();
+        match Pin::new(&mut this.running).resume(reply) {
+            CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+            CoroutineState::Complete(answer) => {
+                CoroutineState::Complete(answer.and_then(|given| {
+                    let joined = luminus_rules::Question::join(
+                        Kind(this.posted.kind),
+                        given,
+                        this.posted.required,
+                    );
+                    if joined == Some(given) {
+                        Ok(())
+                    } else {
+                        Err(Refusal::Data(given.id()))
+                    }
+                }))
+            }
+        }
     }
 }
 
@@ -320,6 +394,14 @@ enum Now {
 
 #[derive(Clone, Copy)]
 enum Waiting {
+    /// The holes of a read of whether any is filled, watched up to `at`.
+    Watching {
+        holes: Array<Cell>,
+        at: u32,
+        then: &'static Program,
+        otherwise: &'static Program,
+        results: Results,
+    },
     Ask {
         reads: Reads,
         then: &'static Program,
@@ -578,6 +660,36 @@ impl Interpreter<'_> {
                 }
             }
             Waiting::Then { next, results } => Now::Run(next, results),
+            Waiting::Watching {
+                holes,
+                at,
+                then,
+                otherwise,
+                results,
+            } => {
+                let verb = match holes.read(self.kept).get(at as usize) {
+                    Some(hole) => {
+                        self.now = Now::Wait(Waiting::Watching {
+                            holes,
+                            at: at + 1,
+                            then,
+                            otherwise,
+                            results,
+                        });
+                        Verb::Watch(*hole)
+                    }
+                    None => {
+                        self.now = Now::Wait(Waiting::Ask {
+                            reads: Reads::Done,
+                            then,
+                            otherwise,
+                            results,
+                        });
+                        Verb::Ask(Asking::AnyFilled)
+                    }
+                };
+                return Some(verb);
+            }
             Waiting::Opened {
                 body,
                 then,
@@ -700,6 +812,31 @@ impl Interpreter<'_> {
                 self.now = Now::Run(if same { then } else { otherwise }, results);
                 return None;
             }
+            Program::Ask(QuestionName::AnyFilled(values), then, otherwise) => {
+                // Each hole watched, then the wait on them (lang.ml
+                // `QAnyFilled`): a value that is no hole names none.
+                let holes = Array::of(
+                    values.iter().filter_map(|named| value(read, named).hole()),
+                    self.kept,
+                );
+                self.now = Now::Wait(Waiting::Watching {
+                    holes,
+                    at: 0,
+                    then,
+                    otherwise,
+                    results,
+                });
+                return self.reply(
+                    Waiting::Watching {
+                        holes,
+                        at: 0,
+                        then,
+                        otherwise,
+                        results,
+                    },
+                    Reply::Done,
+                );
+            }
             Program::Ask(question, then, otherwise) => {
                 let (asking, reads) = match question {
                     QuestionName::Final(fact_name) => {
@@ -711,19 +848,22 @@ impl Interpreter<'_> {
                     ),
                     QuestionName::Hole => (Asking::NewCell(CellKind::Hole), Reads::Cell),
                     QuestionName::Name => (Asking::NewCell(CellKind::Name), Reads::Cell),
-                    QuestionName::Ruled(kind) => {
-                        (Asking::Ruled(asked(*kind), Uses::NONE), Reads::Value)
-                    }
-                    QuestionName::RuledOnSlot(kind) => {
-                        (Asking::Ruled(asked(*kind), Uses::of(&[0])), Reads::Value)
-                    }
+                    QuestionName::Ruled(kind) => (
+                        Asking::Ruled(asked_kind(*kind, Code::number(0)), Uses::NONE),
+                        Reads::Value,
+                    ),
+                    QuestionName::RuledOnSlot(kind) => (
+                        Asking::Ruled(asked_kind(*kind, Code::number(0)), Uses::of(&[0])),
+                        Reads::Value,
+                    ),
                     QuestionName::RuledAt(kind, level) => (
-                        Asking::Ruled(asked(*kind), Uses::of(&[*level])),
+                        Asking::Ruled(asked_kind(*kind, Code::number(0)), Uses::of(&[*level])),
                         Reads::Value,
                     ),
                     QuestionName::Depth => (Asking::Depth, Reads::Count),
                     QuestionName::InForce => (Asking::InForce(0), Reads::CodeOf),
                     QuestionName::ValueAt => (Asking::ValueAt(0), Reads::CodeOf),
+                    QuestionName::AnyFilled(_) => unreachable!("read above"),
                 };
                 (
                     Verb::Ask(asking),
@@ -747,14 +887,20 @@ impl Interpreter<'_> {
                     Program::CheckAt(_, level, ..) => Uses::of(&[*level]),
                     _ => Uses::of(&[0]),
                 };
-                (
+                let required = value(read, told);
+                let verb = if is_action(*kind) {
+                    Verb::Post {
+                        action: asked_kind(*kind, required),
+                        uses,
+                    }
+                } else {
                     Verb::Require {
                         question: asked(*kind),
                         uses,
-                        answer: value(read, told).id(),
-                    },
-                    Waiting::Then { next, results },
-                )
+                        answer: required.id(),
+                    }
+                };
+                (verb, Waiting::Then { next, results })
             }
             Program::Attempt(body, then, otherwise) => (
                 Verb::Open(luminus_rules::Order::Any),
@@ -808,12 +954,7 @@ impl Value for Equate {
     }
 }
 
-impl luminus_rules::Question for Equate {
-    type Answer = Code;
-    fn join(self, first: Code, second: Code) -> Option<Code> {
-        (first == second).then_some(first)
-    }
-}
+impl luminus_rules::Action for Equate {}
 
 impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     fn equating(_: Cell, first: ValueId, second: ValueId, _: &W) -> Equate {
@@ -859,9 +1000,9 @@ impl<'w> Equating<'w> {
 
 impl Coroutine<Reply> for Equating<'_> {
     type Yield = Verb;
-    type Return = Result<Code, Refusal>;
+    type Return = Result<(), Refusal>;
 
-    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, Result<Code, Refusal>> {
+    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, Result<(), Refusal>> {
         let this = self.get_mut();
         while let Some(&(first, second)) = this.pending.read(this.kept).last() {
             this.pending = this.pending.prefix(this.pending.len() - 1);
@@ -889,7 +1030,7 @@ impl Coroutine<Reply> for Equating<'_> {
                 this.pending = this.pending.with(pair, this.kept);
             }
         }
-        CoroutineState::Complete(Ok(Code::number(0)))
+        CoroutineState::Complete(Ok(()))
     }
 }
 
@@ -902,7 +1043,11 @@ pub fn language<'w>(system: System) -> impl Rules<'w, Kept> {
         .whole_fact::<Gathered>()
         .equation::<Equate>()
         .answer(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
-        .answer(Equating::new)
+        .perform(move |posted: Posted, kept: &'w Kept| Agreeing {
+            running: Interpreter::new(system, Kind(posted.kind), kept),
+            posted,
+        })
+        .perform(Equating::new)
 }
 
 /// How the machine ends a system, written as the corpus writes it.
@@ -988,14 +1133,25 @@ pub fn run<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
                 fact_expression(machine, *fact),
                 tree(machine, Code::of(*value)),
             ])),
+            // A posted kind fails with what its check required (Machine.v
+            // `Unmet`).
             Failure::Unmet {
                 question, required, ..
-            } => met.push(list(vec![
-                block,
-                word("unmet"),
-                number(u64::of(question.value)),
-                tree(machine, Code::of(*required)),
-            ])),
+            } => {
+                let (kind, required) =
+                    if question.question == TypeId::of::<luminus_rules::Performed<Posted>>() {
+                        let posted = Posted::of(question.value);
+                        (u64::from(posted.kind), posted.required)
+                    } else {
+                        (u64::of(question.value), Code::of(*required))
+                    };
+                met.push(list(vec![
+                    block,
+                    word("unmet"),
+                    number(kind),
+                    tree(machine, required),
+                ]))
+            }
             Failure::Refused(refusal) => met.push(list(vec![
                 block,
                 word("gave"),
@@ -1054,6 +1210,7 @@ fn fact_expression<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
         }
         Fact::Made(cell) => list(vec![word("cell"), cell_tree(machine, cell)]),
         Fact::Unmade(value) => list(vec![word("cell"), tree(machine, Code::of(value))]),
+        Fact::Posted(_) => unreachable!("nothing waits on what was posted"),
     }
 }
 

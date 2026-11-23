@@ -105,6 +105,9 @@ pub enum Asking {
     InForce(u32),
     /// A hole, fresh at every ask, or a name, one for each question.
     NewCell(CellKind),
+    /// Go on once any hole watched since the last such ask has a head
+    /// (`Verb::Watch`); it says none.
+    AnyFilled,
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
@@ -120,6 +123,13 @@ pub enum Verb {
         uses: Uses,
         answer: ValueId,
     },
+    /// An action posted, on the view of the variables `uses` names.
+    Post {
+        action: Asked,
+        uses: Uses,
+    },
+    /// A hole the next `Asking::AnyFilled` waits on.
+    Watch(crate::Cell),
     /// A requirement of a computation begins: the body that follows, up to
     /// `Holds`, must not refuse. The engine replies `Done` to run it in
     /// place; where it runs apart, the requirer's run is cut back to the

@@ -165,6 +165,8 @@ pub enum Question {
     RuledOnSlot(u32),
     /// A question asked on the view of the variable at a level.
     RuledAt(u32, u32),
+    /// Whether any of the holes is filled (lang.ml `QAnyFilled`).
+    AnyFilled(Vec<Value>),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -378,6 +380,9 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
         ("ruled", [kind]) => Ok(Question::Ruled(kind.number()?)),
         ("ruled-in", [kind]) => Ok(Question::RuledOnSlot(kind.number()?)),
         ("ruled-at", [kind, level]) => Ok(Question::RuledAt(kind.number()?, level.number()?)),
+        ("any-filled", values) => Ok(Question::AnyFilled(
+            values.iter().map(value_of).collect::<Result<_, _>>()?,
+        )),
         _ => Err(format!("not a question: `{expression}`")),
     }
 }
@@ -503,6 +508,11 @@ fn question_expression(question: &Question) -> Expression {
         Question::RuledAt(kind, level) => {
             Expression::List(vec![word("ruled-at"), number(*kind), number(*level)])
         }
+        Question::AnyFilled(values) => Expression::List(
+            std::iter::once(word("any-filled"))
+                .chain(values.iter().map(value_expression))
+                .collect(),
+        ),
     }
 }
 

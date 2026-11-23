@@ -30,6 +30,9 @@ pub enum Fact {
     Made(Cell),
     /// A cell named by a value no step made: nothing tells it.
     Unmade(ValueId),
+    /// An action posted, by its key: a space that holds it, or a space
+    /// around it, runs it no more (Machine.v `posted`).
+    Posted(Key),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -593,14 +596,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn improve(&self, fact: Fact, old: ValueId, new: ValueId) -> Option<ValueId> {
         match fact {
             Fact::Owned { kind, form, .. } => self.rules.improve(kind, form, old, new, self.world),
-            Fact::Made(_) | Fact::Unmade(_) => (old == new).then_some(old),
+            Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => (old == new).then_some(old),
         }
     }
 
     pub(crate) fn is_final(&self, fact: Fact, value: ValueId) -> bool {
         match fact {
             Fact::Owned { kind, form, .. } => self.rules.is_final(kind, form, value, self.world),
-            Fact::Made(_) | Fact::Unmade(_) => true,
+            Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => true,
         }
     }
 
@@ -727,7 +730,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     None
                 }
             }
-            Fact::Made(_) | Fact::Unmade(_) => self.held(task.space, fact),
+            Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => self.held(task.space, fact),
         }
     }
 
@@ -780,7 +783,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .makers
                 .get(&cell)
                 .is_some_and(|maker| self.to_frame_holds(id, *maker)),
-            Fact::Unmade(_) => false,
+            Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
 
@@ -801,7 +804,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                             .get(&block)
                             .is_some_and(|try_| self.within(self.frame_of(id), *try_))
                 }
-                Fact::Made(_) | Fact::Unmade(_) => false,
+                Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => false,
             }
     }
 
@@ -817,7 +820,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .makers
                 .get(&cell)
                 .is_some_and(|maker| self.within(*maker, id)),
-            Fact::Unmade(_) => false,
+            Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
 
@@ -830,7 +833,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .makers
                 .get(&cell)
                 .is_some_and(|maker| self.within(id, *maker)),
-            Fact::Unmade(_) => false,
+            Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
 
@@ -914,7 +917,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Fact::Owned { kind, form, .. } => {
                 !self.rules.holds_a_hole(kind, form, value, self.world)
             }
-            Fact::Made(_) | Fact::Unmade(_) => true,
+            Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => true,
         }
     }
 
@@ -923,14 +926,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         match fact {
             Fact::Made(cell) => !cell.is_hole(),
             Fact::Unmade(_) => true,
-            Fact::Owned { .. } => false,
+            Fact::Owned { .. } | Fact::Posted(_) => false,
         }
     }
 
     pub(crate) fn has_left(&self, fact: Fact) -> bool {
         match fact {
             Fact::Owned { block, .. } => self.gone(block),
-            Fact::Made(_) | Fact::Unmade(_) => false,
+            Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
 }

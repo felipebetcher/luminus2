@@ -66,7 +66,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn whole(&self, fact: Fact) -> Option<ValueId> {
         match fact {
             Fact::Owned { kind, form, .. } => self.rules.whole(kind, form),
-            Fact::Made(_) | Fact::Unmade(_) => None,
+            Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => None,
         }
     }
 
