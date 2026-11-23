@@ -29,7 +29,7 @@ use std::pin::Pin;
 use luminus_structures::{Id, Slots};
 
 use crate::declared::{
-    Declared, Equation, Fact, Feature, Join, Kind, Law, Question, Shape, Unowned,
+    Declared, Equation, Fact, Feature, Join, Kind, Law, Question, Shape, Union, Unowned,
 };
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
@@ -296,7 +296,7 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     ) -> Option<ValueId>;
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
     /// Where a block's fact of kind `fact` is read whole, the value it
-    /// starts from (`Fact::whole`).
+    /// starts from (`Union::empty`).
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId>;
     /// Which of two block's facts a space freezes first: the kind listed
     /// first, and of one kind the fact's own order (`Fact`).
@@ -383,8 +383,18 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
         RuleOf::new(function, guard, self)
     }
 
-    /// The language with one more kind of fact, which no feature owns.
+    /// The language with one more kind of fact, which no feature owns,
+    /// read as it is told.
     fn fact<F: Join<W, Owner = Unowned>>(self) -> FactOf<F, Self>
+    where
+        Self: Sized,
+    {
+        FactOf::new(self)
+    }
+
+    /// The language with one more kind of fact, which no feature owns,
+    /// read whole.
+    fn whole_fact<F: Union<W, Owner = Unowned>>(self) -> FactOf<F, Self, ReadWhole>
     where
         Self: Sized,
     {
@@ -779,8 +789,15 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         Within::of(RuleOf::new(function, guard, self.rules))
     }
 
-    /// One of the feature's kinds of fact.
+    /// One of the feature's kinds of fact, read as it is told.
     pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, FactOf<Fa, Rs>> {
+        Within::of(FactOf::new(self.rules))
+    }
+
+    /// One of the feature's kinds of fact, read whole.
+    pub fn whole_fact<Fa: Union<W, Owner = Ft>>(
+        self,
+    ) -> Within<'w, W, Ft, FactOf<Fa, Rs, ReadWhole>> {
         Within::of(FactOf::new(self.rules))
     }
 
@@ -1264,13 +1281,13 @@ impl<
     }
 }
 
-/// A kind of fact `F`, before the rest of the listing.
-pub struct FactOf<F, Rest> {
+/// A kind of fact `F`, read as `R` says, before the rest of the listing.
+pub struct FactOf<F, Rest, R = ReadAsTold> {
     rest: Rest,
-    fact: PhantomData<fn() -> F>,
+    fact: PhantomData<fn() -> (F, R)>,
 }
 
-impl<F, Rest> FactOf<F, Rest> {
+impl<F, Rest, R> FactOf<F, Rest, R> {
     fn new(rest: Rest) -> Self {
         FactOf {
             rest,
@@ -1279,20 +1296,70 @@ impl<F, Rest> FactOf<F, Rest> {
     }
 }
 
-impl<F: Fact, Rest: Listing> FactOf<F, Rest> {
+impl<F: Fact, Rest: Listing, R> FactOf<F, Rest, R> {
     fn mine(fact: TypeId) -> bool {
         fact == TypeId::of::<F>()
     }
 }
 
-impl<F: Fact, Rest: Listing> Listing for FactOf<F, Rest> {
+/// A fact read as it is told: its join may refuse (`Join`).
+pub struct ReadAsTold;
+
+/// A fact read whole: its join is a union, which gives a value (`Union`).
+pub struct ReadWhole;
+
+/// How a fact of kind `F` is read, as a listing lists it: what the engine
+/// asks of its values.
+pub trait Joining<W: ?Sized, F: Fact> {
+    /// The fact told `old`, then `new`; `None` refuses.
+    fn join(fact: F, old: F::Holds, new: F::Holds, world: &W) -> Option<F::Holds>;
+    fn is_final(fact: F, value: F::Holds, world: &W) -> bool;
+    /// The value it starts from, where it is read whole.
+    fn whole(fact: F) -> Option<F::Holds>;
+    fn holds_a_hole(fact: F, value: F::Holds, world: &W) -> bool;
+}
+
+impl<W: ?Sized, F: Join<W>> Joining<W, F> for ReadAsTold {
+    fn join(fact: F, old: F::Holds, new: F::Holds, world: &W) -> Option<F::Holds> {
+        fact.join(old, new, world)
+    }
+    fn is_final(fact: F, value: F::Holds, world: &W) -> bool {
+        fact.is_final(value, world)
+    }
+    fn whole(_: F) -> Option<F::Holds> {
+        None
+    }
+    fn holds_a_hole(fact: F, value: F::Holds, world: &W) -> bool {
+        Join::holds_a_hole(fact, value, world)
+    }
+}
+
+impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
+    fn join(fact: F, old: F::Holds, new: F::Holds, world: &W) -> Option<F::Holds> {
+        Some(fact.union(old, new, world))
+    }
+    /// A set may always grow: only freezing makes it final.
+    fn is_final(_: F, _: F::Holds, _: &W) -> bool {
+        false
+    }
+    fn whole(fact: F) -> Option<F::Holds> {
+        Some(fact.empty())
+    }
+    fn holds_a_hole(fact: F, value: F::Holds, world: &W) -> bool {
+        Union::holds_a_hole(fact, value, world)
+    }
+}
+
+impl<F: Fact, Rest: Listing, R> Listing for FactOf<F, Rest, R> {
     type Frames = Rest::Frames;
     const RULES: u32 = Rest::RULES;
     const KEYS: &'static Keys = Rest::KEYS;
     const EQUATION: bool = Rest::EQUATION;
 }
 
-impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
+impl<'w, W: Shareable + 'w, F: Fact, Rest: Rules<'w, W>, R: Joining<W, F>> Rules<'w, W>
+    for FactOf<F, Rest, R>
+{
     fn declared(&self, question: Asked) -> Option<Declared> {
         self.rest.declared(question)
     }
@@ -1338,21 +1405,19 @@ impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for Fac
         if !Self::mine(fact) {
             return self.rest.improve(fact, form, old, new, world);
         }
-        F::of(form)
-            .join(F::Holds::of(old), F::Holds::of(new), world)
-            .map(Value::id)
+        R::join(F::of(form), F::Holds::of(old), F::Holds::of(new), world).map(Value::id)
     }
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
         if !Self::mine(fact) {
             return self.rest.is_final(fact, form, value, world);
         }
-        F::of(form).is_final(F::Holds::of(value), world)
+        R::is_final(F::of(form), F::Holds::of(value), world)
     }
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
         if !Self::mine(fact) {
             return self.rest.whole(fact, form);
         }
-        F::of(form).whole().map(Value::id)
+        R::whole(F::of(form)).map(Value::id)
     }
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
         match (Self::mine(one.0), Self::mine(other.0)) {
@@ -1366,7 +1431,7 @@ impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for Fac
         if !Self::mine(fact) {
             return self.rest.holds_a_hole(fact, form, value, world);
         }
-        F::of(form).holds_a_hole(F::Holds::of(value), world)
+        R::holds_a_hole(F::of(form), F::Holds::of(value), world)
     }
     fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
         self.rest.equating(hole, first, second, world)

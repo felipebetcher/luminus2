@@ -10,7 +10,7 @@
 //! engine: the block's set of what was told (`LevelsTold`), whose join is
 //! the union, so what a trial that fails told goes with it, and what the
 //! memory takes again is told again where it is taken. The set is read
-//! whole (`luminus_rules::Fact::whole`): the block reads it once its
+//! whole (`luminus_rules::Union`): the block reads it once its
 //! members are checked, and the engine answers that read where the
 //! block's try has settled with no choice left, with what every order
 //! holds there (`features/block.rs`). Nothing is searched: each fact is
@@ -53,7 +53,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use luminus_rules::{Fact, Join, Value, ValueId};
+use luminus_rules::{Fact, Union, Value, ValueId};
 use luminus_structures::{InternedSet, Map, Set};
 use luminus_terms::{
     Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
@@ -132,19 +132,14 @@ impl Value for LevelsTold {
 
 impl Fact for LevelsTold {
     type Holds = ToldSet;
-    fn whole(self) -> Option<ToldSet> {
-        Some(ToldSet(InternedSet::EMPTY))
-    }
 }
 
-impl<'b> Join<World<'b>> for LevelsTold {
-    /// The union.
-    fn join(self, old: ToldSet, new: ToldSet, world: &World<'b>) -> Option<ToldSet> {
-        Some(ToldSet(world.told_sets.union(old.0, new.0)))
+impl<'b> Union<World<'b>> for LevelsTold {
+    fn empty(self) -> ToldSet {
+        ToldSet(InternedSet::EMPTY)
     }
-    /// A set may always grow: only freezing reads it whole.
-    fn is_final(self, _: ToldSet, _: &World<'b>) -> bool {
-        false
+    fn union(self, old: ToldSet, new: ToldSet, world: &World<'b>) -> ToldSet {
+        ToldSet(world.told_sets.union(old.0, new.0))
     }
     /// What is told names levels, mentions and sites, never a value, so
     /// it mentions no hole.
