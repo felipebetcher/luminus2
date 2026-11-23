@@ -76,9 +76,17 @@ What a feature is written against, and all it sees of the engine:
   whose body awaits goes over `indices`, which is `Copy`. A rule's run holds the
   reference, so the shared state is made first, then the language, then
   the machine.
-- The listing (`listing.rs`): a language is a list of rules and facts
-  built by type, so it is one type. `Listing` is what it holds;
-  `Rules<'w, W>` runs it with `W` shared for `'w`. A listing starts
+- The listing (`listing.rs`): a language is a `Language`, its rules,
+  kinds of fact and equation kept flat, each behind what the engine asks
+  of it, so listing a rule names no type of the rules before it. A rule
+  is found by its place, a question's rules by the question's type; each
+  rule keeps its frames in a table of its own (`Tables`), made where it
+  first starts, with a copy of its function and guard. Its type carries
+  only its keys (`KeySet`), what it must not hold twice, in a binary
+  counter of trees that nests O(log n) deep, for the refusals below.
+  `Listing` is what it holds;
+  `Rules<'w, W>` runs it with `W` shared for `'w`, and each method that
+  adds to a listing gives a `Language`. A listing starts
   from `Nothing` (nothing shared but the `Kept` of its runs) or
   `NothingIn::<W>::new()`. A listing
   over `W` runs in a larger world `Whole: AsRef<W>` once `lifted`: each
@@ -91,11 +99,7 @@ What a feature is written against, and all it sees of the engine:
   block's question names a block's fact (`owned`). So no tell of a
   block's fact can be written outside its try.
   What wraps a listed function (`Performs`, `Tries`) is a type generic
-  over the function alone: a closure made in a method of the listing
-  would be generic over the listing it is added to, so each rule's type
-  would name the whole listing before it again, and the names of the
-  types, which debug info writes out whole, would double with each
-  rule.
+  over the function alone.
 
 - The runs (`runs.rs`): where a computation waits in place. A
   `#[waits]` function gives a `Call`, which runs where it is awaited, on
@@ -130,7 +134,8 @@ What is refused when a language is compiled, each with a `compile_fail`
 doctest: a feature that gives a rule to another's question, names
 another's kind, or tells another's fact; a contribution to a question
 whose law overrides; a guard that does more than one read and a test;
-two rules of one question for the same pattern (`SOUND`); a rule of a
-block's question given otherwise than by `block`; a block's fact named
-by a question that is not a block's; an ask of a question that restricts
-(`Question::REQUIRED`).
+two rules of one question for the same pattern under `Override`
+(`once`), and a second equation, each read from the keys the listing's
+type carries; a rule of a block's question given otherwise than by
+`block`; a block's fact named by a question that is not a block's; an
+ask of a question that restricts (`Question::REQUIRED`).

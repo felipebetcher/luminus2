@@ -37,10 +37,9 @@ pub use declared::{
 pub use driving::{Met, RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
 pub use listing::{
-    Any, ByFact, ByQuestion, Candidate, EquationOf, FactOf, FrameRef, Guard, Joining, Keys, Lifted,
-    Listed, Listing, NeverGuard, Nothing, NothingIn, Of, Pattern, Performs, ReadAsTold, ReadWhole,
-    Reading, RuleFor, RuleOf, Rules, RunFrame, RunOf, Step, Tries, Unguarded, Within, by_fact,
-    by_question,
+    Any, ByFact, ByQuestion, Candidate, FrameRef, Guard, Joining, Language, Listed, Listing,
+    NeverGuard, Nothing, NothingIn, Of, Pattern, Performs, ReadAsTold, ReadWhole, Reading, Rules,
+    RunFrame, Step, Tables, Tries, Unguarded, Within, by_fact, by_question,
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{

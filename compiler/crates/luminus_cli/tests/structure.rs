@@ -123,6 +123,12 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level: a field defaulted is judged as one binder defaulted",
     ),
     (
+        "luminus_rules/src/listing.rs holds",
+        "one level for each digit and each level of a tree of the keys a listing's type \
+         carries, a binary counter: twice the logarithm of the number of its keys, read \
+         when the language is compiled",
+    ),
+    (
         "luminus_structures/src/persistent.rs inserted",
         "one level for each five bits of a hash of 64, and one split at each",
     ),
@@ -1204,9 +1210,8 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_rules/src/listing.rs",
-        &["PRECISION", "RULES"],
-        "the precision of a pattern, which orders the rules of a question, and how many \
-         rules a listing holds, the number of the next: no bound",
+        &["PRECISION"],
+        "the precision of a pattern, which orders the rules of a question: no bound",
     ),
     (
         "luminus_structures/src/order.rs",
