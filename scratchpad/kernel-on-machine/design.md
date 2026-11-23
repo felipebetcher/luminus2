@@ -720,6 +720,34 @@ spine is flexible.
 - **An unbound hole met by `fits`** is filled with the other side, each
   level where `fits` allows more than `same` made new at the hole's
   place, and that term is required to fit (task 14).
+  - **Question: the class of a sort at a hole.** `fits` reads a sort by
+    its level alone, so a sort of any class fits, and the solution keeps
+    the class of the side met. Which side comes first follows the order:
+    `?X`, the type of `Option(tracked Token)`'s argument, meets
+    `tracked Type` from the argument and `Type` from `Option`'s binder,
+    each `Unify` fills it at `?X`'s one site, and the equation compares
+    the two with `same`, a conflict (`usage/marks_inside.lus`, `token`,
+    `sorted`; the only two of the measure where the class alone parts).
+    The class has to be left open as the level is, and decided by a
+    comparison `same`, or else by a default of the last stage, the class
+    met, which the frozen block then holds. A term holds a class and
+    leaves none open, and `Form::Sort` is read by the kernel of today.
+    - **A hole for the whole sort does not serve.** Measured: the
+      solution written with a hole of its own for the sort, at no
+      variable, `same` writing it at its site of the class met, `fits`
+      comparing it by that level with no wait, and its default a
+      `DefaultTerm`, took the definitions today stands and the core
+      refuses from 213 to 311, the stuck ones from 23 to 126. A reader
+      of a type hole's head (a form that reads the type expected,
+      `is_sort_at`) waits on the sort's hole until the last stage, though
+      its head is known: a sort.
+    - **What it needs: an open class in the checker's values**, as a kind
+      waits in `Head::KindHole`: a sort whose class waits on a hole of
+      the class, so that its head is read at once and only a read of the
+      class waits; `same` meeting it requires `Unify`, which tells the
+      class (a case of `Solution`, as a kind is), and the default tells
+      the class met. The term written for it is still a hole, told a sort
+      of that class at the solved hole's site, which freezing writes.
 - **Tell.** `fill(acting, ?a, solution)`, by this function alone.
 - **What waits.** Anything else waits on every hole that may unblock it:
   the flexible hole, which another action may fill, the hole at the head
