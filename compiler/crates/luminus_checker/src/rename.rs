@@ -85,15 +85,50 @@ use crate::world::Wrong;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Prune(luminus_structures::Handle<Pruning>);
 
-/// What a `Prune` keeps.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Pruning {
-    pub hole: Cell,
-    /// Whether each variable of the hole's scope is kept, outermost first.
-    pub scope: Box<[bool]>,
-    /// Whether each argument of its spine is kept; empty for a hole
-    /// mentioned with no spine pruned.
-    pub spine: Box<[bool]>,
+pub use pruning::Pruning;
+
+mod pruning {
+    use luminus_rules::Cell;
+
+    /// What a `Prune` keeps: some place of the hole's scope or spine is
+    /// dropped, since a prune that keeps every place makes a hole that is
+    /// the one it prunes, which is met again as it was.
+    #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+    pub struct Pruning {
+        hole: Cell,
+        scope: Box<[bool]>,
+        spine: Box<[bool]>,
+    }
+
+    impl Pruning {
+        /// `hole` pruned to the variables of its scope that `scope` keeps,
+        /// outermost first, then the arguments of its spine that `spine`
+        /// keeps, empty for a hole mentioned with no spine pruned; none
+        /// where it keeps every one.
+        pub fn dropping(hole: Cell, scope: Box<[bool]>, spine: Box<[bool]>) -> Option<Pruning> {
+            (!scope.iter().chain(&spine).all(|&kept| kept)).then_some(Pruning {
+                hole,
+                scope,
+                spine,
+            })
+        }
+
+        pub fn hole(&self) -> Cell {
+            self.hole
+        }
+
+        /// Whether each variable of the hole's scope is kept, outermost
+        /// first.
+        pub fn scope(&self) -> &[bool] {
+            &self.scope
+        }
+
+        /// Whether each argument of its spine is kept; empty for a hole
+        /// mentioned with no spine pruned.
+        pub fn spine(&self) -> &[bool] {
+            &self.spine
+        }
+    }
 }
 
 impl luminus_rules::Value for Prune {
@@ -637,14 +672,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 spine_kept.push(binder_of(level, inversion, inner).is_some());
             }
         }
-        if scope_kept.iter().chain(&spine_kept).all(|&kept| kept) {
-            return Some(Met::Whole(self.region.freeze(&indices)));
-        }
-        Some(Met::Pruned(self.world.prune(Pruning {
-            hole: cell,
-            scope: scope_kept.into(),
-            spine: spine_kept.into(),
-        })))
+        Some(
+            match Pruning::dropping(cell, scope_kept.into(), spine_kept.into()) {
+                Some(pruning) => Met::Pruned(self.world.prune(pruning)),
+                None => Met::Whole(self.region.freeze(&indices)),
+            },
+        )
     }
 
     /// The mention of `global` read under `instance`, where the store of
@@ -768,7 +801,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         // its type's spine, and the result of its type there.
         let mut context = self.context;
         let mut result = type_;
-        if !pruning.spine.is_empty() {
+        if !pruning.spine().is_empty() {
             let Some(Form::FunctionType {
                 binders,
                 result: inside,
@@ -777,7 +810,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             else {
                 return Err(Wrong::Malformed);
             };
-            if binders.len() != pruning.spine.len() {
+            if binders.len() != pruning.spine().len() {
                 return Err(Wrong::Malformed);
             }
             for position in 0..binders.len() {
@@ -809,9 +842,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let kept = {
             let kept: Vec<Value> = pruning
-                .scope
+                .scope()
                 .iter()
-                .chain(pruning.spine.iter())
+                .chain(pruning.spine())
                 .enumerate()
                 .filter(|&(_, &kept)| kept)
                 .map(|(level, _)| store.variable(level as u32))
@@ -827,7 +860,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 .type_of(context, around - 1 - level)
                 .ok_or(Wrong::Malformed)?;
             let before = self
-                .invert(&kept[..place], around, pruning.hole)
+                .invert(&kept[..place], around, pruning.hole())
                 .ok_or(Wrong::Malformed)?;
             let Ok(term) = self.rename(type_, before).await? else {
                 return Ok(None);
@@ -843,7 +876,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             pruned = world.bind(pruned, value, None);
         }
         let all = self
-            .invert(kept, around, pruning.hole)
+            .invert(kept, around, pruning.hole())
             .ok_or(Wrong::Malformed)?;
         // What the branches around knew of the variables kept, renamed
         // over them, outermost refinement first.
@@ -1210,23 +1243,23 @@ impl<'w, 'b> Reader<'w, 'b> {
         ) else {
             return Ok(self.waits(one.cell, &[]));
         };
-        let Some(prune) = self.pruned_apart(one, (first, second), scope) else {
+        let Some(apart) = self.pruned_apart(one, (first, second), scope) else {
             let both: Vec<Value> = first.iter().chain(second).copied().collect();
             return Ok(self.waits(one.cell, &both));
         };
-        Ok(Unification::Prune(prune))
+        Ok(apart)
     }
 
-    /// The pruning of one hole met with two spines, the values `first`
-    /// and `second` of its scope then its spine, `scope` of them its
-    /// scope's, to the places where the two are one variable; none where a
-    /// place holds no variable.
+    /// One hole met with two spines, the values `first` and `second` of
+    /// its scope then its spine, `scope` of them its scope's: pruned to the
+    /// places where the two are one variable, or the same where they are
+    /// one at every place; none where a place holds no variable.
     fn pruned_apart(
         self,
         one: Flexible,
         (first, second): (&[Value], &[Value]),
         scope: usize,
-    ) -> Option<Prune> {
+    ) -> Option<Unification> {
         let store = self.store();
         if first.len() != second.len() {
             return None;
@@ -1241,11 +1274,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             true => Box::default(),
             false => kept[scope..].into(),
         };
-        Some(self.world.prune(Pruning {
-            hole: one.cell,
-            scope: kept[..scope].into(),
-            spine,
-        }))
+        Some(
+            match Pruning::dropping(one.cell, kept[..scope].into(), spine) {
+                Some(pruning) => Unification::Prune(self.world.prune(pruning)),
+                None => Unification::Same,
+            },
+        )
     }
 }
 
@@ -1546,11 +1580,10 @@ mod tests {
                 store.refine(known, level, value)
             });
         let four = world.refine(four, known);
-        let prune = world.prune(super::Pruning {
-            hole: cell(1),
-            scope: [true, false, true, true].into(),
-            spine: Box::default(),
-        });
+        let prune = world.prune(
+            super::Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())
+                .expect("a place is dropped"),
+        );
         let reader = Reader {
             world: &world,
             region: (),

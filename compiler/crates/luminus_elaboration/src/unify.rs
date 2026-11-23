@@ -301,7 +301,7 @@ fn pruned<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
     let checker = &world.world;
-    let hole = checker.pruning(prune).hole;
+    let hole = checker.pruning(prune).hole();
     let Some(entry) = entry_of(hole, world).await else {
         return Err(checker.block_refusal(Wrong::Malformed));
     };
@@ -356,17 +356,17 @@ fn told_pruned(
     let checker = &world.world;
     let written = checker.growing();
     let pruning = checker.pruning(prune);
-    let depth = (pruning.scope.len() + pruning.spine.len()) as u32;
+    let depth = (pruning.scope().len() + pruning.spine().len()) as u32;
     let indices: Vec<u32> = pruning
-        .scope
+        .scope()
         .iter()
-        .chain(pruning.spine.iter())
+        .chain(pruning.spine())
         .enumerate()
         .filter(|&(_, &kept)| kept)
         .map(|(level, _)| depth - 1 - level as u32)
         .collect();
     let mention = written.unknown(depth, new, &indices).ok()?;
-    match pruning.spine.len() {
+    match pruning.spine().len() {
         0 => Some(mention),
         spine => function_over(type_?, spine as u32, mention, world),
     }
