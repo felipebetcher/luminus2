@@ -216,7 +216,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 if a == b {
                     return;
                 }
-                let (made_a, made_b) = (self.makers[&a], self.makers[&b]);
+                let maker = |hole| {
+                    self.maker_around(space, hole)
+                        .expect("a hole a space sees is made around it")
+                };
+                let (made_a, made_b) = (maker(a), maker(b));
                 let a_deeper = if made_a == made_b {
                     self.names.made_earlier(b, a)
                 } else {
@@ -324,19 +328,26 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Some(block) => self.names.open(crate::Open::NONE, block, None),
             None => crate::Open::NONE,
         };
+        let equation = self.rules.equating(hole, first, second, self.world);
+        // The equation runs as an action's run, under the space's name,
+        // which names the holes made in it.
+        let name = self.space(space).name;
         let context = Context {
             scope: None,
             forces: None,
             open,
-            place: self.space(space).name,
+            place: self.names.enter(name),
             stage: luminus_rules::Stage::PROPAGATION,
+            run: equation.map(|equation| crate::Run {
+                action: self.names.key(equation, None),
+                outside: self.names.depth_of_place(name),
+            }),
         };
         let bottom = Bottom::Equation {
             hole,
             first,
             second,
         };
-        let equation = self.rules.equating(hole, first, second, self.world);
         if let Some(equation) = equation {
             let posted = Fact::Posted(self.names.key(equation, None));
             if self.innermost_holder(space, posted).is_some() {

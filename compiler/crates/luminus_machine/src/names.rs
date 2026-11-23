@@ -1,6 +1,14 @@
 //! Names: places, scopes, the contexts in force, the questions open,
 //! question keys and cells (Design.v: `advance`, `view_of`, `key_of`,
-//! `cell_name`).
+//! `cell_name`; Machine.v: `hole_of`).
+//!
+//! A hole made in a block's own work is named by the block and its place
+//! there. One made in the run of an action, an equation among them, is
+//! named by the action, as it is posted, and its place inside the run:
+//! which poster runs an action first, and which equations a space holds,
+//! follow the order of the steps, so a place given to the run would name
+//! its holes otherwise in another order, and two equations of one space
+//! would name theirs alike. A place keeps the order of the text.
 //!
 //! Each list is a chain that shares its tail (`luminus_structures::Chains`), so a
 //! context kept for an asker copies five words. Scopes, keys and cells are
@@ -56,13 +64,18 @@ pub type Key = Id<KeyName>;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NamedPlace(List<u32>);
 
-/// What names a cell (Design.v `cell_name`): a hole by its block and its
-/// place in the block; a name by the question it was made in and its step
-/// there.
+/// What names a cell (Design.v `cell_name`, Machine.v `hole_of`): a hole
+/// of a block's own work by its block and its place in the block; a hole
+/// of the run of an action by the action and its place inside the run; a
+/// name by the question it was made in and its step there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CellName {
     Hole {
         block: Option<Key>,
+        place: NamedPlace,
+    },
+    Ran {
+        action: Key,
         place: NamedPlace,
     },
     Name {
@@ -96,7 +109,17 @@ impl Open {
     };
 }
 
-/// Where a task stands: what it sees and where it is.
+/// The run of an action, which names the holes made in it: the action's
+/// key, as it is posted, and how many steps of a place in the run are
+/// outside it (Machine.v `run_of`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Run {
+    pub action: Key,
+    pub outside: u32,
+}
+
+/// Where a task stands: what it sees and where it is, and the run of the
+/// action it works in, none in a block's own work.
 #[derive(Clone, Copy, Debug)]
 pub struct Context {
     pub scope: List<Binding>,
@@ -104,6 +127,7 @@ pub struct Context {
     pub open: Open,
     pub place: Place,
     pub stage: Stage,
+    pub run: Option<Run>,
 }
 
 pub struct Names {
@@ -185,11 +209,22 @@ impl Names {
             .collect()
     }
 
+    /// How many steps a place has.
+    pub fn depth_of_place(&self, place: Place) -> u32 {
+        (self.places.length(place.outer) + usize::from(place.here.is_some())) as u32
+    }
+
     /// The place inside its block, as a name: the conductor's step, the
     /// last, left out.
     pub fn block_place(&mut self, place: Place) -> NamedPlace {
+        self.place_inside(place, 1)
+    }
+
+    /// The place inside a run, as a name: the `outside` steps of the
+    /// place outside the run, the outermost, left out.
+    pub fn place_inside(&mut self, place: Place, outside: u32) -> NamedPlace {
         let mut steps = self.steps(place);
-        steps.pop();
+        steps.truncate(steps.len().saturating_sub(outside as usize));
         let named = steps.iter().rev().fold(None, |below, step| {
             Some(self.named_places.push(below, *step))
         });
@@ -223,25 +258,38 @@ impl Names {
         a.len() < b.len()
     }
 
-    /// Whether hole `a` was made before hole `b` in the text: the earlier
-    /// place, the outermost step first. Of two holes made in one space the
-    /// later is bound to the earlier (`holes.rs`).
+    /// Whether hole `a` was made before hole `b`: of a block's own work
+    /// before of the run of an action; then the earlier place, the
+    /// outermost step first; then, of two runs, the action whose key was
+    /// made first. Of two holes made in one space the later is bound to
+    /// the earlier (`holes.rs`).
     pub fn made_earlier(&self, a: luminus_rules::Cell, b: luminus_rules::Cell) -> bool {
-        let steps = |cell| match self.cell_name(cell) {
+        let order = |cell| match self.cell_name(cell) {
             CellName::Hole { place, .. } => {
                 let mut steps = self.named_steps(place);
                 steps.reverse();
-                steps
+                (0, steps, 0)
             }
-            CellName::Name { .. } => Vec::new(),
+            CellName::Ran { action, place } => {
+                let mut steps = self.named_steps(place);
+                steps.reverse();
+                (1, steps, action.index() + 1)
+            }
+            CellName::Name { .. } => (2, Vec::new(), 0),
         };
-        let (a, b) = (steps(a), steps(b));
+        let ((a_run, a, a_action), (b_run, b, b_action)) = (order(a), order(b));
+        if a_run != b_run {
+            return a_run < b_run;
+        }
         for (x, y) in a.iter().zip(&b) {
             if x != y {
                 return x < y;
             }
         }
-        a.len() < b.len()
+        if a.len() != b.len() {
+            return a.len() < b.len();
+        }
+        a_action < b_action
     }
 
     // ------------------------------------------------------------ scopes
@@ -372,15 +420,19 @@ impl Names {
         self.keys.get(key)
     }
 
-    /// A cell made at `place` with the questions `open`: Design.v
-    /// `cell_name`.
-    pub fn cell(&mut self, kind: CellKind, open: Open, place: Place) -> Cell {
-        let name = match kind {
-            CellKind::Hole => CellName::Hole {
+    /// A cell made at `place` with the questions `open`, in `run`:
+    /// Design.v `cell_name`, Machine.v `hole_of`.
+    pub fn cell(&mut self, kind: CellKind, open: Open, place: Place, run: Option<Run>) -> Cell {
+        let name = match (kind, run) {
+            (CellKind::Hole, Some(run)) => CellName::Ran {
+                action: run.action,
+                place: self.place_inside(place, run.outside),
+            },
+            (CellKind::Hole, None) => CellName::Hole {
                 block: self.outermost(open),
                 place: self.block_place(place),
             },
-            CellKind::Name => CellName::Name {
+            (CellKind::Name, _) => CellName::Name {
                 question: self.innermost(open),
                 step: self.here(place),
             },

@@ -990,20 +990,29 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
 /// The rule of the equation, as the checker's conversion: a hole on
 /// either side is told the other side, two values alike are passed, two
 /// heads apart refuse, and two values with one head are taken apart
-/// argument by argument. It reads no hole: what a hole holds the engine
-/// meets when the hole is told.
+/// argument by argument. Two values of the head `THROUGH` are taken apart
+/// through a hole the rule makes, as a prune makes one: every argument of
+/// either is told that hole. It reads no hole: what a hole holds the
+/// engine meets when the hole is told.
 #[derive(Clone, Copy)]
 pub struct Equating<'w> {
     kept: &'w Kept,
     /// The equations left, the next last.
     pending: Array<(Code, Code)>,
+    /// The arguments to tell the hole asked for, where one is.
+    through: Option<Array<Code>>,
 }
+
+/// The head whose values the equation takes apart through a hole it
+/// makes (`lang.ml`, `through`).
+const THROUGH: u64 = 6;
 
 impl<'w> Equating<'w> {
     pub fn new(question: Equate, kept: &'w Kept) -> Equating<'w> {
         Equating {
             kept,
             pending: Array::new().with((question.0, question.1), kept),
+            through: None,
         }
     }
 }
@@ -1012,8 +1021,17 @@ impl Coroutine<Reply> for Equating<'_> {
     type Yield = Verb;
     type Return = Result<(), Refusal>;
 
-    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, Result<(), Refusal>> {
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<(), Refusal>> {
         let this = self.get_mut();
+        if let Some(arguments) = this.through.take() {
+            let Reply::Answer(Ok(id)) = reply else {
+                return CoroutineState::Complete(Err(Refusal::Data(Code::number(1).id())));
+            };
+            let hole = Code::of_tree(Tree::Cell(Cell::of(id)));
+            for argument in arguments.read(this.kept).iter().rev() {
+                this.pending = this.pending.with((*argument, hole), this.kept);
+            }
+        }
         while let Some(&(first, second)) = this.pending.read(this.kept).last() {
             this.pending = this.pending.prefix(this.pending.len() - 1);
             if first == second {
@@ -1035,6 +1053,16 @@ impl Coroutine<Reply> for Equating<'_> {
             let ((head, firsts), (other, seconds)) = (shape(first), shape(second));
             if head != other || firsts.len() != seconds.len() {
                 return CoroutineState::Complete(Err(Refusal::Data(Code::number(1).id())));
+            }
+            if head == Code::number(THROUGH) {
+                let arguments = firsts
+                    .into_iter()
+                    .chain(seconds)
+                    .fold(Array::new(), |arguments, argument| {
+                        arguments.with(argument, this.kept)
+                    });
+                this.through = Some(arguments);
+                return CoroutineState::Yielded(Verb::Ask(Asking::NewHole(Acting::raw(), ().id())));
             }
             for pair in firsts.into_iter().zip(seconds).rev() {
                 this.pending = this.pending.with(pair, this.kept);
@@ -1266,6 +1294,18 @@ fn cell_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
                 path(steps.into_iter().map(number).collect()),
             ])
         }
+        // Machine.v `hole_of`: a hole of the run of an action, as no
+        // question open makes one, its place inside the run, the run
+        // outermost.
+        CellName::Ran { action, place } => {
+            let steps = machine
+                .named_steps(place)
+                .into_iter()
+                .map(|step| number(u64::from(step)))
+                .chain([run_tree(machine, action)])
+                .collect();
+            list(vec![word("p"), number(1), path(steps)])
+        }
         CellName::Name { question, step } => list(vec![
             word("p"),
             number(0),
@@ -1294,11 +1334,53 @@ fn path(items: Vec<Expression>) -> Expression {
     })
 }
 
+/// The code of the run of an action (Machine.v `act_run`): a kind posted,
+/// by its key and the answer its check requires; or the equation of two
+/// values, which the corpus writes in the order of their text, as the
+/// machine orders them by codes the table gave out.
+fn run_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    action: Key,
+) -> Expression {
+    let name = machine.key_name(action);
+    if name.question.question == TypeId::of::<luminus_rules::Performed<Posted>>() {
+        let posted = Posted::of(name.question.value);
+        let key = key_tree_of(machine, action, u64::from(posted.kind));
+        list(vec![
+            word("p"),
+            number(0),
+            list(vec![word("p"), key, tree(machine, posted.required)]),
+        ])
+    } else {
+        let Equate(first, second) = Equate::of(name.question.value);
+        let (first, second) = (tree(machine, first), tree(machine, second));
+        let (first, second) = if first.to_string() <= second.to_string() {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        list(vec![
+            word("p"),
+            number(1),
+            list(vec![word("p"), first, second]),
+        ])
+    }
+}
+
 fn key_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     key: Key,
 ) -> Expression {
-    let name = machine.key_name(key);
+    key_tree_of(machine, key, u64::of(machine.key_name(key).question.value))
+}
+
+/// A key as Design.v's `key_of` makes it, of the question numbered
+/// `question`.
+fn key_tree_of<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    key: Key,
+    question: u64,
+) -> Expression {
     let option = |value: Option<ValueId>| match value {
         None => number(0),
         Some(value) => successor(tree(machine, Code::of(value))),
@@ -1318,9 +1400,5 @@ fn key_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
             ])
         })
         .collect();
-    list(vec![
-        word("p"),
-        number(u64::of(name.question.value)),
-        path(view),
-    ])
+    list(vec![word("p"), number(question), path(view)])
 }

@@ -66,6 +66,7 @@ pub struct Start {
     pub around: crate::Open,
     pub place: Place,
     pub stage: luminus_rules::Stage,
+    pub run: Option<crate::Run>,
 }
 
 /// What a block's try met, in the log no step reads.
@@ -789,9 +790,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 matches!(self.space(self.frame_of(id)).kind, SpaceKind::Try(of) if of == block)
             }
             Fact::Made(cell) => self
-                .makers
-                .get(&cell)
-                .is_some_and(|maker| self.to_frame_holds(id, *maker)),
+                .makers_of(cell)
+                .iter()
+                .any(|maker| self.to_frame_holds(id, *maker)),
             Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
@@ -826,9 +827,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .flatten()
                 .any(|maker| self.within(*maker, id)),
             Fact::Made(cell) => self
-                .makers
-                .get(&cell)
-                .is_some_and(|maker| self.within(*maker, id)),
+                .makers_of(cell)
+                .iter()
+                .any(|maker| self.within(*maker, id)),
             Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
@@ -838,11 +839,66 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn made_around(&self, id: SpaceId, fact: Fact) -> bool {
         match fact {
             Fact::Owned { .. } => true,
-            Fact::Made(cell) => self
-                .makers
-                .get(&cell)
-                .is_some_and(|maker| self.within(id, *maker)),
+            Fact::Made(cell) => self.maker_around(id, cell).is_some(),
             Fact::Unmade(_) | Fact::Posted(_) => false,
+        }
+    }
+
+    /// The spaces `cell` was made in: one on each line.
+    pub(crate) fn makers_of(&self, cell: Cell) -> &[SpaceId] {
+        self.makers.get(&cell).map_or(&[], Vec::as_slice)
+    }
+
+    /// The space around `id`, or `id`, that made `cell`.
+    pub(crate) fn maker_around(&self, id: SpaceId, cell: Cell) -> Option<SpaceId> {
+        self.makers_of(cell)
+            .iter()
+            .copied()
+            .find(|maker| self.within(id, *maker))
+    }
+
+    /// Hole `cell` made in `id`, as its maker says it is: a space inside
+    /// `id` that made it, by a run of the same action, gives it up, so a
+    /// hole stands in one space of each line, the outermost that made it
+    /// (Machine.v `made_out`).
+    pub(crate) fn made_out(&mut self, id: SpaceId, cell: Cell, description: ValueId) {
+        let inside: Vec<SpaceId> = self
+            .makers_of(cell)
+            .iter()
+            .copied()
+            .filter(|maker| *maker != id && self.within(*maker, id))
+            .collect();
+        for maker in &inside {
+            let space = self.space_mut(*maker);
+            space.made.retain(|made| *made != cell);
+            space.descriptions.remove(&cell);
+        }
+        let makers = self.makers.entry(cell).or_default();
+        makers.retain(|maker| !inside.contains(maker));
+        if !makers.contains(&id) {
+            makers.push(id);
+            let space = self.space_mut(id);
+            space.made.push(cell);
+            space.descriptions.insert(cell, description);
+        }
+        // A space inside `id` that binds the hole binds a hole made
+        // outside it now: its script, where the view around leaves the
+        // hole unbound. It happens only where a hole moves out, so the
+        // script is read again from the layer.
+        let binders: Vec<SpaceId> = self
+            .holders
+            .get(&Fact::Made(cell))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|binder| *binder != id && self.within(*binder, id))
+            .collect();
+        for binder in binders {
+            let script = self.script_by_scan(binder);
+            if self.space(binder).script != script {
+                self.space_mut(binder).script = script;
+                self.recount_script(binder);
+            }
         }
     }
 
@@ -863,7 +919,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         let made = self.space(id).made.clone();
         for cell in made {
-            self.makers.insert(cell, id);
+            let makers = self.makers.entry(cell).or_default();
+            if !makers.contains(&id) {
+                makers.push(id);
+            }
         }
         match self.space(id).kind {
             SpaceKind::Try(block) => {
@@ -902,8 +961,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         let made = self.space(id).made.clone();
         for cell in made {
-            if self.makers.get(&cell) == Some(&id) {
-                self.makers.remove(&cell);
+            if let Some(makers) = self.makers.get_mut(&cell) {
+                makers.retain(|maker| *maker != id);
+                if makers.is_empty() {
+                    self.makers.remove(&cell);
+                }
             }
         }
         match self.space(id).kind {

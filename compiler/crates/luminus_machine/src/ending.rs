@@ -279,15 +279,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         self.uncount_script(space);
         let made = std::mem::take(&mut self.space_mut(space).made);
-        self.space_mut(around).made.extend(made.iter().copied());
         let descriptions = std::mem::take(&mut self.space_mut(space).descriptions);
-        for (cell, description) in descriptions.iter() {
-            self.space_mut(around)
-                .descriptions
-                .insert(*cell, *description);
-        }
         for cell in &made {
-            self.makers.insert(*cell, around);
+            if let Some(makers) = self.makers.get_mut(cell) {
+                makers.retain(|maker| *maker != space);
+            }
+            let description = descriptions[cell];
+            self.made_out(around, *cell, description);
         }
         for cell in made {
             self.wake(crate::Fact::Made(cell));
