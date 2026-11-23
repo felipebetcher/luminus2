@@ -21,6 +21,14 @@ use crate::writer::quote::{
     Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_renamed, quote_within,
 };
 
+/// Whether a solution the driver only checks is bound with the type of
+/// its unknown (`Check::with_its_type`), or written as it is.
+#[derive(Clone, Copy)]
+enum SolutionTyped {
+    WithType,
+    AsWritten,
+}
+
 /// A constructor of a `type` at its arguments: the types of its fields
 /// asked, and its value where every field was given.
 pub struct ConstructorAt {
@@ -120,7 +128,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         value: Value<Unknown>,
         renaming: Option<Renaming>,
     ) -> Result<Result<(), Escape>, Wrong> {
-        self.solve_written(unknown, |check| match renaming {
+        self.solve_written(unknown, SolutionTyped::WithType, |check| match renaming {
             Some(renaming) => quote_renamed(check, value, unknown, renaming),
             None => quote(check, value, Target::ScopeOf(unknown)),
         })
@@ -129,7 +137,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// The rule of a solution of an unknown applied to distinct variables
     /// out of its scope: it is the function of them whose body is the
     /// value the comparison found (`quote_over_spine`), at its type, a
-    /// function type of as many binders.
+    /// function type of as many binders. It is written as that function,
+    /// the solution `language/syntax.md` (Unification) gives, and not
+    /// bound with its type.
     ///
     /// # Errors
     ///
@@ -141,16 +151,19 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         spine: &[crate::rules::value::Local<Unknown>],
         value: Value<Unknown>,
     ) -> Result<Result<(), Escape>, Wrong> {
-        self.solve_written(unknown, |check| {
+        self.solve_written(unknown, SolutionTyped::AsWritten, |check| {
             crate::writer::quote::quote_over_spine(check, value, unknown, type_, spine)
         })
     }
 
     /// Solves an unknown to the term `write` writes in its scope, what
-    /// writing did given up where it cannot be written.
+    /// writing did given up where it cannot be written; `typed` says
+    /// whether a term the driver only checks is bound with the type of
+    /// the unknown.
     fn solve_written(
         &mut self,
         unknown: Unknown,
+        typed: SolutionTyped,
         write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
     ) -> Result<Result<(), Escape>, Wrong> {
         let trial = R::attempt(self);
@@ -159,7 +172,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         match written {
             Ok(term) => {
                 R::keep(self, trial);
-                let term = self.with_its_type(unknown, term);
+                let term = match typed {
+                    SolutionTyped::WithType => self.with_its_type(unknown, term),
+                    SolutionTyped::AsWritten => term,
+                };
                 // No rule walked the solution where the unknown stands:
                 // what it mentions of the block in work is logged as the
                 // kernel's driver logs it there.
