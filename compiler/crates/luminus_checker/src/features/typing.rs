@@ -137,6 +137,107 @@ pub fn type_former<'w, 'b>(
     })
 }
 
+/// A callee's type read as a function type, as the entries of its call
+/// read it (`luminus_elaboration`, `forms/entries.rs`): its kind, and its
+/// binders as written.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct CalleeType {
+    pub kind: luminus_terms::Kind,
+    /// The function type, read.
+    value: crate::values::Value,
+}
+
+/// `type_`, the type of a callee, read as a type where `at` stands: none
+/// where it is no function type. A head that is a hole waits on it.
+#[waits]
+pub fn callee_type<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Option<CalleeType>, Refusal> {
+    let read = crate::features::read_type(at, type_, world).await?;
+    Ok(match world.store.node(read) {
+        Node::FunctionType { kind, .. } => Some(CalleeType { kind, value: read }),
+        _ => None,
+    })
+}
+
+/// The value of the default `= e` of binder `index` of `callee`, where
+/// `at` stands, with `before` the values of the binders before it; none
+/// where the binder writes no term for its default.
+#[waits]
+pub fn callee_default<'w, 'b>(
+    at: Asked,
+    (callee, before): (CalleeType, luminus_rules::Array<crate::values::Value>),
+    world: &'w World<'b>,
+) -> Result<Option<crate::values::Value>, Refusal> {
+    let Node::FunctionType { closure, .. } = world.store.node(callee.value) else {
+        return Err(world.fault(at, Wrong::Malformed));
+    };
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let default = here
+        .reader()
+        .binder_default(closure, before.read(world))
+        .await;
+    default.map_err(|wrong| here.refuse(wrong))
+}
+
+/// Whether `callee`, the type of a constructor, builds a value of a type
+/// of class `ghost` at its declaration (`language/syntax.md`,
+/// Application): its result read under its binders, each a new variable,
+/// so a type parameter counts as `linear`.
+#[waits]
+pub fn builds_erased<'w, 'b>(
+    at: Asked,
+    callee: CalleeType,
+    world: &'w World<'b>,
+) -> Result<bool, Refusal> {
+    use crate::features::properties::{
+        Property,
+        class::{Answer, TypeClass},
+    };
+    let Node::FunctionType { closure, .. } = world.store.node(callee.value) else {
+        return Err(world.fault(at, Wrong::Malformed));
+    };
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let reader = here.reader();
+    let mut context = crate::world::Context::EMPTY;
+    let mut variables = luminus_rules::Array::new();
+    for _ in 0..reader.binders(closure) {
+        let type_ = reader.binder_type(closure, variables.read(world)).await;
+        let type_ = type_.map_err(|wrong| here.refuse(wrong))?;
+        let variable = world.store.variable(world.depth(context));
+        variables = variables.with(variable, world);
+        context = world.bind(context, type_, None);
+    }
+    let result = reader.result(closure, variables.read(world)).await;
+    let result = result.map_err(|wrong| here.refuse(wrong))?;
+    let class = crate::features::property_at(at, (Property::Class, result, context), world).await?;
+    let class = TypeClass::of_word(class);
+    Ok(class.in_program == Answer::No && class.used_once == Answer::No)
+}
+
+impl CalleeType {
+    /// The binders of the function type, as written, in their order, with
+    /// the text of each one's name.
+    pub fn binders<'w>(
+        self,
+        world: &'w World<'_>,
+    ) -> impl Iterator<Item = (luminus_terms::Binder, Option<&'w str>)> + 'w {
+        let Node::FunctionType { closure, .. } = world.store.node(self.value) else {
+            unreachable!("a callee's type is a function type");
+        };
+        let block = world.source(closure.source);
+        let luminus_terms::Form::FunctionType { binders, .. } = block.form(closure.term) else {
+            unreachable!("a function type's closure is of a function type");
+        };
+        (0..binders.len()).map(move |index| {
+            let binder = binders.get(index);
+            (binder, binder.name.map(|name| block.text(name)))
+        })
+    }
+}
+
 impl World<'_> {
     /// The block a source of another block reads, where it is one.
     pub fn imported_block(

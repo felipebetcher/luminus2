@@ -36,7 +36,7 @@ use crate::features::properties::stated::Stated;
 use crate::features::{Here, actions, sort_level, termination};
 use crate::table::{self, LevelsTold, Table, ToldSet};
 use crate::values::{Environment, Instance, Refinements, Source};
-use crate::world::{Asked, Clock, Context, Standing, Wrong};
+use crate::world::{Asked, Clock, Context, Standing, WholeIs, Wrong};
 
 pub struct Blocks;
 impl Feature for Blocks {}
@@ -386,7 +386,7 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
         member,
         clock,
         standing: Standing::Erased,
-        body: None,
+        whole: None,
     }
 }
 
@@ -402,6 +402,24 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
         position: written.declared,
     };
     let type_ = asked(member, (declaration.type_(), source), clock);
+    // A constructor's declared type says so to the rules that read it.
+    let type_ = match declaration {
+        Declaration::Constructor { former, .. } => {
+            let former = crate::values::Global {
+                source: Source::Work,
+                member: former,
+            };
+            let signature = crate::member_facts::MemberFact::Signature;
+            let declared = crate::member_facts::whole_declaration_of(former, signature, world)
+                .await?
+                .map_err(|wrong| world.member_fault(member, wrong))?;
+            let Some((Declaration::Former { parameters, .. }, _)) = declared else {
+                return Err(world.member_fault(member, Wrong::Malformed));
+            };
+            type_.whole_as(WholeIs::ConstructorType { parameters })
+        }
+        _ => type_,
+    };
     // A declared type is erased: it stands as a part of no rule.
     let mut parts = Parts::default();
     let typed = {
@@ -459,9 +477,8 @@ fn body_asked<'w, 'b>(
         .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
         .await
         .map_err(|wrong| world.member_fault(member, wrong))?;
-    let mut body_asked = asked(member, (body, source), clock);
+    let mut body_asked = asked(member, (body, source), clock).whole_body();
     body_asked.expected = Some(type_value);
-    body_asked.body = Some((source, body));
     // The checker computes the value of a definition of a `free` type
     // that is no function: nothing is counted in it (`uses.rs`).
     let computed = match world.source(source).form(body) {

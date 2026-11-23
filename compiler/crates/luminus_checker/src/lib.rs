@@ -85,14 +85,17 @@ pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, Settled, levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
-pub use crate::features::typing::{same_solutions, type_former, typed_alone, value_at};
+pub use crate::features::typing::{
+    CalleeType, builds_erased, callee_default, callee_type, same_solutions, type_former,
+    typed_alone, value_at,
+};
 pub use crate::holes::{Scope, Solution, Solved};
 pub use crate::member_facts::MemberFact;
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
 pub use crate::rename::{Prune, Pruning, Unification, pruned_scope, unification};
 pub use crate::table::Table;
 pub use crate::values::{Expected, Global, Source, Value};
-pub use crate::world::{Asked, Context, Fault, Typed, World, Wrong};
+pub use crate::world::{Asked, Context, EntriesWrong, Fault, Standing, Typed, World, Wrong};
 pub use luminus_terms::GrowingTerms;
 
 /// What the checker says of a block.

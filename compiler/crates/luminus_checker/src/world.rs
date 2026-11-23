@@ -557,24 +557,39 @@ impl Asked {
     pub fn member(&self) -> Member {
         self.member
     }
+    /// Where the term stands.
+    pub fn standing(&self) -> Standing {
+        self.standing
+    }
     /// The same question of `term`, in `source`: a term that stands where
     /// this one does, so it is the member's whole body where this one is.
     pub fn of_term(self, term: Term, source: crate::values::Source) -> Asked {
-        let body = match self.is_whole_body() {
-            true => Some((source, term)),
-            false => self.body,
+        let whole = match (self.whole, self.whole_is()) {
+            (Some(whole), Some(_)) => Some(Whole {
+                source,
+                term,
+                ..whole
+            }),
+            (whole, _) => whole,
         };
         Asked {
             term,
             source,
-            body,
+            whole,
             ..self
         }
     }
 
+    /// What the term asked is, where it is its member's whole term.
+    pub(crate) fn whole_is(&self) -> Option<WholeIs> {
+        self.whole
+            .filter(|whole| (whole.source, whole.term) == (self.source, self.term))
+            .map(|whole| whole.is)
+    }
+
     /// Whether the term asked is its member's whole body.
     pub(crate) fn is_whole_body(&self) -> bool {
-        self.body == Some((self.source, self.term))
+        self.whole_is() == Some(WholeIs::Body)
     }
     /// The same question, checked against `expected` or inferred.
     pub fn expecting(self, expected: Option<Value>) -> Asked {
@@ -582,8 +597,17 @@ impl Asked {
     }
     /// The same question, of a term that is its member's whole body.
     pub fn whole_body(self) -> Asked {
+        self.whole_as(WholeIs::Body)
+    }
+    /// The same question, of a term that is its member's whole term, which
+    /// is `is`.
+    pub(crate) fn whole_as(self, is: WholeIs) -> Asked {
         Asked {
-            body: Some((self.source, self.term)),
+            whole: Some(Whole {
+                source: self.source,
+                term: self.term,
+                is,
+            }),
             ..self
         }
     }
@@ -622,10 +646,28 @@ pub struct Asked {
     /// Where it stands, which says what is counted in it
     /// (`features/uses.rs`).
     pub(crate) standing: Standing,
-    /// The member's whole body, where the question is asked inside it: a
-    /// property of where it is asked, which the body rule gives and every
-    /// part keeps, so no rule reads the member's own declaration for it.
-    pub(crate) body: Option<(crate::values::Source, Term)>,
+    /// The member's whole term, where the question is asked inside it, and
+    /// what it is: a property of where it is asked, which the rule of the
+    /// member gives and every part keeps, so no rule reads the member's own
+    /// declaration for it.
+    pub(crate) whole: Option<Whole>,
+}
+
+/// A member's whole term, as the rule of the member asks it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Whole {
+    pub(crate) source: crate::values::Source,
+    pub(crate) term: Term,
+    pub(crate) is: WholeIs,
+}
+
+/// What a member's whole term is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum WholeIs {
+    /// Its body.
+    Body,
+    /// The declared type of a constructor, whose former has `parameters`.
+    ConstructorType { parameters: u32 },
 }
 
 /// What a term was found to be.
@@ -652,6 +694,27 @@ impl luminus_rules::Value for Typed {
     fn of(id: ValueId) -> Typed {
         Typed(Handle::of(id))
     }
+}
+
+/// What is wrong with the entries of a call or a constructor, read
+/// against the binders of the callee's type (`language/syntax.md`,
+/// Application).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum EntriesWrong {
+    /// More entries by place than there are written binders for them, or
+    /// a written binder that runs left out (LUS2008).
+    Count,
+    /// An entry by name that names no binder (LUS2009).
+    NoBinderOfThatName,
+    /// An entry for a binder an entry before already filled (LUS2055).
+    GivenTwice,
+    /// An entry that stands before one for a binder declared earlier
+    /// (LUS2058).
+    OutOfOrder,
+    /// An entry with no name where the callee runs (LUS2059).
+    WithoutName,
+    /// A callee whose type is no function type (LUS2010).
+    NotAFunction,
 }
 
 /// Why a block is refused.
@@ -697,6 +760,9 @@ pub enum Wrong {
     /// A form of the source the elaborator has no rule for yet, by the
     /// name of its node.
     Unwritten(&'static str),
+    /// The entries of a call or a constructor, read against the binders
+    /// of the callee's type (`language/syntax.md`, Application).
+    Entries(EntriesWrong),
     /// A rule of a feature the checker does not have yet, met inside a
     /// form it reads.
     Missing(Missing),

@@ -73,7 +73,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
             position: written.declared,
         },
         standing: crate::world::Standing::Erased,
-        body: None,
+        whole: None,
     };
     let here = Here::new(world, at).in_run(region().await);
     let refuse = move |wrong| here.refuse(wrong);

@@ -228,34 +228,9 @@ fn defaults_stand<'w, 'b>(
     (defaulted, erased, result, context): (Array<Defaulted>, bool, Value, Context),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    let here = Here::new(world, asked);
-    let own = |member| crate::values::Global {
-        source: crate::values::Source::Work,
-        member,
-    };
-    let declared = whole_declaration_of(
-        own(asked.member),
-        crate::member_facts::MemberFact::Signature,
-        world,
-    )
-    .await?
-    .map_err(|wrong| here.refuse(wrong))?;
-    let parameters = match declared {
-        Some((Declaration::Constructor { type_, former, .. }, _))
-            if type_ == asked.term && asked.context == Context::EMPTY =>
-        {
-            match whole_declaration_of(
-                own(former),
-                crate::member_facts::MemberFact::Signature,
-                world,
-            )
-            .await?
-            .map_err(|wrong| here.refuse(wrong))?
-            {
-                Some((Declaration::Former { parameters, .. }, _)) => Some(parameters as usize),
-                _ => return Err(here.refuse(Wrong::Malformed)),
-            }
-        }
+    // The defaults on a constructor's parameters are its former's.
+    let parameters = match asked.whole_is() {
+        Some(crate::world::WholeIs::ConstructorType { parameters }) => Some(parameters as usize),
         _ => None,
     };
     let fields_run = match parameters {

@@ -124,7 +124,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
         member,
         clock,
         standing: crate::world::Standing::Erased,
-        body: None,
+        whole: None,
     };
     let fault = at(Context::EMPTY);
     let here = Here::new(world, fault).in_run(region().await);
