@@ -15,10 +15,10 @@
 //!   (`language/syntax.md`, What is left out), posted where the call is
 //!   written (`forms/entries.rs`). Once nothing else in its attempt can
 //!   move, it reads the slot in the callee's type at the call's arguments
-//!   (`luminus_checker::binder_slot`): the trait as the signature writes
-//!   it, which waits on nothing, so a binder whose type is no trait waits
-//!   on nothing, then the head of the type the trait is at, which it waits
-//!   on. It applies the instance with each of its binders left out, has
+//!   (`luminus_checker::binder_slot`): the trait at the head of the
+//!   binder's type there, so a binder whose declared type is a type
+//!   parameter takes the trait the call gives it, then the head of the
+//!   type the trait is at; it waits on each that is a hole. It applies the instance with each of its binders left out, has
 //!   the checker check it
 //!   at the binder's type, which fixes the binders the result type
 //!   mentions, and requires the binder to be it. Each other binder of the

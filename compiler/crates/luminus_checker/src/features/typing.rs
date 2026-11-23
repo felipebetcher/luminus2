@@ -161,13 +161,12 @@ pub fn type_former<'w, 'b>(
 
 /// The slot of the table of instances the binder after `before` of
 /// `callee` is at, where `at` stands (`language/tokens.md`, The table of
-/// instances): the trait, the former at the head of the binder's type as
-/// the signature writes it, read at the binders before it as variables;
-/// and the former at the head of the trait's first argument, read at the
-/// values `before` of those binders; with the binder's type read there.
-/// None where either head is no former. The trait is read with no hole,
-/// so a binder whose type is no trait waits on nothing; the head of the
-/// argument, a hole, is waited on.
+/// instances): the trait, the former at the head of the binder's type
+/// read at the values `before` of the binders before it, so a binder whose
+/// declared type is a type parameter takes the trait the call gives it;
+/// and the former at the head of the trait's first argument, read there;
+/// with the binder's type read there. None where either head is no
+/// former. Each head that is a hole is waited on.
 #[waits]
 pub fn binder_slot<'w, 'b>(
     at: Asked,
@@ -186,23 +185,13 @@ pub fn binder_slot<'w, 'b>(
     };
     let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let reader = here.reader();
-    let depth = world.depth_of(at.context);
-    let count = before.len() as u32;
-    let variables = luminus_rules::Array::of(
-        (depth..depth + count).map(|level| world.store.variable(level)),
-        world,
-    );
-    let written = reader
-        .binder_type(closure, variables.read(world))
-        .await
-        .map_err(|wrong| here.refuse(wrong))?;
-    let Some(trait_) = type_former(at, written, world).await? else {
-        return Ok(None);
-    };
     let type_ = reader
         .binder_type(closure, before.read(world))
         .await
         .map_err(|wrong| here.refuse(wrong))?;
+    let Some(trait_) = type_former(at, type_, world).await? else {
+        return Ok(None);
+    };
     let head = crate::features::weak_head(at, type_, world).await?;
     let Some(argument) = reader
         .applied(head)
