@@ -84,8 +84,14 @@ pub enum Failure {
     /// The refusal its body answered.
     Refused(Refusal),
     /// What a task of a space refused as stuck waited on, where it waited
-    /// on a fact, or a hole its script waited for the store around to bind.
-    Stuck(Option<Fact>),
+    /// on a fact, or a hole its script waited for the store around to bind;
+    /// and what the maker of that hole said it is, read while its space
+    /// lives, so whoever reads the log places the wait at what the hole
+    /// stands for.
+    Stuck {
+        waited: Option<Fact>,
+        described: Option<ValueId>,
+    },
     /// An equation of two values told of `hole` that the language's rule
     /// found apart.
     Unequal {

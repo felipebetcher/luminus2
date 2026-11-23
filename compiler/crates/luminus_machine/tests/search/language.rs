@@ -1130,8 +1130,8 @@ pub fn run<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
         };
         let block = number(u64::from(block));
         match failure {
-            Failure::Stuck(fact) => {
-                let fact = match fact {
+            Failure::Stuck { waited: on, .. } => {
+                let fact = match on {
                     Some(fact) => fact_expression(machine, *fact),
                     None => list(vec![word("own"), number(0), number(0)]),
                 };

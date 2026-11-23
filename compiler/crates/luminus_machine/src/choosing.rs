@@ -225,6 +225,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if stuck.is_empty() { vec![space] } else { stuck }
     }
 
+    /// A wait on `fact` refused as stuck, with the description of the hole
+    /// it is, while the hole's space lives.
+    fn stuck_on(&self, fact: crate::Fact) -> Failure {
+        let described = match fact {
+            crate::Fact::Made(hole) => self.description(hole),
+            _ => None,
+        };
+        Failure::Stuck {
+            waited: Some(fact),
+            described,
+        }
+    }
+
     /// What the tasks of a space refused as stuck waited on, by the block
     /// whose work each task's space is, with the questions open around
     /// the task. Then what the scripts of the spaces inside it, itself
@@ -240,12 +253,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let under = self.task(id).context.open;
                 let facts = self.wait_facts(id);
                 let stuck: Vec<Failure> = if facts.is_empty() {
-                    vec![Failure::Stuck(None)]
+                    vec![Failure::Stuck {
+                        waited: None,
+                        described: None,
+                    }]
                 } else {
-                    facts
-                        .into_iter()
-                        .map(|fact| Failure::Stuck(Some(fact)))
-                        .collect()
+                    facts.into_iter().map(|fact| self.stuck_on(fact)).collect()
                 };
                 block.into_iter().flat_map(move |block| {
                     stuck
@@ -263,7 +276,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .filter_map(move |hole| {
                     Some((
                         block?,
-                        Failure::Stuck(Some(crate::Fact::Made(hole))),
+                        self.stuck_on(crate::Fact::Made(hole)),
                         crate::Open::NONE,
                     ))
                 })
