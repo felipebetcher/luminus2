@@ -88,6 +88,9 @@ impl NodeForm {
             (K::Sort, Reading::Value) => TypeId::of::<mentions::SortForm>(),
             (K::Operand, Reading::Value) => TypeId::of::<calls::OperandForm>(),
             (K::Constructor, Reading::Value) => TypeId::of::<calls::ConstructorForm>(),
+            (K::UnnamedConstructor, Reading::Value) => {
+                TypeId::of::<calls::UnnamedConstructorForm>()
+            }
             (K::Match, Reading::Value) => TypeId::of::<matches::MatchForm>(),
             (K::Number, Reading::Value) => TypeId::of::<roles::NumberForm>(),
             (K::Comparison, Reading::Value) => TypeId::of::<roles::ComparisonForm>(),
