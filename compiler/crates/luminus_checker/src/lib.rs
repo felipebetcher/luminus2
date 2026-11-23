@@ -32,7 +32,9 @@
 //! needs to solve one it reads here: the reader and the store of values
 //! (`Reader`, `Store`), weak heads, evaluation, a hole read once told,
 //! the building of a context, and a level or a mention written back as
-//! a term, the inverse of evaluating it (`written.rs`).
+//! a term, the inverse of evaluating it (`written.rs`); and what a field
+//! of an instance of the table holds, the member an operator is written
+//! as (`instances.rs`).
 
 #![feature(coroutines, coroutine_clone)]
 
@@ -48,6 +50,7 @@ mod equality;
 mod evaluate;
 mod features;
 mod holes;
+mod instances;
 #[cfg(test)]
 mod known_blocks;
 mod layout;
@@ -96,9 +99,10 @@ pub use crate::features::sequences::{Gives, binding_gives};
 pub use crate::features::tuples::{Fielded, Fields, fielded};
 pub use crate::features::typing::{
     CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,
-    kind_of, number_type_at, same_solutions, type_former, typed_alone, value_at,
+    kind_of, number_type_at, same_solutions, slot_at, type_former, typed_alone, value_at,
 };
 pub use crate::holes::{Holes, Scope, Solution, Solved};
+pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
