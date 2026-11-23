@@ -37,11 +37,12 @@ let decl ?assumed ?(law = One) stage = { law_of = law; join_of = (fun a b -> not
 (* 0 propagates; 1 and 4 are of stage 1; 2 asks itself, assuming 0; 3 is
    every contribution of 0 and 2, joined; 5 propagates, and its answers
    join only where equal. The programs of the holes' store ask 25, 26 and
-   40 to 49, which ask themselves, assuming 0, and 30 and 50 to 59, of
-   stage 1. *)
+   40 to 49, which ask themselves, assuming 0, 30 and 50 to 57, of stage
+   1, and 58 and 59, of stage 2. *)
 let declare k = match k with
   | 1 | 4 | 30 -> decl 1 | 2 | 25 | 26 -> decl ~assumed:0 0 | 3 -> decl ~law:Every 0
   | k when k >= 40 && k < 50 -> decl ~assumed:0 0
+  | 58 | 59 -> decl 2
   | k when k >= 50 && k < 60 -> decl 1
   | 5 -> { (decl 0) with join_of = (fun a b -> if a = b then Some a else None) }
   | _ -> decl 0
@@ -218,7 +219,7 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m g in
+  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m g in
   let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
@@ -226,7 +227,9 @@ let check_settled l sys (m : machine) =
       if settled m g && group_step m g <> None then begin
         let after m' =
           let runs, fails, first = !stays in
-          let gone = not (List.exists (fun h -> h.gid = g) m'.groups) in
+          (* dropped, or dropped with a group around it: a trial around
+             it that fails gives back what it took, [g] as it was then *)
+          let gone = List.exists (fun h -> Engine.within m g h.gid && not (List.exists (fun h' -> h'.gid = h.gid) m'.groups)) m.groups in
           if gone then incr dropped_around;
           let ok = gone || (settled m' g && group_step m' g <> None) in
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
@@ -1484,6 +1487,13 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
   let eq f = on (fun a b c -> f a b c (retn 0)) in
   let nat = lit nat and bool = lit bool in
   let or_99 body = attempt body ret (fun _ -> retn 99) in
+  (* A default: the hole [pick] names told [v] in a trial, given up where
+     it does not fit. *)
+  let default pick v = on (fun a b c -> attempt (tell (pick a b c) v (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)) in
+  (* An attempt, checked beside another, that makes a hole, has [q]
+     decide it, and reads its head; its check fails where it is refused. *)
+  let member q = attempt (holes 1 (fun ps -> define_or (t holds ps) (check_at q 1 (head (List.nth ps 0) (fun _ -> retn 0))) ret refuse_of))
+                   (fun _ -> retn 0) (fun _ -> retn 1) in
   [ "T1. a trial of a later stage decides ?a, made in its frame, and nothing else does",
     [ (10, giving 1 [ 24; 30 ] (fun _ -> retn 5));
       (24, on (fun a _ _ -> head a (fun h -> same h nat (retn 0) (refuse 3))));
@@ -1757,6 +1767,43 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (25, round 25 (on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in
                      define_or (t holds [ x; u ]) (check_at 27 1 (check_at 28 1 (at_least x bool (fun _ -> retn 0)))) ret refuse_of))) ret);
       (27, on (fun x u _ -> tell x u (retn 0))); (28, on (fun x _ _ -> tell x bool (retn 0))) ], Answers 4;
+    (* The barrier (Machine.v, `barrier_step`): a choice runs while a body
+       waits, every decision of a block taken at its try, one a barrier.
+       50 to 57 are of stage 1, 58 and 59 of stage 2; each tells a hole in
+       a trial, given up where it does not fit. *)
+    "C1. an attempt's body reads ?a with Final, and only a default of a later stage decides it: chosen while the body waits, Nat",
+    [ (10, or_99 (giving 1 [ 50 ] (fun hs -> head (List.nth hs 0) ret)));
+      (50, default (fun a _ _ -> a) nat) ], Answers 3;
+    "C1b. the same in the try",
+    [ (10, giving 1 [ 50 ] (fun hs -> head (List.nth hs 0) ret));
+      (50, default (fun a _ _ -> a) nat) ], Answers 3;
+    "C2. two defaults, each deciding through a rule the other's hole: ?a = Nat first, which makes ?b = Nat, and ?b = Bool is given up",
+    [ (10, giving 2 [ 20; 21; 50; 51 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, on (fun a b _ -> head a (fun _ -> tell b nat (retn 0))));
+      (21, on (fun a b _ -> head b (fun _ -> tell a nat (retn 0))));
+      (50, default (fun a _ _ -> a) nat); (51, default (fun _ b _ -> b) bool) ], Answers 3;
+    "C2b. the same where each default leads to a clash: both given up, refused as stuck",
+    [ (10, giving 2 [ 20; 21; 50; 51 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, on (fun a b _ -> head a (fun _ -> tell b nat (retn 0))));
+      (21, on (fun a b _ -> head b (fun _ -> tell a bool (retn 0))));
+      (50, default (fun a _ _ -> a) nat); (51, default (fun _ b _ -> b) bool) ], Refuses;
+    "C3. an attempt inside the try reads ?a, made outside it, which a default of the try decides: Nat",
+    [ (10, giving 1 [ 50 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
+      (50, default (fun a _ _ -> a) nat) ], Answers 3;
+    "C3b. the default posted inside that attempt: its trial binds ?a there, which the store around never entails, refused as stuck",
+    [ (10, giving 1 [] (fun hs -> or_99 (check_at 50 0 (head (List.nth hs 0) ret))));
+      (50, default (fun a _ _ -> a) nat) ], Answers 99;
+    "C3c. two attempts nested, the inner one reading ?a of the outer, which a default of the outer decides: Nat",
+    [ (10, or_99 (giving 1 [ 50 ] (fun hs -> or_99 (head (List.nth hs 0) ret))));
+      (50, default (fun a _ _ -> a) nat) ], Answers 3;
+    "C4. inside an attempt, a read whether ?x, made there, or ?b, made outside, is filled, and ?b = Nat beside: suspended, not stable, until ?b is told: Nat",
+    [ (10, giving 1 [ 20 ] (fun hs -> let b = List.nth hs 0 in
+         or_99 (holes 1 (fun xs -> any_filled [ List.hd xs; b ] (head b ret)))));
+      (20, eq (fun b _ _ -> tell b nat)) ], Answers 3;
+    "C5. two members beside each other, each deciding a hole of its own by a default, the first of stage 2, the second of stage 1: the try's barrier takes the second first, and both stand",
+    [ (10, giving 0 [ 22; 23 ] (fun _ -> retn 5));
+      (22, member 58); (23, member 51);
+      (58, default (fun p _ _ -> p) nat); (51, default (fun q _ _ -> q) bool) ], Answers 5;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
