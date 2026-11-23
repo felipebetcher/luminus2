@@ -678,7 +678,7 @@ function is a loop: it reads each side at its weak head, with the holes
 filled read through, and does one of: the two are one; it fills the
 flexible hole; it prunes a hole and reads again; it posts a `Unify` for
 each pair of parts; it waits (`any_filled`) on the holes that may
-unblock it, and reads again; it refuses, at the flexible hole's node.
+unblock it, and reads again; it refuses.
 Each time it reads again a hole it waited on was filled, which is what
 ends the loop. A side whose head is `Head::Hole { cell, scope }` with a
 spine is flexible.
@@ -785,9 +785,12 @@ nothing reads the log.
 - **Its place** is set while the hole lives (`FaultAt::Node`): a fault of
   a form at its node, by the form's function; a refusal of the
   checker's question of a node's term at the node, by the question of
-  the hole; a conflict of `Unify`, or of the equation, at its flexible
-  hole's node. Else it is the node of the innermost `Elaborate` it was
-  met under, which carries its hole, its node's place and its member.
+  the hole; a conflict of `Unify` at the node of the hole at the head of
+  its pair as its comparison met it, the first in the source, which is
+  the action's value and so the same in every order; a conflict of the
+  equation at its hole's node. Else it is the node of the innermost
+  `Elaborate` it was met under, which carries its hole, its node's place
+  and its member.
 - A group stuck on holes is LUS2002 for the hole its tasks waited on
   that stands first in the source (`syntax.md`, What is left out), at
   the node it stands for or was made at; so is a hole whose only
@@ -1934,6 +1937,24 @@ search, then the Rust and the corpus.
      by every later filling), so that every order is checked to end
      alike. The search's `equate` reads no hole today.
    - *Who:* the unifier (B).
+   - *What the unifier needs of it:*
+     - **Its signature:** `told_now<V: Value>(acting: Acting, hole: Cell)
+       -> Once<Option<V>>`, a verb `Asking::Now(Cell)` answered in place
+       (`Reply::Read`, as `Description`): no step waits on it.
+     - **`Acting`, or narrower:** it takes `Acting`, so a question, whose
+       answer the memory keeps and gives again after the hole is filled,
+       cannot read it. Narrower still, and better than a list of callers
+       in the structure test: the engine hands a capability of its own
+       (`Absence`, made only in `luminus_rules`) to the function of an
+       action whose type declares that it reads absence, and the verb
+       takes it. `Unify` declares it; no other action of the core does.
+       Inside the core the capability is passed only to `is_told`
+       (`rename.rs`).
+     - **What it answers:** what `final_value` of the hole would answer
+       now, the head the hole leads to through the holes it is bound to
+       (`final_seen`, `hole_head`), or none where that read would wait. Not
+       the settled value: the rule writes a hole known told as its mention
+       (`rename.rs`), and freezing reads it settled.
    - *Rests on:* 9, since a hole told two values that convert is read at
      the first told. *Changes:* the semantics.
 
@@ -1942,20 +1963,18 @@ search, then the Rust and the corpus.
      the values the equations hold equal, by the language's order.
    - *Machine.v:* the search orders values by their texts, a total order.
      Where the language gives none, the read is the value the hole is
-     bound to, the first told.
-   - *Rust:* `Equation::before` gives `Option<bool>`. The core's
-     `content_order` passes over what is numbered by the order of the
-     steps (which hole, which site of a level, which import of one
-     member): two solutions that differ only there are read at the first
-     met. `before` is a plain function and cannot read a hole's
-     description, which is what orders two holes by the text.
-   - *Program:* `?a` told `F(?b)` and `F(?c)`, two holes made at two
-     places and told nothing more: the frozen term names the hole told
-     first.
-   - *Who:* every frozen term with such a hole; entry 8.
-   - *Rests on:* nothing. *Changes:* the types and the rules' API:
-     `before` gives an `Ordering`, total, and reads descriptions; the
-     store that grows numbers sites and imports by place.
+     bound to, the first told. It needs no change.
+   - *Rust, built:* `Equation::order` gives an `Ordering`, total, and is handed
+     a reader of descriptions; the engine settles a hole at the least
+     (`settled_value`, `holes.rs`). The core's (`order.rs`) reads a hole by
+     what its maker said it is, the place in the source first, and a site
+     of the store by where it was made (`SiteMade`), which the store that
+     grows keeps beside it. Two values it finds equal hold the same terms
+     but for holes their makers said the same of, which stand for one node
+     at one place.
+   - *Program:* `?a` told `(?c, Type)` and `(?b, Type)` in either order
+     settles at `(?b, Type)`, `?b` made at the earlier node
+     (`luminus_elaboration`, `tests.rs`).
 
 10. **One equation for one pair.** Machine.v posts the equation by the
     pair, as `(lo, hi)`: one task for two holes and either orientation
@@ -1999,10 +2018,22 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
     - *Program:* `?f(?x) = g(1)`, `?x` and `?f` told by two other
       equations in either order; and `x1 = x0 + a; ...` with a
       `congruence` of a lambda.
-    - *Rests on:* 8 and 9. The pruning only of rigid arguments rests on
-      nothing and can start at once.
-    - *Changes:* the core. The holes known filled go from the action's
-      value, and with them their sort by `Cell::index`.
+    - *Built:* the pruning only of rigid arguments (`rename.rs`,
+      `hole_met`): an argument of a hole met that holds rigidly a variable
+      the inversion lacks is pruned, whatever its form; one not written
+      only for a hole it holds, or for the hole solved, is neither pruned
+      nor refused, and the pair waits on the hole met and those holes. A
+      conflict of `Unify` stands at the hole at the head of its pair as
+      met (`unify.rs`, `met_at`), read off the action's value, never off
+      the holes known filled.
+    - *Left, once 8 lands:* the holes known filled go from `Unify`'s
+      value (`conversion.rs`, `filled`, `unify_once_filled`), and with them
+      their sort by `Cell::index`; `again` in `unify.rs` becomes the loop
+      going on, `waited` an `any_filled` on its holes and the loop going
+      on, and `is_told` in `rename.rs` the read of entry 8, which drops
+      the `told` threaded through the walks.
+    - *Rests on:* 8.
+    - *Changes:* the core.
 
 #### C. The type holes
 
