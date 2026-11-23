@@ -63,7 +63,7 @@ use luminus_terms::{
 use crate::World;
 use crate::convert::{AtMost, Need};
 use crate::universes::{
-    Relation, block_at, leaving_below, raised_under, rank_at, relation, variance,
+    Relation, block_at, leaving_below, raised_under, rank_at, relation, sites_of, variance,
 };
 use crate::values::{Global, Instance, Level, LevelAtom, Source};
 use crate::world::{Asked, Wrong};
@@ -357,49 +357,82 @@ pub struct Table {
 }
 
 impl Table {
-    /// Writes the table into `block`: each path named as a site, and the
-    /// place of each site.
+    /// The ranks alone: what a block is handed in with, the choice of
+    /// whoever wrote it. The rest its check derives.
+    #[must_use]
+    pub fn ranks(&self) -> Table {
+        Table {
+            ranks: self.ranks.clone(),
+            ..Table::default()
+        }
+    }
+
+    /// Writes the table into `block`, the block it was found of: each path
+    /// named as a site, and the place of each site.
     pub fn state(self, block: &mut Block) {
-        let name = |block: &mut Block, path: &[Site]| {
-            let (first, rest) = path.split_first().expect("a path has a site");
-            rest.iter()
-                .fold(*first, |parent, inner| block.name_path(parent, *inner))
+        self.state_written(block, &Some);
+    }
+
+    /// Writes the table into `block`, the block in work frozen: each path
+    /// named as a site, its first site as `written` gives it, and the place
+    /// of each site. An entry that names a site freezing did not write is
+    /// of a level no term of the block names, and is left out.
+    pub fn state_written(self, block: &mut Block, written: &dyn Fn(Site) -> Option<Site>) {
+        let name = |block: &mut Block, path: &[Site]| -> Option<Site> {
+            let (first, rest) = path.split_first()?;
+            Some(rest.iter().fold(written(*first)?, |parent, inner| {
+                block.name_path(parent, *inner)
+            }))
         };
-        let end =
-            |block: &mut Block, path: &Option<Path>| path.as_ref().map(|path| name(block, path));
+        // The lowest level, or a level freezing wrote.
+        let end = |block: &mut Block, path: &Option<Path>| -> Option<Option<Site>> {
+            match path {
+                None => Some(None),
+                Some(path) => name(block, path).map(Some),
+            }
+        };
         let mut edges = Vec::with_capacity(self.edges.len());
         for (lower, steps, upper) in &self.edges {
-            edges.push(Edge {
-                lower: end(block, lower),
-                upper: end(block, upper),
-                steps: *steps,
-            });
+            if let (Some(lower), Some(upper)) = (end(block, lower), end(block, upper)) {
+                edges.push(Edge {
+                    lower,
+                    upper,
+                    steps: *steps,
+                });
+            }
         }
         let ranks = self
             .ranks
             .iter()
-            .map(|(path, rank)| (name(block, path), *rank))
+            .filter_map(|(path, rank)| Some((name(block, path)?, *rank)))
             .collect();
         let ones: Vec<One> = self
             .ones
             .iter()
-            .map(|(left, right, kind, member)| One {
-                left: name(block, left),
-                right: name(block, right),
-                kind: *kind,
-                member: *member,
+            .filter_map(|(left, right, kind, member)| {
+                Some(One {
+                    left: name(block, left)?,
+                    right: name(block, right)?,
+                    kind: *kind,
+                    member: *member,
+                })
             })
             .collect();
         let mut defined = Vec::with_capacity(self.defined.len());
         for (site, parts) in &self.defined {
+            let Some(site) = written(*site) else {
+                continue;
+            };
             let atoms = parts
                 .iter()
-                .map(|(level, steps)| Atom {
-                    level: end(block, level),
-                    steps: *steps,
+                .filter_map(|(level, steps)| {
+                    Some(Atom {
+                        level: end(block, level)?,
+                        steps: *steps,
+                    })
                 })
                 .collect();
-            defined.push((*site, atoms));
+            defined.push((site, atoms));
         }
         let places = places(block);
         block.set_levels(Levels::new(edges, ranks, &ones, defined, places));
@@ -459,84 +492,46 @@ pub(crate) fn formers_definable<'w, 'b>(
 /// The block's table, from what its rules told, or the fault: the
 /// question that needed a fact the levels cannot hold, and what is wrong.
 /// `definable` holds the site of each `type` defined as a `max`
-/// (`formers_definable`).
+/// (`formers_definable`). The ranks are a search, the least that hold
+/// every edge: the elaborator's, which hands the block in with its table;
+/// the checker of a block handed in reads the table it states (`check`).
 pub(crate) fn settle(
     world: &World<'_>,
     told: ToldSet,
     definable: &[Site],
 ) -> Result<Table, Refused> {
     let mut settling = Settling::new(world, definable);
-    let mut facts = Vec::new();
-    let mut ones = Vec::new();
-    for told in told.items(world) {
-        match told {
-            Told::AtMost { lower, upper, at } => facts.push((lower, upper, at)),
-            Told::Field { sort, lower, at } => match settling.defined_site(sort) {
-                Some(site) => settling.parts.entry(site).or_default().push((lower, at)),
-                None => facts.push((lower, sort, at)),
-            },
-            Told::One {
-                global,
-                left,
-                right,
-                kind,
-                at,
-            } => ones.push((global, left, right, kind, at)),
-            // Checked where the block's end reads the set
-            // (`features/block.rs`, `settle`).
-            Told::KindIs { .. } | Told::KindsOne { .. } => {}
-        }
-    }
-    let mut table = Table::default();
-    for site in settling.definable.clone() {
-        let parts = settling.defined(site)?;
-        table.defined.push((
-            site,
-            parts
-                .into_iter()
-                .map(|(node, steps)| {
-                    (
-                        node.map(|node| settling.paths[node as usize].clone()),
-                        steps,
-                    )
-                })
-                .collect(),
-        ));
-    }
-    for (global, left, right, kind, at) in ones {
-        let (Some(left), Some(right)) = (world.instance_sites(left), world.instance_sites(right))
-        else {
-            return Err((Some(at), Wrong::Level(None)));
-        };
-        settling.link(left, right, kind, global.member, at)?;
-    }
-    for (lower, upper, at) in facts {
-        for (lower, upper, steps) in settling.edges_of(lower, upper, at)? {
-            table.edges.push((
-                lower.map(|node| settling.paths[node as usize].clone()),
-                steps,
-                upper.map(|node| settling.paths[node as usize].clone()),
-            ));
-        }
-    }
+    let mut table = settling.read(&told.items(world))?;
     settling.relax()?;
     for (index, path) in settling.paths.iter().enumerate() {
         if settling.rank[index] > settling.base[index] {
             table.ranks.push((path.clone(), settling.rank[index]));
         }
     }
-    table.ones = settling
-        .links
-        .iter()
-        .map(|link| {
-            (
-                link.left.clone(),
-                link.right.clone(),
-                link.kind,
-                link.member,
-            )
-        })
-        .collect();
+    Ok(table)
+}
+
+/// Whether the ranks the block in work states hold what its rules told,
+/// or the fault: every edge the facts ask, and those the blocks it reads
+/// state of the paths it raises. The ranks are what a block is handed in
+/// with, the elaborator's choice; the facts are what the rules derive, as
+/// the kernel derives them where it types and checks the ranks it is
+/// handed (`luminus_kernel`, `level.rs`, `check_table`). Nothing is
+/// searched: each is a lookup. The table is what the facts ask, at the
+/// ranks the block states.
+pub(crate) fn check(
+    world: &World<'_>,
+    told: ToldSet,
+    definable: &[Site],
+) -> Result<Table, Refused> {
+    let mut settling = Settling::new(world, definable);
+    let mut table = settling.read(&told.items(world))?;
+    let ranks = settling.holds()?;
+    for (index, path) in settling.paths.iter().enumerate() {
+        if ranks[index] > settling.base[index] {
+            table.ranks.push((path.clone(), ranks[index]));
+        }
+    }
     Ok(table)
 }
 
@@ -599,6 +594,134 @@ impl<'w, 'b> Settling<'w, 'b> {
             bound: 0,
             steps: 0,
         }
+    }
+
+    /// Reads `told` into the system: the parts of the sort of each
+    /// `type`, the mentions made one and the edges of each fact. The table
+    /// they state, with no rank.
+    fn read(&mut self, told: &[Told]) -> Result<Table, Refused> {
+        let world = self.world;
+        let mut facts = Vec::new();
+        let mut ones = Vec::new();
+        for &told in told {
+            match told {
+                Told::AtMost { lower, upper, at } => facts.push((lower, upper, at)),
+                Told::Field { sort, lower, at } => match self.defined_site(sort) {
+                    Some(site) => self.parts.entry(site).or_default().push((lower, at)),
+                    None => facts.push((lower, sort, at)),
+                },
+                Told::One {
+                    global,
+                    left,
+                    right,
+                    kind,
+                    at,
+                } => ones.push((global, left, right, kind, at)),
+                // Read where the elaborator's block ends
+                // (`features/block.rs`, `levels_settled`).
+                Told::KindIs { .. } | Told::KindsOne { .. } => {}
+            }
+        }
+        let mut table = Table::default();
+        for site in self.definable.clone() {
+            let parts = self.defined(site)?;
+            let path = |node: Node| node.map(|node| self.paths[node as usize].clone());
+            let parts = parts
+                .into_iter()
+                .map(|(node, steps)| (path(node), steps))
+                .collect();
+            table.defined.push((site, parts));
+        }
+        for (global, left, right, kind, at) in ones {
+            let (Some(left), Some(right)) =
+                (world.instance_sites(left), world.instance_sites(right))
+            else {
+                return Err((Some(at), Wrong::Level(None)));
+            };
+            self.link(left, right, kind, global.member, at)?;
+        }
+        for (lower, upper, at) in facts {
+            for (lower, upper, steps) in self.edges_of(lower, upper, at)? {
+                table.edges.push((
+                    lower.map(|node| self.paths[node as usize].clone()),
+                    steps,
+                    upper.map(|node| self.paths[node as usize].clone()),
+                ));
+            }
+        }
+        table.ones = self
+            .links
+            .iter()
+            .map(|link| {
+                (
+                    link.left.clone(),
+                    link.right.clone(),
+                    link.kind,
+                    link.member,
+                )
+            })
+            .collect();
+        Ok(table)
+    }
+
+    /// Whether the ranks the block in work states hold every edge read:
+    /// a path it raises above the rank the blocks it reads give it holds
+    /// the edges that leave it in them, read in as they are named. The
+    /// rank of each path named.
+    fn holds(&mut self) -> Result<Vec<u32>, Refused> {
+        let block = self.block;
+        let rank = |path: &[Site]| rank_at(block, path).map_err(|wrong| (None, wrong));
+        for &(site, raised) in block.levels().ranks() {
+            let path = sites_of(block, site).map_err(|wrong| (None, wrong))?;
+            let node = self.node(path).map_err(|wrong| (None, wrong))?;
+            if raised < self.base[node as usize] {
+                return Err((None, Wrong::Level(Some(site))));
+            }
+        }
+        self.tie().map_err(|wrong| (None, wrong))?;
+        let mut next = 0;
+        while next < self.paths.len() {
+            let node = next;
+            next += 1;
+            let path = self.paths[node].clone();
+            if rank(&path)? <= self.base[node] {
+                continue;
+            }
+            let mut found = Vec::new();
+            leaving_below(block, &path, &mut |to, steps| {
+                found.push((to, steps));
+                Ok(())
+            })
+            .map_err(|wrong| (None, wrong))?;
+            for (to, steps) in found {
+                let to = match to {
+                    None => None,
+                    Some(to) => Some(self.node(to).map_err(|wrong| (None, wrong))?),
+                };
+                self.edge(Some(node as u32), steps, to, None)
+                    .map_err(|wrong| (None, wrong))?;
+            }
+            self.tie().map_err(|wrong| (None, wrong))?;
+        }
+        let ranks = self
+            .paths
+            .iter()
+            .map(|path| rank(path))
+            .collect::<Result<Vec<u32>, Refused>>()?;
+        let of = |node: Node| node.map_or(0, |node| ranks[node as usize]);
+        for (lower, leaving) in self.leaving.iter().enumerate() {
+            for &(upper, steps, at) in leaving {
+                if ranks[lower] + steps > of(upper) {
+                    return Err((at, Wrong::Level(Some(self.paths[lower][0]))));
+                }
+            }
+        }
+        for &(upper, steps, at) in &self.above_lowest {
+            if steps > ranks[upper as usize] {
+                return Err((Some(at), Wrong::Level(Some(self.paths[upper as usize][0]))));
+            }
+        }
+        Ok(ranks)
     }
 
     /// The sort of a `type` of the block `level` is, where it is one.
@@ -1190,44 +1313,78 @@ impl World<'_> {
 
 #[cfg(test)]
 mod tests {
-    use luminus_terms::{Block, TermBuilder};
+    use luminus_terms::{Block, Levels, Site, TermBuilder};
 
     use crate::world::Wrong;
-    use crate::{Verdict, admit_stating};
+    use crate::{Verdict, admit};
 
     /// `T: Type@high = Type@low`: the body, a sort, is a value of the sort
-    /// one level up, which must fit the declared one.
-    fn sort_in_sort(high_is_low: bool) -> Block {
+    /// one level up, which must fit the declared one. With the sites.
+    fn sort_in_sort(high_is_low: bool) -> (Block, Site, Site) {
         let mut builder = TermBuilder::new();
         let member = builder.reserve();
         let (high, low) = (builder.site(), builder.site());
+        let low = if high_is_low { high } else { low };
         let type_ = builder.sort(None, Some(high));
-        let body = builder.sort(None, Some(if high_is_low { high } else { low }));
+        let body = builder.sort(None, Some(low));
         builder.define(member, type_, body);
         builder.close_cycle(&[(member, &[], Box::default())]);
-        builder.freeze().unwrap()
+        (builder.freeze().unwrap(), high, low)
+    }
+
+    /// `block` stating `high` at `rank`.
+    fn stating(mut block: Block, high: Site, rank: u32) -> Block {
+        let places = super::places(&block);
+        block.set_levels(Levels::new(
+            Vec::new(),
+            vec![(high, rank)],
+            &[],
+            Vec::new(),
+            places,
+        ));
+        block
+    }
+
+    fn refused_for(block: &Block, wrong: fn(Wrong) -> bool) {
+        let verdict = admit(block);
+        assert!(
+            matches!(verdict, Verdict::Refused(fault) if wrong(fault.wrong)),
+            "{verdict:?}"
+        );
     }
 
     #[test]
     fn a_sort_fits_a_sort_its_table_raises() {
-        let mut block = sort_in_sort(false);
-        let (verdict, _, table) = admit_stating(&block);
-        assert_eq!(verdict, Verdict::Admitted);
-        table
-            .expect("an admitted block has a table")
-            .state(&mut block);
-        assert_eq!(block.levels().edges().len(), 1);
-        assert_eq!(block.levels().ranks().len(), 1);
+        let (block, high, _) = sort_in_sort(false);
+        assert_eq!(admit(&stating(block, high, 1)), Verdict::Admitted);
+    }
+
+    #[test]
+    fn a_rank_that_breaks_an_edge_is_refused() {
+        let (block, high, _) = sort_in_sort(false);
+        refused_for(&stating(block, high, 0), |wrong| {
+            matches!(wrong, Wrong::Level(_))
+        });
+        refused_for(&sort_in_sort(false).0, |wrong| {
+            matches!(wrong, Wrong::Level(_))
+        });
+    }
+
+    #[test]
+    fn the_ranks_a_block_written_by_hand_is_proposed_hold() {
+        let (mut block, ..) = sort_in_sort(false);
+        crate::with_levels(&mut block).expect("the block stands");
         assert_eq!(block.levels().ranks()[0].1, 1);
+        assert_eq!(admit(&block), Verdict::Admitted);
     }
 
     #[test]
     fn a_sort_in_itself_goes_up_a_level_around_a_cycle() {
-        let (verdict, _, table) = admit_stating(&sort_in_sort(true));
-        assert!(
-            matches!(verdict, Verdict::Refused(fault) if matches!(fault.wrong, Wrong::Level(_))),
-            "{verdict:?}"
-        );
-        assert!(table.is_none());
+        let (block, high, _) = sort_in_sort(true);
+        refused_for(&stating(block, high, 1), |wrong| {
+            matches!(wrong, Wrong::Level(_))
+        });
+        let (mut block, ..) = sort_in_sort(true);
+        assert!(crate::with_levels(&mut block).is_err());
     }
 }

@@ -424,7 +424,10 @@ mod tests {
         let body = builder.function(Kind::Erased, &written, body);
         builder.define(given, type_, body);
         builder.close_cycle(&[(given, &[], Box::default())]);
-        builder.freeze().unwrap()
+        let mut block = builder.freeze().unwrap();
+        // Refused, it stays with no table, which its check refuses again.
+        let _ = crate::with_levels(&mut block);
+        block
     }
 
     /// A proof that the type of a function is one with a mark that
@@ -462,7 +465,10 @@ mod tests {
         let body = builder.function(Kind::Erased, &written, body);
         builder.define(absurd, type_, body);
         builder.close_cycle(&[(absurd, &[], Box::default())]);
-        builder.freeze().unwrap()
+        let mut block = builder.freeze().unwrap();
+        // Refused, it stays with no table, which its check refuses again.
+        let _ = crate::with_levels(&mut block);
+        block
     }
 
     /// Two function types whose marks hold the values of a binder apart
@@ -526,7 +532,10 @@ mod tests {
         let body = builder.function(Kind::Erased, &written, body);
         builder.define(given, type_, body);
         builder.close_cycle(&[(given, &[], Box::default())]);
-        builder.freeze().unwrap()
+        let mut block = builder.freeze().unwrap();
+        // Refused, it stays with no table, which its check refuses again.
+        let _ = crate::with_levels(&mut block);
+        block
     }
 
     /// Two `match`es on one value are compared branch by branch, each

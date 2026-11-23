@@ -855,6 +855,15 @@ trait Writes {
 #[derive(Default)]
 pub struct WrittenSites(Map<Site, Site>);
 
+impl WrittenSites {
+    /// The site of the builder `site` of the store was written as, where
+    /// it was met.
+    #[must_use]
+    pub fn site(&self, site: Site) -> Option<Site> {
+        self.0.get(&site).copied()
+    }
+}
+
 /// A builder as the walk's target, with the sites of the store it has
 /// written.
 struct IntoBuilder<'a> {

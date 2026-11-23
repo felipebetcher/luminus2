@@ -128,7 +128,9 @@ pub fn admit(block: &Block) -> Verdict {
     admit_described(block).0
 }
 
-/// Whether `block` stands, and what its fault says written out.
+/// Whether `block` stands, and what its fault says written out: its
+/// terms, and the facts about levels they need against the ranks it
+/// states.
 #[must_use]
 pub fn admit_described(block: &Block) -> (Verdict, String) {
     let (verdict, described, _) = admit_stating(block);
@@ -136,17 +138,46 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
 }
 
 /// Whether `block` stands, what its fault says written out, and the table
-/// of its levels where it stands, for `Table::state` to write into it.
-///
-/// The check is one level of a walk: it runs in place where its thread
-/// has room, and on a stack of its own where it has none, so that each
-/// run of a rule, which nests on a walk of its own (`luminus_rules`,
-/// `runs.rs`), does not cross to another stack at each of its levels.
+/// of its levels where it stands: what its rules need of them, at the
+/// ranks it states, for `Table::state` to write into it.
 #[must_use]
 pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
+    admit_on_a_stack(block, false)
+}
+
+/// States in `block`, written by hand, the table of levels the least
+/// ranks give what its rules need, where it stands: whoever writes a
+/// block by hand proposes its table so, as the elaborator does for the
+/// blocks it writes (`table.rs`, `settle`).
+///
+/// # Errors
+///
+/// What the check says of a block that does not stand, which is left as
+/// it was.
+pub fn with_levels(block: &mut Block) -> Result<(), (Verdict, String)> {
+    match admit_on_a_stack(block, true) {
+        (Verdict::Admitted, _, Some(table)) => {
+            table.state(block);
+            Ok(())
+        }
+        (verdict, described, _) => Err((verdict, described)),
+    }
+}
+
+/// The check of `block`, which finds its ranks where `proposes`: one
+/// level of a walk, run in place where its thread has room, and on a
+/// stack of its own where it has none, so that each run of a rule, which
+/// nests on a walk of its own (`luminus_rules`, `runs.rs`), does not
+/// cross to another stack at each of its levels.
+fn admit_on_a_stack(block: &Block, proposes: bool) -> (Verdict, String, Option<Table>) {
     let stacks = Stacks::default();
     let mut stack = GrowingStack::new(stacks.first, stacks);
-    deeper(&mut stack, |stack| stack, |_| admit_with_room(block)).unwrap_or_else(|| {
+    deeper(
+        &mut stack,
+        |stack| stack,
+        |_| admit_with_room(block, proposes),
+    )
+    .unwrap_or_else(|| {
         (
             Verdict::Stopped,
             "no stack could be started".to_owned(),
@@ -159,14 +190,16 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
 /// the order of the source (`language/errors.md`, What a run reports): a
 /// block refused is checked again with its try in that order, which takes
 /// the same verdict, and its fault is what that check met.
-fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
+fn admit_with_room(block: &Block, proposes: bool) -> (Verdict, String, Option<Table>) {
     let start = std::time::Instant::now();
     let counted = luminus_structures::thread_counts();
-    let world = World::new(block, Order::Any);
-    let (mut said, counts, steps) = check(&world);
+    let world_in = |order| match proposes {
+        true => World::proposing(block, order),
+        false => World::new(block, order),
+    };
+    let (mut said, counts, steps) = check(&world_in(Order::Any));
     if let Verdict::Refused(_) = said.0 {
-        let in_order = World::new(block, Order::Source);
-        said = match check(&in_order).0 {
+        said = match check(&world_in(Order::Source)).0 {
             refused @ (Verdict::Refused(_), _, _) => refused,
             (other, described, _) => (
                 Verdict::Stopped,
@@ -181,7 +214,8 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     said
 }
 
-/// What the machine says of the block, with the counts of its run.
+/// What the machine says of the block, and the table its try read, with
+/// the counts of its run.
 fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
     let block = world.admitting();
     let mut machine = Machine::conduct(language(), world, &[asked(block)]);

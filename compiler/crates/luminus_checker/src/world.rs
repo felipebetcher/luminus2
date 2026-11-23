@@ -30,6 +30,19 @@ pub type KindSite = (
     luminus_terms::SourcePlace,
 );
 
+/// What the try of a block is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Role {
+    /// A block handed in, its terms and its table of levels written: the
+    /// try checks them (`AdmitBlock`).
+    Checks,
+    /// A block written by hand, with no table: the try checks its terms
+    /// and finds the least ranks (`AdmitBlock`).
+    Proposes,
+    /// The block the elaborator writes as its try runs (`ElaborateBlock`).
+    Elaborates,
+}
+
 /// The block in work, and what the rules share.
 pub struct World<'b> {
     /// The members of the block in work, their names, sites and imports.
@@ -49,9 +62,8 @@ pub struct World<'b> {
     /// declarations of a `type` that lacks constructors
     /// (`World::declaring`).
     last_constructor: Option<(Member, luminus_terms::Written)>,
-    /// Whether the block's question is the checker's or the elaborator's:
-    /// the block's facts are its.
-    elaborating: bool,
+    /// What the block's try is for: the block's facts are its question's.
+    role: Role,
     pub(crate) store: Store,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
@@ -130,7 +142,20 @@ impl<'b> World<'b> {
     /// The world of a block whose terms are all written: each member's
     /// declaration is the block's.
     pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        let world = World::made(block, order, false);
+        World::of_written(block, order, Role::Checks)
+    }
+
+    /// The world of a block written by hand, which no elaborator hands in
+    /// with its table of levels: its try finds the least ranks
+    /// (`crate::with_levels`).
+    pub fn proposing(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
+        World::of_written(block, order, Role::Proposes)
+    }
+
+    /// The world of a block whose terms are all written, its try for
+    /// `role`.
+    fn of_written(block: &'b Block, order: luminus_rules::Order, role: Role) -> World<'b> {
+        let world = World::made(block, order, role);
         for member in block.members() {
             if let Some(declaration) = block.declaration(member) {
                 world
@@ -146,13 +171,12 @@ impl<'b> World<'b> {
     /// (`member_facts.rs`): the elaborator's, whose block's question is
     /// `ElaborateBlock`.
     pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::made(block, order, true)
+        World::made(block, order, Role::Elaborates)
     }
 
-    /// The world of a block, whose question is the elaborator's where
-    /// `elaborating`: what it reads as it is made (the rules of
-    /// computation) is read as the block in work is.
-    fn made(block: &'b Block, order: luminus_rules::Order, elaborating: bool) -> World<'b> {
+    /// The world of a block, its try for `role`: what it reads as it is
+    /// made (the rules of computation) is read as the block in work is.
+    fn made(block: &'b Block, order: luminus_rules::Order, role: Role) -> World<'b> {
         let frozen = crate::sources::Frozen::of(block);
         let last_constructor = frozen
             .members()
@@ -162,7 +186,7 @@ impl<'b> World<'b> {
         let mut world = World {
             block: frozen,
             last_constructor,
-            elaborating,
+            role,
             declarations: Filled::new(),
             told_members: Interned::new(),
             order,
@@ -233,7 +257,7 @@ impl<'b> World<'b> {
 
     /// Whether the block's question is the elaborator's.
     pub(crate) fn elaborating(&self) -> bool {
-        self.elaborating
+        self.role == Role::Elaborates
     }
 
     /// The store of terms that grows, where the terms that may mention a
@@ -249,7 +273,10 @@ impl<'b> World<'b> {
 
     /// The question of the block in work.
     pub(crate) fn admitting(&self) -> crate::features::block::AdmitBlock {
-        crate::features::block::AdmitBlock(self.order)
+        crate::features::block::AdmitBlock {
+            order: self.order,
+            proposes: self.role == Role::Proposes,
+        }
     }
 
     pub(crate) fn context(&self, context: Context) -> Option<&ContextNode> {

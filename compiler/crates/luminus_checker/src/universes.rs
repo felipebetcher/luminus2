@@ -226,7 +226,7 @@ pub(crate) fn block_at<'b>(block: Frozen<'b>, site: Site) -> Result<(Frozen<'b>,
 /// The path a site of a block is: the sites of the mentions it stands
 /// under, then the site read there. `Malformed` for a path that stands
 /// under itself, longer than the sites the block has.
-fn sites_of(block: Frozen<'_>, mut site: Site) -> Result<Vec<Site>, Wrong> {
+pub(crate) fn sites_of(block: Frozen<'_>, mut site: Site) -> Result<Vec<Site>, Wrong> {
     let mut sites = Vec::new();
     let most = block.sites() as usize;
     while let Some((parent, inner)) = block.of_site(site).path {

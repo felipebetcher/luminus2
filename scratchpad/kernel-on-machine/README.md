@@ -58,18 +58,21 @@ takes the round whole.
   `features/conversion.rs`; one conversion, which reads the class of a
   type in place where two marks differ. A feature talks to another by its
   questions alone, which the CLI's structure test holds
-  (`features/mod.rs`). It reads nothing the old kernel writes: the
-  table of the block's levels is its own, found from what its rules
-  told, a fact of the engine read whole (`table.rs`). What it trusts of a block: of the names it states it
+  (`features/mod.rs`). Of the table of the block's levels it searches
+  nothing: what its rules told, a fact of the engine read whole, is
+  checked against the table the block states, by lookups (`table.rs`,
+  `check`); the elaborator, which hands the block in, finds the ranks.
+  What it trusts of a block: of the names it states it
   knows, the laws of arithmetic and fractions and some properties of
   types (`features/known.rs`); that a rule of computation it states ends
   and joins (below).
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` (or `net=oracle`, the mutants) writes a line
-  for each block admitted, what the kernel and the checker said. With
+  for each block admitted, what the kernel and the checker said; the
+  checker checks the ranks the kernel wrote. With
   `LUMINUS_MEASURE_TABLE` set, a block the checker admits keeps the
-  checker's table of levels, so the blocks after it, in both, read the
-  checker's. The checker writes a line of its own for each block it
+  checker's table of levels, what its rules need at those ranks, so the
+  blocks after it, in both, read the checker's. The checker writes a line of its own for each block it
   checks, what its work cost (`luminus_checker/src/measure.rs`).
   - Programs, 29012 blocks (a few fewer in some runs, as the harness
     shares the library): 28952 admitted by both, 60 refused by both,

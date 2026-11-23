@@ -199,18 +199,21 @@ fn conducted(
         Ending::Stopped => return stopped(CoreSaid::Bounded),
         Ending::Done => {}
     }
-    let said = match machine.verdict(asked(question)) {
-        Some(Ok(answer)) => world
-            .world()
-            .members_said(luminus_checker::Elaborated::of(answer))
-            .to_vec(),
+    let elaborated = match machine.verdict(asked(question)) {
+        Some(Ok(answer)) => luminus_checker::Elaborated::of(answer),
         Some(Err(refusal)) => {
             return stopped(CoreSaid::Stopped(said_of(refusal, &world).describe()));
         }
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
+    let said = world.world().members_said(elaborated).to_vec();
     let kinds = kinds_found(&machine);
-    let frozen = freeze(&world, (frame, &bodies(&machine, &world), &kinds), order);
+    let levels = world.world().elaborated_levels(elaborated);
+    let frozen = freeze(
+        &world,
+        (frame, &bodies(&machine, &world), &kinds, levels),
+        order,
+    );
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
@@ -371,11 +374,17 @@ fn wrong_name(wrong: Wrong) -> String {
 }
 
 /// The block the core froze: each member's declaration as its fact holds
-/// it, `bodies`, written into a builder laid as the frame is; none where a
-/// member has none.
+/// it, `bodies`, written into a builder laid as the frame is, with the
+/// table of its levels the block's end settled; none where a member has
+/// none, or the levels did not settle.
 fn freeze(
     world: &Elaborating<'_>,
-    (frame, bodies, kinds): (&Frame, &[Option<Declaration>], &KindsFound),
+    (frame, bodies, kinds, levels): (
+        &Frame,
+        &[Option<Declaration>],
+        &KindsFound,
+        Option<&luminus_checker::Table>,
+    ),
     order: &dyn Fn(u32) -> Vec<Measure>,
 ) -> Option<Block> {
     let growing = world.world().growing();
@@ -470,7 +479,13 @@ fn freeze(
             builder.close_cycle(&cycle);
         }
     }
-    builder.freeze().ok()
+    let (mut block, frozen) = builder.freeze_with_sites().ok()?;
+    // The ranks of the levels the block's end settled, the choice the
+    // block is handed in with, each site of the store as freezing wrote
+    // it, through the builder's; the rest of the table its check derives.
+    let written = |site: luminus_terms::Site| frozen.get(sites.site(site)?.index()).copied()?;
+    levels?.ranks().state_written(&mut block, &written);
+    Some(block)
 }
 
 /// The first node where the declarations of `member` in two blocks laid

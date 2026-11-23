@@ -45,20 +45,25 @@ use crate::world::{Asked, Clock, Context, Standing, WholeIs, Wrong};
 pub struct Blocks;
 impl Feature for Blocks {}
 
-/// The block in work, with the order its try takes its steps in.
+/// The block in work, with the order its try takes its steps in, and
+/// whether its try finds the ranks of its levels, for a block written by
+/// hand, or checks those it states (`World::proposing`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct AdmitBlock(pub(crate) Order);
+pub struct AdmitBlock {
+    pub(crate) order: Order,
+    pub(crate) proposes: bool,
+}
 
 impl Value for AdmitBlock {
     fn id(self) -> ValueId {
-        (self.0 == Order::Source).id()
+        (self.order == Order::Source, self.proposes).id()
     }
     fn of(id: ValueId) -> AdmitBlock {
-        AdmitBlock(if bool::of(id) {
-            Order::Source
-        } else {
-            Order::Any
-        })
+        let (in_order, proposes) = <(bool, bool)>::of(id);
+        AdmitBlock {
+            order: if in_order { Order::Source } else { Order::Any },
+            proposes,
+        }
     }
 }
 
@@ -67,7 +72,7 @@ impl Question for AdmitBlock {
     type Owner = Blocks;
     const BLOCK: bool = true;
     fn order(self) -> Order {
-        self.0
+        self.order
     }
     fn join(self, first: Settled, second: Settled) -> Option<Settled> {
         (first == second).then_some(first)
@@ -137,6 +142,13 @@ impl World<'_> {
             self.elaborations
                 .intern((said, levels.map(|levels| levels.0))),
         )
+    }
+
+    /// The table of the levels the elaborator's block settled, where they
+    /// settle (`levels_settled`), for freezing to state.
+    pub fn elaborated_levels(&self, elaborated: Elaborated) -> Option<&Table> {
+        let levels = self.elaborations.get(elaborated.0).1?;
+        Some(self.tables.get(levels))
     }
 
     /// Each member's refusal, where it has one, in the order of the text.
@@ -294,7 +306,10 @@ impl Question for Define {
 
 /// The block in its try, the space where its own facts are told.
 #[waits]
-pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result<Settled, Refusal> {
+pub(crate) fn admit_block<'w, 'b>(
+    question: AdmitBlock,
+    world: &'w World<'b>,
+) -> Result<Settled, Refusal> {
     if let Err(wrong) = world.rules {
         return Err(world.block_fault(None, wrong));
     }
@@ -313,7 +328,10 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
     ask(ends).await?;
     let told: ToldSet = final_value(world.levels_fact()).await;
-    settle(world, told).await
+    match question.proposes {
+        true => settle(world, told).await,
+        false => checked(world, told).await,
+    }
 }
 
 /// What a block asks once its members stand, of the members that stood,
@@ -422,15 +440,13 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     Ok(())
 }
 
-/// The table of the block's levels, found from what its rules told of
-/// them (`told`, the block's `LevelsTold` read whole), or the fault that
-/// refuses the block.
+/// The table of the block's levels the elaborator hands the block in
+/// with, found from what its rules told of them (`told`, the block's
+/// `LevelsTold` read whole), or the fault that refuses the block. The
+/// kinds its sites found are checked first against what each comparison
+/// inside a member needed of them.
 #[waits]
-pub fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
-    // What comparisons inside the members needed of the kinds at the
-    // block's sites, each checked against the kind found where the block
-    // is whole, in the order of what was told: the first that fails is the
-    // fault, the same in every order.
+fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
     let items = luminus_rules::Array::of(told.items(world), world);
     for index in luminus_rules::indices(0..items.len()) {
         let item = items.read(world)[index];
@@ -450,10 +466,30 @@ pub fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Re
         }
     }
     let definable = table::formers_definable(world, Ends(())).await?;
-    match table::settle(world, told, definable.read(world)) {
-        Ok(table) => Ok(Settled(world.tables.intern(table))),
-        Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),
-        Err((None, wrong)) => Err(world.block_fault(None, wrong)),
+    table::settle(world, told, definable.read(world))
+        .map(|table| Settled(world.tables.intern(table)))
+        .map_err(|refused| world.levels_refused(refused))
+}
+
+/// The table the block in work states, as what its rules told of its
+/// levels (`told`) reads it, where it holds all of it; or the fault that
+/// refuses the block.
+#[waits]
+fn checked<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
+    let definable = table::formers_definable(world, Ends(())).await?;
+    table::check(world, told, definable.read(world))
+        .map(|table| Settled(world.tables.intern(table)))
+        .map_err(|refused| world.levels_refused(refused))
+}
+
+impl World<'_> {
+    /// The refusal of a fault of the block's levels: the question's that
+    /// needed the fact, or the block's.
+    fn levels_refused(&self, (at, wrong): table::Refused) -> Refusal {
+        match at {
+            Some(at) => self.blamed(at, wrong),
+            None => self.block_fault(None, wrong),
+        }
     }
 }
 
