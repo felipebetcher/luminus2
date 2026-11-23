@@ -91,6 +91,20 @@
    - A code the language reads as `AnyFilled` is a read of whether any
      of the holes it names has a head: it goes on once one has, and says
      none; it waits on each.
+   - A code the language reads as `Settled` is a read of the value a hole
+     is settled at. The language's equation may take two values that are
+     not one term as one, as conversion takes two terms that compute to
+     one value: then the hole is bound to the first told, which follows
+     the order, and the other is kept only as the equation posted. So the
+     values a hole is told only grow, as a fact read whole does, and are
+     read as one: once nothing in the group whose frame made the hole can
+     move, the group answers the read with the least, by the language's
+     order on values (`before`, what a value holds), of the values the
+     equations on its line hold equal to the one the hole leads to
+     (`settled_value`). It is frozen with the facts read whole: a write
+     after that moves it is the same fault of the rules
+     (`moved_frozen`). Read so, a hole two orders told two values is
+     read alike (the holes' programs S1 to S3).
    - A check is a task of its own, beside the rule that made it. A check
      of a later stage is an item, chosen later by the attempt it was made
      in (a round's items by the attempt around it, a block's with no try
@@ -333,9 +347,11 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
 
 (* How the machine reads the code of a question: as a question a rule
    answers; as an action, which is posted, runs once in the group it is
-   posted in and in each group inside, and keeps no answer; or as the read
-   whether any of the holes it names is filled, which says none of them. *)
-Inductive role := Question | Action | AnyFilled.
+   posted in and in each group inside, and keeps no answer; as the read
+   whether any of the holes it names is filled, which says none of them;
+   or as the read of the value a hole is settled at, which the group that
+   made it answers once nothing in it can move (`settled_at`). *)
+Inductive role := Question | Action | AnyFilled | Settled.
 
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -351,6 +367,10 @@ Variable declare : nat -> declared.
    heads are apart (the checker's conversion, run as a rule). *)
 Variable equate : nat -> nat -> prog.
 Variable role_of : nat -> role.
+(* The language's order on values, by what they hold: of the values a
+   hole is told that its equations accept as one, the least is the one it
+   is settled at. *)
+Variable before : nat -> nat -> bool.
 
 (* The one refusal a failed or stuck group gives. *)
 Definition taken_back := conflicted.
@@ -507,18 +527,6 @@ Definition seen (m : machine) (t : task) (f : nat) : option nat :=
    nothing was, the value it starts from. *)
 Definition held_whole (m : machine) g (c : nat) : option nat :=
   match held m g c with Some v => Some v | None => whole c end.
-
-(* A fact a group froze that it no longer sees at the value it froze: a
-   write moved it. The group, the fact, and the group whose layer holds
-   what moved it. *)
-Definition moved_frozen (m : machine) : option (list nat * nat * list nat) :=
-  match List.find (fun e => let '(y, (f, v)) := e in negb (match held_whole m y f with Some w => Nat.eqb w v | None => false end))
-                  (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups m)) with
-  | Some (y, (f, v)) =>
-      let above x := match find (layer_of m x) f with Some w => negb (at_least improve f w v) | None => false end in
-      Some (y, f, hd y (filter above (chain m y)))
-  | None => None
-  end.
 
 (* The run ends at a fault of the rules: nothing is left to step but Root
    as it stands, and the log says what was fed back. *)
@@ -814,6 +822,35 @@ Definition hole_waits (m : machine) g (x v : nat) : list nat :=
   | Same | Apart => [hole_key x]
   | Unsettled hs => map hole_key hs
   | Short => []
+  end.
+
+(* The values the equations of [g]'s view hold equal to [v]: [v], and
+   each value reached from it through an equation posted on [g]'s line,
+   which the language's rule accepted as one where it ran. *)
+Fixpoint equal_through (fuel : nat) (eqs : list (nat * nat)) (seen : list nat) : list nat :=
+  match fuel with
+  | 0 => seen
+  | S n =>
+      let next := flat_map (fun e => let '(a, b) := e in
+                                     if existsb (Nat.eqb a) seen && negb (existsb (Nat.eqb b) seen) then [b]
+                                     else if existsb (Nat.eqb b) seen && negb (existsb (Nat.eqb a) seen) then [a]
+                                     else []) eqs in
+      match next with [] => seen | _ => equal_through n eqs (nodup Nat.eq_dec (next ++ seen)) end
+  end.
+Definition equations_of (m : machine) g : list (nat * nat) :=
+  flat_map (fun h => flat_map (fun a => match a with Equated x y => [(x, y)] | Acted _ _ => [] end) (posted_of m h)) (chain m g).
+(* The value [g] settles hole [x] at: of the values its view holds equal
+   to the value [x] leads to, the least by the language's order; none
+   where [x] leads to no value. *)
+Definition settled_value (m : machine) g (x : nat) : option nat :=
+  match resolve (store_at m g) (Of_hole x) with
+  | At_hole _ => None
+  | At_term w _ _ =>
+      let eqs := equations_of m g in
+      match equal_through (S (length eqs)) eqs [w] with
+      | [] => None
+      | v :: vs => Some (fold_left (fun least u => if before u least then u else least) vs v)
+      end
   end.
 
 (* The questions open around a task of [g] that works for no question:
@@ -1205,6 +1242,9 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
              none *)
           if existsb (fun x => is_hole x && match hole_head m g x with Some _ => true | None => false end) us
           then Some (replace m i [stays t (k (Ok 0))]) else None
+      (* the read of a settled value is answered by a step of a settled
+         group (`freeze`) *)
+      | Settled => None
       | _ =>
           (* a question of a later stage is not asked, but by its own check *)
           let checking := match stack t with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end in
@@ -1305,7 +1345,7 @@ Definition waits_on (m : machine) (t : task) : list nat :=
   | Ask (Final (Made x)) _ => [final_waits m (group_of t) x]
   | Ask (Ruled q us) _ =>
       match role_of q with
-      | AnyFilled => map (final_waits m (group_of t)) (filter is_hole us)
+      | AnyFilled | Settled => map (final_waits m (group_of t)) (filter is_hole us)
       | _ => [0]
       end
   | Ask (AtLeast f _) _ | Ask (Final f) _ => [fact_code f]
@@ -1414,7 +1454,11 @@ Definition waited (m : machine) g : list (nat * met) :=
                      | _, _ => [] end) (filter (fun h => within m (gid h) g) (groups m)).
 
 (* The fact read whole that [t], inside [g], waits to read, where [g] can
-   freeze it: it is told on [g]'s line to its frame. *)
+   freeze it: it is told on [g]'s line to its frame; or the hole whose
+   settled value it waits to read, where [g]'s frame made it and [g]'s
+   view leads it to a value. A hole's values only grow, as a fact read
+   whole does: the values its equations hold equal, read once nothing in
+   the group can move (`settled_value`). *)
 Definition reads_whole (m : machine) g (t : task) : option nat :=
   match prog_of t with
   | Ask (Final f) _ => let c := fact_code f in
@@ -1422,6 +1466,13 @@ Definition reads_whole (m : machine) g (t : task) : option nat :=
                        | Some _ => if within m (group_of t) g && made_here m g c then Some c else None
                        | None => None
                        end
+  | Ask (Ruled q [x]) _ =>
+      match role_of q with
+      | Settled => if is_hole x && within m (group_of t) g && made_here m g (hole_key x)
+                      && match settled_value m g x with Some _ => true | None => false end
+                   then Some (hole_key x) else None
+      | _ => None
+      end
   | _ => None
   end.
 
@@ -1433,15 +1484,28 @@ Definition to_freeze (m : machine) g : option nat :=
   | cs => Some (list_max cs)
   end.
 
+(* What [y] holds now of what it froze: a fact read whole, or the value
+   it settles a hole at. *)
+Definition frozen_now (m : machine) y (f : nat) : option nat :=
+  match fact_of_code f with
+  | Made x => if is_hole x then settled_value m y x else held_whole m y f
+  | Owned _ _ => held_whole m y f
+  end.
+
 (* [g] freezes [c] at what it holds of it, and every task inside [g] that
    waits to read [c] reads that value. *)
 Definition answered (m : machine) g (c v : nat) (t : task) : task :=
   match prog_of t with
   | Ask (Final f) k => if within m (group_of t) g && Nat.eqb (fact_code f) c then stays t (k (Ok v)) else t
+  | Ask (Ruled q [x]) k =>
+      match role_of q with
+      | Settled => if within m (group_of t) g && Nat.eqb (hole_key x) c then stays t (k (Ok v)) else t
+      | _ => t
+      end
   | _ => t
   end.
 Definition freeze (m : machine) g (c : nat) :=
-  match find_group m g, held_whole m g c with
+  match find_group m g, frozen_now m g c with
   | Some h, Some v =>
       let m1 := set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h) (posted h)) in
       with_tasks m1 (map (answered m g c v) (tasks m1))
@@ -1539,6 +1603,19 @@ Fixpoint refuted (fuel : nat) (m : machine) : machine :=
            end
   end.
 Definition step_ends (m : machine) := refuted (all_groups m) m.
+
+(* A fact a group froze that it no longer sees at the value it froze, or
+   a hole it settled that it no longer reads at the value it settled it
+   at: a write moved it. The group, the fact, and the group whose layer
+   holds what moved it. *)
+Definition moved_frozen (m : machine) : option (list nat * nat * list nat) :=
+  match List.find (fun e => let '(y, (f, v)) := e in negb (match frozen_now m y f with Some w => Nat.eqb w v | None => false end))
+                  (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups m)) with
+  | Some (y, (f, v)) =>
+      let above x := match find (layer_of m x) f with Some w => negb (at_least improve f w v) | None => false end in
+      Some (y, f, hd y (filter above (chain m y)))
+  | None => None
+  end.
 
 Definition enabled (m : machine) : list machine :=
   match moved_frozen m with Some (y, f, x) => [faulted m (FedBack f y x)] | None =>

@@ -158,7 +158,18 @@ let meaning (m : machine) g =
     | _ -> None in
   let pending = List.filter_map (fun (t : task0) -> if equating t && List.mem t.group_of chain then Some (tells t t.place_of [] t.prog_of) else None) m.tasks in
   if List.mem None pending then None else
-  let eqs = List.concat_map (fun h -> Engine.bindings (Engine.layer_of m h)) chain @ List.concat_map Option.get pending in
+  (* a value is read as the least of those the equations posted on the
+     chain hold equal to it (Machine.v `settled_value`): two values the
+     language's equation took as one are one *)
+  let posted = List.concat_map (fun h -> List.filter_map (function Equated (a, b) -> Some (a, b) | Acted _ -> None)
+                                         (Engine.posted_of m h)) chain in
+  let rec closure seen =
+    let next = List.filter_map (fun (a, b) -> if List.mem a seen && not (List.mem b seen) then Some b
+                                 else if List.mem b seen && not (List.mem a seen) then Some a else None) posted in
+    if next = [] then seen else closure (List.sort_uniq compare (next @ seen)) in
+  let least v = List.fold_left (fun l u -> if before u l then u else l) v (closure [ v ]) in
+  let eqs = List.map (fun (x, v) -> (x, least v)) (List.concat_map (fun h -> Engine.bindings (Engine.layer_of m h)) chain)
+            @ List.concat_map Option.get pending in
   let s = Hashtbl.create 8 in
   let rec walk v = if Engine.is_hole v then (match Hashtbl.find_opt s v with Some w -> walk w | None -> v) else v in
   let rec occurs x v = let v = walk v in
@@ -208,7 +219,7 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
   let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m g in
-  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m g in
+  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
       let g = g.gid in
@@ -279,7 +290,7 @@ let labelled l (m : machine) =
       match Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
-      match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m h.gid with
+      match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m h.gid with
       | Some m' -> [ ("group: " ^ group_step_kind m h m', h.gid, m') ] | None -> []) m.groups in
   ts @ gs
 
@@ -289,7 +300,7 @@ let labelled l (m : machine) =
 let classes : (string * string * string, (int array * string option array)) Hashtbl.t = Hashtbl.create 64
 let classify l sys (m : machine) =
   let steps = labelled l m in
-  let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m' in
+  let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m' in
   let fp = fingerprint ~log:false ~alike:true in
   let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
   let arr = Array.of_list (List.combine steps here) in
@@ -312,7 +323,7 @@ let farther = Array.make 14 0
 let faulted_pairs = ref 0
 let check_confluence l sys m es =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
-  let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m in
+  let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m in
   let reach m' = fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
   let reached = List.map reach es in
   (* every machine within [k] steps of [m'], by fingerprint alike;
@@ -332,7 +343,7 @@ let check_confluence l sys m es =
         let pairs, fails, first = !confluence in
         (* a fault ends the run: a pair that reaches one, or a frozen fact
            moved, which only the fault follows, is quasi-confluent only *)
-        let faulty x = is_faulted x || Engine.moved_frozen l.improve l.whole x <> None in
+        let faulty x = is_faulted x || Engine.moved_frozen l.improve l.whole shape_of before x <> None in
         if faulty es_a.(i) || faulty es_a.(j) then incr faulted_pairs else begin
         let meet = List.exists (fun x -> List.mem x b) a || begin
           let rec find k = if k > 20 then 21 else
@@ -759,7 +770,7 @@ let rec checks_of ?l (m : machine) =
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
                not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
-                Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m x.gid = None) m.groups)) m.groups in
+                Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with
     | None -> true
     | Some l ->
@@ -824,32 +835,11 @@ let check_invariants ?l name (m : machine) =
    one more than a code as `(s A)`, so it reads the same whatever number
    the table gave it. *)
 let dump : out_channel option ref = ref None
-let rec tree v =
-  let code = Hashtbl.find_opt Codes.back in
-  let term v = Codes.parts v <> None in
-  if v >= Codes.term_base then
-    match Codes.parts v with
-    | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ tree a) args))
-    (* a few more than a term: terms are 16 apart *)
-    | None -> match List.find_opt (fun k -> term (v - k)) (List.init 15 (fun k -> k + 1)) with
-      | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (tree (v - k)) (List.init k Fun.id)
-      | None -> by_codes := true; Printf.sprintf "(raw %d)" v
-  else if v < Codes.offset then string_of_int v
-  else match code v with
-    (* a code is made after its parts; one that is not came from a value
-       that met a code by chance *)
-    | Some (a, b) when a >= v || b >= v -> by_codes := true; Printf.sprintf "(raw %d)" v
-    (* the run of an equation (Machine.v `act_run`): its two values in the
-       order of their text, as the machine orders them by codes the table
-       gave out *)
-    | Some (1, b) when code b <> None ->
-        let x, y = match code b with Some (x, y) -> tree x, tree y | None -> assert false in
-        Printf.sprintf "(p 1 (p %s %s))" (min x y) (max x y)
-    | Some (a, b) -> Printf.sprintf "(p %s %s)" (tree a) (tree b)
-    (* a few more than a code: codes are 16 apart *)
-    | None -> match List.find_opt (fun k -> code (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
-      | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (tree (v - k)) (List.init k Fun.id)
-      | None -> by_codes := true; Printf.sprintf "(raw %d)" v
+let tree v =
+  let written = content v in
+  let rec has i = i + 4 <= String.length written && (String.sub written i 4 = "(raw" || has (i + 1)) in
+  if has 0 then by_codes := true;
+  written
 let block_index k = List.find_opt (fun b -> block_key b = k) [0; 1; 2; 3]
 let dump_fact f = match fact_of_code f with
   | Owned (b, n) -> (match block_index b with Some i -> Printf.sprintf "(own %d %d)" i n | None -> Printf.sprintf "(own %s %d)" (tree b) n)
@@ -866,6 +856,7 @@ let sq = function
   | QDepth -> "depth" | QForce -> "force" | QValue -> "value" | QRuledIn k -> Printf.sprintf "(ruled-in %d)" k
   | QRuledAt (k, l) -> Printf.sprintf "(ruled-at %d %d)" k l
   | QAnyFilled xs -> Printf.sprintf "(any-filled%s)" (String.concat "" (List.map (fun x -> " " ^ sv x) xs))
+  | QSettled x -> Printf.sprintf "(settled %s)" (sv x)
 let rec sp = function
   | PRet (Some v) -> Printf.sprintf "(ok %d)" v | PRet None -> "refused" | PRefuse d -> Printf.sprintf "(refuse %d)" d
   | PAsk (q, a, b) -> Printf.sprintf "(ask %s %s %s)" (sq q) (sp a) (sp b)
@@ -965,7 +956,7 @@ and explore_with l name sys blocks order start =
       | None ->
         Hashtbl.add seen k [];
         check_invariants ~l name m;
-        let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m in
+        let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before m in
         let reached = match next with
           | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                   let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped;
@@ -991,7 +982,7 @@ and explore_with l name sys blocks order start =
 let run_m sys blocks order start =
   let l = lang sys in
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of 100000 (fun _ -> 0) m0)
+  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before 100000 (fun _ -> 0) m0)
 
 (* ------------------------------------------------------------ the criteria *)
 
@@ -1462,6 +1453,9 @@ let ruled_at q l k no = ask (fun _ -> QRuledAt (q, l)) k no
 (* Goes on once any of [xs] is filled; it says none. *)
 let any_filled (xs : named list) (k : built) : built =
   ask (fun d -> QAnyFilled (List.map (fun x -> x d) xs)) (fun _ -> k) refuse_of
+(* The value [x] is settled at, once nothing in the group that made it can
+   move. *)
+let settled_at (x : named) k = ask (fun d -> QSettled (x d)) k refuse_of
 let rec holes n k = if n = 0 then k [] else ask (fun _ -> QHole) (fun h -> holes (n - 1) (fun hs -> k (h :: hs))) refuse_of
 (* The [n] holes given in slot 0 of the scope: the parts of the term there. *)
 let given n (k : named list -> built) : built = fun d ->
@@ -1532,6 +1526,20 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
          let a = List.nth hs 0 and x = List.nth hs 1 in
          attempt (tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0))) (fun _ -> head x ret) (fun _ -> retn 99)));
       (24, on (fun a x _ -> tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0)))) ], Answers 3;
+    "S1. a hole told next(3) and 4, one number, is settled at the least of the two by their texts, next(3)",
+    [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (21, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
+    "S2. the same in an attempt, whose group settles the hole it made",
+    [ (10, attempt (giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))))
+             ret (fun _ -> retn 99));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (21, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
+    "S3. Pair(next(3), ?b) and Pair(4, Nat): the equation takes them apart, ?b = Nat, and ?a is settled at the first",
+    [ (10, giving 2 [ 20; 21 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+         settled_at a (fun r -> same r (t pair [ t next [ lit 3 ]; b ]) (head b ret) (retn 2))));
+      (20, eq (fun a b _ -> tell a (t pair [ t next [ lit 3 ]; b ])));
+      (21, eq (fun a _ _ -> tell a (t pair [ lit 4; nat ]))) ], Answers 3;
     "F1. a read of whether ?a or ?b is filled goes on once a producer fills ?b",
     [ (10, giving 2 [ 20 ] (fun hs -> any_filled hs (head (List.nth hs 1) ret)));
       (20, eq (fun _ b _ -> tell b nat)) ], Answers 3;

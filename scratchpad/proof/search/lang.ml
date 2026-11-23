@@ -23,6 +23,7 @@ type question_e =
   | QRuledIn of int                     (* a question asked on the view of slot 0 *)
   | QRuledAt of int * int               (* a question asked on the view of the variable at a level *)
   | QAnyFilled of value list            (* whether any of the holes is filled (Machine.v, `AnyFilled`) *)
+  | QSettled of value                   (* the value a hole is settled at (Machine.v, `Settled`) *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -53,11 +54,12 @@ let block_key i = key_of (block_kind i) []
    are actions, posted once in a group and the groups inside it, and so is
    every code of a later stage, as only an action has one (1, 4, 30 and
    50 to 59, `declare` in wide.ml); 70 reads whether any of the holes it
-   names is filled. *)
+   names is filled; 71 the value a hole is settled at. *)
 let any_filled = 70
+let settled = 71
 let role_of k =
   if (k >= 50 && k < 70) || k = 1 || k = 4 || k = 30 then Action
-  else if k = any_filled then AnyFilled else Question
+  else if k = any_filled then AnyFilled else if k = settled then Settled else Question
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
@@ -77,10 +79,21 @@ let shape_of v =
    is told that hole. It reads no hole: what a hole holds the engine
    meets when the hole is told. *)
 let through = 6
+(* The head [next] computes: [next(n)] is [n + 1], so two values of it
+   that are not one term may be one number, as the language's conversion
+   takes two terms that compute to one value as one. *)
+let next = 5
+let rec number v =
+  if v < Codes.offset then Some v
+  else match shape_of v with
+    | Rigid (h, [ x ]) when h = next -> Option.map (fun n -> n + 1) (number x)
+    | _ -> None
 let equate a b =
   let rec go = function
     | [] -> Ret (Ok 0)
     | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when number a <> None && number b <> None ->
+        if number a = number b then go rest else Ret (Refused 1)
     | (a, b) :: rest when Engine.is_hole a -> Tell (Made a, b, go rest)
     | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
     | (a, b) :: rest -> (match shape_of a, shape_of b with
@@ -91,6 +104,34 @@ let equate a b =
         | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
         | _ -> Ret (Refused 1)) in
   go [ (a, b) ]
+(* A value as text, written as the corpus writes it (wide.ml, `tree`):
+   the language's order on values is the order of their texts, which
+   holds what they are and not when they were made. *)
+let rec content v =
+  let code v = Hashtbl.find_opt Codes.back v in
+  if v >= Codes.term_base then
+    match Codes.parts v with
+    | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ content a) args))
+    | None -> (match List.find_opt (fun k -> Codes.parts (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
+        | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
+        | None -> Printf.sprintf "(raw %d)" v)
+  else if v < Codes.offset then string_of_int v
+  else match code v with
+    (* a code is made after its parts; one that is not came from a value
+       that met a code by chance *)
+    | Some (a, b) when a >= v || b >= v -> Printf.sprintf "(raw %d)" v
+    (* the run of an equation (Machine.v `act_run`): its two values in the
+       order of their text, as the machine orders them by codes the table
+       gave out *)
+    | Some (1, b) when code b <> None ->
+        let x, y = match code b with Some (x, y) -> content x, content y | None -> assert false in
+        Printf.sprintf "(p 1 (p %s %s))" (min x y) (max x y)
+    | Some (a, b) -> Printf.sprintf "(p %s %s)" (content a) (content b)
+    | None -> (match List.find_opt (fun k -> code (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
+        | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
+        | None -> Printf.sprintf "(raw %d)" v)
+let before a b = String.compare (content a) (content b) < 0
+
 (* The cells a value mentions: a cell's name, or those of a term's
    arguments. *)
 let rec cells_of v =
@@ -114,6 +155,7 @@ let question env = function
   | QRuledIn k -> Ruled (k, [0])
   | QRuledAt (k, l) -> Ruled (k, [l])
   | QAnyFilled xs -> Ruled (any_filled, List.map (value env) xs)
+  | QSettled x -> Ruled (settled, [ value env x ])
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -160,6 +202,7 @@ let pq = function
   | QDepth -> "Depth" | QForce -> "InForce 0" | QValue -> "ValueAt 0" | QRuledIn k -> Printf.sprintf "q%d [slot 0]" k
   | QRuledAt (k, l) -> Printf.sprintf "q%d [slot %d]" k l
   | QAnyFilled xs -> Printf.sprintf "AnyFilled [%s]" (String.concat ", " (List.map pv xs))
+  | QSettled x -> "Settled " ^ pv x
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"
