@@ -81,7 +81,7 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     fault: Option<Fault>,
     /// Where the tasks that may step are taken in a drawn order, the state
     /// of the draw.
-    drawn: Option<u64>,
+    drawn: Option<Drawn>,
     /// The spaces opened in the order of the source, each with when it was
     /// made; one gone is passed over and dropped where they are read.
     in_order: Vec<(SpaceId, u64)>,
@@ -132,6 +132,25 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     born: u64,
     steps: u64,
     counts: Counts,
+}
+
+/// The draw of an order from a seed. Xorshift's one bad state is zero, so
+/// the state is the seed with its lowest bit set, and an even seed draws
+/// the mirror of what the odd seed after it draws: each seed is one pair
+/// of the two, an odd seed's order is the xorshift of the seed itself.
+#[derive(Clone, Copy, Debug)]
+struct Drawn {
+    state: u64,
+    mirrored: bool,
+}
+
+impl Drawn {
+    fn of(seed: u64) -> Drawn {
+        Drawn {
+            state: seed | 1,
+            mirrored: seed & 1 == 0,
+        }
+    }
 }
 
 /// The next step in the order of the source: of the task at the earliest
@@ -333,7 +352,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// takes any step enabled, and every order ends alike: a test runs a
     /// program in many.
     pub fn draw_order(&mut self, seed: u64) {
-        self.drawn = Some(seed | 1);
+        self.drawn = Some(Drawn::of(seed));
     }
 
     fn next_runnable(&mut self) -> Option<TaskId> {
@@ -512,12 +531,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A number below `count` drawn from the order's seed, where the order
     /// is drawn.
     pub(crate) fn draw(&mut self, count: u64) -> Option<u64> {
-        let state = self.drawn.as_mut()?;
+        let drawn = self.drawn.as_mut()?;
+        let state = &mut drawn.state;
         // xorshift64 (Marsaglia, 2003).
         *state ^= *state << 13;
         *state ^= *state >> 7;
         *state ^= *state << 17;
-        Some(*state % count)
+        let number = *state % count;
+        Some(match drawn.mirrored {
+            false => number,
+            true => count - 1 - number,
+        })
     }
 
     /// A task off the queue steps while it can, up to `QUANTUM` steps, and
