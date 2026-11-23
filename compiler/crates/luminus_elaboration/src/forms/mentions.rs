@@ -118,7 +118,8 @@ impl<'b> Elaborating<'b> {
 /// The name a statement defines.
 fn named_as(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
     match statement.statement(statement.root()) {
-        luminus_syntax::StatementForm::Definition { name, .. } => Some(statement.token_text(name)),
+        luminus_syntax::StatementForm::Definition { name, .. }
+        | luminus_syntax::StatementForm::External { name, .. } => Some(statement.token_text(name)),
         _ => None,
     }
 }

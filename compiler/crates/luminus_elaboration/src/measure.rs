@@ -381,6 +381,16 @@ fn freeze(
                 let type_ = write((&mut builder, &mut sites), type_)?;
                 builder.constructor(member, former, type_);
             }
+            Declaration::External {
+                type_,
+                mark,
+                variadic,
+                polarities,
+                depth,
+            } => {
+                let type_ = write((&mut builder, &mut sites), type_)?;
+                builder.external_held(member, type_, mark, variadic, polarities, depth);
+            }
             _ => {}
         }
     }
@@ -449,6 +459,32 @@ fn parted(left: &Block, right: &Block, member: Member) -> Option<String> {
         ) => vec![("type", a, c), ("body", b, d)],
         (Declaration::Former { type_: a, .. }, Declaration::Former { type_: c, .. })
         | (Declaration::Constructor { type_: a, .. }, Declaration::Constructor { type_: c, .. }) => {
+            vec![("type", a, c)]
+        }
+        (
+            Declaration::External {
+                type_: a,
+                mark,
+                variadic,
+                polarities,
+                depth,
+            },
+            Declaration::External {
+                type_: c,
+                mark: other_mark,
+                variadic: other_variadic,
+                polarities: other_polarities,
+                depth: other_depth,
+            },
+        ) => {
+            if (mark, variadic, polarities, depth)
+                != (other_mark, other_variadic, other_polarities, other_depth)
+            {
+                return Some(format!(
+                    "member {}: what the declaration states",
+                    member.index()
+                ));
+            }
             vec![("type", a, c)]
         }
         _ => {

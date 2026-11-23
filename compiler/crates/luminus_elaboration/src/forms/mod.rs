@@ -360,13 +360,16 @@ pub(crate) fn binders<'w, 'b>(
     let (mut scope, mut locals) = (scope, locals);
     for index in luminus_rules::indices(0..nodes.len()) {
         let node = nodes.read(world)[index];
-        let luminus_syntax::BinderForm::Binder {
-            name,
-            declared_type,
-            default,
-        } = at.statement.binder(node)
-        else {
-            return Err(at.fault(world, Wrong::Unwritten("a binder given back or variadic")));
+        let (name, declared_type, default) = match at.statement.binder(node) {
+            luminus_syntax::BinderForm::Binder {
+                name,
+                declared_type,
+                default,
+            } => (name, declared_type, default),
+            // `...` is no binder: the declaration of an `external` says
+            // where it stands, the one place the syntax lets it stand.
+            luminus_syntax::BinderForm::Variadic => continue,
+            _ => return Err(at.fault(world, Wrong::Unwritten("a binder given back"))),
         };
         let (mark, constant, declared_type) =
             marking(at.statement, declared_type).of_binder(declared_type);

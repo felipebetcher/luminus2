@@ -43,6 +43,13 @@ nothing.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer.
+- **What a statement declares besides its type** (`Declaring`, `block.rs`)
+  is read from the syntax in its signature's attempt, so what does not fit
+  is the member's fault: the kind the frame lays, what its attributes give
+  (`attributes.rs`, one table: LUS1014, LUS1015, a `type`'s tag, a declared
+  former's polarities and depth), and of an `external` the mark before its
+  type and where `...` stands. `Declare` is asked of the term the type
+  hole stands for, so a refusal of it with no place stands at that node.
 - **A mark** is read in one place (`marks.rs`): what the prefixes at the
   head of a node say, by what they stand before. Every reader branches on
   that answer: a binder's class, a sort's, a function's kind, a `type`'s

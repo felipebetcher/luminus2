@@ -5,12 +5,13 @@
 //!
 //! - **The members.** A statement that defines a `type` gives its former,
 //!   then a constructor for each it writes, in the order of the text; any
-//!   other definition gives one member.
+//!   other definition gives one member, and so does an `external`.
 //! - **The clock.** A block of one statement lays it alone: a former and
-//!   its constructors each at a position of its own, a definition defined
-//!   and its cycle closed. A block of several, a cycle of the file, lays
-//!   its formers and constructors, then declares each definition ahead,
-//!   defines each, and closes their one cycle.
+//!   its constructors each at a position of its own, an `external`
+//!   declared, a definition defined and its cycle closed. A block of
+//!   several, a cycle of the file, lays its formers, constructors and
+//!   `external`s, then declares each definition ahead, defines each, and
+//!   closes their one cycle.
 //! - **Termination.** The list each definition of a cycle goes down by is
 //!   given by whoever makes the frame: it is found from the calls the
 //!   bodies make, which the syntax does not say.
@@ -57,6 +58,8 @@ pub struct Laid {
 pub enum Laying {
     /// A definition: its declared type and its value.
     Definition,
+    /// An `external`: a declared type and no body.
+    External,
     /// A `type`, the node it is written by, with as many parameters.
     Former { node: Node, parameters: u32 },
     /// The constructor `number` of `former`, written by `node`.
@@ -242,7 +245,10 @@ impl Frame {
                 }
                 None => members.push(Laid {
                     statement: index,
-                    kind: Laying::Definition,
+                    kind: match statement.statement(statement.root()) {
+                        StatementForm::External { .. } => Laying::External,
+                        _ => Laying::Definition,
+                    },
                 }),
             }
         }
@@ -257,6 +263,10 @@ impl Frame {
                 Laying::Constructor { former, .. } => {
                     let type_ = placeholder(&mut builder);
                     builder.constructor(member, former, type_);
+                }
+                Laying::External => {
+                    let type_ = placeholder(&mut builder);
+                    builder.external(member, type_);
                 }
                 Laying::Definition => {}
             }
@@ -316,7 +326,7 @@ impl Frame {
                             .or_insert(member);
                     }
                 }
-                Laying::Definition | Laying::Former { .. } => {
+                Laying::Definition | Laying::External | Laying::Former { .. } => {
                     named.entry(laid.statement).or_insert(member);
                 }
             }

@@ -51,11 +51,12 @@ use luminus_rules::{
     attempt_in, final_value, indices, owned, post, require, waits,
 };
 use luminus_structures::{Dictionary, Handle};
-use luminus_terms::{Declaration, Member, SourcePlace, Term};
+use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
 
-use luminus_syntax::{Expression, Node, Statement, StatementForm};
+use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm};
 
 use crate::Elaborating;
+use crate::attributes;
 use crate::frame::{Laid, Laying};
 use crate::holes::{Reading, Stands, TypeOfHole, made};
 use crate::marks::{Marking, marking};
@@ -310,7 +311,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
     // body too, and its type is that body's type.
     let signature = stands((member, acting), Run::Signature, world).await?;
     let told = match signature {
-        Ok(read) => Some((declared(laid.kind, read.term()), Source::Written)),
+        Ok(read) => Some((read.declared(), Source::Written)),
         Err(_) => None,
     };
     checker
@@ -340,7 +341,12 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 ),
             }
         }
-        (Ok(MemberRead::Signature { hole, type_: term }), Laying::Definition) => {
+        (
+            Ok(MemberRead::Signature {
+                hole, type_: term, ..
+            }),
+            Laying::Definition,
+        ) => {
             let run = Run::Body {
                 type_: hole,
                 signature: term,
@@ -356,7 +362,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 Err(refused) => (Some(Declaration::Declared { type_: term }), Some(refused)),
             }
         }
-        (Ok(read), kind) => (Some(declared(kind, read.term())), None),
+        (Ok(read), _) => (Some(read.declared()), None),
         (Err(refused), _) => (None, Some(refused)),
     };
     let told = told.map(|declaration| (declaration, Source::Written));
@@ -438,8 +444,13 @@ fn stands<'w, 'b>(
 /// it ends (`run_of`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum MemberRead {
-    /// A type written: the hole of its node, and its term.
-    Signature { hole: Cell, type_: Term },
+    /// A type written: the hole of its node, its term, and what the
+    /// statement declares besides.
+    Signature {
+        hole: Cell,
+        type_: Term,
+        declaring: Declaring,
+    },
     /// A type found from the body: the type, and the body.
     Inferred { type_: Term, body: Term },
     /// A body.
@@ -452,6 +463,18 @@ impl MemberRead {
         match self {
             MemberRead::Signature { type_, .. } | MemberRead::Inferred { type_, .. } => type_,
             MemberRead::Body(body) => body,
+        }
+    }
+
+    /// What a signature's attempt read declares, with no body.
+    fn declared(self) -> Declaration {
+        match self {
+            MemberRead::Signature {
+                type_, declaring, ..
+            } => declaring.of(type_),
+            MemberRead::Inferred { type_, .. } | MemberRead::Body(type_) => {
+                Declaration::Declared { type_ }
+            }
         }
     }
 }
@@ -469,22 +492,168 @@ enum Run {
     Defined { signature: Term, written: Term },
 }
 
-/// The declaration of a member of the kind `kind` the frame gives, of
-/// the type `type_`, with no body.
-fn declared(kind: Laying, type_: Term) -> Declaration {
-    match kind {
-        Laying::Definition => Declaration::Declared { type_ },
-        Laying::Former { parameters, .. } => Declaration::Former {
-            type_,
-            parameters,
-            tag: None,
-        },
-        Laying::Constructor { former, number, .. } => Declaration::Constructor {
-            type_,
-            former,
-            number,
-        },
+/// What a member's statement declares besides its type, read from the
+/// syntax in its signature's attempt, where what does not fit is its
+/// fault: the kind the frame lays, with what the attributes give
+/// (`attributes.rs`) and, of an `external`, the mark before its type and
+/// where `...` stands.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Declaring {
+    Definition,
+    Former {
+        parameters: u32,
+        tag: Option<u8>,
+    },
+    Constructor {
+        former: Member,
+        number: u32,
+    },
+    External {
+        mark: Option<Class>,
+        variadic: Option<u32>,
+        polarities: Polarities,
+        depth: Option<u8>,
+    },
+}
+
+impl Declaring {
+    /// The declaration of the type `type_`, with no body.
+    fn of(self, type_: Term) -> Declaration {
+        match self {
+            Declaring::Definition => Declaration::Declared { type_ },
+            Declaring::Former { parameters, tag } => Declaration::Former {
+                type_,
+                parameters,
+                tag,
+            },
+            Declaring::Constructor { former, number } => Declaration::Constructor {
+                type_,
+                former,
+                number,
+            },
+            Declaring::External {
+                mark,
+                variadic,
+                polarities,
+                depth,
+            } => Declaration::External {
+                type_,
+                mark,
+                variadic,
+                polarities,
+                depth,
+            },
+        }
     }
+}
+
+/// What the statement of `member`, laid as `laid`, declares besides its
+/// type (`Declaring`), or the fault of what does not fit, at its node or
+/// its token. A `type`'s attributes are read by its former, and a
+/// constructor has none.
+fn declaring(
+    member: Member,
+    (laid, statement): (Laid, Statement<'_>),
+    world: &Elaborating<'_>,
+) -> Result<Declaring, Refusal> {
+    let checker = &world.world;
+    let fault = |misread| match misread {
+        attributes::Misread::Node(node, wrong) => {
+            let place = crate::holes::place_of(laid.statement, node);
+            checker.node_fault(member, place, wrong)
+        }
+        attributes::Misread::Token(token, wrong) => {
+            let place = luminus_checker::TokenPlace {
+                statement: laid.statement,
+                token: token.word(),
+            };
+            checker.token_fault(member, place, wrong)
+        }
+    };
+    let read = |written, target| attributes::read(statement, written, target).map_err(fault);
+    match (laid.kind, statement.statement(statement.root())) {
+        (Laying::Constructor { former, number, .. }, _) => {
+            Ok(Declaring::Constructor { former, number })
+        }
+        (Laying::Former { parameters, .. }, StatementForm::Definition { attributes, .. }) => {
+            let target = attributes::Target::Definition {
+                function: false,
+                type_: true,
+            };
+            let tag = read(attributes, target)?.tag;
+            Ok(Declaring::Former { parameters, tag })
+        }
+        (
+            Laying::External,
+            StatementForm::External {
+                attributes,
+                declared_type,
+                ..
+            },
+        ) => {
+            let (mark, constant, type_) = external_type(statement, declared_type);
+            // A declared value is no key: `constant` stands at the head of
+            // the type of a binder or of a result.
+            if constant {
+                return Err(fault(attributes::Misread::Node(
+                    declared_type,
+                    Wrong::MarkDoesNotFit,
+                )));
+            }
+            let read = read(attributes, attributes::Target::External { type_ })?;
+            Ok(Declaring::External {
+                mark,
+                variadic: variadic(statement, type_),
+                polarities: read.polarities,
+                depth: read.depth,
+            })
+        }
+        (
+            Laying::Definition,
+            StatementForm::Definition {
+                attributes, value, ..
+            },
+        ) => {
+            let function = match marking(statement, value) {
+                Marking::Kind(_, operand) => operand,
+                _ => value,
+            };
+            let function = matches!(
+                statement.expression(function),
+                Expression::Function { body: Some(_), .. } | Expression::Lambda { .. }
+            );
+            let target = attributes::Target::Definition {
+                function,
+                type_: false,
+            };
+            read(attributes, target)?;
+            Ok(Declaring::Definition)
+        }
+        // A forward declaration or names from a module, which the run
+        // reads as it reads them.
+        (Laying::Definition, _) => Ok(Declaring::Definition),
+        _ => Err(checker.member_fault(member, Wrong::Malformed)),
+    }
+}
+
+/// What the declared type of an `external`, written at `node`, says of
+/// the name that holds the value (`language/syntax.md`, Declared values):
+/// its class, whether it is a key, and the type under the mark.
+fn external_type(statement: Statement<'_>, node: Node) -> (Option<Class>, bool, Node) {
+    marking(statement, node).of_binder(node)
+}
+
+/// How many binders of the function type written at `node` stand before
+/// its `...`, where it writes one (`language/compilation.md`, Declared
+/// functions): `...` is no binder, and the declaration states where it
+/// stands.
+fn variadic(statement: Statement<'_>, node: Node) -> Option<u32> {
+    let Expression::Function { mut binders, .. } = statement.expression(node) else {
+        return None;
+    };
+    let before =
+        binders.position(|binder| matches!(statement.binder(binder), BinderForm::Variadic))?;
+    u32::try_from(before).ok()
 }
 
 /// The node a member's type hole stands for, and how it is read: its
@@ -496,6 +665,12 @@ fn type_node(laid: Laid, statement: Statement<'_>) -> Option<(Node, Reading)> {
         Laying::Former { node, .. } | Laying::Constructor { node, .. } => {
             Some((node, Reading::Signature))
         }
+        Laying::External => match statement.statement(statement.root()) {
+            StatementForm::External { declared_type, .. } => {
+                Some((external_type(statement, declared_type).2, Reading::Value))
+            }
+            _ => None,
+        },
         Laying::Definition => match statement.statement(statement.root()) {
             StatementForm::Definition {
                 declared_type: Some(type_),
@@ -565,23 +740,31 @@ fn run_of<'w, 'b>(
             .unknown(0, hole, &[])
             .expect("a hole of no variable")
     };
+    let declaring = match run {
+        Run::Signature => declaring(member, (laid, statement), world)?,
+        Run::Body { .. } | Run::Defined { .. } => Declaring::Definition,
+    };
     match (run, type_node(laid, statement)) {
         (Run::Signature, Some(node)) => {
             let typed = (scope(MemberPart::Type)?, TypeOfHole::None);
             let hole = made(acting, standing_for(node), typed, world).await?;
-            let declaring = (declared(laid.kind, mention(hole)), Source::Written);
-            ask(checker.declare_question(member, declaring)).await?;
+            let declared = (declaring.of(mention(hole)), Source::Written);
+            // Asked of the term the hole stands for, so a refusal of it
+            // stands at its node.
+            let place = crate::holes::place_of(laid.statement, node.0);
+            ask(checker.declare_question(member, declared))
+                .await
+                .map_err(|refused| checker.placed_at_node(refused, place))?;
             let type_ = read_through(member, mention(hole), world).await?;
-            Ok(world
-                .members_read
-                .intern(MemberRead::Signature { hole, type_ }))
+            Ok(world.members_read.intern(MemberRead::Signature {
+                hole,
+                type_,
+                declaring,
+            }))
         }
         (Run::Signature, None) => {
             let value = match statement.statement(statement.root()) {
                 StatementForm::Definition { value, .. } => value,
-                StatementForm::External { .. } => {
-                    return Err(checker.member_fault(member, Wrong::Unwritten("an external")));
-                }
                 StatementForm::Declaration { .. } => {
                     let wrong = Wrong::Unwritten("a forward declaration");
                     return Err(checker.member_fault(member, wrong));

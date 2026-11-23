@@ -28,6 +28,7 @@
 
 #![feature(coroutines, coroutine_clone)]
 
+mod attributes;
 mod block;
 mod faults;
 mod forms;
