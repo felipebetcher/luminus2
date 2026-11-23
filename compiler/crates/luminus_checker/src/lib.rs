@@ -93,6 +93,7 @@ pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
 pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives};
+pub use crate::features::taking_apart::{Branching, Former, branching, taken_former};
 pub use crate::features::typing::{
     CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,
     kind_of, number_type_at, same_solutions, type_former, typed_alone, value_at,
@@ -279,7 +280,9 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .answer_for::<ApplicationForm, _, _, _>(functions::check_application)
         })
         .feature::<matches::Matches, _>(|feature| {
-            feature.answer_for::<MatchForm, _, _, _>(matches::infer_match)
+            feature
+                .answer_for::<MatchForm, _, _, _>(matches::infer_match)
+                .answer_for::<MatchForm, _, _, _>(matches::check_match)
         })
         .feature::<sequences::Sequences, _>(|feature| {
             feature

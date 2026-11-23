@@ -112,10 +112,11 @@ pub enum Need {
     /// That the kinds at two sites of the block are one.
     KindsOne(luminus_rules::Cell, luminus_rules::Cell),
     /// That two values, one at least a hole whose head was not read,
-    /// compare as the comparison did where it met them (`holes.rs`): each
-    /// as it stands, so that what is written of it keeps its folded form;
-    /// the reader opens it as the comparison did, by the clock it carries.
-    Unify(ReadUnder<Sides>, Comparison),
+    /// compare as the comparison did where it met them (`holes.rs`), in its
+    /// mode and with its levels: each as it stands, so that what is
+    /// written of it keeps its folded form; the reader opens it as the
+    /// comparison did, by the clock it carries.
+    Unify(ReadUnder<Sides>, Comparison, Levels),
 }
 
 /// What a comparison does with the facts about levels it meets, and
@@ -269,7 +270,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         if self.holes == Holes::Require {
             let reader = comparing.reader;
             if at_hole(reader, left) || at_hole(reader, right) {
-                let unify = Need::Unify(reader.under(Sides(left, right)), comparison);
+                let unify = Need::Unify(reader.under(Sides(left, right)), comparison, self.levels);
                 return Ok(Some(needs.with(unify, &reader.world.kept)));
             }
             let written = comparing
@@ -296,7 +297,8 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 }
             };
             if let Some(pair) = met {
-                let unify = Need::Unify(reader.under(Sides(pair.0, pair.1)), comparison);
+                let unify =
+                    Need::Unify(reader.under(Sides(pair.0, pair.1)), comparison, self.levels);
                 return Ok(Some(needs.with(unify, &reader.world.kept)));
             }
         }

@@ -38,30 +38,51 @@ pub(crate) mod types;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeForm {
     pub kind: NodeKind,
-    pub reading: Reading,
+    pub read: Read,
+}
+
+/// How a form reads its node, which chooses its function: a reading
+/// (`Reading`) with what it carries left out.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Read {
+    Value,
+    Signature,
+    Rest,
+    Patterned,
+}
+
+impl Read {
+    const ALL: [Read; 4] = [Read::Value, Read::Signature, Read::Rest, Read::Patterned];
+
+    /// How a form reads a node read as `reading`: a value whose type is
+    /// found from it is a value to its form.
+    fn of(reading: Reading) -> Read {
+        match reading {
+            Reading::Value | Reading::Inferred => Read::Value,
+            Reading::Signature => Read::Signature,
+            Reading::Rest(_) => Read::Rest,
+            Reading::Patterned(_) => Read::Patterned,
+        }
+    }
 }
 
 impl NodeForm {
     pub(crate) fn word(self) -> u32 {
-        u32::from(self.kind as u8) * 2 + u32::from(self.reading == Reading::Signature)
+        u32::from(self.kind as u8) * 4 + self.read as u32
     }
 
     pub(crate) fn of_word(word: u32) -> NodeForm {
-        let kind = NodeKind::ALL[(word / 2) as usize];
         NodeForm {
-            kind,
-            reading: match word % 2 {
-                0 => Reading::Value,
-                _ => Reading::Signature,
-            },
+            kind: NodeKind::ALL[(word / 4) as usize],
+            read: Read::ALL[(word % 4) as usize],
         }
     }
 
     /// The name a definition counted apart is reported by.
     pub fn name(self) -> &'static str {
-        match self.reading {
-            Reading::Value | Reading::Inferred => self.kind.name(),
-            Reading::Signature => match self.kind {
+        match self.read {
+            Read::Value | Read::Rest | Read::Patterned => self.kind.name(),
+            Read::Signature => match self.kind {
                 NodeKind::Function => "Function as a signature",
                 NodeKind::Type => "Type as a signature",
                 NodeKind::ConstructorDeclaration => "ConstructorDeclaration",
@@ -73,24 +94,26 @@ impl NodeForm {
     /// The kind of the nodes of this form, the subject of its rules.
     pub(crate) fn kind(self) -> TypeId {
         use NodeKind as K;
-        match (self.kind, self.reading) {
-            (K::Type, Reading::Signature) => TypeId::of::<types::TypeSignature>(),
+        match (self.kind, self.read) {
+            (K::Type, Read::Signature) => TypeId::of::<types::TypeSignature>(),
             (K::ConstructorDeclaration, _) => TypeId::of::<types::ConstructorSignature>(),
-            (K::SelfType, Reading::Value) => TypeId::of::<types::SelfTypeForm>(),
-            (K::Function, Reading::Signature) => TypeId::of::<functions::FunctionSignature>(),
-            (K::Function, Reading::Value) => TypeId::of::<functions::FunctionValue>(),
-            (K::Marked, Reading::Signature) => TypeId::of::<functions::MarkedSignature>(),
-            (K::Marked, Reading::Value) => TypeId::of::<functions::MarkedValue>(),
-            (K::Block, Reading::Value) => TypeId::of::<functions::BlockForm>(),
-            (K::Lambda, Reading::Value) => TypeId::of::<functions::LambdaForm>(),
-            (K::Name, Reading::Value) => TypeId::of::<mentions::NameForm>(),
-            (K::SelfValue, Reading::Value) => TypeId::of::<mentions::SelfValueForm>(),
-            (K::Sort, Reading::Value) => TypeId::of::<mentions::SortForm>(),
-            (K::Operand, Reading::Value) => TypeId::of::<calls::OperandForm>(),
-            (K::Constructor, Reading::Value) => TypeId::of::<calls::ConstructorForm>(),
-            (K::Match, Reading::Value) => TypeId::of::<matches::MatchForm>(),
-            (K::Number, Reading::Value) => TypeId::of::<roles::NumberForm>(),
-            (K::Comparison, Reading::Value) => TypeId::of::<roles::ComparisonForm>(),
+            (K::SelfType, Read::Value) => TypeId::of::<types::SelfTypeForm>(),
+            (K::Function, Read::Signature) => TypeId::of::<functions::FunctionSignature>(),
+            (K::Function, Read::Value) => TypeId::of::<functions::FunctionValue>(),
+            (K::Marked, Read::Signature) => TypeId::of::<functions::MarkedSignature>(),
+            (K::Marked, Read::Value) => TypeId::of::<functions::MarkedValue>(),
+            (K::Block, Read::Value) => TypeId::of::<functions::BlockForm>(),
+            (K::Block, Read::Rest) => TypeId::of::<functions::BlockRestForm>(),
+            (K::Lambda, Read::Value) => TypeId::of::<functions::LambdaForm>(),
+            (K::Lambda, Read::Patterned) => TypeId::of::<functions::LambdaBodyForm>(),
+            (K::Name, Read::Value) => TypeId::of::<mentions::NameForm>(),
+            (K::SelfValue, Read::Value) => TypeId::of::<mentions::SelfValueForm>(),
+            (K::Sort, Read::Value) => TypeId::of::<mentions::SortForm>(),
+            (K::Operand, Read::Value) => TypeId::of::<calls::OperandForm>(),
+            (K::Constructor, Read::Value) => TypeId::of::<calls::ConstructorForm>(),
+            (K::Match, Read::Value) => TypeId::of::<matches::MatchForm>(),
+            (K::Number, Read::Value) => TypeId::of::<roles::NumberForm>(),
+            (K::Comparison, Read::Value) => TypeId::of::<roles::ComparisonForm>(),
             _ => TypeId::of::<UnwrittenForm>(),
         }
     }
@@ -257,7 +280,11 @@ pub(crate) fn expected<'w, 'b>(
     at: At<'b>,
     world: &'w Elaborating<'b>,
 ) -> Result<Option<Value>, Refusal> {
-    let (Some(type_), Reading::Value | Reading::Signature) = (at.type_, at.reading) else {
+    let (
+        Some(type_),
+        Reading::Value | Reading::Signature | Reading::Rest(_) | Reading::Patterned(_),
+    ) = (at.type_, at.reading)
+    else {
         return Ok(None);
     };
     let checker = &world.world;
@@ -301,11 +328,7 @@ impl<'b> Elaborating<'b> {
         };
         NodeForm {
             kind: self.syntax.statements[statement as usize].kind(node),
-            // A value whose type is found from it is a value to its form.
-            reading: match reading {
-                Reading::Inferred => Reading::Value,
-                reading => reading,
-            },
+            read: Read::of(reading),
         }
     }
 
@@ -438,6 +461,7 @@ pub(crate) fn kind_hole<'w, 'b>(
         scope: at.scope,
         type_: None,
         gives: None,
+        under: world.world.scope_refinements(at.scope),
     };
     Ok(luminus_rules::hole(acting, world.described.intern(kind)).await)
 }

@@ -1150,23 +1150,35 @@ where
         builder: &mut T,
         branch: Branch,
     ) -> Result<Branch, WriteError<U>> {
-        let BranchForm {
-            names,
-            hypotheses,
-            body,
-        } = self.from.branch_form(branch);
-        let fields = names.len() - hypotheses.len();
-        let mut bound = Vec::with_capacity(names.len());
-        let mut stated = Vec::with_capacity(hypotheses.len());
-        for index in 0..names.len() {
-            if index >= fields {
-                stated.push(self.term(builder, hypotheses.get(index - fields))?);
+        self.closing(|walk| {
+            let BranchForm {
+                names,
+                hypotheses,
+                body,
+            } = walk.from.branch_form(branch);
+            let fields = names.len() - hypotheses.len();
+            let mut bound = Vec::with_capacity(names.len());
+            let mut stated = Vec::with_capacity(hypotheses.len());
+            for index in 0..names.len() {
+                if index >= fields {
+                    stated.push(walk.term(builder, hypotheses.get(index - fields))?);
+                }
+                let name = walk.name(builder, names.get(index));
+                bound.push((walk.bind(builder), name));
             }
-            let name = self.name(builder, names.get(index));
-            bound.push((self.bind(builder), name));
-        }
-        let body = self.term(builder, body)?;
-        Ok(builder.branch_with(&bound, &stated, body))
+            let body = walk.term(builder, body)?;
+            Ok(builder.branch_with(&bound, &stated, body))
+        })
+    }
+
+    /// `write` run with the binders it opens closed after it: a term and a
+    /// branch each close what they open, so a branch's names stand under
+    /// its body alone, and not under the branches after it.
+    fn closing<R>(&mut self, write: impl FnOnce(&mut Self) -> R) -> R {
+        let open = self.scope.levels.len();
+        let written = write(self);
+        self.scope.levels.truncate(open);
+        written
     }
 
     /// A term written again, one level of the walk.
@@ -1174,13 +1186,7 @@ where
         deeper(
             &mut (self, builder),
             |(walk, _)| &mut walk.stack,
-            |(walk, builder)| {
-                // The binders a term opens close with it.
-                let open = walk.scope.levels.len();
-                let written = walk.level(&mut **builder, term);
-                walk.scope.levels.truncate(open);
-                written
-            },
+            |(walk, builder)| walk.closing(|walk| walk.level(&mut **builder, term)),
         )
         .unwrap_or(Err(WriteError::TooDeep))
     }

@@ -220,6 +220,55 @@ impl Block {
     }
 }
 
+impl Block {
+    /// The order of two blocks by what they are written of, never by where
+    /// they are held, so it is the same in every run: their words, names
+    /// and members as freezing numbers them, then the members they import,
+    /// then each block they import by this order, the first first. Two
+    /// blocks of one content are equal.
+    ///
+    /// Time: O(the words of the pairs of blocks compared, up to the first
+    /// difference), each pair read once.
+    #[must_use]
+    pub fn content_order(one: &Arc<Block>, other: &Arc<Block>) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let mut pending = vec![(Arc::clone(one), Arc::clone(other))];
+        let mut seen = luminus_structures::Set::new();
+        while let Some((one, other)) = pending.pop() {
+            if Arc::ptr_eq(&one, &other)
+                || !seen.insert((Arc::as_ptr(&one) as usize, Arc::as_ptr(&other) as usize))
+            {
+                continue;
+            }
+            let (left, right) = (one.shape(), other.shape());
+            let imported = |shape: &Shape| -> Vec<u32> {
+                shape.imports.iter().map(|&(_, member)| member.0).collect()
+            };
+            // The entries' terms are numbered by first appearance, so what
+            // is written of them is of their content alone.
+            let entries = |shape: &Shape| format!("{:?}", shape.members);
+            let own = left
+                .words
+                .cmp(&right.words)
+                .then_with(|| left.names.cmp(&right.names))
+                .then_with(|| imported(&left).cmp(&imported(&right)))
+                .then_with(|| entries(&left).cmp(&entries(&right)));
+            if own != Ordering::Equal {
+                return own;
+            }
+            let blocks: Vec<(Arc<Block>, Arc<Block>)> = one
+                .store
+                .imports
+                .iter()
+                .zip(&other.store.imports)
+                .map(|((a, _), (b, _))| (Arc::clone(a), Arc::clone(b)))
+                .collect();
+            pending.extend(blocks.into_iter().rev());
+        }
+        Ordering::Equal
+    }
+}
+
 impl fmt::Debug for Block {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter

@@ -54,15 +54,15 @@
 
 use luminus_checker::{Comparison, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid};
 use luminus_rules::{
-    Acting, Action, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId, fill,
-    final_value, indices, post, waits,
+    Acting, Action, Cell, Equation, FactRef, Refusal, Shape, Value as RuleValue, ValueId, attempt,
+    fill, final_value, indices, post, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Kind, Kinded, Tag, Target, Term};
 use std::cmp::Ordering;
 
 use crate::Elaborating;
-use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made};
+use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
 use crate::rename::{Prune, Unification, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation. The
@@ -113,7 +113,8 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
 /// the least of: a kind, then a term, then another hole. Two terms are read
 /// together from the root, a node's tag, a hole's last, then what it
 /// holds of its own
-/// (a variable's level, the member a mention names, a sort's class, a
+/// (a variable's level, the member a mention names and, of two blocks,
+/// the blocks by their content (`Block::content_order`), a sort's class, a
 /// number, a field, a kind, an unknown's renaming), then how many parts
 /// it has and each part, the first first; the first difference decides,
 /// so two values that differ near the root are ordered there. What is
@@ -172,7 +173,16 @@ fn term_order(first: Term, second: Term, world: &Elaborating<'_>) -> Ordering {
                     Target::Own(member) => (0, member.index()),
                     Target::Imported(import) => (1, written.imported(import).1.index()),
                 };
-                member(a).cmp(&member(b))
+                // Members of two blocks are ordered by the blocks' content.
+                member(a).cmp(&member(b)).then_with(|| match (a, b) {
+                    (Target::Imported(a), Target::Imported(b)) => {
+                        luminus_terms::Block::content_order(
+                            written.imported(a).0,
+                            written.imported(b).0,
+                        )
+                    }
+                    _ => Ordering::Equal,
+                })
             }
             (Form::Sort(a, _), Form::Sort(b, _)) => a.cmp(&b),
             (
@@ -245,6 +255,49 @@ pub(crate) fn unify<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
+    unified((action, false), acting, world).await
+}
+
+/// That a pair a branch taught, read under a refinement its flexible
+/// hole's scope lacks, decides the hole where nothing else did: an action
+/// of the last stage, which solves it so in a trial, given up where the
+/// hole was decided otherwise (`Unification::Taught`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Taught(Unify);
+
+impl RuleValue for Taught {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Taught {
+        Taught(Unify::of(id))
+    }
+}
+
+impl Action for Taught {
+    fn stage(self) -> luminus_rules::Stage {
+        crate::forms::entries::DEFAULT
+    }
+}
+
+#[waits]
+pub(crate) fn taught<'w, 'b>(
+    action: Taught,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let _ = attempt(acting, unified((action.0, true), acting, world)).await;
+    Ok(())
+}
+
+/// The rule for `Unify`, `taught` where a pair read under a refinement the
+/// flexible hole's scope lacks may solve it.
+#[waits]
+fn unified<'w, 'b>(
+    (action, taught): (Unify, bool),
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
     let checker = &world.world;
     // Each hole the action knows filled, read once filled.
     for index in indices(0..checker.unify_filled(action).len()) {
@@ -254,7 +307,7 @@ pub(crate) fn unify<'w, 'b>(
     let mut question = action;
     loop {
         let filled = checker.unify_filled(question);
-        match unification(question, filled, world).await? {
+        match unification(question, (filled, taught), world).await? {
             Unification::Same => return Ok(()),
             // Both sides have a head once the holes known filled are read
             // through: one of them was the flexible one, the one whose node
@@ -340,6 +393,15 @@ pub(crate) fn unify<'w, 'b>(
                     }
                 }
             }
+            // In the trial of what a branch taught, each hole met is read
+            // once told, and the pair again.
+            Unification::Waits(holes) if taught => {
+                for index in indices(0..holes.read(checker).len()) {
+                    let waits_on = holes.read(checker)[index];
+                    final_value::<Solved>(FactRef::Made(waits_on)).await;
+                    question = checker.unify_once_filled(question, waits_on);
+                }
+            }
             Unification::Waits(holes) => {
                 for index in indices(0..holes.read(checker).len()) {
                     let waits_on = holes.read(checker)[index];
@@ -350,6 +412,22 @@ pub(crate) fn unify<'w, 'b>(
             Unification::Conflict { hole } => {
                 let flexible = described(hole, world).await;
                 return Err(conflict(question, flexible, world));
+            }
+            // What a branch taught waits on the hole, and decides it last.
+            Unification::Taught { hole } => {
+                post(checker.unify_once_filled(question, hole)).await;
+                // One trial for the pair, whichever holes were known
+                // told when it was met.
+                post(Taught(checker.unify_as_met(question))).await;
+                return Ok(());
+            }
+            // A solution the store cannot write yet is a form not built,
+            // counted apart, and no fault of the program.
+            Unification::Unwritten { hole, form } => {
+                let flexible = described(hole, world).await;
+                let member = checker.unify_member(question);
+                let refused = checker.member_fault(member, Wrong::Unwritten(form));
+                return Err(placed(flexible, refused, world));
             }
         }
     }
@@ -492,7 +570,9 @@ fn pruned<'w, 'b>(
         None => TypeOfHole::None,
     };
     let pruned_from = Stands::PrunedFrom(world.stands.intern(entry.stands));
-    let new = made(acting, pruned_from, (scope, typed), world).await?;
+    // Pruning writes the refinements of the scope again over the variables
+    // it keeps: the hole is made under its origin's.
+    let new = made_under(acting, pruned_from, (scope, typed, entry.under), world).await?;
     if let (Some(type_hole), Some(kept_type)) = (
         entry_of(new, world).await.and_then(|new| new.type_),
         kept_type,

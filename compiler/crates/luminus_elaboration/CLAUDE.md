@@ -56,6 +56,23 @@ nothing.
   writes the member that plays the role there: a number, a comparison
   where a sort is expected. Where nothing tells the type, its default is
   an action of the last stage (`DefaultTerm`).
+- **A `match`, a binding by a pattern and a lambda's parameter that is a
+  pattern** are written by one decision tree of rows (`forms/matches.rs`),
+  walked whole as one decision before a term is written; a binding is
+  statements that take a value apart along its row's path, the trees of
+  the rows after `else` their other branches. A part such a form takes
+  apart is a hole of its own, read as the rest of a block from the
+  binding or as a lambda's body (`Reading::Rest`, `Reading::Patterned`),
+  so the form writes one layer and the checker checks it first. Each
+  split asks the checker what each constructor's branch is checked with
+  (`branching`), and each hypothesis a branch states is the
+  `Equal` of its role with every binder left out, which the checker
+  requires to be its equation. The motive is a hole the type expected
+  decides, or a branch's type where none is expected.
+- **What a branch taught** (a pair compared under a refinement the scope
+  of its flexible hole lacks) decides that hole only in the last stage,
+  in a trial (`Taught`, `unify.rs`): the hole is decided by what holds
+  where it stands where anything does.
 - **What a statement declares besides its type** (`Declaring`, `block.rs`)
   is read from the syntax in its signature's attempt, so what does not fit
   is the member's fault: the kind the frame lays, what its attributes give
