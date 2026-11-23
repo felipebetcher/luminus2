@@ -314,7 +314,7 @@ fn has_a_type_of_its_own(at: At<'_>, node: Node) -> bool {
 
 /// The mention, written where the node of `at` stands, of the member that
 /// plays `role` for the file; none where none does.
-fn role_written(at: At<'_>, role: Role, world: &Elaborating<'_>) -> Option<Term> {
+pub(crate) fn role_written(at: At<'_>, role: Role, world: &Elaborating<'_>) -> Option<Term> {
     let (block, member) = world.syntax.names.role_played(world.syntax.program, role)?;
     let written = world.world.growing();
     Some(written.mention(

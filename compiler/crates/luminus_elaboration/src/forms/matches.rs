@@ -52,6 +52,7 @@
 use luminus_checker::{
     Branching, Comparison, EntriesWrong, Former, Scope, Wrong, branching, taken_former, value_at,
 };
+use luminus_elaborator::Role;
 use luminus_rules::{
     Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, indices, require, waits,
 };
@@ -60,7 +61,10 @@ use luminus_terms::{Branch, Default, Name, Term};
 
 use crate::Elaborating;
 use crate::forms::calls::constructor_in;
-use crate::forms::entries::{One, Place as EntryPlace, Sign, built, called, placed};
+use crate::forms::entries::{
+    Callee, One, Place as EntryPlace, Sign, applied, built, called, placed,
+};
+use crate::forms::roles::role_written;
 use crate::forms::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, Stands, TypeOfHole, made, place_of};
 
@@ -187,6 +191,8 @@ struct Taken {
     number: u32,
     /// The name of each field, then of each hypothesis.
     names: Array<Option<Token>>,
+    /// The type of each hypothesis, under the names before it.
+    hypotheses: Array<Term>,
     step: u32,
 }
 
@@ -259,11 +265,24 @@ fn tree<'w, 'b>(
             },
         };
         let place_term = place_written(at, (subject, place), depth, world)?;
-        let split = split(at, (place, place_term, blamed), walked, scope, world).await?;
+        let split = split(
+            (at, acting),
+            (place, place_term, blamed),
+            walked,
+            scope,
+            world,
+        )
+        .await?;
         let mut branches = Array::new();
         for index in 0..split.constructors.len() {
-            let (number, branching, specialized) = split.constructors.read(world)[index];
-            let bound = branching.fields + branching.hypotheses;
+            let Entered {
+                number,
+                fits,
+                scope: inside,
+                hypotheses,
+                rows: specialized,
+            } = split.constructors.read(world)[index];
+            let bound = world.world.scope_depth(inside) - depth;
             let first = specialized.read(world).first().copied();
             let names = Array::of(
                 (0..bound).map(|field| {
@@ -277,15 +296,16 @@ fn tree<'w, 'b>(
                 Taken {
                     number,
                     names,
+                    hypotheses,
                     step,
                 },
                 world,
             );
             let next = Pending {
                 rows: specialized,
-                scope: world.world.scope_under(scope, branching.context),
+                scope: inside,
                 depth: depth + bound,
-                code: code && branching.fits,
+                code: code && fits,
             };
             pending = pending.with(next, world);
         }
@@ -430,7 +450,8 @@ fn written_up(
                 .map(|&token| name(token))
                 .collect();
             let body = terms[taken.step as usize].ok_or_else(malformed)?;
-            written_branches.push((taken.number, written.branch(&names, &[], body)));
+            let hypotheses = taken.hypotheses.read(world);
+            written_branches.push((taken.number, written.branch(&names, hypotheses, body)));
         }
         let default = match default {
             Some(step) => {
@@ -507,13 +528,25 @@ fn place_written(
     }
 }
 
-/// What a split of a place writes: for each constructor a row names, in
-/// the order of the numbers, what the checker says of its branch and the
-/// rows it holds; and the rows of the default branch, where it stands.
+/// What a split of a place writes: the branch of each constructor a row
+/// names, in the order of the numbers; and the rows of the default
+/// branch, where it stands.
 #[derive(Clone, Copy)]
 struct Split {
-    constructors: Array<(u32, Branching, Array<Row>)>,
+    constructors: Array<Entered>,
     default: Option<Array<Row>>,
+}
+
+/// The branch of a constructor: its number, whether code runs there, its
+/// scope (its fields and hypotheses bound, with what its unification
+/// solved in force), the type of each hypothesis, and the rows it holds.
+#[derive(Clone, Copy)]
+struct Entered {
+    number: u32,
+    fits: bool,
+    scope: Scope,
+    hypotheses: Array<Term>,
+    rows: Array<Row>,
 }
 
 /// The split of `place`, whose term is `place_term`, among `rows`, at
@@ -521,7 +554,7 @@ struct Split {
 /// `blamed`: the scrutinee, or the pattern that tests a field.
 #[waits]
 fn split<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (place, place_term, blamed): (Place, Term, Node),
     rows: Array<Row>,
     scope: Scope,
@@ -538,7 +571,8 @@ fn split<'w, 'b>(
         return Err(at.fault(world, wrong));
     }
     // The constructor each row names at the place, by its number, with
-    // where its test stands among the row's.
+    // where its test stands among the row's; and the pattern of the first
+    // row that names each.
     let (named, numbers) = {
         let mut named = Array::new();
         let mut numbers: Vec<u32> = Vec::new();
@@ -572,11 +606,27 @@ fn split<'w, 'b>(
     let mut constructors = Array::new();
     for at_number in indices(0..numbers.len()) {
         let number = numbers.read(world)[at_number];
-        let branching = branching(asked, (type_, number), checker).await?;
-        if branching.hypotheses > 0 {
-            let wrong = Wrong::Unwritten("a branch with a hypothesis");
-            return Err(at.fault(world, wrong));
-        }
+        let branching: Branching = branching(asked, (type_, number), checker).await?;
+        // The pattern of the first row that names the constructor.
+        let named_by = {
+            let first = (0..rows.len()).find_map(|at_row| match named.read(world)[at_row] {
+                Some((test, other)) if other == number => {
+                    Some(rows.read(world)[at_row].tests.read(world)[test as usize].1)
+                }
+                _ => None,
+            });
+            first.ok_or_else(|| at.fault(world, Wrong::Malformed))?
+        };
+        let (inside, hypotheses) = stated(
+            (at, acting),
+            named_by,
+            (
+                checker.scope_under(scope, branching.context),
+                branching.hypotheses,
+            ),
+            world,
+        )
+        .await?;
         let mut specialized: Array<Row> = Array::new();
         for at_row in indices(0..rows.len()) {
             let row = rows.read(world)[at_row];
@@ -610,7 +660,14 @@ fn split<'w, 'b>(
                 break;
             }
         }
-        constructors = constructors.with((number, branching, specialized), world);
+        let entered = Entered {
+            number,
+            fits: branching.fits,
+            scope: inside,
+            hypotheses,
+            rows: specialized,
+        };
+        constructors = constructors.with(entered, world);
     }
     let others = {
         let mut others = Array::new();
@@ -630,6 +687,55 @@ fn split<'w, 'b>(
         constructors,
         default,
     })
+}
+
+/// The hypotheses of the branch the pattern `pattern` names, `count` of
+/// them, the first at `scope`: each the `Equal` of its role with every
+/// binder left out (`entries.rs`, `applied`), which the checker's rule
+/// requires to be an equation its unification left, so unification
+/// decides each part. The scope with them bound, and the type of each.
+#[waits]
+fn stated<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    pattern: Node,
+    (scope, count): (Scope, u32),
+    world: &'w Elaborating<'b>,
+) -> Result<(Scope, Array<Term>), Refusal> {
+    let checker = &world.world;
+    let outer = world.locals(at.locals).len() as u32;
+    let mut scope = scope;
+    let mut hypotheses = Array::new();
+    for _ in indices(0..count) {
+        let locals = {
+            let unnamed = vec![None; (checker.scope_depth(scope) - outer) as usize];
+            world.locals_with(at.locals, &unnamed)
+        };
+        let stated_at = At {
+            node: pattern,
+            scope,
+            locals,
+            ..at
+        };
+        let equal = role_written(stated_at, Role::Equal, world).ok_or_else(|| {
+            at.fault_at(
+                world,
+                pattern,
+                Wrong::Unwritten("a hypothesis where no Equal is played"),
+            )
+        })?;
+        let called = called(stated_at, equal, world).await?;
+        let type_ = applied(
+            (stated_at, acting),
+            (called, Array::new(), 0),
+            (Callee::Erased, One::ByPlace),
+            world,
+        )
+        .await?;
+        let value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
+        hypotheses = hypotheses.with(type_, world);
+        scope = checker.scope_bound(scope, value);
+    }
+    Ok((scope, hypotheses))
 }
 
 /// The sub-pattern of each field of its constructor, of `former`, that
