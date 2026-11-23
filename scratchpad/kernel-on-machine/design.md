@@ -1578,6 +1578,61 @@ the fifth mechanism of 8.4, `forms/matches.rs`).
   ones; its recursive call is decided by inverting `fit`, a function
   defined by `match`, which is a later stage.
 
+**Found writing tuple types, tuples and `_`** (`explore/core-tuples`,
+`forms/tuples.rs`).
+- **Its boundary.** A tuple type over its binders, as a function type's;
+  a tuple placed on the binders of the tuple type it is of, as a call's
+  entries are (the checker's `CalleeBinders` are a function type's or a
+  tuple type's); a tuple with no type to take; `_` where a value goes.
+  Counted apart: a tuple of the record a proof of an equality stands for,
+  a field `name` given back in a result (`Given`), a mark on a `_`.
+- **A `_` is what the source leaves out**, as a binder a call leaves out
+  is (`Stands::LeftOut`, `Left::Hole`): no form writes it, and where
+  unification leaves it open it is counted apart, as the stages after it
+  are not written. Most `_` of the measure are proofs a decider gives.
+  - **Refused by how its value is held, not by the standing alone.** A
+    definition of a judgment `= _` is asked where it runs and holds its
+    value `ghost` by its class: the checker's `held_where_asked` says so,
+    for a binder left out too.
+  - **What a binding gives its name was posted only for a node's hole**,
+    so a binding whose value is `_` gave nothing and its block was stuck.
+- **The type a tuple makes of its fields reads only the source and the
+  scope.** Each field is the type hole of its entry's hole; a local an
+  earlier field holds bare is renamed to that field in the mention, so
+  what the field's value turns out to mention is read so; a field is
+  `ghost` where its local's binder is, which a scope now keeps
+  (`scope_mark`). Read with no type expected, the tuple requires it at
+  once; read where a type is expected, it is its default.
+  - **The checker infers no tuple**, and the term read through has no
+    hole to carry the type. What stands before a postfix, and what a
+    `match` or a pattern takes apart, are read as subjects
+    (`Reading::Subject`): a tuple there is bound to the type it makes,
+    `{ t: T = (..); t }`, which is today's term too.
+  - **An entry's type hole is of the sort written at the entry**, which
+    the checker infers where the type a tuple makes names it.
+  - **Reading the class of what a constructor or tuple builds always**
+    waited on the class of fields its own check tells: it is read only
+    where an entry by place is not its binder's bare name.
+- **Left open, found by it.**
+  - **A default whose hole the body's own check waits on is never
+    chosen.** A frame chooses its items once its body has answered, or
+    waits only on a read of a total (`Machine.v`, `group_step`); a body
+    waiting on anything else, with items left, is refused as stuck. So a
+    number in `{ j = 3; k }` is LUS2002 where today stands, and so is a
+    tuple whose type only its default gives where the body waits on it
+    (`Equal((left = a, right = c), ..)`, `keep(value = (..))`). The rule
+    of the machine is the cause; changing it is a change of Machine.v and
+    the search.
+  - **A hole told the mention of a hole its form decides** can close a
+    cycle where the form writes the first back: `Option(free _)` did in
+    the engine's order and not in the drawn ones. Waiting on the form's
+    hole in place of telling its mention removed the cycle, but the hole
+    a constructor leaves out, told the `_` as one class, was then read
+    unbound by a later pair. A mark on a `_` is counted apart until the
+    class of a sort at a hole is open (above).
+  - A `match` of a default branch alone keeps its subject's binding,
+    where today writes the branch's body.
+
 ### Nothing reads what is not known yet
 
 Today 26 places of the elaborator read whether an unknown is solved, open
