@@ -1204,9 +1204,8 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_rules/src/listing.rs",
-        &["PRECISION", "RULES"],
-        "the precision of a pattern, which orders the rules of a question, and how many \
-         rules a listing holds, the number of the next: no bound",
+        &["PRECISION"],
+        "the precision of a pattern, which orders the rules of a question: no bound",
     ),
     (
         "luminus_structures/src/order.rs",

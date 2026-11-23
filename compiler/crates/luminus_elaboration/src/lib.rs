@@ -27,8 +27,6 @@
 //!   (`faults.rs`).
 
 #![feature(coroutines, coroutine_clone)]
-// The listing of the language is a type nested once for each rule.
-#![recursion_limit = "256"]
 
 mod attributes;
 mod block;

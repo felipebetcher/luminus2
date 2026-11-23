@@ -12,13 +12,17 @@
 //! that says no passes to the next; under `Contribution` every rule that
 //! names the question answers, and the answers are joined.
 //!
-//! Each rule keeps its frames, and its guard's, in tables of their own
-//! coroutine types, so a frame is stored at its own size. Two rules with
-//! one key (question, pattern, guard) under `Override` are refused when
-//! the language is compiled (`SOUND`).
+//! A language is listed flat (`Language`): each rule, kind of fact and
+//! the equation behind what the engine asks of it, so the type of a
+//! language is one whatever it lists, and listing a rule names no type of
+//! the rules before it. Each rule keeps its frames, and its guard's, in a
+//! table of its own coroutine types, so a frame is stored at its own size.
+//! Two rules with one key (question, pattern, guard) under `Override` are
+//! refused as the second is listed, and so is a second equation.
 //!
-//! Time: a call finds its entry by walking the listing, O(its entries);
-//! the walk is resolved at compile time into comparisons of type ids.
+//! Time: a call finds its rule by its place, O(1), and a question's rules
+//! by the question's type, O(1); each through one call of an erased
+//! entry.
 
 use std::any::TypeId;
 use std::cmp::Ordering;
@@ -26,7 +30,7 @@ use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 
-use luminus_structures::{Id, Slots};
+use luminus_structures::{Id, Map, Slots};
 
 use crate::declared::{
     Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
@@ -34,7 +38,7 @@ use crate::declared::{
 };
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
-use crate::runs::{Begins, HoldsNoRegion, Paused};
+use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
 use crate::verbs::{Acting, Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Kept;
@@ -111,7 +115,7 @@ impl<K: 'static> Pattern for Of<K> {
 /// fn says_yes(_: Size, _: &Kept) -> Result<bool, Refusal> { Ok(true) }
 /// let _ = Nothing.guarded(says_yes, size);
 /// ```
-pub trait Guard<Q>: sealed::Sealed + 'static {
+pub trait Guard<Q>: sealed::Sealed + Clone + 'static {
     const GUARDED: bool;
     type Running: Rule<bool>;
     fn start(&self, question: Q) -> Self::Running;
@@ -122,6 +126,7 @@ mod sealed {
 }
 
 /// No guard: the rule always applies.
+#[derive(Clone, Copy)]
 pub struct Unguarded;
 
 /// The guard of an unguarded rule: never started.
@@ -160,6 +165,13 @@ pub fn by_fact<Q, B: Question, Fa: Fact>(
     ByFact { fact, yes }
 }
 
+impl<Q, B, Fa: Fact> Clone for ByFact<Q, B, Fa> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Q, B, Fa: Fact> Copy for ByFact<Q, B, Fa> {}
+
 impl<Q, B, Fa: Fact> sealed::Sealed for ByFact<Q, B, Fa> {}
 
 impl<Q: 'static, B: Question, Fa: Fact> Guard<Q> for ByFact<Q, B, Fa> {
@@ -191,6 +203,13 @@ pub fn by_question<Q, Asked2: Question>(
 ) -> ByQuestion<Q, Asked2> {
     ByQuestion { question, yes }
 }
+
+impl<Q, Asked2: Question> Clone for ByQuestion<Q, Asked2> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Q, Asked2: Question> Copy for ByQuestion<Q, Asked2> {}
 
 impl<Q, Asked2: Question> sealed::Sealed for ByQuestion<Q, Asked2> {}
 
@@ -239,44 +258,27 @@ impl<T: Value> Coroutine<Reply> for Reading<T> {
     }
 }
 
-/// The rules of a listing by their key, for `SOUND`.
-pub enum Keys {
-    End,
-    Then {
-        question: &'static str,
-        pattern: &'static str,
-        guarded: bool,
-        overrides: bool,
-        rest: &'static Keys,
-    },
-}
-
-/// What a listing holds, apart from the world its rules run in.
+/// What a language holds apart from the world its rules run in: the
+/// frames of its rules.
 pub trait Listing {
     /// Every rule's table of frames.
     type Frames: Default;
-    /// How many rules the listing holds.
-    const RULES: u32;
-    /// The key of each rule.
-    const KEYS: &'static Keys;
-    /// Whether it declares the language's equation (`Equation`).
-    const EQUATION: bool;
 }
 
 /// A listing whose rules share the state `W`, handed to each rule as it
 /// starts by `&`, for `'w`: only what is `Shareable`, so no rule changes
-/// what another reads.
+/// what another reads. What the engine asks of a language; a language is
+/// listed as a `Language`, which each method that adds to it gives.
 pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn declared(&self, question: Asked) -> Option<Declared>;
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
     fn admits(&self, question: Asked, answer: ValueId) -> bool;
-    /// The rules that name a question of type `question` about a subject
-    /// of kind `subject`, in the listing's order.
+    /// The rules that name the question for the subject, each with its
+    /// rank, in the order they were listed.
     fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>);
-    /// A rule started on the question: its run begins at its first
-    /// resume.
+    /// Starts the rule `rule` for `question`: a new frame of its own.
     fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
-    /// A rule's guard started on the question.
+    /// Starts the guard of the rule `rule` for `question`.
     fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
     fn resume(
         &self,
@@ -285,11 +287,11 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         reply: Reply,
         world: &'w W,
     ) -> Step;
-    /// Another frame, as the frame is now.
+    /// A copy of a frame, for a space that copies the run.
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef;
     fn remove(&self, frames: &mut Self::Frames, frame: FrameRef);
-
-    /// A block's fact of kind `fact`, told `old` and then `new`.
+    /// The fact `fact`, of the form `form`, told `old` then `new`: its
+    /// value, or none where its join refuses.
     fn improve(
         &self,
         fact: TypeId,
@@ -299,52 +301,64 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         world: &'w W,
     ) -> Option<ValueId>;
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
-    /// Where a block's fact of kind `fact` is read whole, the value it
-    /// starts from (`Union::empty`).
+    /// The value a fact read whole starts from; none for a fact read as
+    /// it is told.
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId>;
-    /// Which of two block's facts a space freezes first: the kind listed
-    /// first, and of one kind the fact's own order (`Fact`).
+    /// The order in which facts are frozen: by kind, then by form.
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering;
     fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
-
-    /// The action that takes apart `first = second`, two values told of
-    /// `hole`, where the language declares one (`Equation`).
+    /// The action that takes apart an equation of two values of a hole,
+    /// where the language declares one.
     fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked>;
-    /// The value that refers to `hole`.
+    /// What a hole is told where it is bound to another.
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
-    /// What the store of holes reads of `value`, its arguments pushed onto
-    /// `parts`: a head of its own where the language declares no equation.
+    /// The shape of a value told a hole (`Equation::shape`).
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
     /// Whether `first` comes before `second` in the order of values the
     /// language's equation gives (`Equation::before`).
     fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool>;
 
+    /// The listing as a `Language`, to which a rule, a fact or the equation
+    /// is added.
+    fn listed(self) -> Language<'w, W>
+    where
+        Self: Sized;
+
     /// The language with a function that answers a question no feature
     /// owns, for any subject.
-    fn answer<Q: Question<Owner = Unowned>, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C>(
+    fn answer<
+        Q: Question<Owner = Unowned>,
+        C: Listed<'w, Q::Answer>,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
+    >(
         self,
         function: F,
-    ) -> Answering<'w, Q, Any, Unguarded, F, C, W::State, Self>
+    ) -> Language<'w, W>
     where
         Self: Sized,
     {
         no_block::<Q>();
-        RuleOf::new(function, Unguarded, self)
+        self.listed()
+            .with_rule::<Q, Any, _, _, _>(function, Unguarded)
     }
 
     /// The language with the rule of a block's question no feature owns
     /// (`Question::BLOCK`): `body` runs in the block's try, the space where
     /// the block's facts are told.
-    #[allow(clippy::type_complexity)]
-    fn block<Q: Question<Owner = Unowned>, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C>(
+    fn block<
+        Q: Question<Owner = Unowned>,
+        C: Listed<'w, Q::Answer> + Frame,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
+    >(
         self,
         body: F,
-    ) -> RuleOf<Q, Any, Unguarded, Tries<F>, RunOf<'w, Attempt<C, Q::Answer>, W::State>, Self>
+    ) -> Language<'w, W>
     where
         Self: Sized,
     {
         a_block::<Q>();
-        RuleOf::new(Tries(body), Unguarded, self)
+        self.listed()
+            .with_rule::<Q, Any, _, _, Attempt<C, Q::Answer>>(Tries(body), Unguarded)
     }
 
     /// The language with a function that answers for subjects of the kind
@@ -353,16 +367,17 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         K: Kind<Owner = Unowned>,
         Q: Question,
         C: Listed<'w, Q::Answer>,
-        F: Fn(Q, &'w W) -> C,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
         self,
         function: F,
-    ) -> Answering<'w, Q, Of<K>, Unguarded, F, C, W::State, Self>
+    ) -> Language<'w, W>
     where
         Self: Sized,
     {
         no_block::<Q>();
-        RuleOf::new(function, Unguarded, self)
+        self.listed()
+            .with_rule::<Q, Of<K>, _, _, _>(function, Unguarded)
     }
 
     /// The language with a rule, of a question no feature owns, that
@@ -371,93 +386,90 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         Q: Question<Owner = Unowned>,
         G: Guard<Q>,
         C: Listed<'w, Q::Answer>,
-        F: Fn(Q, &'w W) -> C,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
         self,
         guard: G,
         function: F,
-    ) -> Answering<'w, Q, Any, G, F, C, W::State, Self>
+    ) -> Language<'w, W>
     where
         Self: Sized,
     {
         no_block::<Q>();
-        RuleOf::new(function, guard, self)
+        self.listed().with_rule::<Q, Any, _, _, _>(function, guard)
     }
 
     /// The language with a function that performs an action no feature
     /// owns, for any subject.
-    #[allow(clippy::type_complexity)]
-    fn perform<A: Action<Owner = Unowned>, C: Listed<'w, ()>, F: Fn(A, Acting, &'w W) -> C>(
+    fn perform<
+        A: Action<Owner = Unowned>,
+        C: Listed<'w, ()>,
+        F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
+    >(
         self,
         function: F,
-    ) -> Answering<'w, Performed<A>, Any, Unguarded, Performs<F>, C, W::State, Self>
+    ) -> Language<'w, W>
     where
         Self: Sized,
     {
-        RuleOf::new(Performs(function), Unguarded, self)
+        self.listed()
+            .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded)
     }
 
     /// The language with a function that performs an action for subjects
     /// of the kind `K`, which no feature owns.
-    #[allow(clippy::type_complexity)]
     fn perform_for<
         K: Kind<Owner = Unowned>,
         A: Action,
         C: Listed<'w, ()>,
-        F: Fn(A, Acting, &'w W) -> C,
+        F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
     >(
         self,
         function: F,
-    ) -> Answering<'w, Performed<A>, Of<K>, Unguarded, Performs<F>, C, W::State, Self>
+    ) -> Language<'w, W>
     where
         Self: Sized,
     {
-        RuleOf::new(Performs(function), Unguarded, self)
+        self.listed()
+            .with_rule::<Performed<A>, Of<K>, _, _, C>(Performs(function), Unguarded)
     }
 
     /// The language with one more kind of fact, which no feature owns,
     /// read as it is told.
-    fn fact<F: Join<W, Owner = Unowned>>(self) -> FactOf<F, Self>
+    fn fact<F: Join<W, Owner = Unowned>>(self) -> Language<'w, W>
     where
         Self: Sized,
     {
-        FactOf::new(self)
+        self.listed().with_fact::<F, ReadAsTold>()
     }
 
     /// The language with one more kind of fact, which no feature owns,
     /// read whole.
-    fn whole_fact<F: Union<W, Owner = Unowned>>(self) -> FactOf<F, Self, ReadWhole>
+    fn whole_fact<F: Union<W, Owner = Unowned>>(self) -> Language<'w, W>
     where
         Self: Sized,
     {
-        FactOf::new(self)
+        self.listed().with_fact::<F, ReadWhole>()
     }
 
     /// The language with the question that takes apart an equation of two
     /// values of holes; its rule is given as any other's. A language has
-    /// one (`one_equation`).
-    fn equation<E: Equation<W, Owner = Unowned>>(self) -> EquationOf<E, Self>
+    /// one: a second is refused when the language is listed.
+    fn equation<E: Equation<W, Owner = Unowned>>(self) -> Language<'w, W>
     where
         Self: Sized,
     {
-        one_equation::<Self>();
-        EquationOf {
-            rest: self,
-            equation: PhantomData,
-        }
+        self.listed().with_equation::<E>()
     }
 
     /// The language run in a larger world `Whole`, of which its own is a
     /// part: each rule, join and equation is given that part. Rules over
     /// `Whole` may be listed after it.
-    fn lifted<Whole: AsRef<W> + Runs + 'w>(self) -> Lifted<Self, W, Whole>
+    fn lifted<Whole: AsRef<W> + Runs + 'w>(self) -> Language<'w, Whole>
     where
         Self: Sized,
     {
-        Lifted {
-            rules: self,
-            worlds: PhantomData,
-        }
+        self.listed().lifted_into()
     }
 
     /// The language with what the feature `Ft` adds: `add` is given the
@@ -478,20 +490,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     }
 }
 
-/// A rule for subjects of the kind `K`.
-pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
-
-/// A rule of `Q` for the pattern `P`, with the guard `Gd`, whose function
-/// `F` gives the call `C`, run as a run carrying `S`, before the rest of
-/// the listing.
-pub type Answering<'w, Q, P, Gd, F, C, S, Rest> = RuleOf<Q, P, Gd, F, RunOf<'w, C, S>, Rest>;
-
 /// The function of an action as a rule calls it: `F`, handed the action,
 /// what it acts with (`Acting`) and the world. A type of its own, generic
-/// over the function alone: a closure made in `perform` would be generic
-/// over the listing it is added to, so the type of each rule would name
-/// the whole listing before it again, and the names of a listing's types
-/// would double with each action listed.
+/// over the function alone, which a language keeps behind its entry.
 #[derive(Clone, Copy)]
 pub struct Performs<F>(F);
 
@@ -568,44 +569,6 @@ fn no_block<Q: Question>() {
         assert!(
             !Q::BLOCK,
             "a block's question has one rule, its try: it is given by `block`"
-        )
-    };
-}
-
-/// Refused when the language is compiled: a second equation, here over a
-/// lifted listing whose part declares one, where one would hide the other.
-///
-/// ```compile_fail,E0080
-/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
-/// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-/// struct Equate;
-/// impl Value for Equate { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Equate { Equate } }
-/// impl Action for Equate {}
-/// impl<W> Equation<W> for Equate {
-///     fn equating(_: Cell, _: ValueId, _: ValueId, _: &W) -> Equate { Equate }
-///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
-///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
-///     fn before(_: ValueId, _: ValueId, _: &W) -> Option<bool> { None }
-/// }
-/// struct Whole(Kept);
-/// impl AsRef<Kept> for Whole { fn as_ref(&self) -> &Kept { &self.0 } }
-/// impl Runs for Whole {
-///     type State = ();
-///     fn kept(&self) -> &Kept { &self.0 }
-///     fn starting(&self) {}
-///     fn spent(&self, (): ()) -> Refusal { Refusal::Reason(Reason::Spent) }
-/// }
-/// fn language<'w>() -> impl Rules<'w, Whole> {
-///     Nothing.equation::<Equate>().lifted::<Whole>().equation::<Equate>()
-/// }
-/// let _ = language();
-/// ```
-fn one_equation<L: Listing>() {
-    const {
-        assert!(
-            !L::EQUATION,
-            "a language has one equation: the listing declares one already"
         )
     };
 }
@@ -776,33 +739,42 @@ pub struct Within<'w, W, Ft, R> {
     feature: PhantomData<fn() -> (Ft, &'w W)>,
 }
 
-impl<'w, W: Runs + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
+impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// A function that answers one of the feature's questions, for any
     /// subject.
-    #[allow(clippy::type_complexity)]
-    pub fn answer<Q: Question<Owner = Ft>, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C>(
+    pub fn answer<
+        Q: Question<Owner = Ft>,
+        C: Listed<'w, Q::Answer>,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
+    >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Answering<'w, Q, Any, Unguarded, F, C, W::State, Rs>> {
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
         no_block::<Q>();
-        Within::of(RuleOf::new(function, Unguarded, self.rules))
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Q, Any, _, _, _>(function, Unguarded),
+        )
     }
 
     /// The rule of one of the feature's block questions
     /// (`Question::BLOCK`): `body` runs in the block's try, the space where
     /// the block's facts are told.
-    #[allow(clippy::type_complexity)]
-    pub fn block<Q: Question<Owner = Ft>, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C>(
+    pub fn block<
+        Q: Question<Owner = Ft>,
+        C: Listed<'w, Q::Answer> + Frame,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
+    >(
         self,
         body: F,
-    ) -> Within<
-        'w,
-        W,
-        Ft,
-        RuleOf<Q, Any, Unguarded, Tries<F>, RunOf<'w, Attempt<C, Q::Answer>, W::State>, Rs>,
-    > {
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
         a_block::<Q>();
-        Within::of(RuleOf::new(Tries(body), Unguarded, self.rules))
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Q, Any, _, _, Attempt<C, Q::Answer>>(Tries(body), Unguarded),
+        )
     }
 
     /// A rule of a question of any owner whose law joins the answer of
@@ -841,11 +813,10 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # fn size(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(1) }
     /// let _ = Nothing.feature::<Mine, _>(|mine| mine.contribute(size));
     /// ```
-    #[allow(clippy::type_complexity)]
-    pub fn contribute<Q: Question, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C>(
+    pub fn contribute<Q: Question, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C + Clone + 'w>(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Answering<'w, Q, Any, Unguarded, F, C, W::State, Rs>> {
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
         const {
             assert!(
                 matches!(Q::LAW, Law::Contribution),
@@ -853,84 +824,98 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
             )
         };
         no_block::<Q>();
-        Within::of(RuleOf::new(function, Unguarded, self.rules))
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Q, Any, _, _, _>(function, Unguarded),
+        )
     }
 
     /// A function that answers any question, for subjects of one of the
     /// feature's kinds.
-    #[allow(clippy::type_complexity)]
     pub fn answer_for<
         K: Kind<Owner = Ft>,
         Q: Question,
         C: Listed<'w, Q::Answer>,
-        F: Fn(Q, &'w W) -> C,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Answering<'w, Q, Of<K>, Unguarded, F, C, W::State, Rs>> {
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
         no_block::<Q>();
-        Within::of(RuleOf::new(function, Unguarded, self.rules))
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Q, Of<K>, _, _, _>(function, Unguarded),
+        )
     }
 
     /// A guarded rule of one of the feature's questions.
-    #[allow(clippy::type_complexity)]
     pub fn guarded<
         Q: Question<Owner = Ft>,
         G: Guard<Q>,
         C: Listed<'w, Q::Answer>,
-        F: Fn(Q, &'w W) -> C,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
         self,
         guard: G,
         function: F,
-    ) -> Within<'w, W, Ft, Answering<'w, Q, Any, G, F, C, W::State, Rs>> {
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
         no_block::<Q>();
-        Within::of(RuleOf::new(function, guard, self.rules))
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Q, Any, _, _, _>(function, guard),
+        )
     }
 
     /// A function that performs one of the feature's actions, for any
     /// subject.
-    #[allow(clippy::type_complexity)]
-    pub fn perform<A: Action<Owner = Ft>, C: Listed<'w, ()>, F: Fn(A, Acting, &'w W) -> C>(
+    pub fn perform<
+        A: Action<Owner = Ft>,
+        C: Listed<'w, ()>,
+        F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
+    >(
         self,
         function: F,
-    ) -> Within<'w, W, Ft, Answering<'w, Performed<A>, Any, Unguarded, Performs<F>, C, W::State, Rs>>
-    {
-        Within::of(RuleOf::new(Performs(function), Unguarded, self.rules))
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded),
+        )
     }
 
     /// A function that performs any action, for subjects of one of the
     /// feature's kinds.
-    #[allow(clippy::type_complexity)]
     pub fn perform_for<
         K: Kind<Owner = Ft>,
         A: Action,
         C: Listed<'w, ()>,
-        F: Fn(A, Acting, &'w W) -> C,
+        F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
     >(
         self,
         function: F,
-    ) -> Within<
-        'w,
-        W,
-        Ft,
-        Answering<'w, Performed<A>, Of<K>, Unguarded, Performs<F>, C, W::State, Rs>,
-    > {
-        Within::of(RuleOf::new(Performs(function), Unguarded, self.rules))
+    ) -> Within<'w, W, Ft, Language<'w, W>> {
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Performed<A>, Of<K>, _, _, C>(Performs(function), Unguarded),
+        )
     }
 
     /// One of the feature's kinds of fact, read as it is told.
-    pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, FactOf<Fa, Rs>> {
-        Within::of(FactOf::new(self.rules))
+    pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, Language<'w, W>> {
+        Within::of(self.rules.listed().with_fact::<Fa, ReadAsTold>())
     }
 
     /// One of the feature's kinds of fact, read whole.
-    pub fn whole_fact<Fa: Union<W, Owner = Ft>>(
-        self,
-    ) -> Within<'w, W, Ft, FactOf<Fa, Rs, ReadWhole>> {
-        Within::of(FactOf::new(self.rules))
+    pub fn whole_fact<Fa: Union<W, Owner = Ft>>(self) -> Within<'w, W, Ft, Language<'w, W>> {
+        Within::of(self.rules.listed().with_fact::<Fa, ReadWhole>())
     }
+}
 
+impl<'w, W, Ft, Rs> Within<'w, W, Ft, Rs> {
     /// What tells one of the feature's facts, for its rules to hold.
     pub fn tells<Fa: Fact<Owner = Ft>>(&self) -> Tells<Fa> {
         Tells::given()
@@ -965,19 +950,16 @@ impl<W> Default for NothingIn<W> {
 
 impl Listing for Nothing {
     type Frames = ();
-    const RULES: u32 = 0;
-    const KEYS: &'static Keys = &Keys::End;
-    const EQUATION: bool = false;
 }
 
 impl<W> Listing for NothingIn<W> {
     type Frames = ();
-    const RULES: u32 = 0;
-    const KEYS: &'static Keys = &Keys::End;
-    const EQUATION: bool = false;
 }
 
 impl<'w> Rules<'w, Kept> for Nothing {
+    fn listed(self) -> Language<'w, Kept> {
+        Language::new()
+    }
     fn declared(&self, _: Asked) -> Option<Declared> {
         None
     }
@@ -1040,6 +1022,9 @@ impl<'w> Rules<'w, Kept> for Nothing {
 }
 
 impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
+    fn listed(self) -> Language<'w, W> {
+        Language::new()
+    }
     fn declared(&self, _: Asked) -> Option<Declared> {
         None
     }
@@ -1094,165 +1079,11 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     }
 }
 
-/// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
-/// before the rest of the listing.
-///
-/// Two rules of one key are refused when the language is compiled:
-///
-/// ```compile_fail,E0080
-/// #![feature(coroutines, coroutine_clone, coroutine_trait)]
-/// use luminus_rules::{Kept, Question, Refusal, Rules, Value, ValueId, asked, waits};
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-/// struct Size(u32);
-/// impl Value for Size {
-///     fn id(self) -> ValueId { self.0.id() }
-///     fn of(id: ValueId) -> Size { Size(u32::of(id)) }
-/// }
-/// impl Question for Size {
-///     type Answer = u32;
-///     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
-/// }
-/// #[waits]
-/// fn one(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(1) }
-/// #[waits]
-/// fn two(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(2) }
-/// let language = luminus_rules::Nothing.answer(one).answer(two);
-/// let mut found = Vec::new();
-/// language.candidates(std::any::TypeId::of::<Size>(), None, &mut found);
-/// ```
-pub struct RuleOf<Q, P, Gd, F, R, Rest> {
-    function: F,
-    guard: Gd,
-    rest: Rest,
-    marker: PhantomData<fn(Q, P) -> R>,
-}
-
-impl<Q, P, Gd, F, R, Rest> RuleOf<Q, P, Gd, F, R, Rest> {
-    fn new(function: F, guard: Gd, rest: Rest) -> Self {
-        RuleOf {
-            function,
-            guard,
-            rest,
-            marker: PhantomData,
-        }
-    }
-}
-
-const fn same(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-/// Whether `keys` holds a rule of the key given, under `Override`.
-const fn holds(mut keys: &Keys, question: &str, pattern: &str, guarded: bool) -> bool {
-    loop {
-        match keys {
-            Keys::End => return false,
-            Keys::Then {
-                question: q,
-                pattern: p,
-                guarded: g,
-                overrides,
-                rest,
-            } => {
-                if *overrides && same(q, question) && same(p, pattern) && *g == guarded {
-                    return true;
-                }
-                keys = rest;
-            }
-        }
-    }
-}
-
-/// A message put together in a constant, for a refusal at compile time.
-struct Message {
-    bytes: [u8; 512],
-    length: usize,
-}
-
-impl Message {
-    const fn new() -> Message {
-        Message {
-            bytes: [0; 512],
-            length: 0,
-        }
-    }
-
-    const fn put(&mut self, text: &str) {
-        let text = text.as_bytes();
-        let mut i = 0;
-        while i < text.len() && self.length < self.bytes.len() {
-            self.bytes[self.length] = text[i];
-            self.length += 1;
-            i += 1;
-        }
-    }
-
-    const fn text(&self) -> &str {
-        let (bytes, _) = self.bytes.split_at(self.length);
-        match std::str::from_utf8(bytes) {
-            Ok(text) => text,
-            Err(_) => "two rules answer one question for the same kinds",
-        }
-    }
-}
-
-impl<Q: Declares, P: Pattern, Gd: Guard<Q>, F, R, Rest: Listing> RuleOf<Q, P, Gd, F, R, Rest> {
-    /// Refused when the language is compiled: two rules of one key.
-    const SOUND: () = {
-        if matches!(Q::LAW, Law::Override)
-            && holds(Rest::KEYS, std::any::type_name::<Q>(), P::NAME, Gd::GUARDED)
-        {
-            let mut message = Message::new();
-            message.put("two rules answer `");
-            message.put(std::any::type_name::<Q>());
-            message.put("` for `");
-            message.put(P::NAME);
-            message.put("`");
-            panic!("{}", message.text());
-        }
-    };
-
-    fn mine(question: Asked) -> bool {
-        question.question == TypeId::of::<Q>()
-    }
-
-    fn body<T>(index: Id<T>) -> FrameRef {
-        FrameRef {
-            rule: Rest::RULES,
-            guard: false,
-            index: index.index() as u32,
-        }
-    }
-
-    fn guard_frame(index: Id<Gd::Running>) -> FrameRef {
-        FrameRef {
-            rule: Rest::RULES,
-            guard: true,
-            index: index.index() as u32,
-        }
-    }
-}
-
 /// What a listed function gives: a call the engine begins on a run of its
 /// own, which answers `A`.
 pub trait Listed<'w, A>: Begins<'w, Output = Result<A, Refusal>> + HoldsNoRegion + 'w {}
 
 impl<'w, A, C: Begins<'w, Output = Result<A, Refusal>> + HoldsNoRegion + 'w> Listed<'w, A> for C {}
-
-/// The runs of a rule whose function gives the call `C`, carrying the
-/// state `S`, for `'w`: what its frames are.
-pub struct RunOf<'w, C, S>(PhantomData<&'w ()>, PhantomData<fn() -> (C, S)>);
 
 /// A rule's frame: its question, until its run begins at its first
 /// resume; then its run, paused where it waits.
@@ -1273,230 +1104,34 @@ impl<Q: Declares, S: Copy> Clone for RunFrame<'_, Q, S> {
     }
 }
 
-impl<'w, Q: Declares, P: Pattern, Gd: Guard<Q>, F, C, S: Copy + 'static, Rest: Listing> Listing
-    for RuleOf<Q, P, Gd, F, RunOf<'w, C, S>, Rest>
-{
-    type Frames = (Slots<RunFrame<'w, Q, S>>, Slots<Gd::Running>, Rest::Frames);
-    const RULES: u32 = Rest::RULES + 1;
-    const KEYS: &'static Keys = &Keys::Then {
-        question: std::any::type_name::<Q>(),
-        pattern: P::NAME,
-        guarded: Gd::GUARDED,
-        overrides: matches!(Q::LAW, Law::Override),
-        rest: Rest::KEYS,
-    };
-    const EQUATION: bool = Rest::EQUATION;
-}
-
-/// A rule's run went on as `ran`: kept in its frame where it waits.
+/// A rule's run went on as `ran`: kept in its frame, `index`, where it
+/// waits.
 fn settled<'w, Q: Declares, S>(
     runs: &mut Slots<RunFrame<'w, Q, S>>,
-    frame: FrameRef,
+    index: u32,
     ran: Ran<'w, Q::Answer, S>,
 ) -> Step {
     match ran {
         Ran::Answered(answer) => CoroutineState::Complete(answer),
         Ran::Waits(verb, paused) => {
             *runs
-                .get_mut(Id::from_index(frame.index as usize))
+                .get_mut(Id::from_index(index as usize))
                 .expect("a live frame") = RunFrame::Paused(paused);
             CoroutineState::Yielded(verb)
         }
     }
 }
 
-/// The run of a rule's frame, taken out of it to be driven.
+/// The run of a rule's frame, `index`, taken out of it to be driven.
 fn taken_out<'w, Q: Declares, S>(
     runs: &mut Slots<RunFrame<'w, Q, S>>,
-    frame: FrameRef,
+    index: u32,
 ) -> RunFrame<'w, Q, S> {
     std::mem::replace(
-        runs.get_mut(Id::from_index(frame.index as usize))
+        runs.get_mut(Id::from_index(index as usize))
             .expect("a live frame"),
         RunFrame::Out,
     )
-}
-
-impl<
-    'w,
-    W: Runs + 'w,
-    Q: Declares,
-    P: Pattern,
-    Gd: Guard<Q>,
-    F: Fn(Q, &'w W) -> C,
-    C: Listed<'w, Q::Answer>,
-    Rest: Rules<'w, W>,
-> Rules<'w, W> for RuleOf<Q, P, Gd, F, RunOf<'w, C, W::State>, Rest>
-{
-    fn declared(&self, question: Asked) -> Option<Declared> {
-        if !Self::mine(question) {
-            return self.rest.declared(question);
-        }
-        Some(Q::of(question.value).declared())
-    }
-
-    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
-        if !Self::mine(question) {
-            return self.rest.join(question, first, second);
-        }
-        Q::of(question.value)
-            .join(Q::Answer::of(first), Q::Answer::of(second))
-            .map(Value::id)
-    }
-
-    fn admits(&self, question: Asked, answer: ValueId) -> bool {
-        if !Self::mine(question) {
-            return self.rest.admits(question, answer);
-        }
-        Q::of(question.value).admits(Q::Answer::of(answer))
-    }
-
-    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
-        let () = Self::SOUND;
-        self.rest.candidates(question, subject, found);
-        if question == TypeId::of::<Q>() && P::names(subject) {
-            found.push(Candidate {
-                rule: Rest::RULES,
-                rank: 2 * P::PRECISION + u8::from(Gd::GUARDED),
-                guarded: Gd::GUARDED,
-            });
-        }
-    }
-
-    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        if rule != Rest::RULES {
-            return self.rest.start(&mut frames.2, rule, question);
-        }
-        Self::body(frames.0.insert(RunFrame::Unbegun(Q::of(question.value))))
-    }
-
-    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        if rule != Rest::RULES {
-            return self.rest.start_guard(&mut frames.2, rule, question);
-        }
-        Self::guard_frame(frames.1.insert(self.guard.start(Q::of(question.value))))
-    }
-
-    fn resume(
-        &self,
-        frames: &mut Self::Frames,
-        frame: FrameRef,
-        reply: Reply,
-        world: &'w W,
-    ) -> Step {
-        if frame.rule != Rest::RULES {
-            return self.rest.resume(&mut frames.2, frame, reply, world);
-        }
-        if frame.guard {
-            let guard = frames
-                .1
-                .get_mut(Id::from_index(frame.index as usize))
-                .expect("a live frame");
-            return match Pin::new(guard).resume(reply) {
-                CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
-                CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
-            };
-        }
-        let ran = match taken_out(&mut frames.0, frame) {
-            RunFrame::Unbegun(question) => {
-                debug_assert_eq!(
-                    reply,
-                    Reply::Start,
-                    "a rule's run begins at its first resume"
-                );
-                begun(world, (self.function)(question, world))
-            }
-            RunFrame::Paused(paused) => resumed(world, paused, reply),
-            RunFrame::Out => unreachable!("a frame that answered is not resumed"),
-        };
-        settled(&mut frames.0, frame, ran)
-    }
-
-    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
-        if frame.rule != Rest::RULES {
-            return self.rest.copy(&mut frames.2, frame);
-        }
-        if frame.guard {
-            let guard = *frames
-                .1
-                .get(Id::from_index(frame.index as usize))
-                .expect("a live frame");
-            return Self::guard_frame(frames.1.insert(guard));
-        }
-        let run = frames
-            .0
-            .get(Id::from_index(frame.index as usize))
-            .expect("a live frame")
-            .clone();
-        Self::body(frames.0.insert(run))
-    }
-
-    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
-        if frame.rule != Rest::RULES {
-            return self.rest.remove(&mut frames.2, frame);
-        }
-        if frame.guard {
-            frames.1.remove(Id::from_index(frame.index as usize));
-        } else {
-            frames.0.remove(Id::from_index(frame.index as usize));
-        }
-    }
-
-    fn improve(
-        &self,
-        fact: TypeId,
-        form: ValueId,
-        old: ValueId,
-        new: ValueId,
-        world: &'w W,
-    ) -> Option<ValueId> {
-        self.rest.improve(fact, form, old, new, world)
-    }
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
-        self.rest.is_final(fact, form, value, world)
-    }
-    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
-        self.rest.whole(fact, form)
-    }
-    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
-        self.rest.freezing_order(one, other)
-    }
-    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
-        self.rest.holds_a_hole(fact, form, value, world)
-    }
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
-        self.rest.equating(hole, first, second, world)
-    }
-    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
-        self.rest.hole_value(hole, world)
-    }
-    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
-        self.rest.shape(value, world, parts)
-    }
-    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
-        self.rest.before(first, second, world)
-    }
-}
-
-/// A kind of fact `F`, read as `R` says, before the rest of the listing.
-pub struct FactOf<F, Rest, R = ReadAsTold> {
-    rest: Rest,
-    fact: PhantomData<fn() -> (F, R)>,
-}
-
-impl<F, Rest, R> FactOf<F, Rest, R> {
-    fn new(rest: Rest) -> Self {
-        FactOf {
-            rest,
-            fact: PhantomData,
-        }
-    }
-}
-
-impl<F: Fact, Rest: Listing, R> FactOf<F, Rest, R> {
-    fn mine(fact: TypeId) -> bool {
-        fact == TypeId::of::<F>()
-    }
 }
 
 /// A fact read as it is told: its join may refuse (`Join`).
@@ -1547,174 +1182,290 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
     }
 }
 
-impl<F: Fact, Rest: Listing, R> Listing for FactOf<F, Rest, R> {
-    type Frames = Rest::Frames;
-    const RULES: u32 = Rest::RULES;
-    const KEYS: &'static Keys = Rest::KEYS;
-    const EQUATION: bool = Rest::EQUATION;
+/// A language, listed: each rule, each kind of fact and the equation kept
+/// flat, the types of each erased behind what the engine asks of it, so
+/// the type of a language is one whatever is listed, and a call finds its
+/// rule by its place and its question's rules by the question's type.
+///
+/// Two rules of one key under `Override` are refused as the second is
+/// listed (`SOUND`), and so is a second equation:
+///
+/// ```should_panic
+/// #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// use luminus_rules::{Kept, Question, Refusal, Rules, Value, ValueId, waits};
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Size(u32);
+/// impl Value for Size {
+///     fn id(self) -> ValueId { self.0.id() }
+///     fn of(id: ValueId) -> Size { Size(u32::of(id)) }
+/// }
+/// impl Question for Size {
+///     type Answer = u32;
+///     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// }
+/// #[waits]
+/// fn one(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(1) }
+/// #[waits]
+/// fn two(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(2) }
+/// let _ = luminus_rules::Nothing.answer(one).answer(two);
+/// ```
+///
+/// ```should_panic
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Equate;
+/// impl Value for Equate { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Equate { Equate } }
+/// impl Action for Equate {}
+/// impl<W> Equation<W> for Equate {
+///     fn equating(_: Cell, _: ValueId, _: ValueId, _: &W) -> Equate { Equate }
+///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
+///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
+///     fn before(_: ValueId, _: ValueId, _: &W) -> Option<bool> { None }
+/// }
+/// struct Whole(Kept);
+/// impl AsRef<Kept> for Whole { fn as_ref(&self) -> &Kept { &self.0 } }
+/// impl Runs for Whole {
+///     type State = ();
+///     fn kept(&self) -> &Kept { &self.0 }
+///     fn starting(&self) {}
+///     fn spent(&self, (): ()) -> Refusal { Refusal::Reason(Reason::Spent) }
+/// }
+/// let _ = Nothing.equation::<Equate>().lifted::<Whole>().equation::<Equate>();
+/// ```
+pub struct Language<'w, W> {
+    rules: Vec<Box<dyn Entry<'w, W> + 'w>>,
+    /// The places of the rules of each question, in the order listed.
+    of_question: Map<TypeId, Vec<u32>>,
+    facts: Vec<Box<dyn FactEntry<'w, W> + 'w>>,
+    /// The place of each kind of fact.
+    of_fact: Map<TypeId, u32>,
+    equation: Option<Box<dyn EquationEntry<'w, W> + 'w>>,
 }
 
-impl<'w, W: Runs + 'w, F: Fact, Rest: Rules<'w, W>, R: Joining<W, F>> Rules<'w, W>
-    for FactOf<F, Rest, R>
+/// The frames of a language's rules: each rule's in a table of its own,
+/// made where the rule first starts.
+pub struct Tables<'w, W> {
+    rules: Vec<Option<Box<dyn RuleTable<'w, W> + 'w>>>,
+}
+
+impl<W> Default for Tables<'_, W> {
+    fn default() -> Self {
+        Tables { rules: Vec::new() }
+    }
+}
+
+impl<'w, W> Tables<'w, W> {
+    fn of(&mut self, rule: u32) -> &mut (dyn RuleTable<'w, W> + 'w) {
+        self.rules
+            .get_mut(rule as usize)
+            .and_then(|table| table.as_deref_mut())
+            .expect("a rule that started")
+    }
+}
+
+/// A rule as the engine asks of it, its types erased.
+trait Entry<'w, W>: 'w {
+    /// The type of its question.
+    fn question(&self) -> TypeId;
+    /// Its question's name, its pattern's, whether it is guarded, and
+    /// whether its question's law overrides: its key.
+    fn key(&self) -> (&'static str, &'static str, bool, bool);
+    fn declared(&self, question: Asked) -> Declared;
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
+    fn admits(&self, question: Asked, answer: ValueId) -> bool;
+    /// Its rank and whether it is guarded, where it names `subject`.
+    fn candidate(&self, subject: Option<TypeId>) -> Option<(u8, bool)>;
+    /// A table for its frames, with its function and its guard.
+    fn table(&self) -> Box<dyn RuleTable<'w, W> + 'w>;
+}
+
+/// The frames of one rule: its runs, and its guard's.
+trait RuleTable<'w, W> {
+    fn start(&mut self, question: Asked) -> u32;
+    fn start_guard(&mut self, question: Asked) -> u32;
+    fn resume(&mut self, frame: (bool, u32), reply: Reply, world: &'w W) -> Step;
+    fn copy(&mut self, guard: bool, index: u32) -> u32;
+    fn remove(&mut self, guard: bool, index: u32);
+}
+
+/// A kind of fact as the engine asks of it, its types erased.
+trait FactEntry<'w, W>: 'w {
+    /// The type of its kind of fact.
+    fn fact(&self) -> TypeId;
+    fn improve(&self, form: ValueId, old: ValueId, new: ValueId, world: &'w W) -> Option<ValueId>;
+    fn is_final(&self, form: ValueId, value: ValueId, world: &'w W) -> bool;
+    fn whole(&self, form: ValueId) -> Option<ValueId>;
+    fn order(&self, one: ValueId, other: ValueId) -> Ordering;
+    fn holds_a_hole(&self, form: ValueId, value: ValueId, world: &'w W) -> bool;
+}
+
+/// The equation as the engine asks of it, its type erased.
+trait EquationEntry<'w, W>: 'w {
+    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Asked;
+    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
+    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
+    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool>;
+}
+
+/// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
+/// whose function `F` gives the call `C`.
+struct RuleOf<Q, P, Gd, F, C> {
+    function: F,
+    guard: Gd,
+    marker: PhantomData<fn(Q, P) -> C>,
+}
+
+/// The frames of a rule of `RuleOf`: its function and guard, and its runs
+/// and its guard's runs.
+struct RuleRuns<'w, Q: Declares, Gd: Guard<Q>, F, S> {
+    function: F,
+    guard: Gd,
+    runs: Slots<RunFrame<'w, Q, S>>,
+    guards: Slots<Gd::Running>,
+}
+
+impl<'w, W, Q, P, Gd, F, C> Entry<'w, W> for RuleOf<Q, P, Gd, F, C>
+where
+    W: Runs + 'w,
+    Q: Declares,
+    P: Pattern,
+    Gd: Guard<Q> + Clone + 'w,
+    F: Fn(Q, &'w W) -> C + Clone + 'w,
+    C: Listed<'w, Q::Answer>,
 {
-    fn declared(&self, question: Asked) -> Option<Declared> {
-        self.rest.declared(question)
+    fn question(&self) -> TypeId {
+        TypeId::of::<Q>()
+    }
+    fn key(&self) -> (&'static str, &'static str, bool, bool) {
+        (
+            std::any::type_name::<Q>(),
+            P::NAME,
+            Gd::GUARDED,
+            matches!(Q::LAW, Law::Override),
+        )
+    }
+    fn declared(&self, question: Asked) -> Declared {
+        Q::of(question.value).declared()
     }
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
-        self.rest.join(question, first, second)
+        Q::of(question.value)
+            .join(Q::Answer::of(first), Q::Answer::of(second))
+            .map(Value::id)
     }
     fn admits(&self, question: Asked, answer: ValueId) -> bool {
-        self.rest.admits(question, answer)
+        Q::of(question.value).admits(Q::Answer::of(answer))
     }
-    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
-        self.rest.candidates(question, subject, found)
+    fn candidate(&self, subject: Option<TypeId>) -> Option<(u8, bool)> {
+        P::names(subject).then_some((2 * P::PRECISION + u8::from(Gd::GUARDED), Gd::GUARDED))
     }
-    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        self.rest.start(frames, rule, question)
+    fn table(&self) -> Box<dyn RuleTable<'w, W> + 'w> {
+        Box::new(RuleRuns::<'w, Q, Gd, F, W::State> {
+            function: self.function.clone(),
+            guard: self.guard.clone(),
+            runs: Slots::new(),
+            guards: Slots::new(),
+        })
     }
-    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        self.rest.start_guard(frames, rule, question)
-    }
-    fn resume(
-        &self,
-        frames: &mut Self::Frames,
-        frame: FrameRef,
-        reply: Reply,
-        world: &'w W,
-    ) -> Step {
-        self.rest.resume(frames, frame, reply, world)
-    }
-    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
-        self.rest.copy(frames, frame)
-    }
-    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
-        self.rest.remove(frames, frame)
-    }
+}
 
-    fn improve(
-        &self,
-        fact: TypeId,
-        form: ValueId,
-        old: ValueId,
-        new: ValueId,
-        world: &'w W,
-    ) -> Option<ValueId> {
-        if !Self::mine(fact) {
-            return self.rest.improve(fact, form, old, new, world);
+impl<'w, W, Q, Gd, F, C> RuleTable<'w, W> for RuleRuns<'w, Q, Gd, F, W::State>
+where
+    W: Runs + 'w,
+    Q: Declares,
+    Gd: Guard<Q>,
+    F: Fn(Q, &'w W) -> C,
+    C: Listed<'w, Q::Answer>,
+{
+    fn start(&mut self, question: Asked) -> u32 {
+        self.runs
+            .insert(RunFrame::Unbegun(Q::of(question.value)))
+            .index() as u32
+    }
+    fn start_guard(&mut self, question: Asked) -> u32 {
+        self.guards
+            .insert(self.guard.start(Q::of(question.value)))
+            .index() as u32
+    }
+    fn resume(&mut self, (guard, index): (bool, u32), reply: Reply, world: &'w W) -> Step {
+        if guard {
+            let guard = self
+                .guards
+                .get_mut(Id::from_index(index as usize))
+                .expect("a live frame");
+            return match Pin::new(guard).resume(reply) {
+                CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+                CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
+            };
         }
+        let ran = match taken_out(&mut self.runs, index) {
+            RunFrame::Unbegun(question) => {
+                debug_assert_eq!(
+                    reply,
+                    Reply::Start,
+                    "a rule's run begins at its first resume"
+                );
+                begun(world, (self.function)(question, world))
+            }
+            RunFrame::Paused(paused) => resumed(world, paused, reply),
+            RunFrame::Out => unreachable!("a frame that answered is not resumed"),
+        };
+        settled(&mut self.runs, index, ran)
+    }
+    fn copy(&mut self, guard: bool, index: u32) -> u32 {
+        if guard {
+            let copied = *self
+                .guards
+                .get(Id::from_index(index as usize))
+                .expect("a live frame");
+            return self.guards.insert(copied).index() as u32;
+        }
+        let run = self
+            .runs
+            .get(Id::from_index(index as usize))
+            .expect("a live frame")
+            .clone();
+        self.runs.insert(run).index() as u32
+    }
+    fn remove(&mut self, guard: bool, index: u32) {
+        if guard {
+            self.guards.remove(Id::from_index(index as usize));
+        } else {
+            self.runs.remove(Id::from_index(index as usize));
+        }
+    }
+}
+
+/// A kind of fact `F`, read as `R` says.
+struct FactOf<F, R>(PhantomData<fn() -> (F, R)>);
+
+impl<'w, W: 'w, F: Fact, R: Joining<W, F> + 'static> FactEntry<'w, W> for FactOf<F, R> {
+    fn fact(&self) -> TypeId {
+        TypeId::of::<F>()
+    }
+    fn improve(&self, form: ValueId, old: ValueId, new: ValueId, world: &'w W) -> Option<ValueId> {
         R::join(F::of(form), F::Holds::of(old), F::Holds::of(new), world).map(Value::id)
     }
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
-        if !Self::mine(fact) {
-            return self.rest.is_final(fact, form, value, world);
-        }
+    fn is_final(&self, form: ValueId, value: ValueId, world: &'w W) -> bool {
         R::is_final(F::of(form), F::Holds::of(value), world)
     }
-    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
-        if !Self::mine(fact) {
-            return self.rest.whole(fact, form);
-        }
+    fn whole(&self, form: ValueId) -> Option<ValueId> {
         R::whole(F::of(form)).map(Value::id)
     }
-    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
-        match (Self::mine(one.0), Self::mine(other.0)) {
-            (true, true) => F::of(one.1).cmp(&F::of(other.1)),
-            (true, false) => Ordering::Less,
-            (false, true) => Ordering::Greater,
-            (false, false) => self.rest.freezing_order(one, other),
-        }
+    fn order(&self, one: ValueId, other: ValueId) -> Ordering {
+        F::of(one).cmp(&F::of(other))
     }
-    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
-        if !Self::mine(fact) {
-            return self.rest.holds_a_hole(fact, form, value, world);
-        }
+    fn holds_a_hole(&self, form: ValueId, value: ValueId, world: &'w W) -> bool {
         R::holds_a_hole(F::of(form), F::Holds::of(value), world)
     }
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
-        self.rest.equating(hole, first, second, world)
-    }
-    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
-        self.rest.hole_value(hole, world)
-    }
-    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
-        self.rest.shape(value, world, parts)
-    }
-    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
-        self.rest.before(first, second, world)
-    }
 }
 
-/// The equation of holes `E`, before the rest of the listing.
-pub struct EquationOf<E, Rest> {
-    rest: Rest,
-    equation: PhantomData<fn() -> E>,
-}
+/// The equation of holes `E`.
+struct EquationOf<E>(PhantomData<fn() -> E>);
 
-impl<E, Rest: Listing> Listing for EquationOf<E, Rest> {
-    type Frames = Rest::Frames;
-    const RULES: u32 = Rest::RULES;
-    const KEYS: &'static Keys = Rest::KEYS;
-    const EQUATION: bool = true;
-}
-
-impl<'w, W: Runs + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W> for EquationOf<E, Rest> {
-    fn declared(&self, question: Asked) -> Option<Declared> {
-        self.rest.declared(question)
-    }
-    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
-        self.rest.join(question, first, second)
-    }
-    fn admits(&self, question: Asked, answer: ValueId) -> bool {
-        self.rest.admits(question, answer)
-    }
-    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
-        self.rest.candidates(question, subject, found)
-    }
-    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        self.rest.start(frames, rule, question)
-    }
-    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        self.rest.start_guard(frames, rule, question)
-    }
-    fn resume(
-        &self,
-        frames: &mut Self::Frames,
-        frame: FrameRef,
-        reply: Reply,
-        world: &'w W,
-    ) -> Step {
-        self.rest.resume(frames, frame, reply, world)
-    }
-    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
-        self.rest.copy(frames, frame)
-    }
-    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
-        self.rest.remove(frames, frame)
-    }
-    fn improve(
-        &self,
-        fact: TypeId,
-        form: ValueId,
-        old: ValueId,
-        new: ValueId,
-        world: &'w W,
-    ) -> Option<ValueId> {
-        self.rest.improve(fact, form, old, new, world)
-    }
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
-        self.rest.is_final(fact, form, value, world)
-    }
-    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
-        self.rest.whole(fact, form)
-    }
-    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
-        self.rest.freezing_order(one, other)
-    }
-    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
-        self.rest.holds_a_hole(fact, form, value, world)
-    }
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
-        Some(asked(Performed(E::equating(hole, first, second, world))))
+impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
+    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Asked {
+        asked(Performed(E::equating(hole, first, second, world)))
     }
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
         E::hole(hole, world)
@@ -1727,55 +1478,272 @@ impl<'w, W: Runs + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W> for Equa
     }
 }
 
-/// A listing over the world `Part`, run in the world `Whole` that holds
-/// it: each method given the world is given the part.
-pub struct Lifted<Rs, Part, Whole> {
-    rules: Rs,
+/// An entry over the world `Part`, listed in a language over `Whole`, which
+/// holds it: each method given the world is given the part.
+struct Lifted<T, Part, Whole> {
+    entry: T,
     worlds: PhantomData<fn() -> (Part, Whole)>,
 }
 
-impl<Rs: Listing, Part, Whole> Listing for Lifted<Rs, Part, Whole> {
-    type Frames = Rs::Frames;
-    const RULES: u32 = Rs::RULES;
-    const KEYS: &'static Keys = Rs::KEYS;
-    const EQUATION: bool = Rs::EQUATION;
+impl<T, Part, Whole> Lifted<T, Part, Whole> {
+    fn of(entry: T) -> Self {
+        Lifted {
+            entry,
+            worlds: PhantomData,
+        }
+    }
 }
 
-impl<'w, Part: Runs + 'w, Whole: AsRef<Part> + Runs + 'w, Rs: Rules<'w, Part>> Rules<'w, Whole>
-    for Lifted<Rs, Part, Whole>
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
+    for Lifted<Box<dyn Entry<'w, Part> + 'w>, Part, Whole>
 {
-    fn declared(&self, question: Asked) -> Option<Declared> {
-        self.rules.declared(question)
+    fn question(&self) -> TypeId {
+        self.entry.question()
+    }
+    fn key(&self) -> (&'static str, &'static str, bool, bool) {
+        self.entry.key()
+    }
+    fn declared(&self, question: Asked) -> Declared {
+        self.entry.declared(question)
     }
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
-        self.rules.join(question, first, second)
+        self.entry.join(question, first, second)
     }
     fn admits(&self, question: Asked, answer: ValueId) -> bool {
-        self.rules.admits(question, answer)
+        self.entry.admits(question, answer)
+    }
+    fn candidate(&self, subject: Option<TypeId>) -> Option<(u8, bool)> {
+        self.entry.candidate(subject)
+    }
+    fn table(&self) -> Box<dyn RuleTable<'w, Whole> + 'w> {
+        Box::new(Lifted::<_, Part, Whole>::of(self.entry.table()))
+    }
+}
+
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RuleTable<'w, Whole>
+    for Lifted<Box<dyn RuleTable<'w, Part> + 'w>, Part, Whole>
+{
+    fn start(&mut self, question: Asked) -> u32 {
+        self.entry.start(question)
+    }
+    fn start_guard(&mut self, question: Asked) -> u32 {
+        self.entry.start_guard(question)
+    }
+    fn resume(&mut self, frame: (bool, u32), reply: Reply, world: &'w Whole) -> Step {
+        self.entry.resume(frame, reply, world.as_ref())
+    }
+    fn copy(&mut self, guard: bool, index: u32) -> u32 {
+        self.entry.copy(guard, index)
+    }
+    fn remove(&mut self, guard: bool, index: u32) {
+        self.entry.remove(guard, index);
+    }
+}
+
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<'w, Whole>
+    for Lifted<Box<dyn FactEntry<'w, Part> + 'w>, Part, Whole>
+{
+    fn fact(&self) -> TypeId {
+        self.entry.fact()
+    }
+    fn improve(
+        &self,
+        form: ValueId,
+        old: ValueId,
+        new: ValueId,
+        world: &'w Whole,
+    ) -> Option<ValueId> {
+        self.entry.improve(form, old, new, world.as_ref())
+    }
+    fn is_final(&self, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
+        self.entry.is_final(form, value, world.as_ref())
+    }
+    fn whole(&self, form: ValueId) -> Option<ValueId> {
+        self.entry.whole(form)
+    }
+    fn order(&self, one: ValueId, other: ValueId) -> Ordering {
+        self.entry.order(one, other)
+    }
+    fn holds_a_hole(&self, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
+        self.entry.holds_a_hole(form, value, world.as_ref())
+    }
+}
+
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
+    for Lifted<Box<dyn EquationEntry<'w, Part> + 'w>, Part, Whole>
+{
+    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w Whole) -> Asked {
+        self.entry.equating(hole, first, second, world.as_ref())
+    }
+    fn hole_value(&self, hole: Cell, world: &'w Whole) -> ValueId {
+        self.entry.hole_value(hole, world.as_ref())
+    }
+    fn shape(&self, value: ValueId, world: &'w Whole, parts: &mut Vec<ValueId>) -> Shape {
+        self.entry.shape(value, world.as_ref(), parts)
+    }
+    fn before(&self, first: ValueId, second: ValueId, world: &'w Whole) -> Option<bool> {
+        self.entry.before(first, second, world.as_ref())
+    }
+}
+
+impl<'w, W: Runs + 'w> Language<'w, W> {
+    /// No rule and no fact.
+    #[must_use]
+    pub fn new() -> Self {
+        Language {
+            rules: Vec::new(),
+            of_question: Map::default(),
+            facts: Vec::new(),
+            of_fact: Map::default(),
+            equation: None,
+        }
+    }
+
+    /// The language with a rule of `Q` for the pattern `P`, guarded by
+    /// `guard`, whose function is `function`. Refused where a rule of its
+    /// key is listed already, under `Override` (`SOUND`).
+    fn with_rule<Q, P, Gd, F, C>(self, function: F, guard: Gd) -> Self
+    where
+        Q: Declares,
+        P: Pattern,
+        Gd: Guard<Q> + Clone + 'w,
+        F: Fn(Q, &'w W) -> C + Clone + 'w,
+        C: Listed<'w, Q::Answer>,
+    {
+        self.listed_rule(Box::new(RuleOf::<Q, P, Gd, F, C> {
+            function,
+            guard,
+            marker: PhantomData,
+        }))
+    }
+
+    /// The language with the rule `entry`.
+    fn listed_rule(mut self, entry: Box<dyn Entry<'w, W> + 'w>) -> Self {
+        let (name, pattern, guarded, overrides) = entry.key();
+        let rules = self.of_question.entry(entry.question()).or_default();
+        let twice = overrides
+            && rules.iter().any(|&rule| {
+                let (_, other, other_guarded, _) = self.rules[rule as usize].key();
+                other == pattern && other_guarded == guarded
+            });
+        assert!(!twice, "two rules answer `{name}` for `{pattern}`");
+        rules.push(self.rules.len() as u32);
+        self.rules.push(entry);
+        self
+    }
+
+    /// The language with one more kind of fact, `F`, read as `R` says.
+    fn with_fact<F: Fact, R: Joining<W, F> + 'static>(self) -> Self {
+        self.listed_fact(Box::new(FactOf::<F, R>(PhantomData)))
+    }
+
+    /// The language with the kind of fact `entry`.
+    fn listed_fact(mut self, entry: Box<dyn FactEntry<'w, W> + 'w>) -> Self {
+        self.of_fact.insert(entry.fact(), self.facts.len() as u32);
+        self.facts.push(entry);
+        self
+    }
+
+    /// The language with the equation `E`: refused where it has one.
+    fn with_equation<E: Equation<W>>(mut self) -> Self {
+        assert!(
+            self.equation.is_none(),
+            "a language has one equation: the listing declares one already"
+        );
+        self.equation = Some(Box::new(EquationOf::<E>(PhantomData)));
+        self
+    }
+
+    /// The language run in `Whole`, each entry given the part, in the
+    /// order listed.
+    fn lifted_into<Whole: AsRef<W> + Runs + 'w>(self) -> Language<'w, Whole> {
+        let mut lifted = Language::<'w, Whole>::new();
+        for entry in self.rules {
+            lifted = lifted.listed_rule(Box::new(Lifted::<_, W, Whole>::of(entry)));
+        }
+        for entry in self.facts {
+            lifted = lifted.listed_fact(Box::new(Lifted::<_, W, Whole>::of(entry)));
+        }
+        if let Some(entry) = self.equation {
+            lifted.equation = Some(Box::new(Lifted::<_, W, Whole>::of(entry)));
+        }
+        lifted
+    }
+}
+
+impl<'w, W: Runs + 'w> Default for Language<'w, W> {
+    fn default() -> Self {
+        Language::new()
+    }
+}
+
+impl<'w, W> Listing for Language<'w, W> {
+    type Frames = Tables<'w, W>;
+}
+
+impl<'w, W: Runs + 'w> Rules<'w, W> for Language<'w, W> {
+    fn declared(&self, question: Asked) -> Option<Declared> {
+        let rule = *self.of_question.get(&question.question)?.first()?;
+        Some(self.rules[rule as usize].declared(question))
+    }
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
+        let rule = *self.of_question.get(&question.question)?.first()?;
+        self.rules[rule as usize].join(question, first, second)
+    }
+    fn admits(&self, question: Asked, answer: ValueId) -> bool {
+        match self
+            .of_question
+            .get(&question.question)
+            .and_then(|rules| rules.first())
+        {
+            Some(&rule) => self.rules[rule as usize].admits(question, answer),
+            None => true,
+        }
     }
     fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
-        self.rules.candidates(question, subject, found)
+        for &rule in self.of_question.get(&question).into_iter().flatten() {
+            if let Some((rank, guarded)) = self.rules[rule as usize].candidate(subject) {
+                found.push(Candidate {
+                    rule,
+                    rank,
+                    guarded,
+                });
+            }
+        }
     }
-    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        self.rules.start(frames, rule, question)
+    fn start(&self, frames: &mut Tables<'w, W>, rule: u32, question: Asked) -> FrameRef {
+        let index = self.table(frames, rule).start(question);
+        FrameRef {
+            rule,
+            guard: false,
+            index,
+        }
     }
-    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
-        self.rules.start_guard(frames, rule, question)
+    fn start_guard(&self, frames: &mut Tables<'w, W>, rule: u32, question: Asked) -> FrameRef {
+        let index = self.table(frames, rule).start_guard(question);
+        FrameRef {
+            rule,
+            guard: true,
+            index,
+        }
     }
     fn resume(
         &self,
-        frames: &mut Self::Frames,
+        frames: &mut Tables<'w, W>,
         frame: FrameRef,
         reply: Reply,
-        world: &'w Whole,
+        world: &'w W,
     ) -> Step {
-        self.rules.resume(frames, frame, reply, world.as_ref())
+        frames
+            .of(frame.rule)
+            .resume((frame.guard, frame.index), reply, world)
     }
-    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
-        self.rules.copy(frames, frame)
+    fn copy(&self, frames: &mut Tables<'w, W>, frame: FrameRef) -> FrameRef {
+        let index = frames.of(frame.rule).copy(frame.guard, frame.index);
+        FrameRef { index, ..frame }
     }
-    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
-        self.rules.remove(frames, frame)
+    fn remove(&self, frames: &mut Tables<'w, W>, frame: FrameRef) {
+        frames.of(frame.rule).remove(frame.guard, frame.index);
     }
     fn improve(
         &self,
@@ -1783,38 +1751,74 @@ impl<'w, Part: Runs + 'w, Whole: AsRef<Part> + Runs + 'w, Rs: Rules<'w, Part>> R
         form: ValueId,
         old: ValueId,
         new: ValueId,
-        world: &'w Whole,
+        world: &'w W,
     ) -> Option<ValueId> {
-        self.rules.improve(fact, form, old, new, world.as_ref())
+        self.fact(fact)?.improve(form, old, new, world)
     }
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
-        self.rules.is_final(fact, form, value, world.as_ref())
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
+        self.fact(fact)
+            .is_some_and(|entry| entry.is_final(form, value, world))
     }
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
-        self.rules.whole(fact, form)
+        self.fact(fact)?.whole(form)
     }
+    /// Facts of a kind listed later come first; two of one kind by form.
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
-        self.rules.freezing_order(one, other)
+        match (self.of_fact.get(&one.0), self.of_fact.get(&other.0)) {
+            (Some(a), Some(b)) if a == b => self.facts[*a as usize].order(one.1, other.1),
+            (Some(a), Some(b)) => b.cmp(a),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
     }
-    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
-        self.rules.holds_a_hole(fact, form, value, world.as_ref())
+    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
+        self.fact(fact)
+            .is_some_and(|entry| entry.holds_a_hole(form, value, world))
     }
-    fn equating(
+    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
+        Some(self.equation.as_ref()?.equating(hole, first, second, world))
+    }
+    fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
+        match &self.equation {
+            Some(equation) => equation.hole_value(hole, world),
+            None => hole.id(),
+        }
+    }
+    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
+        match &self.equation {
+            Some(equation) => equation.shape(value, world, parts),
+            None => Shape::Rigid(value),
+        }
+    }
+    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
+        self.equation.as_ref()?.before(first, second, world)
+    }
+
+    fn listed(self) -> Language<'w, W> {
+        self
+    }
+}
+
+impl<'w, W: Runs + 'w> Language<'w, W> {
+    /// The table of the rule `rule`'s frames, made where it first starts.
+    fn table<'f>(
         &self,
-        hole: Cell,
-        first: ValueId,
-        second: ValueId,
-        world: &'w Whole,
-    ) -> Option<Asked> {
-        self.rules.equating(hole, first, second, world.as_ref())
+        frames: &'f mut Tables<'w, W>,
+        rule: u32,
+    ) -> &'f mut (dyn RuleTable<'w, W> + 'w) {
+        let at = rule as usize;
+        if frames.rules.len() <= at {
+            frames.rules.resize_with(at + 1, || None);
+        }
+        frames.rules[at]
+            .get_or_insert_with(|| self.rules[at].table())
+            .as_mut()
     }
-    fn hole_value(&self, hole: Cell, world: &'w Whole) -> ValueId {
-        self.rules.hole_value(hole, world.as_ref())
-    }
-    fn shape(&self, value: ValueId, world: &'w Whole, parts: &mut Vec<ValueId>) -> Shape {
-        self.rules.shape(value, world.as_ref(), parts)
-    }
-    fn before(&self, first: ValueId, second: ValueId, world: &'w Whole) -> Option<bool> {
-        self.rules.before(first, second, world.as_ref())
+
+    /// The entry of the kind of fact `fact`, where it is listed.
+    fn fact(&self, fact: TypeId) -> Option<&(dyn FactEntry<'w, W> + 'w)> {
+        let place = *self.of_fact.get(&fact)?;
+        Some(self.facts[place as usize].as_ref())
     }
 }
