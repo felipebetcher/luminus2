@@ -40,8 +40,8 @@
 //! of a member that fails; a term read through once for each fact.
 
 use luminus_checker::{
-    ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, Wrong, levels_settled,
-    value_at,
+    ElaborateBlock, Elaborated, MemberFact, MemberPart, Solution, Solved, Source, Wrong,
+    levels_settled, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
@@ -443,7 +443,7 @@ fn run_of<'w, 'b>(
     let laid = world.syntax.frame.members[member.index()];
     let statement = world.syntax.statements[laid.statement as usize];
     let malformed = checker.member_fault(member, Wrong::Malformed);
-    let scope = |defined| checker.member_scope(member, defined).ok_or(malformed);
+    let scope = |part| checker.member_scope(member, part).ok_or(malformed);
     let locals = world.no_locals();
     let standing_for = |(node, reading)| Stands::Node {
         statement: laid.statement,
@@ -459,7 +459,7 @@ fn run_of<'w, 'b>(
     };
     match (run, type_node(laid, statement)) {
         (Run::Signature, Some(node)) => {
-            let typed = (scope(false)?, TypeOfHole::None);
+            let typed = (scope(MemberPart::Type)?, TypeOfHole::None);
             let hole = made(acting, standing_for(node), typed, world).await?;
             let declaring = (declared(laid.kind, mention(hole)), Source::Written);
             ask(checker.declare_question(member, declaring)).await?;
@@ -488,7 +488,7 @@ fn run_of<'w, 'b>(
                 statement: laid.statement,
                 node: statement.root().word(),
             };
-            let scope = scope(true)?;
+            let scope = scope(MemberPart::Found)?;
             let typed = (scope, TypeOfHole::Sorted(place));
             let body = made(
                 acting,
@@ -528,7 +528,7 @@ fn run_of<'w, 'b>(
         (Run::Body { type_, signature }, _) => {
             let value = value_node(statement).ok_or(malformed)?;
             let node = (value, Reading::Value);
-            let typed = (scope(true)?, TypeOfHole::Given(type_));
+            let typed = (scope(MemberPart::Body)?, TypeOfHole::Given(type_));
             let hole = made(acting, standing_for(node), typed, world).await?;
             let declaration = Declaration::Definition {
                 type_: signature,

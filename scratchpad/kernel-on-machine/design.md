@@ -1138,9 +1138,10 @@ first mechanism of 8.4, `forms/entries.rs`).
   travels in the question, `Asked::whole`, as the whole body did.
 - **No rule of a member reads its own member's facts.** Every read of
   the block in work goes through the reader's `Clock`, whose fields are
-  private: a declared type's clock does not declare its member, and no
-  body unfolds a definition of its own cycle, so neither reaches the
-  member's own `Signature` or `Body`. A read past what the clock shows of
+  private: a declared type's clock does not declare its member, nor does
+  the clock of a value read to find its type where none is written
+  (`MemberPart::Found`), and no body unfolds a definition of its own
+  cycle, so none reaches the member's own `Signature` or `Body`. A read past what the clock shows of
   a definition (a former's constructors) takes the clock too, and a
   member the clock does not declare is not read. The clock where the
   block is whole is made only from `Ends`, which the block's try and its

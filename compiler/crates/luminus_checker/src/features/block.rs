@@ -445,14 +445,29 @@ pub fn levels_settled<'w, 'b>(world: &'w World<'b>) -> Result<Settled, Refusal> 
     settle(world, told).await
 }
 
+/// What of a member a hole is made for, which says the clock it is read
+/// at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MemberPart {
+    /// Its declared type, where the members before it are declared.
+    Type,
+    /// Its body, where it is defined.
+    Body,
+    /// Its value, read to find its type where none is written: where it is
+    /// defined, its own member not declared, since its type is what is
+    /// being found (`Clock::of_found`).
+    Found,
+}
+
 impl World<'_> {
-    /// Where the declared type of `member` is read, or its body where
-    /// `defined`: the scope of a hole made for one, with no variable.
-    pub fn member_scope(&self, member: Member, defined: bool) -> Option<crate::holes::Scope> {
+    /// Where `part` of `member` is read: the scope of a hole made for it,
+    /// with no variable.
+    pub fn member_scope(&self, member: Member, part: MemberPart) -> Option<crate::holes::Scope> {
         let written = self.block.written(member)?;
-        let clock = match defined {
-            false => Clock::of_type(member, written),
-            true => Clock::of_body(written),
+        let clock = match part {
+            MemberPart::Type => Clock::of_type(member, written),
+            MemberPart::Body => Clock::of_body(written),
+            MemberPart::Found => Clock::of_found(member, written),
         };
         Some(self.scope_where(Context::EMPTY, clock, member))
     }

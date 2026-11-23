@@ -215,7 +215,7 @@ struct Scopes {
 fn scopes<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Scopes, Refusal> {
     let checker = world.world();
     let closed = checker
-        .member_scope(Member::of_index(0), false)
+        .member_scope(Member::of_index(0), luminus_checker::MemberPart::Type)
         .expect("the block declares a member");
     let sort = checker.growing().sort_at(None, None);
     let type_ = value_at(checker.asked_at(closed, sort), sort, checker).await?;

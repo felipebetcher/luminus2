@@ -82,7 +82,8 @@ use crate::table::LevelsTold;
 
 pub use crate::convert::Comparison;
 pub use crate::features::block::{
-    BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, Settled, levels_settled,
+    BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
+    levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
 pub use crate::features::typing::{

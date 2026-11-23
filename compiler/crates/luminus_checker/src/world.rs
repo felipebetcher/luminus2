@@ -580,9 +580,11 @@ pub struct ContextNode {
 ///
 /// A member's work reads the block at its own clock: its declared type
 /// where the members before it are declared, its body where it is
-/// defined. Neither sees the member's own facts before they are told: the
-/// clock of a declared type does not declare its member, and no body
-/// unfolds a definition of its own cycle. Only the block's end reads the
+/// defined, and a value whose type is found from it where it is defined
+/// with its own member not declared. None sees the member's own facts
+/// before they are told: the clock of a declared type, or of a value read
+/// for its type, does not declare its member, and no body unfolds a
+/// definition of its own cycle. Only the block's end reads the
 /// block whole (`Ends`), once every member's facts are told; and the kind
 /// a function type finds, which waits on its own block
 /// (`Clock::kind_found`).
@@ -607,6 +609,17 @@ impl Clock {
     pub(crate) fn of_body(written: luminus_terms::Written) -> Clock {
         Clock {
             declared: u32::MAX,
+            position: written.defined,
+        }
+    }
+
+    /// The clock of a value written at `written`, the value of `member`,
+    /// read to find its type where none is written: where it is defined,
+    /// with the members before it declared and not `member` itself, whose
+    /// signature is what the read finds.
+    pub(crate) fn of_found(member: Member, written: luminus_terms::Written) -> Clock {
+        Clock {
+            declared: member.index() as u32,
             position: written.defined,
         }
     }
