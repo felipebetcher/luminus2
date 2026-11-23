@@ -887,6 +887,9 @@ pub enum Wrong {
     Malformed,
     /// A mention of a member not declared where it is read.
     Undeclared,
+    /// A constructor of a `type` of another module, which that module does
+    /// not export (`language/syntax.md`, Modules and visibility; LUS1005).
+    NotExported,
     /// A mention of a member of the block in work whose signature
     /// failed: what reads it is not checked, and this is no error of its
     /// own (`member_facts.rs`).

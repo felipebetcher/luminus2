@@ -627,6 +627,18 @@ impl Names {
         })
     }
 
+    /// Whether the file may write `constructor` of a `type` of `block`: one
+    /// of a block another module holds is written only where that module
+    /// exports it. O(1) expected.
+    pub fn may_write(
+        &self,
+        program: &Program,
+        block: &Arc<Block>,
+        constructor: &Constructor,
+    ) -> bool {
+        constructor.public || program.home(Arc::as_ptr(block) as usize).is_none()
+    }
+
     /// The constructors of `member`, a `type` of `block`, as the module
     /// that holds the block knows them: this file, another module of the
     /// run, or the shape of one. O(1) expected.

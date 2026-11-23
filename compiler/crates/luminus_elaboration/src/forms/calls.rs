@@ -240,6 +240,9 @@ fn constructor_of<'w, 'b>(
                 .ok_or_else(|| {
                     at.fault(world, Wrong::Unwritten("a constructor its type has not"))
                 })?;
+            if !names.may_write(program, block, constructor) {
+                return Err(at.fault(world, Wrong::NotExported));
+            }
             let target = written.import(block, constructor.member);
             Ok((
                 written.mention(target, crate::forms::mentions::written_at(at)),
