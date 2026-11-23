@@ -634,6 +634,82 @@ pub(crate) fn enter<'w, 'b, 'a>(
     }))
 }
 
+/// What the branch of a constructor of the type of a scrutinee is
+/// checked with, as the elaborator writes it: the language's rule
+/// (`enter`), read once, here.
+#[derive(Clone, Copy, Debug)]
+pub struct Branching {
+    /// Whether a value of the constructor is at the type of the scrutinee:
+    /// a branch where none is is no code.
+    pub fits: bool,
+    /// The fields bound, and what the unification solved in force.
+    pub context: Context,
+    pub fields: u32,
+    /// How many hypotheses the branch states, after its fields.
+    pub hypotheses: u32,
+}
+
+/// The `type` a value is taken apart by.
+#[derive(Clone, Copy, Debug)]
+pub struct Former {
+    pub former: Global,
+    pub parameters: u32,
+    pub constructors: u32,
+    /// Whether the type has indices.
+    pub indexed: bool,
+    /// Whether it is a quotient, whose one constructor is its class.
+    pub quotient: bool,
+}
+
+/// The `type` a value of `type_` is taken apart by, read where `at`
+/// stands. A type of another head has no constructors to look at.
+#[waits]
+pub fn taken_former<'w, 'b>(
+    at: Asked,
+    type_: Value,
+    world: &'w World<'b>,
+) -> Result<Former, Refusal> {
+    let here = Here::new(world, at).in_run(region().await);
+    let taken = taken_apart(here, type_).await?;
+    Ok(Former {
+        former: taken.former,
+        parameters: taken.parameters as u32,
+        constructors: taken.constructor_count(world) as u32,
+        indexed: taken.arguments(world).len() > taken.parameters,
+        quotient: taken.quotient,
+    })
+}
+
+/// What the branch of the constructor `number` is checked with in a
+/// `match` whose scrutinee is `at`'s term, of the type `type_`, where `at`
+/// stands.
+#[waits]
+pub fn branching<'w, 'b>(
+    at: Asked,
+    (type_, number): (Value, u32),
+    world: &'w World<'b>,
+) -> Result<Branching, Refusal> {
+    let here = Here::new(world, at).in_run(region().await);
+    let taken = taken_apart(here, type_).await?;
+    if number as usize >= taken.constructor_count(world) {
+        return Err(here.refuse(Wrong::Malformed));
+    }
+    let scrutinee = here
+        .evaluate(at.context, at.term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let (fits, entered) = match enter(here, taken, number, (scrutinee, type_)).await? {
+        Entry::Omitted(entered) => (false, entered),
+        Entry::Fits(entered) => (true, entered),
+    };
+    Ok(Branching {
+        fits,
+        context: entered.context,
+        fields: entered.fields as u32,
+        hypotheses: entered.equations.len() as u32,
+    })
+}
+
 /// The equations that are hypotheses: those whose two sides have one
 /// type.
 #[waits]

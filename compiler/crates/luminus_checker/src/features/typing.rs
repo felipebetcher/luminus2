@@ -318,6 +318,17 @@ impl CalleeType {
 }
 
 impl World<'_> {
+    /// The number of the constructor `member` among the constructors of
+    /// its `type`, `former`, in the order a `match` numbers its branches.
+    pub fn constructor_number(
+        &self,
+        former: crate::values::Global,
+        member: luminus_terms::Member,
+    ) -> Option<u32> {
+        let constructors = self.source(former.source).constructors(former.member);
+        Some(constructors.iter().position(|&each| each == member)? as u32)
+    }
+
     /// The block a source of another block reads, where it is one.
     pub fn imported_block(
         &self,
