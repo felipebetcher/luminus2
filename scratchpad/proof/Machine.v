@@ -208,6 +208,9 @@
      outside of a put does, and at the place after the frame where it is
      refused, whatever its body had done.
      So a program that runs in sequence names its cells as Design.v does.
+     An equation's task stands under the place of the tell that made it,
+     or the name of the group whose keep made it, at a step its run marks
+     (`equating`): every task stands at a place of its own.
    - A cell is named by where it was made (Design.v's `cell_name`), a
      group by where its body starts, and no step does arithmetic on a
      name: names are compared, never computed with. A hole made in the
@@ -826,40 +829,43 @@ Definition block_open (m : machine) g : list (nat * option nat) :=
 
 (* The task that takes the equation [a = b] apart, in [g]: it runs the
    language's rule on the two values, in either order the same task, as
-   a run of its own, under the group's name. It works for the block of
-   [g]. *)
-Definition equating (m : machine) g (a b : nat) : task :=
+   a run of its own. It stands under [at], the place of the tell that
+   made it, or the name of the group whose keep made it, at a step its
+   run marks, so no two tasks stand at one place; its run starts one
+   step below. It works for the block of [g]. *)
+Definition equating (m : machine) g (a b : nat) (at_ : list nat) : task :=
   let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
-  Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g (0 :: g) 0 (Some (act_run (Equated lo hi), length g)).
+  let r := act_run (Equated lo hi) in
+  Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g (0 :: r :: at_) 0 (Some (r, S (length at_))).
 
 (* The equation [a = b] posted in [g], as an action is: a task takes it
    apart, where it is posted neither in [g] nor in a group around. *)
-Definition equation_posted (m : machine) g (a b : nat) : machine :=
+Definition equation_posted (m : machine) g (a b : nat) (at_ : list nat) : machine :=
   let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
   if posted_around m g (Equated lo hi) then m
-  else let m1 := posting m g (Equated lo hi) in with_tasks m1 (equating m1 g lo hi :: tasks m1).
+  else let m1 := posting m g (Equated lo hi) in with_tasks m1 (equating m1 g lo hi at_ :: tasks m1).
 
 (* [x] bound to [v] in [g]'s layer. Each group inside [g] but those [skip]
    says that binds [x] too is posted the equation of the two values: what
    [g] binds now stands around its own binding. *)
-Definition bound_in (m : machine) g (x v : nat) (skip : list nat -> bool) : machine :=
+Definition bound_in (m : machine) g (x v : nat) (skip : list nat -> bool) (at_ : list nat) : machine :=
   let m1 := tell_in m g (hole_key x) v in
   fold_left (fun m' h => if strictly m1 (gid h) g && negb (skip (gid h)) then
-                           match find (bindings (layer h)) x with Some w => equation_posted m' (gid h) w v | None => m' end
+                           match find (bindings (layer h)) x with Some w => equation_posted m' (gid h) w v at_ | None => m' end
                          else m') (groups m1) m1.
 
 (* The equation [a = b] told in [g]: the hole one side leads to is bound
    to what the other leads to, of two holes the one made deeper, or
    where both lead to values, a task takes them apart. *)
-Definition equated (m : machine) g (a b : side) : machine :=
+Definition equated (m : machine) g (a b : side) (at_ : list nat) : machine :=
   let s := store_at m g in
   match resolve s a, resolve s b with
   | At_hole x, At_hole y =>
       if Nat.eqb x y then m
       else if Nat.ltb (depth_of m g x) (depth_of m g y) || (Nat.eqb (depth_of m g x) (depth_of m g y) && Nat.ltb x y)
-           then bound_in m g y x (fun _ => false) else bound_in m g x y (fun _ => false)
-  | At_hole x, At_term w _ _ | At_term w _ _, At_hole x => bound_in m g x w (fun _ => false)
-  | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else equation_posted m g v w
+           then bound_in m g y x (fun _ => false) at_ else bound_in m g x y (fun _ => false) at_
+  | At_hole x, At_term w _ _ | At_term w _ _, At_hole x => bound_in m g x w (fun _ => false) at_
+  | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else equation_posted m g v w at_
   end.
 
 (* The script of a group, against the store around it: entailed, or
@@ -986,7 +992,7 @@ Definition join_into (m : machine) u g : machine + (nat * nat) :=
   | inl m1 => inl (fold_left (fun m' e => let '(x, v) := e in
                                          match find (store_at m' u) x with
                                          | Some _ => m'
-                                         | None => bound_in m' u x v (fun h => within m' h g)
+                                         | None => bound_in m' u x v (fun h => within m' h g) g
                                          end) (bindings l) m1)
   end.
 
@@ -1224,7 +1230,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
            | None => None
            | Some hs =>
                if negb (forallb (fun y => made_around m g (hole_key y)) (x :: hs)) then None
-               else Some (equated (replace m i [stays t k]) g (Of_hole x) (Of_value v))
+               else Some (equated (replace m i [stays t k]) g (Of_hole x) (Of_value v) (place_of t))
            end
   | Tell f v k =>
       let c := fact_code f in

@@ -8,8 +8,9 @@
 //!
 //! The engine never unifies. A tell `x = v` leads each side to an unbound
 //! hole or to a value with a head (`lead`); it binds the unbound hole, of
-//! two the one made deeper, or of two made in one space the one made later
-//! in the text to the earlier (`Names::made_earlier`). Where both sides lead to values that are not one value, a
+//! two the one made deeper, or of two made in one space the one made at
+//! the later place to the other (`spaces::Made`). Where both sides lead to
+//! values that are not one value, a
 //! task in the teller's space asks the language's equation of the two
 //! (`Rules::equating`), and its refusal fails the attempt the space is in.
 //!
@@ -201,16 +202,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Lead::Hole(_) => None,
         }
     }
+}
 
+/// Who told an equation: the questions open in the task that told it,
+/// where one did, and where it was told, a task's place or, for what a
+/// kept space joins into the space around, the kept space's name.
+#[derive(Clone, Copy)]
+pub(crate) struct Teller {
+    pub open: Option<crate::Open>,
+    pub place: crate::Place,
+}
+
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The equation `hole = value` told in `space` (Machine.v `equated`),
-    /// by a task with `teller` open where a task told it.
-    pub(crate) fn equated(
-        &mut self,
-        space: SpaceId,
-        hole: Cell,
-        value: ValueId,
-        teller: Option<crate::Open>,
-    ) {
+    /// by `teller`.
+    pub(crate) fn equated(&mut self, space: SpaceId, hole: Cell, value: ValueId, teller: Teller) {
         match (self.lead_hole(space, hole), self.lead_value(space, value)) {
             (Lead::Hole(a), Lead::Hole(b)) => {
                 if a == b {
@@ -221,8 +227,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         .expect("a hole a space sees is made around it")
                 };
                 let (made_a, made_b) = (maker(a), maker(b));
+                // Of two made in one space, the one made at the later place;
+                // no two live holes were made at one place.
                 let a_deeper = if made_a == made_b {
-                    self.names.made_earlier(b, a)
+                    let at = |space: SpaceId, hole| self.space(space).made_as[&hole].at;
+                    self.names.earlier(at(made_b, b), at(made_a, a))
                 } else {
                     self.within(made_a, made_b)
                 };
@@ -252,7 +261,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         hole: Cell,
         value: ValueId,
         skip: Option<SpaceId>,
-        teller: Option<crate::Open>,
+        teller: Teller,
     ) {
         let fact = Fact::Made(hole);
         let unbound_around = self
@@ -322,25 +331,27 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         space: SpaceId,
         hole: Cell,
         (first, second): (ValueId, ValueId),
-        teller: Option<crate::Open>,
+        teller: Teller,
     ) {
         let open = match self.block_around(space) {
             Some(block) => self.names.open(crate::Open::NONE, block, None),
             None => crate::Open::NONE,
         };
         let equation = self.rules.equating(hole, first, second, self.world);
-        // The equation runs as an action's run, under the space's name,
-        // which names the holes made in it.
-        let name = self.space(space).name;
+        // The equation stands at a place of its own under its teller's,
+        // the `equations_made`th, and runs as an action's run one step
+        // below it, which names the holes made in it.
+        self.equations_made += 1;
+        let at = self.names.equation_place(teller.place, self.equations_made);
         let context = Context {
             scope: None,
             forces: None,
             open,
-            place: self.names.enter(name),
+            place: self.names.enter(at),
             stage: luminus_rules::Stage::PROPAGATION,
             run: equation.map(|equation| crate::Run {
                 action: self.names.key(equation, None),
-                outside: self.names.depth_of_place(name),
+                outside: self.names.depth_of_place(at),
             }),
         };
         let bottom = Bottom::Equation {
@@ -373,7 +384,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         });
         task.state = match started {
             Some(frame) => {
-                task.context.open = self.names.equation_open(open, frame.key, teller);
+                task.context.open = self.names.equation_open(open, frame.key, teller.open);
                 task.frames.push(frame);
                 State::Resume(luminus_rules::Reply::Start)
             }

@@ -274,18 +274,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             if let crate::Fact::Made(hole) = fact
                 && self.binding_seen(around, hole).is_none()
             {
-                self.bound_in(around, hole, told, Some(space), None);
+                let teller = crate::holes::Teller {
+                    open: None,
+                    place: self.space(space).name,
+                };
+                self.bound_in(around, hole, told, Some(space), teller);
             }
         }
         self.uncount_script(space);
         let made = std::mem::take(&mut self.space_mut(space).made);
-        let descriptions = std::mem::take(&mut self.space_mut(space).descriptions);
+        let made_as = std::mem::take(&mut self.space_mut(space).made_as);
         for cell in &made {
             if let Some(makers) = self.makers.get_mut(cell) {
                 makers.retain(|maker| *maker != space);
             }
-            let description = descriptions[cell];
-            self.made_out(around, *cell, description);
+            self.made_out(around, *cell, made_as[cell]);
         }
         for cell in made {
             self.wake(crate::Fact::Made(cell));

@@ -436,7 +436,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// that made it.
     pub(crate) fn description_seen(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
         let maker = self.maker_around(space, hole)?;
-        self.space(maker).descriptions.get(&hole).copied()
+        self.space(maker)
+            .made_as
+            .get(&hole)
+            .map(|made| made.description)
     }
 
     /// What a read of `hole` final waits on: the hole it leads to.
@@ -860,7 +863,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         } else {
             self.requirement_runs(id)
         };
-        let own = (!action).then(|| self.start_recording());
+        let own = (!action).then(|| self.start_recording(space));
         let bottom = Bottom::Requirement {
             required,
             own,
@@ -1264,7 +1267,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 // A hole a space on this one's line made, a run of the same
                 // action made: it is that hole.
                 if self.maker_around(space, cell).is_none() {
-                    self.made_out(space, cell, description);
+                    let made = crate::spaces::Made {
+                        description,
+                        at: context.place,
+                    };
+                    self.made_out(space, cell, made);
                 }
                 self.goes_on(id, Reply::Answer(Ok(luminus_rules::Value::id(cell))));
             }
@@ -1360,7 +1367,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         // once, by the conductor: its run is no record.
         let block =
             matches!(self.task(id).bottom, Bottom::Block(_)) && self.task(id).frames.is_empty();
-        let recording = (!action && !block).then(|| self.start_recording());
+        let space = self.task(id).space;
+        let recording = (!action && !block).then(|| self.start_recording(space));
         // An action's rule runs as a run of its own, which names the holes
         // made in it: the action, and the steps of its place inside it.
         let run = if action {
@@ -1449,7 +1457,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if let Fact::Made(hole) = fact
             && hole.is_hole()
         {
-            self.equated(space, hole, value, Some(self.task(id).context.open));
+            let context = self.task(id).context;
+            let teller = crate::holes::Teller {
+                open: Some(context.open),
+                place: context.place,
+            };
+            self.equated(space, hole, value, teller);
             return true;
         }
         if !self.holds_no_hole(fact, value) {

@@ -78,7 +78,14 @@ it is, and says where it replaces a scan of the machine by a structure
   task of it: no task inside tells such a fact before the attempt is
   kept, so the wait ends by work outside or not at all, and a later task
   steps only where nothing outside can. It is a choice of the next step,
-  so it changes no verdict, only which conflict is met first.
+  so it changes no verdict, only which conflict is met first. No two
+  tasks stand at one place, which the audit checks: an equation stands
+  under the place of the tell that made it, or the name of the space
+  whose keep made it, numbered by the count of equations made
+  (`Names::equation_place`); and of two holes made in one space, the one
+  made at the later place is bound to the other. Inside such an attempt
+  the memory takes only a record made inside it, so its steps follow
+  what it holds, not the order the work outside it ran in (`memory.rs`).
   Such an attempt logs the conflict that fails it, under the block whose
   work it is, as a try does, and is refused with what it met, as its
   world reads it with the questions and actions it was met under

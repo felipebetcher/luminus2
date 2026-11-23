@@ -22,6 +22,10 @@
 use luminus_rules::{Asked, Cell, CellKind, Stage, ValueId};
 use luminus_structures::{Chains, Id, Interner, List, MapRoot, Numbering, PersistentMaps};
 
+/// The step under a tell's place that the equations it made stand under:
+/// after every step a task takes there.
+const EQUATION: u32 = u32::MAX;
+
 /// A place: the steps of the rule being run, then the places of the asks
 /// above it, innermost first. The innermost step is a counter beside the
 /// list of the others, so a step on is an addition and only entering a
@@ -196,6 +200,14 @@ impl Names {
         }
     }
 
+    /// Where the `nth` equation made stands, told at `told`: `nth ::
+    /// EQUATION :: told`, after every place of the teller's steps there,
+    /// and before its next step.
+    pub fn equation_place(&mut self, told: Place, nth: u32) -> Place {
+        let marked = self.child(told, EQUATION);
+        self.child(marked, nth)
+    }
+
     pub fn here(&self, place: Place) -> u32 {
         place.here.unwrap_or(0)
     }
@@ -256,40 +268,6 @@ impl Names {
             }
         }
         a.len() < b.len()
-    }
-
-    /// Whether hole `a` was made before hole `b`: of a block's own work
-    /// before of the run of an action; then the earlier place, the
-    /// outermost step first; then, of two runs, the action whose key was
-    /// made first. Of two holes made in one space the later is bound to
-    /// the earlier (`holes.rs`).
-    pub fn made_earlier(&self, a: luminus_rules::Cell, b: luminus_rules::Cell) -> bool {
-        let order = |cell| match self.cell_name(cell) {
-            CellName::Hole { place, .. } => {
-                let mut steps = self.named_steps(place);
-                steps.reverse();
-                (0, steps, 0)
-            }
-            CellName::Ran { action, place } => {
-                let mut steps = self.named_steps(place);
-                steps.reverse();
-                (1, steps, action.index() + 1)
-            }
-            CellName::Name { .. } => (2, Vec::new(), 0),
-        };
-        let ((a_run, a, a_action), (b_run, b, b_action)) = (order(a), order(b));
-        if a_run != b_run {
-            return a_run < b_run;
-        }
-        for (x, y) in a.iter().zip(&b) {
-            if x != y {
-                return x < y;
-            }
-        }
-        if a.len() != b.len() {
-            return a.len() < b.len();
-        }
-        a_action < b_action
     }
 
     // ------------------------------------------------------------ scopes

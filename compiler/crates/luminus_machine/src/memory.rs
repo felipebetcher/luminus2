@@ -32,6 +32,13 @@
 //! The readings of the view (its depth, its types and values) are fixed by
 //! the key, which holds the view.
 //!
+//! A record keeps the space its run was asked in. Inside an attempt in
+//! the order of the source, only a record made inside that attempt is
+//! taken: the attempt's steps are then a function of what it holds, not
+//! of the order the runs outside it took theirs in, which the records
+//! they made would carry in (which steps a record takes in one, the
+//! actions it posts again, the conflict met first).
+//!
 //! Each run being recorded is a `Recording` in one table of slots: a frame
 //! names the one of its rule's run, and a requirement its own and the ones
 //! it belongs to, so a requirement that ends after its asker has returned
@@ -55,6 +62,7 @@ use luminus_rules::Runs;
 use luminus_rules::{Answer, Asked, Rules, ValueId};
 use luminus_structures::{Column, Id, Slots, Table};
 
+use crate::SpaceId;
 use crate::names::Key;
 use crate::spaces::Fact;
 use crate::task::Bottom;
@@ -88,10 +96,11 @@ enum Noted {
 type Segment = Id<Vec<Noted>>;
 
 /// What a run has depended on and done so far.
-#[derive(Default)]
 pub struct Recording {
     /// The number it was made with: its handle's.
     made: u64,
+    /// The space it was asked in, with when that space was made.
+    asked_in: (SpaceId, u64),
     noted: Vec<Noted>,
     /// The requirements it made that have not ended.
     outstanding: u32,
@@ -120,6 +129,8 @@ impl Recording {
 pub struct Record {
     answer: Answer,
     noted: Option<Noted>,
+    /// The space its run was asked in, with when that space was made.
+    asked_in: (SpaceId, u64),
 }
 
 /// What a run did, as the record notes it.
@@ -190,12 +201,16 @@ impl Memory {
         }
     }
 
-    /// A run starts being recorded.
-    pub fn start(&mut self) -> RecordingId {
+    /// A run asked in `asked_in` starts being recorded.
+    pub fn start(&mut self, asked_in: (SpaceId, u64)) -> RecordingId {
         self.made += 1;
         let slot = self.recordings.insert(Recording {
             made: self.made,
-            ..Recording::default()
+            asked_in,
+            noted: Vec::new(),
+            outstanding: 0,
+            finished: None,
+            unkept: false,
         });
         RecordingId {
             slot,
@@ -421,6 +436,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let record = Record {
             answer,
             noted: self.memory.freeze(recording.noted),
+            asked_in: recording.asked_in,
         };
         match self.memory.records.get_mut(key) {
             Some(records) => records.push(record),
@@ -439,10 +455,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let Some(records) = self.memory.records.get(key) else {
             return false;
         };
+        let ordered = self.ordered_around(self.task(id).space);
         let Some(at) = records
             .all()
             .iter()
-            .position(|record| self.holds(id, record))
+            .position(|record| self.made_inside_order(ordered, record) && self.holds(id, record))
         else {
             return false;
         };
@@ -487,6 +504,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         true
     }
 
+    /// Whether the record was made inside `ordered`, the attempt in the
+    /// order of the source the taker stands in, where it stands in one.
+    fn made_inside_order(&self, ordered: Option<SpaceId>, record: &Record) -> bool {
+        let Some(ordered) = ordered else {
+            return true;
+        };
+        let (space, born) = record.asked_in;
+        self.spaces.get(space).is_some_and(|it| it.born == born) && self.within(space, ordered)
+    }
+
     /// Whether what the record depended on holds where the task asks.
     fn holds(&self, id: TaskId, record: &Record) -> bool {
         let task = self.task(id);
@@ -511,9 +538,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         })
     }
 
-    /// A run starts being recorded, for a frame or a requirement.
-    pub(crate) fn start_recording(&mut self) -> RecordingId {
-        self.memory.start()
+    /// A run starts being recorded, for a frame or a requirement asked in
+    /// `space`.
+    pub(crate) fn start_recording(&mut self, space: crate::SpaceId) -> RecordingId {
+        let born = self.space(space).born;
+        self.memory.start((space, born))
     }
 
     /// How many answers were taken from the memory.

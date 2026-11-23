@@ -17,6 +17,14 @@ use crate::names::{Key, Place};
 use crate::{Machine, SpaceId, TaskId};
 use luminus_structures::Label;
 
+/// How a hole was made: what its maker said it is, and the place it was
+/// made at, which no other live hole was made at (`Machine::audit`).
+#[derive(Clone, Copy, Debug)]
+pub struct Made {
+    pub description: ValueId,
+    pub at: Place,
+}
+
 /// A fact as the store holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Fact {
@@ -196,11 +204,11 @@ pub struct Space {
     pub nearest: Nearest,
     pub kind: SpaceKind,
     pub layer: Layer,
-    /// The holes made in it, and what each maker said each is: a
-    /// description lives and dies with its hole, so a name given again
-    /// after a space failed finds its own.
+    /// The holes made in it, and how each was made: a description lives
+    /// and dies with its hole, so a name given again after a space failed
+    /// finds its own.
     pub made: Vec<Cell>,
-    pub descriptions: Map<Cell, ValueId>,
+    pub made_as: Map<Cell, Made>,
     /// What its body answered, and where it ended.
     pub answer: Option<Answer>,
     pub ended_at: Place,
@@ -249,7 +257,7 @@ impl Space {
             kind,
             layer: Layer::new(),
             made: Vec::new(),
-            descriptions: Map::new(),
+            made_as: Map::new(),
             answer: None,
             ended_at: Place::EMPTY,
             waiter: None,
@@ -857,11 +865,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .find(|maker| self.within(id, *maker))
     }
 
-    /// Hole `cell` made in `id`, as its maker says it is: a space inside
-    /// `id` that made it, by a run of the same action, gives it up, so a
-    /// hole stands in one space of each line, the outermost that made it
-    /// (Machine.v `made_out`).
-    pub(crate) fn made_out(&mut self, id: SpaceId, cell: Cell, description: ValueId) {
+    /// Hole `cell` made in `id`, as `made` says: a space inside `id` that
+    /// made it, by a run of the same action, gives it up, so a hole stands
+    /// in one space of each line, the outermost that made it (Machine.v
+    /// `made_out`).
+    pub(crate) fn made_out(&mut self, id: SpaceId, cell: Cell, made: Made) {
         let inside: Vec<SpaceId> = self
             .makers_of(cell)
             .iter()
@@ -871,7 +879,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for maker in &inside {
             let space = self.space_mut(*maker);
             space.made.retain(|made| *made != cell);
-            space.descriptions.remove(&cell);
+            space.made_as.remove(&cell);
         }
         let makers = self.makers.entry(cell).or_default();
         makers.retain(|maker| !inside.contains(maker));
@@ -879,7 +887,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             makers.push(id);
             let space = self.space_mut(id);
             space.made.push(cell);
-            space.descriptions.insert(cell, description);
+            space.made_as.insert(cell, made);
         }
         // A space inside `id` that binds the hole binds a hole made
         // outside it now: its script, where the view around leaves the

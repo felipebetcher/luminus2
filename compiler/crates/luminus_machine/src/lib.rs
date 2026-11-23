@@ -123,6 +123,9 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// each block's try, and each block's space: an index of what the
     /// spaces hold (`made`, their kinds).
     makers: Map<luminus_rules::Cell, Vec<SpaceId>>,
+    /// How many equations were made: each stands at a place of its own
+    /// numbered by the count (`Names::equation_place`).
+    equations_made: u32,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
     /// The spaces that may be stable, by their entries.
@@ -259,6 +262,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             tasks_born: 0,
             memory: memory::Memory::new(),
             makers: Map::new(),
+            equations_made: 0,
             stable: luminus_structures::LabelSet::new(),
             tries: Map::new(),
             block_spaces: Map::new(),
@@ -522,6 +526,25 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.in_order.contains(&(space, born))
     }
 
+    /// The innermost space opened in the order of the source that `space`
+    /// is inside, or is.
+    pub(crate) fn ordered_around(&self, space: SpaceId) -> Option<SpaceId> {
+        self.in_order
+            .iter()
+            .filter(|(ordered, born)| {
+                self.spaces.get(*ordered).is_some_and(|it| it.born == *born)
+                    && self.within(space, *ordered)
+            })
+            .map(|(ordered, _)| *ordered)
+            .reduce(|outer, inner| {
+                if self.within(inner, outer) {
+                    inner
+                } else {
+                    outer
+                }
+            })
+    }
+
     /// Whether `space` is inside a space opened in the order of the source.
     fn stands_in_order(&self, space: SpaceId) -> bool {
         self.in_order.iter().any(|(ordered, born)| {
@@ -690,6 +713,32 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// is off the queue; the index of makers is what the spaces hold; and,
     /// where the queue is empty, a space with no active task is stable.
     pub fn audit(&self) -> Result<(), String> {
+        // Every task stands at a place of its own, and every hole was made
+        // at a place of its own: the order of the source, and which of two
+        // holes is bound to the other, is then a function of what the
+        // machine holds.
+        let mut places: Map<Vec<u32>, TaskId> = Map::new();
+        for id in self.tasks.ids() {
+            let steps = self.names.steps(self.task(id).context.place);
+            if let Some(other) = places.insert(steps.clone(), id) {
+                return Err(format!(
+                    "tasks {other:?} and {id:?} stand at one place {steps:?}"
+                ));
+            }
+        }
+        let mut made_at: Map<Vec<u32>, luminus_rules::Cell> = Map::new();
+        for space in self.spaces.ids() {
+            for (cell, made) in self.space(space).made_as.iter() {
+                let steps = self.names.steps(made.at);
+                if let Some(other) = made_at.insert(steps.clone(), *cell)
+                    && other != *cell
+                {
+                    return Err(format!(
+                        "holes {other:?} and {cell:?} were made at one place {steps:?}"
+                    ));
+                }
+            }
+        }
         // Where each space stands, by its labels, against the walk of the
         // spaces around.
         let spaces: Vec<SpaceId> = self.spaces.ids().collect();
@@ -898,7 +947,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// that stands: a hole of a space that failed has none.
     pub fn description(&self, hole: luminus_rules::Cell) -> Option<luminus_rules::ValueId> {
         let maker = *self.makers_of(hole).first()?;
-        self.space(maker).descriptions.get(&hole).copied()
+        self.space(maker)
+            .made_as
+            .get(&hole)
+            .map(|made| made.description)
     }
 
     pub fn counts(&self) -> Counts {
