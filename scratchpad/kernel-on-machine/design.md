@@ -324,6 +324,94 @@ the call turns around.
   - A hole still open is a stuck group the engine has refused, so
     freezing never meets one.
 
+### Questions and actions
+
+The engine holds five things, each with one role:
+
+| | Is | Behaves |
+|---|---|---|
+| Question | a function of what it reads | its answer is kept and taken again (tabling) |
+| Action | an effect: makes or fills holes, opens attempts | runs once in each space it is posted in; nothing of it is kept as an answer |
+| Fact | a value that only grows, by its join (LVars) | told, and read by a threshold |
+| Hole | a logic variable | bound once in a layer, equated by the language's rule |
+| Attempt | a space of its own (Oz) | its failure is an answer; what it told goes with it |
+
+The core first wrote its effects as questions (`NodeTerm`, `Unify`,
+`Prune`, the language's `Equation`), and the memory kept no answer of a
+run that made a hole. A node was read twice with holes of its own, a
+`Unify` waited on itself, one `Again` was made for each hole and each
+read the pair again, and the table of holes outside the engine was not
+undone when an attempt failed. Each is a question that acts. So an
+action is declared, as a question is, and a question cannot act.
+
+**What a language declares** (`luminus_rules/src/declared.rs`):
+- `Question`: as it is, without `stage`.
+- `Action` (new): `Owner`, `subject` (the kind its function's pattern
+  names, as for a question), `stage`. The first stage propagates; a later
+  one is a choice, made where nothing else can move: a default, or a
+  candidate tried in a trial. One function for each pattern; no law.
+- `Fact`, `Join`; `Union`, a fact read whole, whose join cannot refuse.
+- `Equation`: an `Action`. The engine posts it where two values meet at
+  a hole, since taking them apart fills holes.
+
+**How it is listed**: `.answer(f)` and `.answer_for::<K>(f)`, a function
+that answers a question (today `.rule`, `.rule_for`); `.perform(f)` and
+`.perform_for::<K>(f)`, a function that performs an action; `.block`,
+`.fact`, `.equation`, `.feature`, `.lifted` as they are. A function
+answers `fn(Q, &W)`, and performs `fn(A, Acting, &W)`.
+
+**One attribute**: `#[waits]`, every function that may wait. What a
+function is for is what it is listed as. `#[answers]` and its alias
+`#[rule]` go, and the engine runs a listed function as a run, so the
+checker's bridge (`waited`, `driven`) goes.
+
+**The verbs** (`requests.rs`):
+
+| Verb | Where | Behaves |
+|---|---|---|
+| `ask(question)` | anywhere | the answer |
+| `require(question, answer)` | anywhere | a restriction: another answer is a conflict |
+| `post(action)` | anywhere | posts it in the space: it runs once there, a value posted here or in a space around running no more; in place where it can, apart where it waits; a refusal is a conflict |
+| `Tells<F>::tell` | anywhere | tells a fact |
+| `final_value`, `at_least` | anywhere | the two reads of a fact or a hole |
+| `any_filled(&[Cell])` | anywhere | goes on once one of the holes is filled; which one first follows the order, so it says none |
+| `description(cell)` | anywhere | what its maker said the hole is; it never changes |
+| `symbol()` | anywhere | a name, one for each question |
+| `hole(acting, description)` | with `Acting` | a hole, with what it is |
+| `fill(acting, cell, value)` | with `Acting` | fills a hole |
+| `attempt(acting, body)`, `attempt_in(acting, order, body)` | with `Acting` | opens an attempt |
+
+`Acting` is a value only the engine makes, handed to the function of an
+action. A question's function has none, so a question that acts does
+not compile. The verbs that act hold it, so none is built by hand
+through `handed`. A helper that makes a hole takes `acting: Acting` as it
+takes `world`.
+
+A hole's description lives and dies with the hole, so a name the engine
+gives again after an attempt failed finds the new description, not the
+old one.
+
+**What goes**: `require_that` (each use becomes a `require` of a
+question or a `post` of an action, so every requirement has a value the
+memory, the dedup and the log can name); `Question::stage`. The engine's
+scope (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
+`ask_on`, `Uses`) goes with the kernel at 8.5: the checker keeps its
+context in its questions, and only the kernel reads the engine's.
+
+**The memory**: every question's answer is kept. Its record holds what
+the run read, asked and told, and the actions it posted, by value: where
+the answer is taken again they are posted again, and the dedup runs
+each once there, with the holes of that place. The exceptions for a run
+that made a hole, opened an attempt or made a choice go: no question can.
+An action run in place keeps its own record, not its poster's. Whether a
+question run in a round is kept too is decided with the machine.
+
+**The log**: a failure names the questions and the actions it was met
+under, innermost first.
+
+Each change is made in Machine.v and checked by the search, as every
+change of the machine is.
+
 ### The elaborator's core
 
 The core is the crate `luminus_elaboration`: the checker's language,
@@ -371,8 +459,8 @@ a module, and writes nothing a rule of the checker writes.
   - `World::declaration(member)` gives the declaration with its
     source. The kernel's world fills the table from a `Block`.
 
-**Holes.** Each hole has an entry, `Filled<Cell, Hole>`, written by the
-rule that makes it, right after `hole()`:
+**Holes.** Each hole is made with its description, `Hole`
+(`hole(acting, description)`), read with `description(cell)`:
 - **What it stands for.** One of:
   - a node of the source, with the names in scope there;
   - a binder a call leaves out, with the call's node and the binder;
@@ -381,10 +469,11 @@ rule that makes it, right after `hole()`:
 - **Its scope**: where it is read, an interned `ReadUnder<()>` (context,
   clock, refinements, depth), so the refinement it was made under stays
   with it (`syntax.md`, Unification).
-- **Its type**, a hole made with it. The question that checks the hole
-  tells it, and `Unify` reads it with `Final` where it writes a
-  function or prunes. A type hole has no type: it is compared whole,
-  never applied.
+- **Its type**, a hole made before it, whose description names the
+  node it is the type of. The question that checks the hole posts that
+  it fits, and `Unify` reads it with `Final` where it writes a function
+  or prunes. A type hole has no type: it is compared whole, never
+  applied.
 
 In the core every hole is decided by unification. A hole one rule alone
 decides comes with tokens and moves (8.4).
@@ -490,19 +579,11 @@ both block rules ask, over the members that stood.
   the standing of a body is read off its type, which is not found yet,
   and erased is where the fewest things are refused; `Define` checks the
   body again at its own standing.
-  - **`Define` follows in an attempt of its own**, of the body as read
-    through, not in the same attempt. The engine keeps no answer of a run
-    that made a hole, not even in the space that asked it, so `NodeTerm`
-    is not kept once for each pair: a second question of the body hole
-    (`Define` checks it, `Infer` inferred it) reads its node again, with
-    holes of its own, which unification then has to make one. Two kind
-    holes it cannot make one (`T = function (x: N) -> N;` asked `Unify`
-    of itself). A body read through has no hole, so nothing is read
-    twice. The answer of a run that made holes is one its asker's space
-    can keep: the holes are made there, and every reader inside sees
-    them. Kept for the askers in that space and the spaces inside it, a
-    node is read once, as `NodeTerm` says; an asker outside runs it
-    again, with holes of its own.
+  - **`Define` follows in the same attempt.** The node is read once by
+    its `Elaborate` (Questions and actions), so a second question of the
+    body hole (`Define` checks it, `Infer` inferred it) reads the hole's
+    type and posts that it fits; it reads no node again and makes no
+    hole.
   - **The value is read with no type expected** (`Reading::Inferred`):
     its form sees none, whatever type it is checked against, so a
     binding of a block, whose sequence asks only `Check` of the value,
@@ -520,30 +601,34 @@ both block rules ask, over the members that stood.
   reads the signature's node again in the body's attempt, with a kind
   hole of its own.
 
-**A hole that stands for a node.** The rules for `Check` and `Infer` of
-an `UnknownForm`:
-- A hole for a node is asked where it stands (`under` 0); anywhere else
-  is a fault of the elaborator.
-- The rule asks `NodeTerm { hole, expected }`: the term written for
-  the node at the type asked. It is meant to be kept once for each
-  pair, so that the node is read once; it is not (What a definition
-  asks): its run makes holes, and the engine keeps no such answer.
-- It requires `same(?a, term)` at the hole's scope.
-- It asks the question it was asked, at the same context, standing and
-  type, of that term (source `Written`), and answers what it answers.
-
-`NodeTerm` is answered by a rule for each form of the syntax, chosen by
-the node's kind, each in the feature of its form, as the checker's rules
-are. Each writes one layer: the form, and a new hole for each part, with the
-names in scope there. It reads the syntax, the names, and with `Final`
-the heads it needs:
-- the callee's type for a call, to place the entries;
-- the expected type's head for a constructor;
-- the expected type's kind for a lambda.
+**A hole that stands for a node** has an action of its own,
+`Elaborate(hole)`, posted by the function that makes the hole (`made`),
+so the node is read once. Its function is chosen by the form of the node
+(`.perform_for`), each in the feature of its form, as the checker's
+rules are:
+- it reads the hole's description, and waits on the head of the type
+  expected (the type hole, with `Final`) only where its form needs it:
+  the head for a constructor, the kind for a lambda, the callee's type
+  for a call's entries;
+- it writes one layer: the form, and a hole for each part, with the
+  names in scope there, each made with `made`, which posts its
+  `Elaborate`;
+- it fills its hole with that term;
+- it asks the checker's question of the term, at the type hole; a
+  refusal is placed at its node.
 
 It computes no type. A `match` takes its motive as a hole made outside
 it, mentioned under the scrutinee's binder: unification with the type
-expected, or a branch, decides it (`syntax.md`, The motive).
+expected, or a branch, decides it (`syntax.md`, The motive). A form that
+needs the type expected waits for it; where nothing ever tells it, the
+group is stuck, which is LUS2002 at the node, as Lean reports a dotted
+name whose type is not known; a form that has a default takes it in an
+action of a later stage.
+
+The checker's questions about a hole (`Check` and `Infer` of an
+`UnknownForm`) are answered with no effect: the answer reads the hole's
+description, posts `Unify { Fits, its type, the type asked }` where a
+type is asked, and answers its type.
 
 **A hole no node gives** (a binder left out, a type, a pruned hole):
 - `Check { ?x, context, T }` requires the type hole to be `T` and
@@ -559,11 +644,18 @@ question's subject: both sides it came from are well typed, as in the
 elaboration-zoo. Under the measure the frozen block is admitted by the
 checker as any block is, so an ill-typed solution shows as a difference.
 
-**The rule for `Unify`.** The comparison gives it the pair as it met
-it, each side as it stands, with the clock it read under, which says
-what unfolds. The rule reads each side at its weak head and reads no
-hole. A side whose head is `Head::Hole { cell, scope }` with a spine is
-flexible.
+**`Unify`** is an action of `Conversion`, performed by the elaborator:
+`Unify { comparison, pair, member }`, the comparison (`same` or `fits`)
+the conversion met a hole in, the pair as it met it, each side as it
+stands, with the clock it read under, which says what unfolds. Its
+function is a loop: it reads each side at its weak head, with the holes
+filled read through, and does one of: the two are one; it fills the
+flexible hole; it prunes a hole and reads again; it posts a `Unify` for
+each pair of parts; it waits (`any_filled`) on the holes that may
+unblock it, and reads again; it refuses, at the flexible hole's node.
+Each time it reads again a hole it waited on was filled, which is what
+ends the loop. A side whose head is `Head::Hole { cell, scope }` with a
+spine is flexible.
 - **Pattern.** The values of the scope and the spine are distinct
   variables. `invert` maps each to its place: O(n log n).
 - **`rename`.** The other side, as it stands, is written into the
@@ -586,9 +678,9 @@ flexible.
     `Final`.
   - Cost: O(the nodes written).
 - **Prune** keeps the refinements of `?c`'s scope on the variables it
-  keeps, renamed over them, where the value of each names only those.
-  Its run makes a hole, so the memory never takes its answer: a `Prune`
-  asked in another space runs there, makes its hole and tells `?c`.
+  keeps, renamed over them, where the value of each names only those
+  (`pruned_scope`, a function of the checker). It makes a hole, so it
+  is part of performing `Unify`, with its `Acting`.
 - Where the map lacks variables of `?c`'s scope, a hole `?d`
   is made over the ones it keeps (its type the rename of `?c`'s), and
   `?c` is told `?d` mentioned by that renaming. Pruning renamings is the
@@ -596,41 +688,36 @@ flexible.
 - **Flex-flex.** The hole made deeper is solved; where its spine is no
   pattern, the other is. One hole with two spines prunes the places
   where they differ.
-- **Tell.** `fill(?a, solution)`, by this rule alone.
-- **What waits.** Anything else is required again once for each hole
-  that may unblock it (`Again`): the flexible hole, which another rule
-  may tell, the hole at the head of each scope value or spine argument
-  that is no variable, and a hole met in the other side whose scope
-  holds one. Each requirement waits on its hole with `Final`, then reads
-  the pair again with every hole it waited on read through, a set; no
-  other hole is read, and nothing waits in place. Where both sides then
-  have a head, the two as they then read are compared again: the pair as
-  given would meet its hole again and require the same `Unify`, which
-  asks itself. What the later ones tell
-  the store already holds, and a pair told again changes nothing. The
-  engine needs no change.
+- **An unbound hole met by `fits`** is filled with the other side, each
+  level where `fits` allows more than `same` made new at the hole's
+  place, and that term is required to fit (task 14).
+- **Tell.** `fill(acting, ?a, solution)`, by this function alone.
+- **What waits.** Anything else waits, with `any_filled`, on every hole
+  that may unblock it: the flexible hole, which another action may fill,
+  the hole at the head of each scope value or spine argument that is no
+  variable, and a hole met in the other side whose scope holds one. Then
+  it reads the pair again, every hole filled read through.
 - Inversion of a function defined by `match` and the last try of two
   calls of one function are items of the stages (8.4).
 
-`Equate(Solution, Solution)` is an `Equation<Elaborating>`, owned by
-no feature. Its rule reads the two terms at their one scope and requires
-`same` of them. A conflict there is reported at the hole: the engine's
+`Equate(Solution, Solution)` is an `Equation<Elaborating>`, an action
+owned by no feature. Its function reads the two terms at their one scope
+and requires that they are the same (`Converts`). A conflict there is reported at the hole: the engine's
 `Failure::Unequal` names two values and no hole
 (`luminus_machine/src/spaces.rs:87`), so it gains the hole `equated`
 was told.
 
 **Faults.**
-- A refusal with no node is placed by the innermost hole rule that sees
-  it.
-- A conflict is placed at the node of the hole its fault's term mentions;
-  else at the innermost question of a hole that stands for a node that
-  it was met under (`Check`, `Infer` or `NodeTerm`, read from
-  `Machine::failed_under`), a conflict in an equation's task under the
-  tell that made it; else, where no task told the equation, at the
-  equation's hole (`Equate` holds it).
+- A refusal of the checker's question of a node's term is placed at the
+  node by the node's `Elaborate`.
 - A conflict of `Unify` is placed at its flexible hole's node.
+- A conflict met deeper is placed at the innermost `Elaborate` of the
+  questions and actions it was met under (the log); one in an
+  equation's task, under the action that filled the hole.
 - A group stuck on a hole is LUS2002 at the node the hole stands for or
   was made at.
+- The first in the order of the source is the first a member's attempt
+  meets, run again in that order (`attempt_in`).
 
 **The forms first.** These programs are elaborated end to end, the
 library taken from the elaborator of today:
@@ -1282,6 +1369,27 @@ kernel of today:
         of two calls as written. The merge of step 2 costs the checker
         13.3G (226.1G to 239.4G) on programs that make no hole; this walk
         is the part of it that is plainly wrong, not measured apart.
+
+      Then the core is set on questions and actions (above), in three
+      parts:
+      1. **The engine** (`luminus_rule`, `luminus_rules`,
+         `luminus_machine`, Machine.v and the search): `Action`, `post`,
+         `.perform`; `.answer` for `.rule`; `#[waits]` alone, every listed
+         function run as a run; `Acting`; `hole` with its description and
+         `description`; `any_filled`; `Equation` an action; the memory
+         keeps every question with the actions it posted; the log names
+         actions; `Union`; `require_that` and `Question::stage` go.
+      2. **The checker and the core**, on the first: `Unify` an action of
+         `Conversion`; `Prune` part of performing it; the comparisons
+         required as `Converts`; a rule posts what it knows before it
+         waits (the call posts its result's fit before its arguments are
+         checked); a hole's spine holds the variables bound with no
+         value; `Elaborate(hole)` for each node; `ElaborateMember`; the
+         tables of the core go.
+      3. **The measure**, beside the first: one script; each program run
+         in two or three orders drawn, and the verdict, the fault and the
+         terms compared; a bound of steps that refuses where the run had
+         none; a program past a cap of memory reported stopped.
    4. **On that core, the rest of the elaborator.** Of the 53k lines of
       `luminus_elaborator`:
       - **8.4k go**: what the engine and the checker now do (waiting,
