@@ -11,16 +11,17 @@
 //!   the checker's part.
 //! - **A hole** is made with what it is, its description, which the
 //!   engine keeps beside it: what it stands for, its scope and its type, a
-//!   hole made before it. A term
-//!   mentions it as `Form::Unknown`; the questions the checker asks of
-//!   such a term are answered here (`holes.rs`).
-//! - **Unification** is the rule for `Unify` and the equation `Equate`
-//!   (`unify.rs`): the checker reads what a pair needs
-//!   (`luminus_checker::unification`), and the rule tells holes, makes the
-//!   holes a prune asks for, and waits.
-//! - **A block** is the question `ElaborateBlock` (`block.rs`): a type
-//!   hole and a body hole for each member, each member a task of the
-//!   try's own, declared then defined, each in an attempt of its own, all
+//!   hole made before it. A term mentions it as `Form::Unknown`; the
+//!   questions the checker asks of such a term are answered here, with no
+//!   effect (`holes.rs`). A hole that stands for a node has an action,
+//!   `Elaborate`, which writes the node (`forms`).
+//! - **Unification** is the function of the action `Unify` and the
+//!   equation `Equate` (`unify.rs`): the checker reads what a pair needs
+//!   (`luminus_checker::unification`), and the function fills holes,
+//!   prunes, and waits.
+//! - **A block** is the question `ElaborateBlock` (`block.rs`), which
+//!   posts an action for each member, `ElaborateMember`: a type hole and a
+//!   body hole, declared then defined, each in an attempt of its own, all
 //!   members at once; a member that fails is run again in the order of the
 //!   source, which names its fault.
 
@@ -36,13 +37,13 @@ mod unify;
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
 use luminus_rules::{Cell, Kept, Refusal, Rules, Runs};
-use luminus_structures::{Filled, Interned};
+use luminus_structures::Interned;
 use luminus_syntax::Statement;
 
 pub use crate::block::block_question;
 pub use crate::forms::NodeForm;
 pub use crate::frame::{Frame, Laid, Laying};
-pub use crate::holes::{Hole, NodeTerm, Reading, Stands, Written};
+pub use crate::holes::{Elaborate, Hole, Reading, Stands};
 pub use crate::measure::{CoreSaid, Measured, measure};
 pub use crate::unify::Equate;
 
@@ -56,18 +57,15 @@ pub struct Elaborating<'b> {
     described: Interned<Hole>,
     /// What each type hole names, interned (`Stands::TypeOf`).
     stands: Interned<Stands>,
-    /// What each `Again` reads again.
-    agains: Interned<(luminus_checker::Unify, Cell, Box<[Cell]>)>,
     /// What the members' verdicts hold (`block.rs`).
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
     locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(Cell, luminus_checker::Solved, luminus_checker::Solved)>,
-    /// What each `NodeTerm` asks (`holes.rs`).
-    node_terms: Interned<(Cell, Hole, Option<luminus_checker::Value>)>,
-    /// What each member's body fact was told, for the measure to freeze.
-    frozen: Filled<luminus_terms::Member, luminus_terms::Declaration>,
+    /// The hole each `Elaborate` writes the node of, and the node's place
+    /// (`holes.rs`).
+    elaborations: Interned<(Cell, luminus_terms::SourcePlace)>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -93,28 +91,15 @@ impl<'b> Elaborating<'b> {
             syntax,
             described: Interned::new(),
             stands: Interned::new(),
-            agains: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
             equations: Interned::new(),
-            node_terms: Interned::new(),
-            frozen: Filled::new(),
+            elaborations: Interned::new(),
         }
     }
 
     pub fn world(&self) -> &World<'b> {
         &self.world
-    }
-
-    /// A refusal of a rule for a node: placed at the node of the
-    /// innermost hole whose question sees it (`holes.rs`).
-    pub(crate) fn node_fault(&self, wrong: luminus_checker::Wrong) -> luminus_rules::Refusal {
-        self.world.block_refusal(wrong)
-    }
-
-    /// What `member`'s body fact was told, where it was.
-    pub fn frozen(&self, member: luminus_terms::Member) -> Option<luminus_terms::Declaration> {
-        self.frozen.get(&member)
     }
 
     /// The syntax of the block in work.
@@ -176,8 +161,8 @@ impl<'b> Runs for Elaborating<'b> {
 }
 
 /// The checker's language, lifted, then the elaborator's own rules: the
-/// questions of a term that is a hole, `Unify`, `Prune`, the block, and the
-/// equation of two values of one hole.
+/// questions of a term that is a hole, `Unify`, the block and its members,
+/// the equation of two values of one hole, and the forms.
 pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
     forms::listed(core())
 }
@@ -191,8 +176,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
                 .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
         })
-        .feature::<Conversion, _>(|conversion| conversion.answer(unify::unify).answer(unify::prune))
-        .answer(unify::again)
+        .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::Verdict>()

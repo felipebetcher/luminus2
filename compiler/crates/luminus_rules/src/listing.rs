@@ -36,7 +36,7 @@ use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
 use crate::runs::{Begins, HoldsNoRegion, Paused};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
-use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
+use crate::verbs::{Acting, Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Kept;
 
 /// What a rule did when resumed.
@@ -336,23 +336,12 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn block<Q: Question<Owner = Unowned>, C: Listed<'w, Q::Answer>, F: Fn(Q, &'w W) -> C>(
         self,
         body: F,
-    ) -> RuleOf<
-        Q,
-        Any,
-        Unguarded,
-        impl Fn(Q, &'w W) -> Attempt<C, Q::Answer>,
-        RunOf<'w, Attempt<C, Q::Answer>, W::State>,
-        Self,
-    >
+    ) -> RuleOf<Q, Any, Unguarded, Tries<F>, RunOf<'w, Attempt<C, Q::Answer>, W::State>, Self>
     where
         Self: Sized,
     {
         a_block::<Q>();
-        RuleOf::new(
-            move |question: Q, world| attempt_in(question.order(), body(question, world)),
-            Unguarded,
-            self,
-        )
+        RuleOf::new(Tries(body), Unguarded, self)
     }
 
     /// The language with a function that answers for subjects of the kind
@@ -395,53 +384,32 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The language with a function that performs an action no feature
     /// owns, for any subject.
     #[allow(clippy::type_complexity)]
-    fn perform<A: Action<Owner = Unowned>, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+    fn perform<A: Action<Owner = Unowned>, C: Listed<'w, ()>, F: Fn(A, Acting, &'w W) -> C>(
         self,
         function: F,
-    ) -> Answering<
-        'w,
-        Performed<A>,
-        Any,
-        Unguarded,
-        impl Fn(Performed<A>, &'w W) -> C,
-        C,
-        W::State,
-        Self,
-    >
+    ) -> Answering<'w, Performed<A>, Any, Unguarded, Performs<F>, C, W::State, Self>
     where
         Self: Sized,
     {
-        RuleOf::new(
-            move |action: Performed<A>, world| function(action.0, world),
-            Unguarded,
-            self,
-        )
+        RuleOf::new(Performs(function), Unguarded, self)
     }
 
     /// The language with a function that performs an action for subjects
     /// of the kind `K`, which no feature owns.
     #[allow(clippy::type_complexity)]
-    fn perform_for<K: Kind<Owner = Unowned>, A: Action, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+    fn perform_for<
+        K: Kind<Owner = Unowned>,
+        A: Action,
+        C: Listed<'w, ()>,
+        F: Fn(A, Acting, &'w W) -> C,
+    >(
         self,
         function: F,
-    ) -> Answering<
-        'w,
-        Performed<A>,
-        Of<K>,
-        Unguarded,
-        impl Fn(Performed<A>, &'w W) -> C,
-        C,
-        W::State,
-        Self,
-    >
+    ) -> Answering<'w, Performed<A>, Of<K>, Unguarded, Performs<F>, C, W::State, Self>
     where
         Self: Sized,
     {
-        RuleOf::new(
-            move |action: Performed<A>, world| function(action.0, world),
-            Unguarded,
-            self,
-        )
+        RuleOf::new(Performs(function), Unguarded, self)
     }
 
     /// The language with one more kind of fact, which no feature owns,
@@ -514,6 +482,64 @@ pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
 /// `F` gives the call `C`, run as a run carrying `S`, before the rest of
 /// the listing.
 pub type Answering<'w, Q, P, Gd, F, C, S, Rest> = RuleOf<Q, P, Gd, F, RunOf<'w, C, S>, Rest>;
+
+/// The function of an action as a rule calls it: `F`, handed the action,
+/// what it acts with (`Acting`) and the world. A type of its own, generic
+/// over the function alone: a closure made in `perform` would be generic
+/// over the listing it is added to, so the type of each rule would name
+/// the whole listing before it again, and the names of a listing's types
+/// would double with each action listed.
+#[derive(Clone, Copy)]
+pub struct Performs<F>(F);
+
+impl<'w, A: Action, W: 'w, C, F: Fn(A, Acting, &'w W) -> C> FnOnce<(Performed<A>, &'w W)>
+    for Performs<F>
+{
+    type Output = C;
+    extern "rust-call" fn call_once(self, (action, world): (Performed<A>, &'w W)) -> C {
+        (self.0)(action.0, Acting::given(), world)
+    }
+}
+
+impl<'w, A: Action, W: 'w, C, F: Fn(A, Acting, &'w W) -> C> FnMut<(Performed<A>, &'w W)>
+    for Performs<F>
+{
+    extern "rust-call" fn call_mut(&mut self, (action, world): (Performed<A>, &'w W)) -> C {
+        (self.0)(action.0, Acting::given(), world)
+    }
+}
+
+impl<'w, A: Action, W: 'w, C, F: Fn(A, Acting, &'w W) -> C> Fn<(Performed<A>, &'w W)>
+    for Performs<F>
+{
+    extern "rust-call" fn call(&self, (action, world): (Performed<A>, &'w W)) -> C {
+        (self.0)(action.0, Acting::given(), world)
+    }
+}
+
+/// The rule of a block's question as a rule calls it: its body `F`, run in
+/// the block's try. A type of its own for the reason `Performs` is.
+#[derive(Clone, Copy)]
+pub struct Tries<F>(F);
+
+impl<'w, Q: Question, W: 'w, C, F: Fn(Q, &'w W) -> C> FnOnce<(Q, &'w W)> for Tries<F> {
+    type Output = Attempt<C, Q::Answer>;
+    extern "rust-call" fn call_once(self, (question, world): (Q, &'w W)) -> Self::Output {
+        attempt_in(Acting::given(), question.order(), (self.0)(question, world))
+    }
+}
+
+impl<'w, Q: Question, W: 'w, C, F: Fn(Q, &'w W) -> C> FnMut<(Q, &'w W)> for Tries<F> {
+    extern "rust-call" fn call_mut(&mut self, (question, world): (Q, &'w W)) -> Self::Output {
+        attempt_in(Acting::given(), question.order(), (self.0)(question, world))
+    }
+}
+
+impl<'w, Q: Question, W: 'w, C, F: Fn(Q, &'w W) -> C> Fn<(Q, &'w W)> for Tries<F> {
+    extern "rust-call" fn call(&self, (question, world): (Q, &'w W)) -> Self::Output {
+        attempt_in(Acting::given(), question.order(), (self.0)(question, world))
+    }
+}
 
 /// Refused when the language is compiled: a rule of a block's question
 /// given otherwise than as its try, where a tell of the block's facts
@@ -769,21 +795,10 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         'w,
         W,
         Ft,
-        RuleOf<
-            Q,
-            Any,
-            Unguarded,
-            impl Fn(Q, &'w W) -> Attempt<C, Q::Answer>,
-            RunOf<'w, Attempt<C, Q::Answer>, W::State>,
-            Rs,
-        >,
+        RuleOf<Q, Any, Unguarded, Tries<F>, RunOf<'w, Attempt<C, Q::Answer>, W::State>, Rs>,
     > {
         a_block::<Q>();
-        Within::of(RuleOf::new(
-            move |question: Q, world| attempt_in(question.order(), body(question, world)),
-            Unguarded,
-            self.rules,
-        ))
+        Within::of(RuleOf::new(Tries(body), Unguarded, self.rules))
     }
 
     /// A rule of a question of any owner whose law joins the answer of
@@ -872,57 +887,32 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// A function that performs one of the feature's actions, for any
     /// subject.
     #[allow(clippy::type_complexity)]
-    pub fn perform<A: Action<Owner = Ft>, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+    pub fn perform<A: Action<Owner = Ft>, C: Listed<'w, ()>, F: Fn(A, Acting, &'w W) -> C>(
         self,
         function: F,
-    ) -> Within<
-        'w,
-        W,
-        Ft,
-        Answering<
-            'w,
-            Performed<A>,
-            Any,
-            Unguarded,
-            impl Fn(Performed<A>, &'w W) -> C,
-            C,
-            W::State,
-            Rs,
-        >,
-    > {
-        Within::of(RuleOf::new(
-            move |action: Performed<A>, world| function(action.0, world),
-            Unguarded,
-            self.rules,
-        ))
+    ) -> Within<'w, W, Ft, Answering<'w, Performed<A>, Any, Unguarded, Performs<F>, C, W::State, Rs>>
+    {
+        Within::of(RuleOf::new(Performs(function), Unguarded, self.rules))
     }
 
     /// A function that performs any action, for subjects of one of the
     /// feature's kinds.
     #[allow(clippy::type_complexity)]
-    pub fn perform_for<K: Kind<Owner = Ft>, A: Action, C: Listed<'w, ()>, F: Fn(A, &'w W) -> C>(
+    pub fn perform_for<
+        K: Kind<Owner = Ft>,
+        A: Action,
+        C: Listed<'w, ()>,
+        F: Fn(A, Acting, &'w W) -> C,
+    >(
         self,
         function: F,
     ) -> Within<
         'w,
         W,
         Ft,
-        Answering<
-            'w,
-            Performed<A>,
-            Of<K>,
-            Unguarded,
-            impl Fn(Performed<A>, &'w W) -> C,
-            C,
-            W::State,
-            Rs,
-        >,
+        Answering<'w, Performed<A>, Of<K>, Unguarded, Performs<F>, C, W::State, Rs>,
     > {
-        Within::of(RuleOf::new(
-            move |action: Performed<A>, world| function(action.0, world),
-            Unguarded,
-            self.rules,
-        ))
+        Within::of(RuleOf::new(Performs(function), Unguarded, self.rules))
     }
 
     /// One of the feature's kinds of fact, read as it is told.

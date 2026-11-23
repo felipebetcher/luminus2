@@ -18,16 +18,17 @@
 //! or refuses. No need is searched.
 //!
 //! A comparison that meets a hole whose head it did not read needs the
-//! two values it met there to be one (`holes.rs`): the rule requires the
-//! question `Unify` of each such pair, with all it was read under. The
-//! checker gives `Unify` no rule: a block of finished terms never asks
-//! it, and whoever writes terms with holes answers it.
+//! two values it met there to compare as it compared there (`holes.rs`):
+//! the rule posts the action `Unify` of each such pair, with all it was
+//! read under and the mode, `Fits` or `Same`. The checker performs no
+//! `Unify`: a block of finished terms never posts it, and whoever writes
+//! terms with holes performs it.
 //!
-//! Time: one comparison, then one tell of what it needs and one
-//! requirement for each pair it met at a hole.
+//! Time: one comparison, then one tell of what it needs and one post for
+//! each pair it met at a hole.
 
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, region, require, waits,
+    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, post, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Member;
@@ -55,11 +56,26 @@ fn tell<'w, 'b>(told: Option<ToldSet>, world: &'w World<'b>) -> Result<(), Refus
 pub struct Conversion;
 impl Feature for Conversion {}
 
-/// That two values are one, read where a comparison met them, one at
-/// least a hole whose head it did not read (`holes.rs`): what a
-/// comparison that meets a hole requires.
+/// That two values compare as a comparison compared where it met them,
+/// one at least a hole whose head it did not read (`holes.rs`): an
+/// action, posted by the comparison, since what makes the two one fills
+/// holes. Its mode is the comparison's there: where it is `Fits`, the
+/// left fits where the right is asked. It carries the holes its performer
+/// knows filled, which it reads through: a pair that waits on a hole is
+/// posted again with that hole among them (`luminus_elaboration`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Unify(Handle<(ReadUnder<(Valued, Valued)>, Member)>);
+pub struct Unify(Handle<Unifying>);
+
+/// What a `Unify` asks: the pair with all it was read under, the member
+/// whose question compared it, the mode, and the holes known filled, in
+/// the order of their names.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Unifying {
+    pair: ReadUnder<(Valued, Valued)>,
+    member: Member,
+    comparison: Comparison,
+    filled: Box<[luminus_rules::Cell]>,
+}
 
 impl RuleValue for Unify {
     fn id(self) -> ValueId {
@@ -70,45 +86,86 @@ impl RuleValue for Unify {
     }
 }
 
-impl Question for Unify {
-    type Answer = ();
+impl luminus_rules::Action for Unify {
     type Owner = Conversion;
-    const REQUIRED: bool = true;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl World<'_> {
-    /// That two values are one, read under all `pair` is read under,
-    /// where a question of `member` compared them.
-    pub(crate) fn unify(&self, pair: ReadUnder<(Valued, Valued)>, member: Member) -> Unify {
-        Unify(self.unifies.intern((pair, member)))
+    /// That two values compare as `comparison`, read under all `pair` is
+    /// read under, where a question of `member` compared them.
+    pub(crate) fn unify(
+        &self,
+        pair: ReadUnder<(Valued, Valued)>,
+        member: Member,
+        comparison: Comparison,
+    ) -> Unify {
+        Unify(self.unifies.intern(Unifying {
+            pair,
+            member,
+            comparison,
+            filled: Box::default(),
+        }))
     }
 
-    /// The two values a `Unify` asks to be one, with all they are read
-    /// under.
+    /// `question`, with `hole` among the holes known filled.
+    pub fn unify_once_filled(&self, question: Unify, hole: luminus_rules::Cell) -> Unify {
+        let asked = self.unifies.get(question.0);
+        let mut filled = asked.filled.to_vec();
+        if !filled.contains(&hole) {
+            filled.push(hole);
+            filled.sort_by_key(|cell| cell.index());
+        }
+        Unify(self.unifies.intern(Unifying {
+            filled: filled.into(),
+            ..asked.clone()
+        }))
+    }
+
+    /// The two values a `Unify` asks of, with all they are read under.
     pub fn unified(&self, question: Unify) -> ReadUnder<(Valued, Valued)> {
-        self.unifies.get(question.0).0
+        self.unifies.get(question.0).pair
     }
 
-    /// The two values a `Unify` asks to be one.
+    /// The two values a `Unify` asks of.
     pub fn unified_sides(&self, question: Unify) -> (Valued, Valued) {
-        self.unifies.get(question.0).0.subject
+        self.unifies.get(question.0).pair.subject
     }
 
     /// The member whose question compared the two values: a fact of the
     /// levels the pair needs names it.
     pub fn unify_member(&self, question: Unify) -> Member {
-        self.unifies.get(question.0).1
+        self.unifies.get(question.0).member
+    }
+
+    /// How the two values a `Unify` asks of compare.
+    pub fn unify_comparison(&self, question: Unify) -> Comparison {
+        self.unifies.get(question.0).comparison
+    }
+
+    /// The holes a `Unify` knows filled, which it reads through.
+    pub fn unify_filled(&self, question: Unify) -> &[luminus_rules::Cell] {
+        &self.unifies.get(question.0).filled
     }
 }
 
+/// Tells what `needs` needs of the levels, named by `member`, and posts a
+/// `Unify` for each pair met at a hole.
+#[waits]
+fn needed<'w, 'b>(member: Member, needs: Array<Need>, world: &'w World<'b>) -> Result<(), Refusal> {
+    tell(world.told_of(member, needs.read(&world.kept)), world).await?;
+    for index in indices(0..needs.read(&world.kept).len()) {
+        if let Need::Unify(pair, comparison) = needs.read(&world.kept)[index] {
+            post(world.unify(pair, member, comparison)).await;
+        }
+    }
+    Ok(())
+}
+
 /// The two sides of a `Unify`, `left` and `right`, where both have a head
-/// now, as they read with the holes known told read through: compared
-/// again as the comparison that required it compares, and what that needs
-/// is told and required as there. The pair as it was given would meet its
-/// hole again, and require this `Unify` again.
+/// now, as they read with the holes known filled read through: compared
+/// again as the comparison that posted it compared there, `Fits` or
+/// `Same`, and what that needs told and posted as there. The pair as it
+/// was given would meet its hole again.
 #[waits]
 pub fn unify_rigid<'w, 'b>(
     question: Unify,
@@ -117,8 +174,9 @@ pub fn unify_rigid<'w, 'b>(
 ) -> Result<(), Refusal> {
     let pair = world.unified(question);
     let member = world.unify_member(question);
+    let comparison = world.unify_comparison(question);
     let reader = Reader::of(world, pair).in_run(region().await);
-    let holds = held(reader, pair.depth, (left, right), Comparison::Same).await;
+    let holds = held(reader, pair.depth, (left, right), comparison).await;
     let needs = passed(holds)?
         .map_err(|wrong| world.member_fault(member, wrong))?
         .ok_or_else(|| {
@@ -130,13 +188,7 @@ pub fn unify_rigid<'w, 'b>(
                 },
             )
         })?;
-    tell(world.told_of(member, needs.read(&world.kept)), world).await?;
-    for index in indices(0..needs.read(&world.kept).len()) {
-        if let Need::Unify(pair) = needs.read(&world.kept)[index] {
-            require(world.unify(pair, member), &[], ()).await;
-        }
-    }
-    Ok(())
+    needed(member, needs, world).await
 }
 
 /// That `found` and `expected`, read at `context`, compare as `comparison`
@@ -211,13 +263,7 @@ pub(crate) fn converts<'w, 'b>(question: Converts, world: &'w World<'b>) -> Resu
     } = *world.compared.get(question.0);
     let asked = world.asked(asked);
     let needs = compared(asked, (context, found, expected, comparison), world).await?;
-    tell(world.told_of(asked.member, needs.read(&world.kept)), world).await?;
-    for index in indices(0..needs.read(&world.kept).len()) {
-        if let Need::Unify(pair) = needs.read(&world.kept)[index] {
-            require(world.unify(pair, asked.member), &[], ()).await;
-        }
-    }
-    Ok(())
+    needed(asked.member, needs, world).await
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,

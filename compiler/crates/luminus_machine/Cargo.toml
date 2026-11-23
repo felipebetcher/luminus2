@@ -11,3 +11,6 @@ workspace = true
 [dependencies]
 luminus_structures = { workspace = true }
 luminus_rules = { workspace = true }
+
+[dev-dependencies]
+luminus_rules = { workspace = true, features = ["raw"] }

@@ -5,6 +5,11 @@ rust-version.workspace = true
 version.workspace = true
 publish.workspace = true
 
+[features]
+# `Acting::raw`: what a language of raw verbs acts with, as the machine's
+# tests write rules as Machine.v does.
+raw = []
+
 [lints]
 workspace = true
 

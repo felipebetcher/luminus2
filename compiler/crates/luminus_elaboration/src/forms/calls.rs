@@ -13,12 +13,12 @@
 //! constructor by its name among those of its `type`.
 
 use luminus_checker::{Value, Wrong, type_former};
-use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, waits};
+use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, indices, waits};
 use luminus_syntax::{Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Declaration, Read as _, Target, Term};
 
-use crate::forms::{At, left_out, node_kinds, part};
-use crate::holes::{NodeTerm, Reading, TypeOfHole, Written};
+use crate::forms::{At, at, expected, left_out, node_kinds, part, written};
+use crate::holes::{Elaborate, Reading, TypeOfHole};
 use crate::{Elaborating, Laying};
 
 pub struct Calls;
@@ -30,51 +30,66 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Calls, R>,
 ) -> Within<'w, Elaborating<'b>, Calls, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .answer_for::<OperandForm, _, _, _>(operand)
-        .answer_for::<ConstructorForm, _, _, _>(constructor)
+        .perform_for::<OperandForm, _, _, _>(operand)
+        .perform_for::<ConstructorForm, _, _, _>(constructor)
 }
 
 #[waits]
 pub(crate) fn operand<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let term = operand_written(at, acting, world).await?;
+    written(at, term, acting, world).await
+}
+
+/// The call an operand writes.
+#[waits]
+fn operand_written<'w, 'b>(
+    at: At<'b>,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
     let written = world.world.growing();
-    let (_, expected) = world.node_asked(question);
-    let at = world
-        .at(question)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let Expression::Operand { primary, postfixes } = at.statement.expression(at.node) else {
-        return Err(world.node_fault(Wrong::Malformed));
+        return Err(at.fault(world, Wrong::Malformed));
     };
     let call = {
         let postfixes: Vec<Node> = postfixes.collect();
         let [call] = postfixes[..] else {
-            return Err(world.node_fault(Wrong::Unwritten("an operand of several postfixes")));
+            return Err(at.fault(world, Wrong::Unwritten("an operand of several postfixes")));
         };
         call
     };
     let Postfix::Call(entries) = at.statement.postfix(call) else {
-        return Err(world.node_fault(Wrong::Unwritten("a postfix other than a call")));
+        return Err(at.fault(world, Wrong::Unwritten("a postfix other than a call")));
     };
     let mut values = Array::new();
     for entry in entries {
         let entry = at.statement.entry(entry);
         if entry.name.is_some() || entry.public {
-            return Err(world.node_fault(Wrong::Unwritten("an entry by name")));
+            return Err(at.fault(world, Wrong::Unwritten("an entry by name")));
         }
         values = values.with(entry.value, world);
     }
     let (callee, mut arguments) = match at.statement.kind(primary) {
         NodeKind::Constructor => {
             let Expression::Constructor { name } = at.statement.expression(primary) else {
-                return Err(world.node_fault(Wrong::Malformed));
+                return Err(at.fault(world, Wrong::Malformed));
             };
+            let expected = expected(at, world).await?;
             let (callee, parameters) = constructor_of(at, (name, expected), world).await?;
             let mut arguments = Array::new();
             for index in indices(0..parameters as usize) {
-                let left =
-                    left_out(at, (at.node, index as u32), (at.scope, at.locals), world).await?;
+                let left = left_out(
+                    (at, acting),
+                    (at.node, index as u32),
+                    (at.scope, at.locals),
+                    world,
+                )
+                .await?;
                 arguments = arguments.with(left, world);
             }
             (callee, arguments)
@@ -86,12 +101,12 @@ pub(crate) fn operand<'w, 'b>(
                 .syntax
                 .frame
                 .named(at.index)
-                .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
+                .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
             (written.mention_at(Target::Own(former), None), Array::new())
         }
         _ => {
             let (_, callee) = part(
-                at,
+                (at, acting),
                 (primary, Reading::Value),
                 (at.scope, at.locals, TypeOfHole::Made),
                 world,
@@ -103,7 +118,7 @@ pub(crate) fn operand<'w, 'b>(
     for index in indices(0..values.len()) {
         let node = values.read(world)[index];
         let (_, argument) = part(
-            at,
+            (at, acting),
             (node, Reading::Value),
             (at.scope, at.locals, TypeOfHole::Made),
             world,
@@ -111,32 +126,49 @@ pub(crate) fn operand<'w, 'b>(
         .await?;
         arguments = arguments.with(argument, world);
     }
-    Ok(Written(written.application(callee, arguments.read(world))))
+    Ok(written.application(callee, arguments.read(world)))
 }
 
 #[waits]
 pub(crate) fn constructor<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let term = constructor_written(at, acting, world).await?;
+    written(at, term, acting, world).await
+}
+
+/// The constructor `.Name` writes, applied to a hole for each parameter
+/// of its `type`.
+#[waits]
+fn constructor_written<'w, 'b>(
+    at: At<'b>,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
     let written = world.world.growing();
-    let (_, expected) = world.node_asked(question);
-    let at = world
-        .at(question)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let Expression::Constructor { name } = at.statement.expression(at.node) else {
-        return Err(world.node_fault(Wrong::Malformed));
+        return Err(at.fault(world, Wrong::Malformed));
     };
+    let expected = expected(at, world).await?;
     let (callee, parameters) = constructor_of(at, (name, expected), world).await?;
     if parameters == 0 {
-        return Ok(Written(callee));
+        return Ok(callee);
     }
     let mut arguments = Array::new();
     for index in indices(0..parameters as usize) {
-        let left = left_out(at, (at.node, index as u32), (at.scope, at.locals), world).await?;
+        let left = left_out(
+            (at, acting),
+            (at.node, index as u32),
+            (at.scope, at.locals),
+            world,
+        )
+        .await?;
         arguments = arguments.with(left, world);
     }
-    Ok(Written(written.application(callee, arguments.read(world))))
+    Ok(written.application(callee, arguments.read(world)))
 }
 
 /// The constructor named `name` of the `type` at the head of `expected`,
@@ -151,11 +183,14 @@ fn constructor_of<'w, 'b>(
     let checker = &world.world;
     let written = checker.growing();
     let Some(expected) = expected else {
-        return Err(world.node_fault(Wrong::Unwritten("a constructor with no type expected")));
+        return Err(at.fault(
+            world,
+            Wrong::Unwritten("a constructor with no type expected"),
+        ));
     };
     let asked = checker.asked_at(at.scope, written.sort_at(None, None));
     let Some(former) = type_former(asked, expected, checker).await? else {
-        return Err(world.node_fault(Wrong::Unwritten("a constructor of what is no type")));
+        return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
     };
     let text = at.statement.token_text(name);
     match checker.imported_block(former.source) {
@@ -163,17 +198,17 @@ fn constructor_of<'w, 'b>(
             let frame = world.syntax.frame;
             let Laying::Former { parameters, .. } = frame.members[former.member.index()].kind
             else {
-                return Err(world.node_fault(Wrong::Malformed));
+                return Err(at.fault(world, Wrong::Malformed));
             };
             let member = frame.constructor(former.member, text).ok_or_else(|| {
-                world.node_fault(Wrong::Unwritten("a constructor its type has not"))
+                at.fault(world, Wrong::Unwritten("a constructor its type has not"))
             })?;
             Ok((written.mention_at(Target::Own(member), None), parameters))
         }
         Some(block) => {
             let Some(Declaration::Former { parameters, .. }) = block.declaration(former.member)
             else {
-                return Err(world.node_fault(Wrong::Malformed));
+                return Err(at.fault(world, Wrong::Malformed));
             };
             let constructor = world
                 .syntax
@@ -182,7 +217,7 @@ fn constructor_of<'w, 'b>(
                 .iter()
                 .find(|constructor| constructor.name.as_deref() == Some(text))
                 .ok_or_else(|| {
-                    world.node_fault(Wrong::Unwritten("a constructor its type has not"))
+                    at.fault(world, Wrong::Unwritten("a constructor its type has not"))
                 })?;
             let target = written.import(block, constructor.member);
             Ok((

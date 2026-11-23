@@ -332,14 +332,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         _ => Some(Wait::Fact(fact)),
                     },
                 },
-                Verb::Tell(fact, value) => match self.fact_seen(fact) {
-                    Fact::Made(hole) if hole.is_hole() => self
-                        .tell_hole_waits(task.space, hole, value)
-                        .first()
-                        .copied()
-                        .map(Wait::Fact),
-                    fact => self.tell_waits(id, fact, value).map(Wait::Fact),
-                },
+                Verb::Fill(_, hole, value) if hole.is_hole() => self
+                    .tell_hole_waits(task.space, hole, value)
+                    .first()
+                    .copied()
+                    .map(Wait::Fact),
+                Verb::Fill(_, cell, value) => {
+                    self.tell_waits(id, Fact::Made(cell), value).map(Wait::Fact)
+                }
+                Verb::Tell(fact, value) => {
+                    let fact = self.fact_seen(fact.fact());
+                    self.tell_waits(id, fact, value).map(Wait::Fact)
+                }
                 Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
                     Some(waits) => waits
                         .first()
@@ -348,7 +352,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         .or(Some(Wait::Fact(Fact::Unmade(luminus_rules::Value::id(()))))),
                     None => None,
                 },
-                Verb::Open(_) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
+                Verb::Open(..) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
                 _ => None,
             },
         }
@@ -358,7 +362,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// is made when the block is conducted.
     pub(crate) fn fact_seen(&self, fact: FactRef) -> Fact {
         match fact {
-            FactRef::Owned { kind, block, form } => Fact::Owned {
+            FactRef::Owned(luminus_rules::Owned { kind, block, form }) => Fact::Owned {
                 kind,
                 block: self.block_key_of(block),
                 form,
@@ -451,13 +455,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     fact => vec![fact],
                 }
             }
-            (Some(Wait::Fact(_)), State::Perform(Verb::Tell(fact, value))) => {
-                match self.fact_seen(fact) {
-                    Fact::Made(hole) if hole.is_hole() => {
-                        self.tell_hole_waits(task.space, hole, value)
-                    }
-                    fact => vec![fact],
-                }
+            (Some(Wait::Fact(_)), State::Perform(Verb::Fill(_, hole, value))) if hole.is_hole() => {
+                self.tell_hole_waits(task.space, hole, value)
+            }
+            (Some(Wait::Fact(_)), State::Perform(Verb::Fill(_, cell, _))) => vec![Fact::Made(cell)],
+            (Some(Wait::Fact(_)), State::Perform(Verb::Tell(fact, _))) => {
+                vec![self.fact_seen(fact.fact())]
             }
             (Some(Wait::Fact(_)), State::Perform(Verb::Ask(Asking::AnyFilled))) => {
                 self.filled_waits(id).unwrap_or_default()
@@ -984,7 +987,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn perform(&mut self, id: TaskId, verb: Verb) {
         match verb {
             Verb::Ask(asking) => self.ask(id, asking),
-            Verb::Tell(fact, value) => self.tell(id, fact, value),
+            Verb::Tell(fact, value) => self.tell(id, fact.fact(), value),
+            Verb::Fill(_, hole, value) => self.tell(id, FactRef::Made(hole), value),
             Verb::Require {
                 question,
                 uses,
@@ -1007,7 +1011,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 };
                 task.state = State::Resume(Reply::Done);
             }
-            Verb::Open(order) => self.open(id, order),
+            Verb::Open(_, order) => self.open(id, order),
             Verb::Close(answer) => self.close(id, answer),
         }
     }
@@ -1200,7 +1204,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.task_mut(id).watching.clear();
                 self.stays(id, Reply::Done);
             }
-            Asking::NewHole(description) => {
+            Asking::NewHole(_, description) => {
                 self.note(id, Event::Unkept);
                 let cell = self.names.cell(CellKind::Hole, context.open, context.place);
                 let space = self.task(id).space;

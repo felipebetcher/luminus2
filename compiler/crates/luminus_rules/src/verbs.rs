@@ -56,16 +56,61 @@ impl Uses {
     }
 }
 
+/// What a function acts with: the engine makes one only for the function
+/// of an action it performs (`Listing::perform`), and the verbs that act
+/// hold it, so a question's function, given none, cannot act, and no verb
+/// that acts is built by hand (`handed`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Acting(());
+
+impl Acting {
+    /// What the engine hands the function of an action, and the try a
+    /// block's question opens.
+    pub(crate) fn given() -> Acting {
+        Acting(())
+    }
+
+    /// What a language of raw verbs acts with, as the machine's tests
+    /// write rules as `Machine.v` does, where any task may act.
+    #[cfg(feature = "raw")]
+    pub fn raw() -> Acting {
+        Acting(())
+    }
+}
+
+/// A fact a block owns: its kind, the block (the question it was asked
+/// as), and its form.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Owned {
+    pub kind: TypeId,
+    pub block: Asked,
+    pub form: ValueId,
+}
+
+/// A fact a tell names: a block's, or a cell named by a value no step
+/// made, which nothing tells. A hole is filled (`Verb::Fill`), with what
+/// acts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Told {
+    Owned(Owned),
+    Unmade(ValueId),
+}
+
+impl Told {
+    /// The fact as it is read.
+    pub fn fact(self) -> FactRef {
+        match self {
+            Told::Owned(owned) => FactRef::Owned(owned),
+            Told::Unmade(value) => FactRef::Unmade(value),
+        }
+    }
+}
+
 /// A fact as the engine holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum FactRef {
-    /// A fact a block owns: its kind, the block (the question it was asked
-    /// as), and its form.
-    Owned {
-        kind: TypeId,
-        block: Asked,
-        form: ValueId,
-    },
+    /// A fact a block owns.
+    Owned(Owned),
     /// A hole's filling.
     Made(crate::Cell),
     /// A cell named by a value no step made: nothing tells it.
@@ -104,7 +149,7 @@ pub enum Asking {
     /// The context in force in a slot, if any.
     InForce(u32),
     /// A hole, fresh at every ask, made with what its maker says it is.
-    NewHole(ValueId),
+    NewHole(Acting, ValueId),
     /// A name, one for each question.
     NewName,
     /// What the maker of a hole said it is, where the hole is made in the
@@ -120,7 +165,10 @@ pub enum Asking {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Verb {
     Ask(Asking),
-    Tell(FactRef, ValueId),
+    /// A fact told.
+    Tell(Told, ValueId),
+    /// A hole filled.
+    Fill(Acting, crate::Cell, ValueId),
     /// The answer a question must have.
     Require {
         question: Asked,
@@ -141,7 +189,7 @@ pub enum Verb {
     /// An attempt begins, its steps taken in this order; the engine
     /// replies `Run` to the body, and later `Ended` to the frame as it was
     /// when it opened.
-    Open(Order),
+    Open(Acting, Order),
     /// The attempt's body has answered.
     Close(Answer),
 }

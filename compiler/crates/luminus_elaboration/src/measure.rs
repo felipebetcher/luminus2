@@ -211,7 +211,7 @@ fn conducted(
         }
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
-    let frozen = freeze(&world, frame, order);
+    let frozen = freeze(&world, (frame, &bodies(&machine, &world)), order);
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
@@ -264,20 +264,17 @@ impl CoreSaid {
     }
 }
 
-/// What a refusal of a member says: a conflict is the first failure of
-/// the run whose fault names the member. Its place is the node of the
-/// hole its term mentions; else of the innermost question of a hole that
-/// stands for a node that the conflict was met under; else of the hole of
-/// the equation it was met in; a field that is not positive, at the
-/// field.
-fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+/// The fault of a refusal of `member`, where one is known: the refusal's
+/// own, or, where it is a conflict, the first failure of the run whose
+/// fault names the member, with its place in the log.
+pub(crate) fn member_fault<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     refusal: Refusal,
     member: Option<Member>,
     machine: &Machine<'w, Elaborating<'w>, R>,
     world: &'w Elaborating<'w>,
-) -> CoreSaid {
+) -> Option<(luminus_checker::Fault, Option<usize>)> {
     let checker = world.world();
-    let found = checker
+    checker
         .fault_of(refusal)
         .map(|fault| (fault, None))
         .or_else(|| {
@@ -295,8 +292,43 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
                     _ => None,
                 })
                 .find(|(fault, _)| member.is_none() || fault.member == member)
-        });
-    let Some((fault, logged)) = found else {
+        })
+}
+
+/// What each member's body fact holds once the run has ended: its
+/// declaration, where the try told one.
+pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    machine: &Machine<'w, Elaborating<'w>, R>,
+    world: &'w Elaborating<'w>,
+) -> Vec<Option<Declaration>> {
+    let checker = world.world();
+    let mut bodies = vec![None; world.syntax().frame.members.len()];
+    for (fact, value) in machine.root_facts() {
+        let luminus_machine::Fact::Owned { kind, form, .. } = fact else {
+            continue;
+        };
+        if kind != std::any::TypeId::of::<luminus_checker::MemberFact>() {
+            continue;
+        }
+        if let luminus_checker::MemberFact::Body(member) = luminus_checker::MemberFact::of(form) {
+            bodies[member.index()] = checker.told_declaration(value);
+        }
+    }
+    bodies
+}
+
+/// What a refusal of a member says: a conflict is the first failure of
+/// the run whose fault names the member. Its place is the node its fault
+/// was placed at, while the hole of the node lived; else the node of the
+/// innermost `Elaborate` the conflict was met under, which the log names;
+/// a field that is not positive, at the field.
+fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    refusal: Refusal,
+    member: Option<Member>,
+    machine: &Machine<'w, Elaborating<'w>, R>,
+    world: &'w Elaborating<'w>,
+) -> CoreSaid {
+    let Some((fault, logged)) = member_fault(refusal, member, machine, world) else {
         let failures: Vec<String> = machine
             .failures()
             .iter()
@@ -308,38 +340,26 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }
-    // What a hole is, where it is in a space that stands: a hole of an
-    // attempt that failed has no description left.
-    let described = |hole| {
-        machine
-            .description(hole)
-            .map(|described| world.described(described))
-    };
-    let at_hole = fault
-        .written_term()
-        .and_then(|term| match checker.growing().form(term) {
-            Form::Unknown { unknown, .. } => described(unknown).and_then(crate::holes::node_of),
-            _ => None,
-        });
     let under = || {
         let index = logged?;
-        machine
-            .failed_under(index)
-            .find_map(|question| world.node_of_question(question, described))
-            .or_else(|| {
-                machine
-                    .failed_under(index)
-                    .find_map(|question| world.node_of_equation(question, described))
-            })
+        machine.failed_under(index).find_map(|question| {
+            (question.question
+                == std::any::TypeId::of::<luminus_rules::Performed<crate::Elaborate>>())
+            .then(|| world.elaborated_place(crate::Elaborate::of(question.value)))
+        })
     };
     let at_field = || match (fault.wrong, fault.member) {
         (Wrong::NotPositive { field }, Some(member)) => field_node(world, member, field),
         _ => None,
     };
-    let bytes = at_hole
+    let bytes = fault
+        .node()
         .or_else(under)
         .or_else(at_field)
-        .map(|(statement, node)| world.syntax().statements[statement as usize].node_bytes(node));
+        .and_then(|place| {
+            let statement = world.syntax().statements[place.statement as usize];
+            Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
+        });
     CoreSaid::Refused {
         wrong: wrong_name(fault.wrong),
         bytes,
@@ -352,7 +372,7 @@ fn field_node(
     world: &Elaborating<'_>,
     member: Member,
     field: Option<u32>,
-) -> Option<(u32, luminus_syntax::Node)> {
+) -> Option<luminus_terms::SourcePlace> {
     let laid = world.syntax().frame.members.get(member.index())?;
     let Laying::Constructor { node, .. } = laid.kind else {
         return None;
@@ -363,7 +383,7 @@ fn field_node(
         Some(field) => declared.fields.into_iter().flatten().nth(field as usize)?,
         None => declared.result.unwrap_or(node),
     };
-    Some((laid.statement, at))
+    Some(crate::holes::place_of(laid.statement, at))
 }
 
 /// The name of what was wrong, with no value it holds.
@@ -379,11 +399,11 @@ fn wrong_name(wrong: Wrong) -> String {
 }
 
 /// The block the core froze: each member's declaration as its fact holds
-/// it, written into a builder laid as the frame is; none where a member
-/// has none.
+/// it, `bodies`, written into a builder laid as the frame is; none where a
+/// member has none.
 fn freeze(
     world: &Elaborating<'_>,
-    frame: &Frame,
+    (frame, bodies): (&Frame, &[Option<Declaration>]),
     order: &dyn Fn(u32) -> Vec<Measure>,
 ) -> Option<Block> {
     let growing = world.world().growing();
@@ -391,9 +411,7 @@ fn freeze(
     for _ in &frame.members {
         builder.reserve();
     }
-    let declarations: Vec<Declaration> = (0..frame.members.len())
-        .map(|index| world.frozen(Member::of_index(index)))
-        .collect::<Option<_>>()?;
+    let declarations: Vec<Declaration> = bodies.iter().copied().collect::<Option<_>>()?;
     // The sites of the store, numbered as freezing first meets each.
     let mut sites = WrittenSites::default();
     let write = |into: (&mut TermBuilder, &mut WrittenSites), term: Term| {

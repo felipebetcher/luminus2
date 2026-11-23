@@ -15,7 +15,9 @@ use crate::runs::{Frame, Mark, Pushed, Run, Start, Waitable, begin, taken};
 
 use crate::declared::{Fact, Question};
 use crate::values::{Answer, Cell, Reason, Refusal, Value};
-use crate::verbs::{Asked, Asking, FactRef, Order, Reply, ScopeChange, Uses, Verb};
+use crate::verbs::{
+    Acting, Asked, Asking, FactRef, Order, Owned, Reply, ScopeChange, Told, Uses, Verb,
+};
 
 /// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
 /// writes an `.await` (`luminus_rule`, `waits.rs`).
@@ -187,7 +189,12 @@ pub fn owned<F: Fact, B: Question>(block: B, form: F) -> FactRef {
             "a block's fact is named by a block's question, whose one rule is its try"
         )
     };
-    FactRef::Owned {
+    FactRef::Owned(owned_fact(block, form))
+}
+
+/// A block's fact, by the block and its form, as a tell names it.
+fn owned_fact<F: Fact, B: Question>(block: B, form: F) -> Owned {
+    Owned {
         kind: std::any::TypeId::of::<F>(),
         block: asked(block),
         form: form.id(),
@@ -204,10 +211,6 @@ pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
     once(Verb::Ask(Asking::Final(fact)), |reply| {
         V::of(answer(reply).expect("a fact's final answer is no refusal"))
     })
-}
-
-fn tell<V: Value>(fact: FactRef, value: V) -> Once<()> {
-    once(Verb::Tell(fact, value.id()), |_| ())
 }
 
 /// What a rule tells facts of the kind `Fa` with: only the feature that
@@ -229,7 +232,16 @@ impl<Fa: Fact> Tells<Fa> {
 
     /// Tells the block's fact `form` a value.
     pub fn tell<B: Question>(self, block: B, form: Fa, value: Fa::Holds) -> Once<()> {
-        tell(owned(block, form), value)
+        let fact = {
+            const {
+                assert!(
+                    B::BLOCK,
+                    "a block's fact is named by a block's question, whose one rule is its try"
+                )
+            };
+            owned_fact(block, form)
+        };
+        once(Verb::Tell(Told::Owned(fact), value.id()), |_| ())
     }
 }
 
@@ -239,11 +251,13 @@ pub fn tells<Fa: Fact<Owner = crate::Unowned>>() -> Tells<Fa> {
 }
 
 /// A hole, made with `description`, what it is: read by `description`, it
-/// lives and dies with the hole.
-pub fn hole<D: Value>(description: D) -> Once<Cell> {
-    once(Verb::Ask(Asking::NewHole(description.id())), |reply| {
-        Cell::of(answer(reply).expect("a hole is made"))
-    })
+/// lives and dies with the hole. Only an action's function makes one, with
+/// what the engine handed it (`Acting`).
+pub fn hole<D: Value>(acting: Acting, description: D) -> Once<Cell> {
+    once(
+        Verb::Ask(Asking::NewHole(acting, description.id())),
+        |reply| Cell::of(answer(reply).expect("a hole is made")),
+    )
 }
 
 /// What the maker of `hole` said it is (`hole`): none where the hole is no
@@ -291,9 +305,10 @@ pub fn symbol() -> Once<Cell> {
     })
 }
 
-/// Fills a hole.
-pub fn fill<V: Value>(hole: Cell, value: V) -> Once<()> {
-    tell(FactRef::Made(hole), value)
+/// Fills a hole: only an action's function, with what the engine handed
+/// it (`Acting`).
+pub fn fill<V: Value>(acting: Acting, hole: Cell, value: V) -> Once<()> {
+    once(Verb::Fill(acting, hole, value.id()), |_| ())
 }
 
 /// How many variables the rule sees.
@@ -363,15 +378,17 @@ where
 /// it leaves nothing. The engine keeps the run as it is when the space
 /// opens (a copy of its frames), and gives that copy the attempt's answer
 /// once the space has ended; the run that went on with the body is
-/// dropped where the body closes the attempt.
-pub fn attempt<T, B>(body: B) -> Attempt<B, T> {
-    attempt_in(Order::Any, body)
+/// dropped where the body closes the attempt. Only an action's function
+/// opens one, with what the engine handed it (`Acting`).
+pub fn attempt<T, B>(acting: Acting, body: B) -> Attempt<B, T> {
+    attempt_in(acting, Order::Any, body)
 }
 
 /// `attempt`, its steps taken in `order`.
-pub fn attempt_in<T, B>(order: Order, body: B) -> Attempt<B, T> {
+pub fn attempt_in<T, B>(acting: Acting, order: Order, body: B) -> Attempt<B, T> {
     Attempt {
         body,
+        acting,
         order,
         answer: PhantomData,
     }
@@ -380,6 +397,7 @@ pub fn attempt_in<T, B>(order: Order, body: B) -> Attempt<B, T> {
 /// An attempt, as `attempt` makes it.
 pub struct Attempt<B, T> {
     body: B,
+    acting: Acting,
     order: Order,
     answer: PhantomData<fn() -> T>,
 }
@@ -398,10 +416,15 @@ where
     type Output = Result<T, Refusal>;
 
     fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<Result<T, Refusal>> {
-        let Attempt { body, order, .. } = self;
+        let Attempt {
+            body,
+            acting,
+            order,
+            ..
+        } = self;
         begin(run, mark, move || {
             #[coroutine]
-            move |run: Run<'run, '_>| match awaited!(run, handed(Verb::Open(order))) {
+            move |run: Run<'run, '_>| match awaited!(run, handed(Verb::Open(acting, order))) {
                 Reply::Ended(answer) => answer.map(T::of),
                 Reply::Run => {
                     let result = awaited!(run, body);
@@ -430,8 +453,17 @@ where
     where
         'outer: 'run,
     {
-        let Attempt { body, order, .. } = self;
-        Waitable::start_at(attempt_in(order, crate::runs::Inside::new(body)), run, mark)
+        let Attempt {
+            body,
+            acting,
+            order,
+            ..
+        } = self;
+        Waitable::start_at(
+            attempt_in(acting, order, crate::runs::Inside::new(body)),
+            run,
+            mark,
+        )
     }
 }
 

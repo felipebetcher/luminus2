@@ -68,6 +68,16 @@ impl Value for MemberFact {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Told(Handle<Option<(Declaration, Source)>>);
 
+impl World<'_> {
+    /// The declaration a fact of a member holds, by its value: none where
+    /// its signature failed.
+    pub fn told_declaration(&self, told: ValueId) -> Option<Declaration> {
+        self.told_members
+            .get(Told::of(told).0)
+            .map(|(declaration, _)| declaration)
+    }
+}
+
 impl Value for Told {
     fn id(self) -> ValueId {
         self.0.id()

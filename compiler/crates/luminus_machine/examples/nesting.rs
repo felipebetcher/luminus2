@@ -10,8 +10,8 @@
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Join, Kept, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least,
-    attempt, indices, owned, tells, waits,
+    Acting, Fact, Join, Kept, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked,
+    at_least, attempt, indices, owned, tells, waits,
 };
 
 /// The block: how deep it nests, and how many reads it makes.
@@ -119,7 +119,7 @@ fn nest<'w>(question: Nest, world: &'w Kept) -> Result<u32, Refusal> {
     if ASKS.load(std::sync::atomic::Ordering::Relaxed) {
         return deeper(question, world).await;
     }
-    attempt(deeper(question, world)).await
+    attempt(Acting::raw(), deeper(question, world)).await
 }
 
 #[waits]

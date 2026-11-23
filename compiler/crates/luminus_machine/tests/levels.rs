@@ -24,8 +24,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Action, Array, Fact, Join, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId,
-    ask, asked, attempt, final_value, indices, owned, post, require, tells, waits,
+    Acting, Action, Array, Fact, Join, Kept, NothingIn, Question, Refusal, Rules, Stage, Value,
+    ValueId, ask, asked, attempt, final_value, indices, owned, post, require, tells, waits,
 };
 use luminus_structures::{Id, Interner};
 
@@ -306,8 +306,11 @@ fn joined_then_ranked(question: One, _: &Kept) -> Result<bool, Refusal> {
 }
 
 #[waits]
-fn one<'w>(question: One, world: &'w Kept) -> Result<(), Refusal> {
-    if attempt(joined_then_ranked(question, world)).await.is_ok() {
+fn one<'w>(question: One, acting: Acting, world: &'w Kept) -> Result<(), Refusal> {
+    if attempt(acting, joined_then_ranked(question, world))
+        .await
+        .is_ok()
+    {
         return Ok(());
     }
     // A cycle: the calls are told apart, and unfold.
@@ -381,7 +384,7 @@ impl<W: ?Sized> Join<W> for RanksOf {
 }
 
 #[waits]
-fn settle<'w>(question: Settle, world: &'w Kept) -> Result<(), Refusal> {
+fn settle<'w>(question: Settle, _: Acting, world: &'w Kept) -> Result<(), Refusal> {
     let block = question.0;
     let mut joined = Array::new();
     for at in indices(0..block.comparisons()) {

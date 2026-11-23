@@ -10,8 +10,8 @@
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Action, Fact, Join, Kept, Order, Question, Refusal, Rules, Value, ValueId, asked, attempt,
-    attempt_in, final_value, owned, post, require, tells, waits,
+    Acting, Action, Fact, Join, Kept, Order, Question, Refusal, Rules, Value, ValueId, asked,
+    attempt, attempt_in, final_value, owned, post, require, tells, waits,
 };
 
 macro_rules! a_number {
@@ -56,7 +56,7 @@ fn answers(_: &Kept) -> Result<u32, Refusal> {
 
 #[waits]
 fn refuses_after<'w>(question: RefusesAfter, world: &'w Kept) -> Result<u32, Refusal> {
-    attempt(answers(world)).await?;
+    attempt(Acting::raw(), answers(world)).await?;
     Err(luminus_rules::refusal(u64::from(question.0)))
 }
 
@@ -228,7 +228,7 @@ fn tries<'w>(question: Tries, world: &'w Kept) -> Result<u32, Refusal> {
         true => Order::Source,
         false => Order::Any,
     };
-    let _ = attempt_in(order, two_conflicts(world)).await;
+    let _ = attempt_in(Acting::raw(), order, two_conflicts(world)).await;
     Ok(0)
 }
 
@@ -356,16 +356,16 @@ impl Value for Member {
 impl Action for Member {}
 
 #[waits]
-fn member<'w>(member: Member, world: &'w Kept) -> Result<(), Refusal> {
+fn member<'w>(member: Member, acting: Acting, world: &'w Kept) -> Result<(), Refusal> {
     match member.0 {
-        false => first_member(world).await,
-        true => second_member(world).await,
+        false => first_member(acting, world).await,
+        true => second_member(acting, world).await,
     }
 }
 
 #[waits]
-fn first_member<'w>(world: &'w Kept) -> Result<(), Refusal> {
-    let _ = attempt(answers(world)).await;
+fn first_member<'w>(acting: Acting, world: &'w Kept) -> Result<(), Refusal> {
+    let _ = attempt(acting, answers(world)).await;
     tells::<Stood>().tell(Waits, Stood, true).await;
     Ok(())
 }
@@ -378,8 +378,8 @@ fn refused_twice(_: &Kept) -> Result<u32, Refusal> {
 }
 
 #[waits]
-fn second_member<'w>(world: &'w Kept) -> Result<(), Refusal> {
-    let _ = attempt_in(Order::Source, refused_twice(world)).await;
+fn second_member<'w>(acting: Acting, world: &'w Kept) -> Result<(), Refusal> {
+    let _ = attempt_in(acting, Order::Source, refused_twice(world)).await;
     Ok(())
 }
 

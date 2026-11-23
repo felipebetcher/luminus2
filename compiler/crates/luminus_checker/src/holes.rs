@@ -131,18 +131,9 @@ impl World<'_> {
         self.scope_where(self.bound(under.context, type_), under.clock, member)
     }
 
-    /// A refusal for a fault met at `hole`, read at `scope`: placed at its
-    /// mention where it stands, each variable of its scope in order, so it
-    /// names the node the hole stands for.
-    pub fn hole_fault(&self, hole: Cell, scope: Scope, wrong: Wrong) -> luminus_rules::Refusal {
-        let (under, member) = self.scope_parts(scope);
-        let renaming: Vec<u32> = (0..under.depth).rev().collect();
-        let term = self.growing().unknown(under.depth, hole, &renaming).ok();
-        self.refusal(crate::world::Fault {
-            member: Some(member),
-            term: term.map(|term| (Source::Written, term)),
-            wrong,
-        })
+    /// The member whose question made a hole of `scope`.
+    pub fn scope_member(&self, scope: Scope) -> luminus_terms::Member {
+        self.scope_parts(scope).1
     }
 
     pub(crate) fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
@@ -305,12 +296,13 @@ impl World<'_> {
 #[cfg(test)]
 mod tests {
     //! Terms with holes the test makes and tells, read by the checker:
-    //! each test is a block question whose try runs it.
+    //! each test is an action the try of a block question posts, which
+    //! tells the block what it found (`Said`).
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Cell, Feature, Question, Refusal, Rules, Value as RuleValue, ValueId, ask, asked, fill,
-        final_value, hole, region, require, waits,
+        Acting, Action, Cell, Fact, Feature, Join, Question, Refusal, Rules, Value as RuleValue,
+        ValueId, ask, asked, fill, final_value, hole, owned, post, region, require, tells, waits,
     };
     use luminus_structures::Handle;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
@@ -457,6 +449,65 @@ mod tests {
         }
     }
 
+    /// A scenario played: it makes and fills holes, so it is an action.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    struct Played(Scenario);
+
+    impl RuleValue for Played {
+        fn id(self) -> ValueId {
+            self.0.id()
+        }
+        fn of(id: ValueId) -> Played {
+            Played(Scenario::of(id))
+        }
+    }
+
+    impl Action for Played {}
+
+    /// What the scenario played found: a block's fact, told once.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+    struct Said;
+
+    impl RuleValue for Said {
+        fn id(self) -> ValueId {
+            ().id()
+        }
+        fn of(_: ValueId) -> Said {
+            Said
+        }
+    }
+
+    impl Fact for Said {
+        type Holds = u32;
+    }
+
+    impl<W> Join<W> for Said {
+        fn join(self, old: u32, new: u32, _: &W) -> Option<u32> {
+            (old == new).then_some(old)
+        }
+        fn is_final(self, _: u32, _: &W) -> bool {
+            true
+        }
+        fn holds_a_hole(self, _: u32, _: &W) -> bool {
+            false
+        }
+    }
+
+    /// The try of a scenario: it posts the scenario played, and answers
+    /// what it found.
+    #[waits]
+    fn scenario<'w, 'b>(question: Scenario, _: &'w World<'b>) -> Result<u32, Refusal> {
+        post(Played(question)).await;
+        Ok(final_value(owned(question, Said)).await)
+    }
+
+    #[waits]
+    fn played<'w, 'b>(action: Played, acting: Acting, world: &'w World<'b>) -> Result<(), Refusal> {
+        let found = scenario_played(action.0, acting, world).await?;
+        tells::<Said>().tell(action.0, Said, found).await;
+        Ok(())
+    }
+
     /// A reader of closed values, outside a run.
     fn reader<'w, 'b>(world: &'w World<'b>) -> Reader<'w, 'b, ()> {
         Reader::of(world, ReadUnder::closed(()))
@@ -491,7 +542,11 @@ mod tests {
     /// The test's rule for `Unify`: a hole on either side is told the
     /// term `Type`, and a kind hole the kind of the other side.
     #[waits]
-    fn unify_by_telling<'w, 'b>(question: Unify, world: &'w World<'b>) -> Result<(), Refusal> {
+    fn unify_by_telling<'w, 'b>(
+        question: Unify,
+        acting: Acting,
+        world: &'w World<'b>,
+    ) -> Result<(), Refusal> {
         let pair = world.unified(question);
         let sort = world.store.written.sort_at(None, None);
         let (left, right) = pair.subject;
@@ -504,14 +559,14 @@ mod tests {
                         ..
                     },
                     _,
-                ) => fill(cell, told_term(world, sort)).await,
+                ) => fill(acting, cell, told_term(world, sort)).await,
                 (
                     Node::Waits {
                         head: Head::KindHole { cell, .. },
                         ..
                     },
                     Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                ) => fill(cell, world.solved(Solution::Kind(kind))).await,
+                ) => fill(acting, cell, world.solved(Solution::Kind(kind))).await,
                 _ => {}
             }
         }
@@ -553,9 +608,13 @@ mod tests {
     }
 
     #[waits]
-    fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
+    fn scenario_played<'w, 'b>(
+        question: Scenario,
+        acting: Acting,
+        world: &'w World<'b>,
+    ) -> Result<u32, Refusal> {
         let written = &world.store.written;
-        let cell: Cell = hole(()).await;
+        let cell: Cell = hole(acting, ()).await;
         let sort = written.sort_at(None, None);
         let told_sort = told_term(world, sort);
         match question {
@@ -578,6 +637,7 @@ mod tests {
                 require(HeadOf(Valued(value)), &[], Valued(type_)).await;
                 if telling {
                     fill(
+                        acting,
                         cell,
                         told_term(world, written.variable(1, 0).expect("under its binder")),
                     )
@@ -605,7 +665,7 @@ mod tests {
                 let type_ = evaluated(sort, world).await?;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 if telling {
-                    fill(cell, told_sort).await;
+                    fill(acting, cell, told_sort).await;
                 }
                 Ok(0)
             }
@@ -628,7 +688,7 @@ mod tests {
                 });
                 require(Converts(Valued(value), Valued(runs)), &[], true).await;
                 if telling {
-                    fill(cell, world.solved(Solution::Kind(Kind::Runs))).await;
+                    fill(acting, cell, world.solved(Solution::Kind(Kind::Runs))).await;
                 }
                 Ok(0)
             }
@@ -652,7 +712,7 @@ mod tests {
                 let a = written.variable(1, 0).expect("under its binder");
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
-                fill(cell, told_term(world, a)).await;
+                fill(acting, cell, told_term(world, a)).await;
                 let solved = final_value::<Solved>(luminus_rules::FactRef::Made(cell)).await;
                 assert_eq!(
                     world.solution(solved),
@@ -688,9 +748,12 @@ mod tests {
     }
 
     fn tested<'w, 'b: 'w>() -> impl Rules<'w, World<'b>> {
-        crate::language().feature::<Testing, _>(|feature| {
-            feature.block(scenario).answer(head_of).answer(converts)
-        })
+        crate::language()
+            .feature::<Testing, _>(|feature| {
+                feature.block(scenario).answer(head_of).answer(converts)
+            })
+            .fact::<Said>()
+            .perform(played)
     }
 
     fn told(world: &World<'_>, scenario: Scenario) -> Option<Result<u32, Refusal>> {
@@ -699,7 +762,7 @@ mod tests {
 
     fn told_with_unify(world: &World<'_>, scenario: Scenario) -> Option<Result<u32, Refusal>> {
         let language =
-            tested().feature::<Conversion, _>(|feature| feature.answer(unify_by_telling));
+            tested().feature::<Conversion, _>(|feature| feature.perform(unify_by_telling));
         run(language, world, scenario)
     }
 

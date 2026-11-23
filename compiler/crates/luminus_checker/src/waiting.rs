@@ -57,8 +57,6 @@ pub(crate) enum Wanted {
     Property(OfType),
     /// What a hole stands for, once it is told (`holes.rs`).
     Hole(luminus_rules::Cell),
-    /// The hole a hole is pruned to (`rename.rs`).
-    Prune(crate::rename::Prune),
     /// A fact of a member of the block in work (`member_facts.rs`).
     Member(crate::member_facts::MemberFact),
 }
@@ -303,7 +301,6 @@ pub(crate) fn answer_of<'w, 'b>(
                 .await
                 .id()
         }
-        Wanted::Prune(prune) => ask(prune).await?.id(),
         Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))
             .await
             .id(),

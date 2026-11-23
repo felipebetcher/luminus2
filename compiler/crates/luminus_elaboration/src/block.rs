@@ -41,7 +41,7 @@ use luminus_checker::{
     value_at,
 };
 use luminus_rules::{
-    Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
+    Acting, Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
     attempt_in, final_value, indices, owned, post, require, waits,
 };
 use luminus_structures::{Dictionary, Handle};
@@ -185,6 +185,7 @@ impl Action for ElaborateMember {}
 #[waits]
 pub(crate) fn elaborate_member<'w, 'b>(
     action: ElaborateMember,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let ElaborateMember { block, member } = action;
@@ -194,7 +195,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
     // Where nothing writes its type, the signature's attempt makes its
     // body's hole, and its type is that hole's type.
     let inferred = type_node(laid, statement).is_none();
-    let signature = match stands(member, Run::Signature, world).await? {
+    let signature = match stands((member, acting), Run::Signature, world).await? {
         Ok(hole) => {
             let (hole, body) = match inferred {
                 true => (type_of(member, hole, world).await?, Some(hole)),
@@ -221,7 +222,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 signature,
                 written,
             };
-            match stands(member, run, world).await? {
+            match stands((member, acting), run, world).await? {
                 Ok(_) => (
                     Some(Declaration::Definition {
                         type_: signature,
@@ -240,7 +241,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 type_: hole,
                 signature: type_,
             };
-            match stands(member, run, world).await? {
+            match stands((member, acting), run, world).await? {
                 Ok(body) => {
                     let body = read_through(member, mention(checker, body), world).await?;
                     (Some(Declaration::Definition { type_, body }), None)
@@ -251,9 +252,6 @@ pub(crate) fn elaborate_member<'w, 'b>(
         (Ok((_, _, type_)), kind) => (Some(declared(kind, type_)), None),
         (Err(refused), _) => (None, Some(refused)),
     };
-    if let Some(declaration) = told {
-        world.frozen.fill(member, declaration);
-    }
     let told = told.map(|declaration| (declaration, Source::Written));
     checker.tell_member(MemberFact::Body(member), told).await;
     luminus_rules::tells::<Verdict>()
@@ -326,14 +324,14 @@ fn read_through<'w, 'b>(
 /// as a run in the order of the source meets it.
 #[waits]
 fn stands<'w, 'b>(
-    member: Member,
+    (member, acting): (Member, Acting),
     run: Run,
     world: &'w Elaborating<'b>,
 ) -> Result<Result<Cell, Refusal>, Refusal> {
-    if let Ok(hole) = attempt(run_of(member, run, world)).await {
+    if let Ok(hole) = attempt(acting, run_of((member, acting), run, world)).await {
         return Ok(Ok(hole));
     }
-    Ok(attempt_in(Order::Source, run_of(member, run, world)).await)
+    Ok(attempt_in(acting, Order::Source, run_of((member, acting), run, world)).await)
 }
 
 /// What an attempt of a member runs.
@@ -425,12 +423,14 @@ fn value_node(statement: Statement<'_>) -> Option<Node> {
 /// (`scratchpad/kernel-on-machine/design.md`, What a definition asks).
 /// A body is defined against its signature as told, and a body read with
 /// its signature as read through: terms with no hole, as every other
-/// reader reads them. The engine keeps no answer of a run that made a
-/// hole, so a question asked again of a hole reads its node again, with
-/// holes of its own. The hole made for the member's node: its type's, or
+/// reader reads them. The hole made for the member's node: its type's, or
 /// its body's.
 #[waits]
-fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
+fn run_of<'w, 'b>(
+    (member, acting): (Member, Acting),
+    run: Run,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
     let statement = world.syntax.statements[laid.statement as usize];
@@ -451,7 +451,8 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
     };
     match (run, type_node(laid, statement)) {
         (Run::Signature, Some(node)) => {
-            let hole = made(standing_for(node), (scope(false)?, TypeOfHole::None), world).await?;
+            let typed = (scope(false)?, TypeOfHole::None);
+            let hole = made(acting, standing_for(node), typed, world).await?;
             let declaring = (declared(laid.kind, mention(hole)), Source::Written);
             ask(checker.declare_question(member, declaring)).await?;
             Ok(hole)
@@ -478,7 +479,13 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
             };
             let scope = scope(true)?;
             let typed = (scope, TypeOfHole::Sorted(place));
-            let body = made(standing_for((value, Reading::Inferred)), typed, world).await?;
+            let body = made(
+                acting,
+                standing_for((value, Reading::Inferred)),
+                typed,
+                world,
+            )
+            .await?;
             let type_ = type_of(member, body, world).await?;
             let asked = checker.asked_at(scope, mention(body));
             let found = ask(checker.infer(asked)).await?;
@@ -514,7 +521,7 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
             let value = value_node(statement).ok_or(malformed)?;
             let node = (value, Reading::Value);
             let typed = (scope(true)?, TypeOfHole::Given(type_));
-            let hole = made(standing_for(node), typed, world).await?;
+            let hole = made(acting, standing_for(node), typed, world).await?;
             let declaration = Declaration::Definition {
                 type_: signature,
                 body: mention(hole),

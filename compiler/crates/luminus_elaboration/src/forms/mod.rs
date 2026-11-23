@@ -1,24 +1,29 @@
 //! The forms of the syntax (`scratchpad/kernel-on-machine/design.md`, A
-//! hole that stands for a node): `NodeTerm` is answered by a rule for each
-//! form, chosen by the node's kind and how it is read, each in the feature
-//! of its form. Each writes one layer: the form, and a new hole for each
-//! part, with the names in scope there. It computes no type.
+//! hole that stands for a node): `Elaborate` is performed by a function
+//! for each form, chosen by the node's kind and how it is read, each in
+//! the feature of its form. Each writes one layer: the form, and a new
+//! hole for each part, with the names in scope there, each of which posts
+//! its own `Elaborate` (`made`). Then the hole is filled with that layer
+//! (`written`). It computes no type: it waits on the head of the type
+//! expected only where its form needs it.
 //!
-//! A form no rule reads yet is refused with its name
+//! A fault of a form is placed at its node (`At::fault`).
+//!
+//! A form no function reads yet is refused with its name
 //! (`Wrong::Unwritten`): the measure counts its definition apart.
 //!
-//! Time: each rule O(the parts of its node), besides the reads of the
+//! Time: each function O(the parts of its node), besides the reads of the
 //! heads it needs.
 
 use std::any::TypeId;
 
-use luminus_checker::{Scope, Wrong};
-use luminus_rules::{Cell, Feature, Refusal, Rules, waits};
-use luminus_syntax::{Node, NodeKind, Statement, Token};
-use luminus_terms::Term;
+use luminus_checker::{Scope, Solution, Value, Wrong, value_at};
+use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, fill, waits};
+use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
+use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::holes::{Hole, Locals, NodeTerm, Reading, Stands, TypeOfHole, Written, made};
+use crate::holes::{Elaborate, Hole, Locals, Reading, Stands, TypeOfHole, entry, made};
 
 pub(crate) mod calls;
 pub(crate) mod functions;
@@ -85,11 +90,11 @@ impl NodeForm {
     }
 }
 
-/// The feature that owns `NodeTerm`: what a node is written as.
+/// The feature that owns `Elaborate`: what a node is written as.
 pub struct Forms;
 impl Feature for Forms {}
 
-/// The nodes of a form no rule reads yet: no rule is for them.
+/// The nodes of a form no function reads yet: no function is for them.
 pub struct UnwrittenForm;
 
 /// Declares the kinds of nodes a feature's rules are for.
@@ -110,7 +115,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
     rules: impl Rules<'w, Elaborating<'b>>,
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
-        .feature::<Forms, _>(|forms| forms.answer(unwritten))
+        .feature::<Forms, _>(|forms| forms.perform(unwritten))
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)
         .feature::<mentions::Mentions, _>(mentions::listed)
@@ -118,24 +123,133 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<matches::Matches, _>(matches::listed)
 }
 
-/// A form no rule reads yet: refused with its name.
+/// A form no function reads yet: refused with its name.
 #[waits]
 pub(crate) fn unwritten<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    _: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    Err(world.node_fault(Wrong::Unwritten(question.form.name())))
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    Err(at.fault(world, Wrong::Unwritten(action.form.name())))
 }
 
-/// What a rule for a node reads of the hole it writes: the statement, the
-/// node, the names in scope and the hole's scope.
+/// What a function for a node reads of the hole it writes: the hole, the
+/// statement, the node, how it is read, the names in scope, the hole's
+/// scope and its type hole.
 #[derive(Clone, Copy)]
 pub(crate) struct At<'b> {
+    pub hole: Cell,
     pub statement: Statement<'b>,
     pub index: u32,
     pub node: Node,
+    pub reading: Reading,
     pub locals: Locals,
     pub scope: Scope,
+    pub type_: Option<Cell>,
+}
+
+impl At<'_> {
+    /// The place of the node.
+    pub(crate) fn place(self) -> SourcePlace {
+        crate::holes::place_of(self.index, self.node)
+    }
+
+    /// A fault of the node.
+    pub(crate) fn fault(self, world: &Elaborating<'_>, wrong: Wrong) -> Refusal {
+        let checker = &world.world;
+        checker.node_fault(checker.scope_member(self.scope), self.place(), wrong)
+    }
+
+    /// The mention of `hole`, a hole of this node's scope, where the node
+    /// stands.
+    pub(crate) fn mention(self, world: &Elaborating<'_>, hole: Cell) -> Result<Term, Refusal> {
+        let depth = world.locals(self.locals).len() as u32;
+        let renaming: Vec<u32> = (0..depth).rev().collect();
+        world
+            .world
+            .growing()
+            .unknown(depth, hole, &renaming)
+            .map_err(|_| self.fault(world, Wrong::Malformed))
+    }
+
+    /// Whether the node is the whole value of its definition, of the top
+    /// level: a function there is its member, which `self` names.
+    pub(crate) fn whole_value(self, world: &Elaborating<'_>) -> bool {
+        let StatementForm::Definition { value, .. } =
+            self.statement.statement(self.statement.root())
+        else {
+            return false;
+        };
+        value == self.node && world.locals(self.locals).is_empty()
+    }
+}
+
+/// Where the node `action` writes stands, read off its hole's
+/// description: a fault of the elaborator where the hole stands for no
+/// node.
+#[waits]
+pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Result<At<'b>, Refusal> {
+    let malformed = || world.world.block_refusal(Wrong::Malformed);
+    let hole = world.elaborated_hole(action);
+    let entry = entry(hole, world).await.ok_or_else(malformed)?;
+    let Stands::Node {
+        statement,
+        node,
+        reading,
+        locals,
+    } = entry.stands
+    else {
+        return Err(malformed());
+    };
+    Ok(At {
+        hole,
+        statement: world.syntax.statements[statement as usize],
+        index: statement,
+        node,
+        reading,
+        locals,
+        scope: entry.scope,
+        type_: entry.type_,
+    })
+}
+
+/// The type expected of the node `at` writes, as a value at its scope: its
+/// type hole, which reads its head once told; none where the node is read
+/// with no type expected, or has no type hole.
+#[waits]
+pub(crate) fn expected<'w, 'b>(
+    at: At<'b>,
+    world: &'w Elaborating<'b>,
+) -> Result<Option<Value>, Refusal> {
+    let (Some(type_), Reading::Value | Reading::Signature) = (at.type_, at.reading) else {
+        return Ok(None);
+    };
+    let checker = &world.world;
+    let mention = at.mention(world, type_)?;
+    Ok(Some(
+        value_at(checker.asked_at(at.scope, mention), mention, checker).await?,
+    ))
+}
+
+/// The end of every form: `term`, the layer written for the node of `at`,
+/// fills its hole. The question that asks of the hole checks it, where it
+/// is asked (`holes.rs`).
+#[waits]
+pub(crate) fn written<'w, 'b>(
+    at: At<'b>,
+    term: Term,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    fill(
+        acting,
+        at.hole,
+        checker.solved(Solution::Scoped(term, at.scope)),
+    )
+    .await;
+    Ok(())
 }
 
 impl<'b> Elaborating<'b> {
@@ -158,27 +272,6 @@ impl<'b> Elaborating<'b> {
                 reading => reading,
             },
         }
-    }
-
-    /// Where the node `question` is asked of is.
-    pub(crate) fn at(&self, question: NodeTerm) -> Option<At<'b>> {
-        let entry = self.node_entry(question);
-        let Stands::Node {
-            statement,
-            node,
-            locals,
-            ..
-        } = entry.stands
-        else {
-            return None;
-        };
-        Some(At {
-            statement: self.syntax.statements[statement as usize],
-            index: statement,
-            node,
-            locals,
-            scope: entry.scope,
-        })
     }
 
     /// The names of the variables of a scope.
@@ -204,7 +297,7 @@ impl<'b> Elaborating<'b> {
 /// where it stands.
 #[waits]
 pub(crate) fn part<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (node, reading): (Node, Reading),
     (scope, locals, typed): (Scope, Locals, TypeOfHole),
     world: &'w Elaborating<'b>,
@@ -215,14 +308,8 @@ pub(crate) fn part<'w, 'b>(
         reading,
         locals,
     };
-    let cell = made(stands, (scope, typed), world).await?;
-    let depth = world.locals(locals).len() as u32;
-    let renaming: Vec<u32> = (0..depth).map(|level| depth - 1 - level).collect();
-    let mention = world
-        .world
-        .growing()
-        .unknown(depth, cell, &renaming)
-        .map_err(|_| world.node_fault(Wrong::Malformed))?;
+    let cell = made(acting, stands, (scope, typed), world).await?;
+    let mention = At { locals, ..at }.mention(world, cell)?;
     Ok((cell, mention))
 }
 
@@ -232,7 +319,7 @@ pub(crate) fn part<'w, 'b>(
 /// of them.
 #[waits]
 pub(crate) fn binders<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     nodes: luminus_rules::Array<Node>,
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
@@ -248,13 +335,14 @@ pub(crate) fn binders<'w, 'b>(
             default: None,
         } = at.statement.binder(node)
         else {
-            return Err(world.node_fault(Wrong::Unwritten(
-                "a binder with a default, given back or variadic",
-            )));
+            return Err(at.fault(
+                world,
+                Wrong::Unwritten("a binder with a default, given back or variadic"),
+            ));
         };
         let (mark, constant, declared_type) = binder_marked(at.statement, declared_type);
         let (_, type_) = part(
-            at,
+            (at, acting),
             (declared_type, Reading::Value),
             (scope, locals, TypeOfHole::None),
             world,
@@ -323,7 +411,10 @@ pub(crate) fn class_of(mark: luminus_syntax::Mark) -> luminus_terms::Class {
 /// A kind hole: the kind of the function or function type `at` writes
 /// with no mark, which the checker's rule finds.
 #[waits]
-pub(crate) fn kind_hole<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
+pub(crate) fn kind_hole<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
     let kind = Hole {
         stands: Stands::Kind {
             statement: at.index,
@@ -332,7 +423,7 @@ pub(crate) fn kind_hole<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Resul
         scope: at.scope,
         type_: None,
     };
-    Ok(luminus_rules::hole(world.described.intern(kind)).await)
+    Ok(luminus_rules::hole(acting, world.described.intern(kind)).await)
 }
 
 /// A hole for the binder `binder` a call written by `call` of `at`'s
@@ -341,7 +432,7 @@ pub(crate) fn kind_hole<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Resul
 /// decides it.
 #[waits]
 pub(crate) fn left_out<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (call, binder): (Node, u32),
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
@@ -351,12 +442,6 @@ pub(crate) fn left_out<'w, 'b>(
         call,
         binder,
     };
-    let cell = made(stands, (scope, TypeOfHole::Made), world).await?;
-    let depth = world.locals(locals).len() as u32;
-    let renaming: Vec<u32> = (0..depth).map(|level| depth - 1 - level).collect();
-    world
-        .world
-        .growing()
-        .unknown(depth, cell, &renaming)
-        .map_err(|_| world.node_fault(Wrong::Malformed))
+    let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
+    At { locals, ..at }.mention(world, cell)
 }

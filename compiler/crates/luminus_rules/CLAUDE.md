@@ -32,7 +32,12 @@ What a feature is written against, and all it sees of the engine:
   `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
   its steps are taken in; a block's question names its try's,
   `Question::order`), and `Tells`, the capability to tell one kind of
-  fact. `under` and `attempt` take a call and bracket it
+  fact. `hole`, `fill` and `attempt` take what acts, `Acting`, which the
+  engine makes only for the function of an action (`perform`) and the
+  try of a block's question: a question's function, given none, cannot
+  act, and the verbs that act hold it, so `handed` builds none of them.
+  `Acting::raw`, behind the feature `raw`, is for the machine's tests,
+  whose raw rules act as `Machine.v` lets any task. `under` and `attempt` take a call and bracket it
   with the engine's verbs, in a frame of their own.
 - What a language's rules share, `W`: handed to each rule by `&` as a
   parameter `world`, and `Shareable` (`luminus_structures`), so it holds
@@ -45,9 +50,9 @@ What a feature is written against, and all it sees of the engine:
   its fuel, and what one past it is refused with (`Runs`,
   `driving.rs`); `Kept` is a world that gives them nothing more.
 - A rule is a `#[waits]` function of its question and the world, listed
-  with `answer` or `answer_for`, or of its action, listed with `perform`
-  or `perform_for` (`Performed`, what the listing dispatches on beside a
-  question: `Declares`), and the engine begins its call on a run
+  with `answer` or `answer_for`, or of its action, what acts and the
+  world, listed with `perform` or `perform_for` (`Performed`, what the
+  listing dispatches on beside a question: `Declares`), and the engine begins its call on a run
   of its own and drives it (`driving.rs`, the one driver): a step of the
   rule is the run taken up with a reply until it waits again, its frames
   kept as bytes of its own where it waits. A rule's own state is its
@@ -80,6 +85,12 @@ What a feature is written against, and all it sees of the engine:
   block's try, the one space where the block's facts are told; only a
   block's question names a block's fact (`owned`). So no tell of a
   block's fact can be written outside its try.
+  What wraps a listed function (`Performs`, `Tries`) is a type generic
+  over the function alone: a closure made in a method of the listing
+  would be generic over the listing it is added to, so each rule's type
+  would name the whole listing before it again, and the names of the
+  types, which debug info writes out whole, would double with each
+  rule.
 
 - The runs (`runs.rs`): where a computation waits in place. A
   `#[waits]` function gives a `Call`, which runs where it is awaited, on

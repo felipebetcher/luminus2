@@ -26,13 +26,13 @@
 //! Time: O(the binders, or the statements), a hole for each part.
 
 use luminus_checker::{Scope, Wrong, value_at};
-use luminus_rules::{Array, Feature, Refusal, Rules, Within, indices, waits};
+use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, indices, waits};
 use luminus_syntax::{Expression, Mark, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, binder_marked, binders, kind_hole, node_kinds, part};
-use crate::holes::{Locals, NodeTerm, Reading, TypeOfHole, Written};
+use crate::forms::{At, at, binder_marked, binders, kind_hole, node_kinds, part, written};
+use crate::holes::{Elaborate, Locals, Reading, TypeOfHole};
 
 pub struct Functions;
 impl Feature for Functions {}
@@ -43,18 +43,11 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Functions, R>,
 ) -> Within<'w, Elaborating<'b>, Functions, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .answer_for::<FunctionSignature, _, _, _>(function_signature)
-        .answer_for::<FunctionValue, _, _, _>(function_value)
-        .answer_for::<MarkedSignature, _, _, _>(marked_signature)
-        .answer_for::<MarkedValue, _, _, _>(marked_value)
-        .answer_for::<BlockForm, _, _, _>(block)
-}
-
-/// Where the node a question asks of stands.
-fn asked_at<'b>(question: NodeTerm, world: &Elaborating<'b>) -> Result<At<'b>, Refusal> {
-    world
-        .at(question)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))
+        .perform_for::<FunctionSignature, _, _, _>(function_signature)
+        .perform_for::<FunctionValue, _, _, _>(function_value)
+        .perform_for::<MarkedSignature, _, _, _>(marked_signature)
+        .perform_for::<MarkedValue, _, _, _>(marked_value)
+        .perform_for::<BlockForm, _, _, _>(block)
 }
 
 /// The function a mark stands on, and the kind it writes: `ghost` erased,
@@ -79,70 +72,68 @@ fn marked_function(at: At<'_>) -> Option<(Node, Kind)> {
     }
 }
 
-/// Whether the node of `at` is the whole value of its definition, of the
-/// top level: a function there is its member, which `self` names.
-fn whole_value(at: At<'_>, world: &Elaborating<'_>) -> bool {
-    let StatementForm::Definition { value, .. } = at.statement.statement(at.statement.root())
-    else {
-        return false;
-    };
-    value == at.node && world.locals(at.locals).is_empty()
-}
-
 #[waits]
 pub(crate) fn function_signature<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = asked_at(question, world)?;
-    signature(at, (at.node, None), world).await
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let term = signature((at, acting), (at.node, None), world).await?;
+    written(at, term, acting, world).await
 }
 
 #[waits]
 pub(crate) fn function_value<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = asked_at(question, world)?;
-    let whole = whole_value(at, world);
-    value(at, (at.node, None, whole), world).await
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let whole = at.whole_value(world);
+    let term = value((at, acting), (at.node, None, whole), world).await?;
+    written(at, term, acting, world).await
 }
 
 #[waits]
 pub(crate) fn marked_signature<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = asked_at(question, world)?;
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
     let Some((function, kind)) = marked_function(at) else {
-        return Err(world.node_fault(Wrong::Unwritten("Marked as a signature")));
+        return Err(at.fault(world, Wrong::Unwritten("Marked as a signature")));
     };
-    signature(at, (function, Some(kind)), world).await
+    let term = signature((at, acting), (function, Some(kind)), world).await?;
+    written(at, term, acting, world).await
 }
 
 #[waits]
 pub(crate) fn marked_value<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = asked_at(question, world)?;
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
     let Some((function, kind)) = marked_function(at) else {
-        return Err(world.node_fault(Wrong::Unwritten("Marked")));
+        return Err(at.fault(world, Wrong::Unwritten("Marked")));
     };
-    let whole = whole_value(at, world);
-    value(at, (function, Some(kind), whole), world).await
+    let whole = at.whole_value(world);
+    let term = value((at, acting), (function, Some(kind), whole), world).await?;
+    written(at, term, acting, world).await
 }
 
 /// The kind a function writes, or a hole the checker's rule decides.
 #[waits]
 fn kind_of<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     marked: Option<Kind>,
     world: &'w Elaborating<'b>,
 ) -> Result<Kinded<luminus_rules::Cell>, Refusal> {
     match marked {
         Some(kind) => Ok(Kinded::Is(kind)),
-        None => Ok(Kinded::Waits(kind_hole(at, world).await?)),
+        None => Ok(Kinded::Waits(kind_hole((at, acting), world).await?)),
     }
 }
 
@@ -162,10 +153,10 @@ fn function_of(at: At<'_>, function: Node, world: &Elaborating<'_>) -> Result<Pa
         body,
     } = at.statement.expression(function)
     else {
-        return Err(world.node_fault(Wrong::Malformed));
+        return Err(at.fault(world, Wrong::Malformed));
     };
     if name.is_some() {
-        return Err(world.node_fault(Wrong::Unwritten("a function with a label")));
+        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
     }
     Ok(Parts {
         binders: Array::of(binders, world),
@@ -178,33 +169,30 @@ fn function_of(at: At<'_>, function: Node, world: &Elaborating<'_>) -> Result<Pa
 /// of the kind `marked`, or a kind hole.
 #[waits]
 fn signature<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (function, marked): (Node, Option<Kind>),
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
+) -> Result<Term, Refusal> {
     let Parts {
         binders: nodes,
         result,
         ..
     } = function_of(at, function, world)?;
     let Some(result) = result else {
-        return Err(world.node_fault(Wrong::Unwritten("a function with no value")));
+        return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
     };
-    let (binders, scope, locals) = binders(at, nodes, (at.scope, at.locals), world).await?;
+    let (binders, scope, locals) =
+        binders((at, acting), nodes, (at.scope, at.locals), world).await?;
     let (_, result) = part(
-        at,
+        (at, acting),
         (result, Reading::Value),
         (scope, locals, TypeOfHole::None),
         world,
     )
     .await?;
-    let kind = kind_of(at, marked, world).await?;
+    let kind = kind_of((at, acting), marked, world).await?;
     let written = world.world.growing();
-    Ok(Written(written.function_type(
-        kind,
-        binders.read(world),
-        result,
-    )))
+    Ok(written.function_type(kind, binders.read(world), result))
 }
 
 /// The function `function` of `at`'s statement as a value, of the kind
@@ -212,35 +200,36 @@ fn signature<'w, 'b>(
 /// definition. With no body it is its function type.
 #[waits]
 fn value<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (function, marked, whole): (Node, Option<Kind>, bool),
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
+) -> Result<Term, Refusal> {
     let Parts {
         binders: nodes,
         result,
         body,
     } = function_of(at, function, world)?;
     let Some(body) = body else {
-        return signature(at, (function, marked), world).await;
+        return signature((at, acting), (function, marked), world).await;
     };
     if !whole {
-        return Err(world.node_fault(Wrong::Unwritten("a function inside a body")));
+        return Err(at.fault(world, Wrong::Unwritten("a function inside a body")));
     }
     if result.is_none() {
-        return Err(world.node_fault(Wrong::Unwritten("a function with no value")));
+        return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
     }
-    let (binders, scope, locals) = binders(at, nodes, (at.scope, at.locals), world).await?;
+    let (binders, scope, locals) =
+        binders((at, acting), nodes, (at.scope, at.locals), world).await?;
     let (_, body) = part(
-        at,
+        (at, acting),
         (body, Reading::Value),
         (scope, locals, TypeOfHole::Made),
         world,
     )
     .await?;
-    let kind = kind_of(at, marked, world).await?;
+    let kind = kind_of((at, acting), marked, world).await?;
     let written = world.world.growing();
-    Ok(Written(written.function(kind, binders.read(world), body)))
+    Ok(written.function(kind, binders.read(world), body))
 }
 
 /// A binding of a sequence as written: its type, mark, whether it is a
@@ -249,15 +238,26 @@ type Binding = (Term, Option<Class>, bool, Term);
 
 #[waits]
 pub(crate) fn block<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = asked_at(question, world)?;
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let term = block_written((at, acting), world).await?;
+    written(at, term, acting, world).await
+}
+
+/// The sequence a block writes.
+#[waits]
+fn block_written<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
     let Expression::Block { items, has_value } = at.statement.expression(at.node) else {
-        return Err(world.node_fault(Wrong::Malformed));
+        return Err(at.fault(world, Wrong::Malformed));
     };
     if !has_value {
-        return Err(world.node_fault(Wrong::Unwritten("a block with no value")));
+        return Err(at.fault(world, Wrong::Unwritten("a block with no value")));
     }
     let items = Array::of(items, world);
     let count = items.len() - 1;
@@ -266,7 +266,7 @@ pub(crate) fn block<'w, 'b>(
     let (mut scope, mut locals) = (at.scope, at.locals);
     for index in indices(0..count) {
         let item = items.read(world)[index];
-        let (binding, name) = statement(at, item, (scope, locals), world).await?;
+        let (binding, name) = statement((at, acting), item, (scope, locals), world).await?;
         let (type_, ..) = binding;
         let checker = &world.world;
         let type_value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
@@ -278,14 +278,14 @@ pub(crate) fn block<'w, 'b>(
     }
     let last = items.read(world)[count];
     let (_, result) = part(
-        at,
+        (at, acting),
         (last, Reading::Value),
         (scope, locals, TypeOfHole::Made),
         world,
     )
     .await?;
     if count == 0 {
-        return Ok(Written(result));
+        return Ok(result);
     }
     let statements: Vec<Bound> = bindings
         .read(world)
@@ -298,18 +298,14 @@ pub(crate) fn block<'w, 'b>(
         })
         .collect();
     let written = world.world.growing();
-    Ok(Written(written.sequence(
-        &statements,
-        names.read(world),
-        result,
-    )))
+    Ok(written.sequence(&statements, names.read(world), result))
 }
 
 /// The binding the statement `item` of a block of `at`'s statement writes,
 /// at `scope` with the names `locals`, and the name it binds.
 #[waits]
 fn statement<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     item: Node,
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
@@ -330,27 +326,27 @@ fn statement<'w, 'b>(
         } => match source.pattern(pattern) {
             Pattern::Name(name) => (Some(name), None, value),
             Pattern::Hole => (None, None, value),
-            _ => return Err(world.node_fault(Wrong::Unwritten("a binding by a pattern"))),
+            _ => return Err(at.fault(world, Wrong::Unwritten("a binding by a pattern"))),
         },
         StatementForm::Binding { .. } => {
-            return Err(world.node_fault(Wrong::Unwritten("a binding by a pattern")));
+            return Err(at.fault(world, Wrong::Unwritten("a binding by a pattern")));
         }
         StatementForm::Expression(value) => (None, None, value),
-        StatementForm::Write { .. } => return Err(world.node_fault(Wrong::Unwritten("a write"))),
-        _ => return Err(world.node_fault(Wrong::Malformed)),
+        StatementForm::Write { .. } => return Err(at.fault(world, Wrong::Unwritten("a write"))),
+        _ => return Err(at.fault(world, Wrong::Malformed)),
     };
     let binding = match declared {
         Some(declared) => {
             let (mark, constant, declared) = binder_marked(source, declared);
             let (type_cell, type_) = part(
-                at,
+                (at, acting),
                 (declared, Reading::Value),
                 (scope, locals, TypeOfHole::None),
                 world,
             )
             .await?;
             let (_, value) = part(
-                at,
+                (at, acting),
                 (value, Reading::Value),
                 (scope, locals, TypeOfHole::Given(type_cell)),
                 world,
@@ -364,38 +360,30 @@ fn statement<'w, 'b>(
                 node: item.word(),
             };
             let (cell, value) = part(
-                at,
+                (at, acting),
                 (value, Reading::Inferred),
                 (scope, locals, TypeOfHole::Sorted(place)),
                 world,
             )
             .await?;
-            let type_ = type_mention(cell, locals, world).await?;
+            let type_ = type_mention((at, cell), locals, world).await?;
             (type_, None, false, value)
         }
     };
     Ok((binding, name))
 }
 
-impl Elaborating<'_> {}
-
-/// The mention of the type hole of `hole`, a hole with the names
-/// `locals`, where it stands.
+/// The mention of the type hole of `hole`, a hole of a part of the node
+/// of `at` with the names `locals`, where it stands.
 #[waits]
 fn type_mention<'w, 'b>(
-    hole: luminus_rules::Cell,
+    (at, hole): (At<'b>, luminus_rules::Cell),
     locals: Locals,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let type_ = crate::holes::entry(hole, world)
         .await
         .and_then(|entry| entry.type_)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
-    let depth = world.locals(locals).len() as u32;
-    let renaming: Vec<u32> = (0..depth).rev().collect();
-    world
-        .world
-        .growing()
-        .unknown(depth, type_, &renaming)
-        .map_err(|_| world.node_fault(Wrong::Malformed))
+        .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
+    At { locals, ..at }.mention(world, type_)
 }

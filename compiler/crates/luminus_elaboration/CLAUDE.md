@@ -7,9 +7,10 @@ nothing.
 
 - **The language** is the checker's (`luminus_checker::language`), listed
   lifted over `Elaborating`, then the rules of this crate: the questions
-  the checker asks of a term that is a hole (`holes.rs`), `Unify` and
-  `Prune` (`unify.rs`), the block (`block.rs`), and `Equate`, the
-  language's equation. No rule of typing is written here: what the
+  the checker asks of a term that is a hole (`holes.rs`), the action
+  `Unify` (`unify.rs`), the block and the action of each member
+  (`block.rs`), `Equate`, the language's equation, and the action
+  `Elaborate` of each form (`forms`). No rule of typing is written here: what the
   elaborator adds is the reading of the source, the holes it opens and
   its searches.
 - **The names** are those of today's elaborator (`luminus_elaborator`,
@@ -23,22 +24,30 @@ nothing.
   try tells each member's `Signature` and `Body` once its attempt has
   ended, every hole read through (`block.rs`); the checker's readers wait
   on them (`luminus_checker`, `member_facts.rs`).
+- **What acts is an action**: a member's work (`ElaborateMember`), the
+  writing of a node (`Elaborate`), unification (`Unify`) and the
+  equation make holes, fill them or open attempts, each with the
+  `Acting` the engine hands its function; no question of this crate
+  acts.
 - **A member's attempts** ask the checker's questions of terms with no
   hole where they can: a body is defined against its signature as told,
   and a definition that writes no type has its body inferred in its
-  signature's attempt, then defined as read through. The engine keeps no
-  answer of a run that made a hole, so a question asked again of a hole
-  reads its node again (`block.rs`).
+  signature's attempt, then defined as read through (`block.rs`).
 - **A hole** is made inside the attempt that decides it, by `made`, with
   what it is (`Hole`) as its description, which the engine keeps beside
   it and reads back (`entry`): it lives and dies with the hole. A type
   hole is made first, and names what the hole it types stands for. A
-  question of a node carries the entry it was asked with (`NodeTerm`).
-  Only the rule for `Unify` tells a hole a term, and the rule for
-  `Prune` the hole it prunes.
-- **The forms of the syntax** are rules for `NodeTerm`, each in the
+  hole that stands for a node posts its `Elaborate`, so the node is read
+  once. A question of a node hole waits until it is filled and asks the
+  checker's question of what was written, as it was asked.
+- **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
-  part.
+  part; the hole is filled with that layer.
+- **A fault is placed while its hole lives**: at the node of the form
+  that found it, at the node a refusal of a node's term was met under,
+  at the flexible hole's node for a conflict of `Unify`; a conflict met
+  deeper is placed by the log at the innermost `Elaborate` it was met
+  under, which carries its node (`measure.rs`).
 
 The tests are unit tests on terms written by hand into the store that
 grows (`tests.rs`).

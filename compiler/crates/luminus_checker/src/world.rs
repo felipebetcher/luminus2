@@ -42,7 +42,7 @@ pub struct World<'b> {
     /// What each comparison compares (`features/conversion.rs`, `Converts`).
     pub(crate) compared: Interned<crate::features::conversion::Compared>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
-    pub(crate) unifies: Interned<(crate::values::ReadUnder<(Value, Value)>, Member)>,
+    pub(crate) unifies: Interned<crate::features::conversion::Unifying>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
     pub(crate) solutions: Interned<crate::holes::Solution>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
@@ -375,7 +375,7 @@ impl<'b> World<'b> {
     pub(crate) fn fault_at(&self, at: &Asked, wrong: Wrong) -> Fault {
         Fault {
             member: Some(at.member),
-            term: Some((at.source, at.term)),
+            at: Some(FaultAt::Term(at.source, at.term)),
             wrong,
         }
     }
@@ -398,9 +398,37 @@ impl<'b> World<'b> {
     pub(crate) fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
         self.refusal(Fault {
             member,
-            term: None,
+            at: None,
             wrong,
         })
+    }
+
+    /// A refusal for a fault of `member` at the node `place` of the
+    /// source.
+    pub fn node_fault(
+        &self,
+        member: Member,
+        place: luminus_terms::SourcePlace,
+        wrong: Wrong,
+    ) -> Refusal {
+        self.refusal(Fault {
+            member: Some(member),
+            at: Some(FaultAt::Node(place)),
+            wrong,
+        })
+    }
+
+    /// `refusal`, placed at the node `place` where it was placed at no
+    /// node: the innermost node a fault is met under is where it is
+    /// said. A refusal of the engine's stays as it is.
+    pub fn placed_at_node(&self, refusal: Refusal, place: luminus_terms::SourcePlace) -> Refusal {
+        match self.fault_of(refusal) {
+            Some(fault) if fault.node().is_none() => self.refusal(Fault {
+                at: Some(FaultAt::Node(place)),
+                ..fault
+            }),
+            _ => refusal,
+        }
     }
 
     /// The fault a refusal carries.
@@ -551,6 +579,13 @@ impl Asked {
     /// The same question, checked against `expected` or inferred.
     pub fn expecting(self, expected: Option<Value>) -> Asked {
         Asked { expected, ..self }
+    }
+    /// The same question, of a term that is its member's whole body.
+    pub fn whole_body(self) -> Asked {
+        Asked {
+            body: Some((self.source, self.term)),
+            ..self
+        }
     }
 }
 
@@ -877,21 +912,38 @@ pub enum Missing {
     Judgment,
 }
 
-/// A fault: the member where one is named, the term where one is named,
-/// with the source it is read in, and what is wrong.
+/// A fault: the member where one is named, where it was found where that
+/// is named, and what is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fault {
     pub member: Option<Member>,
-    pub(crate) term: Option<(crate::values::Source, Term)>,
+    pub(crate) at: Option<FaultAt>,
     pub wrong: Wrong,
 }
 
+/// Where a fault was found: a term a rule read, with the source it is
+/// read in; or a node of the source, where whoever wrote the term for the
+/// node placed it while the term's hole lived (`luminus_elaboration`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum FaultAt {
+    Term(crate::values::Source, Term),
+    Node(luminus_terms::SourcePlace),
+}
+
 impl Fault {
+    /// The node of the source it was placed at, where it was.
+    pub fn node(&self) -> Option<luminus_terms::SourcePlace> {
+        match self.at {
+            Some(FaultAt::Node(place)) => Some(place),
+            _ => None,
+        }
+    }
+
     /// The term it was found at, where it is a term of the store that
     /// grows, the elaborator's.
     pub fn written_term(&self) -> Option<Term> {
-        match self.term {
-            Some((crate::values::Source::Written, term)) => Some(term),
+        match self.at {
+            Some(FaultAt::Term(crate::values::Source::Written, term)) => Some(term),
             _ => None,
         }
     }
@@ -1095,7 +1147,7 @@ impl World<'_> {
     pub(crate) fn placed(&self, at: Asked, refusal: Refusal) -> Refusal {
         match self.fault_of(refusal) {
             Some(Fault {
-                term: None, wrong, ..
+                at: None, wrong, ..
             }) => self.fault(at, wrong),
             _ => refusal,
         }

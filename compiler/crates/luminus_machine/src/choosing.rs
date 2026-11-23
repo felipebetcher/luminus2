@@ -484,7 +484,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
         let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial);
-        if let State::Perform(luminus_rules::Verb::Open(order)) = self.task(opener).state {
+        if let State::Perform(luminus_rules::Verb::Open(_, order)) = self.task(opener).state {
             self.opened_in(trial, order);
         }
         // What was inside the frame is inside the trial.

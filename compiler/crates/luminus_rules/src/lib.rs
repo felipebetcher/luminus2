@@ -13,7 +13,9 @@
     min_specialization,
     rustc_attrs,
     coroutines,
-    coroutine_clone
+    coroutine_clone,
+    fn_traits,
+    unboxed_closures
 )]
 #![allow(internal_features)]
 
@@ -36,8 +38,9 @@ pub use driving::{RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
 pub use listing::{
     Any, ByFact, ByQuestion, Candidate, EquationOf, FactOf, FrameRef, Guard, Joining, Keys, Lifted,
-    Listed, Listing, NeverGuard, Nothing, NothingIn, Of, Pattern, ReadAsTold, ReadWhole, Reading,
-    RuleFor, RuleOf, Rules, RunFrame, RunOf, Step, Unguarded, Within, by_fact, by_question,
+    Listed, Listing, NeverGuard, Nothing, NothingIn, Of, Pattern, Performs, ReadAsTold, ReadWhole,
+    Reading, RuleFor, RuleOf, Rules, RunFrame, RunOf, Step, Tries, Unguarded, Within, by_fact,
+    by_question,
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
@@ -52,4 +55,6 @@ pub use runs::{
     held_of_bucket, region, region_in_use, region_measure, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
-pub use verbs::{Asked, Asking, FactRef, Order, Reply, Rule, ScopeChange, Uses, Verb};
+pub use verbs::{
+    Acting, Asked, Asking, FactRef, Order, Owned, Reply, Rule, ScopeChange, Told, Uses, Verb,
+};

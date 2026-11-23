@@ -15,13 +15,13 @@
 
 use luminus_checker::Wrong;
 use luminus_elaborator::Stands;
-use luminus_rules::{Feature, Refusal, Rules, Within, waits};
+use luminus_rules::{Acting, Feature, Refusal, Rules, Within, waits};
 
 use luminus_terms::{SourcePlace, Target};
 
 use crate::Elaborating;
-use crate::forms::{At, node_kinds};
-use crate::holes::{NodeTerm, Written};
+use crate::forms::{At, at, node_kinds, written};
+use crate::holes::Elaborate;
 
 pub struct Mentions;
 impl Feature for Mentions {}
@@ -32,36 +32,31 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Mentions, R>,
 ) -> Within<'w, Elaborating<'b>, Mentions, impl Rules<'w, Elaborating<'b>>> {
     feature
-        .answer_for::<NameForm, _, _, _>(name)
-        .answer_for::<SelfValueForm, _, _, _>(self_value)
-        .answer_for::<SortForm, _, _, _>(sort)
+        .perform_for::<NameForm, _, _, _>(name)
+        .perform_for::<SelfValueForm, _, _, _>(self_value)
+        .perform_for::<SortForm, _, _, _>(sort)
 }
 
 #[waits]
 pub(crate) fn name<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = world
-        .at(question)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
     let text = at.statement.node_text(at.node);
-    Ok(Written(world.name_written(
-        written_at(at),
-        at.locals,
-        text,
-    )?))
+    let term = world.name_written(at, text)?;
+    written(at, term, acting, world).await
 }
 
 impl Elaborating<'_> {
-    /// What the name `text`, written at `place` where the variables are
-    /// `locals`, stands for.
+    /// What the name `text`, written at the node of `at`, stands for.
     pub(crate) fn name_written(
         &self,
-        place: SourcePlace,
-        locals: crate::holes::Locals,
+        at: At<'_>,
         text: &str,
     ) -> Result<luminus_terms::Term, Refusal> {
+        let (place, locals) = (written_at(at), at.locals);
         let statement = place.statement;
         let written = self.world.growing();
         let source = self.syntax.statements[statement as usize];
@@ -73,7 +68,7 @@ impl Elaborating<'_> {
         {
             return written
                 .variable(depth, depth - 1 - level as u32)
-                .map_err(|_| self.node_fault(Wrong::Malformed));
+                .map_err(|_| at.fault(self, Wrong::Malformed));
         }
         let frame = self.syntax.frame;
         let own = frame.members.iter().position(|laid| {
@@ -89,11 +84,11 @@ impl Elaborating<'_> {
             Some(Stands::Member(block, member)) => {
                 Ok(written.mention(written.import(block, *member), place))
             }
-            Some(Stands::Module(_)) => Err(self.node_fault(Wrong::Unwritten("a module"))),
+            Some(Stands::Module(_)) => Err(at.fault(self, Wrong::Unwritten("a module"))),
             Some(Stands::Failed(_)) => {
-                Err(self.node_fault(Wrong::Unwritten("a name of a failed definition")))
+                Err(at.fault(self, Wrong::Unwritten("a name of a failed definition")))
             }
-            None => Err(self.node_fault(Wrong::Unwritten("a name nothing binds"))),
+            None => Err(at.fault(self, Wrong::Unwritten("a name nothing binds"))),
         }
     }
 }
@@ -108,31 +103,29 @@ fn named_as(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
 
 #[waits]
 pub(crate) fn self_value<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = world
-        .at(question)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
     let member = world
         .syntax
         .frame
         .named(at.index)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
-    Ok(Written(
-        world.world.growing().mention_at(Target::Own(member), None),
-    ))
+        .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
+    let term = world.world.growing().mention_at(Target::Own(member), None);
+    written(at, term, acting, world).await
 }
 
 #[waits]
 pub(crate) fn sort<'w, 'b>(
-    question: NodeTerm,
+    action: Elaborate,
+    acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Written, Refusal> {
-    let at = world
-        .at(question)
-        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
-    Ok(Written(world.world.growing().sort(None, written_at(at))))
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let term = world.world.growing().sort(None, written_at(at));
+    written(at, term, acting, world).await
 }
 
 /// The place in the source a node is written at, which keys the site of

@@ -12,10 +12,13 @@ use crate::world::{Clock, Fault, Wrong};
 impl World<'_> {
     /// What a fault says, its types written out.
     pub fn describe(&self, fault: Fault) -> String {
-        let at = fault
-            .term
-            .map(|(source, term)| format!("{:?}", self.source(source).tag(term)))
-            .unwrap_or_default();
+        let at = match fault.at {
+            Some(crate::world::FaultAt::Term(source, term)) => {
+                format!("{:?}", self.source(source).tag(term))
+            }
+            Some(crate::world::FaultAt::Node(place)) => format!("{place:?}"),
+            None => String::new(),
+        };
         let wrong = match fault.wrong {
             Wrong::Mismatch { found, expected } => format!(
                 "Mismatch found={} expected={}",

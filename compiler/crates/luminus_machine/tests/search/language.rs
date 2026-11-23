@@ -15,7 +15,7 @@ use std::pin::Pin;
 
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
-    Answer, Array, Asked, Asking, Cell, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
+    Acting, Answer, Array, Asked, Asking, Cell, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
     ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb,
 };
 use luminus_structures::{Id, Interner};
@@ -540,15 +540,25 @@ fn fact(results: &[Code], fact: &FactName) -> FactRef {
                 Gathered::NUMBER => (TypeId::of::<Gathered>(), Gathered.id()),
                 number => (TypeId::of::<Numbered>(), Numbered(number).id()),
             };
-            FactRef::Owned {
+            FactRef::Owned(luminus_rules::Owned {
                 kind,
                 block: asked(FIRST_BLOCK + block),
                 form,
-            }
+            })
         }
         FactName::Cell(index) => cell_fact(latest(results, *index)),
         FactName::Coded(index) => cell_fact(latest(results, *index).before()),
         FactName::Named(cell) => cell_fact(value(results, cell)),
+    }
+}
+
+/// The verb that tells `fact`: a hole's is a fill, with what a raw
+/// language acts with.
+fn told_verb(fact: FactRef, value: luminus_rules::ValueId) -> Verb {
+    match fact {
+        FactRef::Owned(owned) => Verb::Tell(luminus_rules::Told::Owned(owned), value),
+        FactRef::Made(cell) => Verb::Fill(Acting::raw(), cell, value),
+        FactRef::Unmade(named) => Verb::Tell(luminus_rules::Told::Unmade(named), value),
     }
 }
 
@@ -736,7 +746,7 @@ impl Interpreter<'_> {
             Waiting::BlockOpened { body } => match reply {
                 Reply::Start => {
                     self.now = Now::Wait(Waiting::BlockOpened { body });
-                    return Some(Verb::Open(luminus_rules::Order::Any));
+                    return Some(Verb::Open(Acting::raw(), luminus_rules::Order::Any));
                 }
                 Reply::Run => {
                     self.push(Work::AttemptBody);
@@ -846,7 +856,7 @@ impl Interpreter<'_> {
                         Asking::AtLeast(fact(read, fact_name), value(read, at).id()),
                         Reads::Done,
                     ),
-                    QuestionName::Hole => (Asking::NewHole(().id()), Reads::Cell),
+                    QuestionName::Hole => (Asking::NewHole(Acting::raw(), ().id()), Reads::Cell),
                     QuestionName::Name => (Asking::NewName, Reads::Cell),
                     QuestionName::Ruled(kind) => (
                         Asking::Ruled(asked_kind(*kind, Code::number(0)), Uses::NONE),
@@ -876,7 +886,7 @@ impl Interpreter<'_> {
                 )
             }
             Program::Tell(fact_name, told, next) => (
-                Verb::Tell(fact(read, fact_name), value(read, told).id()),
+                told_verb(fact(read, fact_name), value(read, told).id()),
                 Waiting::Then { next, results },
             ),
             Program::Check(kind, told, next)
@@ -903,7 +913,7 @@ impl Interpreter<'_> {
                 (verb, Waiting::Then { next, results })
             }
             Program::Attempt(body, then, otherwise) => (
-                Verb::Open(luminus_rules::Order::Any),
+                Verb::Open(Acting::raw(), luminus_rules::Order::Any),
                 Waiting::Opened {
                     body,
                     then,
@@ -1015,7 +1025,7 @@ impl Coroutine<Reply> for Equating<'_> {
                 (None, None) => None,
             };
             if let Some((hole, value)) = told {
-                return CoroutineState::Yielded(Verb::Tell(FactRef::Made(hole), value.id()));
+                return CoroutineState::Yielded(Verb::Fill(Acting::raw(), hole, value.id()));
             }
             // A term's head is its number; any other value is its own.
             let shape = |code: Code| match code.parts() {
@@ -1043,11 +1053,11 @@ pub fn language<'w>(system: System) -> impl Rules<'w, Kept> {
         .whole_fact::<Gathered>()
         .equation::<Equate>()
         .answer(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
-        .perform(move |posted: Posted, kept: &'w Kept| Agreeing {
+        .perform(move |posted: Posted, _: Acting, kept: &'w Kept| Agreeing {
             running: Interpreter::new(system, Kind(posted.kind), kept),
             posted,
         })
-        .perform(Equating::new)
+        .perform(|question: Equate, _: Acting, kept: &'w Kept| Equating::new(question, kept))
 }
 
 /// How the machine ends a system, written as the corpus writes it.
