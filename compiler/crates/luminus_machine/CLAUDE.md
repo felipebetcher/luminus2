@@ -62,14 +62,14 @@ it is, and says where it replaces a scan of the machine by a structure
 - A read of the value a hole is settled at (`Asking::Settled`) waits,
   and is answered as a fact read whole is (`freezing.rs`): by the space
   whose frame made the hole, once nothing in it can move, with the least,
-  by the language's order (`Equation::before`), of the values the
+  by the language's order (`Equation::order`), of the values the
   equations posted on its line hold equal to the one the hole leads to
   (`settled_value`). The language's equation may take two values that
   are not one term as one, and the hole is bound to the first told, which
   follows the order; read so, it is the same in every order. A write
-  that moves it after is the fault of a fact read whole moved. Where the
-  language gives no order of two values, the read is the value the hole
-  is bound to.
+  that moves it after is the fault of a fact read whole moved. The order
+  is total, and reads a hole by what its maker said it is: two values it
+  finds equal are written alike.
 - A failure is logged with the questions and the actions the task that
   met it was asked under, innermost first (`Machine::failed_under`): the
   questions and actions open around it, out to its block's. A task of an equation is asked under its

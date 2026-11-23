@@ -160,7 +160,7 @@ pub enum Asking {
     AnyFilled,
     /// The value a hole is settled at: once nothing in the space whose
     /// frame made it can move, the least, by the language's order
-    /// (`Equation::before`), of the values its equations take as one.
+    /// (`Equation::order`), of the values its equations take as one.
     Settled(crate::Cell),
 }
 

@@ -58,7 +58,7 @@ use luminus_rules::{
     fill, final_value, indices, post, waits,
 };
 use luminus_structures::Handle;
-use luminus_terms::{Binder, Form, Kind, Kinded, Tag, Target, Term};
+use luminus_terms::{Binder, Form, Term};
 use std::cmp::Ordering;
 
 use crate::Elaborating;
@@ -96,140 +96,19 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
     fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
         world.world.solution_shape(Solved::of(value), parts)
     }
-    /// The order of solutions by what they hold (`content_order`).
-    fn before(first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Option<bool> {
-        let checker = &world.world;
-        let order = content_order(
-            checker.solution(Solved::of(first)),
-            checker.solution(Solved::of(second)),
-            world,
-        );
-        Some(order == Ordering::Less)
+    /// The order of solutions by what they hold (`order.rs`).
+    fn order(
+        first: ValueId,
+        second: ValueId,
+        world: &Elaborating<'b>,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        crate::order::solutions(
+            Solved::of(first),
+            Solved::of(second),
+            crate::order::Ordered { world, described },
+        )
     }
-}
-
-/// The order of two solutions by what they hold, never by when they were
-/// made, which a hole two solutions that convert are told is settled at
-/// the least of: a kind, then a term, then another hole. Two terms are read
-/// together from the root, a node's tag, a hole's last, then what it
-/// holds of its own
-/// (a variable's level, the member a mention names and, of two blocks,
-/// the blocks by their content (`Block::content_order`), a sort's class, a
-/// number, a field, a kind, an unknown's renaming), then how many parts
-/// it has and each part, the first first; the first difference decides,
-/// so two values that differ near the root are ordered there. What is
-/// numbered by the order of the steps is passed over: which hole, which
-/// site of a level, and which import a mention names among those of one
-/// member. Two solutions that differ only there are ordered alike, and
-/// the hole is settled at the first of them met.
-///
-/// Time: O(the nodes the two terms share above their first difference).
-fn content_order(first: Solution, second: Solution, world: &Elaborating<'_>) -> Ordering {
-    let rank = |solution: &Solution| match solution {
-        Solution::Kind(_) => 0,
-        Solution::Scoped(..) => 1,
-        Solution::Hole(_) => 2,
-    };
-    match (first, second) {
-        (Solution::Kind(one), Solution::Kind(other)) => kind_rank(one).cmp(&kind_rank(other)),
-        (Solution::Scoped(one, _), Solution::Scoped(other, _)) => term_order(one, other, world),
-        (one, other) => rank(&one).cmp(&rank(&other)),
-    }
-}
-
-fn kind_rank(kind: Kind) -> u8 {
-    match kind {
-        Kind::Runs => 0,
-        Kind::Erased => 1,
-        Kind::Tracked => 2,
-        Kind::Checked => 3,
-    }
-}
-
-fn term_order(first: Term, second: Term, world: &Elaborating<'_>) -> Ordering {
-    let written = world.world.growing();
-    let mut pending = vec![(first, second)];
-    while let Some((one, other)) = pending.pop() {
-        if one == other {
-            continue;
-        }
-        // A hole holds nothing of its own: a term that is one comes after
-        // every term that holds something, so a hole is settled at a value
-        // of its own where it has one, and two holes are never settled at
-        // each other.
-        let rank = |term: Term| match written.tag(term) {
-            Tag::Unknown => u8::MAX,
-            tag => tag as u8,
-        };
-        let by_tag = rank(one).cmp(&rank(other));
-        if by_tag != Ordering::Equal {
-            return by_tag;
-        }
-        let (one, other) = (written.form(one), written.form(other));
-        let own = match (one, other) {
-            (Form::Variable(a), Form::Variable(b)) => a.cmp(&b),
-            (Form::Mention(a, _), Form::Mention(b, _)) => {
-                let member = |target: Target| match target {
-                    Target::Own(member) => (0, member.index()),
-                    Target::Imported(import) => (1, written.imported(import).1.index()),
-                };
-                // Members of two blocks are ordered by the blocks' content.
-                member(a).cmp(&member(b)).then_with(|| match (a, b) {
-                    (Target::Imported(a), Target::Imported(b)) => {
-                        luminus_terms::Block::content_order(
-                            written.imported(a).0,
-                            written.imported(b).0,
-                        )
-                    }
-                    _ => Ordering::Equal,
-                })
-            }
-            (Form::Sort(a, _), Form::Sort(b, _)) => a.cmp(&b),
-            (
-                Form::Number {
-                    negative: a,
-                    magnitude: x,
-                    ..
-                },
-                Form::Number {
-                    negative: b,
-                    magnitude: y,
-                    ..
-                },
-            ) => (a, x).cmp(&(b, y)),
-            (Form::Offset { by: a, .. }, Form::Offset { by: b, .. }) => a.cmp(b),
-            (Form::Projection { field: a, .. }, Form::Projection { field: b, .. })
-            | (Form::Field { field: a, .. }, Form::Field { field: b, .. }) => a.cmp(&b),
-            (Form::FunctionType { kind: a, .. }, Form::FunctionType { kind: b, .. })
-            | (Form::Function { kind: a, .. }, Form::Function { kind: b, .. }) => {
-                let rank = |kind: Kinded<_>| match kind {
-                    Kinded::Is(kind) => kind_rank(kind),
-                    Kinded::Waits(_) => 4,
-                };
-                rank(a).cmp(&rank(b))
-            }
-            (Form::Unknown { renaming: a, .. }, Form::Unknown { renaming: b, .. }) => {
-                a.iter().cmp(b.iter())
-            }
-            _ => Ordering::Equal,
-        };
-        if own != Ordering::Equal {
-            return own;
-        }
-        let parts = |form: Form<'_, Cell>| {
-            let mut parts = Vec::new();
-            form.parts(|branch| written.branch_form(branch), &mut |part, _| {
-                parts.push(part)
-            });
-            parts
-        };
-        let (ones, others) = (parts(one), parts(other));
-        if ones.len() != others.len() {
-            return ones.len().cmp(&others.len());
-        }
-        pending.extend(ones.into_iter().zip(others).rev());
-    }
-    Ordering::Equal
 }
 
 #[waits]

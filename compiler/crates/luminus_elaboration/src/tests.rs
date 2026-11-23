@@ -9,8 +9,8 @@ use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Acting, Action, Cell, Fact, FactRef, Feature, Join, Order, Question, Refusal, Rules,
-    Value as RuleValue, ValueId, asked, attempt, fill, final_value, owned, post, require, tells,
-    waits,
+    Value as RuleValue, ValueId, asked, attempt, fill, final_value, owned, post, require,
+    settled_value, tells, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -80,6 +80,10 @@ enum Scenario {
     /// y)`: both sides have a head once `?f` is read through, and the
     /// pair compared as it then reads tells `?g` `x0`.
     RigidTold,
+    /// `?a` told `(?c, Type)` and `(?b, Type)`, `?b` made at a node before
+    /// `?c`'s, `?c`'s first where `c_first`: it settles at `(?b, Type)`
+    /// whichever is told first.
+    Settled { c_first: bool },
 }
 
 impl RuleValue for Scenario {
@@ -97,6 +101,7 @@ impl RuleValue for Scenario {
             Scenario::SpineTold => 11,
             Scenario::PruneAgain => 12,
             Scenario::RigidTold => 13,
+            Scenario::Settled { c_first } => 14 + u32::from(c_first),
         };
         word.id()
     }
@@ -115,7 +120,9 @@ impl RuleValue for Scenario {
             10 => Scenario::FlexibleTold,
             11 => Scenario::SpineTold,
             12 => Scenario::PruneAgain,
-            _ => Scenario::RigidTold,
+            13 => Scenario::RigidTold,
+            14 => Scenario::Settled { c_first: false },
+            _ => Scenario::Settled { c_first: true },
         }
     }
 }
@@ -235,9 +242,21 @@ fn test_hole<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
+    test_hole_at((scope, type_), 1, acting, world).await
+}
+
+/// A hole of `scope` no node gives, of the type `type_` where one is,
+/// pruned from the kind of the node `node` of the first statement.
+#[waits]
+fn test_hole_at<'w, 'b>(
+    (scope, type_): (Scope, Option<Term>),
+    node: u32,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
     let origin = world.stands.intern(Stands::Kind {
         statement: 0,
-        node: luminus_syntax::Node::from_word(1).expect("a node"),
+        node: luminus_syntax::Node::from_word(node).expect("a node"),
         of: crate::holes::KindOf::Function,
     });
     let typed = match type_ {
@@ -468,6 +487,21 @@ fn scenario_played<'w, 'b>(
             let pair = written.tuple(&[mention(1, a, &[0]), variable(1, 0)]);
             same(one, (mention(1, a, &[0]), pair), world).await?;
         }
+        Scenario::Settled { c_first } => {
+            let a = test_hole((closed, None), acting, world).await?;
+            let b = test_hole_at((closed, None), 2, acting, world).await?;
+            let c = test_hole_at((closed, None), 3, acting, world).await?;
+            let with_b = written.tuple(&[mention(0, b, &[]), sort]);
+            let with_c = written.tuple(&[mention(0, c, &[]), sort]);
+            let (first, second) = match c_first {
+                true => (with_c, with_b),
+                false => (with_b, with_c),
+            };
+            fill(acting, a, checker.solved(Solution::Scoped(first, closed))).await;
+            fill(acting, a, checker.solved(Solution::Scoped(second, closed))).await;
+            let settled: Solved = settled_value(a).await;
+            assert_eq!(checker.solution(settled), Solution::Scoped(with_b, closed));
+        }
         Scenario::Equate { apart } => {
             let a = test_hole((closed, None), acting, world).await?;
             fill(acting, a, checker.solved(Solution::Scoped(sort, closed))).await;
@@ -630,6 +664,12 @@ fn a_pair_read_again_with_both_heads_compares_as_it_then_reads() {
 fn a_variable_that_escapes_or_a_hole_that_occurs_refuses() {
     assert!(matches!(unified(Scenario::Escapes), Some(Err(_))));
     assert!(matches!(unified(Scenario::Occurs), Some(Err(_))));
+}
+
+#[test]
+fn a_hole_settles_at_the_value_whose_holes_stand_first_whichever_is_told_first() {
+    assert_eq!(unified(Scenario::Settled { c_first: false }), Some(Ok(0)));
+    assert_eq!(unified(Scenario::Settled { c_first: true }), Some(Ok(0)));
 }
 
 #[test]

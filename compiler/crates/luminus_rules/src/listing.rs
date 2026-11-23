@@ -518,9 +518,15 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
     /// The shape of a value told a hole (`Equation::shape`).
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
-    /// Whether `first` comes before `second` in the order of values the
-    /// language's equation gives (`Equation::before`).
-    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool>;
+    /// The order of values the language's equation gives
+    /// (`Equation::order`); every two values are `Equal` where it declares
+    /// none.
+    fn order_of_values(
+        &self,
+        pair: (ValueId, ValueId),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering;
 
     /// The listing as a `Language`, to which a rule, a fact or the equation
     /// is added.
@@ -1224,8 +1230,13 @@ impl<'w> Rules<'w, Kept> for Nothing {
     fn shape(&self, value: ValueId, _: &'w Kept, _: &mut Vec<ValueId>) -> Shape {
         Shape::Rigid(value)
     }
-    fn before(&self, _: ValueId, _: ValueId, _: &'w Kept) -> Option<bool> {
-        None
+    fn order_of_values(
+        &self,
+        _: (ValueId, ValueId),
+        _: &'w Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        Ordering::Equal
     }
 }
 
@@ -1282,8 +1293,13 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     fn shape(&self, value: ValueId, _: &'w W, _: &mut Vec<ValueId>) -> Shape {
         Shape::Rigid(value)
     }
-    fn before(&self, _: ValueId, _: ValueId, _: &'w W) -> Option<bool> {
-        None
+    fn order_of_values(
+        &self,
+        _: (ValueId, ValueId),
+        _: &'w W,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        Ordering::Equal
     }
 }
 
@@ -1429,7 +1445,9 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 ///     fn equating(_: Cell, _: ValueId, _: ValueId, _: &W) -> Equate { Equate }
 ///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
 ///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
-///     fn before(_: ValueId, _: ValueId, _: &W) -> Option<bool> { None }
+///     fn order(_: ValueId, _: ValueId, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
+///         std::cmp::Ordering::Equal
+///     }
 /// }
 /// struct Whole(Kept);
 /// impl AsRef<Kept> for Whole { fn as_ref(&self) -> &Kept { &self.0 } }
@@ -1511,7 +1529,12 @@ trait EquationEntry<'w, W>: 'w {
     fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Asked;
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
-    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool>;
+    fn order(
+        &self,
+        pair: (ValueId, ValueId),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering;
 }
 
 /// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
@@ -1671,8 +1694,13 @@ impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         E::shape(value, world, parts)
     }
-    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
-        E::before(first, second, world)
+    fn order(
+        &self,
+        (first, second): (ValueId, ValueId),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        E::order(first, second, world, described)
     }
 }
 
@@ -1776,8 +1804,13 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
     fn shape(&self, value: ValueId, world: &'w Whole, parts: &mut Vec<ValueId>) -> Shape {
         self.entry.shape(value, world.as_ref(), parts)
     }
-    fn before(&self, first: ValueId, second: ValueId, world: &'w Whole) -> Option<bool> {
-        self.entry.before(first, second, world.as_ref())
+    fn order(
+        &self,
+        pair: (ValueId, ValueId),
+        world: &'w Whole,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        self.entry.order(pair, world.as_ref(), described)
     }
 }
 
@@ -1998,8 +2031,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             None => Shape::Rigid(value),
         }
     }
-    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
-        self.equation.as_ref()?.before(first, second, world)
+    fn order_of_values(
+        &self,
+        pair: (ValueId, ValueId),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        self.equation.as_ref().map_or(Ordering::Equal, |equation| {
+            equation.order(pair, world, described)
+        })
     }
 
     fn listed(self) -> Language<'w, W, K> {
