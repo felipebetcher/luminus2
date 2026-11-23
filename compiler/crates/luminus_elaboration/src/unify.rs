@@ -212,6 +212,14 @@ pub(crate) fn unify<'w, 'b>(
                 let flexible = described(hole, world).await;
                 return Err(conflict(question, flexible, world));
             }
+            // A solution the store cannot write yet is a form not built,
+            // counted apart, and no fault of the program.
+            Unification::Unwritten { hole, form } => {
+                let flexible = described(hole, world).await;
+                let member = checker.unify_member(question);
+                let refused = checker.member_fault(member, Wrong::Unwritten(form));
+                return Err(placed(flexible, refused, world));
+            }
         }
     }
 }

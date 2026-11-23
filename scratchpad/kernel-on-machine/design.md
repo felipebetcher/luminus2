@@ -1038,7 +1038,9 @@ The section adds four:
   read under an instance is written at the site of its path from the
   block in work, which the store names with the member mentioned at
   each step (`World::path_written`). A level at a `max` or some steps
-  above a site is no term the store writes, and stays a conflict.
+  above a site is no term the store writes yet: `rename` refuses it by
+  name, as every form it does not write, and the rule for `Unify`
+  counts it apart (`Unification::Unwritten`), never as a conflict.
 - **How the checker reads them.** While the elaborator writes the
   block, the block in work's sites and imports are the store's
   (`World::work`): its rules read the paths, and tell their facts on
