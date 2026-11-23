@@ -1452,6 +1452,53 @@ first mechanism of 8.4, `forms/entries.rs`).
     keeps the one written, today the one expected (34 of the terms that
     part).
 
+**Found writing the table of instances** (`explore/core-instances`, the
+fourth stage, `table.rs`, `forms/operators.rs`).
+- **Its boundary.** The table is one lookup by slot over the names
+  (`Names::instance_at`, shared with the elaborator of today). An
+  operator and a comparison read the head of their operands' type, and
+  write the member the field of the instance there holds
+  (`luminus_checker::field_held`), applied by the one loop that writes a
+  call's arguments. A binder left out at a slot takes its instance in an
+  action of stage 4 (`FromTable`), which requires it. Counted apart: an
+  operator of the machine or of floats, whose tuple is bound in front of
+  its statement (the moves); arithmetic at a type that is no number;
+  two numbers of two systems; two addresses; an instance of the block in
+  work.
+- **A former is a `type` or an `external` that gives a sort.** The
+  checker's `type_former` read only a `type`, so `u8`, an application of
+  the declared former `FixedInteger`, had no slot.
+- **A form reads an operand's type off the term written for it**, not by
+  the question of its hole: that question requires the type found to fit
+  the hole's own type, a flex-flex `Unify` under every binding still
+  open, and `Unify` posts an action for each set of holes it knows
+  filled (`unify.rs`, What waits). `x1 = x0 + a; x2 = x1 + a; ...` took
+  2712, 5307, 13742, 42165 steps for 4 to 7 statements; now 1798, 3006,
+  4342 for 4, 8, 12.
+- **Left: the waits of `Unify` grow as the subsets of the holes it waits
+  on.** With no operator, four bindings and a `congruence` of a lambda
+  take 19505 steps; `rational_product_is_associative` reaches the bound.
+  A hole whose rule tells it in a known order (what a binding gives, in
+  the order of the statements) could be waited on first alone; the
+  general case needs a wait that stays deterministic without a set for
+  each subset.
+- **Left: an item runs only once its attempt's body has answered or waits
+  on a total** (`luminus_machine`, `take_space_step`, `body_reads_total`).
+  A rule of the body that reads a binder the table decides with `Final`
+  blocks the body, and the attempt is refused as stuck before the item
+  runs: the rule of actions reads the key argument of a callee that runs
+  (`least(a = x, b = y)` with `decidable: constant DecidableOrder(T) =
+  _`). The same call stands without `constant`, or with an erased callee.
+- **Left: a default of the last stage never runs**: it opens a trial,
+  which the engine does not build ("an attempt of a later stage opens a
+  trial, not built yet"), so `x = 1` with no type is stuck.
+- **Left: a form that waits on a type a later statement fixes is stuck**:
+  the checker checks a sequence's statements in order, so `c: Type = y <
+  3; z: u8 = y;` waits on the second from inside the first
+  (`operators/orders_waiting.lus`).
+- **Left: a premise that asks for itself** is no LUS2001 yet: the chain
+  of premises is no question, and it runs to the bound.
+
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
 `Names` of the elaborator of today, so the switch cannot sit in that
