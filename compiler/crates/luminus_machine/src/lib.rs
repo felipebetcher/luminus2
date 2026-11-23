@@ -861,6 +861,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// What the run did, counted.
+    /// What the maker of `hole` said it is, where the hole is in a space
+    /// that stands: a hole of a space that failed has none.
+    pub fn description(&self, hole: luminus_rules::Cell) -> Option<luminus_rules::ValueId> {
+        let maker = *self.makers.get(&hole)?;
+        self.space(maker).descriptions.get(&hole).copied()
+    }
+
     pub fn counts(&self) -> Counts {
         self.counts
     }

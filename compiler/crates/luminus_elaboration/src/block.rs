@@ -171,7 +171,7 @@ fn member_task<'w, 'b>(
     let signature = match stands(member, Run::Signature, world).await? {
         Ok(hole) => {
             let (hole, body) = match inferred {
-                true => (type_of(world, member, hole)?, Some(hole)),
+                true => (type_of(member, hole, world).await?, Some(hole)),
                 false => (hole, None),
             };
             let type_ = read_through(member, mention(checker, hole), world).await?;
@@ -453,7 +453,7 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
             let scope = scope(true)?;
             let typed = (scope, TypeOfHole::Sorted(place));
             let body = made(standing_for((value, Reading::Inferred)), typed, world).await?;
-            let type_ = type_of(world, member, body)?;
+            let type_ = type_of(member, body, world).await?;
             let asked = checker.asked_at(scope, mention(body));
             let found = ask(checker.infer(asked)).await?;
             let held = value_at(asked, mention(type_), checker).await?;
@@ -495,9 +495,14 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
 }
 
 /// The type hole of `hole`, a hole `member`'s attempt made with one.
-fn type_of(world: &Elaborating<'_>, member: Member, hole: Cell) -> Result<Cell, Refusal> {
-    world
-        .hole(hole)
+#[waits]
+fn type_of<'w, 'b>(
+    member: Member,
+    hole: Cell,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    crate::holes::entry(hole, world)
+        .await
         .and_then(|entry| entry.type_)
         .ok_or_else(|| world.world.member_fault(member, Wrong::Malformed))
 }

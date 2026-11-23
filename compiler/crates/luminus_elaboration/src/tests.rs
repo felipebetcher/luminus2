@@ -13,7 +13,7 @@ use luminus_rules::{
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
 use crate::forms::Forms;
-use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, made};
+use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, entry, made};
 use crate::{Elaborating, Frame, Laid, Laying, Syntax, block_question, core};
 
 /// The core with `node_term` for every node.
@@ -158,7 +158,7 @@ fn test_hole<'w, 'b>(
         None => TypeOfHole::None,
     };
     let cell = made(Stands::PrunedFrom(origin), (scope, typed), world).await?;
-    if let (Some(type_), Some(entry)) = (type_, world.hole(cell)) {
+    if let (Some(type_), Some(entry)) = (type_, entry(cell, world).await) {
         let type_hole = entry.type_.expect("a hole made with its type");
         fill(
             type_hole,
@@ -263,7 +263,7 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
                 panic!("the pruned hole is told the hole it is pruned to");
             };
             assert_eq!(
-                world.hole(new).map(|entry| entry.stands),
+                entry(new, world).await.map(|entry| entry.stands),
                 Some(Stands::PrunedFrom(c))
             );
             assert_eq!(pruned, mention(2, new, &[1]));
@@ -345,7 +345,7 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
             // engine equated with the hole of the try.
             assert_ne!(again, pruned);
             assert_eq!(
-                world.hole(again).map(|entry| entry.stands),
+                entry(again, world).await.map(|entry| entry.stands),
                 Some(Stands::PrunedFrom(c))
             );
         }
@@ -510,10 +510,7 @@ fn two_values_of_one_hole_are_equated() {
 #[waits]
 fn node_term<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
     let written = world.world().growing();
-    let Some(Stands::Node { statement, .. }) = world
-        .hole(world.node_asked(question).0)
-        .map(|hole| hole.stands)
-    else {
+    let Stands::Node { statement, .. } = world.node_entry(question).stands else {
         panic!("a member's hole stands for its statement");
     };
     Ok(Written(match (world.node_asked(question).1, statement) {
@@ -666,10 +663,7 @@ macro_rules! said_of_two {
 /// The statement a node term is asked for, and whether a type is expected
 /// of it: none for a member's type.
 fn asked_of(question: NodeTerm, world: &Elaborating<'_>) -> (u32, bool) {
-    let Some(Stands::Node { statement, .. }) = world
-        .hole(world.node_asked(question).0)
-        .map(|hole| hole.stands)
-    else {
+    let Stands::Node { statement, .. } = world.node_entry(question).stands else {
         panic!("a member's hole stands for its statement");
     };
     (statement, world.node_asked(question).1.is_some())

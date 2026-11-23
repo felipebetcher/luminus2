@@ -555,7 +555,7 @@ mod tests {
     #[waits]
     fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
         let written = &world.store.written;
-        let cell: Cell = hole().await;
+        let cell: Cell = hole(()).await;
         let sort = written.sort_at(None, None);
         let told_sort = told_term(world, sort);
         match question {

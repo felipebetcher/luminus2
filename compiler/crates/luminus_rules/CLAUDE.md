@@ -26,7 +26,9 @@ What a feature is written against, and all it sees of the engine:
   and in each space inside it, a value posted there or in a space around
   running no more; in place where it can, apart where it waits; a
   refusal of it is a conflict), `any_filled` (goes on once one of several
-  holes has a head, and says none), `require_that` (a requirement of a computation: its body
+  holes has a head, and says none), `hole` (made with what its maker
+  says it is, its description, which `description` reads, and which
+  lives and dies with the hole), `require_that` (a requirement of a computation: its body
   runs in place, on its requirer's run, and a refusal of it is a
   conflict; where the body goes on apart, the requirer's run is cut back
   to the requirement, `runs::cut`), `at_least`, `final_value`, `hole`,

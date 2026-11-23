@@ -6,11 +6,12 @@
 //!
 //! - **The world** (`Elaborating`): the checker's `World`, the statements
 //!   of the block with the names of its file and the modules of the run,
-//!   and the entry of each hole (`holes.rs`), in a store
+//!   and what each hole is, interned by content (`holes.rs`), in a store
 //!   that only grows. The checker's rules are listed lifted, each given
 //!   the checker's part.
-//! - **A hole** has an entry, written by the rule that makes it: what it
-//!   stands for, its scope and its type, a hole made with it. A term
+//! - **A hole** is made with what it is, its description, which the
+//!   engine keeps beside it: what it stands for, its scope and its type, a
+//!   hole made before it. A term
 //!   mentions it as `Form::Unknown`; the questions the checker asks of
 //!   such a term are answered here (`holes.rs`).
 //! - **Unification** is the rule for `Unify` and the equation `Equate`
@@ -46,11 +47,15 @@ pub use crate::measure::{CoreSaid, Measured, measure};
 pub use crate::unify::Equate;
 
 /// What the elaborator's rules share: the checker's world, the syntax of
-/// the block, and the entry of each hole.
+/// the block, and what each hole is, by content.
 pub struct Elaborating<'b> {
     world: World<'b>,
     syntax: Syntax<'b>,
-    holes: Filled<Cell, Hole>,
+    /// What each hole is, as its maker said: its description, interned
+    /// (`holes.rs`).
+    described: Interned<Hole>,
+    /// What each type hole names, interned (`Stands::TypeOf`).
+    stands: Interned<Stands>,
     /// What each `Again` reads again.
     agains: Interned<(luminus_checker::Unify, Cell, Box<[Cell]>)>,
     /// What the members' verdicts hold (`block.rs`).
@@ -60,7 +65,7 @@ pub struct Elaborating<'b> {
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(Cell, luminus_checker::Solved, luminus_checker::Solved)>,
     /// What each `NodeTerm` asks (`holes.rs`).
-    node_terms: Interned<(Cell, Option<luminus_checker::Value>)>,
+    node_terms: Interned<(Cell, Hole, Option<luminus_checker::Value>)>,
     /// What each member's body fact was told, for the measure to freeze.
     frozen: Filled<luminus_terms::Member, luminus_terms::Declaration>,
 }
@@ -86,7 +91,8 @@ impl<'b> Elaborating<'b> {
         Elaborating {
             world,
             syntax,
-            holes: Filled::new(),
+            described: Interned::new(),
+            stands: Interned::new(),
             agains: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
@@ -116,9 +122,13 @@ impl<'b> Elaborating<'b> {
         self.syntax
     }
 
-    /// The entry of `hole`, written where it was made.
-    pub fn hole(&self, hole: Cell) -> Option<Hole> {
-        self.holes.get(&hole)
+    /// What a hole is, as its maker said, by its description: what a
+    /// machine that ran the core gives of a hole
+    /// (`luminus_machine::Machine::description`).
+    pub fn described(&self, description: luminus_rules::ValueId) -> Hole {
+        *self
+            .described
+            .get(<luminus_structures::Handle<Hole> as luminus_rules::Value>::of(description))
     }
 }
 

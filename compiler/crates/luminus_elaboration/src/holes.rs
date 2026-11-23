@@ -24,7 +24,8 @@ use luminus_checker::{
     Asked, Check, Infer, Scope, Source, Typed, Value, Wrong, same_at, typed_alone, value_at,
 };
 use luminus_rules::{
-    Cell, Question, Refusal, Value as RuleValue, ValueId, ask, hole, require_that, waits,
+    Cell, Question, Refusal, Value as RuleValue, ValueId, ask, description, hole, require_that,
+    waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, Term};
@@ -53,12 +54,20 @@ pub enum Stands {
     },
     /// The hole it was pruned from.
     PrunedFrom(Cell),
-    /// The type of another hole.
-    TypeOf(Cell),
-    /// The type a definition does not write: of the hole `of`, its value,
-    /// the definition at `place`. It is of the sort written there.
+    /// The kind of the function or function type a node of a statement
+    /// writes with no mark.
+    Kind {
+        statement: u32,
+        node: luminus_syntax::Node,
+    },
+    /// The type of the hole that stands for what it names, made after
+    /// it, interned in the world.
+    TypeOf(Handle<Stands>),
+    /// The type a definition does not write: of the hole that stands for
+    /// `of`, its value, the definition at `place`. It is of the sort
+    /// written there.
     Unwritten {
-        of: Cell,
+        of: Handle<Stands>,
         place: luminus_terms::SourcePlace,
     },
 }
@@ -80,7 +89,8 @@ pub enum Reading {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Option<luminus_syntax::Token>]>>);
 
-/// What is kept beside a hole.
+/// What a hole is, as its maker says: the description it is made with
+/// (`luminus_rules::hole`), which lives and dies with it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Hole {
     pub stands: Stands,
@@ -95,8 +105,8 @@ pub struct Hole {
 /// for each form of the syntax answers it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeTerm {
-    /// The hole and the type asked, interned in the world.
-    asked: Handle<(Cell, Option<Value>)>,
+    /// The hole, what it is, and the type asked, interned in the world.
+    asked: Handle<(Cell, Hole, Option<Value>)>,
     /// The form of the node, the question's subject: the rule of the form
     /// answers it.
     pub form: NodeForm,
@@ -107,7 +117,7 @@ impl RuleValue for NodeTerm {
         (self.asked, self.form.word()).id()
     }
     fn of(id: ValueId) -> NodeTerm {
-        let (asked, form) = <(Handle<(Cell, Option<Value>)>, u32)>::of(id);
+        let (asked, form) = <(Handle<(Cell, Hole, Option<Value>)>, u32)>::of(id);
         NodeTerm {
             asked,
             form: NodeForm::of_word(form),
@@ -116,22 +126,24 @@ impl RuleValue for NodeTerm {
 }
 
 impl<'b> Elaborating<'b> {
-    /// The term written for the node `hole` stands for, at `expected`.
-    pub fn node_term(&self, hole: Cell, expected: Option<Value>) -> NodeTerm {
-        let form = self.node_form(
-            self.hole(hole)
-                .expect("a hole that stands for a node has an entry")
-                .stands,
-        );
+    /// The term written for the node `hole` stands for, `entry` what
+    /// its maker said it is, at `expected`.
+    pub fn node_term(&self, hole: Cell, entry: Hole, expected: Option<Value>) -> NodeTerm {
         NodeTerm {
-            asked: self.node_terms.intern((hole, expected)),
-            form,
+            asked: self.node_terms.intern((hole, entry, expected)),
+            form: self.node_form(entry.stands),
         }
     }
 
     /// The hole a node term is asked of, and the type asked.
     pub fn node_asked(&self, question: NodeTerm) -> (Cell, Option<Value>) {
-        *self.node_terms.get(question.asked)
+        let (hole, _, expected) = *self.node_terms.get(question.asked);
+        (hole, expected)
+    }
+
+    /// What the hole a node term is asked of is, as its maker said.
+    pub fn node_entry(&self, question: NodeTerm) -> Hole {
+        self.node_terms.get(question.asked).1
     }
 }
 
@@ -177,51 +189,46 @@ pub(crate) enum TypeOfHole {
 }
 
 /// A hole made at `scope`, standing for `stands`, of the type `typed`
-/// says; its entry, and its type's where it is made with it, written.
+/// says, made with what it is; a type hole made with it is made first,
+/// and names what the hole stands for.
 #[waits]
 pub(crate) fn made<'w, 'b>(
     stands: Stands,
     (scope, typed): (Scope, TypeOfHole),
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
-    let cell = hole().await;
-    let type_ = match typed {
-        TypeOfHole::None => None,
-        TypeOfHole::Given(type_) => Some(type_),
-        TypeOfHole::Made => {
-            let type_ = hole().await;
-            world.holes.fill(
-                type_,
-                Hole {
-                    stands: Stands::TypeOf(cell),
-                    scope,
-                    type_: None,
-                },
-            );
-            Some(type_)
-        }
-        TypeOfHole::Sorted(place) => {
-            let type_ = hole().await;
-            world.holes.fill(
-                type_,
-                Hole {
-                    stands: Stands::Unwritten { of: cell, place },
-                    scope,
-                    type_: None,
-                },
-            );
-            Some(type_)
-        }
+    let of = || world.stands.intern(stands);
+    let type_stands = match typed {
+        TypeOfHole::None | TypeOfHole::Given(_) => None,
+        TypeOfHole::Made => Some(Stands::TypeOf(of())),
+        TypeOfHole::Sorted(place) => Some(Stands::Unwritten { of: of(), place }),
     };
-    world.holes.fill(
-        cell,
-        Hole {
-            stands,
-            scope,
-            type_,
-        },
-    );
-    Ok(cell)
+    let type_ = match (typed, type_stands) {
+        (TypeOfHole::Given(type_), _) => Some(type_),
+        (_, Some(stands)) => Some(
+            hole(world.described.intern(Hole {
+                stands,
+                scope,
+                type_: None,
+            }))
+            .await,
+        ),
+        (_, None) => None,
+    };
+    Ok(hole(world.described.intern(Hole {
+        stands,
+        scope,
+        type_,
+    }))
+    .await)
+}
+
+/// What the maker of `hole` said it is: none where it is no hole the
+/// space sees.
+#[waits]
+pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Option<Hole> {
+    let described: Option<Handle<Hole>> = description(hole).await;
+    described.map(|described| *world.described.get(described))
 }
 
 #[waits]
@@ -244,7 +251,7 @@ pub(crate) fn check_hole<'w, 'b>(
 #[waits]
 fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let Some((cell, entry, type_term, in_place)) = mention(asked, world) else {
+    let Some((cell, entry, type_term, in_place)) = mention(asked, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let expected = asked.expected();
@@ -267,7 +274,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
                 Reading::Inferred => None,
                 Reading::Value | Reading::Signature => expected,
             };
-            let Written(term) = ask(world.node_term(cell, read_at))
+            let Written(term) = ask(world.node_term(cell, entry, read_at))
                 .await
                 .map_err(|refused| placed(asked, refused, world))?;
             let at = asked.of_term(term, Source::Written);
@@ -280,7 +287,10 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             }
             .map_err(|refused| placed(asked, refused, world))
         }
-        Stands::LeftOut { .. } | Stands::PrunedFrom(_) | Stands::TypeOf(_) => {
+        Stands::LeftOut { .. }
+        | Stands::PrunedFrom(_)
+        | Stands::TypeOf(_)
+        | Stands::Kind { .. } => {
             let type_ = expected
                 .or(type_)
                 .ok_or_else(|| checker.fault(asked, Wrong::Malformed))?;
@@ -307,7 +317,11 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
 /// hole by the same renaming, and whether it is mentioned where it
 /// stands: at a context as deep as its scope, each variable of the scope
 /// in order.
-fn mention(asked: Asked, world: &Elaborating<'_>) -> Option<(Cell, Hole, Option<Term>, bool)> {
+#[waits]
+fn mention<'w, 'b>(
+    asked: Asked,
+    world: &'w Elaborating<'b>,
+) -> Option<(Cell, Hole, Option<Term>, bool)> {
     let checker = &world.world;
     let written = checker.growing();
     let Form::Unknown {
@@ -317,7 +331,7 @@ fn mention(asked: Asked, world: &Elaborating<'_>) -> Option<(Cell, Hole, Option<
     else {
         return None;
     };
-    let entry = world.hole(cell)?;
+    let entry = entry(cell, world).await?;
     let depth = checker.depth_of(asked.context());
     let indices: Vec<u32> = renaming.iter().collect();
     let in_place = indices.len() as u32 == depth
@@ -340,11 +354,12 @@ impl Elaborating<'_> {
     pub(crate) fn node_of_question(
         &self,
         question: luminus_rules::Asked,
+        described: impl Fn(Cell) -> Option<Hole>,
     ) -> Option<(u32, luminus_syntax::Node)> {
         use std::any::TypeId;
         let checker = &self.world;
         let cell = if question.question == TypeId::of::<NodeTerm>() {
-            self.node_asked(NodeTerm::of(question.value)).0
+            return node_of(self.node_entry(NodeTerm::of(question.value)));
         } else {
             let asked = if question.question == TypeId::of::<Check>() {
                 checker.checking(Check::of(question.value))
@@ -358,7 +373,7 @@ impl Elaborating<'_> {
                 _ => return None,
             }
         };
-        self.node_of_hole(cell)
+        described(cell).and_then(node_of)
     }
 
     /// The node of the hole whose two values `question` equates, where it
@@ -367,21 +382,22 @@ impl Elaborating<'_> {
     pub(crate) fn node_of_equation(
         &self,
         question: luminus_rules::Asked,
+        described: impl Fn(Cell) -> Option<Hole>,
     ) -> Option<(u32, luminus_syntax::Node)> {
         if question.question != std::any::TypeId::of::<luminus_rules::Performed<crate::Equate>>() {
             return None;
         }
-        self.node_of_hole(self.equations.get(crate::Equate::of(question.value).0).0)
+        described(self.equations.get(crate::Equate::of(question.value).0).0).and_then(node_of)
     }
+}
 
-    /// The node `hole` stands for, where it stands for one.
-    pub(crate) fn node_of_hole(&self, hole: Cell) -> Option<(u32, luminus_syntax::Node)> {
-        match self.hole(hole)?.stands {
-            Stands::Node {
-                statement, node, ..
-            } => Some((statement, node)),
-            _ => None,
-        }
+/// The node a hole stands for, where it stands for one.
+pub(crate) fn node_of(entry: Hole) -> Option<(u32, luminus_syntax::Node)> {
+    match entry.stands {
+        Stands::Node {
+            statement, node, ..
+        } => Some((statement, node)),
+        _ => None,
     }
 }
 

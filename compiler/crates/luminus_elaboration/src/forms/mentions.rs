@@ -42,9 +42,8 @@ pub(crate) fn name<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
-    let (hole, _) = world.node_asked(question);
     let at = world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let text = at.statement.node_text(at.node);
     Ok(Written(world.name_written(
@@ -112,9 +111,8 @@ pub(crate) fn self_value<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
-    let (hole, _) = world.node_asked(question);
     let at = world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let member = world
         .syntax
@@ -131,9 +129,8 @@ pub(crate) fn sort<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
-    let (hole, _) = world.node_asked(question);
     let at = world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     Ok(Written(world.world.growing().sort(None, written_at(at))))
 }

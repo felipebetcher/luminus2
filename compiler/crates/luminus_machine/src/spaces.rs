@@ -190,8 +190,11 @@ pub struct Space {
     pub nearest: Nearest,
     pub kind: SpaceKind,
     pub layer: Layer,
-    /// The holes made in it.
+    /// The holes made in it, and what each maker said each is: a
+    /// description lives and dies with its hole, so a name given again
+    /// after a space failed finds its own.
     pub made: Vec<Cell>,
+    pub descriptions: Map<Cell, ValueId>,
     /// What its body answered, and where it ended.
     pub answer: Option<Answer>,
     pub ended_at: Place,
@@ -240,6 +243,7 @@ impl Space {
             kind,
             layer: Layer::new(),
             made: Vec::new(),
+            descriptions: Map::new(),
             answer: None,
             ended_at: Place::EMPTY,
             waiter: None,

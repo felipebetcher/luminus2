@@ -309,21 +309,28 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }
+    // What a hole is, where it is in a space that stands: a hole of an
+    // attempt that failed has no description left.
+    let described = |hole| {
+        machine
+            .description(hole)
+            .map(|described| world.described(described))
+    };
     let at_hole = fault
         .written_term()
         .and_then(|term| match checker.growing().form(term) {
-            Form::Unknown { unknown, .. } => world.node_of_hole(unknown),
+            Form::Unknown { unknown, .. } => described(unknown).and_then(crate::holes::node_of),
             _ => None,
         });
     let under = || {
         let index = logged?;
         machine
             .failed_under(index)
-            .find_map(|question| world.node_of_question(question))
+            .find_map(|question| world.node_of_question(question, described))
             .or_else(|| {
                 machine
                     .failed_under(index)
-                    .find_map(|question| world.node_of_equation(question))
+                    .find_map(|question| world.node_of_equation(question, described))
             })
     };
     let at_field = || match (fault.wrong, fault.member) {

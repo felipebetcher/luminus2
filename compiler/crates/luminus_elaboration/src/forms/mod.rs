@@ -18,7 +18,7 @@ use luminus_syntax::{Node, NodeKind, Statement, Token};
 use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::holes::{Locals, NodeTerm, Reading, Stands, TypeOfHole, Written, made};
+use crate::holes::{Hole, Locals, NodeTerm, Reading, Stands, TypeOfHole, Written, made};
 
 pub(crate) mod calls;
 pub(crate) mod functions;
@@ -160,9 +160,9 @@ impl<'b> Elaborating<'b> {
         }
     }
 
-    /// Where the node `hole` stands for is.
-    pub(crate) fn at(&self, hole: Cell) -> Option<At<'b>> {
-        let entry = self.hole(hole)?;
+    /// Where the node `question` is asked of is.
+    pub(crate) fn at(&self, question: NodeTerm) -> Option<At<'b>> {
+        let entry = self.node_entry(question);
         let Stands::Node {
             statement,
             node,
@@ -320,12 +320,19 @@ pub(crate) fn class_of(mark: luminus_syntax::Mark) -> luminus_terms::Class {
     }
 }
 
-/// A kind hole: the kind of a function or a function type that writes no
-/// mark, which the checker's rule finds.
+/// A kind hole: the kind of the function or function type `at` writes
+/// with no mark, which the checker's rule finds.
 #[waits]
-pub(crate) fn kind_hole<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
-    let _ = world;
-    Ok(luminus_rules::hole().await)
+pub(crate) fn kind_hole<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
+    let kind = Hole {
+        stands: Stands::Kind {
+            statement: at.index,
+            node: at.node,
+        },
+        scope: at.scope,
+        type_: None,
+    };
+    Ok(luminus_rules::hole(world.described.intern(kind)).await)
 }
 
 /// A hole for the binder `binder` a call written by `call` of `at`'s

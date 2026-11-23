@@ -51,7 +51,7 @@ use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
 
 use crate::Elaborating;
-use crate::holes::{Stands, TypeOfHole, made};
+use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made};
 
 /// That two values told to one hole are one: the language's equation. The
 /// hole names where it stands, so a conflict in it is placed at the hole's
@@ -140,23 +140,34 @@ fn unified<'w, 'b>(
         Unification::Same => Ok(()),
         // Both sides have a head once the holes waited on are read
         // through: the first of them was the flexible one.
-        Unification::Rigid(left, right) => unify_rigid(question, (left, right), checker)
-            .await
-            .map_err(|refused| placed(told.first().copied(), refused, world)),
+        Unification::Rigid(left, right) => {
+            let flexible = match told.first() {
+                Some(&first) => described(first, world).await,
+                None => None,
+            };
+            unify_rigid(question, (left, right), checker)
+                .await
+                .map_err(|refused| placed(flexible, refused, world))
+        }
         Unification::Kind { hole, kind } => {
             fill(hole, checker.solved(Solution::Kind(kind))).await;
             Ok(())
         }
         Unification::Solve { hole, spine, body } => {
-            let entry = world
-                .hole(hole)
-                .ok_or_else(|| conflict(question, Some(hole), world))?;
+            let flexible = described(hole, world).await;
+            let Some((_, entry)) = flexible else {
+                return Err(conflict(question, None, world));
+            };
             let type_ = match spine {
                 0 => None,
                 _ => Some(type_told(entry.type_, world).await?),
             };
-            let solution = solution_of(hole, (spine, type_, body), world)
-                .ok_or_else(|| conflict(question, Some(hole), world))?;
+            let other = match checker.growing().form(body) {
+                Form::Unknown { unknown, .. } => entry_of(unknown, world).await,
+                _ => None,
+            };
+            let solution = solution_of((entry, other), (spine, type_, body), world)
+                .ok_or_else(|| conflict(question, flexible, world))?;
             fill(hole, checker.solved(solution)).await;
             Ok(())
         }
@@ -178,13 +189,23 @@ fn unified<'w, 'b>(
             }
             Ok(())
         }
-        Unification::Conflict { hole } => Err(conflict(question, Some(hole), world)),
+        Unification::Conflict { hole } => {
+            let flexible = described(hole, world).await;
+            Err(conflict(question, flexible, world))
+        }
     }
+}
+
+/// `hole`, with what its maker said it is, where it is a hole the space
+/// sees.
+#[waits]
+fn described<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Option<(Cell, Hole)> {
+    Some((hole, entry_of(hole, world).await?))
 }
 
 /// The refusal of a pair that cannot be one: a conflict placed at its
 /// flexible hole's node (`placed`).
-fn conflict(question: Unify, flexible: Option<Cell>, world: &Elaborating<'_>) -> Refusal {
+fn conflict(question: Unify, flexible: Option<(Cell, Hole)>, world: &Elaborating<'_>) -> Refusal {
     let checker = &world.world;
     let (left, right) = checker.unified_sides(question);
     let refused = checker.member_fault(
@@ -200,21 +221,14 @@ fn conflict(question: Unify, flexible: Option<Cell>, world: &Elaborating<'_>) ->
 /// `refused`, a fault placed at no term, placed at the mention of
 /// `flexible`, where it is a hole with an entry: a conflict of `Unify` is
 /// no rule's to see, so the hole it solves is where it is placed.
-fn placed(flexible: Option<Cell>, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
+fn placed(flexible: Option<(Cell, Hole)>, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
     let checker = &world.world;
-    let (Some(fault), Some(entry)) = (
-        checker.fault_of(refused),
-        flexible.and_then(|hole| world.hole(hole)),
-    ) else {
+    let (Some(fault), Some((hole, entry))) = (checker.fault_of(refused), flexible) else {
         return refused;
     };
     match fault.written_term().is_some() || fault.member.is_none() {
         true => refused,
-        false => checker.hole_fault(
-            flexible.expect("a hole with an entry"),
-            entry.scope,
-            fault.wrong,
-        ),
+        false => checker.hole_fault(hole, entry.scope, fault.wrong),
     }
 }
 
@@ -232,22 +246,21 @@ fn type_told<'w, 'b>(type_: Option<Cell>, world: &'w Elaborating<'b>) -> Result<
     }
 }
 
-/// What `hole` is told: another hole of its scope where the solution is
-/// that hole mentioned in place, else the term at its scope; under a
-/// function over the `spine` binders of its type, `type_`, where it has a
-/// spine.
+/// What a hole, `entry` what it is, is told: another hole of its scope
+/// where the solution is that hole, `other` what it is, mentioned in
+/// place, else the term at its scope; under a function over the `spine`
+/// binders of its type, `type_`, where it has a spine.
 fn solution_of(
-    hole: Cell,
+    (entry, other): (Hole, Option<Hole>),
     (spine, type_, body): (u32, Option<Term>, Term),
     world: &Elaborating<'_>,
 ) -> Option<Solution> {
     let checker = &world.world;
     let written = checker.growing();
-    let entry = world.hole(hole)?;
     let term = match type_ {
         None => {
             if let Form::Unknown { unknown, renaming } = written.form(body) {
-                let other = world.hole(unknown)?;
+                let other = other?;
                 let identity = renaming
                     .iter()
                     .enumerate()
@@ -281,7 +294,7 @@ fn function_over(type_: Term, spine: u32, body: Term, world: &Elaborating<'_>) -
 pub(crate) fn prune<'w, 'b>(question: Prune, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
     let checker = &world.world;
     let pruned = checker.pruning(question).hole;
-    let Some(entry) = world.hole(pruned) else {
+    let Some(entry) = entry_of(pruned, world).await else {
         return Err(checker.block_refusal(Wrong::Malformed));
     };
     // The pruned hole's type, as told.
@@ -300,9 +313,10 @@ pub(crate) fn prune<'w, 'b>(question: Prune, world: &'w Elaborating<'b>) -> Resu
         None => TypeOfHole::None,
     };
     let new = made(Stands::PrunedFrom(pruned), (scope, typed), world).await?;
-    if let (Some(type_hole), Some(kept_type)) =
-        (world.hole(new).and_then(|new| new.type_), kept_type)
-    {
+    if let (Some(type_hole), Some(kept_type)) = (
+        entry_of(new, world).await.and_then(|new| new.type_),
+        kept_type,
+    ) {
         fill(
             type_hole,
             checker.solved(Solution::Scoped(kept_type, scope)),

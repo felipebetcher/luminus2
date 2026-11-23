@@ -51,9 +51,8 @@ fn around<'b>(
     question: NodeTerm,
     world: &Elaborating<'b>,
 ) -> Result<(At<'b>, Array<Node>), Refusal> {
-    let (hole, _) = world.node_asked(question);
     let at = world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let (_, parameters) =
         type_written(at.statement).ok_or_else(|| world.node_fault(Wrong::Malformed))?;
@@ -72,7 +71,7 @@ pub(crate) fn type_signature<'w, 'b>(
         return Ok(Written(sort));
     }
     let (binders, _, _) = binders(at, parameters, (at.scope, at.locals), world).await?;
-    let kind = kind_hole(world).await?;
+    let kind = kind_hole(at, world).await?;
     Ok(Written(written.function_type(
         Kinded::Waits(kind),
         binders.read(world),

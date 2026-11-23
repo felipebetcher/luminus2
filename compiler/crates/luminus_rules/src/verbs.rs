@@ -5,7 +5,7 @@
 use std::any::TypeId;
 use std::ops::Coroutine;
 
-use crate::values::{Answer, CellKind, Refusal, ValueId};
+use crate::values::{Answer, Refusal, ValueId};
 
 /// A coroutine of replies that answers `A`: what a guard is as it runs
 /// (`listing.rs`, `Guard`), and a request of the engine (`requests.rs`).
@@ -103,8 +103,13 @@ pub enum Asking {
     KnownAt(u32),
     /// The context in force in a slot, if any.
     InForce(u32),
-    /// A hole, fresh at every ask, or a name, one for each question.
-    NewCell(CellKind),
+    /// A hole, fresh at every ask, made with what its maker says it is.
+    NewHole(ValueId),
+    /// A name, one for each question.
+    NewName,
+    /// What the maker of a hole said it is, where the hole is made in the
+    /// space or one around it.
+    Description(crate::Cell),
     /// Go on once any hole watched since the last such ask has a head
     /// (`Verb::Watch`); it says none.
     AnyFilled,

@@ -14,7 +14,7 @@ use std::pin::Pin;
 use crate::runs::{Cut, Frame, Mark, Pushed, Run, Start, Waitable, begin, taken_or_cut};
 
 use crate::declared::{Fact, Question};
-use crate::values::{Answer, Cell, CellKind, Reason, Refusal, Value};
+use crate::values::{Answer, Cell, Reason, Refusal, Value};
 use crate::verbs::{Asked, Asking, FactRef, Order, Reply, ScopeChange, Uses, Verb};
 
 /// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
@@ -280,10 +280,19 @@ pub fn tells<Fa: Fact<Owner = crate::Unowned>>() -> Tells<Fa> {
     Tells::given()
 }
 
-/// A hole, to fill once.
-pub fn hole() -> Once<Cell> {
-    once(Verb::Ask(Asking::NewCell(CellKind::Hole)), |reply| {
+/// A hole, made with `description`, what it is: read by `description`, it
+/// lives and dies with the hole.
+pub fn hole<D: Value>(description: D) -> Once<Cell> {
+    once(Verb::Ask(Asking::NewHole(description.id())), |reply| {
         Cell::of(answer(reply).expect("a hole is made"))
+    })
+}
+
+/// What the maker of `hole` said it is (`hole`): none where the hole is no
+/// hole made in the space or one around it.
+pub fn description<D: Value>(hole: Cell) -> Once<Option<D>> {
+    once(Verb::Ask(Asking::Description(hole)), |reply| {
+        read::<D>(reply).expect("a description is read")
     })
 }
 
@@ -319,7 +328,7 @@ impl Coroutine<Reply> for AnyFilled<'_> {
 
 /// A name: an identity that holds nothing, one for each question.
 pub fn symbol() -> Once<Cell> {
-    once(Verb::Ask(Asking::NewCell(CellKind::Name)), |reply| {
+    once(Verb::Ask(Asking::NewName), |reply| {
         Cell::of(answer(reply).expect("a name is made"))
     })
 }

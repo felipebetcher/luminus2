@@ -62,7 +62,7 @@ fn kind_of_first(_: &Kept) -> Result<u32, Refusal> {
 #[waits]
 fn block<'w>(question: Block, world: &'w Kept) -> Result<u32, Refusal> {
     let doubled = ask(Double(question.0)).await?;
-    let cell = hole().await;
+    let cell = hole(()).await;
     // A hole made around an attempt is only asked inside it: the attempt
     // that tells the value it holds goes on, the one that tells another
     // conflicts.
@@ -135,7 +135,7 @@ fn reads(question: Reads, _: &Kept) -> Result<u32, Refusal> {
 /// Makes a hole, fills it, reads it, and refuses with the hole.
 #[waits]
 fn fill_and_refuse(_: &Kept) -> Result<u32, Refusal> {
-    let cell = hole().await;
+    let cell = hole(()).await;
     fill(cell, 5u32).await;
     ask(Reads(cell)).await?;
     Err(luminus_rules::refusal(cell))
@@ -231,7 +231,7 @@ fn requires_five(question: RequiresFive, _: &Kept) -> Result<u32, Refusal> {
 /// Makes a hole, fills it, asks what requires it, and refuses with it.
 #[waits]
 fn fill_require_and_refuse(_: &Kept) -> Result<u32, Refusal> {
-    let cell = hole().await;
+    let cell = hole(()).await;
     fill(cell, 5u32).await;
     ask(RequiresFive(cell)).await?;
     Err(luminus_rules::refusal(cell))
@@ -272,7 +272,7 @@ fn an_answer_whose_requirement_read_through_a_failed_attempt_is_not_taken() {
 
 #[waits]
 fn fills_and_requires_twice(question: Block, _: &Kept) -> Result<u32, Refusal> {
-    let cell = hole().await;
+    let cell = hole(()).await;
     fill(cell, 5u32).await;
     let first = ask(RequiresFive(cell)).await?;
     let second = ask(RequiresFive(cell)).await?;
@@ -433,8 +433,8 @@ fn read(question: Read, _: &Kept) -> Result<u32, Refusal> {
 #[waits]
 fn trials(_: Block, _: &Kept) -> Result<u32, Refusal> {
     let holes = Holes {
-        h: hole().await,
-        g: hole().await,
+        h: hole(()).await,
+        g: hole(()).await,
     };
     require(Opens(holes), &[], 0).await;
     luminus_rules::post(FirstTry(holes)).await;
@@ -461,7 +461,7 @@ fn waits(holes: Holes, _: &Kept) -> Result<u32, Refusal> {
 #[waits]
 fn first(question: First, _: &Kept) -> Result<u32, Refusal> {
     let held = final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await;
-    hole().await;
+    hole(()).await;
     let read = ask(Read(question.0)).await?;
     if read == held {
         Ok(0)
@@ -660,7 +660,7 @@ fn reads_in_attempt<'w>(question: ReadsInAttempt, world: &'w Kept) -> Result<u32
 /// and moves out, the second conflicts.
 #[waits]
 fn requires_before_filling(question: Block, _: &Kept) -> Result<u32, Refusal> {
-    let [first, second] = [hole().await, hole().await];
+    let [first, second] = [hole(()).await, hole(()).await];
     require(ReadsInAttempt(first), &[], 5).await;
     require(ReadsInAttempt(second), &[], 6).await;
     fill(first, 5u32).await;
@@ -723,7 +723,7 @@ fn holds_of(cell: Cell, expected: u32, asks: bool, _: &Kept) -> Result<(), Refus
 /// that ends in place.
 #[waits]
 fn requires_computations<'w>(question: Block, world: &'w Kept) -> Result<u32, Refusal> {
-    let [first, second] = [hole().await, hole().await];
+    let [first, second] = [hole(()).await, hole(()).await];
     require_that(holds_of(first, 5, true, world)).await;
     require_that(holds_of(second, 5, false, world)).await;
     fill(first, 5u32).await;
@@ -891,7 +891,7 @@ impl Question for TellsTwice {
 
 #[waits]
 fn tells_twice(_: TellsTwice, _: &Kept) -> Result<u32, Refusal> {
-    let cell = hole().await;
+    let cell = hole(()).await;
     fill(cell, 2u32).await;
     fill(cell, 4u32).await;
     Ok(0)
@@ -978,7 +978,7 @@ fn posts(question: Posts, _: &Kept) -> Result<u32, Refusal> {
 /// action it posted is posted again there.
 #[waits]
 fn posts_again<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
-    let cell = hole().await;
+    let cell = hole(()).await;
     let _ = attempt(asks_then_fails(cell, world)).await;
     let one = ask(Posts(cell)).await?;
     let held: u32 = final_value(luminus_rules::FactRef::Made(cell)).await;
@@ -1022,7 +1022,7 @@ fn an_answer_taken_again_posts_again_what_its_run_posted() {
 /// it runs once, as the one tell of the hole that is no equation shows.
 #[waits]
 fn posts_thrice<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
-    let cell = hole().await;
+    let cell = hole(()).await;
     luminus_rules::post(FillFive(cell)).await;
     luminus_rules::post(FillFive(cell)).await;
     attempt(posts_inside(cell, world)).await?;
@@ -1052,4 +1052,40 @@ fn an_action_posted_here_or_around_runs_no_more() {
         2,
         "the block's rule and one run of the action"
     );
+}
+
+/// Makes a hole described 9, reads its description, and refuses with the
+/// hole and what it read.
+#[waits]
+fn describes_and_fails(_: &Kept) -> Result<u32, Refusal> {
+    let cell = hole(9u32).await;
+    let read: Option<u32> = luminus_rules::description(cell).await;
+    Err(luminus_rules::refusal((cell, read.unwrap_or(0))))
+}
+
+/// A hole made with its description, and one made in an attempt that
+/// fails: outside it, the first's description is read, and the second's
+/// is gone with it.
+#[waits]
+fn descriptions<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
+    let outer = hole(7u32).await;
+    let Err(Refusal::Data(failed)) = attempt::<u32, _>(describes_and_fails(world)).await else {
+        return Ok(0);
+    };
+    let (inner, read_inside) = <(Cell, u32)>::of(failed);
+    let outside: Option<u32> = luminus_rules::description(outer).await;
+    let gone: Option<u32> = luminus_rules::description(inner).await;
+    Ok(read_inside * 100 + outside.unwrap_or(0) * 10 + gone.map_or(0, |_| 1))
+}
+
+#[test]
+fn a_description_lives_and_dies_with_its_hole() {
+    let language = luminus_rules::Nothing.answer(descriptions);
+    let world = Kept::new();
+    let mut machine = Machine::conduct(language, &world, &[asked(Block(7))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    assert_eq!(machine.verdict(asked(Block(7))), Some(Ok(970u32.id())));
 }

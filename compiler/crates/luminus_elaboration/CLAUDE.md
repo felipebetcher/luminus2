@@ -29,9 +29,13 @@ nothing.
   signature's attempt, then defined as read through. The engine keeps no
   answer of a run that made a hole, so a question asked again of a hole
   reads its node again (`block.rs`).
-- **A hole** is made inside the attempt that decides it, by `made`, which
-  writes its entry. Only the rule for `Unify` tells a hole a term, and the
-  rule for `Prune` the hole it prunes.
+- **A hole** is made inside the attempt that decides it, by `made`, with
+  what it is (`Hole`) as its description, which the engine keeps beside
+  it and reads back (`entry`): it lives and dies with the hole. A type
+  hole is made first, and names what the hole it types stands for. A
+  question of a node carries the entry it was asked with (`NodeTerm`).
+  Only the rule for `Unify` tells a hole a term, and the rule for
+  `Prune` the hole it prunes.
 - **The forms of the syntax** are rules for `NodeTerm`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part.

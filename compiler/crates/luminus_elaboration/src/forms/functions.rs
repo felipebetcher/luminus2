@@ -52,9 +52,8 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
 
 /// Where the node a question asks of stands.
 fn asked_at<'b>(question: NodeTerm, world: &Elaborating<'b>) -> Result<At<'b>, Refusal> {
-    let (hole, _) = world.node_asked(question);
     world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))
 }
 
@@ -137,12 +136,13 @@ pub(crate) fn marked_value<'w, 'b>(
 /// The kind a function writes, or a hole the checker's rule decides.
 #[waits]
 fn kind_of<'w, 'b>(
+    at: At<'b>,
     marked: Option<Kind>,
     world: &'w Elaborating<'b>,
 ) -> Result<Kinded<luminus_rules::Cell>, Refusal> {
     match marked {
         Some(kind) => Ok(Kinded::Is(kind)),
-        None => Ok(Kinded::Waits(kind_hole(world).await?)),
+        None => Ok(Kinded::Waits(kind_hole(at, world).await?)),
     }
 }
 
@@ -198,7 +198,7 @@ fn signature<'w, 'b>(
         world,
     )
     .await?;
-    let kind = kind_of(marked, world).await?;
+    let kind = kind_of(at, marked, world).await?;
     let written = world.world.growing();
     Ok(Written(written.function_type(
         kind,
@@ -238,7 +238,7 @@ fn value<'w, 'b>(
         world,
     )
     .await?;
-    let kind = kind_of(marked, world).await?;
+    let kind = kind_of(at, marked, world).await?;
     let written = world.world.growing();
     Ok(Written(written.function(kind, binders.read(world), body)))
 }
@@ -370,30 +370,32 @@ fn statement<'w, 'b>(
                 world,
             )
             .await?;
-            let type_ = world.type_mention(cell, locals)?;
+            let type_ = type_mention(cell, locals, world).await?;
             (type_, None, false, value)
         }
     };
     Ok((binding, name))
 }
 
-impl Elaborating<'_> {
-    /// The mention of the type hole of `hole`, a hole with the names
-    /// `locals`, where it stands.
-    pub(crate) fn type_mention(
-        &self,
-        hole: luminus_rules::Cell,
-        locals: Locals,
-    ) -> Result<Term, Refusal> {
-        let type_ = self
-            .hole(hole)
-            .and_then(|entry| entry.type_)
-            .ok_or_else(|| self.node_fault(Wrong::Malformed))?;
-        let depth = self.locals(locals).len() as u32;
-        let renaming: Vec<u32> = (0..depth).rev().collect();
-        self.world
-            .growing()
-            .unknown(depth, type_, &renaming)
-            .map_err(|_| self.node_fault(Wrong::Malformed))
-    }
+impl Elaborating<'_> {}
+
+/// The mention of the type hole of `hole`, a hole with the names
+/// `locals`, where it stands.
+#[waits]
+fn type_mention<'w, 'b>(
+    hole: luminus_rules::Cell,
+    locals: Locals,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let type_ = crate::holes::entry(hole, world)
+        .await
+        .and_then(|entry| entry.type_)
+        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
+    let depth = world.locals(locals).len() as u32;
+    let renaming: Vec<u32> = (0..depth).rev().collect();
+    world
+        .world
+        .growing()
+        .unknown(depth, type_, &renaming)
+        .map_err(|_| world.node_fault(Wrong::Malformed))
 }

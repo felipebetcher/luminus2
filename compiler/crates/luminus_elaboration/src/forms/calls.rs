@@ -40,9 +40,9 @@ pub(crate) fn operand<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
     let written = world.world.growing();
-    let (hole, expected) = world.node_asked(question);
+    let (_, expected) = world.node_asked(question);
     let at = world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let Expression::Operand { primary, postfixes } = at.statement.expression(at.node) else {
         return Err(world.node_fault(Wrong::Malformed));
@@ -120,9 +120,9 @@ pub(crate) fn constructor<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
     let written = world.world.growing();
-    let (hole, expected) = world.node_asked(question);
+    let (_, expected) = world.node_asked(question);
     let at = world
-        .at(hole)
+        .at(question)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let Expression::Constructor { name } = at.statement.expression(at.node) else {
         return Err(world.node_fault(Wrong::Malformed));

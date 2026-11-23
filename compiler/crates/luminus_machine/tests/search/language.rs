@@ -15,7 +15,7 @@ use std::pin::Pin;
 
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
-    Answer, Array, Asked, Asking, Cell, CellKind, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
+    Answer, Array, Asked, Asking, Cell, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
     ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb,
 };
 use luminus_structures::{Id, Interner};
@@ -846,8 +846,8 @@ impl Interpreter<'_> {
                         Asking::AtLeast(fact(read, fact_name), value(read, at).id()),
                         Reads::Done,
                     ),
-                    QuestionName::Hole => (Asking::NewCell(CellKind::Hole), Reads::Cell),
-                    QuestionName::Name => (Asking::NewCell(CellKind::Name), Reads::Cell),
+                    QuestionName::Hole => (Asking::NewHole(().id()), Reads::Cell),
+                    QuestionName::Name => (Asking::NewName, Reads::Cell),
                     QuestionName::Ruled(kind) => (
                         Asking::Ruled(asked_kind(*kind, Code::number(0)), Uses::NONE),
                         Reads::Value,
