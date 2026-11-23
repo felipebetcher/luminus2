@@ -1243,10 +1243,11 @@ first mechanism of 8.4, `forms/entries.rs`).
     off (`Machine::remembers(false)`) 6 of the 8 agree in every order.
   - **Tasks at one place.** The pick in that order (`earliest_in_order`)
     takes the earliest place, and of two that are at one place the first
-    on the queue, whose order is drawn. Running `memory/contents.lus`'s
-    `held` alone with the memory off, its reruns meet 45 000 such ties
-    between tasks at one place, most of them two posted actions set
-    apart. Machine.v runs a question's rule at the place under its asker
+    on the queue, whose order is drawn. A measure of `memory/contents.lus`'s
+    `held` alone, with the memory off, meets about 45 000 such ties in the
+    attempts in the order of the source of its run, the library's members
+    among them, most of them between two posted actions set apart; `held`
+    still places its fault at two nodes in two orders. Machine.v runs a question's rule at the place under its asker
     (`enter_rule`, `0 :: place`), so no two tasks share one there.
   Both are the engine's: an attempt in the order of the source takes no
   record made outside it, and every task inside it stands at a place of
