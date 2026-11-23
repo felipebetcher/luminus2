@@ -670,21 +670,34 @@ impl Names {
         program: &'n Program,
         role: Role,
     ) -> Option<(&'n Arc<Block>, Member)> {
+        self.role_looked_up(program, role).0
+    }
+
+    /// What `role_played` finds, and whether it read the module of roles
+    /// that declares it, which the file then reads.
+    pub(crate) fn role_looked_up<'n>(
+        &'n self,
+        program: &'n Program,
+        role: Role,
+    ) -> (Option<(&'n Arc<Block>, Member)>, bool) {
         if let Some((block, member)) = self.roles.get(&role) {
-            return Some((block, *member));
+            return (Some((block, *member)), false);
         }
-        let (module, _) = program.roles.declaration(role)?;
+        let Some((module, _)) = program.roles.declaration(role) else {
+            return (None, false);
+        };
         if !self.header.below.reaches_roles_of(module) {
-            return None;
+            return (None, false);
         }
-        match program.module(program.roles.file(module))? {
-            Stands::Module(module) => module
+        let found = match program.module(program.roles.file(module)) {
+            Some(Stands::Module(module)) => module
                 .names
                 .roles
                 .get(&role)
                 .map(|(block, member)| (block, *member)),
             _ => None,
-        }
+        };
+        (found, true)
     }
 
     /// Whether a module below the file states a rule of computation.

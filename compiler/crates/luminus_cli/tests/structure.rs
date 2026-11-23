@@ -95,6 +95,16 @@ const RECURSIONS: &[(&str, &str)] = &[
          pieces of its cut: the nesting of the cell type as written",
     ),
     (
+        "luminus_rule/src/identity.rs identical",
+        "one level for each tuple, `Option` or list a part's type is written in: the \
+         nesting of the type as written",
+    ),
+    (
+        "luminus_rule/src/identity.rs hashed",
+        "one level for each tuple, `Option` or list a part's type is written in: the \
+         nesting of the type as written",
+    ),
+    (
         "luminus_cli/src/parallel.rs serve",
         "no nesting: a thread spawns the next thread of the queue, which serves on a stack \
          of its own, and no more threads are started than the machine runs",
@@ -499,7 +509,7 @@ const DECIDERS: &[Decider] = &[
         ".roles.get(",
         "luminus_elaborator/",
         &[(
-            "luminus_elaborator/src/roles.rs method role",
+            "luminus_elaborator/src/names.rs method role_looked_up",
             "the one lookup of a role: the file's own, then the module of roles the run's table names",
         )],
     ),
@@ -1167,6 +1177,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["NUMBERS"],
         "how many values a store numbers where the tests run, a bound past which it \
          panics, so that a number and the tag of a cell fit a word of 32 bits",
+    ),
+    (
+        "luminus_checker/src/declared.rs",
+        &["NAMED"],
+        "the level of a variable no context holds, which an equation of a result type \
+         is read at: no bound",
     ),
     (
         "luminus_elaboration/src/measure.rs",

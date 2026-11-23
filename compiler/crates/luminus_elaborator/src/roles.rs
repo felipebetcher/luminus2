@@ -846,25 +846,12 @@ impl<'s> Elaboration<'s> {
     /// declaration did not stand.
     pub(crate) fn role(&mut self, role: Role) -> Option<(&'s Arc<Block>, Member)> {
         let names: &'s crate::names::Names = self.names;
-        if let Some((block, member)) = names.roles.get(&role) {
-            return Some((block, *member));
-        }
         let program: &'s crate::names::Program = self.program;
-        let (module, _) = program.roles.declaration(role)?;
-        if !names.header.below.reaches_roles_of(module) {
-            return None;
-        }
-        if !self.roles_read.contains(&role) {
+        let (found, read) = names.role_looked_up(program, role);
+        if read && !self.roles_read.contains(&role) {
             self.roles_read.push(role);
         }
-        match program.module(program.roles.file(module))? {
-            Stands::Module(module) => module
-                .names
-                .roles
-                .get(&role)
-                .map(|(block, member)| (block, *member)),
-            _ => None,
-        }
+        found
     }
 
     /// The role a member plays that a rule asks for by the member it

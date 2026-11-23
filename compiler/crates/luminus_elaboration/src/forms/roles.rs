@@ -283,32 +283,33 @@ fn missing_role(role: Role) -> &'static str {
 /// has none, and takes the type of the other.
 fn has_a_type_of_its_own(at: At<'_>, node: Node) -> bool {
     let statement = at.statement;
-    match statement.kind(node) {
-        NodeKind::Number
-        | NodeKind::Float
-        | NodeKind::String
-        | NodeKind::Hole
-        | NodeKind::Constructor
-        | NodeKind::UnnamedConstructor
-        | NodeKind::Tuple
-        | NodeKind::List
-        | NodeKind::Array
-        | NodeKind::Block
-        | NodeKind::Match
-        | NodeKind::Lambda
-        | NodeKind::Sum
-        | NodeKind::Product
-        | NodeKind::Comparison => false,
-        NodeKind::Operand => match statement.expression(node) {
-            Expression::Operand { primary, .. } => has_a_type_of_its_own(at, primary),
-            _ => false,
-        },
-        NodeKind::Marked => match statement.expression(node) {
-            Expression::Marked { operand, .. } => has_a_type_of_its_own(at, operand),
-            _ => false,
-        },
-        _ => true,
+    // An operand is of the type of its primary, a mark of what it marks.
+    let mut node = node;
+    loop {
+        node = match statement.expression(node) {
+            Expression::Operand { primary, .. } => primary,
+            Expression::Marked { operand, .. } => operand,
+            _ => break,
+        };
     }
+    !matches!(
+        statement.kind(node),
+        NodeKind::Number
+            | NodeKind::Float
+            | NodeKind::String
+            | NodeKind::Hole
+            | NodeKind::Constructor
+            | NodeKind::UnnamedConstructor
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Match
+            | NodeKind::Lambda
+            | NodeKind::Sum
+            | NodeKind::Product
+            | NodeKind::Comparison
+    )
 }
 
 /// The mention, written where the node of `at` stands, of the member that
