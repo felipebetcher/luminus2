@@ -831,12 +831,8 @@ fn symbols_agree(
     }
 }
 
-/// The line of the measure of the elaborator's core for one definition:
-/// its file and name, what the elaborator of today says of it (that it
-/// stands, or the code and the place of its fault), what the core says,
-/// and whether the checker admits the block the core froze. No rule of the
-/// core reads a node of the syntax yet, so the core reads none and each
-/// definition is counted apart.
+/// Appends the lines of the measure of the elaborator's core to the file
+/// `measure` names.
 fn measured(measure: &std::ffi::OsStr, lines: &str) {
     use std::io::Write as _;
     let written = std::fs::OpenOptions::new()
@@ -849,19 +845,34 @@ fn measured(measure: &std::ffi::OsStr, lines: &str) {
     }
 }
 
-/// A line of the measure for each definition of a block
-/// (`luminus_elaboration::measure`): the file, the name, today's verdict,
-/// the core's, whether the checker admits the block the core froze, and
-/// where both stand whether the two frozen terms are the same.
+/// A line of the measure for each statement of a block in each order the
+/// core ran in (`luminus_elaboration::measure`), its fields apart by tabs:
+/// the file; where the statement begins, in bytes; its name; the order,
+/// `engine` or the seed it was drawn from; the steps of the core's run;
+/// what the elaborator of today says (that it stands, or the code and the
+/// place of its fault); what the core says; whether the checker admits
+/// the block the core froze; where both stand, whether the terms frozen by
+/// the two are the same; and in an order drawn, whether its terms are
+/// those of the engine's order.
 fn measure_lines(
     file: &str,
-    named: &dyn Fn(u32) -> String,
+    statement: &dyn Fn(u32) -> (String, u32),
     today: &dyn Fn(u32) -> Option<String>,
     measured: &[luminus_elaboration::Measured],
 ) -> String {
     use luminus_elaboration::CoreSaid;
+    let flat = |text: &str| text.replace(['\t', '\n'], " ");
+    let compared = |parts: &Option<Option<String>>| match parts {
+        None => "-".to_owned(),
+        Some(None) => "same".to_owned(),
+        Some(Some(at)) => format!("differ {}", flat(at)),
+    };
     let mut lines = String::new();
     for line in measured {
+        let (name, begins) = statement(line.statement);
+        let order = line
+            .seed
+            .map_or_else(|| "engine".to_owned(), |seed| format!("seed {seed}"));
         let today = today(line.statement).unwrap_or_else(|| "stands".to_owned());
         let core = match &line.core {
             CoreSaid::Stands => "stands".to_owned(),
@@ -870,21 +881,20 @@ fn measure_lines(
                 None => wrong.clone(),
             },
             CoreSaid::Apart(form) => format!("apart {form}"),
-            CoreSaid::Stopped(why) => format!("stopped {}", why.replace(['\t', '\n'], " ")),
+            CoreSaid::Bounded => "bounded".to_owned(),
+            CoreSaid::Panicked(said) => format!("panicked {}", flat(said)),
+            CoreSaid::Stopped(why) => format!("stopped {}", flat(why)),
         };
         let admitted = match &line.admitted {
             None => "-".to_owned(),
             Some(Ok(())) => "yes".to_owned(),
-            Some(Err(why)) => format!("no {}", why.replace(['\t', '\n'], " ")),
-        };
-        let parts = match &line.parts {
-            None => "-".to_owned(),
-            Some(None) => "same".to_owned(),
-            Some(Some(at)) => format!("differ {at}"),
+            Some(Err(why)) => format!("no {}", flat(why)),
         };
         lines.push_str(&format!(
-            "{file}\t{}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {parts}\n",
-            named(line.statement)
+            "{file}\t{begins}\t{name}\torder: {order}\tsteps: {}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {}\tengine's order: {}\n",
+            line.steps,
+            compared(&line.parts),
+            compared(&line.against_engine),
         ));
     }
     lines
@@ -908,8 +918,19 @@ fn check_file(
     let statements: Vec<_> = tree.statements().collect();
     // The measure of the elaborator's core against today's
     // (`scratchpad/kernel-on-machine/design.md`, The measure): the file
-    // each definition's line is written to.
+    // each definition's line is written to, and the seeds of the orders
+    // the core runs in beside the engine's, apart by commas.
     let measure = std::env::var_os("LUMINUS_ELABORATION");
+    let seeds: Vec<u64> = std::env::var("LUMINUS_ELABORATION_SEEDS")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|seed| !seed.trim().is_empty())
+        .map(|seed| {
+            seed.trim()
+                .parse()
+                .expect("LUMINUS_ELABORATION_SEEDS holds numbers apart by commas")
+        })
+        .collect();
     let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
@@ -962,8 +983,16 @@ fn check_file(
                 &block.statements,
                 (&names, program),
                 elaborated.block.as_ref(),
+                luminus_elaboration::Runs {
+                    steps: limits.steps,
+                    seeds: &seeds,
+                },
             );
-            let lines = measure_lines(sources.path(file), &|index| named(index).0, &today, &core);
+            let statement = |index: u32| {
+                let statement = statements[index as usize];
+                (named(index).0, statement.node_bytes(statement.root()).start)
+            };
+            let lines = measure_lines(sources.path(file), &statement, &today, &core);
             measured(measure, &lines);
         }
         if !elaborated.whole {

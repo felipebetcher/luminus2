@@ -6,8 +6,15 @@
 //! first node where they part is named. The language decides which is
 //! right; the measure only finds the place.
 //!
-//! Time: the run of the core, the check of the block it froze, and one
-//! walk of each pair of terms compared.
+//! The core runs in the engine's order and again in each order drawn
+//! from a seed: the engine's order changes no verdict by its theorems, so
+//! the verdict, the fault and its place, and the terms frozen must be the
+//! same in every order. A run is bounded in steps, and one that reaches
+//! the bound is said stopped, never taken as an answer. A run that panics
+//! is said so for its block and its order, and the other runs go on.
+//!
+//! Time: for each order, the run of the core, the check of the block it
+//! froze, and one walk of each pair of terms compared.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -36,8 +43,20 @@ pub enum CoreSaid {
     },
     /// A form no rule reads yet, by its name.
     Apart(&'static str),
+    /// The run reached its bound of steps with work left.
+    Bounded,
+    /// The core panicked, with what the panic said.
+    Panicked(String),
     /// The run ended for a reason of its own.
     Stopped(String),
+}
+
+/// How the core is run: its bound of steps, and the seeds of the orders
+/// it is run in again beside the engine's.
+#[derive(Clone, Copy, Debug)]
+pub struct Runs<'a> {
+    pub steps: u64,
+    pub seeds: &'a [u64],
 }
 
 /// What the measure says of one statement of a block.
@@ -45,6 +64,10 @@ pub enum CoreSaid {
 pub struct Measured {
     /// The statement, by its index among the statements of the file.
     pub statement: u32,
+    /// The seed of the order the core ran in; none for the engine's.
+    pub seed: Option<u64>,
+    /// The steps the core's run took.
+    pub steps: u64,
     pub core: CoreSaid,
     /// Whether the checker admits the block the core froze; none where
     /// the core froze none.
@@ -52,15 +75,22 @@ pub struct Measured {
     /// Where today's block and the core's both stand: none where the
     /// terms are the same, or the first node where they part.
     pub parts: Option<Option<String>>,
+    /// In an order drawn, where it and the engine's order both froze a
+    /// block: none where the terms are the same, or the first node where
+    /// they part.
+    pub against_engine: Option<Option<String>>,
 }
 
 /// The measure of the block of the statements `block` among `statements`,
-/// against today's frozen block, `today`, where it has one.
+/// against today's frozen block, `today`, where it has one: a line for
+/// each statement in the engine's order, then one for each in each order
+/// drawn from `runs.seeds`.
 pub fn measure(
     statements: &[Statement<'_>],
     block: &[u32],
     (names, program): (&Names, &Program),
     today: Option<&Arc<Block>>,
+    runs: Runs<'_>,
 ) -> Vec<Measured> {
     // The list each definition goes down by is found by a search the core
     // does not run yet: it is today's.
@@ -81,48 +111,117 @@ pub fn measure(
             .unwrap_or_default()
     };
     let frame = Frame::of(statements, block, &order);
-    let world = Elaborating::new(
-        World::in_work(&frame.block, Order::Any),
-        Syntax {
-            statements,
-            frame: &frame,
-            names,
-            program,
-        },
-    );
+    let syntax = Syntax {
+        statements,
+        frame: &frame,
+        names,
+        program,
+    };
+    let in_order = |seed| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            conducted(syntax, block, today, &order, runs.steps, seed)
+        }))
+        .unwrap_or_else(|panic| {
+            let said = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|said| (*said).to_owned()))
+                .unwrap_or_default();
+            let lines = block
+                .iter()
+                .map(|&statement| Measured {
+                    statement,
+                    seed,
+                    steps: 0,
+                    core: CoreSaid::Panicked(said.clone()),
+                    admitted: None,
+                    parts: None,
+                    against_engine: None,
+                })
+                .collect();
+            (lines, None)
+        })
+    };
+    let (mut lines, engine) = in_order(None);
+    for &seed in runs.seeds {
+        let (mut drawn, frozen) = in_order(Some(seed));
+        for line in &mut drawn {
+            line.against_engine = match (&engine, &frozen) {
+                (Some(engine), Some(frozen)) => Some(
+                    frame
+                        .members
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, laid)| laid.statement == line.statement)
+                        .find_map(|(index, _)| parted(engine, frozen, Member::of_index(index))),
+                ),
+                _ => None,
+            };
+        }
+        lines.append(&mut drawn);
+    }
+    lines
+}
+
+/// One run of the core over the block, in the order drawn from `seed` or
+/// the engine's: a line for each statement, and the block it froze.
+fn conducted(
+    syntax: Syntax<'_>,
+    block: &[u32],
+    today: Option<&Arc<Block>>,
+    order: &dyn Fn(u32) -> Vec<Measure>,
+    steps: u64,
+    seed: Option<u64>,
+) -> (Vec<Measured>, Option<Block>) {
+    let frame = syntax.frame;
+    let world = Elaborating::new(World::in_work(&frame.block, Order::Any), syntax);
     let question = block_question(Order::Any);
     let mut machine = Machine::conduct(language(), &world, &[asked(question)]);
-    let ending = machine.run(u64::MAX);
-    let stopped = |why: String| {
-        block
-            .iter()
-            .map(|&statement| Measured {
-                statement,
-                core: CoreSaid::Stopped(why.clone()),
-                admitted: None,
-                parts: None,
-            })
-            .collect()
+    if let Some(seed) = seed {
+        machine.draw_order(seed);
+    }
+    let ending = machine.run(steps);
+    let line = |statement, core| Measured {
+        statement,
+        seed,
+        steps: machine.steps_taken(),
+        core,
+        admitted: None,
+        parts: None,
+        against_engine: None,
     };
-    if matches!(ending, Ending::Faulted) {
-        return stopped(format!("{:?}", machine.fault()));
+    let stopped = |core: CoreSaid| {
+        let lines = block
+            .iter()
+            .map(|&statement| line(statement, core.clone()))
+            .collect();
+        (lines, None)
+    };
+    match ending {
+        Ending::Faulted => return stopped(CoreSaid::Stopped(format!("{:?}", machine.fault()))),
+        Ending::Stopped => return stopped(CoreSaid::Bounded),
+        Ending::Done => {}
     }
     let said = match machine.verdict(asked(question)) {
         Some(Ok(answer)) => world
             .world()
             .members_said(luminus_checker::Elaborated::of(answer))
             .to_vec(),
-        Some(Err(refusal)) => return stopped(said_of(refusal, None, &machine, &world).describe()),
-        None => return stopped(format!("{ending:?}")),
+        Some(Err(refusal)) => {
+            return stopped(CoreSaid::Stopped(
+                said_of(refusal, None, &machine, &world).describe(),
+            ));
+        }
+        None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
-    let frozen = freeze(&world, &frame, &order);
+    let frozen = freeze(&world, frame, order);
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
             (luminus_checker::Verdict::Admitted, _) => Ok(()),
             (_, described) => Err(described),
         });
-    block
+    let lines = block
         .iter()
         .map(|&statement| {
             let members: Vec<Member> = frame
@@ -153,13 +252,13 @@ pub fn measure(
                 _ => None,
             };
             Measured {
-                statement,
-                core,
                 admitted: admitted.clone(),
                 parts,
+                ..line(statement, core)
             }
         })
-        .collect()
+        .collect();
+    (lines, frozen)
 }
 
 impl CoreSaid {
@@ -363,18 +462,19 @@ fn freeze(
     builder.freeze().ok()
 }
 
-/// The first node where the declarations of `member` in today's block and
-/// the core's part, where they do.
-fn parted(today: &Block, core: &Block, member: Member) -> Option<String> {
-    let (Some(today_declared), Some(core_declared)) =
-        (today.declaration(member), core.declaration(member))
+/// The first node where the declarations of `member` in two blocks laid
+/// alike part, where they do: today's block and the core's, or the core's
+/// in two orders.
+fn parted(left: &Block, right: &Block, member: Member) -> Option<String> {
+    let (Some(left_declared), Some(right_declared)) =
+        (left.declaration(member), right.declaration(member))
     else {
         return Some(format!(
             "member {}: a declaration on one side",
             member.index()
         ));
     };
-    let pairs: Vec<(&str, Term, Term)> = match (today_declared, core_declared) {
+    let pairs: Vec<(&str, Term, Term)> = match (left_declared, right_declared) {
         (
             Declaration::Definition { type_: a, body: b },
             Declaration::Definition { type_: c, body: d },
@@ -392,30 +492,29 @@ fn parted(today: &Block, core: &Block, member: Member) -> Option<String> {
     };
     pairs.into_iter().find_map(|(what, a, b)| {
         compared(
-            today,
-            core,
+            (left, right),
             (a, b),
             &mut format!("member {}: {what}", member.index()),
         )
     })
 }
 
-/// The first node where `left` of `today` and `right` of `core` part,
-/// named by the path to it, where they do. Sites and names are no part of
-/// the comparison. A loop over a stack of the pairs still to compare,
-/// each with its path, so a deep term nests nothing.
+/// The first node where `left` of the first block and `right` of the
+/// second part, named by the path to it and the two heads there, where
+/// they do. Sites and names are no part of the comparison. A loop over a
+/// stack of the pairs still to compare, each with its path, so a deep
+/// term nests nothing.
 fn compared(
-    today: &Block,
-    core: &Block,
+    (first, second): (&Block, &Block),
     (left, right): (Term, Term),
     path: &str,
 ) -> Option<String> {
     let mut pending = vec![(left, right, path.to_owned())];
     while let Some((left, right, path)) = pending.pop() {
-        let (left_head, left_parts) = head(today, left);
-        let (right_head, right_parts) = head(core, right);
+        let (left_head, left_parts) = head(first, left);
+        let (right_head, right_parts) = head(second, right);
         if left_head != right_head || left_parts.len() != right_parts.len() {
-            return Some(format!("{path}: today {left_head}, the core {right_head}"));
+            return Some(format!("{path}: {left_head} against {right_head}"));
         }
         // The first part is compared first: pushed last.
         for (index, (left, right)) in left_parts.into_iter().zip(right_parts).enumerate().rev() {
