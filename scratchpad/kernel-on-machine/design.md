@@ -1225,23 +1225,16 @@ first mechanism of 8.4, `forms/entries.rs`).
   to, and every term written by reading it through, follows the order.
   `rename` copies a told hole's value into the solutions it writes
   (`hole_met`, and the reading through at a head in `renamed`), so the
-  first value reaches other holes too. The engine reads a hole at the
-  value it settles at (`settled_value`, Machine.v `Settled`): once
-  nothing in the space whose frame made it can move, it answers, as it
-  freezes a fact read whole, with the least by the language's order
-  (`Equation::before`) of the values the equations on its line hold
-  equal to the one the hole leads to. The place of the tell is not the
-  same in every order: an action stands at its first poster's place, and
-  an equation under the tell that came second. Two things are left for
-  the core: an order of solutions by what they hold (`Equate::before`
-  gives none yet), and the read through (`read_through`) done with
-  `settled_value`. Done so with an order of numbers before every other
-  value, the measure's differences go from 43 to 11; but 307 members
-  more are refused as `Undecided`. A space chooses its later items once
-  its body has answered, and freezes only where no choice is left, so a
-  settled read inside a body, beside defaults not chosen, is never
-  answered. Facts read whole have the same rule. Which of the two moves
-  is to decide.
+  first value reaches other holes too. A member's attempt now writes its
+  terms with each hole at the value it settles at (`settled_value`,
+  Machine.v `Settled`, `block.rs` `settled_through`): once nothing in the
+  attempt that made it can move, the least by `Equate::before`, an order
+  of solutions by what they hold (`unify.rs`, `content_order`), of the
+  values the equations on its line hold equal to the one it leads to,
+  each read where it leads. A body that waits only on such a read, or on
+  a fact read whole, gives nothing more before it, so its space chooses
+  its later items first and then freezes. A number's form, which writes
+  its type mid-run, still reads it as told.
 - **The place of a member's fault follows the order** (the other 8). A
   member that fails runs again in an attempt in the order of the source,
   and two things reach into that run from the order drawn:
@@ -1262,12 +1255,11 @@ first mechanism of 8.4, `forms/entries.rs`).
   Both are the engine's, and both hold now: an attempt in the order of
   the source takes no record made outside it (`memory.rs`), and every
   task stands at a place of its own, an equation under the tell that
-  made it, which the audit checks. Most ties were not two tasks but one
-  queued twice. With both, the steps of `view_of_a_type.lus`'s reruns
-  come in the same order of places in every order drawn, and the 8 still
-  place their faults at two nodes: what those steps read of the holes
-  made outside the rerun follows the order, as above, and so does which
-  hole `filled.first()` names.
+  made it, which the audit checks; the queue names live tasks only. With
+  both, the reruns took the same steps in every order and still placed
+  their faults apart: `Unify` placed a conflict at the first of the holes
+  it knows filled, kept in the order cells were numbered. It is placed
+  at the one whose node comes first in the source.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
