@@ -11,7 +11,12 @@
 //! - `oracle`: the kernel refuses on its own each block admitted with one
 //!   change that makes it wrong (`oracle/`);
 //! - `meetings`: a program rewritten so that a part of it passes through
-//!   one more feature is answered as it was (`meetings/`).
+//!   one more feature is answered as it was (`meetings/`);
+//! - `measure`: each program is checked as written and nothing more is
+//!   asked of it, so that `LUMINUS_ELABORATION` writes the measure of the
+//!   elaborator's core once for each definition
+//!   (`scratchpad/kernel-on-machine/measure.py`). It fails only where a
+//!   program cannot be read or the compiler panics.
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every
@@ -72,11 +77,12 @@ struct Nets {
     programs: bool,
     oracle: bool,
     meetings: bool,
+    measure: bool,
 }
 
 impl Nets {
     fn any(self) -> bool {
-        self.programs || self.oracle || self.meetings
+        self.programs || self.oracle || self.meetings || self.measure
     }
 }
 
@@ -133,6 +139,7 @@ fn main() -> ExitCode {
             "programs" => named.programs = true,
             "oracle" => named.oracle = true,
             "meetings" => named.meetings = true,
+            "measure" => named.measure = true,
             _ => unknown = Some(argument.clone()),
         }
         false
@@ -155,6 +162,7 @@ fn main() -> ExitCode {
         programs: taken == Tunings::All,
         oracle: taken == Tunings::All || oracle.asked(),
         meetings: meetings.asked(),
+        measure: false,
     };
     let nets = [named, asked]
         .into_iter()
@@ -163,6 +171,7 @@ fn main() -> ExitCode {
             programs: true,
             oracle: true,
             meetings: true,
+            measure: false,
         });
     if nets.meetings
         && let Err(how) = meetings.settle(&filters)
