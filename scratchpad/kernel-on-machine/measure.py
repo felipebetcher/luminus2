@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
 """The measure of the elaborator's core (design.md, The measure).
 
-    python3 -I scratchpad/kernel-on-machine/measure.py [--cap GB] [--jobs N]
-        [--seconds S] [--keep FILE] [FILTER]...
+    python3 -I scratchpad/kernel-on-machine/measure.py [--cap GB]
+        [--seconds S] [--jobs N] [--seeds A,B] [--keep FILE] [FILTER]...
 
-Runs the programs net with LUMINUS_ELABORATION set, one folder of tests/
-to a process, each process under a cap on its memory and its time. A
-folder whose process passes either is run again one program to a process,
-and a program that passes it alone is reported stopped: its definitions
-are left out of the table. A filter is a folder of tests/ or a program,
-as the net names it; with none, every folder but syntax/.
+Runs the net `measure` of the programs (`luminus_cli/tests/programs.rs`)
+with `LUMINUS_ELABORATION` set: each program is checked once as written,
+and the core runs beside today's elaborator on each block, in the
+engine's order and in an order drawn from each seed. The fields of a line
+are said at `measure_lines` (`luminus_cli/src/check.rs`).
 
-Each definition is counted once, by its first line (a file is checked
-again under each tuning). The table:
+One folder of tests/ runs to a process, each process under a cap on its
+memory and its time. A folder whose process passes either runs again one
+program to a process, and a program that passes it alone is reported
+stopped, with no line. A filter is a folder of tests/ or a program, as
+the net names it; with none, every folder but syntax/, whose programs
+are read and not checked.
 
-- the same: both stand, the checker admits the frozen block, the terms
-  are the same;
-- counted apart: the core met a form no rule reads (any verdict today);
-- refused by the core where today stands, with a fault / with no fault
-  (the core's run ended with no fault to name);
-- both stand, the terms part; frozen blocks the checker does not admit;
-- today refuses: the core at the same place, elsewhere, stands, or ends
-  with no fault.
+A definition is a statement, by its file and where it begins; one seen
+by several processes (a module of the library) is counted once. Its row
+is read off its line in the engine's order, and each definition falls in
+exactly one: a line whose fields fit no row stops the script. Then each
+order drawn is compared with the engine's: what the core says (its fault
+and its place), whether the checker admits what it froze, and the terms
+it froze. A difference is a finding: the core gives one verdict in every
+order.
 """
 
 import argparse
@@ -39,6 +42,27 @@ REPOSITORY = os.path.dirname(os.path.dirname(ROUND))
 COMPILER = os.path.join(REPOSITORY, "compiler")
 TESTS = os.path.join(REPOSITORY, "tests")
 
+FIELDS = ["file", "begins", "name", "order", "steps", "today", "core", "admitted", "terms",
+          "engine's order"]
+
+# The rows of the table, in the order printed. A definition's row is read
+# off its line in the engine's order by `row`.
+ROWS = [
+    "the same",
+    "counted apart",
+    "the core stopped at its bound of steps",
+    "the core ends with no verdict",
+    "the core panicked",
+    "today stands, the core refuses",
+    "both stand, the core froze no block",
+    "both stand, today froze no block",
+    "both stand, the checker refuses what the core froze",
+    "both stand, the terms part",
+    "today refuses, the core at the same place",
+    "today refuses, the core elsewhere",
+    "today refuses, the core stands",
+]
+
 
 def test_binary():
     """Builds the programs net and gives its path."""
@@ -54,7 +78,7 @@ def test_binary():
 
 
 def programs_under(directory, under=""):
-    """The programs as the net names them (`runner::collect`)."""
+    """The programs as the net names them (`runner::programs`)."""
     found = []
     for entry in sorted(os.listdir(directory)):
         path = os.path.join(directory, entry)
@@ -74,143 +98,236 @@ def resident_bytes(pid):
     return int(shown.stdout.strip() or 0) * 1024
 
 
-def run(binary, filter_, cap, seconds):
-    """Runs the net on one filter: its lines, the highest memory, and why
-    it was stopped, None where it ended."""
+def run(binary, filter_, seeds, cap, seconds):
+    """Runs the net on one filter: its lines, the highest memory seen, why
+    it was stopped (None where it ended), and what it wrote where it
+    failed."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
-    environment = dict(os.environ, LUMINUS_ELABORATION=lines_path, LUMINUS_THREADS="2")
-    process = subprocess.Popen(
-        [binary, "net=programs", filter_], cwd=COMPILER, env=environment,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    started, highest, stopped = time.monotonic(), 0, None
-    while process.poll() is None:
-        highest = max(highest, resident_bytes(process.pid))
-        if highest > cap:
-            stopped = f"past {cap >> 30} GB"
-        elif time.monotonic() - started > seconds:
-            stopped = f"past {seconds} s"
-        if stopped:
-            process.kill()
-            process.wait()
-            break
-        time.sleep(0.2)
+    environment = dict(os.environ, LUMINUS_ELABORATION=lines_path,
+                       LUMINUS_ELABORATION_SEEDS=",".join(map(str, seeds)), LUMINUS_THREADS="2")
+    with tempfile.TemporaryFile(mode="w+") as errors:
+        process = subprocess.Popen([binary, "net=measure", filter_], cwd=COMPILER,
+                                   env=environment, stdout=subprocess.DEVNULL, stderr=errors)
+        started, highest, stopped = time.monotonic(), 0, None
+        while process.poll() is None:
+            highest = max(highest, resident_bytes(process.pid))
+            if highest > cap:
+                stopped = f"past {cap / (1 << 30):g} GB"
+            elif time.monotonic() - started > seconds:
+                stopped = f"past {seconds} s"
+            if stopped:
+                process.kill()
+                process.wait()
+                break
+            time.sleep(0.1)
+        errors.seek(0)
+        failed = errors.read() if process.returncode not in (0, None) and not stopped else ""
     with open(lines_path, encoding="utf-8", errors="replace") as written:
         lines = written.read().splitlines()
     os.unlink(lines_path)
-    return lines, highest, stopped
+    return lines, highest, stopped, failed
 
 
-def measure(binary, filters, cap, seconds, jobs):
-    """Every line of the filters, and the programs stopped, each with why."""
+def measure(binary, filters, seeds, cap, seconds, jobs):
+    """Every line of the filters, the programs stopped, each with why, and
+    what the runs that failed wrote."""
     units = []
     for filter_ in filters:
         path = os.path.join(TESTS, filter_)
         program = not os.path.isdir(path) or os.path.isfile(os.path.join(path, "main.lus"))
-        units.append((filter_ if program else filter_ + "/", filter_, program))
-    lines, stopped = [], {}
+        units.append((filter_ if program else filter_.rstrip("/") + "/", filter_, program))
 
     def one(unit):
         filter_, name, program = unit
-        found, highest, why = run(binary, filter_, cap, seconds)
+        found, highest, why, failed = run(binary, filter_, seeds, cap, seconds)
         print(f"  {name}: {highest >> 20} MB" + (f", stopped {why}" if why else ""),
               file=sys.stderr, flush=True)
         if why is None:
-            return found, {}
+            return found, {}, [failed] if failed else []
         if program:
-            return [], {name: why}
-        alone = [(program_name, program_name, True)
-                 for program_name in programs_under(os.path.join(TESTS, name), name + "/")]
-        found, halted = [], {}
-        for result in ThreadPoolExecutor(1).map(one, alone):
-            found += result[0]
-            halted.update(result[1])
-        return found, halted
+            return [], {name: why}, []
+        alone = [(program_name, program_name, True) for program_name in
+                 programs_under(os.path.join(TESTS, name.rstrip("/")), name.rstrip("/") + "/")]
+        found, halted, failures = [], {}, []
+        for more, stopped, failed in map(one, alone):
+            found += more
+            halted.update(stopped)
+            failures += failed
+        return found, halted, failures
 
+    lines, stopped, failures = [], {}, []
     with ThreadPoolExecutor(jobs) as pool:
-        for found, halted in pool.map(one, units):
+        for found, halted, failed in pool.map(one, units):
             lines += found
             stopped.update(halted)
-    return lines, stopped
+            failures += failed
+    return lines, stopped, failures
 
 
-def tabulate(lines, stopped):
-    first = {}
-    for line in lines:
-        fields = line.split("\t")
-        if len(fields) != 6:
+def parse(line):
+    """A line as a dictionary of its fields; the file relative to the
+    repository."""
+    values = line.split("\t")
+    if len(values) != len(FIELDS):
+        raise ValueError(f"a line of {len(values)} fields: {line}")
+    said = {"file": os.path.relpath(os.path.normpath(values[0]), REPOSITORY),
+            "begins": int(values[1]), "name": values[2]}
+    for field, value in zip(FIELDS[3:], values[3:]):
+        label, _, value = value.partition(": ")
+        if label != field:
+            raise ValueError(f"the field {field} is written {label}: {line}")
+        said[field] = value
+    said["steps"] = int(said["steps"])
+    return said
+
+
+def place(verdict):
+    return verdict.split(" at ", 1)[1] if " at " in verdict else None
+
+
+def row(said):
+    """The row of a definition, by its line in the engine's order."""
+    today, core, admitted, terms = said["today"], said["core"], said["admitted"], said["terms"]
+    stands = today == "stands"
+    if core.startswith("apart "):
+        return "counted apart"
+    if core == "bounded":
+        return "the core stopped at its bound of steps"
+    if core.startswith("stopped "):
+        return "the core ends with no verdict"
+    if core.startswith("panicked "):
+        return "the core panicked"
+    if core != "stands":
+        if stands:
+            return "today stands, the core refuses"
+        same = place(today) is not None and place(today) == place(core)
+        return "today refuses, the core at the same place" if same \
+            else "today refuses, the core elsewhere"
+    if not stands:
+        return "today refuses, the core stands"
+    if admitted == "-":
+        return "both stand, the core froze no block"
+    if admitted.startswith("no "):
+        return "both stand, the checker refuses what the core froze"
+    if admitted != "yes":
+        raise ValueError(f"admitted is written {admitted}: {said}")
+    if terms == "-":
+        return "both stand, today froze no block"
+    if terms.startswith("differ "):
+        return "both stand, the terms part"
+    if terms != "same":
+        raise ValueError(f"terms are written {terms}: {said}")
+    return "the same"
+
+
+def kind(verdict):
+    """What a verdict of the core is compared by across orders: its fault
+    and its place, or that it stands, or the kind of its stop."""
+    for stop in ("stopped", "bounded", "panicked"):
+        if verdict.startswith(stop):
+            return stop
+    return verdict
+
+
+def differences(orders):
+    """How the orders drawn of one definition differ from the engine's:
+    a list of (seed, what differs). A panic is always one. Beside it, a
+    run stopped at its bound in one order and not in another is a stop,
+    not a difference of verdicts."""
+    engine = orders["engine"]
+    found = []
+    for order, said in orders.items():
+        if order == "engine":
             continue
-        file = os.path.relpath(os.path.normpath(fields[0]), REPOSITORY)
-        said = {field.split(": ", 1)[0]: field.split(": ", 1)[1] for field in fields[2:]}
-        first.setdefault((file, fields[1]), said)
+        if said["core"].startswith("panicked "):
+            found.append((order, "panicked: " + said["core"][len("panicked "):]))
+            continue
+        if "bounded" in (engine["core"], said["core"]):
+            continue
+        what = []
+        if kind(said["core"]) != kind(engine["core"]):
+            what.append(f"core {engine['core']} / {said['core']}")
+        if said["admitted"][:3] != engine["admitted"][:3]:
+            what.append(f"admitted {engine['admitted'][:60]} / {said['admitted'][:60]}")
+        against = said["engine's order"]
+        if against.startswith("differ "):
+            what.append("terms " + against[len("differ "):])
+        if what:
+            found.append((order, "; ".join(what)))
+    return found
+
+
+def tabulate(lines, stopped, failures, seeds):
+    definitions = {}
+    for line in lines:
+        said = parse(line)
+        orders = definitions.setdefault((said["file"], said["begins"]), {})
+        orders.setdefault(said["order"], said)
     rows = collections.Counter()
     apart, faults, ended = collections.Counter(), collections.Counter(), collections.Counter()
-    for said in first.values():
-        today, core = said["today"], said["core"]
-        if core.startswith("apart "):
-            rows["counted apart"] += 1
-            apart[core[len("apart "):]] += 1
-            continue
-        stands = today == "stands"
-        if core.startswith("stopped "):
-            rows["refused with no fault" if stands else "today refuses, the core with no fault"] += 1
-            ended[core.split(" ")[1]] += 1
-        elif core == "stands":
-            if not stands:
-                rows["today refuses, the core stands"] += 1
-            elif said["admitted"].startswith("no"):
-                rows["frozen blocks the checker does not admit"] += 1
-            elif said["terms"].startswith("differ"):
-                rows["both stand, the terms part"] += 1
-            else:
-                rows["the same"] += 1
-        elif stands:
-            rows["refused by the core where today stands, with a fault"] += 1
-            faults[core.split(" ")[0]] += 1
-        else:
-            place = lambda verdict: verdict.split(" at ", 1)[1] if " at " in verdict else None
-            same = place(today) is not None and place(today) == place(core)
-            rows["today refuses, the core at the same place" if same
-                 else "today refuses, the core elsewhere"] += 1
-    order = [
-        "the same", "counted apart",
-        "refused by the core where today stands, with a fault", "refused with no fault",
-        "both stand, the terms part", "frozen blocks the checker does not admit",
-        "today refuses, the core at the same place", "today refuses, the core elsewhere",
-        "today refuses, the core stands", "today refuses, the core with no fault",
-    ]
-    print(f"| definitions | {len(first)} |\n|---|---|")
-    for row in order:
-        print(f"| {row} | {rows[row]} |")
+    found, most_steps = [], []
+    for (file, begins), orders in sorted(definitions.items()):
+        if "engine" not in orders:
+            raise ValueError(f"no line in the engine's order: {file} at {begins}")
+        said = orders["engine"]
+        its_row = row(said)
+        rows[its_row] += 1
+        if its_row == "counted apart":
+            apart[said["core"][len("apart "):]] += 1
+        elif its_row == "today stands, the core refuses":
+            faults[said["core"].split(" ")[0]] += 1
+        elif its_row == "the core ends with no verdict":
+            ended[said["core"].split(" ")[1]] += 1
+        most_steps.append((max(o["steps"] for o in orders.values()), file, said["name"]))
+        for order, what in differences(orders):
+            found.append((file, begins, said["name"], order, what))
+    print(f"orders: the engine's, and drawn from the seeds {', '.join(map(str, seeds)) or 'none'}\n")
+    print(f"| definitions | {len(definitions)} |\n|---|---|")
+    for name in ROWS:
+        print(f"| {name} | {rows[name]} |")
+    assert sum(rows.values()) == len(definitions)
     print(f"\nprograms stopped: {len(stopped)}")
     for name, why in sorted(stopped.items()):
         print(f"- {name}: {why}")
+    if failures:
+        print(f"\nruns that failed: {len(failures)}")
+        for failed in failures:
+            print("  " + failed.strip().replace("\n", "\n  "))
+    print(f"\ndifferences between orders: {len(found)}")
+    for file, begins, name, order, what in found:
+        print(f"- {file} at {begins} ({name}), {order}: {what}")
     for title, counter in [("counted apart the most", apart),
                            ("the core's faults where today stands", faults),
-                           ("how a run with no fault ended", ended)]:
+                           ("how a run with no verdict ended", ended)]:
         print(f"\n{title}: " + ", ".join(f"{form} ({count})" for form, count in counter.most_common(12)))
+    most_steps.sort(reverse=True)
+    print("\nthe most steps: " + ", ".join(f"{name or '-'} in {file} ({steps})"
+                                         for steps, file, name in most_steps[:5]))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cap", type=float, default=4, help="memory of one process, in GB")
-    parser.add_argument("--seconds", type=int, default=900, help="time of one process")
-    parser.add_argument("--jobs", type=int, default=3, help="processes at once")
+    parser.add_argument("--seconds", type=int, default=600, help="time of one process")
+    parser.add_argument("--jobs", type=int, default=2, help="processes at once")
+    parser.add_argument("--seeds", default="7,1013",
+                        help="the seeds of the orders drawn, apart by commas")
     parser.add_argument("--keep", help="write every line of the measure to this file")
     parser.add_argument("filters", nargs="*")
     arguments = parser.parse_args()
+    seeds = [int(seed) for seed in arguments.seeds.split(",") if seed]
     filters = arguments.filters or [
         entry for entry in sorted(os.listdir(TESTS))
-        if os.path.isdir(os.path.join(TESTS, entry)) and entry not in ("syntax", "meetings")
+        if os.path.isdir(os.path.join(TESTS, entry)) and entry != "syntax"
     ]
     binary = test_binary()
-    lines, stopped = measure(binary, filters, int(arguments.cap * (1 << 30)),
-                             arguments.seconds, arguments.jobs)
+    lines, stopped, failures = measure(binary, filters, seeds, int(arguments.cap * (1 << 30)),
+                                       arguments.seconds, arguments.jobs)
     if arguments.keep:
         with open(arguments.keep, "w", encoding="utf-8") as kept:
             kept.write("\n".join(lines) + "\n")
-    tabulate(lines, stopped)
+    tabulate(lines, stopped, failures, seeds)
 
 
 main()
