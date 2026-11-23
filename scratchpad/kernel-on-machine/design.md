@@ -689,44 +689,71 @@ The section adds four:
     `luminus_rules`).
 14. Found by the first measure (`explore/core-first-program`), each a
     defect of the core that every form written on it would meet, so
-    each comes before the forms of 8.4. Left, and decided:
-    - **A conflict at a term written for a node has no place.** A fault
-      is placed at a node only where its term is a hole's mention. A
-      conflict a checker's rule meets on the term `NodeTerm` wrote for a
-      node names that term, and a term does not say its node: it is
-      interned by shape, so one term serves every node of that shape
-      (every mention of `two`). 138 of the 139 `Mismatch` of the programs
-      net name no node. The log of a conflict keeps the questions it was
-      asked under: from the task that failed, the question it works for,
-      its first asker and the question that one works for, out to the
-      attempt. The elaborator places the fault at the innermost question
-      of a hole that stands for a node. The questions stay shared by
-      shape; where a question was asked is the run's, kept beside it, as
-      Lean keeps the syntax it elaborates beside its terms (`withRef`).
-      In the order of the source the first asker of a shared question is
-      the earliest node that asks it, so the fault is the first in the
-      text. Carrying the hole in the question would share no question
-      between two nodes of one shape; asking each node's question in an
-      attempt of its own decides a hole made outside it, and waits for
-      ever.
+    each comes before the forms of 8.4. Built (`explore/core-task-14`):
+    - **A block's fact read whole told inside an attempt** is held in the
+      attempt's layer (below, A block's fact told inside an attempt).
+    - **A conflict is placed at the node that asked it.** A conflict a
+      checker's rule meets on the term `NodeTerm` wrote for a node names
+      that term, and a term does not say its node: it is interned by
+      shape, so one term serves every node of that shape (every mention
+      of `two`). The log of a conflict keeps the questions the task that
+      met it was asked under, innermost first, out to its block's
+      (`Machine::failed_under`); a task of an equation is asked under its
+      own question, then under the tell that made it. The elaborator
+      places the fault at the innermost question of a hole that stands
+      for a node (Faults). The questions stay shared by shape; where a
+      question was asked is the run's, kept beside it, as Lean keeps the
+      syntax it elaborates beside its terms (`withRef`). In the order of
+      the source the first asker of a shared question is the earliest
+      node that asks it, so the fault is the first in the text. Carrying
+      the hole in the question would share no question between two nodes
+      of one shape; asking each node's question in an attempt of its own
+      decides a hole made outside it, and waits for ever.
     - **Positivity runs at the block's end.** `names_declared` reads the
       block's definitions through their bodies, and a constructor's
       `Declare` sees only their `Signature`; reading `Body` there would
-      make a signature wait on a body of its own cycle. The language
-      makes the check over every type of a cycle, through the
-      definitions they call (`syntax.md`, Positivity), so it is one of
-      the block's analyses (The block), asked in `BlockEnds` once every
-      `Body` is told. Its fault, LUS5004, is placed at the field and is
-      the one error of the `type` whose constructor holds it.
-    - **The first conflict in the order of the source.** An attempt in
-      that order steps its earliest task. While that task waits on a fact
-      made outside the attempt (a member's `Signature`), no later task
-      steps: no task of the attempt tells such a fact before the attempt
-      is kept, so the wait ends, or the group is stuck as a whole and
-      that is its fault. A wait on a fact made inside the attempt lets
-      the next task step, as now, since a later task may be its teller.
+      make a signature wait on a body of its own cycle. So it is asked in
+      `BlockEnds` of each member that stood (`Positive`), once every
+      `Body` is told; `Declare` asks of a constructor only the class its
+      `type` states (`Constructed`). LUS5004 names the field by its place
+      among the constructor's fields, and the measure places it at the
+      field's node. A fault of the ends that names a member is the one
+      error of its statement: the core's block asks the ends again over
+      the members of the other statements.
+    - **The first conflict in the order of the source.** While the
+      earliest task of an attempt in that order waits on facts made
+      outside the attempt (a member's `Signature`), work outside steps
+      before any later task of it: no task of the attempt tells such a
+      fact before the attempt is kept, so the wait ends by work outside,
+      or the group is stuck as a whole and that is its fault. A later
+      task steps only where nothing outside can. A wait on a fact made
+      inside the attempt lets the next task step, since a later task may
+      be its teller.
     - **Every task works for the block of its space.** A stuck task is
-      logged under that block, as an equation task is now.
+      logged under that block (Machine.v `waited`, `block_around`).
+
+    Found while building it, and left:
+    - **A comparison that fits meets a hole and loses cumulativity.**
+      `fits` that meets a hole requires `Unify`, which compares as
+      `same` once the hole reads through. `Alias: Type = Kinds`, with
+      `Kinds = type { Make(value: Type) }`, is refused so: the body's
+      type is the mention of the member's type hole, so checking `Kinds`
+      against it unifies the hole with the sort of `Kinds`, one above
+      the site `Type` is written at, and the equation with `Type` fails.
+      The `Mismatch` of `levels/basics.lus` and `levels/variance.lus`
+      look like the same. The question is what a hole met by `fits`
+      is told: the term it meets, as Lean does where it has no
+      cumulativity; or, where the hole is bound already, the comparison
+      in the mode it was asked, once the hole reads through. The second
+      keeps a written type as written; it needs `Unify` to carry the mode
+      it was required in.
+    - **`Constructed` reads the class of each field where the block is
+      whole** (`whole_clock`), as positivity did: for a `proposition` or
+      `free` `type` whose field reads a definition of its own cycle, a
+      signature would wait on a body. Not met by the programs net.
+    - **Stuck on holes**: `inductive/indices.lus` (`two`) and
+      `levels/structures.lus` are refused as stuck on holes of the core,
+      with no fault.
 
 **Levels in the store that grows.** A level of a block is a site
 (`luminus_terms/src/levels.rs`).
@@ -827,26 +854,28 @@ crate.
   which is right; the line only finds the place.
 - A definition with a node no rule reads yet is counted apart.
 
-The programs net, run with the variable set, gives the table, each
-definition counted once (its first line). Of 5447 definitions, at
-`explore/core-defects` (at `explore/core-first-program` in brackets):
+The programs net (`net=programs`), run with the variable set, gives the
+table, each definition counted once (its first line). Of 5449
+definitions, at `explore/core-task-14` (at `explore/one-store`,
+6239b6c7, in brackets):
 
 | | |
 |---|---|
-| the same | 384 (331) |
-| counted apart | 4716 (4700) |
-| refused by the core where today stands | 293 (149) |
-| refused with no fault | 5 (207) |
-| both stand, the terms part | 2 (44) |
-| frozen blocks the checker does not admit | 47 (47) |
+| the same | 410 (387) |
+| counted apart | 4836 (4780) |
+| refused by the core where today stands | 167 (164) |
+| refused with no fault | 8 (96) |
+| both stand, the terms part | 2 (2) |
+| frozen blocks the checker does not admit | 5 (0) |
 
-Of those the core refuses where today stands, 143 are `Malformed`
-(mostly a call that leaves out a binder with a default) and 139
-`Mismatch`, 1 of them at a node (task 14). `explore/core-levels` alone
-left one frozen block not admitted (`Digit` of
-`tests/memory/layouts.lus`, `Unread(Function)`). Counted apart the
-most: a function read as its signature (2778), a definition with no
-written type (1575).
+Of those the core refuses where today stands, 147 are `Malformed`
+(mostly a call that leaves out a binder with a default), 9 `Mismatch`,
+each at a node, and 7 `ConstructorResult`. The 88 no longer refused with
+no fault waited on the levels a member's attempt told. The 5 frozen
+blocks not admitted are the `type`s of `inductive/positivity_errors.lus`
+the core now reaches and refuses with LUS5004 at today's place; the
+block it froze holds them. Counted apart the most: a function read as
+its signature (2778), a definition with no written type (1575).
 
 ### Nothing reads what is not known yet
 
