@@ -108,9 +108,10 @@ impl<'b> Elaborating<'b> {
                     .map_err(|_| at.fault(self, Wrong::Malformed))
             }
             Named::Own(member) => Ok(written.mention_at(Target::Own(member), None)),
-            Named::Imported(block, member) => {
-                Ok(written.mention(written.import(block, member), written_at(at)))
-            }
+            Named::Imported(block, member) => Ok(written.mention(
+                Target::Imported(written.import(block, member)),
+                written_at(at),
+            )),
         }
     }
 }

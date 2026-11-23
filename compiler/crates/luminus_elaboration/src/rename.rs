@@ -94,9 +94,9 @@ use crate::Elaborating;
 /// A hole pruned: a new hole over the variables of its scope that `scope`
 /// keeps, then over the arguments of its spine, one application, that
 /// `spine` keeps, as variables of its scope; the pruned hole told the new
-/// one, under a function for its spine where it has one. Its answer is the
-/// new hole. Interned in the world (`Elaborating`), with the rest of what
-/// is kept beside holes.
+/// one, under a function for its spine where it has one. The rule for
+/// `Unify` makes the new hole (`unify.rs`, `pruned`). Interned in the
+/// world (`Elaborating`), with the rest of what is kept beside holes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Prune(luminus_structures::Handle<Pruning>);
 
@@ -143,15 +143,6 @@ mod pruning {
         pub fn spine(&self) -> &[bool] {
             &self.spine
         }
-    }
-}
-
-impl luminus_rules::Value for Prune {
-    fn id(self) -> luminus_rules::ValueId {
-        self.0.id()
-    }
-    fn of(id: luminus_rules::ValueId) -> Prune {
-        Prune(luminus_structures::Handle::of(id))
     }
 }
 
@@ -327,9 +318,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             self.declaration_whole(global).await?,
             Some((Declaration::Former { .. }, _))
         );
-        let Target::Imported(import) = written.import(store.held(held), global.member) else {
-            return Ok(Err(Unrenamed::Unwritable));
-        };
+        let import = written.import(store.held(held), global.member);
         if !former {
             return self.renamed(value, inversion, inner).await;
         }

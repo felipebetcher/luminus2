@@ -243,7 +243,7 @@ fn constructor_of<'w, 'b>(
             if !names.may_write(program, block, constructor) {
                 return Err(at.fault(world, Wrong::NotExported));
             }
-            let target = written.import(block, constructor.member);
+            let target = Target::Imported(written.import(block, constructor.member));
             Ok((
                 written.mention(target, crate::forms::mentions::written_at(at)),
                 parameters,
