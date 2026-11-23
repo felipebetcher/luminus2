@@ -767,6 +767,38 @@ fn what_a_run_freezes_is_read_where_it_waits_and_by_each_copy() {
     );
 }
 
+/// What a function no caller hands a region reads of its world and
+/// freezes in the region of its run.
+#[waits]
+fn begun<'w>(world: &'w [u32], count: u32) -> u32 {
+    let region = luminus_rules::region().await;
+    let squares = Reading { region }.squares(count).await;
+    squares + world[0]
+}
+
+/// A call made before its run, the run's lifetime unknown where it is
+/// made: what an engine that lists the function begins.
+fn begin_made<'w, C: luminus_rules::Begins<'w, u32> + luminus_rules::HoldsNoRegion + 'w>(
+    kept: &'w Kept,
+    world: &'w [u32],
+    make: impl Fn(&'w [u32]) -> C,
+) -> (u32, Vec<u32>) {
+    let call = make(world);
+    finished(
+        kept,
+        drive(kept, (), u64::MAX, move |root| call.begin(root)),
+    )
+}
+
+#[test]
+fn a_call_made_before_its_run_begins_in_it_and_freezes_in_its_region() {
+    let kept = Kept::new();
+    let world = [7];
+    let (value, asked) = begin_made(&kept, &world, |world| begun(world, 3));
+    let squares = (0..3).map(|number| number * number * 11).sum::<u32>();
+    assert_eq!((value, asked), (squares + 7, vec![0, 1, 4]));
+}
+
 #[test]
 fn a_run_past_its_fuel_is_ended() {
     #[waits]

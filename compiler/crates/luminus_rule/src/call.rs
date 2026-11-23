@@ -4,13 +4,13 @@
 //! `fn f(RECEIVER, PARAMETERS) -> R { BODY }` becomes two functions:
 //!
 //! ```text
-//! fn f<'run, ..>(RECEIVER, PARAMETERS)
-//!     -> Call<for<'call> fn(S, Entry<'run, 'call>, A, Mark) -> Start<R>, S, A>
+//! fn f<..>(RECEIVER, PARAMETERS)
+//!     -> Call<for<'run, 'call> fn(S, Entry<'run, 'call>, A, Mark, Outlives<'run, M>) -> Start<R>, S, A, M>
 //! {
 //!     Call::new(plain_f, RECEIVER, (PARAMETERS,))
 //! }
 //!
-//! fn plain_f<'run, 'call, ..>(RECEIVER, entry: Entry<'run, 'call>, arguments: A, mark: Mark)
+//! fn plain_f<'run, 'call, ..>(RECEIVER, entry: Entry<'run, 'call>, arguments: A, mark: Mark, _: Outlives<'run, M>)
 //!     -> Start<R>
 //! {
 //!     let run = entry.open();
@@ -23,7 +23,8 @@
 //! nothing. `EXPRESSION.await` runs it. `run` is the run's token, which
 //! only the macro's code names: the identifier is hygienic
 //! (`Span::mixed_site`), so a body that writes `run` does not compile, and
-//! reaches the run through `self`.
+//! reaches the run through `self`, or its region through
+//! `luminus_rules::region()`.
 //!
 //! The plain function is a function and not a closure, so a call names
 //! no opaque type: a recursive call is a call like any other, whatever the
@@ -33,18 +34,23 @@
 //!
 //! What the lifetimes say:
 //!
-//! - `'run` is the run's, the same for every call of it. Each named
-//!   lifetime and type parameter of `f` outlives it: a frame may keep it.
-//!   So does `Self` where the receiver is taken by value, with the
-//!   lifetimes of its `impl`.
+//! - `'run` is the run's, the same for every call of it. The call's type
+//!   names no run: the plain function is a function for every `'run`, so
+//!   a call made before its run, as the engine makes the call of a rule,
+//!   is begun in it (`luminus_rules::Begins`). What a frame may keep must
+//!   outlive the run: each named lifetime and type parameter of `f`, and
+//!   `Self` where the receiver is taken by value, with the lifetimes of
+//!   its `impl`. They are `M`, and a call is awaited only in a run `M`
+//!   outlives: the plain function is handed that as `Outlives<'run, M>`,
+//!   whose type gives its body the bound.
 //! - `'call` is the call's own. The plain function is a function for
 //!   every `'call`, so no return type can name it, and the frame, which
 //!   lives for `'call`, keeps no borrow of a local of its caller.
 //! - A lifetime elided in a parameter is named (`'lent_` and the
-//!   parameter's name), with no bound: such a borrow may be of a local of
-//!   the caller, which no frame may keep, and the error that refuses it
-//!   names it. A lifetime hidden in a path cannot be named, so it is
-//!   refused (`elided_lifetimes_in_paths`).
+//!   parameter's name), and is not in `M`: such a borrow may be of a
+//!   local of the caller, which no frame may keep, and the error that
+//!   refuses it names it. A lifetime hidden in a path cannot be named, so
+//!   it is refused (`elided_lifetimes_in_paths`).
 //! - A lifetime elided in R is the one the elision rules give it, named.
 //!
 //! `impl Trait` in a parameter becomes a named type parameter, so that
@@ -57,7 +63,7 @@ use quote::{format_ident, quote};
 use syn::visit_mut::{self, VisitMut};
 use syn::{
     FnArg, GenericParam, Ident, ItemFn, Lifetime, Pat, ReturnType, Type, TypeParamBound,
-    WherePredicate, parse_quote,
+    parse_quote,
 };
 
 use crate::awaits::awaits_in_closures;
@@ -109,21 +115,21 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         || names_self(quote!(#block));
     let mut names = Lifetimes::new(sig.ident.span());
     types_of_impl_trait(&mut sig);
-    let mut generics = sig.generics.clone();
-    outlive_run(&mut generics, &run);
-    // A receiver taken by value is kept by the frame, with the lifetimes
-    // of its `impl`, which the function does not declare.
+    let generics = sig.generics.clone();
+    // What the frames keep that must outlive the run: each named lifetime
+    // and type parameter, and `Self` where the receiver is taken by value,
+    // with the lifetimes of its `impl`, which the function does not
+    // declare.
+    let mut outlives = outliving(&generics);
     if let Some(FnArg::Receiver(receiver)) = sig.inputs.first()
         && matches!(
             receiver.kind,
             syn::ReceiverKind::Value | syn::ReceiverKind::Typed(..)
         )
     {
-        generics
-            .make_where_clause()
-            .predicates
-            .push(parse_quote!(Self: #run));
+        outlives.push(parse_quote!(::std::marker::PhantomData<Self>));
     }
+    let outlives: Type = parse_quote!((#(#outlives,)*));
 
     // The receiver, and what the call keeps of it.
     let (receiver, kept): (TokenStream, Type) = match sig.inputs.first_mut() {
@@ -189,12 +195,13 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     let arguments_type = quote!((#(#argument_types,)*));
     let frame = Lifetime::new("'this_call", sig.ident.span());
 
-    // The call's generics: 'run, then the named lifetimes.
+    // The call's generics: the lifetimes named for it, then the
+    // writer's. The plain function's: `'run` first, which only its
+    // parameters name, so it is a function for every run.
     let mut called_generics = generics.clone();
     for lifetime in names.arguments.iter().rev() {
         called_generics.params.insert(0, parse_quote!(#lifetime));
     }
-    called_generics.params.insert(0, parse_quote!(#run));
     let mut plain_generics = generics;
     for lifetime in names.arguments.iter().chain([&frame]).rev() {
         plain_generics.params.insert(0, parse_quote!(#lifetime));
@@ -248,6 +255,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
             #entry_parameter,
             #arguments_name: #arguments_type,
             #mark: ::luminus_rules::Mark,
+            _: ::luminus_rules::Outlives<#run, #outlives>,
         ) -> ::luminus_rules::Start<#returns> #plain_where {
             #open_entry
             let (#(#argument_patterns,)*) = #arguments_name;
@@ -296,14 +304,16 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         #[allow(clippy::type_complexity)]
         #vis #constness #safety fn #ident #called_impl (#(#inputs),*)
             -> ::luminus_rules::Call<
-                for<#frame> fn(
+                for<#run, #frame> fn(
                     #kept,
                     ::luminus_rules::Entry<#run, #frame>,
                     #arguments_type,
                     ::luminus_rules::Mark,
+                    ::luminus_rules::Outlives<#run, #outlives>,
                 ) -> ::luminus_rules::Start<#returns>,
                 #kept,
                 #arguments_type,
+                #outlives,
             >
             #called_where
         {
@@ -478,49 +488,22 @@ fn types_of_impl_trait(sig: &mut syn::Signature) {
     }
 }
 
-/// Each lifetime and type parameter outlives `'run`: the bound is added
-/// where the writer bounds the parameter, in its `where` clause or in its
-/// declaration, so that its bounds stay in one place.
-fn outlive_run(generics: &mut syn::Generics, run: &Lifetime) {
-    let mut predicates = generics
-        .where_clause
-        .take()
-        .map(|clause| clause.predicates)
-        .unwrap_or_default();
-    for parameter in &mut generics.params {
-        match parameter {
+/// What a call of a function with `generics` keeps that must outlive its
+/// run: each lifetime, as a borrow of it, and each type parameter.
+fn outliving(generics: &syn::Generics) -> Vec<Type> {
+    generics
+        .params
+        .iter()
+        .filter_map(|parameter| match parameter {
             GenericParam::Lifetime(declared) => {
-                let in_clause = predicates.iter_mut().find_map(|predicate| match predicate {
-                    WherePredicate::Lifetime(bounded) if bounded.lifetime == declared.lifetime => {
-                        Some(bounded)
-                    }
-                    _ => None,
-                });
-                match in_clause {
-                    Some(bounded) => bounded.bounds.push(run.clone()),
-                    None => declared.bounds.push(run.clone()),
-                }
+                let lifetime = &declared.lifetime;
+                Some(parse_quote!(&#lifetime ()))
             }
             GenericParam::Type(declared) => {
                 let name = &declared.ident;
-                let in_clause = predicates.iter_mut().find_map(|predicate| match predicate {
-                    WherePredicate::Type(bounded)
-                        if matches!(&bounded.bounded_ty, Type::Path(path) if path.qself.is_none() && path.path.is_ident(name)) =>
-                    {
-                        Some(bounded)
-                    }
-                    _ => None,
-                });
-                let bound = TypeParamBound::Lifetime(run.clone());
-                match in_clause {
-                    Some(bounded) => bounded.bounds.push(bound),
-                    None => declared.bounds.push(bound),
-                }
+                Some(parse_quote!(::std::marker::PhantomData<#name>))
             }
-            GenericParam::Const(_) => {}
-        }
-    }
-    if !predicates.is_empty() {
-        generics.make_where_clause().predicates = predicates;
-    }
+            GenericParam::Const(_) => None,
+        })
+        .collect()
 }

@@ -1,7 +1,7 @@
 //! A cell kept in a frame across an `.await`: the copies of a paused run
 //! would see each other's changes through it.
 //! refused: changes behind a shared reference: it cannot be shared by rules, nor frozen by a run
-//! refused: required by a bound in `begin`
+//! refused: required by a bound in `luminus_rules::begin`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, ask, waits};

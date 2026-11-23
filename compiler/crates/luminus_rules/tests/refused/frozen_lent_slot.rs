@@ -3,7 +3,7 @@
 //! read it after. A frame keeps the borrow, and a frame is `Copy`, so it
 //! holds no `&mut`.
 //! refused: the trait bound `&mut &[u32]: Copy` is not satisfied
-//! refused: required by a bound in `begin`
+//! refused: required by a bound in `luminus_rules::begin`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Kept, Question, Region, Value, ValueId, ask, drive, waits};

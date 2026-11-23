@@ -1,7 +1,7 @@
 //! A `Vec` kept across an `.await`: a frame is `Copy`, and holds no owner.
 //! refused: the trait bound `Vec<u32>: Copy` is not satisfied
 //! refused: has type `Vec<u32>` which does not implement `Copy`
-//! refused: required by a bound in `begin`
+//! refused: required by a bound in `luminus_rules::begin`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, ask, waits};

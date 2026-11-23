@@ -411,30 +411,52 @@ pub trait Waitable<'run>: Sized {
 /// A call of a `#[waits]` function: its plain function, its receiver
 /// and its other arguments. It runs where it is awaited.
 ///
-/// The plain function is a function for every lifetime of the call's
-/// frame, so a call names no opaque type, and a recursive call is a call
-/// like any other.
+/// The plain function is a function for every lifetime of its run and of
+/// the call's frame, so a call names no opaque type and no run: a
+/// recursive call is a call like any other, and a call made before its
+/// run is begun in it (`Begins`). `M` is what the frames of the call keep
+/// that must outlive the run: the function's named lifetimes and type
+/// parameters, and `Self` where the receiver is taken by value. A call is
+/// awaited only in a run they outlive, and its plain function is handed
+/// that as `Outlives`.
 #[must_use = "a waiting call runs only where it is awaited"]
-pub struct Call<P, S, A> {
+pub struct Call<P, S, A, M> {
     plain: P,
     receiver: S,
     arguments: A,
+    outlives: PhantomData<fn() -> M>,
 }
 
-impl<P, S, A> Call<P, S, A> {
+impl<P: Copy, S: Copy, A: Copy, M> Clone for Call<P, S, A, M> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<P: Copy, S: Copy, A: Copy, M> Copy for Call<P, S, A, M> {}
+
+impl<P, S, A, M> Call<P, S, A, M> {
     #[doc(hidden)]
     pub fn new(plain: P, receiver: S, arguments: A) -> Self {
         Call {
             plain,
             receiver,
             arguments,
+            outlives: PhantomData,
         }
     }
 }
 
-impl<'run, T, P, S, A> Waitable<'run> for Call<P, S, A>
+/// What the plain function of a call is handed: that `M` outlives the run
+/// `'run`. Its type says it, so the body of the plain function knows it
+/// without a bound that would fix `'run` in the call's type; only a call
+/// awaited in such a run makes one.
+#[doc(hidden)]
+pub struct Outlives<'run, M>(PhantomData<fn(&'run ()) -> &'run ()>, PhantomData<&'run M>);
+
+impl<'run, T, P, S, A, M: 'run> Waitable<'run> for Call<P, S, A, M>
 where
-    P: for<'callee> FnOnce(S, Entry<'run, 'callee>, A, Mark) -> Start<T>,
+    P: for<'callee> FnOnce(S, Entry<'run, 'callee>, A, Mark, Outlives<'run, M>) -> Start<T>,
 {
     type Output = T;
 
@@ -447,7 +469,43 @@ where
             },
             self.arguments,
             mark,
+            Outlives(PhantomData, PhantomData),
         )
+    }
+}
+
+/// What may begin a run of any lifetime `'run` that `'outer` outlives: a
+/// call made before its run, as the engine makes the call of a rule and
+/// then drives it (`drive`).
+pub trait Begins<'outer, O> {
+    fn begin<'run>(self, root: Root<'run, 'outer>) -> Begun<O>;
+}
+
+impl<'outer, T, P, S, A, M: 'outer> Begins<'outer, T> for Call<P, S, A, M>
+where
+    P: for<'run, 'callee> FnOnce(S, Entry<'run, 'callee>, A, Mark, Outlives<'run, M>) -> Start<T>,
+{
+    fn begin<'run>(self, root: Root<'run, 'outer>) -> Begun<T> {
+        root.begin(self)
+    }
+}
+
+/// The region of the run it is awaited in (`region`).
+#[derive(Clone, Copy)]
+pub struct HereRegion;
+
+/// The region of the run it is awaited in: where a function the engine
+/// begins, which no caller hands a region, freezes what it keeps.
+pub fn region() -> HereRegion {
+    HereRegion
+}
+
+impl<'run> Waitable<'run> for HereRegion {
+    type Output = Region<'run>;
+
+    #[inline]
+    fn start_at(self, run: Run<'run, '_>, _: Mark) -> Start<Region<'run>> {
+        Start::Done(Region::new(run.thread))
     }
 }
 

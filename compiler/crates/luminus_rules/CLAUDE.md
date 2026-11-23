@@ -67,7 +67,10 @@ What a feature is written against, and all it sees of the engine:
   `Kept` (`Paused`), which `take_up` resumes with the reply, as often as
   it is copied. `drive` hands its `begin` the run's `Root` for every
   lifetime `'run`, so a run's lifetime is fresh and no caller chooses
-  it; the root gives the run's `Region` and begins its call. A frame is
+  it; the root gives the run's `Region` and begins its call. A call's
+  type names no run, so a call made before its run is begun in one
+  (`Begins`), and a function no caller hands a region reaches its run's
+  with `region()`. A frame is
   `Copy` and `Shareable` and lives for its call (`Frame`, `Run<'run,
   'frame>`), so it holds no owner, no cell and no borrow of a local.
   Between two `.await`s a body is plain Rust; what it keeps across one

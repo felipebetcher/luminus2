@@ -41,10 +41,10 @@ pub use requests::{
     require_that, symbol, tells, under, variable_type, variable_value,
 };
 pub use runs::{
-    Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, HELD_BUCKETS,
-    HoldsNoRegion, InRun, Mark, Paused, Pushed, Region, RegionMeasure, Root, Run, Spent, Start,
-    Waitable, Waiting, begin, drive, held_bucket, held_of_bucket, region_in_use, region_measure,
-    take_up, taken,
+    Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,
+    HELD_BUCKETS, HereRegion, HoldsNoRegion, InRun, Mark, Outlives, Paused, Pushed, Region,
+    RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting, begin, drive, held_bucket,
+    held_of_bucket, region, region_in_use, region_measure, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Order, Reply, Rule, ScopeChange, Uses, Verb};
