@@ -32,6 +32,7 @@ pub(crate) mod functions;
 pub(crate) mod matches;
 pub(crate) mod mentions;
 pub(crate) mod roles;
+pub(crate) mod tuples;
 pub(crate) mod types;
 
 /// The form of a node: its kind, and how it is read.
@@ -115,6 +116,7 @@ impl NodeForm {
             (K::Match, Read::Value) => TypeId::of::<matches::MatchForm>(),
             (K::Number, Read::Value) => TypeId::of::<roles::NumberForm>(),
             (K::Comparison, Read::Value) => TypeId::of::<roles::ComparisonForm>(),
+            (K::Binders, Read::Value) => TypeId::of::<tuples::TupleTypeForm>(),
             _ => TypeId::of::<UnwrittenForm>(),
         }
     }
@@ -152,6 +154,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<calls::Calls, _>(calls::listed)
         .feature::<matches::Matches, _>(matches::listed)
         .feature::<roles::Roles, _>(roles::listed)
+        .feature::<tuples::Tuples, _>(tuples::listed)
 }
 
 /// A form no function reads yet: refused with its name.
