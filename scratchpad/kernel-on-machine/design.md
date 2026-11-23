@@ -1212,7 +1212,7 @@ first mechanism of 8.4, `forms/entries.rs`).
   `.Reflexivity`'s binder left out, against `Equal(natural(high_u8),
   255)`, is told `natural(high_u8)` in one order and `255` in another,
   and freezing writes the first: 35 of the measure's differences between
-  orders, each a definition in one drawn order, freeze other terms in
+  orders, each a definition in one drawn order, froze other terms in
   another order. Which wait moves the second pair ahead is not found.
 - **Left: where a conflict of `Unify` stands** is the first hole it knows
   filled (`filled.first()`), and which holes it knows filled follows which
