@@ -19,8 +19,9 @@
 //! or refuses. No need is searched.
 //!
 //! A comparison that meets a hole whose head it did not read needs the
-//! two values it met there to be one (`holes.rs`): the rule requires the
-//! question `Unify` of each such pair, with all it was read under. The
+//! two values it met there to compare as it compared there (`holes.rs`):
+//! the rule requires the question `Unify` of each such pair, with all it
+//! was read under and the mode, `Fits` or `Same`. The
 //! checker gives `Unify` no rule: a block of finished terms never asks
 //! it, and whoever writes terms with holes answers it.
 //!
@@ -61,7 +62,7 @@ impl Feature for Conversion {}
 impl World<'_> {
     /// That `found` fits where `expected` is asked, at `context`: a
     /// computation its caller requires (`require_that`).
-    pub(crate) fn fits_where<'w>(
+    pub fn fits_where<'w>(
         &'w self,
         at: Asked,
         (context, found, expected): (Context, Valued, Valued),
@@ -80,11 +81,12 @@ impl World<'_> {
     }
 }
 
-/// That two values are one, read where a comparison met them, one at
-/// least a hole whose head it did not read (`holes.rs`): what a
-/// comparison that meets a hole requires.
+/// That two values compare as a comparison compared where it met them,
+/// one at least a hole whose head it did not read (`holes.rs`): what a
+/// comparison that meets a hole requires. Its mode is the comparison's
+/// there: where it is `Fits`, the left fits where the right is asked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Unify(Handle<(ReadUnder<(Valued, Valued)>, Member)>);
+pub struct Unify(Handle<(ReadUnder<(Valued, Valued)>, Member, Comparison)>);
 
 impl RuleValue for Unify {
     fn id(self) -> ValueId {
@@ -105,10 +107,15 @@ impl Question for Unify {
 }
 
 impl World<'_> {
-    /// That two values are one, read under all `pair` is read under,
-    /// where a question of `member` compared them.
-    pub(crate) fn unify(&self, pair: ReadUnder<(Valued, Valued)>, member: Member) -> Unify {
-        Unify(self.unifies.intern((pair, member)))
+    /// That two values compare as `comparison`, read under all `pair` is
+    /// read under, where a question of `member` compared them.
+    pub(crate) fn unify(
+        &self,
+        pair: ReadUnder<(Valued, Valued)>,
+        member: Member,
+        comparison: Comparison,
+    ) -> Unify {
+        Unify(self.unifies.intern((pair, member, comparison)))
     }
 
     /// The two values a `Unify` asks to be one, with all they are read
@@ -127,13 +134,19 @@ impl World<'_> {
     pub fn unify_member(&self, question: Unify) -> Member {
         self.unifies.get(question.0).1
     }
+
+    /// How the two values a `Unify` asks of compare.
+    pub fn unify_comparison(&self, question: Unify) -> Comparison {
+        self.unifies.get(question.0).2
+    }
 }
 
 /// The two sides of a `Unify`, `left` and `right`, where both have a head
 /// now, as they read with the holes known told read through: compared
-/// again as the comparison that required it compares, and what that needs
-/// is told and required as there. The pair as it was given would meet its
-/// hole again, and require this `Unify` again.
+/// again as the comparison that required it compared there, `Fits` or
+/// `Same`, and what that needs is told and required as there. The pair as
+/// it was given would meet its hole again, and require this `Unify`
+/// again.
 #[rule]
 pub fn unify_rigid<'w, 'b>(
     question: Unify,
@@ -142,6 +155,7 @@ pub fn unify_rigid<'w, 'b>(
 ) -> Result<(), Refusal> {
     let pair = world.unified(question);
     let member = world.unify_member(question);
+    let comparison = world.unify_comparison(question);
     let reader = Reader::of(world, pair);
     let compared = move |root: Root<'_, 'w>| {
         let region = root.region();
@@ -149,7 +163,7 @@ pub fn unify_rigid<'w, 'b>(
             reader.in_run(region),
             pair.depth,
             (left, right),
-            Comparison::Same,
+            comparison,
         ))
     };
     let (_, holds) = waited(None, Budget::new(), compared, world).await?;
@@ -166,8 +180,8 @@ pub fn unify_rigid<'w, 'b>(
         })?;
     tell(world.told_of(member, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {
-        if let Need::Unify(pair) = needs.read(&world.kept)[index] {
-            require(world.unify(pair, member), &[], ()).await;
+        if let Need::Unify(pair, comparison) = needs.read(&world.kept)[index] {
+            require(world.unify(pair, member, comparison), &[], ()).await;
         }
     }
     Ok(())
@@ -183,8 +197,8 @@ fn compare<'w, 'b>(
     let needs = compared(asked, (context, found, expected, comparison), world).await?;
     tell(world.told_of(asked.member, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {
-        if let Need::Unify(pair) = needs.read(&world.kept)[index] {
-            require(world.unify(pair, asked.member), &[], ()).await;
+        if let Need::Unify(pair, comparison) = needs.read(&world.kept)[index] {
+            require(world.unify(pair, asked.member, comparison), &[], ()).await;
         }
     }
     Ok(())

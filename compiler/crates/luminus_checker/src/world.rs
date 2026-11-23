@@ -40,7 +40,11 @@ pub struct World<'b> {
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
-    pub(crate) unifies: Interned<(crate::values::ReadUnder<(Value, Value)>, Member)>,
+    pub(crate) unifies: Interned<(
+        crate::values::ReadUnder<(Value, Value)>,
+        Member,
+        crate::convert::Comparison,
+    )>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
     pub(crate) solutions: Interned<crate::holes::Solution>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,

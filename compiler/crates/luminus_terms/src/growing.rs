@@ -34,7 +34,8 @@
 //! block (`levels.rs`). A site is made where a sort is written, and where
 //! a mention of a member of another block whose block has levels is
 //! (`sort`, `mention`), one for each place in the source written
-//! (`SourcePlace`); a site of another block read under one is a path of
+//! (`SourcePlace`), and for each unknown told a solution at levels of its
+//! own (`told_site`); a site of another block read under one is a path of
 //! the two, one site for each pair (`path`). What the store states of
 //! a site is its `OfSite`, as a builder's. Each import and each site is
 //! numbered by the place it was first made in, counted from zero: O(1),
@@ -85,6 +86,10 @@ pub struct GrowingTerms<U> {
     /// The site of the sort, and of the mention of each import, written
     /// at a place in the source, once one is made.
     written: Filled<(SourcePlace, Option<Import>), Site>,
+    /// The site of the sort, and of the mention of each import, an
+    /// unknown is told where its solution stands at levels of its own,
+    /// once one is made.
+    told: Filled<(U, Option<Import>), Site>,
 }
 
 /// A member of another block, by the address of its block.
@@ -128,6 +133,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             sites: Arena::by_place(),
             paths: Filled::new(),
             written: Filled::new(),
+            told: Filled::new(),
         }
     }
 
@@ -306,6 +312,22 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             mentioned,
         });
         self.written.fill((place, mentioned), site);
+        site
+    }
+
+    /// The site of the sort, or of the mention of `mentioned`, that
+    /// `unknown` is told at a level of its own: made the first time, as a
+    /// site written at a place in the source is, so a solution written
+    /// again stands at the same levels.
+    pub fn told_site(&self, unknown: U, mentioned: Option<Import>) -> Site {
+        if let Some(site) = self.told.get(&(unknown, mentioned)) {
+            return site;
+        }
+        let site = self.site(OfSite {
+            path: None,
+            mentioned,
+        });
+        self.told.fill((unknown, mentioned), site);
         site
     }
 

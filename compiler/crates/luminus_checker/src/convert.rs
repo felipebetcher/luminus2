@@ -18,8 +18,9 @@
 //!
 //! **Holes.** A comparison that requires (`Holes::Require`) opens each
 //! side no further than a hole at its head; where it meets one, it needs
-//! the two sides to be one (`Need::Unify`), which the rule that asked
-//! requires as `Unify`, and goes on: it solves nothing itself. A
+//! the two sides to compare as it compares there (`Need::Unify`), which
+//! the rule that asked requires as `Unify`, and goes on: it solves
+//! nothing itself. A
 //! comparison that tests (`Holes::Wait`) reads the hole's head and waits
 //! until the hole is told (`holes.rs`). Two calls are compared as
 //! written only where neither mentions a hole.
@@ -91,11 +92,11 @@ pub enum Need {
         right: Instance,
         kind: OneKind,
     },
-    /// That two values, one at least a hole whose head was not read, are
-    /// one where the comparison met them (`holes.rs`): each as it stands,
-    /// so that what is written of it keeps its folded form; the reader
-    /// opens it as the comparison did, by the clock it carries.
-    Unify(ReadUnder<(Value, Value)>),
+    /// That two values, one at least a hole whose head was not read,
+    /// compare as the comparison did where it met them (`holes.rs`): each
+    /// as it stands, so that what is written of it keeps its folded form;
+    /// the reader opens it as the comparison did, by the clock it carries.
+    Unify(ReadUnder<(Value, Value)>, Comparison),
 }
 
 /// What a comparison does with the facts about levels it meets.
@@ -255,7 +256,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 )
             };
             if at_hole(opened.0) || at_hole(opened.1) {
-                let need = Need::Unify(reader.under((left, right)));
+                let need = Need::Unify(reader.under((left, right)), comparison);
                 return Ok(Some(needs.with(need, &reader.world.kept)));
             }
         }

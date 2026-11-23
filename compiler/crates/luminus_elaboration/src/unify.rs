@@ -6,7 +6,11 @@
 //!   it stands. The checker reads it at its weak heads and says what to
 //!   do (`luminus_checker::unification`): a pattern `?a(x̄) = v` is solved
 //!   by the inversion of `x̄` and one walk of `v` as it stands, so a
-//!   mention stays a mention (`rename`); of two
+//!   mention stays a mention (`rename`); where the pair was met by `fits`,
+//!   that walk writes each level where `fits` allows more than `same` at
+//!   a site of the hole's own, the most general solution, and the pair is
+//!   then required to fit with the hole read through (`Again`), which
+//!   tells what that needs of the levels; of two
 //!   holes the one whose scope is deeper is solved. This rule tells the
 //!   hole, and is the one rule that tells a hole a term: a solution that
 //!   is another hole of the solved hole's scope is told as that hole. A
@@ -39,8 +43,8 @@
 //! O(the variables kept, each an inversion and a rename of its type).
 
 use luminus_checker::{
-    Prune, Solution, Solved, Unification, Unify, Wrong, pruned_scope, same_solutions, unification,
-    unify_rigid,
+    Comparison, Prune, Solution, Solved, Unification, Unify, Wrong, pruned_scope, same_solutions,
+    unification, unify_rigid,
 };
 use luminus_rules::{
     Cell, Equation, FactRef, Question, Refusal, Shape, Value as RuleValue, ValueId, fill,
@@ -166,29 +170,41 @@ fn unified<'w, 'b>(
                 let solution = solution_of(hole, (spine, type_, body), world)
                     .ok_or_else(|| conflict(question, Some(hole), world))?;
                 fill(hole, checker.solved(solution)).await;
+                // Told at levels of its own, the solution is required to
+                // fit as the pair asked.
+                if checker.unify_comparison(question) == Comparison::Fits {
+                    require(again_once_told(question, hole, told, world), &[], ()).await;
+                }
                 return Ok(());
             }
             Unification::Waits(holes) => {
                 for index in indices(0..holes.read(checker).len()) {
                     let waits_on = holes.read(checker)[index];
-                    let again = {
-                        let mut more = told.to_vec();
-                        if !more.contains(&waits_on) {
-                            more.push(waits_on);
-                        }
-                        // The holes read through are a set: kept in one
-                        // order, a set reached by two orders of telling
-                        // is one `Again`, read once.
-                        more.sort_by_key(|cell| cell.index());
-                        Again(world.agains.intern((question, waits_on, more.into())))
-                    };
-                    require(again, &[], ()).await;
+                    require(again_once_told(question, waits_on, told, world), &[], ()).await;
                 }
                 return Ok(());
             }
             Unification::Conflict { hole } => return Err(conflict(question, Some(hole), world)),
         }
     }
+}
+
+/// The `Again` of `question` once `waits_on` is told, the holes `told`
+/// read through besides it.
+fn again_once_told(
+    question: Unify,
+    waits_on: Cell,
+    told: &[Cell],
+    world: &Elaborating<'_>,
+) -> Again {
+    let mut more = told.to_vec();
+    if !more.contains(&waits_on) {
+        more.push(waits_on);
+    }
+    // The holes read through are a set: kept in one order, a set reached
+    // by two orders of telling is one `Again`, read once.
+    more.sort_by_key(|cell| cell.index());
+    Again(world.agains.intern((question, waits_on, more.into())))
 }
 
 /// The refusal of a pair that cannot be one: a conflict placed at its

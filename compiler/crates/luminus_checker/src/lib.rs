@@ -80,6 +80,7 @@ use crate::questions::{
 };
 use crate::table::LevelsTold;
 
+pub use crate::convert::Comparison;
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, Settled, levels_settled,
 };

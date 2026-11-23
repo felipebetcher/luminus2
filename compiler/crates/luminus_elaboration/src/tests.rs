@@ -61,6 +61,9 @@ enum Scenario {
     /// y)`: both sides have a head once `?f` is read through, and the
     /// pair compared as it then reads tells `?g` `x0`.
     RigidTold,
+    /// `Type` fits where `?t` is asked: `?t` is told `Type` at a level of
+    /// its own, at least the level of the `Type` that fits.
+    Fits,
 }
 
 impl RuleValue for Scenario {
@@ -78,6 +81,7 @@ impl RuleValue for Scenario {
             Scenario::SpineTold => 11,
             Scenario::PruneAgain => 12,
             Scenario::RigidTold => 13,
+            Scenario::Fits => 14,
         };
         word.id()
     }
@@ -96,7 +100,8 @@ impl RuleValue for Scenario {
             10 => Scenario::FlexibleTold,
             11 => Scenario::SpineTold,
             12 => Scenario::PruneAgain,
-            _ => Scenario::RigidTold,
+            13 => Scenario::RigidTold,
+            _ => Scenario::Fits,
         }
     }
 }
@@ -181,6 +186,22 @@ fn same<'w, 'b>(
     let left: Value = value_at(at, left, checker).await?;
     let right: Value = value_at(at.of_term(right, Source::Written), right, checker).await?;
     require_that(same_at(checker, at, (left, right))).await;
+    Ok(())
+}
+
+/// That `found`, written at `scope`, fits where `expected` is asked.
+#[rule]
+fn fits<'w, 'b>(
+    scope: Scope,
+    (found, expected): (Term, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = world.world();
+    let at = checker.asked_at(scope, found);
+    let found: Value = value_at(at, found, checker).await?;
+    let expected: Value =
+        value_at(at.of_term(expected, Source::Written), expected, checker).await?;
+    require_that(checker.fits_where(at, (at.context(), found, expected))).await;
     Ok(())
 }
 
@@ -358,6 +379,12 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
             let pair = written.tuple(&[mention(1, a, &[0]), variable(1, 0)]);
             same(one, (mention(1, a, &[0]), pair), world).await?;
         }
+        Scenario::Fits => {
+            let t = test_hole((closed, None), world).await?;
+            fits(closed, (sort, mention(0, t, &[])), world).await?;
+            let own = written.sort_at(None, Some(written.told_site(t, None)));
+            assert_eq!(told(t, world).await?, Solution::Scoped(own, closed));
+        }
         Scenario::Equate { apart } => {
             let a = test_hole((closed, None), world).await?;
             fill(a, checker.solved(Solution::Scoped(sort, closed))).await;
@@ -487,6 +514,11 @@ fn what_is_no_pattern_reads_through_every_hole_it_waited_on() {
 #[test]
 fn a_pair_read_again_with_both_heads_compares_as_it_then_reads() {
     assert_eq!(unified(Scenario::RigidTold), Some(Ok(0)));
+}
+
+#[test]
+fn a_hole_met_by_fits_is_told_its_most_general_solution() {
+    assert_eq!(unified(Scenario::Fits), Some(Ok(0)));
 }
 
 #[test]

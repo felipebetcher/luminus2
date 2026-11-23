@@ -39,6 +39,15 @@
 //!   mentions of its instance, and a mention of a member of another block
 //!   at the path of its own site, so the value written stands at the
 //!   levels it was read at.
+//! - **A pair met by `fits`** is solved by its most general solution
+//!   (`widened`): each level where `fits` allows more than `same` is
+//!   written at a site of the solved hole's own, and the rule for `Unify`
+//!   then requires the pair to fit. `fits` allows more at a sort's level,
+//!   down the result of a function type, and at the covariant levels of a
+//!   `type` mentioned (`convert.rs`, `heads`). It also allows a sort of
+//!   another class, and an array where the list of its cells is asked;
+//!   neither has a most general solution among terms, so the solution
+//!   keeps the class and the head of the term met.
 //! - A form no term of the store that grows writes, or one this rule does
 //!   not write yet, is refused (`Unrenamed::Unwritable`): a `cast`, a
 //!   join point, a move, an array of one item repeated, a proof the
@@ -54,8 +63,11 @@
 //! the nodes written.
 
 use luminus_rules::{Array, Cell, waits};
-use luminus_terms::{Binder, Default, Form, Kind, Kinded, Site, Target, Term, Unwritten};
+use luminus_terms::{
+    Binder, Declaration, Default, Form, Kind, Kinded, Site, Target, Term, Unwritten,
+};
 
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::holes::Holes;
 use crate::sources::Frozen;
@@ -202,6 +214,74 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.renamed(value, inversion, 0).await
     }
 
+    /// `value` written under the binders of the solution `inversion` is
+    /// for, each level where `fits` allows more than `same` made new: the
+    /// most general solution of a hole met by `fits` (`widened_at`).
+    #[waits]
+    pub(crate) fn widened(self, value: Value, inversion: Inversion<'w>) -> Result<Renamed, Wrong> {
+        self.widened_at(value, inversion, 0).await
+    }
+
+    /// `value` written `inner` binders inside the solution, at a new level
+    /// where `fits` compares it by its level (`convert.rs`, `heads`): a
+    /// sort at a site of its own, a function type whose result is so
+    /// written, and a `type` of another block mentioned at a site of its
+    /// own. The site is the solved hole's (`GrowingTerms::told_site`), so
+    /// a solution written again stands at the same levels; a walk reaches
+    /// one such place at most, down the results of function types.
+    /// Anything else is written as `renamed` writes it. A sort keeps its
+    /// class, which no term leaves open.
+    #[waits]
+    fn widened_at(
+        self,
+        value: Value,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Renamed, Wrong> {
+        let opened = self.opened_through(value, inversion.told).await?;
+        let store = self.store();
+        let written = &store.written;
+        let (global, held, arguments) = match store.node(opened) {
+            Node::Sort { class, .. } => {
+                let site = written.told_site(inversion.solved, None);
+                return Ok(Ok(written.sort_at(class, Some(site))));
+            }
+            Node::FunctionType { kind, closure } => {
+                return self
+                    .binding(closure, Kinded::Is(kind), inversion, inner, true)
+                    .await;
+            }
+            Node::Rigid {
+                global, arguments, ..
+            } => match global.source {
+                crate::values::Source::Imported(held) if store.held(held).has_levels() => {
+                    (global, held, arguments)
+                }
+                _ => return self.renamed(value, inversion, inner).await,
+            },
+            _ => return self.renamed(value, inversion, inner).await,
+        };
+        let former = matches!(
+            self.declaration_whole(global).await?,
+            Some((Declaration::Former { .. }, _))
+        );
+        let Target::Imported(import) = written.import(store.held(held), global.member) else {
+            return Ok(Err(Unrenamed::Unwritable));
+        };
+        if !former {
+            return self.renamed(value, inversion, inner).await;
+        }
+        let site = written.told_site(inversion.solved, Some(import));
+        let mention = written.mention_at(Target::Imported(import), Some(site));
+        Ok(match store.list(arguments) {
+            [] => Ok(mention),
+            arguments => match self.each(arguments, inversion, inner).await? {
+                Ok(arguments) => Ok(written.application(mention, arguments.read(self.world))),
+                Err(unrenamed) => Err(unrenamed),
+            },
+        })
+    }
+
     /// `value` written `inner` binders inside the solution, as it stands,
     /// or, where that meets a conflict, unfolded at its head.
     #[waits]
@@ -240,7 +320,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             },
             Node::FunctionType { kind, closure } | Node::Function { kind, closure } => {
                 return self
-                    .binding(closure, Kinded::Is(kind), inversion, inner)
+                    .binding(closure, Kinded::Is(kind), inversion, inner, false)
                     .await;
             }
             Node::TupleType(closure) => {
@@ -250,6 +330,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         Kinded::Is(luminus_terms::Kind::Runs),
                         inversion,
                         inner,
+                        false,
                     )
                     .await;
             }
@@ -300,7 +381,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                             return Ok(Err(Unrenamed::Occurs));
                         }
                         match self
-                            .binding(closure, Kinded::Waits(cell), inversion, inner)
+                            .binding(closure, Kinded::Waits(cell), inversion, inner, false)
                             .await?
                         {
                             Ok(term) => term,
@@ -364,7 +445,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The form of `closure`, a function type, a function or a tuple
     /// type, of `kind`, written: each binder's type and default read under
     /// new variables for the binders before it, and what stands inside
-    /// under one for each.
+    /// under one for each, `widened` where `widened` says.
     #[waits]
     fn binding(
         self,
@@ -372,6 +453,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         kind: Kinded<Cell>,
         inversion: Inversion<'w>,
         inner: u32,
+        widened: bool,
     ) -> Result<Renamed, Wrong> {
         let store = self.store();
         let written = &store.written;
@@ -423,7 +505,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let value = self
                     .evaluate(closure.source, closure.instance, environment, inside)
                     .await?;
-                match self.renamed(value, inversion, inner).await? {
+                let inside = match widened {
+                    true => self.widened_at(value, inversion, inner).await?,
+                    false => self.renamed(value, inversion, inner).await?,
+                };
+                match inside {
                     Ok(inside) => Some(inside),
                     Err(unrenamed) => return Ok(Err(unrenamed)),
                 }
@@ -886,11 +972,16 @@ pub fn unification<'w, 'b>(
     world: &'w crate::World<'b>,
 ) -> Result<Unification, luminus_rules::Refusal> {
     let pair = world.unified(question);
+    let comparison = world.unify_comparison(question);
     let reader = Reader::of(world, pair);
     let sides = pair.subject;
     let step = move |root: luminus_rules::Root<'_, 'w>| {
         let region = root.region();
-        root.begin(reader.in_run(region).unification_of(sides, told))
+        root.begin(
+            reader
+                .in_run(region)
+                .unification_of(sides, told, comparison),
+        )
     };
     let (_, said) =
         crate::waiting::waited(None, crate::waiting::Budget::new(), step, world).await?;
@@ -907,6 +998,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         (written_left, written_right): (Value, Value),
         told: &'w [Cell],
+        comparison: Comparison,
     ) -> Result<Unification, Wrong> {
         let left = self.opened_through(written_left, told).await?;
         let right = self.opened_through(written_right, told).await?;
@@ -925,14 +1017,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                     false => ((one, right), (other, left)),
                 };
                 match self.pattern(first.0).is_some() {
-                    true => self.solve(first.0, first.1, told).await,
-                    false => self.solve(second.0, second.1, told).await,
+                    true => self.solve(first.0, first.1, told, comparison).await,
+                    false => self.solve(second.0, second.1, told, comparison).await,
                 }
             }
             // The side solved for is renamed as it was given, so that a
             // mention stays a mention where nothing below it must open.
-            (Some(one), None) => self.solve(one, written_right, told).await,
-            (None, Some(other)) => self.solve(other, written_left, told).await,
+            (Some(one), None) => self.solve(one, written_right, told, comparison).await,
+            (None, Some(other)) => self.solve(other, written_left, told, comparison).await,
             (None, None) => Ok(match (store.node(left), store.node(right)) {
                 (
                     Node::Waits {
@@ -976,7 +1068,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The flexible side `side` solved as `value`, the holes `told` read
     /// through.
     #[waits]
-    fn solve(self, side: Flexible, value: Value, told: &'w [Cell]) -> Result<Unification, Wrong> {
+    fn solve(
+        self,
+        side: Flexible,
+        value: Value,
+        told: &'w [Cell],
+        comparison: Comparison,
+    ) -> Result<Unification, Wrong> {
         let Some((values, scope)) = self.spine_through(side, told).await? else {
             return Ok(self.waits(side.cell, &[]));
         };
@@ -986,7 +1084,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(self.waits(side.cell, values));
         };
         let inversion = Inversion { told, ..inversion };
-        let body = match self.rename(value, inversion).await? {
+        let renamed = match comparison {
+            Comparison::Fits => self.widened(value, inversion).await?,
+            Comparison::Same => self.rename(value, inversion).await?,
+        };
+        let body = match renamed {
             Ok(body) => body,
             Err(Unrenamed::Waits { cell, scope }) => {
                 let met = self.store().environment_values(scope);
