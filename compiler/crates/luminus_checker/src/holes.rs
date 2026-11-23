@@ -301,8 +301,9 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Acting, Action, Cell, Fact, Feature, Join, Question, Refusal, Rules, Value as RuleValue,
-        ValueId, ask, asked, fill, final_value, hole, owned, post, region, require, tells, waits,
+        Acting, Action, Cell, Fact, Feature, Half, Join, Question, Refusal, Rules,
+        Value as RuleValue, ValueId, ask, asked, fill, final_value, hole, owned, post, region,
+        require, tells, waits,
     };
     use luminus_structures::Handle;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
@@ -333,12 +334,12 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
     struct Valued(Value);
 
-    impl RuleValue for Valued {
-        fn id(self) -> ValueId {
-            self.0.0.id()
+    impl Half for Valued {
+        fn half(self) -> u32 {
+            self.0.0.half()
         }
-        fn of(id: ValueId) -> Valued {
-            Valued(Value(Handle::of(id)))
+        fn of_half(half: u32) -> Valued {
+            Valued(Value(Handle::of_half(half)))
         }
     }
 

@@ -52,32 +52,52 @@ impl Value for u64 {
     }
 }
 
-impl Value for u32 {
+/// A value whose word is 32 bits: a half of a pair. Its type says so
+/// once, here, and is a `Value` by it; a value of a wider word, a `Cell`,
+/// a `u64` or a pair, is no half, so a pair of it does not compile.
+///
+/// ```compile_fail,E0599
+/// # use luminus_rules::{Cell, CellKind, Value};
+/// let _ = (Cell::new(1, CellKind::Hole), 2u32).id();
+/// ```
+pub trait Half: Copy + Eq + Hash + 'static {
+    fn half(self) -> u32;
+    fn of_half(half: u32) -> Self;
+}
+
+impl<T: Half> Value for T {
     fn id(self) -> ValueId {
         ValueId {
-            word: u64::from(self),
+            word: u64::from(self.half()),
         }
     }
-    fn of(id: ValueId) -> u32 {
-        u32::try_from(id.word).expect("a u32 was given")
+    fn of(id: ValueId) -> T {
+        T::of_half(u32::try_from(id.word).expect("the word a half gave"))
     }
 }
 
-impl Value for () {
-    fn id(self) -> ValueId {
-        ValueId { word: 0 }
+impl Half for u32 {
+    fn half(self) -> u32 {
+        self
     }
-    fn of(_: ValueId) {}
+    fn of_half(half: u32) -> u32 {
+        half
+    }
 }
 
-impl Value for bool {
-    fn id(self) -> ValueId {
-        ValueId {
-            word: u64::from(self),
-        }
+impl Half for () {
+    fn half(self) -> u32 {
+        0
     }
-    fn of(id: ValueId) -> bool {
-        id.word != 0
+    fn of_half(_: u32) {}
+}
+
+impl Half for bool {
+    fn half(self) -> u32 {
+        u32::from(self)
+    }
+    fn of_half(half: u32) -> bool {
+        half != 0
     }
 }
 
@@ -87,55 +107,45 @@ impl Value for bool {
     clippy::disallowed_methods,
     reason = "the crossing of a handle to the engine"
 )]
-impl<T: 'static> Value for Option<Handle<T>> {
+impl<T: 'static> Half for Option<Handle<T>> {
+    fn half(self) -> u32 {
+        self.map_or(0, Handle::word)
+    }
+    fn of_half(half: u32) -> Option<Handle<T>> {
+        Handle::from_word(half)
+    }
+}
+
+impl<T: 'static> Half for Handle<T> {
+    fn half(self) -> u32 {
+        Some(self).half()
+    }
+    fn of_half(half: u32) -> Handle<T> {
+        Option::of_half(half).expect("a handle was given")
+    }
+}
+
+impl<T: 'static> Half for InternedSet<T> {
+    fn half(self) -> u32 {
+        self.root().half()
+    }
+    fn of_half(half: u32) -> InternedSet<T> {
+        InternedSet::of_root(Option::of_half(half))
+    }
+}
+
+/// Two halves, in one word: the first in the low half.
+impl<A: Half, B: Half> Value for (A, B) {
     fn id(self) -> ValueId {
         ValueId {
-            word: self.map_or(0, |handle| u64::from(handle.word())),
-        }
-    }
-    fn of(id: ValueId) -> Option<Handle<T>> {
-        Handle::from_word(u32::try_from(id.word).expect("a handle was given"))
-    }
-}
-
-impl<T: 'static> Value for Handle<T> {
-    fn id(self) -> ValueId {
-        Some(self).id()
-    }
-    fn of(id: ValueId) -> Handle<T> {
-        Option::of(id).expect("a handle was given")
-    }
-}
-
-impl<T: 'static> Value for InternedSet<T> {
-    fn id(self) -> ValueId {
-        self.root().id()
-    }
-    fn of(id: ValueId) -> InternedSet<T> {
-        InternedSet::of_root(Option::of(id))
-    }
-}
-
-/// Two values, each of a word of 32 bits: the first in the low half.
-impl<A: Value, B: Value> Value for (A, B) {
-    fn id(self) -> ValueId {
-        let (low, high) = (self.0.id().word, self.1.id().word);
-        assert!(
-            low >> 32 == 0 && high >> 32 == 0,
-            "each value of a pair is a word of 32 bits"
-        );
-        ValueId {
-            word: low | high << 32,
+            word: u64::from(self.0.half()) | u64::from(self.1.half()) << 32,
         }
     }
     fn of(id: ValueId) -> (A, B) {
+        let (low, high) = (id.word & 0xffff_ffff, id.word >> 32);
         (
-            A::of(ValueId {
-                word: id.word & 0xffff_ffff,
-            }),
-            B::of(ValueId {
-                word: id.word >> 32,
-            }),
+            A::of_half(u32::try_from(low).expect("a half")),
+            B::of_half(u32::try_from(high).expect("a half")),
         )
     }
 }

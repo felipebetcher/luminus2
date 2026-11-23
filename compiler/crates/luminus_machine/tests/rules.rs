@@ -4,9 +4,10 @@
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Acting, Cell, Kept, Question, Refusal, Rules, ScopeChange, Stage, Value, ValueId, ask, asked,
-    attempt, fill, final_value, hole, require, under, variable_type, waits,
+    Acting, Cell, Half, Kept, Question, Refusal, Rules, ScopeChange, Stage, Value, ValueId, ask,
+    asked, attempt, fill, final_value, hole, require, under, variable_type, waits,
 };
+use luminus_structures::{Id, Interner};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Base(u32);
@@ -358,22 +359,37 @@ fn an_answer_is_not_taken_where_a_question_it_entered_is_open() {
     assert_eq!(verdicts[1], verdicts[0], "the answer kept or not");
 }
 
+/// A type of the tests wider than a word, a half as the test interns it,
+/// in one interner of its own for the thread.
+macro_rules! interned {
+    ($type:ident) => {
+        impl $type {
+            fn interned<R>(read: impl FnOnce(&mut Interner<$type>) -> R) -> R {
+                thread_local! {
+                    static INTERNED: std::cell::RefCell<Interner<$type>> =
+                        std::cell::RefCell::new(Interner::new());
+                }
+                INTERNED.with_borrow_mut(read)
+            }
+        }
+        impl Half for $type {
+            fn half(self) -> u32 {
+                $type::interned(|interned| interned.intern(self).word())
+            }
+            fn of_half(half: u32) -> $type {
+                $type::interned(|interned| *interned.get(Id::from_word(half).expect("interned")))
+            }
+        }
+    };
+}
+
 /// Two holes, as one question.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Holes {
     h: Cell,
     g: Cell,
 }
-
-impl Value for Holes {
-    fn id(self) -> ValueId {
-        (self.g, self.h).id()
-    }
-    fn of(id: ValueId) -> Holes {
-        let (g, h) = <(Cell, Cell)>::of(id);
-        Holes { h, g }
-    }
-}
+interned!(Holes);
 
 macro_rules! on_holes {
     ($type:ident) => {
@@ -979,8 +995,19 @@ fn an_action_posted_here_or_around_runs_no_more() {
 fn describes_and_fails(_: &Kept) -> Result<u32, Refusal> {
     let cell = hole(Acting::raw(), 9u32).await;
     let read: Option<u32> = luminus_rules::description(cell).await;
-    Err(luminus_rules::refusal((cell, read.unwrap_or(0))))
+    Err(luminus_rules::refusal(Described {
+        cell,
+        read: read.unwrap_or(0),
+    }))
 }
+
+/// A hole, and the description read of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Described {
+    cell: Cell,
+    read: u32,
+}
+interned!(Described);
 
 /// A hole made with its description, and one made in an attempt that
 /// fails: outside it, the first's description is read, and the second's
@@ -993,7 +1020,10 @@ fn descriptions<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
     else {
         return Ok(0);
     };
-    let (inner, read_inside) = <(Cell, u32)>::of(failed);
+    let Described {
+        cell: inner,
+        read: read_inside,
+    } = Described::of(failed);
     let outside: Option<u32> = luminus_rules::description(outer).await;
     let gone: Option<u32> = luminus_rules::description(inner).await;
     Ok(read_inside * 100 + outside.unwrap_or(0) * 10 + gone.map_or(0, |_| 1))

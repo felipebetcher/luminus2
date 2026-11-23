@@ -54,7 +54,7 @@ pub use runs::{
     RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting, begin, drive, held_bucket,
     held_of_bucket, region, region_in_use, region_measure, take_up, taken,
 };
-pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
+pub use values::{Answer, Cell, CellKind, Half, Reason, Refusal, Value, ValueId};
 pub use verbs::{
     Acting, Asked, Asking, FactRef, Order, Owned, Reply, Rule, ScopeChange, Told, Uses, Verb,
 };

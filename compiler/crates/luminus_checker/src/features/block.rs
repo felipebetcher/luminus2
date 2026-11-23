@@ -19,8 +19,8 @@
 //! from it, or the fault that refuses it, is the block's answer.
 
 use luminus_rules::{
-    Array, Feature, Order, Question, Refusal, Value, ValueId, ask, final_value, indices, owned,
-    region, waits,
+    Array, Feature, Half, Order, Question, Refusal, Value, ValueId, ask, final_value, indices,
+    owned, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member};
@@ -76,12 +76,12 @@ impl Question for AdmitBlock {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ElaborateBlock(pub Order);
 
-impl Value for ElaborateBlock {
-    fn id(self) -> ValueId {
-        (self.0 == Order::Source).id()
+impl Half for ElaborateBlock {
+    fn half(self) -> u32 {
+        (self.0 == Order::Source).half()
     }
-    fn of(id: ValueId) -> ElaborateBlock {
-        ElaborateBlock(if bool::of(id) {
+    fn of_half(half: u32) -> ElaborateBlock {
+        ElaborateBlock(if bool::of_half(half) {
             Order::Source
         } else {
             Order::Any

@@ -15,8 +15,8 @@ use std::pin::Pin;
 
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
-    Acting, Answer, Array, Asked, Asking, Cell, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
-    ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb,
+    Acting, Answer, Array, Asked, Asking, Cell, FactRef, Half, Kept, NothingIn, Refusal, Reply,
+    Rules, ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb,
 };
 use luminus_structures::{Id, Interner};
 
@@ -151,12 +151,12 @@ impl Code {
     }
 }
 
-impl Value for Code {
-    fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+impl Half for Code {
+    fn half(self) -> u32 {
+        self.0.word()
     }
-    fn of(id: ValueId) -> Code {
-        Code(Id::from_index(u64::of(id) as usize))
+    fn of_half(half: u32) -> Code {
+        Code(Id::from_word(half).expect("a tree was given"))
     }
 }
 
