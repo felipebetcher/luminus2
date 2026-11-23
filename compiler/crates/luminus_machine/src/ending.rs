@@ -7,7 +7,7 @@
 use luminus_rules::Shareable;
 use luminus_rules::{Answer, Reason, Reply, Rules, ValueId};
 
-use crate::names::{Context, Place};
+use crate::names::{Context, Open, Place};
 use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State};
 use crate::{Machine, SpaceId, TaskId};
@@ -89,7 +89,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// does what an attempt opened in the order of the source met, under
     /// the block whose work it is: its steps go in one order, so the
     /// conflict it met is the first in the source. No step reads the log.
-    pub(crate) fn end(&mut self, space: SpaceId, why: Option<Failure>, answer: Answer) {
+    pub(crate) fn end(&mut self, space: SpaceId, why: Option<(Failure, Open)>, answer: Answer) {
         let (kind, waiter) = (self.space(space).kind, self.space(space).waiter);
         let in_order = matches!(kind, SpaceKind::Attempt) && self.opened_in_order(space);
         let logged_under = in_order.then(|| self.block_around(space)).flatten();
@@ -100,18 +100,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.clear(space);
         }
         match (kind, why) {
-            (SpaceKind::Try(block), Some(why)) => self.failures.push((block, why)),
-            (SpaceKind::Attempt, Some(why)) => {
+            (SpaceKind::Try(block), Some((why, under))) => self.log_failure(block, why, under),
+            (SpaceKind::Attempt, Some((why, under))) => {
                 if let Some(block) = logged_under {
-                    self.failures.push((block, why));
+                    self.log_failure(block, why, under);
                 }
             }
             (SpaceKind::Block(question), why) => {
                 self.verdicts.push((question, answer));
                 self.wake_block(self.block_key_of(question));
-                if let Some(why) = why {
+                if let Some((why, under)) = why {
                     let block = self.block_key_of(question);
-                    self.failures.push((block, why));
+                    self.log_failure(block, why, under);
                 }
             }
             _ => {}
@@ -161,15 +161,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// A space fails, or is refused as stuck: the attempt gets the one
     /// fixed refusal (Machine.v `drop`).
-    pub(crate) fn fail(&mut self, space: SpaceId, why: Option<Failure>) {
+    pub(crate) fn fail(&mut self, space: SpaceId, why: Option<(Failure, Open)>) {
         self.end(space, why, Self::refused(Reason::Conflicted));
     }
 
-    /// A conflict, met in `space`: the attempt it is in fails (Machine.v
-    /// `conflict`).
-    pub(crate) fn conflict(&mut self, space: SpaceId, why: Failure) {
+    /// A conflict, met in `space` by a task with the questions `under`
+    /// open around it: the attempt it is in fails (Machine.v `conflict`).
+    pub(crate) fn conflict(&mut self, space: SpaceId, why: Failure, under: Open) {
         let attempt = self.attempt_of(space);
-        self.fail(attempt, Some(why));
+        self.fail(attempt, Some((why, under)));
     }
 
     /// A space committed: its layer joined into the space around, a
@@ -184,14 +184,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let entries = self.space(space).layer.entries();
         for (fact, told) in entries.iter().copied() {
             if !matches!(fact, crate::Fact::Made(_)) && !self.told_in(around, fact, told) {
-                return self.conflict(around, Failure::Conflict(fact, told));
+                return self.conflict(around, Failure::Conflict(fact, told), Open::NONE);
             }
         }
         for (fact, told) in entries {
             if let crate::Fact::Made(hole) = fact
                 && self.binding_seen(around, hole).is_none()
             {
-                self.bound_in(around, hole, told, Some(space));
+                self.bound_in(around, hole, told, Some(space), None);
             }
         }
         self.uncount_script(space);

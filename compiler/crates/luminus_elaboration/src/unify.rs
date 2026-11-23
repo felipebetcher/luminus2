@@ -52,17 +52,18 @@ use luminus_terms::{Binder, Form, Term};
 use crate::Elaborating;
 use crate::holes::{Stands, TypeOfHole, made};
 
-/// That two values told to one hole are one: the language's equation.
+/// That two values told to one hole are one: the language's equation. The
+/// hole names where it stands, so a conflict in it is placed at the hole's
+/// node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Equate(pub Solved, pub Solved);
+pub struct Equate(pub(crate) Handle<(Cell, Solved, Solved)>);
 
 impl RuleValue for Equate {
     fn id(self) -> ValueId {
-        (self.0, self.1).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> Equate {
-        let (first, second) = <(Solved, Solved)>::of(id);
-        Equate(first, second)
+        Equate(Handle::of(id))
     }
 }
 
@@ -74,8 +75,12 @@ impl Question for Equate {
 }
 
 impl<'b> Equation<Elaborating<'b>> for Equate {
-    fn equating(first: ValueId, second: ValueId) -> Equate {
-        Equate(Solved::of(first), Solved::of(second))
+    fn equating(hole: Cell, first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Equate {
+        Equate(
+            world
+                .equations
+                .intern((hole, Solved::of(first), Solved::of(second))),
+        )
     }
     fn hole(hole: Cell, world: &Elaborating<'b>) -> ValueId {
         world.world.solved(Solution::Hole(hole)).id()
@@ -87,7 +92,8 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
 
 #[rule]
 pub(crate) fn equate<'w, 'b>(question: Equate, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
-    same_solutions((question.0, question.1), &world.world).await
+    let (_, first, second) = *world.equations.get(question.0);
+    same_solutions((first, second), &world.world).await
 }
 
 /// That the pair of a `Unify` is one, read again once `waits_on` is told,

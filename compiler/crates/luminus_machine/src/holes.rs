@@ -202,8 +202,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// The equation `hole = value` told in `space` (Machine.v `equated`).
-    pub(crate) fn equated(&mut self, space: SpaceId, hole: Cell, value: ValueId) {
+    /// The equation `hole = value` told in `space` (Machine.v `equated`),
+    /// by a task with `teller` open where a task told it.
+    pub(crate) fn equated(
+        &mut self,
+        space: SpaceId,
+        hole: Cell,
+        value: ValueId,
+        teller: Option<crate::Open>,
+    ) {
         match (self.lead_hole(space, hole), self.lead_value(space, value)) {
             (Lead::Hole(a), Lead::Hole(b)) => {
                 if a == b {
@@ -217,14 +224,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 };
                 let (bound, to) = if a_deeper { (a, b) } else { (b, a) };
                 let to = self.rules.hole_value(to, self.world);
-                self.bound_in(space, bound, to, None);
+                self.bound_in(space, bound, to, None, teller);
             }
             (Lead::Hole(a), Lead::Term(term)) | (Lead::Term(term), Lead::Hole(a)) => {
-                self.bound_in(space, a, term, None)
+                self.bound_in(space, a, term, None, teller)
             }
             (Lead::Term(a), Lead::Term(b)) => {
                 if a != b {
-                    self.add_equation(space, hole, a, b);
+                    self.add_equation(space, hole, (a, b), teller);
                 }
             }
         }
@@ -233,13 +240,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// `hole` bound to `value` in `space`'s layer (Machine.v `bound_in`).
     /// Each space inside it, but those inside `skip`, that binds the hole
     /// too gets a task that equates the two values: what `space` binds
-    /// now stands around its own binding.
+    /// now stands around its own binding. `teller` is open in the task
+    /// that told the binding, where one did.
     pub(crate) fn bound_in(
         &mut self,
         space: SpaceId,
         hole: Cell,
         value: ValueId,
         skip: Option<SpaceId>,
+        teller: Option<crate::Open>,
     ) {
         let fact = Fact::Made(hole);
         let unbound_around = self
@@ -289,7 +298,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .layer
                 .get(fact)
                 .expect("a holder binds the hole");
-            self.add_equation(holder, hole, own, value);
+            self.add_equation(holder, hole, (own, value), teller);
         }
         self.wake(fact);
     }
@@ -300,12 +309,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Where the language declares none, the task refuses. It works for
     /// the block whose work `space` is, as every task in it does, so it
     /// reads that block's facts: its question is open, assuming nothing.
+    /// It is asked under the tell of a task with `teller` open, where one
+    /// told it.
     pub(crate) fn add_equation(
         &mut self,
         space: SpaceId,
         hole: Cell,
-        first: ValueId,
-        second: ValueId,
+        (first, second): (ValueId, ValueId),
+        teller: Option<crate::Open>,
     ) {
         let open = match self.block_around(space) {
             Some(block) => self.names.open(crate::Open::NONE, block, None),
@@ -324,20 +335,24 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             second,
         };
         let mut task = Task::asking(luminus_rules::Verb::Leave, bottom, context, space);
-        let started = self.rules.equating(first, second).and_then(|question| {
-            let declared = self.rules.declared(question)?;
-            let (rule, dispatch) = self.first_rule(question, declared)?;
-            Some(Frame {
-                rule,
-                question,
-                key: self.names.key(question, None),
-                asker: context,
-                dispatch,
-                recording: None,
-            })
-        });
+        let started = self
+            .rules
+            .equating(hole, first, second, self.world)
+            .and_then(|question| {
+                let declared = self.rules.declared(question)?;
+                let (rule, dispatch) = self.first_rule(question, declared)?;
+                Some(Frame {
+                    rule,
+                    question,
+                    key: self.names.key(question, None),
+                    asker: context,
+                    dispatch,
+                    recording: None,
+                })
+            });
         task.state = match started {
             Some(frame) => {
+                task.context.open = self.names.equation_open(open, frame.key, teller);
                 task.frames.push(frame);
                 State::Resume(luminus_rules::Reply::Start)
             }
@@ -357,7 +372,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         second: ValueId,
         answer: luminus_rules::Answer,
     ) {
-        let space = self.task(id).space;
+        let (space, under) = (self.task(id).space, self.task(id).context.open);
         self.remove_task(id);
         if answer.is_err() {
             self.conflict(
@@ -367,6 +382,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     first,
                     second,
                 },
+                under,
             );
         }
     }
@@ -577,7 +593,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             let Some((space, (hole, value))) = refuted else {
                 break;
             };
-            self.conflict(space, Failure::Cycle(hole, value));
+            self.conflict(space, Failure::Cycle(hole, value), crate::Open::NONE);
         }
         self.cycles.clear();
     }

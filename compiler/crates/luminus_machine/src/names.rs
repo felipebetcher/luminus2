@@ -72,13 +72,18 @@ pub enum CellName {
 }
 
 /// The questions open around a task, each with what it assumes of itself:
-/// a persistent map by key, and the innermost and outermost keys.
+/// a persistent map by key, the innermost and outermost keys and their
+/// count; and the questions it was asked under, innermost first, which a
+/// failure it meets is logged with. The two are the same questions but for
+/// an equation's task: only its block's question is open in it, and it is
+/// asked under its own question and the tell that made it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Open {
     assumed: MapRoot<Key, Option<ValueId>>,
     innermost: Option<Key>,
     outermost: Option<Key>,
     count: u32,
+    under: List<Key>,
 }
 
 impl Open {
@@ -87,6 +92,7 @@ impl Open {
         innermost: None,
         outermost: None,
         count: 0,
+        under: None,
     };
 }
 
@@ -106,6 +112,7 @@ pub struct Names {
     scopes: Chains<Binding>,
     forces: Chains<(u32, Option<ValueId>)>,
     opens: PersistentMaps<Key, Option<ValueId>>,
+    opened: Chains<Key>,
     keys: Interner<KeyName>,
     cells: Interner<CellName>,
     /// How cells are numbered as rules hold them (`luminus_structures`,
@@ -121,6 +128,7 @@ impl Names {
             scopes: Chains::interned(),
             forces: Chains::new(),
             opens: PersistentMaps::new(),
+            opened: Chains::new(),
             keys: Interner::new(),
             cells: Interner::new(),
             cell_numbering: Numbering::drawn(),
@@ -308,6 +316,7 @@ impl Names {
             innermost: Some(key),
             outermost: open.outermost.or(Some(key)),
             count: open.count + 1,
+            under: Some(self.opened.push(open.under, key)),
         }
     }
 
@@ -323,6 +332,23 @@ impl Names {
 
     pub fn innermost(&self, open: Open) -> Option<Key> {
         open.innermost
+    }
+
+    /// The keys of the questions a task was asked under, innermost first.
+    pub fn asked_under(&self, open: Open) -> impl Iterator<Item = Key> + '_ {
+        self.opened.values(open.under)
+    }
+
+    /// The questions open in an equation's task, `open`, which runs the
+    /// question `key` under the tell of a task with `teller` open: it is
+    /// asked under `key`, then the teller's questions, or `open`'s where no
+    /// task told it.
+    pub fn equation_open(&mut self, open: Open, key: Key, teller: Option<Open>) -> Open {
+        let below = teller.map_or(open.under, |teller| teller.under);
+        Open {
+            under: Some(self.opened.push(below, key)),
+            ..open
+        }
     }
 
     /// The block a task works for: its outermost question.

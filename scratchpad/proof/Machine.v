@@ -1266,11 +1266,14 @@ Definition block_around (m : machine) g : option nat :=
   | Some x => match kind_of m x with Try b => Some b | Block q => Some (key_of q []) | _ => None end
   | None => None
   end.
-(* What a group refused as stuck waited on: what its tasks wait on, and
-   the holes the scripts of the groups inside it, itself included, wait
-   for the store around to bind. *)
+(* What a group refused as stuck waited on: what its tasks wait on, each
+   under the block whose work the task's group is, and the holes the
+   scripts of the groups inside it, itself included, wait for the store
+   around to bind. *)
 Definition waited (m : machine) g : list (nat * met) :=
-  flat_map (fun t => map (fun f => (block_of t, Waited f)) (waits_on m t)) (filter (fun t => within m (group_of t) g) (tasks m)) ++
+  flat_map (fun t => match block_around m (group_of t) with
+                     | Some b => map (fun f => (b, Waited f)) (waits_on m t)
+                     | None => [] end) (filter (fun t => within m (group_of t) g) (tasks m)) ++
   flat_map (fun h => match script_waits m h, block_around m (gid h) with
                      | Some fs, Some b => map (fun f => (b, Waited f)) fs
                      | _, _ => [] end) (filter (fun h => within m (gid h) g) (groups m)).

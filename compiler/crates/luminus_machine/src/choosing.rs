@@ -226,17 +226,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// What the tasks of a space refused as stuck waited on, by the block
-    /// each works for; a block's question that has answered works for no
-    /// question open, and is not logged.
-    /// Then what the scripts of the spaces inside it, itself included,
-    /// wait for the store around to bind, by the block each works for.
-    fn waited(&self, space: SpaceId) -> Vec<(crate::Key, Failure)> {
+    /// whose work each task's space is, with the questions open around
+    /// the task. Then what the scripts of the spaces inside it, itself
+    /// included, wait for the store around to bind, by the block each
+    /// works for.
+    fn waited(&self, space: SpaceId) -> Vec<(crate::Key, Failure, crate::Open)> {
         let tasks = self
             .tasks_within(space)
             .into_iter()
             .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
             .flat_map(|id| {
-                let block = self.names.outermost(self.task(id).context.open);
+                let block = self.block_around(self.task(id).space);
+                let under = self.task(id).context.open;
                 let facts = self.wait_facts(id);
                 let stuck: Vec<Failure> = if facts.is_empty() {
                     vec![Failure::Stuck(None)]
@@ -250,7 +251,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     stuck
                         .clone()
                         .into_iter()
-                        .map(move |failure| (block, failure))
+                        .map(move |failure| (block, failure, under))
                 })
             });
         let scripts = self.subtree(space).into_iter().flat_map(|inner| {
@@ -260,7 +261,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .clone()
                 .into_iter()
                 .filter_map(move |hole| {
-                    Some((block?, Failure::Stuck(Some(crate::Fact::Made(hole)))))
+                    Some((
+                        block?,
+                        Failure::Stuck(Some(crate::Fact::Made(hole))),
+                        crate::Open::NONE,
+                    ))
                 })
         });
         tasks.chain(scripts).collect()
@@ -303,9 +308,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let open = !self.children_of(space).is_empty();
         let (answer, kind) = (self.space(space).answer, self.space(space).kind);
         match (answer, kind) {
-            (Some(Err(refusal)), _) => {
-                self.end(space, Some(Failure::Refused(refusal)), Err(refusal))
-            }
+            (Some(Err(refusal)), _) => self.end(
+                space,
+                Some((Failure::Refused(refusal), crate::Open::NONE)),
+                Err(refusal),
+            ),
             (Some(Ok(value)), SpaceKind::Trial) => self.keep(space, value),
             (
                 Some(Ok(value)),
@@ -459,9 +466,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             })
             .expect("a space refuses one stuck space");
-        let mut waited = self.waited(earliest);
-        waited.append(&mut self.failures);
-        self.failures = waited;
+        let waited = self.waited(earliest);
+        self.log_failures_first(waited);
         self.fail(earliest, None);
     }
 

@@ -90,6 +90,9 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     verdicts: Vec<(Asked, Answer)>,
     /// What each block's try met: no step reads it.
     failures: Vec<(Key, Failure)>,
+    /// Beside each failure, the questions open around the task that met
+    /// it; none where no task met it.
+    failed_under: Vec<Open>,
     /// Each block's question, and the key its facts are owned by.
     block_keys: Vec<(Asked, Key)>,
     /// The rules of each question type about each kind of subject, in the
@@ -209,6 +212,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             root,
             verdicts: Vec::new(),
             failures: Vec::new(),
+            failed_under: Vec::new(),
             block_keys,
             candidates: luminus_structures::Table::new(),
             dispatches: luminus_structures::Map::new(),
@@ -772,6 +776,34 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     pub fn failures(&self) -> &[(Key, Failure)] {
         &self.failures
+    }
+
+    /// The questions open around the task that met the failure at `index`
+    /// of `failures`, innermost first, out to its block's: each question a
+    /// rule of the task works for, then the question its asker works for.
+    /// None where no task met it, as where a kept space's join refused.
+    pub fn failed_under(&self, index: usize) -> impl Iterator<Item = Asked> + '_ {
+        self.names
+            .asked_under(self.failed_under[index])
+            .map(|key| self.names.key_name(key).question)
+    }
+
+    /// Failures logged before every other: what a space refused as stuck
+    /// waited on.
+    pub(crate) fn log_failures_first(&mut self, first: Vec<(Key, Failure, Open)>) {
+        let (failures, under): (Vec<_>, Vec<_>) = first
+            .into_iter()
+            .map(|(block, failure, under)| ((block, failure), under))
+            .unzip();
+        self.failures.splice(0..0, failures);
+        self.failed_under.splice(0..0, under);
+    }
+
+    /// A failure logged under `block`, met by a task with the questions
+    /// `under` open around it.
+    pub(crate) fn log_failure(&mut self, block: Key, failure: Failure, under: Open) {
+        self.failures.push((block, failure));
+        self.failed_under.push(under);
     }
 
     pub fn key_name(&self, key: Key) -> &KeyName {

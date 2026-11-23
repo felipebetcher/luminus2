@@ -721,13 +721,20 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         };
         task.context = requirer;
         task.state = State::Resume(Reply::Done);
-        let space = task.space;
-        self.requirement_holds(space, required, answer);
+        let (space, under) = (task.space, task.context.open);
+        self.requirement_holds(space, required, answer, under);
     }
 
-    /// A requirement answered, in `space`: true where the answer agrees
-    /// with the one required; where it does not, a conflict.
-    fn requirement_holds(&mut self, space: SpaceId, required: Required, answer: Answer) -> bool {
+    /// A requirement answered, in `space`, required with the questions
+    /// `under` open: true where the answer agrees with the one required;
+    /// where it does not, a conflict.
+    fn requirement_holds(
+        &mut self,
+        space: SpaceId,
+        required: Required,
+        answer: Answer,
+        under: crate::Open,
+    ) -> bool {
         let Required {
             question,
             required: told,
@@ -745,6 +752,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     required: told,
                     given: answer,
                 },
+                under,
             );
         }
         agrees
@@ -876,7 +884,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// is a conflict.
     fn computation_ended(&mut self, id: TaskId, holds: Result<(), luminus_rules::Refusal>) {
         let task = self.task_mut(id);
-        let space = task.space;
+        let (space, under) = (task.space, task.context.open);
         let moved = match task.openings.last() {
             Some(Opening::Requirement {
                 base,
@@ -906,7 +914,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
         }
         if let Err(refusal) = holds {
-            self.conflict(space, Failure::Required(refusal));
+            self.conflict(space, Failure::Required(refusal), under);
         }
     }
 
@@ -915,10 +923,10 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn return_to_bottom(&mut self, id: TaskId, answer: Answer) {
         match self.task(id).bottom {
             Bottom::Requirement { required, own } => {
-                let space = self.task(id).space;
+                let (space, under) = (self.task(id).space, self.task(id).context.open);
                 let belongs_to = std::mem::take(&mut self.task_mut(id).belongs_to);
                 self.remove_task(id);
-                if self.requirement_holds(space, required, answer) {
+                if self.requirement_holds(space, required, answer, under) {
                     self.requirement_passed(own, &belongs_to);
                 }
             }
@@ -1326,18 +1334,26 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if let Fact::Made(hole) = fact
             && hole.is_hole()
         {
-            self.equated(space, hole, value);
+            self.equated(space, hole, value, Some(self.task(id).context.open));
             return true;
         }
         if !self.holds_no_hole(fact, value) {
-            self.conflict(space, Failure::Conflict(fact, value));
+            self.conflict(
+                space,
+                Failure::Conflict(fact, value),
+                self.task(id).context.open,
+            );
             return false;
         }
         if self.takes_tell(space, fact) {
             if self.told_in(space, fact, value) {
                 return true;
             }
-            self.conflict(space, Failure::Conflict(fact, value));
+            self.conflict(
+                space,
+                Failure::Conflict(fact, value),
+                self.task(id).context.open,
+            );
             return false;
         }
         // Not taken here: another block's fact, or the block's own outside
@@ -1352,7 +1368,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 true
             }
             _ => {
-                self.conflict(space, Failure::Conflict(fact, value));
+                self.conflict(
+                    space,
+                    Failure::Conflict(fact, value),
+                    self.task(id).context.open,
+                );
                 false
             }
         }

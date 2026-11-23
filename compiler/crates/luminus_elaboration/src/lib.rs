@@ -57,6 +57,8 @@ pub struct Elaborating<'b> {
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
     locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
+    /// What each `Equate` equates, and of which hole (`unify.rs`).
+    equations: Interned<(Cell, luminus_checker::Solved, luminus_checker::Solved)>,
     /// What each `NodeTerm` asks (`holes.rs`).
     node_terms: Interned<(Cell, Option<luminus_checker::Value>)>,
     /// What each member's body fact was told, for the measure to freeze.
@@ -88,6 +90,7 @@ impl<'b> Elaborating<'b> {
             agains: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
+            equations: Interned::new(),
             node_terms: Interned::new(),
             frozen: Filled::new(),
         }

@@ -569,6 +569,45 @@ fn a_requirement_refused_keeps_its_refusal() {
     assert_eq!(given, [Err(luminus_rules::refusal(9u64))]);
 }
 
+/// Asks what requires a refusal.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Between(u32);
+a_value!(Between);
+
+#[rule]
+fn between(question: Between) -> Result<u32, Refusal> {
+    require(RefusesWith(question.0), &[], 1).await;
+    Ok(question.0)
+}
+
+#[rule]
+fn asks_between(question: Block) -> Result<u32, Refusal> {
+    ask(Between(question.0)).await
+}
+
+/// A conflict is logged with the questions open around what met it,
+/// innermost first, out to its block's.
+#[test]
+fn a_conflict_is_logged_with_the_questions_it_was_met_under() {
+    let language = luminus_rules::Nothing
+        .rule(refuses_with)
+        .rule(between)
+        .rule(asks_between);
+    let world = ();
+    let mut machine = Machine::conduct(language, &world, &[asked(Block(9))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    let index = machine
+        .failures()
+        .iter()
+        .position(|(_, failure)| matches!(failure, luminus_machine::Failure::Unmet { .. }))
+        .expect("the requirement is logged");
+    let under: Vec<_> = machine.failed_under(index).collect();
+    assert_eq!(under, [asked(Between(9)), asked(Block(9))]);
+}
+
 /// Reads, in an attempt, what a hole holds once it holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct ReadsInAttempt(Cell);

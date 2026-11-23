@@ -41,7 +41,14 @@ it is, and says where it replaces a scan of the machine by a structure
 - A space takes a step of its own only where nothing inside it can move
   (`choosing.rs`): it opens a trial for its least choice, restarts a
   round from what it answered, freezes a fact read whole, or refuses
-  what is stuck, logging what each task waited on.
+  what is stuck, logging what each task waited on under the block whose
+  work the task's space is.
+- A failure is logged with the questions the task that met it was asked
+  under, innermost first (`Machine::failed_under`): the questions open
+  around it, out to its block's. A task of an equation is asked under its
+  own question, then under the tell that made it, so a conflict in it
+  names the questions of its teller; only its block's question is open in
+  it.
 - A fact can be declared read whole (`luminus_rules::Fact::whole`), with
   the value it starts from, the join's identity. A settled space with no
   choice left freezes it at what was told of it there, or at that value
