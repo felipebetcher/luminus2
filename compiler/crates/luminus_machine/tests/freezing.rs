@@ -293,7 +293,10 @@ fn a_total_read_before_its_spaces_choice_is_stuck() {
     };
     assert_eq!(verdict, "Number(0)", "the block is refused as stuck");
     assert_eq!(waited.len(), 1, "{waited:?}");
-    assert!(waited[0].starts_with("Stuck(Some(Owned"), "{waited:?}");
+    assert!(
+        waited[0].starts_with("Stuck { waited: Some(Owned"),
+        "{waited:?}"
+    );
 }
 
 /// Not among `wide.ml`'s: the reader stands in an attempt inside the try,
