@@ -17,6 +17,7 @@ impl World<'_> {
                 format!("{:?}", self.source(source).tag(term))
             }
             Some(crate::world::FaultAt::Node(place)) => format!("{place:?}"),
+            Some(crate::world::FaultAt::Token(place)) => format!("{place:?}"),
             None => String::new(),
         };
         let wrong = match fault.wrong {

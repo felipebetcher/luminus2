@@ -40,7 +40,7 @@ use luminus_rules::{
     waits,
 };
 use luminus_structures::Handle;
-use luminus_syntax::{Expression, Node, Statement};
+use luminus_syntax::{Expression, Node, Statement, Token};
 use luminus_terms::{Default, Kind, Term};
 
 use crate::Elaborating;
@@ -172,8 +172,14 @@ pub(crate) fn applied<'w, 'b>(
                 implicit: binder.default != Default::Written,
             })
             .collect();
-        let filled = placed(at, entries.read(world), &signs, (callee, one))
-            .map_err(|(wrong, node)| at.fault_at(world, node, Wrong::Entries(wrong)))?;
+        let filled =
+            placed(at, entries.read(world), &signs, (callee, one)).map_err(|(wrong, place)| {
+                let wrong = Wrong::Entries(wrong);
+                match place {
+                    Place::Node(node) => at.fault_at(world, node, wrong),
+                    Place::Name(name) => at.fault_at_token(world, name, wrong),
+                }
+            })?;
         let defaults = binders
             .iter()
             .map(|(binder, _)| matches!(binder.default, Default::Given(_)));
@@ -230,15 +236,24 @@ pub(crate) fn applied<'w, 'b>(
     })
 }
 
+/// Where a fault of the entries stands: at a node, or at the name of an
+/// entry, where the rule is of the name (`language/syntax.md`,
+/// Application: a name that names no binder, a name given twice).
+#[derive(Clone, Copy)]
+enum Place {
+    Node(Node),
+    Name(Token),
+}
+
 /// The entry of each binder of `signs`, in their order, read as `callee`
 /// and `one` say; none for a binder the list leaves out. What is wrong
-/// with the entries, with the node it is placed at, refuses.
+/// with the entries, with the place it stands at, refuses.
 fn placed(
     at: At<'_>,
     entries: &[Node],
     signs: &[Sign<'_>],
     (callee, one): (Callee, One),
-) -> Result<Vec<Option<Node>>, (EntriesWrong, Node)> {
+) -> Result<Vec<Option<Node>>, (EntriesWrong, Place)> {
     let statement = at.statement;
     let find = |text: &str| signs.iter().position(|sign| sign.name == Some(text));
     let mut filled: Vec<Option<Node>> = vec![None; signs.len()];
@@ -258,12 +273,12 @@ fn placed(
         let written = statement.entry(entry);
         let position = match written.name {
             Some(name) => match find(statement.token_text(name)) {
-                None => return Err((EntriesWrong::NoBinderOfThatName, entry)),
+                None => return Err((EntriesWrong::NoBinderOfThatName, Place::Name(name))),
                 Some(position) if filled[position].is_some() => {
-                    return Err((EntriesWrong::GivenTwice, entry));
+                    return Err((EntriesWrong::GivenTwice, Place::Name(name)));
                 }
                 Some(position) if position < cursor => {
-                    return Err((EntriesWrong::OutOfOrder, entry));
+                    return Err((EntriesWrong::OutOfOrder, Place::Node(entry)));
                 }
                 Some(position) => position,
             },
@@ -273,9 +288,9 @@ fn placed(
                     position
                 }
                 None if (0..cursor).any(|at| !signs[at].implicit && filled[at].is_none()) => {
-                    return Err((EntriesWrong::OutOfOrder, entry));
+                    return Err((EntriesWrong::OutOfOrder, Place::Node(entry)));
                 }
-                None => return Err((EntriesWrong::Count, at.node)),
+                None => return Err((EntriesWrong::Count, Place::Node(at.node))),
             },
         };
         filled[position] = Some(written.value);
@@ -289,7 +304,7 @@ fn placed(
                 .is_some_and(|name| bare(statement, value) != Some(name))
         });
         if let Some(&(value, _)) = unnamed {
-            return Err((EntriesWrong::WithoutName, value));
+            return Err((EntriesWrong::WithoutName, Place::Node(value)));
         }
     }
     Ok(filled)

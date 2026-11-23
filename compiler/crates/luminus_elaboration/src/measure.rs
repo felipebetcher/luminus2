@@ -364,14 +364,21 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
         (Wrong::NotPositive { field }, Some(member)) => field_node(world, member, field),
         _ => None,
     };
-    let bytes = fault
-        .node()
-        .or_else(under)
-        .or_else(at_field)
-        .and_then(|place| {
-            let statement = world.syntax().statements[place.statement as usize];
-            Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
-        });
+    let at_token = || {
+        let place = fault.token()?;
+        let statement = world.syntax().statements[place.statement as usize];
+        Some(statement.token_bytes(luminus_syntax::Token::from_word(place.token)?))
+    };
+    let bytes = at_token().or_else(|| {
+        fault
+            .node()
+            .or_else(under)
+            .or_else(at_field)
+            .and_then(|place| {
+                let statement = world.syntax().statements[place.statement as usize];
+                Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
+            })
+    });
     CoreSaid::Refused {
         wrong: wrong_name(fault.wrong),
         bytes,

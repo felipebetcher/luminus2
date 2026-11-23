@@ -452,6 +452,15 @@ impl<'b> World<'b> {
         })
     }
 
+    /// A fault of `member` placed at the token `place` of the source.
+    pub fn token_fault(&self, member: Member, place: TokenPlace, wrong: Wrong) -> Refusal {
+        self.refusal(Fault {
+            member: Some(member),
+            at: Some(FaultAt::Token(place)),
+            wrong,
+        })
+    }
+
     /// `refusal`, placed at the node `place` where it was placed at no
     /// node: the innermost node a fault is met under is where it is
     /// said. A refusal of the engine's stays as it is.
@@ -1098,12 +1107,23 @@ pub struct Fault {
 }
 
 /// Where a fault was found: a term a rule read, with the source it is
-/// read in; or a node of the source, where whoever wrote the term for the
-/// node placed it while the term's hole lived (`luminus_elaboration`).
+/// read in; or a node or a token of the source, where whoever wrote the
+/// term for a node placed it while the term's hole lived
+/// (`luminus_elaboration`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum FaultAt {
     Term(crate::values::Source, Term),
     Node(luminus_terms::SourcePlace),
+    Token(TokenPlace),
+}
+
+/// A token of the source, by its statement and its place in it: where a
+/// rule of a name the syntax holds as a token is broken, as the name of an
+/// entry.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct TokenPlace {
+    pub statement: u32,
+    pub token: u32,
 }
 
 impl Fault {
@@ -1111,6 +1131,14 @@ impl Fault {
     pub fn node(&self) -> Option<luminus_terms::SourcePlace> {
         match self.at {
             Some(FaultAt::Node(place)) => Some(place),
+            _ => None,
+        }
+    }
+
+    /// The token of the source it was placed at, where it was.
+    pub fn token(&self) -> Option<TokenPlace> {
+        match self.at {
+            Some(FaultAt::Token(place)) => Some(place),
             _ => None,
         }
     }

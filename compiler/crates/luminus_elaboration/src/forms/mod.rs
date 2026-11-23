@@ -169,6 +169,21 @@ impl At<'_> {
         checker.node_fault(checker.scope_member(self.scope), place, wrong)
     }
 
+    /// A fault of `token`, a token of this node's statement.
+    pub(crate) fn fault_at_token(
+        self,
+        world: &Elaborating<'_>,
+        token: luminus_syntax::Token,
+        wrong: Wrong,
+    ) -> Refusal {
+        let checker = &world.world;
+        let place = luminus_checker::TokenPlace {
+            statement: self.index,
+            token: token.word(),
+        };
+        checker.token_fault(checker.scope_member(self.scope), place, wrong)
+    }
+
     /// The mention of `hole`, a hole of this node's scope, where the node
     /// stands.
     pub(crate) fn mention(self, world: &Elaborating<'_>, hole: Cell) -> Result<Term, Refusal> {
