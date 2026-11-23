@@ -78,6 +78,26 @@ impl Acting {
     }
 }
 
+/// What reads a hole as it is (`as_it_is`), and acts as `Acting` does:
+/// the engine makes one only for the function of an action whose type
+/// declares that it reads an absence (`ReadsAbsence`), so no other
+/// function can read one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Absence(Acting);
+
+impl Absence {
+    /// What the engine hands the function of an action that reads an
+    /// absence.
+    pub(crate) fn given() -> Absence {
+        Absence(Acting(()))
+    }
+
+    /// What acts, beside the read.
+    pub fn acting(self) -> Acting {
+        self.0
+    }
+}
+
 /// A fact a block owns: its kind, the block (the question it was asked
 /// as), and its form.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

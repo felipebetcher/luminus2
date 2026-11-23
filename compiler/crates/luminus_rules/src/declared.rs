@@ -137,6 +137,13 @@ pub trait Action: Value {
     }
 }
 
+/// An action that reads a hole as it is (`as_it_is`), an absence where no
+/// barrier is: its function is handed an `Absence` in place of `Acting`
+/// (`perform_reading_absence`), and no other function is handed one. Only
+/// a rule that tells what every later filling keeps may declare it: the
+/// unifier.
+pub trait ReadsAbsence: Action {}
+
 /// An action as the listing holds it: what is listed and posted, beside
 /// questions, with no answer but that it holds.
 #[derive(Clone, Copy, Debug, luminus_rule::Identity)]

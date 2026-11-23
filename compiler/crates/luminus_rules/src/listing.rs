@@ -42,13 +42,13 @@ use luminus_structures::{Id, Map, Slots};
 
 use crate::declared::{
     Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
-    Shape, Union, Unowned,
+    ReadsAbsence, Shape, Union, Unowned,
 };
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
 use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
-use crate::verbs::{Acting, Asked, Asking, Reply, Rule, Uses, Verb};
+use crate::verbs::{Absence, Acting, Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Kept;
 
 /// What a rule did when resumed.
@@ -624,6 +624,24 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
             .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded)
     }
 
+    /// The language with a function that performs an action no feature
+    /// owns and that reads an absence (`ReadsAbsence`): it is handed an
+    /// `Absence`, the one thing that reads a hole as it is.
+    fn perform_reading_absence<
+        A: ReadsAbsence<Owner = Unowned>,
+        C: Listed<'w, ()>,
+        F: Fn(A, Absence, &'w W) -> C + Clone + 'w,
+    >(
+        self,
+        function: F,
+    ) -> With<'w, W, Self, ActionKey<A, Any>>
+    where
+        Self: Sized,
+    {
+        self.listed()
+            .with_rule::<Performed<A>, Any, _, _, C>(PerformsReading(function), Unguarded)
+    }
+
     /// The language with a function that performs an action for subjects
     /// of the kind `K`, which no feature owns.
     fn perform_for<
@@ -726,6 +744,37 @@ impl<'w, A: Action, W: 'w, C, F: Fn(A, Acting, &'w W) -> C> Fn<(Performed<A>, &'
 {
     extern "rust-call" fn call(&self, (action, world): (Performed<A>, &'w W)) -> C {
         (self.0)(action.0, Acting::given(), world)
+    }
+}
+
+/// The function of an action that reads an absence (`ReadsAbsence`) as a
+/// rule calls it: handed an `Absence` in place of `Acting`. A type of its
+/// own for the reason `Performs` is.
+#[derive(Clone, Copy)]
+pub struct PerformsReading<F>(F);
+
+impl<'w, A: Action, W: 'w, C, F: Fn(A, Absence, &'w W) -> C> FnOnce<(Performed<A>, &'w W)>
+    for PerformsReading<F>
+{
+    type Output = C;
+    extern "rust-call" fn call_once(self, (action, world): (Performed<A>, &'w W)) -> C {
+        (self.0)(action.0, Absence::given(), world)
+    }
+}
+
+impl<'w, A: Action, W: 'w, C, F: Fn(A, Absence, &'w W) -> C> FnMut<(Performed<A>, &'w W)>
+    for PerformsReading<F>
+{
+    extern "rust-call" fn call_mut(&mut self, (action, world): (Performed<A>, &'w W)) -> C {
+        (self.0)(action.0, Absence::given(), world)
+    }
+}
+
+impl<'w, A: Action, W: 'w, C, F: Fn(A, Absence, &'w W) -> C> Fn<(Performed<A>, &'w W)>
+    for PerformsReading<F>
+{
+    extern "rust-call" fn call(&self, (action, world): (Performed<A>, &'w W)) -> C {
+        (self.0)(action.0, Absence::given(), world)
     }
 }
 
@@ -1091,6 +1140,24 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
             self.rules
                 .listed()
                 .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded),
+        )
+    }
+
+    /// A function that performs one of the feature's actions that reads an
+    /// absence (`ReadsAbsence`): it is handed an `Absence`, the one thing
+    /// that reads a hole as it is.
+    pub fn perform_reading_absence<
+        A: ReadsAbsence<Owner = Ft>,
+        C: Listed<'w, ()>,
+        F: Fn(A, Absence, &'w W) -> C + Clone + 'w,
+    >(
+        self,
+        function: F,
+    ) -> Grown<'w, W, Ft, Rs, ActionKey<A, Any>> {
+        Within::of(
+            self.rules
+                .listed()
+                .with_rule::<Performed<A>, Any, _, _, C>(PerformsReading(function), Unguarded),
         )
     }
 
