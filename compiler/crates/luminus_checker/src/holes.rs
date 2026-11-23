@@ -396,8 +396,8 @@ mod tests {
         /// with one of a kind waits until the hole is told; or for good
         /// where it is not.
         KindWaits { told: bool },
-        /// The rule of a function type whose kind waits finds the kind
-        /// and requires the hole to be it, through `Unify`.
+        /// The rule of a function type whose kind waits checks it and
+        /// tells the hole nothing; `kind_read` says what its kind reads.
         KindRead,
     }
 
