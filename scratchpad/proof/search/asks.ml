@@ -191,7 +191,7 @@ let step mode (l : lang) (m : machine) i (t : task0) =
   match mode, site_of t, t.prog_of, t.stack with
   | Primitive, Some k, _, _ -> Some (primitive_step m i t k)
   | Primitive, None, Ret r, [] -> Some (fill m i t r)
-  | _ -> Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m i t
+  | _ -> Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m i t
 
 let fault (l : lang) (m : machine) = match Engine.moved_frozen l.improve l.whole m with
   | Some ((y, f), x) -> Some (Engine.faulted m (FedBack (f, y, x)))
@@ -204,7 +204,7 @@ let enabled mode (l : lang) (m : machine) =
   | None ->
       List.concat (List.mapi (fun i t -> Option.to_list (step mode l m i t)) m.tasks)
       @ List.concat_map (fun (h : group) -> if h.gid = [] then [] else
-                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m h.gid)) m.groups
+                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of m h.gid)) m.groups
 
 (* A step of one task that no other step can see or touch: the order of
    steps is then reduced to taking it first (`explore`).

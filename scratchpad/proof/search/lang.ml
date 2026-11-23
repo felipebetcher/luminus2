@@ -22,6 +22,7 @@ type question_e =
   | QValue                              (* the value of slot 0 of the scope, as its code *)
   | QRuledIn of int                     (* a question asked on the view of slot 0 *)
   | QRuledAt of int * int               (* a question asked on the view of the variable at a level *)
+  | QAnyFilled of value list            (* whether any of the holes is filled (Machine.v, `AnyFilled`) *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -47,6 +48,16 @@ type p =
 let block_kind i = 10 + i
 let is_block k = k >= 10 && k < 20
 let block_key i = key_of (block_kind i) []
+
+(* How the machine reads a question's code (Machine.v, `role`): 60 to 69
+   are actions, posted once in a group and the groups inside it, and so is
+   every code of a later stage, as only an action has one (1, 4, 30 and
+   50 to 59, `declare` in wide.ml); 70 reads whether any of the holes it
+   names is filled. *)
+let any_filled = 70
+let role_of k =
+  if (k >= 50 && k < 70) || k = 1 || k = 4 || k = 30 then Action
+  else if k = any_filled then AnyFilled else Question
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
@@ -95,6 +106,7 @@ let question env = function
   | QValue -> ValueAt 0
   | QRuledIn k -> Ruled (k, [0])
   | QRuledAt (k, l) -> Ruled (k, [l])
+  | QAnyFilled xs -> Ruled (any_filled, List.map (value env) xs)
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -140,6 +152,7 @@ let pq = function
   | QRuled k -> "q" ^ string_of_int k
   | QDepth -> "Depth" | QForce -> "InForce 0" | QValue -> "ValueAt 0" | QRuledIn k -> Printf.sprintf "q%d [slot 0]" k
   | QRuledAt (k, l) -> Printf.sprintf "q%d [slot %d]" k l
+  | QAnyFilled xs -> Printf.sprintf "AnyFilled [%s]" (String.concat ", " (List.map pv xs))
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"
