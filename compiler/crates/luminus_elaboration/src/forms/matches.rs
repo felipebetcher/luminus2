@@ -5,10 +5,12 @@
 //!   checker's `Infer` of it, where nothing runs.
 //! - **The motive** is a hole made outside the `match`, of the sort
 //!   written at the `match`, mentioned under the scrutinee's binder and
-//!   not naming it: unification with the type expected, or with a
-//!   branch's where none is, decides it. A branch is checked where its
-//!   refinement is in force, so the type expected reads the scrutinee as
-//!   the branch's constructor without the motive naming it.
+//!   not naming it: the type expected decides it, where the checker's
+//!   rule requires it to fit before any branch is checked
+//!   (`luminus_checker`, `check_match`), and a branch's type where none is
+//!   expected. A branch is checked where its refinement is in force, so
+//!   the type expected reads the scrutinee as the branch's constructor
+//!   without the motive naming it.
 //! - **The rows** are the branches, tried in order. A row is the
 //!   patterns it still has to test, each a constructor's, on a place,
 //!   and the names it has bound, each to a place. A place is the subject,
@@ -50,12 +52,10 @@
 //! for each constructor with rows. Space: the steps of the tree.
 
 use luminus_checker::{
-    Branching, Comparison, EntriesWrong, Former, Scope, Wrong, branching, taken_former, value_at,
+    Branching, EntriesWrong, Former, Scope, Wrong, branching, taken_former, value_at,
 };
 use luminus_elaborator::Role;
-use luminus_rules::{
-    Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, indices, require, waits,
-};
+use luminus_rules::{Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, indices, waits};
 use luminus_syntax::{Expression, Node, Pattern, Token};
 use luminus_terms::{Branch, Default, Name, Term};
 
@@ -126,18 +126,6 @@ pub(crate) fn match_form<'w, 'b>(
         world,
     )
     .await?;
-    // The motive is the type of the `match`, told before any branch is
-    // checked against it: a branch's form may wait on the head of the
-    // type expected.
-    if let Some(type_) = at.type_ {
-        let checker = &world.world;
-        let (motive, type_) = (at.mention(world, motive)?, at.mention(world, type_)?);
-        let asked = checker.asked_at(at.scope, motive);
-        let motive = value_at(asked, motive, checker).await?;
-        let type_ = value_at(checker.asked_at(at.scope, type_), type_, checker).await?;
-        let same = (asked.context(), motive, type_, Comparison::Same);
-        require(checker.converts(asked, same), &[], ()).await;
-    }
     let subject = (subject, scrutinee);
     let term = tree((at, acting), (subject, motive), rows, world).await?;
     written(at, term, acting, world).await
