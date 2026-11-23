@@ -615,9 +615,15 @@ rules are:
 - it writes one layer: the form, and a hole for each part, with the
   names in scope there, each made with `made`, which posts its
   `Elaborate`;
-- it fills its hole with that term;
-- it asks the checker's question of the term, at the type hole; a
-  refusal is placed at its node.
+- it fills its hole with that term.
+
+The checker's question of the term is asked by the question of the
+hole, not by `Elaborate`: where the term stands (what is counted in it),
+whether it is its member's whole body, and what it uses are properties of
+where it is asked, which the question carries and the hole does not.
+Asked at the hole's scope, the term lost them: the core missed the
+`Recursion` of two members that mention each other, which only a body
+read where it runs counts.
 
 It computes no type. A `match` takes its motive as a hole made outside
 it, mentioned under the scrutinee's binder: unification with the type
@@ -628,9 +634,13 @@ name whose type is not known; a form that has a default takes it in an
 action of a later stage.
 
 The checker's questions about a hole (`Check` and `Infer` of an
-`UnknownForm`) are answered with no effect: the answer reads the hole's
-description, posts `Unify { Fits, its type, the type asked }` where a
-type is asked, and answers its type.
+`UnknownForm`) make nothing and read no node. Each reads the hole's
+description, and first says what it knows: where a type is asked, the
+hole's type must fit it (a `Converts` that meets the type hole and posts
+`Unify { Fits, .. }`). For a hole that stands for a node it then waits
+until the node's `Elaborate` fills the hole, and asks the checker's
+question of the term written there, as it was asked; a refusal is placed
+at the node. Any other hole answers its type, below.
 
 **A hole no node gives** (a binder left out, a type, a pruned hole):
 - `Check { ?x, context, T }` requires the type hole to be `T` and
@@ -682,7 +692,10 @@ spine is flexible.
 - **Prune** keeps the refinements of `?c`'s scope on the variables it
   keeps, renamed over them, where the value of each names only those
   (`pruned_scope`, a function of the checker). It makes a hole, so it
-  is part of performing `Unify`, with its `Acting`.
+  is part of performing `Unify`, with its `Acting`: `rename` hands the
+  prune back (`Unification::Prune`), the function makes the hole, fills
+  `?c` with it, and reads the pair again with `?c` filled, which `rename`
+  reads through wherever it meets it.
 - Where the map lacks variables of `?c`'s scope, a hole `?d`
   is made over the ones it keeps (its type the rename of `?c`'s), and
   `?c` is told `?d` mentioned by that renaming. Pruning renamings is the
@@ -694,11 +707,19 @@ spine is flexible.
   level where `fits` allows more than `same` made new at the hole's
   place, and that term is required to fit (task 14).
 - **Tell.** `fill(acting, ?a, solution)`, by this function alone.
-- **What waits.** Anything else waits, with `any_filled`, on every hole
-  that may unblock it: the flexible hole, which another action may fill,
-  the hole at the head of each scope value or spine argument that is no
-  variable, and a hole met in the other side whose scope holds one. Then
-  it reads the pair again, every hole filled read through.
+- **What waits.** Anything else waits on every hole that may unblock it:
+  the flexible hole, which another action may fill, the hole at the head
+  of each scope value or spine argument that is no variable, and a hole
+  met in the other side whose scope holds one. For each such hole the
+  action is posted again with that hole among the holes it knows filled
+  (`Unify` carries them, in the order of their names), and that action
+  reads the hole with `Final` before it reads the pair. A wait on any of
+  them with `any_filled`, then a reading with "every hole filled read
+  through", needs a read of which holes are filled now, which follows the
+  order of the steps; reading each with `Final` instead waits for good on
+  the one never filled. So each hole is waited on by an action of its
+  own: one deterministic run each, and posted by value, the action that
+  knows a set of holes filled is one, whichever order reached it.
 - Inversion of a function defined by `match` and the last try of two
   calls of one function are items of the stages (8.4).
 
@@ -709,13 +730,17 @@ and requires that they are the same (`Converts`). A conflict there is reported a
 (`luminus_machine/src/spaces.rs:87`), so it gains the hole `equated`
 was told.
 
-**Faults.**
-- A refusal of the checker's question of a node's term is placed at the
-  node by the node's `Elaborate`.
+**Faults.** A fault carries the node it is placed at (`FaultAt::Node`),
+set while the hole lives, so nothing reads a description after the run.
+- A fault of a form is placed at its node by the form's function; a
+  refusal of the checker's question of a node's term at the node, by the
+  question of the hole.
 - A conflict of `Unify` is placed at its flexible hole's node.
 - A conflict met deeper is placed at the innermost `Elaborate` of the
-  questions and actions it was met under (the log); one in an
-  equation's task, under the action that filled the hole.
+  questions and actions it was met under (the log): `Elaborate` carries
+  its hole and its node's place, so the log alone places it, whether or
+  not the hole's space still stands; one in an equation's task, under the
+  action that filled the hole.
 - A group stuck on a hole is LUS2002 at the node the hole stands for or
   was made at.
 - The first in the order of the source is the first a member's attempt

@@ -657,6 +657,78 @@ pub(crate) fn infer_application<'w, 'b>(
     answer(asked, (parts, result), world).await
 }
 
+/// A call checked where a type is asked: the fit of its result, read
+/// from its arguments as they are written, is required before its
+/// arguments are checked, then the call is checked by its type
+/// (`typing.rs`). A rule says what it knows before it waits: a hole among
+/// the arguments may wait on a type only that fit tells.
+#[waits]
+pub(crate) fn check_application<'w, 'b>(
+    question: Check,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
+    let asked = world.asked(question.0);
+    if let (Some(result), Some(expected)) =
+        (application_result(asked, world).await?, asked.expected)
+    {
+        let fits = (asked.context, result, expected, Comparison::Fits);
+        require(world.converts(asked, fits), &[], ()).await;
+    }
+    crate::features::typing::check_by_type(question, world).await
+}
+
+/// The type of the result of the call `asked` asks of, read from its
+/// arguments as they are written, none of them checked: none for the call
+/// of a join point, or one whose result memory gives (`OuterResult`), or
+/// where the callee's type is not read as a function type of as many
+/// binders; the check by type says what is wrong there.
+#[waits]
+fn application_result<'w, 'b>(
+    asked: Asked,
+    world: &'w World<'b>,
+) -> Result<Option<Value>, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let Form::Application {
+        function,
+        arguments,
+    } = world.source(asked.source).form(asked.term)
+    else {
+        return Ok(None);
+    };
+    if world
+        .join_point(asked.context, (asked.source, function))
+        .is_some()
+    {
+        return Ok(None);
+    }
+    let Ok(typed) = ask(world.infer(here.part(function, asked.context, None))).await else {
+        return Ok(None);
+    };
+    let Ok(function_type) = read_type(asked, world.type_found(typed), world).await else {
+        return Ok(None);
+    };
+    let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
+        return Ok(None);
+    };
+    let reader = here.reader();
+    if reader.binders(closure) != arguments.len() {
+        return Ok(None);
+    }
+    let mut values: Array<Value> = Array::new();
+    for index in indices(0..arguments.len()) {
+        let Ok(value) = evaluated(asked, (asked.context, arguments.get(index)), world).await else {
+            return Ok(None);
+        };
+        values = values.with(value, world);
+    }
+    Ok(
+        match call_result((here, reader), (false, function), (closure, values)).await {
+            Ok((_, None, Some(result))) => Some(result),
+            _ => None,
+        },
+    )
+}
+
 /// What a call of `function` builds.
 #[waits]
 fn builds<'w, 'b>(
