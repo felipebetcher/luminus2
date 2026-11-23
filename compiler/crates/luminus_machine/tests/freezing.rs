@@ -315,3 +315,58 @@ fn a_reader_inside_an_attempt_is_answered_by_the_space_around() {
     };
     assert_eq!(facts, vec![(2, 7), (3, 1)]);
 }
+
+#[test]
+fn a_total_told_in_attempts_inside_the_try_is_joined_as_each_is_kept() {
+    let ending = check(
+        "a total told in attempts inside the try, each joined as it is kept",
+        rules(
+            format!(
+                "(check 20 (lit 0) (check 21 (lit 0) (check 22 (lit 0) {})))",
+                whole("(tell (own 0 3) (var 0) (ok 0))")
+            ),
+            "(20 (attempt (tell (own 0 2) (lit 1) (ok 0)) (ok 0) (ok 0))) \
+             (21 (attempt (tell (own 0 2) (lit 2) (ok 0)) (ok 0) (ok 0))) \
+             (22 (attempt (tell (own 0 2) (lit 4) (ok 0)) (ok 0) (ok 0)))",
+        ),
+        Expected::Ends,
+    );
+    let Some(Run::Clean { facts, .. }) = ending else {
+        unreachable!()
+    };
+    assert_eq!(facts, vec![(2, 7), (3, 7)], "the reader read every bit");
+}
+
+#[test]
+fn a_total_told_in_an_attempt_that_fails_goes_with_it() {
+    let ending = check(
+        "a total told in an attempt that fails: it goes with the attempt",
+        rules(
+            format!(
+                "(attempt (tell (own 0 2) (lit 8) (refuse 1)) (ok 0) {})",
+                adds(&whole("(tell (own 0 3) (var 0) (ok 0))"))
+            ),
+            "",
+        ),
+        Expected::Ends,
+    );
+    let Some(Run::Clean { facts, .. }) = ending else {
+        unreachable!()
+    };
+    assert_eq!(facts, vec![(2, 7), (3, 7)], "bit 8 went with the attempt");
+}
+
+#[test]
+fn a_total_told_and_read_whole_in_one_attempt_faults() {
+    check(
+        "a total told in an attempt and read whole in it: the try freezes it without, and the keep moves it",
+        rules(
+            format!(
+                "(attempt (tell (own 0 2) (lit 1) {}) (ok 0) (ok 0))",
+                whole("(ok 1)")
+            ),
+            "",
+        ),
+        Expected::Faults,
+    );
+}

@@ -191,7 +191,7 @@ let step mode (l : lang) (m : machine) i (t : task0) =
   match mode, site_of t, t.prog_of, t.stack with
   | Primitive, Some k, _, _ -> Some (primitive_step m i t k)
   | Primitive, None, Ret r, [] -> Some (fill m i t r)
-  | _ -> Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare equate m i t
+  | _ -> Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m i t
 
 let fault (l : lang) (m : machine) = match Engine.moved_frozen l.improve l.whole m with
   | Some ((y, f), x) -> Some (Engine.faulted m (FedBack (f, y, x)))

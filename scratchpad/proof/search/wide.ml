@@ -200,7 +200,7 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final cells_of shape_of l.rule l.declare equate m g in
+  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m g in
   let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
@@ -214,7 +214,7 @@ let check_settled l sys (m : machine) =
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
         List.iteri (fun i t ->
             if not (Engine.within m t.group_of g) then
-              match Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare equate m i t with Some m' -> after m' | None -> ())
+              match Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m i t with Some m' -> after m' | None -> ())
           m.tasks;
         List.iter (fun h ->
             let h = h.gid in
@@ -266,7 +266,7 @@ let group_step_kind (m : machine) (h : group) (m' : machine) =
     | _ -> "refuse a stuck group"
 let labelled l (m : machine) =
   let ts = List.concat (List.mapi (fun i t ->
-      match Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare equate m i t with
+      match Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
       match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m h.gid with
@@ -584,8 +584,13 @@ let rec checks_of ?l (m : machine) =
     | Made c -> List.exists (fun x -> within_ x.gid home n_ && List.mem c x.made) m.groups
     | Owned (b, _) -> List.exists (fun x -> within_ x.gid home n_ &&
         (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false)) m.groups in
+  (* a block's fact read whole may be told in a group inside the
+     block's try (Machine.v, takes_tell) *)
+  let in_try_ g f = (match l with Some l -> l.whole f <> None | None -> false) && (match fact_of_code f with
+    | Owned (b, _) -> List.exists (fun x -> (match x.kind with Try b' -> b' = b | _ -> false) && within_ g x.gid n_) m.groups
+    | Made _ -> false) in
   let layers_home = List.for_all (fun h -> h.gid = [] ||
-      List.for_all (fun (f, _) -> not (owned_fact f) || made_inside_ (frame_of_ h.gid n_) f) h.layer) m.groups in
+      List.for_all (fun (f, _) -> not (owned_fact f) || made_inside_ (frame_of_ h.gid n_) f || in_try_ h.gid f) h.layer) m.groups in
   let rec chain_ g n = if n > 0 && g <> [] then g :: chain_ (up_of g) (n - 1) else [ g ] in
   let made_around g c = List.exists (fun g -> match find g with Some x -> List.mem c x.made | None -> false) (chain_ g n_) in
   let equations_around = List.for_all (fun h ->
@@ -610,7 +615,8 @@ let rec checks_of ?l (m : machine) =
     | Made c -> List.mem c x.made
     | Owned (b, _) -> (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false) in
   let layers_on_way = List.for_all (fun h -> h.gid = [] ||
-      List.for_all (fun (f, _) -> not (owned_fact f) || List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
+      List.for_all (fun (f, _) -> not (owned_fact f) || in_try_ h.gid f
+                                  || List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
                                     (to_frame_ h.gid n_)) h.layer) m.groups in
   (* while a block's try is open, every layer holding a fact the block
      owns is inside the try (rules/Invariants.v, owned_in_try) *)
@@ -737,7 +743,7 @@ let rec checks_of ?l (m : machine) =
           (let f = Engine.frame_of m h.gid in
            let beside g = within_ g f n_ && not (within_ g h.up n_) in
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
-               not (beside t.group_of) || Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare equate m i t = None) m.tasks)
+               not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
                 Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with
@@ -1368,6 +1374,12 @@ let freezing : (string * lang * expected) list =
     make (fun q -> if q = 10 then try_ (adds (whole (fun r -> tell 0 1 (Ret r)))) else writers q), Ends;
     "a write after the freeze that moves the total",
     make (fun q -> if q = 10 then try_ (adds (whole (fun r -> tell 0 8 (Ret r)))) else writers q), Faults;
+    "a total told in attempts inside the try, each joined as it is kept",
+    make (fun q -> if q = 10 then try_ (adds (whole (fun r -> Ret r))) else Attempt (writers q, fun r -> Ret r)), Ends;
+    "a total told in an attempt that fails: it goes with the attempt",
+    make (fun q -> if q = 10 then try_ (Attempt (tell 0 8 (Ret (Refused 1)), fun _ -> adds (whole (fun r -> Ret r)))) else writers q), Ends;
+    "a total told in an attempt and read whole in it: the try freezes it without, and the keep moves it",
+    make (fun q -> if q = 10 then try_ (Attempt (tell 0 1 (whole (fun r -> Ret r)), fun r -> Ret r)) else writers q), Faults;
     "a total read with nothing told: the value it starts from",
     make (fun q -> if q = 10 then try_ (whole (fun r -> Ret r)) else writers q), Ends;
     "a write after a freeze at the value it starts from that moves it",

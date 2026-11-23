@@ -784,6 +784,27 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
+    /// Where a tell of `fact` in `id` is taken into `id`'s layer
+    /// (Machine.v `takes_tell`): `fact` made in its frame or, for a block's
+    /// fact read whole, the frame inside the block's try. What a space
+    /// tells of such a fact is what its rules found: kept with the space,
+    /// or dropped with it. Every read of it waits for the try to freeze
+    /// it, and its join never refuses, so the order the spaces inside end
+    /// in does not show.
+    pub(crate) fn takes_tell(&self, id: SpaceId, fact: Fact) -> bool {
+        self.made_here(id, fact)
+            || match fact {
+                Fact::Owned { block, .. } => {
+                    self.whole(fact).is_some()
+                        && self
+                            .tries
+                            .get(&block)
+                            .is_some_and(|try_| self.within(self.frame_of(id), *try_))
+                }
+                Fact::Made(_) | Fact::Unmade(_) => false,
+            }
+    }
+
     /// Made anywhere inside `id`: the hole's maker, or the block's try or
     /// space, is inside it.
     pub(crate) fn made_inside(&self, id: SpaceId, fact: Fact) -> bool {

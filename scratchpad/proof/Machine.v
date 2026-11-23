@@ -86,12 +86,14 @@
      joined into the group around fact by fact, by each fact's join, and
      where a join refuses the group around fails (Oz's merge); failed, it
      is dropped. So no read sees less after a step than before.
-   - A tell of a block's fact stands on a fact made in the frame (C1):
-     in a block's try, the block's facts. A name is never told. A tell of
-     the block's own fact inside an attempt is an ask: it steps where the
-     fact holds the value already, fails where the join refuses, and is
-     blocked otherwise. Another block's fact has one teller: a tell of it
-     fails. A tell of a hole is an equation, told in the teller's group
+   - A tell of a block's fact is taken where the frame is the block's
+     try (C1), and, for a fact read whole, in a group inside the try: it
+     is joined into the teller's layer, as any tell, and reaches the try
+     only as the groups between are kept; a group that fails drops it
+     (`takes_tell`). A name is never told. Any other tell of the block's
+     own fact inside an attempt is an ask: it steps where the fact holds the value already, fails
+     where the join refuses, and is blocked otherwise. Another block's
+     fact has one teller: a tell of it fails. A tell of a hole is an equation, told in the teller's group
      whichever holes it names; a tell of a hole made nowhere around the
      task waits until it is.
    - A conflict is permanent the moment it is met, whether a tell, a
@@ -378,6 +380,25 @@ Definition made_here (m : machine) g (f : nat) : bool :=
   match fact_of_code f with
   | Owned b _ => match kind_of m (frame_of m g) with Try b' => Nat.eqb b b' | _ => false end
   | Made c => existsb (fun h => existsb (Nat.eqb c) (made_of m h)) (to_frame m g)
+  end.
+
+(* A tell of [f] in [g] is taken into [g]'s layer: [f] made in its frame
+   or, for a block's fact read whole, the frame inside the block's try.
+   Such a fact is no choice of the frame, as a hole made around is: what a
+   group tells of it is what its rules found, kept with the group or
+   dropped with it. Every read of it waits for the try to freeze it, and
+   its join never refuses (a set that many rules add to), so the order the
+   groups inside end in does not show; one that tells it after the freeze
+   moves it, the fault of the rules. Any other block's fact told inside an
+   attempt is asked: where a read sees it early, or its join refuses, the
+   tell that one order meets in the attempt another meets in the try. *)
+Definition takes_tell (m : machine) g (f : nat) : bool :=
+  made_here m g f ||
+  match fact_of_code f, whole f with
+  | Owned b _, Some _ => existsb (fun h => match kind h with
+                                          | Try b' => Nat.eqb b b' && within m (frame_of m g) (gid h)
+                                          | _ => false end) (groups m)
+  | _, _ => false
   end.
 
 (* Made anywhere inside [g]. A block's facts are made in its group, and
@@ -1098,16 +1119,16 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       let c := fact_code f in
       let fails := Some (conflict m g (Clash c v)) in
       if negb (holds_no_hole f v) then fails
-      else if made_here m g c then
+      else if takes_tell m g c then
         match told_in m g c v with
         | Some m1 => Some (replace m1 i [stays t k])
         | None => fails
         end
       else
-        (* made outside the frame: another block's fact fails, and so does
-           the block's own fact outside its try; the block's own fact inside
-           an attempt, or a hole made around the frame, is asked; a hole
-           made nowhere around the task waits until it is *)
+        (* not taken here: another block's fact fails, and so does the
+           block's own fact outside every attempt; the block's own fact in
+           any other attempt, or a hole made around the frame, is asked; a
+           hole made nowhere around the task waits until it is *)
         let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made c => is_hole c end in
         let outside_try := match f with Owned _ _ => is_block m (frame_of m g) | Made _ => false end in
         if negb own || outside_try then fails

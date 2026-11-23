@@ -754,23 +754,18 @@ The section adds four:
 **A block's fact told inside an attempt.** The core runs each member's
 signature and body in an attempt of its own inside the block's try
 (What a definition asks), and the checker's rules tell the block's
-levels (`LevelsTold`, `table.rs`) wherever they run. The engine takes a
-tell of a block's fact only where the frame is the block's try
-(Machine.v C1, `made_here`; `luminus_machine`, `tell_fact`). Inside an
-attempt the tell is an ask: it steps where the try holds the value
-already, and waits otherwise, for a teller that never comes. So the
-attempt is stuck and fails with no fault. `Alias: Type = Kinds`, with
-`Kinds = type { Make(value: Type) }`, stops so: the mention's sort must
-fit `Type`, a fact no term shows.
+levels (`LevelsTold`, `table.rs`) wherever they run. Were the tell in an
+attempt an ask, as for a fact the try alone tells (Machine.v C1), it
+would wait for a teller that never comes, and the attempt would be stuck
+with no fault: `Alias: Type = Kinds`, with `Kinds = type { Make(value:
+Type) }`, whose mention's sort must fit `Type`, a fact no term shows.
 
-The block's fact is made in the attempt's frame too: the frame of a
-group inside the block's try has the block's facts made there
-(`made_here`). An attempt's tell is judged against its view and joined
-into its layer. Kept, the layer is joined into the group around fact by
-fact, where a join that refuses fails the group around, as `keep`
-already does (Oz's merge, Schulte 2002: a space's store is told to its
-parent when it is merged). Failed, it is dropped, and what a member that
-failed told of the levels goes with it.
+A block's fact read whole is taken in the frame of a group inside the
+block's try (Machine.v `takes_tell`). An attempt's tell is judged against
+its view and joined into its layer. Kept, the layer is joined into the
+group around fact by fact (Oz's merge, Schulte 2002: a space's store is
+told to its parent when it is merged). Failed, it is dropped, and what a
+member that failed told of the levels goes with it.
 - **Why the tell is no ask.** An attempt asks a hole made around it
   (its script) because binding it is a choice that belongs to the frame,
   which must not be made by whichever attempt runs first (Lean's depth of
@@ -779,15 +774,31 @@ failed told of the levels goes with it.
   member stands, the block needs it; if not, it goes with the member.
   Nothing but the member's own rules could tell it, so an ask waits for
   ever.
-- **Why the order of the run does not show.** A join is commutative, so
-  the try's layer is the same whichever attempt is kept first. A fact
-  read whole is frozen once the try settles, after every attempt in it
-  has ended (`reads_whole`). Where two kept layers hold values a fact
-  refuses to join, the try fails whichever was kept first.
-- **What changes in the machine.** In `made_here`, `Owned b` is made in
-  the frame of a group inside `b`'s try, not only in the try. The
-  theorems that read C1 (`ends_alike`, freezing, `DiamondRounds.v`,
-  `blocks_keep_to_themselves`) are proved again with it.
+- **Why only a fact read whole.** Held in an attempt, a fact shows the
+  order of the run in two ways, and a fact read whole has neither. A read
+  in the try that saw it before the attempt is kept would see less in one
+  order than in another; every read of a fact read whole waits for the
+  try to freeze it, once every attempt in it has ended. A join that
+  refuses gives the conflict to whoever meets the two values first: the
+  attempt, where the try held its value first, so the attempt is given up
+  and the member goes another way; the try, where the attempt was kept
+  first, so the block is refused. The catalogue's `greedy_is_unwritable`
+  and `waking_order_alike` (`../proof/catalogue/Orders.v`), whose facts
+  are told once, end apart in the two orders when every block's fact is
+  held so. The join of a fact read whole never refuses: it is a set that
+  many rules add to (`LevelsTold`, the union). So any other block's fact
+  told in an attempt stays an ask.
+- **A reader inside the attempt.** An attempt that reads whole a fact it
+  told reads what the try froze, without its own part, and its keep then
+  moves the frozen fact: the fault of the rules, in every order
+  (`wide.ml`, "a total told in an attempt and read whole in it").
+- **What changes in the machine.** The tell of a block's fact steps where
+  `takes_tell` holds (`made_here`, or a fact read whole and the frame
+  inside the block's try); freezing still reads `made_here`, the try
+  alone. The theorems that read C1 (`ends_alike`, freezing,
+  `DiamondRounds.v`, `blocks_keep_to_themselves`) are to be proved again
+  with it (`../proof/rules/README.md`, What is left); the search checks
+  the machine meanwhile, with `layers_home` and `layers_on_way` restated.
 - A trial and a round already hold their tells of a block's fact
   provisionally. That stays as it is.
 

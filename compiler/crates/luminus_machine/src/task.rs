@@ -461,7 +461,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn tell_waits(&self, id: TaskId, fact: Fact, value: ValueId) -> Option<Fact> {
         let task = self.task(id);
         let space = task.space;
-        if !self.holds_no_hole(fact, value) || self.made_here(space, fact) {
+        if !self.holds_no_hole(fact, value) || self.takes_tell(space, fact) {
             return None;
         }
         let own = match fact {
@@ -1333,17 +1333,17 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.conflict(space, Failure::Conflict(fact, value));
             return false;
         }
-        if self.made_here(space, fact) {
+        if self.takes_tell(space, fact) {
             if self.told_in(space, fact, value) {
                 return true;
             }
             self.conflict(space, Failure::Conflict(fact, value));
             return false;
         }
-        // Made outside the frame: another block's fact, or the block's own
-        // outside its try, fails; a hole made around the frame, or the
-        // block's own inside an attempt, is asked, and steps only where the
-        // fact holds the value already.
+        // Not taken here: another block's fact, or the block's own outside
+        // every attempt, fails; a hole made around the frame, or the block's
+        // own in any other attempt, is asked, and steps only where the fact
+        // holds the value already.
         match self
             .held(space, fact)
             .and_then(|held| self.improve(fact, held, value).map(|joined| (held, joined)))

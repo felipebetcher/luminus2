@@ -29,6 +29,15 @@ it is, and says where it replaces a scan of the machine by a structure
   an ask in its place would wait on a try not yet open or already ended.
   `luminus_rules` makes such a tell impossible to write (`Rules::block`);
   only raw verbs, as the search's language writes them, reach it.
+- Inside the try, a fact read whole told in an attempt is held in the
+  attempt's layer, joined into the space around when it is kept and
+  dropped when it fails (`takes_tell`). Every read of it waits for the
+  try to freeze it, and its join never refuses, so the order the attempts
+  end in does not show. Any other block's fact told in an attempt is an
+  ask: it steps where the try holds the value, and waits otherwise. Read
+  early, or joined by a join that refuses, it would make the verdict
+  follow the order: in one order the attempt meets the conflict and is
+  given up, in another the try does and the block is refused.
 - A space takes a step of its own only where nothing inside it can move
   (`choosing.rs`): it opens a trial for its least choice, restarts a
   round from what it answered, freezes a fact read whole, or refuses
@@ -137,7 +146,9 @@ Proved over Machine.v (`scratchpad/proof/rules/`):
 Both rest on what is assumed, and checked rather than proved: the
 invariants of a reached machine (`Machine::audit` at every step of the
 tests, the search on every state of the model); that every run ends (the
-budget refuses where one would not); that a rule is a deterministic
+budget refuses where one would not); that the join of a fact read whole
+never refuses, so what attempts inside a try told of it meets in any
+order; that a rule is a deterministic
 function of its question and its replies (nothing shared but
 `Shareable`); that each fact's join is commutative, idempotent and
 associative (checked on the values met, in tests); that the value a fact

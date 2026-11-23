@@ -237,6 +237,12 @@ What is left:
   ended in. Preserved.v proves its invariants through the steps of
   tasks and groups; a failure at the end of a step is no such step, so
   `step_ends` needs a lemma of its own.
+- A block's fact read whole is told into the layer of a group inside
+  the block's try (`takes_tell`), where the theorems read C1 as the try
+  alone: `layers_home` and `layers_on_way` (`Invariants.v`) let such a
+  fact stand in a layer whose frame is inside the try, and the diamonds
+  and freezing are proved again with it. The search checks the
+  invariants so restated.
 - The case analyses by fact of `DiamondTasks.v`, `DiamondGroups.v` and
   `DiamondRounds.v` redone over the store, with the new cases: a tell
   of an equation; a script entailed or refuted, now of every group for
