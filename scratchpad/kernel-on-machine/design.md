@@ -1211,11 +1211,12 @@ first mechanism of 8.4, `forms/entries.rs`).
 - **Left: a hole told two values that convert keeps the first.**
   `.Reflexivity`'s binder left out, against `Equal(natural(high_u8),
   255)`, is told `natural(high_u8)` in one order and `255` in another,
-  and freezing writes the first: 35 definitions freeze other terms in
+  and freezing writes the first: 35 of the measure's differences between
+  orders, each a definition in one drawn order, freeze other terms in
   another order. Which wait moves the second pair ahead is not found.
 - **Left: where a conflict of `Unify` stands** is the first hole it knows
   filled (`filled.first()`), and which holes it knows filled follows which
-  wait reached it: 8 definitions place a `Mismatch` at two nodes in two
+  wait reached it: 8 differences place a `Mismatch` at two nodes in two
   orders (`arithmetic/view_of_a_type.lus`, `memory/contents.lus`).
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
