@@ -26,7 +26,10 @@
 //!   hole over the variables it keeps and fills the pruned one with it
 //!   (`Unification::Prune`), then reads the pair again, the pruned hole
 //!   read through. A value of a hole's scope that is no variable leaves
-//!   no term (`Unrenamed::Waits`).
+//!   no term (`Unrenamed::Waits`). A hole known told is written as its
+//!   mention too, and read through only where its mention cannot be
+//!   written, so a hole's value stands in one place and no solution holds
+//!   a copy of it read before the hole settled.
 //! - **No hole is read** but those the rule for `Unify` knows told, and
 //!   passes as `told`: a pair no rule fits says each hole that may
 //!   unblock it (`Unification::Waits`), the flexible hole and the hole at
@@ -609,7 +612,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// inside the solution: its mention by the inversion, applied to its
     /// spine; or, where the inversion lacks variables of its scope or of
     /// a spine of one application of variables, the mention of the hole
-    /// it is pruned to, over the variables kept.
+    /// it is pruned to, over the variables kept, or, for a hole known
+    /// told, its value written.
     #[waits]
     fn hole_met(
         self,
@@ -620,27 +624,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         if cell == inversion.solved {
             return Ok(Err(Unrenamed::Occurs));
         }
-        // A hole known filled is read through: a hole pruned is filled
-        // with the hole it was pruned to.
-        if inversion.told.contains(&cell) {
-            let opened = self.hole_opened(cell, scope, spine).await?;
-            return self.renamed(opened, inversion, inner).await;
-        }
         let store = self.store();
         let depth = inversion.binders + inner;
         let scope = self.scope_through(scope, inversion.told).await?;
-        let Some(met) = self.pruning_of((cell, scope, spine), inversion, inner) else {
-            return Ok(Err(Unrenamed::Waits { cell, scope }));
+        let indices = match self.pruning_of((cell, scope, spine), inversion, inner) {
+            Some(Met::Whole(indices)) => indices,
+            // A hole known told whose mention cannot be written is read
+            // through: a hole pruned is told the hole it was pruned to.
+            _ if inversion.told.contains(&cell) => {
+                let opened = self.hole_opened(cell, scope, spine).await?;
+                return self.renamed(opened, inversion, inner).await;
+            }
+            None => return Ok(Err(Unrenamed::Waits { cell, scope })),
+            Some(Met::Pruned(prune)) => return Ok(Err(Unrenamed::Pruned(prune))),
         };
-        let (hole, indices, spine) = match met {
-            Met::Whole(indices) => (cell, indices, Some(spine)),
-            Met::Pruned(prune) => return Ok(Err(Unrenamed::Pruned(prune))),
-        };
-        let mention = written(store.written.unknown(depth, hole, indices))?;
-        match spine {
-            Some(spine) => self.applied_written(mention, spine, inversion, inner).await,
-            None => Ok(Ok(mention)),
-        }
+        let mention = written(store.written.unknown(depth, cell, indices))?;
+        self.applied_written(mention, spine, inversion, inner).await
     }
 
     /// How a hole met is written: whole, or pruned; none where a value of
