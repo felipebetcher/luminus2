@@ -55,6 +55,51 @@ use crate::values::{Instance, Level, Node, Value};
 use crate::waiting::{Budget, driven, waited};
 use crate::world::{Asked, Context, Standing, Wrong};
 
+/// A term checked by its type: what it infers fits where the type asked
+/// is. A type given for a marked sort belongs to it by its class.
+#[rule]
+pub(crate) fn checked_by_type<'b>(
+    question: crate::questions::Check,
+    world: &World<'b>,
+) -> Result<crate::world::Typed, Refusal> {
+    use crate::features::answers::{Parts, Stands, answer, place};
+    let asked = world.asked(question.0);
+    let expected = asked.expected.expect("a question to check names a type");
+    let mut parts = Parts::default();
+    let found = {
+        let answered = ask(world.infer(Asked {
+            expected: None,
+            ..asked
+        }))
+        .await?;
+        parts.part(answered)
+    };
+    let found_type = found.type_(world);
+    luminus_rules::require_that(world.fits_where(asked, (asked.context, found_type, expected)))
+        .await;
+    let (budget, head) = weak_head(asked, Budget::new(), expected, world).await?;
+    if let Node::Sort {
+        class: Some(sort), ..
+    } = world.store.node(head)
+    {
+        let read = (asked.context, asked.term);
+        let (_, type_) = evaluated(asked, budget, read, world).await?;
+        luminus_rules::require(
+            world.fits(
+                asked,
+                type_,
+                asked.context,
+                crate::features::properties::Fit::Sort(sort),
+            ),
+            &[],
+            (),
+        )
+        .await;
+    }
+    let parts = place(asked, (parts, found, Stands::Value), world).await?;
+    answer(asked, (parts, expected), world).await
+}
+
 /// What a rule reads of its question: the world, and the question; in a
 /// run, with the run's region (`within`), through which its computations
 /// read.

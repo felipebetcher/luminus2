@@ -223,6 +223,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .rule_for::<FunctionTypeForm, _, _, _>(functions::infer_function_type)
                 .rule_for::<FunctionForm, _, _, _>(functions::check_function)
                 .rule_for::<ApplicationForm, _, _, _>(functions::infer_application)
+                .rule_for::<ApplicationForm, _, _, _>(functions::check_application)
         })
         .feature::<matches::Matches, _>(|feature| {
             feature.rule_for::<MatchForm, _, _, _>(matches::infer_match)

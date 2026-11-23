@@ -49,7 +49,9 @@ use crate::features::answers::{
 };
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::{Fit, Property};
-use crate::features::{Here, computed, evaluated, never_built, read_type, sort_level, stepped};
+use crate::features::{
+    Here, checked_by_type, computed, evaluated, never_built, read_type, sort_level, stepped,
+};
 use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
@@ -523,6 +525,76 @@ fn of_join(world: &World<'_>, asked: Asked) -> bool {
         statements.read(statements.at(cursor)),
         Some((SequenceStatement::Join { value, .. }, _)) if value == asked.term
     )
+}
+
+/// A call checked against the type asked: the type it gives at the values
+/// of its arguments is required to fit where the type asked is before any
+/// argument is checked, then the call is checked by its type
+/// (`checked_by_type`). The type of a binder may hold what only the type
+/// asked decides, as the hole the elaborator writes for a binder a call
+/// leaves out: read after the arguments, which read their binders' types,
+/// it would wait for ever. The fit is the one `checked_by_type` requires,
+/// met first, so where it holds there it compares a value with itself.
+#[rule]
+pub(crate) fn check_application<'w, 'b>(
+    question: Check,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
+    let asked = world.asked(question.0);
+    let expected = asked.expected.expect("a question to check names a type");
+    if let Some(given) = given_at_values(asked, world).await? {
+        require_that(world.fits_where(asked, (asked.context, given, expected))).await;
+    }
+    checked_by_type(question, world).await
+}
+
+/// The type a call gives at the values of its arguments, read before they
+/// are checked; none where the type of what it calls is no function type
+/// of as many binders, or where it calls the member stated `outer`, whose
+/// type is a question of its own: `infer_application` refuses the one and
+/// asks the other.
+#[rule]
+fn given_at_values<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Option<Value>, Refusal> {
+    let here = Here::new(world, asked);
+    let Form::Application {
+        function,
+        arguments,
+    } = world.source(asked.source).form(asked.term)
+    else {
+        return Ok(None);
+    };
+    let (function_type, join) = match world.join_point(asked.context, (asked.source, function)) {
+        Some(type_) => (type_, true),
+        None => {
+            let answered = ask(world.infer(here.part(function, asked.context, None))).await?;
+            (Parts::default().part(answered).type_(world), false)
+        }
+    };
+    let (mut budget, function_type) = read_type(asked, Budget::new(), function_type, world).await?;
+    let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
+        return Ok(None);
+    };
+    let reader = here.reader();
+    if reader.binders(closure) != arguments.len() {
+        return Ok(None);
+    }
+    let mut values: Array<Value> = Array::new();
+    for index in indices(0..arguments.len()) {
+        let value;
+        (budget, value) =
+            evaluated(asked, budget, (asked.context, arguments.get(index)), world).await?;
+        values = values.with(value, world);
+    }
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(call_result(
+            (here.in_run(region), reader.in_run(region)),
+            (join, function),
+            (closure, values),
+        ))
+    };
+    let (_, (_, _, given)) = computed(asked, budget, step, world).await?;
+    Ok(given)
 }
 
 #[rule]
