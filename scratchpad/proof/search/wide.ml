@@ -196,7 +196,8 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   let made_eqs l = List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l in
   let layer l = latest (List.filter (fun (f, _) -> match fact_of_code f with Owned _ -> true | Made _ -> false) l)
                 @ (if alike then List.sort compare (made_eqs l) else made_eqs l) in
-  let group g = { g with layer = layer g.layer; made = List.sort compare g.made; posted = List.sort compare g.posted } in
+  let group g = { g with layer = layer g.layer; made = List.sort compare g.made; posted = List.sort compare g.posted;
+                         posters = List.sort compare g.posters } in
   if alike then
     (* each group's store read by its meaning: the bindings of its chain
        and the equations its tasks still have to take apart, solved
@@ -205,7 +206,8 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
                                    @ [ (0, Hashtbl.hash (meaning m g.gid)) ]; made = List.sort compare g.made;
                            (* an equation posted is read by its meaning, as the task that
                               takes it apart is: what it told is in the store *)
-                           posted = List.sort compare (List.filter (function Acted _ -> true | Equated _ -> false) g.posted) } in
+                           posted = List.sort compare (List.filter (function Acted _ -> true | Equated _ -> false) g.posted);
+                           posters = List.sort compare g.posters } in
     Digest.string (s (sorted Fun.id (List.filter (fun t -> not (equating t)) m.tasks), sorted group m.groups, sorted Fun.id m.awaiting,
                       sorted Fun.id m.items, sorted Fun.id m.aside, List.sort compare m.verdicts, if log then sorted Fun.id m.said else []))
   else
@@ -1851,6 +1853,14 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     [ (10, giving 2 [ 20; 24 ] (fun hs -> settled_or (List.nth hs 1) ret (retn 2)));
       (20, eq (fun a _ _ -> tell a nat));
       (24, on (fun a b _ -> settled_at a (fun v -> tell b v (retn 0)))) ], Answers 3;
+    (* A place that follows no order (Machine.v, `place_at`): an action
+       posted twice runs at whichever poster posts it first, and the items
+       its run makes stand, at a barrier, under the least of its posters. *)
+    "P1. two rules beside each other post one action, whose run makes a default ?a = Nat; a default ?a = Bool stands between the two in the text: the run's default stands under the first poster, Nat",
+    [ (10, giving 1 [ 22; 51; 23 ] (fun hs -> head (List.nth hs 0) ret));
+      (22, check_at 60 0 (retn 0)); (23, check_at 60 0 (retn 0));
+      (60, check_at 50 0 (retn 0));
+      (50, default (fun a _ _ -> a) nat); (51, default (fun a _ _ -> a) bool) ], Answers 3;
     "C6. a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: the body answers its attempt only from it, so it is as if the second never ran, refused as stuck",
     [ (10, giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
       (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));

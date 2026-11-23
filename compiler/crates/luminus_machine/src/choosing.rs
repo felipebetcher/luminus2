@@ -453,28 +453,31 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// The barrier chooses its least choice: the least stage, then the
-    /// earliest place in the text, of every space inside it. False where
-    /// it has none.
+    /// earliest place in the text, of every space inside it, a choice made
+    /// in an action's run at its place in the run under the least place
+    /// of the run's posters (Machine.v `item_place`). False where it has
+    /// none.
     fn choose(&mut self, space: SpaceId) -> bool {
-        let Some(holder) = self
-            .subtree(space)
-            .into_iter()
-            .filter(|holder| !self.space(*holder).choices.is_empty())
-            .min_by(|a, b| {
-                self.space(*a)
-                    .choices
-                    .peek()
-                    .cmp(&self.space(*b).choices.peek())
-                    .reverse()
-            })
-        else {
+        let mut least: Option<(crate::task::ChoiceKey, SpaceId)> = None;
+        for holder in self.subtree(space) {
+            for std::cmp::Reverse(key) in self.space(holder).choices.iter() {
+                let task = self.choices.get(&key.number).expect("the task of a choice");
+                let standing = crate::task::ChoiceKey {
+                    stage: key.stage,
+                    place: self.place_at(space, task.context),
+                    number: key.number,
+                };
+                if least.as_ref().is_none_or(|(first, _)| standing < *first) {
+                    least = Some((standing, holder));
+                }
+            }
+        }
+        let Some((key, holder)) = least else {
             return false;
         };
-        let std::cmp::Reverse(key) = self
-            .space_mut(holder)
+        self.space_mut(holder)
             .choices
-            .pop()
-            .expect("a choice is there");
+            .retain(|std::cmp::Reverse(other)| other.number != key.number);
         let mut task = self
             .choices
             .get(&key.number)
@@ -484,6 +487,61 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let task = self.add_task(task);
         self.ready(task);
         true
+    }
+
+    /// A task of `space` at `context` posted the run `run`: where it
+    /// stood is kept with the space, inside the run it stood in where it
+    /// stood in one (Machine.v `poster`).
+    pub(crate) fn record_poster(&mut self, id: TaskId, space: SpaceId, run: crate::Key) {
+        let context = self.task(id).context;
+        let mut steps = self.names.steps(context.place);
+        let outer = context.run.map(|inside_of| {
+            steps.truncate(steps.len() - inside_of.outside as usize);
+            inside_of.action
+        });
+        steps.reverse();
+        self.space_mut(space).posters.push(crate::spaces::Poster {
+            run,
+            inside: steps,
+            outer,
+        });
+    }
+
+    /// Where the run `run` stands at the barrier `barrier`, its steps
+    /// outermost first: at the least place of the tasks inside it that
+    /// posted it, each read so where it stood in a run (Machine.v
+    /// `run_place`). `depth` bounds the runs nested.
+    fn run_place(&self, barrier: SpaceId, run: crate::Key, depth: usize) -> Option<Vec<u32>> {
+        let depth = depth.checked_sub(1)?;
+        self.subtree(barrier)
+            .into_iter()
+            .flat_map(|inner| self.space(inner).posters.iter())
+            .filter(|poster| poster.run == run)
+            .filter_map(|poster| match poster.outer {
+                None => Some(poster.inside.clone()),
+                Some(outer) => self.run_place(barrier, outer, depth).map(|mut place| {
+                    place.extend(poster.inside.iter().copied());
+                    place
+                }),
+            })
+            .min()
+    }
+
+    /// Where a task at `context` stands at the barrier `barrier`, its steps
+    /// outermost first: in a run, its place inside the run under where the
+    /// run stands (Machine.v `item_place`).
+    fn place_at(&self, barrier: SpaceId, context: Context) -> Vec<u32> {
+        let mut steps = self.names.steps(context.place);
+        if let Some(run) = context.run {
+            let depth = steps.len();
+            if let Some(mut place) = self.run_place(barrier, run.action, depth) {
+                steps.truncate(depth - run.outside as usize);
+                place.extend(steps.into_iter().rev());
+                return place;
+            }
+        }
+        steps.reverse();
+        steps
     }
 
     /// Whether a choice is left inside `space`.

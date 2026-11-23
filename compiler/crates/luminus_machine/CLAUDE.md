@@ -46,7 +46,9 @@ it is, and says where it replaces a scan of the machine by a structure
   restarts a round from what it answered, or keeps itself. The others are
   a barrier's, a block's try, its space where it has none, or a trial,
   one decision at a time: the least choice inside it runs, whatever the
-  bodies inside wait on; else every total its tasks wait to read is
+  bodies inside wait on (a choice made in an action's run stands at its
+  place in the run under the least place of the run's posters, which a
+  space keeps, `Poster`, so not under whichever poster ran it first); else every total its tasks wait to read is
   frozen at once (`freezing.rs`); else the earliest read of a hole's
   settled value whose hole leads to no value answers that it is open,
   "not proved" to a decider; else the stuck space earliest in the

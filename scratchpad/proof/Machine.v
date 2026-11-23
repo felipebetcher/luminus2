@@ -181,7 +181,11 @@
      reads an absence, and a barrier takes one of them, the first that
      applies:
      1. the least choice inside it (the least stage, then the earliest
-        place in the text) runs, whatever the bodies inside it wait on:
+        place in the text; a choice made in an action's run stands at
+        its place in the run under the least place of the run's posters
+        inside the barrier, which only grow while it is open, so not
+        under whichever poster ran it first) runs, whatever the bodies
+        inside it wait on:
         a choice sees what every earlier one caused, so two choices that
         each wait on the other's absence never both run;
      2. else every fact read whole and every hole's settled value a task
@@ -340,6 +344,9 @@ Record group := Group {
   ends : list nat;                      (* where its body ended *)
   frozen : list (nat * nat);            (* each fact read whole it froze, with the value it held *)
   posted : list act;                    (* what was posted in it: it runs once in it and in each group inside *)
+  posters : list (nat * list nat * option nat);
+                                        (* each run posted by a task in it: the run, and the poster's place,
+                                           inside the run the poster stands in where it stands in one *)
 }.
 
 (* What a block's try met, in the log. *)
@@ -480,6 +487,7 @@ Definition gone (m : machine) (b : nat) : bool := existsb (fun e => Nat.eqb (key
 
 Definition made_of (m : machine) g := match find_group m g with Some h => made h | None => [] end.
 Definition posted_of (m : machine) g := match find_group m g with Some h => posted h | None => [] end.
+Definition posters_of (m : machine) g := match find_group m g with Some h => posters h | None => [] end.
 
 (* Whether [a] is posted in [g] or a group around it: then it runs no
    more in [g]. *)
@@ -576,18 +584,32 @@ Definition set_group (m : machine) (h : group) :=
 Definition made_out (m : machine) g (n : nat) : machine :=
   let m1 := with_groups m (map (fun h => if strictly m (gid h) g
                                          then Group (gid h) (up h) (kind h) (layer h) (filter (fun c => negb (Nat.eqb c n)) (made h))
-                                                    (main h) (ends h) (frozen h) (posted h)
+                                                    (main h) (ends h) (frozen h) (posted h) (posters h)
                                          else h) (groups m)) in
   match find_group m1 g with
   | Some h => if existsb (Nat.eqb n) (made h) then m1
-              else set_group m1 (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h))
+              else set_group m1 (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h) (posters h))
   | None => m1
+  end.
+(* [t], a task of [g], posted the run [r]: kept with [g], joined into
+   the group around where [g] is kept, gone where it is dropped. Its place
+   is kept inside the run it stands in, if any, and the run by its name,
+   since where that run stands follows which of its posters ran it. *)
+Definition poster (m : machine) g (r : nat) (t : task) : machine :=
+  let e := match run_of t with
+           | None => (r, place_of t, None)
+           | Some (r', n) => (r, firstn (length (place_of t) - n) (place_of t), Some r')
+           end in
+  match find_group m g with
+  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (posted h)
+                                 (e :: posters h))
+  | None => m
   end.
 (* [a] posted in [g]: listed there, so it runs no more in [g] nor in a
    group inside it. *)
 Definition posting (m : machine) g (a : act) : machine :=
   match find_group m g with
-  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (a :: posted h))
+  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (a :: posted h) (posters h))
   | None => m
   end.
 (* The hole [t] makes where it stands: in a block's own work, named by
@@ -618,7 +640,7 @@ Definition indexed {A} (l : list A) := combine (seq 0 (length l)) l.
 
 Definition tell_in (m : machine) g (f v : nat) :=
   match find_group m g with
-  | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h) (ends h) (frozen h) (posted h))
+  | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h) (ends h) (frozen h) (posted h) (posters h))
   | None => m
   end.
 
@@ -987,7 +1009,7 @@ Definition told_in (m : machine) g (f v : nat) : option machine :=
 Definition rehomed (m : machine) (g n : list nat) : machine :=
   let into x := if same_path x g then n else x in
   Machine (map (fun t => moved t (into (group_of t))) (tasks m))
-          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (posted h)) (groups m))
+          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (posted h) (posters h)) (groups m))
           (map (fun e => let '(a, k, t) := e in (a, k, moved t (into (group_of t)))) (awaiting m))
           (map (fun e => let '(h, s, t) := e in (into h, s, moved t (into (group_of t)))) (items m))
           (aside m) (verdicts m) (said m) (steps m).
@@ -1079,7 +1101,8 @@ Definition keep (m : machine) g (v : nat) :=
   | inl m1 =>
       let m2 := match find_group m1 u with
                 | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h)
-                                                (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of m g) ++ posted h))
+                                                (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of m g) ++ posted h)
+                                                (posters_of m g ++ posters h))
                 | None => m1 end in
       let m2 := fold_left (fun m' n => made_out m' u n) (made_of m g) m2 in
       let m3 := rehomed m2 g u in
@@ -1117,7 +1140,7 @@ Definition enter_rule (m : machine) (i : nat) (t : task) (q : nat) (us : list na
           | Some x =>
               let start := Task (rule q) [MainOf at_] v (forces_of t) ((key, Some x) :: open_of t) at_ at_ (stage (declare q)) (run_of t) in
               let m1 := replace m i [] in
-              Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] [] [] :: groups m1)
+              Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] [] [] [] :: groups m1)
                       ((at_, fun r => Ret r, Task (Ret (Ok 0)) (back :: stack t) (scope_of t) (forces_of t) (open_of t)
                                                   (group_of t) (place_of t) (stage_of t) (run_of t)) :: awaiting m1)
                       (items m1) (aside m1) (verdicts m1) (said m1) (steps m1)
@@ -1133,7 +1156,7 @@ Definition again (m : machine) g (q key x y : nat) (start : task) :=
   let begun := Task (prog_of start) (stack start) (scope_of start) (forces_of start) ((key, Some y) :: tl (open_of start))
                     g (place_of start) (stage_of start) (run_of start) in
   let m1 := cleared m g in
-  Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] [] [] :: groups m1) (awaiting m1) (items m1)
+  Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] [] [] [] :: groups m1) (awaiting m1) (items m1)
           (aside m1) (verdicts m1) (said m1) (steps m1).
 
 (* A round whose answer throws its work away: a refusal, or an answer
@@ -1163,7 +1186,7 @@ Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
   | MainOf g :: _ =>
       match find_group m g with
       | Some h =>
-          let h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h) (posted h) in
+          let h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h) (posted h) (posters h) in
           let m1 := set_group (replace m i []) h' in
           (* a round whose answer moves nothing is kept as it answers *)
           match r with
@@ -1222,7 +1245,7 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
             end in
   let at_ := match kd with Trial => 0 :: n | _ => n end in
   Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) (run_of t) :: tasks m2)
-          (Group n g kd [] [] None [] [] [] :: groups m2)
+          (Group n g kd [] [] None [] [] [] [] :: groups m2)
           ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t) (run_of t)) :: awaiting m2)
           (items m2) (aside m2) (verdicts m2) (said m2) (steps m2).
 
@@ -1354,6 +1377,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       let item := Task (Ask (Ruled q us) (fun r => Ret r)) [CheckOf q a] (scope_of t) (forces_of t) (open_of t) g
                        (place_of t) (stage_of t)
                        (if posts then Some (act_run action, length (place_of t)) else run_of t) in
+      let m := if posts then poster m g (act_run action) t else m in
       if posts && posted_around m g action then Some (replace m i [goes_on t k])
       else let m0 := if posts then posting m g action else m in
       if Nat.eqb (stage (declare q)) 0 then Some (replace m0 i [goes_on t k; item])
@@ -1466,9 +1490,6 @@ Fixpoint earlier_place (p p' : list nat) : bool :=
   | _, _ => false
   end.
 Definition earlier (p p' : list nat) := earlier_place (rev p) (rev p').
-Definition before_item (a b : item) :=
-  let '(_, s, t) := a in let '(_, s', t') := b in
-  Nat.ltb s s' || (Nat.eqb s s' && earlier (place_of t) (place_of t')).
 Definition least {A} (lt : A -> A -> bool) (l : list A) : option A :=
   fold_left (fun acc x => match acc with Some y => if lt x y then Some x else acc | None => Some x end) l None.
 (* The position of the least of those [ok], by [lt]. *)
@@ -1560,10 +1581,45 @@ Definition freeze (m : machine) (e : list nat * nat) :=
   match find_group m y, frozen_now m y c with
   | Some h, Some v =>
       let m1 := if existsb (fun e => Nat.eqb (fst e) c) (frozen h) then m
-                else set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h) (posted h)) in
+                else set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h) (posted h) (posters h)) in
       with_tasks m1 (map (answered m y c v) (tasks m1))
   | _, _ => m
   end.
+
+(* Where the run [r] stands at the barrier [g]: at the least of the
+   places of the tasks inside [g] that posted it, each read so where it
+   stands in a run, which only grow while it is open. Which poster ran it
+   first follows the order; the least place among them does not, once
+   nothing inside [g] can move. *)
+Fixpoint run_place (fuel : nat) (m : machine) g (r : nat) : option (list nat) :=
+  match fuel with
+  | 0 => None
+  | S f =>
+      least earlier
+        (flat_map (fun h => if within m (gid h) g
+                            then flat_map (fun e => let '(r', p, o) := e in
+                                                    if Nat.eqb r r' then
+                                                      match o with
+                                                      | None => [p]
+                                                      | Some o => match run_place f m g o with Some q => [p ++ q] | None => [] end
+                                                      end
+                                                    else []) (posters h)
+                            else []) (groups m))
+  end.
+(* Where [t] stands at the barrier [g]: in a run, at its place inside the
+   run, under where the run stands. *)
+Definition item_place (m : machine) g (t : task) : list nat :=
+  match run_of t with
+  | None => place_of t
+  | Some (r, n) =>
+      match run_place (length (place_of t)) m g r with
+      | Some q => firstn (length (place_of t) - n) (place_of t) ++ q
+      | None => place_of t
+      end
+  end.
+Definition before_item_at (m : machine) g (a b : item) :=
+  let '(_, s, t) := a in let '(_, s', t') := b in
+  Nat.ltb s s' || (Nat.eqb s s' && earlier (item_place m g t) (item_place m g t')).
 
 (* [t], inside [g], waits to read the value a hole made inside [g] is
    settled at, and the hole leads to none: once no choice and no freeze is
@@ -1632,7 +1688,7 @@ Definition own_step (m : machine) g : option machine :=
    it, nothing more to tell, nothing to wake. *)
 Definition barrier_step (m : machine) g : option machine :=
   let ins e := within m (fst (fst e)) g in
-  match least_at ins before_item (items m) with
+  match least_at ins (before_item_at m g) (items m) with
   | Some j => match nth_error (items m) j with
               | Some (_, _, t) => Some (with_items (with_tasks m (t :: tasks m)) (without j (items m)))
               | None => None
@@ -1760,7 +1816,7 @@ Definition conductor (blocks : list nat) (given : list (nat * nat)) (answered : 
   let bs := combine (seq 0 (length asked)) asked in
   Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0
                              None) bs)
-          (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] [] []) bs ++ [Group [] [] Root given [] None [] [] []])
+          (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] [] [] []) bs ++ [Group [] [] Root given [] None [] [] [] []])
           [] [] [] answered [] 0.
 
 End Machine.

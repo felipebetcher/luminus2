@@ -1199,7 +1199,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     ) -> bool {
         let scope = self.task(id).context.scope;
         let view = self.names.view_of(scope, uses.levels()).unwrap_or(None);
-        let posted = Fact::Posted(self.names.key(action, view));
+        let run = self.names.key(action, view);
+        self.record_poster(id, space, run);
+        let posted = Fact::Posted(run);
         if self.innermost_holder(space, posted).is_some() {
             return false;
         }
