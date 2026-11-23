@@ -1,9 +1,9 @@
 //! The verbs as a rule calls them: each is a small coroutine that hands
 //! the engine one verb and reads the reply as its type, so that `.await`
 //! in a `#[waits]` function hands the engine the verb and waits for the
-//! reply in place. `under`, `attempt` and `require_that` run a body, a
-//! call like any other, on the run that awaits them, inside a frame of
-//! their own that brackets it with the engine's verbs.
+//! reply in place. `under` and `attempt` run a body, a call like any
+//! other, on the run that awaits them, inside a frame of their own that
+//! brackets it with the engine's verbs.
 //!
 //! Time: O(1) for each verb, with the work the engine does for it.
 
@@ -11,24 +11,23 @@ use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 
-use crate::runs::{Cut, Frame, Mark, Pushed, Run, Start, Waitable, begin, taken_or_cut};
+use crate::runs::{Frame, Mark, Pushed, Run, Start, Waitable, begin, taken};
 
 use crate::declared::{Fact, Question};
 use crate::values::{Answer, Cell, Reason, Refusal, Value};
 use crate::verbs::{Asked, Asking, FactRef, Order, Reply, ScopeChange, Uses, Verb};
 
 /// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
-/// writes an `.await` (`luminus_rule`, `waits.rs`): its value, or none
-/// where the run was cut back to the bracket (`runs::cut`).
+/// writes an `.await` (`luminus_rule`, `waits.rs`).
 macro_rules! awaited {
     ($run:ident, $operand:expr) => {
         'awaited: {
             let waiting = match Waitable::start($operand, $run) {
-                Start::Done(value) => break 'awaited Some(value),
+                Start::Done(value) => break 'awaited value,
                 Start::Waits(waiting) => waiting,
             };
             yield Pushed;
-            taken_or_cut($run, waiting)
+            taken($run, waiting)
         }
     };
 }
@@ -161,47 +160,6 @@ pub fn post_on<A: crate::declared::Action>(action: A, uses: &[u32]) -> Once<()> 
         },
         |_| (),
     )
-}
-
-/// That `body` holds: a requirement of a computation. The body runs in
-/// place, on its requirer's run; where it cannot go on, the run is copied
-/// and the copy goes on with the body on a task of its own, while the
-/// requirer's run is cut back to the requirement, which ends there
-/// (`runs::cut`). A refusal of it is a conflict, which no rule sees, as a
-/// requirement of a question's is; and nothing of it is kept for another
-/// asker, since it is no question.
-pub fn require_that<B>(body: B) -> RequireThat<B> {
-    RequireThat { body }
-}
-
-/// A requirement of a computation, as `require_that` makes it.
-#[derive(Clone, Copy)]
-pub struct RequireThat<B> {
-    body: B,
-}
-
-impl<'run, B> Waitable<'run> for RequireThat<B>
-where
-    B: Waitable<'run, Output = Result<(), Refusal>> + Frame + 'run,
-{
-    type Output = ();
-
-    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<()> {
-        let RequireThat { body } = self;
-        begin(run, mark, move || {
-            #[coroutine]
-            move |run: Run<'run, '_>| {
-                let here = Cut::here(run);
-                let Some(_) = awaited!(run, handed(Verb::Requires(here))) else {
-                    return;
-                };
-                let Some(holds) = awaited!(run, body) else {
-                    return;
-                };
-                let _ = awaited!(run, handed(Verb::Holds(holds)));
-            }
-        })
-    }
 }
 
 /// A block's fact, by the block (the question it is asked as) and its form.
@@ -388,12 +346,12 @@ where
         begin(run, mark, move || {
             #[coroutine]
             move |run: Run<'run, '_>| {
-                match awaited!(run, handed(Verb::Enter(change))).expect("a put is not cut") {
+                match awaited!(run, handed(Verb::Enter(change))) {
                     Reply::Run => {}
                     Reply::Ended(Err(refusal)) => return Err(refusal),
                     other => unreachable!("a put is answered `Run` or a refusal: {other:?}"),
                 }
-                let result = awaited!(run, body).expect("a put is not cut");
+                let result = awaited!(run, body);
                 let _ = awaited!(run, handed(Verb::Leave));
                 result
             }
@@ -443,12 +401,10 @@ where
         let Attempt { body, order, .. } = self;
         begin(run, mark, move || {
             #[coroutine]
-            move |run: Run<'run, '_>| match awaited!(run, handed(Verb::Open(order)))
-                .expect("an attempt is not cut")
-            {
+            move |run: Run<'run, '_>| match awaited!(run, handed(Verb::Open(order))) {
                 Reply::Ended(answer) => answer.map(T::of),
                 Reply::Run => {
-                    let result = awaited!(run, body).expect("an attempt is not cut");
+                    let result = awaited!(run, body);
                     let _ = awaited!(run, handed(Verb::Close(result.map(Value::id))));
                     unreachable!(
                         "an attempt that closed is dropped: the copy kept where it opened is taken up"

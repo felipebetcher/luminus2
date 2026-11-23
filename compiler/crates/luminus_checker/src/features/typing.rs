@@ -3,12 +3,11 @@
 //! by inferring its type and fitting it where the type asked is. A type
 //! given for a marked sort belongs to it by its class (`properties`).
 
-use luminus_rules::{Refusal, ask, require, require_that, waits};
+use luminus_rules::{Refusal, ask, require, waits};
 
 use crate::World;
 use crate::convert::Comparison;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::conversion::compare;
 use crate::features::properties::Fit;
 use crate::features::{evaluated, weak_head};
 use crate::questions::{Check, Infer};
@@ -41,11 +40,14 @@ pub(crate) fn check_by_type<'w, 'b>(
         parts.part(answered)
     };
     let found_type = found.type_(world);
-    require_that(compare(
-        asked,
-        (asked.context, found_type, expected, Comparison::Fits),
-        world,
-    ))
+    require(
+        world.converts(
+            asked,
+            (asked.context, found_type, expected, Comparison::Fits),
+        ),
+        &[],
+        (),
+    )
     .await;
     // A type given for a marked sort belongs to it by its class.
     let head = weak_head(asked, expected, world).await?;
@@ -89,17 +91,6 @@ pub fn typed_alone<'w, 'b>(
     answer(at, (Parts::default(), type_), world).await
 }
 
-/// That `left` and `right` are one, at the context of `at`: a computation
-/// its caller requires (`require_that`), whose faults are placed at `at`.
-#[waits]
-pub fn same_at<'w, 'b>(
-    at: Asked,
-    (left, right): (crate::values::Value, crate::values::Value),
-    world: &'w World<'b>,
-) -> Result<(), Refusal> {
-    compare(at, (at.context, left, right, Comparison::Same), world).await
-}
-
 /// That two solutions of one hole are one (`luminus_rules::Equation`):
 /// two terms at one scope, read there, are the same value; two kinds are
 /// one kind. Two scopes apart, or a term and a kind, refuse.
@@ -118,11 +109,11 @@ pub fn same_solutions<'w, 'b>(
             let at = world.asked_at(scope, one);
             let one = value_at(at, one, world).await?;
             let other = value_at(at, other, world).await?;
-            require_that(compare(
-                at,
-                (at.context, one, other, Comparison::Same),
-                world,
-            ))
+            require(
+                world.converts(at, (at.context, one, other, Comparison::Same)),
+                &[],
+                (),
+            )
             .await;
             Ok(())
         }

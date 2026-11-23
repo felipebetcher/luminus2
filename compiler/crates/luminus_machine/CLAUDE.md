@@ -9,9 +9,7 @@ it is, and says where it replaces a scan of the machine by a structure
 - A **task** is a rule running, with the frames it returns to. Asking a
   question runs the question's rule in the same task, on a frame above
   the asker's (`task.rs`). A requirement runs in place the same way,
-  and moves to a task of its own only where it waits. A requirement of a
-  computation runs its body inside its requirer's frame; where it waits,
-  a copy of that frame goes on with the body on a task of its own. Each rule's
+  and moves to a task of its own only where it waits. Each rule's
   frames are kept in a table of its own coroutine type (`luminus_rules`,
   `listing.rs`), so a frame is held at its size and nothing is boxed. A
   frame is `Copy`, and a trial copies it as bytes.

@@ -391,11 +391,6 @@ sees it before, so no read sees less after a step than before. A body,
 and a block's question, answer their group only from the group itself:
 one a trial took waits until the trial is kept or gives it back.
 
-The Rust engine also requires a computation (`require_that`): a body
-whose refusal is a conflict. `Machine.v` has no such verb; it is a
-required question whose rule is the body, with no key, no view of its
-own and no memory, so the machine's requirement stands for it.
-
 An action is a question's code the language reads as one (`role_of`):
 a check of it posts it, and it runs once in the group it is posted in
 and in each group inside, a group that lists it or one around it taking

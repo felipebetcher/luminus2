@@ -3,12 +3,12 @@
 //! values to be one and reads what the holes were told; the test of a
 //! block runs `ElaborateBlock` with a rule of the test's for `NodeTerm`.
 
-use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, Wrong, same_at, value_at};
+use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, Wrong, value_at};
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Cell, FactRef, Feature, Order, Question, Refusal, Rules, Value as RuleValue, ValueId, asked,
-    attempt, fill, final_value, require_that, symbol, waits,
+    attempt, fill, final_value, require, symbol, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -180,7 +180,7 @@ fn same<'w, 'b>(
     let at = checker.asked_at(scope, left);
     let left: Value = value_at(at, left, checker).await?;
     let right: Value = value_at(at.of_term(right, Source::Written), right, checker).await?;
-    require_that(same_at(at, (left, right), checker)).await;
+    require(checker.same_at(at, (left, right)), &[], ()).await;
     Ok(())
 }
 

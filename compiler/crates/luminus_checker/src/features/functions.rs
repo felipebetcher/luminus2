@@ -35,7 +35,7 @@
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use crate::member_facts::whole_declaration_of;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, region, require, require_that, waits};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, region, require, waits};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Kinded, SequenceStatement};
 
@@ -46,7 +46,6 @@ use crate::convert::Comparison;
 use crate::features::answers::{
     At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
 };
-use crate::features::conversion::compare;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::{Fit, Property};
 use crate::features::{Here, evaluated, never_built, read_type, sort_level};
@@ -201,11 +200,11 @@ fn kind_found<'w, 'b>(
         return Err(here.refuse(Wrong::Malformed));
     };
     let found = world.store.value(Node::FunctionType { kind, closure });
-    require_that(compare(
-        asked,
-        (asked.context, waits, found, Comparison::Same),
-        world,
-    ))
+    require(
+        world.converts(asked, (asked.context, waits, found, Comparison::Same)),
+        &[],
+        (),
+    )
     .await;
     Ok(kind)
 }
@@ -332,11 +331,11 @@ pub(crate) fn check_function<'w, 'b>(
                 kind: expected_kind,
                 closure,
             });
-            require_that(compare(
-                asked,
-                (asked.context, waits, found, Comparison::Same),
-                world,
-            ))
+            require(
+                world.converts(asked, (asked.context, waits, found, Comparison::Same)),
+                &[],
+                (),
+            )
             .await;
         }
     }
@@ -391,11 +390,11 @@ pub(crate) fn check_function<'w, 'b>(
             .await
             .map_err(|wrong| here.refuse(wrong))?;
         let depth = world.depth(context);
-        require_that(compare(
-            asked,
-            (context, type_, asked_type, Comparison::Same),
-            world,
-        ))
+        require(
+            world.converts(asked, (context, type_, asked_type, Comparison::Same)),
+            &[],
+            (),
+        )
         .await;
         let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {

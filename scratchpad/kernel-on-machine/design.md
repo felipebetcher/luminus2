@@ -265,24 +265,11 @@ the call turns around.
   it waits. The shortcut that compares two calls of one definition as
   written applies only where neither mentions a hole, so it never
   decides one.
-- **A comparison is a requirement of a computation**
-  (`luminus_rules::require_that`, `explore/require-computation`). The
-  engine runs the body in place, inside the requirer's frame. Where the
-  body cannot go on, the frame that holds it is copied, and the copy goes
-  on with the body on a task of its own. A refusal is a conflict, which
-  no rule catches, and the log keeps it (`Failure::Required`). Nothing is
-  interned, opened or recorded for a comparison. `Fits` and `Unify` stay
-  questions, and are `Question::REQUIRED`, so no rule can ask them.
-- **What requiring costs.** The checker's instructions on the programs
-  net, release, one run of each in one directory:
-  - with each comparison a required question (`explore/one-store`):
-    239.64G instructions, 6.17M rules run, 2.34M answers taken from the
-    memory;
-  - with each comparison a required computation: 236.57G (−1.3%), 5.29M
-    rules run, 2.11M answers taken.
-  The comparisons gave about 237k of the memory's answers. Even so,
-  running them again costs less than keeping them, so the memory gains
-  nothing by keeping comparisons.
+- **A comparison is a question its caller requires**, `Converts` (the
+  question, the context, the two values and the comparison), owned by
+  `Conversion` and `Question::REQUIRED`, so no rule can ask it: a
+  refusal is a conflict, which no rule catches, and the log keeps it
+  (`Failure::Unmet`). Its answer is kept, as every question's is.
 - **Only unification tells a hole.** Every other rule says what it
   found of one by requiring `same`: the term the elaborator wrote for a
   node, an instance, a default, the moves of the token search. The
@@ -405,16 +392,9 @@ the action's steps at its second poster where the other took them at
 its first, so within more steps than a pair of questions takes (up to
 13 in the search's programs, `../proof/search/wide.ml`).
 
-**A run cut back**: a requirement of a computation whose body waits runs
-apart as a copy of its requirer's run, and the requirer's run is cut
-back to the frame of the requirement, which recorded where it ends when
-it began (`luminus_rules::runs::cut`). No reply stands for it, so no
-other request of the run can be handed it.
-
-**What goes**: `require_that` (each use becomes a `require` of a
-question or a `post` of an action, so every requirement has a value the
-memory, the dedup and the log can name); `Question::stage`. The engine's
-scope (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
+Every requirement is a `require` of a question or a `post` of an
+action, so it has a value the memory, the dedup and the log can name.
+The engine's scope (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
 `ask_on`, `Uses`) goes with the kernel at 8.5: the checker keeps its
 context in its questions, and only the kernel reads the engine's.
 

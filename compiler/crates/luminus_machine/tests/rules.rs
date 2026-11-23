@@ -5,7 +5,7 @@
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
     Cell, Kept, Question, Refusal, Rules, ScopeChange, Stage, Value, ValueId, ask, asked, attempt,
-    fill, final_value, hole, require, require_that, under, variable_type, waits,
+    fill, final_value, hole, require, under, variable_type, waits,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -696,88 +696,6 @@ fn a_requirement_that_waits_moves_out_with_its_attempt() {
                 Some(verdict),
                 "filled with {filled}, order {seed:?}"
             );
-        }
-    }
-}
-
-/// That `cell` holds `expected`, read by asking `Reads`, which waits on
-/// it in a frame above the body's; or, where `asks` is false, read in the
-/// body itself.
-#[waits]
-fn holds_of(cell: Cell, expected: u32, asks: bool, _: &Kept) -> Result<(), Refusal> {
-    let held = if asks {
-        ask(Reads(cell)).await?
-    } else {
-        final_value::<u32>(luminus_rules::FactRef::Made(cell)).await
-    };
-    if held == expected {
-        Ok(())
-    } else {
-        Err(luminus_rules::refusal(held))
-    }
-}
-
-/// Requires of two holes it fills only after that they hold 5: each body
-/// waits, the first in the frame of the question it asks, the second in
-/// its own, and moves out. Then requires, of the first, a computation
-/// that ends in place.
-#[waits]
-fn requires_computations<'w>(question: Block, world: &'w Kept) -> Result<u32, Refusal> {
-    let [first, second] = [hole(()).await, hole(()).await];
-    require_that(holds_of(first, 5, true, world)).await;
-    require_that(holds_of(second, 5, false, world)).await;
-    fill(first, 5u32).await;
-    fill(second, question.0).await;
-    require_that(holds_of(first, 5, false, world)).await;
-    Ok(question.0)
-}
-
-/// A requirement of a computation that waits moves out with a copy of the
-/// frame that holds it, and its requirer goes on: where what it waits for
-/// is told, it passes or conflicts as it would have in place, in any
-/// order, its answer kept or not; a conflict logs the refusal its body
-/// gave.
-#[test]
-fn a_required_computation_that_waits_moves_out() {
-    for (filled, verdict) in [
-        (5, Ok(5u64.id())),
-        (7, Err(Refusal::Reason(luminus_rules::Reason::Conflicted))),
-    ] {
-        for remembers in [false, true] {
-            for seed in std::iter::once(None).chain((1..=50).map(Some)) {
-                let language = luminus_rules::Nothing
-                    .answer(reads)
-                    .answer(requires_computations);
-                let world = Kept::new();
-                let mut machine = Machine::conduct(language, &world, &[asked(Block(filled))]);
-                machine.remembers(remembers);
-                if let Some(seed) = seed {
-                    machine.draw_order(seed);
-                }
-                assert_eq!(
-                    machine.run_checking(10_000, Machine::audit),
-                    Ok(Ending::Done)
-                );
-                assert_eq!(
-                    machine.verdict(asked(Block(filled))),
-                    Some(verdict),
-                    "filled with {filled}, order {seed:?}"
-                );
-                let refused: Vec<_> = machine
-                    .failures()
-                    .iter()
-                    .filter_map(|(_, failure)| match failure {
-                        luminus_machine::Failure::Required(refusal) => Some(*refusal),
-                        _ => None,
-                    })
-                    .collect();
-                let expected = if filled == 5 {
-                    vec![]
-                } else {
-                    vec![luminus_rules::refusal(7u64)]
-                };
-                assert_eq!(refused, expected, "order {seed:?}");
-            }
         }
     }
 }

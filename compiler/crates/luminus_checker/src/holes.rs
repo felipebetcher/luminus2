@@ -310,7 +310,7 @@ mod tests {
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
         Cell, Feature, Question, Refusal, Rules, Value as RuleValue, ValueId, ask, asked, fill,
-        final_value, hole, region, require, require_that, waits,
+        final_value, hole, region, require, waits,
     };
     use luminus_structures::Handle;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
@@ -319,7 +319,7 @@ mod tests {
     use crate::World;
     use crate::convert::Comparison;
     use crate::evaluate::Reader;
-    use crate::features::conversion::{Conversion, Unify, compare};
+    use crate::features::conversion::{Conversion, Unify};
     use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
     use crate::waiting::passed;
     use crate::world::{Asked, Clock, Context, Standing};
@@ -590,11 +590,11 @@ mod tests {
                     evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 let at = placed(world);
-                require_that(compare(
-                    at,
-                    (Context::EMPTY, value, type_, Comparison::Same),
-                    world,
-                ))
+                require(
+                    world.converts(at, (Context::EMPTY, value, type_, Comparison::Same)),
+                    &[],
+                    (),
+                )
                 .await;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 Ok(0)

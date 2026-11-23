@@ -1157,9 +1157,6 @@ pub fn run<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
                 word("gave"),
                 tree(machine, Code::of_refusal(*refusal)),
             ])),
-            Failure::Required(_) => {
-                unreachable!("the search's language requires no computation")
-            }
             // The two values in the order of their text, as the corpus
             // writes them.
             Failure::Unequal { first, second, .. } => {

@@ -2,7 +2,7 @@
 //! asks): the elaborator's block question, `ElaborateBlock`, whose rule is
 //! the block's try.
 //!
-//! - Each member is a task of the try's own (`require_that`), its
+//! - Each member is an action the try posts (`ElaborateMember`), its
 //!   signature then its body, all at once: a reader waits on the fact it
 //!   reads, so no order of the members is kept, and a signature may
 //!   unfold the body of a member before it. The signature's attempt makes
@@ -38,11 +38,11 @@
 
 use luminus_checker::{
     ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, World, Wrong, levels_settled,
-    same_at, value_at,
+    value_at,
 };
 use luminus_rules::{
-    Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt, attempt_in,
-    final_value, indices, owned, require_that, waits,
+    Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
+    attempt_in, final_value, indices, owned, post, require, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Declaration, Member, SourcePlace, Term};
@@ -66,7 +66,11 @@ pub(crate) fn elaborate_block<'w, 'b>(
     let checker = &world.world;
     let count = world.syntax.frame.members.len();
     for index in indices(0..count) {
-        require_that(member_task(question, Member::of_index(index), world)).await;
+        post(ElaborateMember {
+            block: question,
+            member: Member::of_index(index),
+        })
+        .await;
     }
     let mut said = Array::new();
     let mut stood = Array::new();
@@ -153,15 +157,37 @@ impl<'b> Join<Elaborating<'b>> for Verdict {
     }
 }
 
-/// The task of `member` in the try of `block`: its signature, then its
+/// The work of a member in the try of its block: its signature, then its
 /// body where its signature stood, each fact told once its attempt has
-/// ended, then its verdict.
+/// ended, then its verdict. An action, posted by the block's question:
+/// it opens attempts and makes holes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ElaborateMember {
+    pub block: ElaborateBlock,
+    pub member: Member,
+}
+
+impl Value for ElaborateMember {
+    fn id(self) -> ValueId {
+        (self.block, self.member.index() as u32).id()
+    }
+    fn of(id: ValueId) -> ElaborateMember {
+        let (block, member) = <(ElaborateBlock, u32)>::of(id);
+        ElaborateMember {
+            block,
+            member: Member::of_index(member as usize),
+        }
+    }
+}
+
+impl Action for ElaborateMember {}
+
 #[waits]
-fn member_task<'w, 'b>(
-    block: ElaborateBlock,
-    member: Member,
+pub(crate) fn elaborate_member<'w, 'b>(
+    action: ElaborateMember,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
+    let ElaborateMember { block, member } = action;
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
     let statement = world.syntax.statements[laid.statement as usize];
@@ -457,7 +483,12 @@ fn run_of<'w, 'b>(member: Member, run: Run, world: &'w Elaborating<'b>) -> Resul
             let asked = checker.asked_at(scope, mention(body));
             let found = ask(checker.infer(asked)).await?;
             let held = value_at(asked, mention(type_), checker).await?;
-            require_that(same_at(asked, (held, checker.type_found(found)), checker)).await;
+            require(
+                checker.same_at(asked, (held, checker.type_found(found))),
+                &[],
+                (),
+            )
+            .await;
             let declaration = Declaration::Declared {
                 type_: mention(type_),
             };

@@ -41,16 +41,15 @@ pub use listing::{
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
-    AnyFilled, Attempt, Once, RequireThat, Tells, Under, any_filled, ask, ask_on, asked, at_least,
-    attempt, attempt_in, depth, description, fill, final_value, handed, hole, in_force, owned,
-    post, post_on, refusal, refused, require, require_that, symbol, tells, under, variable_type,
-    variable_value,
+    AnyFilled, Attempt, Once, Tells, Under, any_filled, ask, ask_on, asked, at_least, attempt,
+    attempt_in, depth, description, fill, final_value, handed, hole, in_force, owned, post,
+    post_on, refusal, refused, require, symbol, tells, under, variable_type, variable_value,
 };
 pub use runs::{
-    Begins, Begun, Call, Chain, Cut, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,
+    Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,
     HELD_BUCKETS, HereRegion, HoldsNoRegion, InRun, Mark, Outlives, Paused, Pushed, Region,
-    RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting, begin, cut, drive, held_bucket,
-    held_of_bucket, region, region_in_use, region_measure, take_up, taken, taken_or_cut,
+    RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting, begin, drive, held_bucket,
+    held_of_bucket, region, region_in_use, region_measure, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Order, Reply, Rule, ScopeChange, Uses, Verb};

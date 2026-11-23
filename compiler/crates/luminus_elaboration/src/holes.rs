@@ -21,11 +21,10 @@
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Infer, Scope, Source, Typed, Value, Wrong, same_at, typed_alone, value_at,
+    Asked, Check, Infer, Scope, Source, Typed, Value, Wrong, typed_alone, value_at,
 };
 use luminus_rules::{
-    Cell, Question, Refusal, Value as RuleValue, ValueId, ask, description, hole, require_that,
-    waits,
+    Cell, Question, Refusal, Value as RuleValue, ValueId, ask, description, hole, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, Term};
@@ -263,7 +262,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         None => None,
     };
     if let (Some(type_), Some(expected)) = (type_, expected) {
-        require_that(same_at(asked, (type_, expected), checker)).await;
+        require(checker.same_at(asked, (type_, expected)), &[], ()).await;
     }
     match entry.stands {
         Stands::Node { reading, .. } => {
@@ -280,7 +279,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             let at = asked.of_term(term, Source::Written);
             let hole_value = value_at(asked, asked.term(), checker).await?;
             let term_value = value_at(at, term, checker).await?;
-            require_that(same_at(asked, (hole_value, term_value), checker)).await;
+            require(checker.same_at(asked, (hole_value, term_value)), &[], ()).await;
             match expected {
                 Some(_) => ask(checker.check(at)).await,
                 None => ask(checker.infer(at)).await,

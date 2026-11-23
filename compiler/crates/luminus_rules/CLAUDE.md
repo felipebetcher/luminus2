@@ -28,14 +28,11 @@ What a feature is written against, and all it sees of the engine:
   refusal of it is a conflict), `any_filled` (goes on once one of several
   holes has a head, and says none), `hole` (made with what its maker
   says it is, its description, which `description` reads, and which
-  lives and dies with the hole), `require_that` (a requirement of a computation: its body
-  runs in place, on its requirer's run, and a refusal of it is a
-  conflict; where the body goes on apart, the requirer's run is cut back
-  to the requirement, `runs::cut`), `at_least`, `final_value`, `hole`,
+  lives and dies with the hole), `at_least`, `final_value`,
   `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
   its steps are taken in; a block's question names its try's,
   `Question::order`), and `Tells`, the capability to tell one kind of
-  fact. `under`, `attempt` and `require_that` take a call and bracket it
+  fact. `under` and `attempt` take a call and bracket it
   with the engine's verbs, in a frame of their own.
 - What a language's rules share, `W`: handed to each rule by `&` as a
   parameter `world`, and `Shareable` (`luminus_structures`), so it holds

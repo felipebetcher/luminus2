@@ -116,8 +116,7 @@ pub enum Asking {
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
-/// attempt, a put and a requirement of a computation each a pair that
-/// brackets its body.
+/// attempt and a put each a pair that brackets its body.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Verb {
     Ask(Asking),
@@ -135,14 +134,6 @@ pub enum Verb {
     },
     /// A hole the next `Asking::AnyFilled` waits on.
     Watch(crate::Cell),
-    /// A requirement of a computation begins: the body that follows, up to
-    /// `Holds`, must not refuse. The engine replies `Done` to run it in
-    /// place; where it runs apart, the requirer's run is cut back to the
-    /// frame that ends here (`runs::cut`), which goes on without it.
-    Requires(crate::runs::Cut),
-    /// The body of a requirement of a computation has ended: a refusal is
-    /// a conflict, which no rule sees.
-    Holds(Result<(), Refusal>),
     /// A put begins; the engine replies `Run` or the put's refusal.
     Enter(ScopeChange),
     /// The put's body has answered.

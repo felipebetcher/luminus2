@@ -39,6 +39,8 @@ pub struct World<'b> {
     pub(crate) store: Store,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
+    /// What each comparison compares (`features/conversion.rs`, `Converts`).
+    pub(crate) compared: Interned<crate::features::conversion::Compared>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
     pub(crate) unifies: Interned<(crate::values::ReadUnder<(Value, Value)>, Member)>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
@@ -138,6 +140,7 @@ impl<'b> World<'b> {
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
+            compared: Interned::new(),
             unifies: Interned::new(),
             solutions: Interned::new(),
             scopes: Interned::new(),

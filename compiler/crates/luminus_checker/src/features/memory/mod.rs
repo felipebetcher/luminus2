@@ -25,7 +25,7 @@
 pub(crate) mod cut;
 
 use luminus_rules::{
-    Array, Feature, InRun, Question, Refusal, ValueId, ask, indices, region, require_that, waits,
+    Array, Feature, InRun, Question, Refusal, ValueId, ask, indices, region, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Term;
@@ -36,7 +36,6 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::answers::{At, Parts, Stands, answer, place};
-use crate::features::conversion::compare;
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value, Values};
 use crate::world::{Asked, Context, Missing, Typed, Wrong};
@@ -73,11 +72,11 @@ pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     for at in indices(0..needed.len()) {
         let (context, found, expected) = needed.read(world)[at];
-        require_that(compare(
-            asked,
-            (context, found, expected, Comparison::Fits),
-            world,
-        ))
+        require(
+            world.converts(asked, (context, found, expected, Comparison::Fits)),
+            &[],
+            (),
+        )
         .await;
     }
     let at = At::item(asked, address_type);
@@ -249,11 +248,11 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
             }));
         }
     }
-    require_that(compare(
-        asked,
-        (asked.context, array, stated[1], Comparison::Fits),
-        world,
-    ))
+    require(
+        world.converts(asked, (asked.context, array, stated[1], Comparison::Fits)),
+        &[],
+        (),
+    )
     .await;
     for item in indices(0..items_count) {
         let term = items.get(item);
@@ -339,11 +338,11 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     let list_type = list_typed.type_(world);
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
-    require_that(compare(
-        asked,
-        (asked.context, array, list_type, Comparison::Fits),
-        world,
-    ))
+    require(
+        world.converts(asked, (asked.context, array, list_type, Comparison::Fits)),
+        &[],
+        (),
+    )
     .await;
     let proved = cells_proved(here, (cells, statement_type), (held, count)).await?;
     let length = {

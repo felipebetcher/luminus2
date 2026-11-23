@@ -53,9 +53,7 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
-use luminus_rules::{
-    Array, Boxed, Feature, InRun, Refusal, ask, indices, region, require, require_that, waits,
-};
+use luminus_rules::{Array, Boxed, Feature, InRun, Refusal, ask, indices, region, require, waits};
 use luminus_terms::{Ends, Form, SequenceStatement, Term};
 
 use crate::World;
@@ -64,7 +62,6 @@ use crate::convert::Comparison;
 use crate::features::answers::{
     Binder, Event, Fields, Hold, Holding, Parts, Stands, absorb, answer, event, hold_of, place,
 };
-use crate::features::conversion::compare;
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{
@@ -417,11 +414,11 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         rest: motive,
                     },
                     Ending::Checked { sequence, rest } => {
-                        require_that(compare(
-                            inside.asked,
-                            (context, motive, rest, Comparison::Fits),
-                            world,
-                        ))
+                        require(
+                            world.converts(inside.asked, (context, motive, rest, Comparison::Fits)),
+                            &[],
+                            (),
+                        )
                         .await;
                         Ending::Checked {
                             sequence,

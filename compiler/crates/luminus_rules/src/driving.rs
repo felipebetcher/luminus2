@@ -6,10 +6,8 @@
 //! world. Its call is begun on a run of its own (`drive`), with the state
 //! the world starts a run with and the world's fuel. Where the run waits
 //! on a verb, it is paused, its frames its own bytes (`Paused`), and the
-//! engine performs the verb; the reply takes it up where it stood. Where
-//! it is cut back to a requirement whose body went on apart, it is taken
-//! up without the body (`runs::cut`). A run past its fuel is refused, as
-//! the world says.
+//! engine performs the verb; the reply takes it up where it stood. A run
+//! past its fuel is refused, as the world says.
 //!
 //! The world sees each run of its own at its edges (`Runs`): as it starts,
 //! pauses, is taken up and ends, so that what it keeps of a run beside
@@ -30,7 +28,7 @@ use std::cell::Cell as Counter;
 
 use luminus_structures::{Kept, Shareable};
 
-use crate::runs::{Begins, Cut, Driven, HoldsNoRegion, Paused, Root, cut, drive, take_up};
+use crate::runs::{Begins, Driven, HoldsNoRegion, Paused, Root, drive, take_up};
 use crate::values::{Answer, Reason, Refusal, Value};
 use crate::verbs::{Reply, Verb};
 
@@ -95,21 +93,18 @@ where
     ran(world, driven)
 }
 
-/// `paused` taken up with `reply`, or cut back to `at`.
+/// `paused` taken up with `reply`.
 pub(crate) fn resumed<'w, W: Runs, A: Value>(
     world: &'w W,
     mut paused: Paused<'w, Result<A, Refusal>, W::State>,
-    reply: Result<Reply, Cut>,
+    reply: Reply,
 ) -> Ran<'w, A, W::State> {
     let taken = RUNS.with(|runs| {
         runs.taken_up.set(runs.taken_up.get() + 1);
         runs.ever_taken_up.set(runs.ever_taken_up.get() + 1);
         runs.ever_taken_up.get()
     });
-    if cfg!(debug_assertions)
-        && taken.is_multiple_of(TRIED)
-        && let Ok(reply) = reply
-    {
+    if cfg!(debug_assertions) && taken.is_multiple_of(TRIED) {
         let counted = luminus_structures::thread_counts();
         let ending = || {
             let mut copy = paused.clone();
@@ -139,11 +134,7 @@ pub(crate) fn resumed<'w, W: Runs, A: Value>(
         });
     }
     world.taken_up(paused.state_mut());
-    let driven = match reply {
-        Ok(reply) => take_up(world.kept(), paused, reply),
-        Err(at) => cut(world.kept(), paused, at),
-    };
-    ran(world, driven)
+    ran(world, take_up(world.kept(), paused, reply))
 }
 
 fn ran<'w, W: Runs, A: Value>(

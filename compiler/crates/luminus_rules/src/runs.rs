@@ -717,19 +717,6 @@ where
     }
 }
 
-/// The result of the frame a caller waited for, once resumed; none where
-/// the run was cut back to the caller (`cut`), which then goes on without
-/// it.
-#[doc(hidden)]
-pub fn taken_or_cut<T>(run: Run<'_, '_>, waiting: Waiting<T>) -> Option<T> {
-    // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    let stacks = unsafe { &mut *run.stacks().as_ptr() };
-    if std::mem::take(&mut stacks.cut) {
-        return None;
-    }
-    Some(taken(run, waiting))
-}
-
 /// The result of the frame a caller waited for, once resumed.
 ///
 /// # Panics
@@ -804,9 +791,6 @@ pub(crate) struct RunStacks {
     /// which ends the run (`Driven::Spent`).
     pub(crate) fuel: u64,
     pub(crate) spent: bool,
-    /// Whether the run was cut back to the frame on top (`cut`), which
-    /// reads it where it takes the result it waited for.
-    cut: bool,
 }
 
 /// What a driven run came to: its value, its state and the fuel it left;
@@ -944,51 +928,15 @@ pub fn take_up<'kept, T, S: Copy + 'static>(
     paused: Paused<'kept, T, S>,
     reply: Reply,
 ) -> Driven<'kept, T, S> {
-    written_back(kept, paused, None, Some(reply))
+    written_back(kept, paused, reply)
 }
 
-/// Where a frame of a run ends, counted from the run's first: what `cut`
-/// cuts the run back to. Its frame records it while it is the frame on
-/// top (`Cut::here`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Cut {
-    end: usize,
-}
-
-impl Cut {
-    /// Where the frame running now ends: the frame on top, which a frame
-    /// above it, once begun, waits on.
-    pub(crate) fn here(run: Run<'_, '_>) -> Cut {
-        // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let stacks = unsafe { &*run.stacks().as_ptr() };
-        Cut {
-            end: stacks.frames.len() - stacks.floor,
-        }
-    }
-}
-
-/// `paused` taken up with every frame above the one that ends at `at`
-/// dropped unrun: that frame goes on as cut, which it reads where it
-/// takes the result it waited for (`taken_or_cut`). What a requirement of
-/// a computation does where its body goes on apart: its requirer goes on
-/// without it. The frames dropped are bytes of `Copy` coroutines, so
-/// nothing is left to drop.
-pub fn cut<'kept, T, S: Copy + 'static>(
-    kept: &'kept Kept,
-    paused: Paused<'kept, T, S>,
-    at: Cut,
-) -> Driven<'kept, T, S> {
-    written_back(kept, paused, Some(at), None)
-}
-
-/// `paused` written back on top of this thread's stacks, up to the frame
-/// that ends at `cut` where one is given, and driven, the frame on top
-/// given `reply`.
+/// `paused` written back on top of this thread's stacks, and driven, the
+/// frame on top given `reply`.
 fn written_back<'kept, T, S: Copy + 'static>(
     kept: &'kept Kept,
     paused: Paused<'kept, T, S>,
-    cut: Option<Cut>,
-    reply: Option<Reply>,
+    reply: Reply,
 ) -> Driven<'kept, T, S> {
     let Paused {
         mut frames,
@@ -1001,13 +949,10 @@ fn written_back<'kept, T, S: Copy + 'static>(
     let opened = Opened::new(State::of(state), fuel);
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *stacks_of(opened.thread).as_ptr() };
-    let end = cut.map_or(frames.len(), |cut| cut.end);
-    assert!(end <= frames.len(), "a run is cut back to a frame it holds");
-    stacks.frames.extend_from_slice(&frames[..end]);
+    stacks.frames.extend_from_slice(&frames);
     stacks.give_back_to_start();
     stacks.serial = stacks.serial.max(serial);
-    stacks.reply = reply;
-    stacks.cut = cut.is_some();
+    stacks.reply = Some(reply);
     frames.clear();
     go_on(opened.thread, kept, root, frames)
 }
@@ -1063,7 +1008,6 @@ impl Drop for Opened {
         stacks.nested = self.nested;
         stacks.fuel = self.fuel;
         stacks.spent = false;
-        stacks.cut = false;
         stacks.waits = None;
         stacks.reply = None;
         // SAFETY: no other reference to the regions is alive, and no
@@ -1099,7 +1043,6 @@ impl RunStacks {
             serial: 0,
             fuel: 0,
             spent: false,
-            cut: false,
         }
     }
 

@@ -20,7 +20,7 @@
 
 use luminus_rules::{
     Array, Feature, InRun, Question, Refusal, Value as RuleValue, ValueId, indices, region,
-    require_that, waits,
+    require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Kind, Polarities, Polarity, Term};
@@ -30,7 +30,6 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::block::Declaring;
-use crate::features::conversion::compare;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
@@ -186,11 +185,11 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 let (context, found, expected) = pairs.read(world)[pair];
                 for side in indices(0..2) {
                     let (found, expected) = [(found, expected), (expected, found)][side];
-                    require_that(compare(
-                        at(context),
-                        (context, found, expected, Comparison::Fits),
-                        world,
-                    ))
+                    require(
+                        world.converts(at(context), (context, found, expected, Comparison::Fits)),
+                        &[],
+                        (),
+                    )
                     .await;
                 }
             }

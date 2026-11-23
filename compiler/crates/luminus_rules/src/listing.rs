@@ -34,7 +34,7 @@ use crate::declared::{
 };
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
-use crate::runs::{Begins, Cut, HoldsNoRegion, Paused};
+use crate::runs::{Begins, HoldsNoRegion, Paused};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Kept;
@@ -285,10 +285,6 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         reply: Reply,
         world: &'w W,
     ) -> Step;
-    /// A rule's run taken up cut back to the frame that ends at `at`: a
-    /// requirement of a computation whose body went on apart
-    /// (`runs::cut`).
-    fn cut(&self, frames: &mut Self::Frames, frame: FrameRef, at: Cut, world: &'w W) -> Step;
     /// Another frame, as the frame is now.
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef;
     fn remove(&self, frames: &mut Self::Frames, frame: FrameRef);
@@ -1007,9 +1003,6 @@ impl<'w> Rules<'w, Kept> for Nothing {
     fn resume(&self, _: &mut (), frame: FrameRef, _: Reply, _: &'w Kept) -> Step {
         unreachable!("no rule has frame {frame:?}")
     }
-    fn cut(&self, _: &mut (), frame: FrameRef, _: Cut, _: &'w Kept) -> Step {
-        unreachable!("no rule has frame {frame:?}")
-    }
     fn copy(&self, _: &mut (), frame: FrameRef) -> FrameRef {
         unreachable!("no rule has frame {frame:?}")
     }
@@ -1067,9 +1060,6 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
         unreachable!("no rule {rule}")
     }
     fn resume(&self, _: &mut (), frame: FrameRef, _: Reply, _: &'w W) -> Step {
-        unreachable!("no rule has frame {frame:?}")
-    }
-    fn cut(&self, _: &mut (), frame: FrameRef, _: Cut, _: &'w W) -> Step {
         unreachable!("no rule has frame {frame:?}")
     }
     fn copy(&self, _: &mut (), frame: FrameRef) -> FrameRef {
@@ -1416,20 +1406,9 @@ impl<
                 );
                 begun(world, (self.function)(question, world))
             }
-            RunFrame::Paused(paused) => resumed(world, paused, Ok(reply)),
+            RunFrame::Paused(paused) => resumed(world, paused, reply),
             RunFrame::Out => unreachable!("a frame that answered is not resumed"),
         };
-        settled(&mut frames.0, frame, ran)
-    }
-
-    fn cut(&self, frames: &mut Self::Frames, frame: FrameRef, at: Cut, world: &'w W) -> Step {
-        if frame.rule != Rest::RULES {
-            return self.rest.cut(&mut frames.2, frame, at, world);
-        }
-        let RunFrame::Paused(paused) = taken_out(&mut frames.0, frame) else {
-            unreachable!("a frame cut back is a rule's run that waits")
-        };
-        let ran = resumed(world, paused, Err(at));
         settled(&mut frames.0, frame, ran)
     }
 
@@ -1602,9 +1581,6 @@ impl<'w, W: Runs + 'w, F: Fact, Rest: Rules<'w, W>, R: Joining<W, F>> Rules<'w, 
     ) -> Step {
         self.rest.resume(frames, frame, reply, world)
     }
-    fn cut(&self, frames: &mut Self::Frames, frame: FrameRef, at: Cut, world: &'w W) -> Step {
-        self.rest.cut(frames, frame, at, world)
-    }
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
         self.rest.copy(frames, frame)
     }
@@ -1703,9 +1679,6 @@ impl<'w, W: Runs + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W> for Equa
     ) -> Step {
         self.rest.resume(frames, frame, reply, world)
     }
-    fn cut(&self, frames: &mut Self::Frames, frame: FrameRef, at: Cut, world: &'w W) -> Step {
-        self.rest.cut(frames, frame, at, world)
-    }
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
         self.rest.copy(frames, frame)
     }
@@ -1788,9 +1761,6 @@ impl<'w, Part: Runs + 'w, Whole: AsRef<Part> + Runs + 'w, Rs: Rules<'w, Part>> R
         world: &'w Whole,
     ) -> Step {
         self.rules.resume(frames, frame, reply, world.as_ref())
-    }
-    fn cut(&self, frames: &mut Self::Frames, frame: FrameRef, at: Cut, world: &'w Whole) -> Step {
-        self.rules.cut(frames, frame, at, world.as_ref())
     }
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
         self.rules.copy(frames, frame)

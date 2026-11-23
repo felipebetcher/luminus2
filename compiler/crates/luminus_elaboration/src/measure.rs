@@ -289,7 +289,6 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
                     Failure::Unmet {
                         given: Err(given), ..
                     }
-                    | Failure::Required(given)
                     | Failure::Refused(given) => {
                         checker.fault_of(*given).map(|fault| (fault, Some(index)))
                     }

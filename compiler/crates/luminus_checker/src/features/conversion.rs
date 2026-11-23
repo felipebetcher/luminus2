@@ -1,16 +1,14 @@
 //! Conversion as the rules ask it (`language/theory.md`, Conversion and
 //! equality): that a type fits where another is asked, that two values are
-//! one (`compare`, a computation its caller requires with `require_that`),
-//! and what the comparison needs.
+//! one (`Converts`), and what the comparison needs.
 //!
-//! A comparison is a computation its caller requires (`require_that`), as
-//! it requires the question that a type fits its class (`properties`,
-//! `Fits`): a mismatch is a conflict of the attempt, which no rule sees.
-//! It runs in place, on its caller's frame, and nothing of it is kept for
-//! another caller. The refusal the comparison gave stays in the engine's
-//! log, and is the block's fault (`lib.rs`, `met`). A rule
-//! that tests whether two values are one compares in place
-//! (`convert.rs`), and reads the answer.
+//! A comparison is a question its caller requires (`Converts`), as it
+//! requires the question that a type fits its class (`properties`,
+//! `Fits`): a mismatch is a conflict of the attempt, which no rule sees,
+//! and no rule can ask it (`Question::REQUIRED`). The refusal the
+//! comparison gave stays in the engine's log, and is the block's fault
+//! (`lib.rs`, `met`). A rule that tests whether two values are one
+//! compares in place (`convert.rs`), and reads the answer.
 //!
 //! The comparison (`convert.rs`) says the facts about levels it needs
 //! (`Need`): a fact `lower <= upper`, and two mentions of one member that
@@ -142,15 +140,76 @@ pub fn unify_rigid<'w, 'b>(
 }
 
 /// That `found` and `expected`, read at `context`, compare as `comparison`
-/// says (`found` fits where `expected` is asked, or is `expected`), and
-/// what that needs. A computation its caller requires (`require_that`),
-/// whose faults are placed at `asked`.
+/// says (`found` fits where `expected` is asked, or is `expected`): a
+/// question every caller requires, whose faults are placed at the
+/// question that asked it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Converts(Handle<Compared>);
+
+/// What a `Converts` compares, and the question whose faults it places.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Compared {
+    asked: Handle<Asked>,
+    context: Context,
+    found: Valued,
+    expected: Valued,
+    comparison: Comparison,
+}
+
+impl RuleValue for Converts {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Converts {
+        Converts(Handle::of(id))
+    }
+}
+
+impl Question for Converts {
+    type Answer = ();
+    type Owner = Conversion;
+    const REQUIRED: bool = true;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+impl World<'_> {
+    /// That `found` and `expected`, read at `context`, compare as
+    /// `comparison` says, the faults placed at `asked`.
+    pub fn converts(
+        &self,
+        asked: Asked,
+        (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
+    ) -> Converts {
+        Converts(self.compared.intern(Compared {
+            asked: self.asked.intern(asked),
+            context,
+            found,
+            expected,
+            comparison,
+        }))
+    }
+
+    /// That `left` and `right` are one, at the context of `at`, the faults
+    /// placed at `at`.
+    pub fn same_at(&self, at: Asked, (left, right): (Valued, Valued)) -> Converts {
+        self.converts(at, (at.context, left, right, Comparison::Same))
+    }
+}
+
+/// The rule of `Converts`: the comparison, then what it needs told and
+/// required.
 #[waits]
-pub fn compare<'w, 'b>(
-    asked: Asked,
-    (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
-    world: &'w World<'b>,
-) -> Result<(), Refusal> {
+pub(crate) fn converts<'w, 'b>(question: Converts, world: &'w World<'b>) -> Result<(), Refusal> {
+    let Compared {
+        asked,
+        context,
+        found,
+        expected,
+        comparison,
+    } = *world.compared.get(question.0);
+    let asked = world.asked(asked);
     let needs = compared(asked, (context, found, expected, comparison), world).await?;
     tell(world.told_of(asked.member, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {

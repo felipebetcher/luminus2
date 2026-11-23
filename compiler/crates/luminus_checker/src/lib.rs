@@ -70,8 +70,8 @@ use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
 use crate::features::{
-    block, casts, constants, copies, decided, declarations, functions, known, levels, matches,
-    memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
+    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
+    matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -84,8 +84,8 @@ pub use crate::convert::Comparison;
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, Settled, levels_settled,
 };
-pub use crate::features::conversion::{Conversion, Unify, compare, unify_rigid};
-pub use crate::features::typing::{same_at, same_solutions, type_former, typed_alone, value_at};
+pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
+pub use crate::features::typing::{same_solutions, type_former, typed_alone, value_at};
 pub use crate::holes::{Scope, Solution, Solved};
 pub use crate::member_facts::MemberFact;
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
@@ -196,6 +196,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
         .whole_fact::<LevelsTold>()
         .fact::<member_facts::MemberFact>()
         .feature::<Typing, _>(|typing| typing.answer(typing::unread).answer(typing::check_by_type))
+        .feature::<Conversion, _>(|feature| feature.answer(conversion::converts))
         .feature::<Blocks, _>(|blocks| {
             blocks
                 .block(block::admit_block)
@@ -276,7 +277,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
 }
 
 /// What refused the block: a conflict, where a requirement met it, is the
-/// refusal its question or its computation gave (`features/conversion.rs`),
+/// refusal the question it required gave (`features/conversion.rs`),
 /// which the engine logs and no rule sees.
 fn met<'w, W: luminus_rules::Runs + 'w, R: luminus_rules::Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
@@ -291,8 +292,7 @@ fn met<'w, W: luminus_rules::Runs + 'w, R: luminus_rules::Rules<'w, W>>(
         .find_map(|(_, failure)| match failure {
             Failure::Unmet {
                 given: Err(given), ..
-            }
-            | Failure::Required(given) => Some(*given),
+            } => Some(*given),
             _ => None,
         })
         .unwrap_or(refusal)

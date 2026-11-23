@@ -83,8 +83,6 @@ pub enum Failure {
     },
     /// The refusal its body answered.
     Refused(Refusal),
-    /// A requirement of a computation, and the refusal its body gave.
-    Required(Refusal),
     /// What a task of a space refused as stuck waited on, where it waited
     /// on a fact, or a hole its script waited for the store around to bind.
     Stuck(Option<Fact>),

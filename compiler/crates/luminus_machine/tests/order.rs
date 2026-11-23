@@ -10,8 +10,8 @@
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Fact, Join, Kept, Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, attempt_in,
-    final_value, owned, require, require_that, tells, waits,
+    Action, Fact, Join, Kept, Order, Question, Refusal, Rules, Value, ValueId, asked, attempt,
+    attempt_in, final_value, owned, post, require, tells, waits,
 };
 
 macro_rules! a_number {
@@ -308,8 +308,9 @@ impl<W: ?Sized> Join<W> for Stood {
     }
 }
 
-/// A block of two members, each a task of its try: the second, in an
-/// attempt in the order of the source, first reads what the first tells.
+/// A block of two members, each an action its try posts: the second, in
+/// an attempt in the order of the source, first reads what the first
+/// tells.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Waits;
 
@@ -339,6 +340,29 @@ fn refuses_once_stood(question: RefusesOnceStood, _: &Kept) -> Result<u32, Refus
     Err(luminus_rules::refusal(u64::from(question.0)))
 }
 
+/// A member of `Waits`, by its place.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Member(bool);
+
+impl Value for Member {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Member {
+        Member(bool::of(id))
+    }
+}
+
+impl Action for Member {}
+
+#[waits]
+fn member<'w>(member: Member, world: &'w Kept) -> Result<(), Refusal> {
+    match member.0 {
+        false => first_member(world).await,
+        true => second_member(world).await,
+    }
+}
+
 #[waits]
 fn first_member<'w>(world: &'w Kept) -> Result<(), Refusal> {
     let _ = attempt(answers(world)).await;
@@ -360,9 +384,9 @@ fn second_member<'w>(world: &'w Kept) -> Result<(), Refusal> {
 }
 
 #[waits]
-fn waits<'w>(_: Waits, world: &'w Kept) -> Result<u32, Refusal> {
-    require_that(first_member(world)).await;
-    require_that(second_member(world)).await;
+fn waits<'w>(_: Waits, _: &'w Kept) -> Result<u32, Refusal> {
+    post(Member(false)).await;
+    post(Member(true)).await;
     Ok(0)
 }
 
@@ -377,6 +401,7 @@ fn a_task_after_one_that_waits_on_a_fact_made_outside_waits_for_it() {
             let language = luminus_rules::Nothing
                 .answer(refuses_with)
                 .answer(refuses_once_stood)
+                .perform(member)
                 .fact::<Stood>()
                 .block(waits);
             let world = Kept::new();
