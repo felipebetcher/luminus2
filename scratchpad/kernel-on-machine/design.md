@@ -1021,17 +1021,14 @@ engine's layers in every answer.
   (elaboration-zoo applies a fresh meta to the bound variables of its
   context, never the defined ones). The scope of a hole says which of
   its variables are bound with a value.
-- **A recursive call on a variable unfolds without end.**
-  `call_opened` (`computation.rs`) unfolds a call and reads the result
-  at its weak head; `spend(n, fuel)`, whose body calls `spend` again,
-  unfolds for ever where it is compared with `.Zero`
-  (`tests/termination/fuel.lus`, `stuck`), until the budget of the
-  computation, after gigabytes. Nothing of the elaborator is in it.
-  `elaboration/bindings`, `elaboration/sequence_errors` and
-  `termination/fuel` are measured apart for that and for the binding
-  above. The cause is found first: the kernel of today checks
-  `fuel.lus`. And a limit only refuses, so a run that grows past what
-  the program holds is a defect even where the budget stops it.
+- **A call on a piece of a variable does not unfold** (`syntax.md`, When
+  a definition unfolds): where the argument at a parameter of the list a
+  cycle goes down by is a projection or an application of a variable,
+  the call would go down without taking a constructor apart, and so would
+  the call its body makes. The kernel of today reads it (`piece_of`); the
+  checker reads it where a call is opened (`computation.rs`,
+  `goes_down_on_a_piece`), so `spend(n, fuel)` compared with `.Zero` ends
+  (`tests/termination/fuel.lus`, `stuck`).
 - **The call form does not read its callee's binders**, so a call that
   leaves out one with a default writes too few arguments: most of what
   the core refuses where today stands (`Equal(m, l)`, `Malformed` at the

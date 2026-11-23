@@ -130,6 +130,31 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.world.rules.as_ref().ok().filter(|rules| rules.any())
     }
 
+    /// Whether the call of `global` given `spine` passes, at a parameter
+    /// of the list its cycle goes down by, a piece of a variable: a
+    /// projection or an application of it, alone or under further ones.
+    /// Such a call does not unfold (`language/syntax.md`, When a definition
+    /// unfolds): it would go down without taking a constructor apart, and
+    /// so would the call its body makes, without end, as a function with a
+    /// fuel does on a fuel that is not known. O(the list), each argument
+    /// read at its node.
+    fn goes_down_on_a_piece(self, global: Global, spine: Spine) -> bool {
+        let store = self.store();
+        let Some(Elimination::Apply(arguments)) = store.eliminations(spine).first().copied() else {
+            return false;
+        };
+        let arguments = store.list(arguments);
+        let Some(termination) = self.world.source(global.source).termination(global.member) else {
+            return false;
+        };
+        termination.order.iter().any(|measure| match *measure {
+            luminus_terms::Measure::Parameter(position) => arguments
+                .get(position as usize)
+                .is_some_and(|&argument| is_piece(store, argument)),
+            luminus_terms::Measure::Rank(_) => false,
+        })
+    }
+
     /// A call of `global` given `spine`, opened: the definition unfolded,
     /// where it unfolds; where it then waits, or does not unfold, the
     /// call read by a rule of computation that matches it. None where
@@ -149,7 +174,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         };
         let body = match declared {
-            Some((Declaration::Definition { body, .. }, source)) if self.unfolds(global) => {
+            Some((Declaration::Definition { body, .. }, source))
+                if self.unfolds(global) && !self.goes_down_on_a_piece(global, spine) =>
+            {
                 Some((body, source))
             }
             _ => None,
@@ -566,4 +593,21 @@ pub(crate) fn calls_through(block: crate::sources::SourceTerms<'_>, term: Term) 
     called.sort_unstable();
     called.dedup();
     called
+}
+
+/// Whether `value` is a piece of a variable: the variable projected or
+/// applied, once or more, and nothing else.
+fn is_piece(store: &crate::values::Store, value: Value) -> bool {
+    let Node::Waits {
+        head: Head::Variable(_),
+        spine,
+    } = store.node(value)
+    else {
+        return false;
+    };
+    let eliminations = store.eliminations(spine);
+    !eliminations.is_empty()
+        && eliminations.iter().all(|elimination| {
+            matches!(elimination, Elimination::Apply(_) | Elimination::Project(_))
+        })
 }
