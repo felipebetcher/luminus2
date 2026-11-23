@@ -591,6 +591,12 @@ was told.
 **Faults.**
 - A refusal with no node is placed by the innermost hole rule that sees
   it.
+- A conflict is placed at the node of the hole its fault's term mentions;
+  else at the innermost question of a hole that stands for a node that
+  it was met under (`Check`, `Infer` or `NodeTerm`, read from
+  `Machine::failed_under`), a conflict in an equation's task under the
+  tell that made it; else, where no task told the equation, at the
+  equation's hole (`Equate` holds it).
 - A conflict of `Unify` is placed at its flexible hole's node.
 - A group stuck on a hole is LUS2002 at the node the hole stands for or
   was made at.

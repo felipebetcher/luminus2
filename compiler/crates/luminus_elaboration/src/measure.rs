@@ -22,7 +22,6 @@ use luminus_terms::{
 };
 
 use crate::frame::{Frame, Laying};
-use crate::holes::Stands;
 use crate::{Elaborating, Syntax, block_question, language};
 
 /// What the core says of a definition.
@@ -170,7 +169,10 @@ impl CoreSaid {
 }
 
 /// What a refusal of a member says: a conflict is the first failure of
-/// the run whose fault names the member.
+/// the run whose fault names the member. Its place is the node of the
+/// hole its term mentions; else of the innermost question of a hole that
+/// stands for a node that the conflict was met under; else of the hole of
+/// the equation it was met in.
 fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     refusal: Refusal,
     member: Option<Member>,
@@ -178,21 +180,27 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     world: &'w Elaborating<'w>,
 ) -> CoreSaid {
     let checker = world.world();
-    let fault = checker.fault_of(refusal).or_else(|| {
-        machine
-            .failures()
-            .iter()
-            .filter_map(|(_, failure)| match failure {
-                Failure::Unmet {
-                    given: Err(given), ..
-                }
-                | Failure::Required(given)
-                | Failure::Refused(given) => checker.fault_of(*given),
-                _ => None,
-            })
-            .find(|fault| member.is_none() || fault.member == member)
-    });
-    let Some(fault) = fault else {
+    let found = checker
+        .fault_of(refusal)
+        .map(|fault| (fault, None))
+        .or_else(|| {
+            machine
+                .failures()
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (_, failure))| match failure {
+                    Failure::Unmet {
+                        given: Err(given), ..
+                    }
+                    | Failure::Required(given)
+                    | Failure::Refused(given) => {
+                        checker.fault_of(*given).map(|fault| (fault, Some(index)))
+                    }
+                    _ => None,
+                })
+                .find(|(fault, _)| member.is_none() || fault.member == member)
+        });
+    let Some((fault, logged)) = found else {
         let failures: Vec<String> = machine
             .failures()
             .iter()
@@ -204,17 +212,26 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }
-    let bytes = fault.written_term().and_then(|term| {
-        let Form::Unknown { unknown, .. } = checker.growing().form(term) else {
-            return None;
-        };
-        match world.hole(unknown)?.stands {
-            Stands::Node {
-                statement, node, ..
-            } => Some(world.syntax().statements[statement as usize].node_bytes(node)),
+    let at_hole = fault
+        .written_term()
+        .and_then(|term| match checker.growing().form(term) {
+            Form::Unknown { unknown, .. } => world.node_of_hole(unknown),
             _ => None,
-        }
-    });
+        });
+    let under = || {
+        let index = logged?;
+        machine
+            .failed_under(index)
+            .find_map(|question| world.node_of_question(question))
+            .or_else(|| {
+                machine
+                    .failed_under(index)
+                    .find_map(|question| world.node_of_equation(question))
+            })
+    };
+    let bytes = at_hole
+        .or_else(under)
+        .map(|(statement, node)| world.syntax().statements[statement as usize].node_bytes(node));
     CoreSaid::Refused {
         wrong: wrong_name(fault.wrong),
         bytes,

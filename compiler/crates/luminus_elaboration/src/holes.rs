@@ -290,6 +290,59 @@ fn mention(asked: Asked, world: &Elaborating<'_>) -> Option<(Cell, Hole, Option<
     Some((cell, entry, type_term, in_place))
 }
 
+impl Elaborating<'_> {
+    /// The node of the hole `question` is asked of, where it is a question
+    /// of a hole that stands for a node: `Check` or `Infer` of its mention,
+    /// or the term written for it (`NodeTerm`). A conflict is placed at the
+    /// innermost such question it was met under.
+    pub(crate) fn node_of_question(
+        &self,
+        question: luminus_rules::Asked,
+    ) -> Option<(u32, luminus_syntax::Node)> {
+        use std::any::TypeId;
+        let checker = &self.world;
+        let cell = if question.question == TypeId::of::<NodeTerm>() {
+            self.node_asked(NodeTerm::of(question.value)).0
+        } else {
+            let asked = if question.question == TypeId::of::<Check>() {
+                checker.checking(Check::of(question.value))
+            } else if question.question == TypeId::of::<Infer>() {
+                checker.inferring(Infer::of(question.value))
+            } else {
+                return None;
+            };
+            match checker.growing().form(asked.term()) {
+                Form::Unknown { unknown, .. } => unknown,
+                _ => return None,
+            }
+        };
+        self.node_of_hole(cell)
+    }
+
+    /// The node of the hole whose two values `question` equates, where it
+    /// is an `Equate` of a hole that stands for a node: where no task told
+    /// the equation, a conflict met in it is placed there.
+    pub(crate) fn node_of_equation(
+        &self,
+        question: luminus_rules::Asked,
+    ) -> Option<(u32, luminus_syntax::Node)> {
+        if question.question != std::any::TypeId::of::<crate::Equate>() {
+            return None;
+        }
+        self.node_of_hole(self.equations.get(crate::Equate::of(question.value).0).0)
+    }
+
+    /// The node `hole` stands for, where it stands for one.
+    pub(crate) fn node_of_hole(&self, hole: Cell) -> Option<(u32, luminus_syntax::Node)> {
+        match self.hole(hole)?.stands {
+            Stands::Node {
+                statement, node, ..
+            } => Some((statement, node)),
+            _ => None,
+        }
+    }
+}
+
 /// `refused`, placed at the hole `asked` is of where no hole inside placed
 /// it: a fault whose term is no mention of a hole is made again at this
 /// one.
