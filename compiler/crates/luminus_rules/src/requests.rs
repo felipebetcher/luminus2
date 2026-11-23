@@ -214,10 +214,24 @@ pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
 }
 
 /// The value `hole` is settled at (`Asking::Settled`): what a term is
-/// written with once its holes are decided, the same in every order.
-pub fn settled_value<V: Value>(hole: crate::Cell) -> Once<V> {
-    once(Verb::Ask(Asking::Settled(hole)), |reply| {
-        V::of(answer(reply).expect("a settled value is no refusal"))
+/// written with once its holes are decided, the same in every order; or
+/// none, where it leads to no value once nothing is left to choose or
+/// freeze: "not proved" to a decider. It reads an absence, so only what
+/// acts makes it, with what the engine handed it (`Acting`).
+pub fn settled_value<V: Value>(acting: Acting, hole: crate::Hole) -> Once<Option<V>> {
+    once(Verb::Ask(Asking::Settled(acting, hole)), |reply| {
+        read::<V>(reply).expect("a settled value is read")
+    })
+}
+
+/// `hole` as it is: the value it leads to now, or none where it is open
+/// (`Asking::AsItIs`). It waits for nothing, so its answer follows the
+/// order of the steps: an action reads it, with what the engine handed it
+/// (`Acting`), only to tell what the constraint it decides entails there,
+/// which every later filling of the hole keeps.
+pub fn as_it_is<V: Value>(acting: Acting, hole: crate::Hole) -> Once<Option<V>> {
+    once(Verb::Ask(Asking::AsItIs(acting, hole)), |reply| {
+        read::<V>(reply).expect("a hole as it is is read")
     })
 }
 
@@ -276,17 +290,23 @@ pub fn description<D: Value>(hole: Cell) -> Once<Option<D>> {
     })
 }
 
-/// Goes on once any of `holes` is filled: it has a head. It says none,
-/// since which one is first follows the order of the steps.
-pub fn any_filled(holes: &[Cell]) -> AnyFilled<'_> {
-    AnyFilled { holes, at: 0 }
+/// Goes on once any of `first` and `others` is filled: it has a head. It
+/// says none, since which one is first follows the order of the steps. It
+/// names one hole at least, so it never waits on nothing.
+pub fn any_filled(first: crate::Hole, others: &[crate::Hole]) -> AnyFilled<'_> {
+    AnyFilled {
+        first,
+        others,
+        at: 0,
+    }
 }
 
 /// A wait on any of several holes, as `any_filled` makes it: each hole
 /// watched, then the wait.
 #[derive(Clone, Copy)]
 pub struct AnyFilled<'a> {
-    holes: &'a [Cell],
+    first: crate::Hole,
+    others: &'a [crate::Hole],
     at: usize,
 }
 
@@ -296,10 +316,13 @@ impl Coroutine<Reply> for AnyFilled<'_> {
 
     fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, ()> {
         let this = self.get_mut();
-        let verb = match this.holes.get(this.at) {
-            Some(hole) => Verb::Watch(*hole),
-            None if this.at == this.holes.len() => Verb::Ask(Asking::AnyFilled),
-            None => return CoroutineState::Complete(()),
+        let verb = match this.at.checked_sub(1) {
+            None => Verb::Watch(this.first),
+            Some(at) => match this.others.get(at) {
+                Some(hole) => Verb::Watch(*hole),
+                None if at == this.others.len() => Verb::Ask(Asking::AnyFilled),
+                None => return CoroutineState::Complete(()),
+            },
         };
         this.at += 1;
         CoroutineState::Yielded(verb)

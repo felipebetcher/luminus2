@@ -75,11 +75,9 @@ pub trait Question: Value {
     }
 }
 
-/// A fact a block owns, by its form. Its order is by what the form is:
-/// of facts of its kind read whole, a space freezes the least first. It
-/// is read as it is told (`Join`) or whole (`Union`), as the language
-/// lists it.
-pub trait Fact: Value + Ord {
+/// A fact a block owns, by its form. It is read as it is told (`Join`) or
+/// whole (`Union`), as the language lists it.
+pub trait Fact: Value {
     type Holds: Value;
     /// The feature that tells it.
     type Owner: Feature = Unowned;

@@ -476,7 +476,7 @@ pub(crate) fn read_through<'w, 'b>(
     (depth, term): (u32, Term),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    reading_through(member, (depth, term), false, world).await
+    reading_through(member, (depth, term), None, world).await
 }
 
 /// `term` read through as a member's attempt freezes it: each hole at the
@@ -485,20 +485,20 @@ pub(crate) fn read_through<'w, 'b>(
 /// once nothing in the attempt that made it can move.
 #[waits]
 fn settled_through<'w, 'b>(
-    member: Member,
+    (member, acting): (Member, Acting),
     (depth, term): (u32, Term),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    reading_through(member, (depth, term), true, world).await
+    reading_through(member, (depth, term), Some(acting), world).await
 }
 
-/// `term` read through, each hole settled where `settled` says so, else
-/// as told (`read_through`, `settled_through`).
+/// `term` read through, each hole settled where `settled` gives what acts,
+/// else as told (`read_through`, `settled_through`).
 #[waits]
 fn reading_through<'w, 'b>(
     member: Member,
     (depth, term): (u32, Term),
-    settled: bool,
+    settled: Option<Acting>,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
@@ -511,13 +511,21 @@ fn reading_through<'w, 'b>(
         next += 1;
         // A kind's site is no hole: it stays, read where the block is
         // whole (`kinds_found`).
-        if !cell.is_hole() || told.get(&cell, checker).is_some() {
+        let Some(hole) = cell.hole() else {
+            continue;
+        };
+        if told.get(&cell, checker).is_some() {
             continue;
         }
-        let solved: Solved = if settled {
-            settled_value(cell).await
-        } else {
-            final_value(FactRef::Made(cell)).await
+        // A hole settled at no value is undecided: read with `Final`, it
+        // waits, and the attempt is refused as stuck there, at the hole.
+        let settled = match settled {
+            Some(acting) => settled_value::<Solved>(acting, hole).await,
+            None => None,
+        };
+        let solved: Solved = match settled {
+            Some(solved) => solved,
+            None => final_value(FactRef::Made(cell)).await,
         };
         told = told.insert(cell, solved, checker);
         if let Solution::Scoped(inner, _) = checker.solution(solved) {
@@ -876,7 +884,7 @@ fn run_of<'w, 'b>(
             ask(checker.declare_question(member, declared))
                 .await
                 .map_err(|refused| checker.placed_at_node(refused, place))?;
-            let type_ = settled_through(member, (0, mention(hole)), world).await?;
+            let type_ = settled_through((member, acting), (0, mention(hole)), world).await?;
             Ok(world.members_read.intern(MemberRead::Signature {
                 hole,
                 type_,
@@ -923,8 +931,8 @@ fn run_of<'w, 'b>(
                 type_: mention(type_),
             };
             ask(checker.declare_question(member, (declaration, Source::Written))).await?;
-            let type_ = settled_through(member, (0, mention(type_)), world).await?;
-            let body = settled_through(member, (0, mention(body)), world).await?;
+            let type_ = settled_through((member, acting), (0, mention(type_)), world).await?;
+            let body = settled_through((member, acting), (0, mention(body)), world).await?;
             Ok(world
                 .members_read
                 .intern(MemberRead::Inferred { type_, body }))
@@ -947,7 +955,7 @@ fn run_of<'w, 'b>(
                 body: mention(hole),
             };
             ask(checker.define_question(member, (declaration, Source::Written))).await?;
-            let body = settled_through(member, (0, mention(hole)), world).await?;
+            let body = settled_through((member, acting), (0, mention(hole)), world).await?;
             Ok(world.members_read.intern(MemberRead::Body(body)))
         }
     }

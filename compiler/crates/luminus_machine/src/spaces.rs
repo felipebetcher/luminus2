@@ -222,8 +222,12 @@ pub struct Space {
     pub members: Vec<TaskId>,
     pub children: Vec<SpaceId>,
     /// The requirements of a later stage made in it, least first, until
-    /// its attempt chooses them.
+    /// a barrier chooses them.
     pub choices: std::collections::BinaryHeap<std::cmp::Reverse<crate::task::ChoiceKey>>,
+    /// Each run a task in it posted, where the poster stood (Machine.v
+    /// `posters`): joined into the space around where it is kept, gone
+    /// where it is dropped.
+    pub posters: Vec<Poster>,
     /// How many tasks inside it are active: they can step, or wait on a
     /// fact something outside its frame can still tell. It is stable where
     /// none is.
@@ -266,6 +270,7 @@ impl Space {
             members: Vec::new(),
             children: Vec::new(),
             choices: std::collections::BinaryHeap::new(),
+            posters: Vec::new(),
             frozen: Vec::new(),
             whole_readers: luminus_structures::Set::new(),
             script: Vec::new(),
@@ -324,9 +329,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Labels { enter, exit },
             nearest,
         ));
-        // What named `around` as its nearest attempt, or the trial around
-        // `around` as its nearest trial, now names the trial between.
-        let (attempt, trial) = (around, self.trial_around(around));
+        // What named the attempt `around` is in (itself, or the one around
+        // a round) as its nearest attempt, or the trial around `around` as
+        // its nearest trial, now names the trial between.
+        let (attempt, trial) = (self.attempt_of(around), self.trial_around(around));
         let mut pending: Vec<SpaceId> = self
             .children_of(around)
             .into_iter()
@@ -1015,4 +1021,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
+}
+
+/// A run an action's poster posted, and where the poster stood: its steps
+/// outermost first, inside the run it stood in where it stood in one,
+/// with that run's name. Where a run stands follows which of its posters
+/// ran it first; the least place of its posters does not.
+#[derive(Clone, Debug)]
+pub struct Poster {
+    pub run: crate::Key,
+    pub inside: Vec<u32>,
+    pub outer: Option<crate::Key>,
 }

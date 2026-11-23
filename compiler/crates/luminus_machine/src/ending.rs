@@ -282,6 +282,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
         }
         self.uncount_script(space);
+        let posters = std::mem::take(&mut self.space_mut(space).posters);
+        self.space_mut(around).posters.extend(posters);
         let made = std::mem::take(&mut self.space_mut(space).made);
         let made_as = std::mem::take(&mut self.space_mut(space).made_as);
         for cell in &made {

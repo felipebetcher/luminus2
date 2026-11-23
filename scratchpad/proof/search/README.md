@@ -437,6 +437,40 @@ that tells of a hole made outside its frame what a tell beside the frame
 refutes, which fails the trial alone in every order and leaves the frame
 to answer (10); and rounds (9 to 12), below.
 
+The barrier (`../Machine.v`, `own_step`, `barrier_step`), each with its
+verdict in every order; codes 50 to 57 are of stage 1, 58 and 59 of
+stage 2, and a default tells a hole in a trial, given up where it does
+not fit:
+
+| Program | Verdict |
+|---|---|
+| C1: an attempt's body reads `?a` with `Final`, and only a default decides it | `Nat`: chosen while the body waits |
+| C1b: the same in the try | `Nat` |
+| C2: two defaults, each deciding the other's hole through a rule | `Nat`: the first runs, the second is given up |
+| C2b: the same, each default leading to a clash | refused as stuck: both given up |
+| C3, C3c: an attempt, or two nested, reading a hole of the try a default decides | `Nat` |
+| C3b: the default posted inside the attempt, deciding a hole outside it | the attempt is refused as stuck |
+| C4: in an attempt, a read whether `?x` (its own) or `?b` (made outside) is filled, `?b = Nat` beside | `Nat`: suspended, not stable, until `?b` is told |
+| C5: two members, each with a default of its own, of stages 2 and 1 | both stand |
+| C6: a trial inside a trial wakes an attempt's body, then clashes | refused as stuck: the body answers its attempt only from it |
+| N1: a decider of a hole nothing tells | not proved |
+| N2: a decider of `?b`, which a reader of a first freeze tells | `Nat`, at the second freeze |
+| P1: two rules post one action whose run makes a default, a default between them | `Nat`: the run's default stands under its least poster |
+
+On the base rule (a frame chose only once its body answered or read a
+total, and one hole made inside was enough for a wait on any of
+several), C1, C1b, C2, C3 and C3c are refused as stuck and C4 ends two
+ways; with choices at the run's first poster, P1 ends `Nat` or `Bool`.
+
+A hole read as it is (`AsItIs`): R1 decides `?b = ?a` by reading `?a`
+and telling `?b` its value, or `?a` where it is open; R3 waits on any of
+`?a` and `?b`, reads both again and tells what `?a = ?b = ?c` entails
+(R3b with a clash). Each ends alike in every order. R2 tells `?c` one
+value where it reads `?a` filled and another where it reads it open, and
+R4 tells which of two holes woke it: each ends two ways, which the search
+expects of them (`Differs`), and their pairs that do not meet are no
+failure.
+
 At random, two kinds, each with no verdict asked but one in every order,
 and with every check above:
 - `DRAWS` (400, seed 7): three holes, two producers of one or two
