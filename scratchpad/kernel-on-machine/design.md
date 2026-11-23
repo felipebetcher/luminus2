@@ -1686,6 +1686,80 @@ read yet, it waits for. What nothing decides is a group the engine
 refuses as stuck, with what it waited on: LUS2002, "cannot infer", at the
 hole's place.
 
+### Instants: where absence is read
+
+The result is the same in every order because every step but a few is
+monotone, and those few run only where nothing else can move. This is
+the construction of timed concurrent constraint programming, whose
+`unless c next A` reads absence on the store an instant rests at and acts
+in the next (Saraswat, Jagadeesan, Gupta, LICS 1994; read in Valencia,
+"Concurrency, Time and Constraints", §4, and Saraswat et al., "TCC, with
+History", 2013, §1.1). Dedalus proves the same rule for Datalog as
+temporal stratification (Alvaro et al., UCB TR 2009-173, §4.1, Lemma 2).
+LVish's freeze after quiescence is its case of one barrier (Kuper et al.,
+"Freeze After Writing", POPL 2014, §4.6, `runParThenFreeze`).
+
+- **A step of propagation is monotone.** It reads a fact or a hole by a
+  threshold (`Final`, `at_least`, `any_filled`), and what it tells,
+  fills or posts is entailed by its constraint and by what it read. Such
+  steps reach one stable store in every order, with the same tasks
+  waiting there (LVars, FHPC 2013, §5.3, Theorem 1).
+- **A step at a barrier reads absence**: that a hole is not filled, that
+  nothing proves a goal, that a group is stuck, that a fact or a hole is
+  whole. It runs only where the block's try is stable: no task in it can
+  step, and nothing outside it can still write what a task in it waits
+  on, which is Oz's *stable* and not its *suspended* (Van Roy et al.,
+  "The Oz Experience", 2002, §7.4.2). What a block reads of another
+  block is frozen, so the try's own stability is enough.
+- **A barrier takes one decision**, the first of these that applies:
+  1. the least choice, by stage, then place, opens its trial;
+  2. else the facts read whole and the holes' settled values are
+     frozen, and their readers go on;
+  3. else a decider that waits on holes still open answers "not
+     proved";
+  4. else the stuck group is refused, LUS2002 at the hole that stands
+     first in the source.
+
+  One choice to a barrier, as Lean applies one default instance a round
+  (`src/Lean/Elab/SyntheticMVars.lean`, `synthesizeUsingDefault`): a
+  choice sees what every earlier one caused, so two choices that each
+  wait on the other's absence never both fire.
+- **Determinism, by induction on barriers**: each instant reaches one
+  stable state, the barrier's decision is a function of that state, and
+  so the run is one. Machine.v's search checks it on programs that
+  choose while a body waits on a hole only an item decides, that wait on
+  any of several holes and read again, that nest attempts, and that have
+  two absences that wait on each other.
+- **Only an action reads absence.** A question has no `Acting`, so it
+  reads by thresholds alone. In a store that only grows, a positive read
+  never goes stale, so a question's answer holds wherever what it read
+  holds, and the memory needs no invalidation (XSB completes a table
+  before a negative read of it: Swift and Warren, TPLP 2012, §2.2).
+- **A rule that waits on any of several holes reads again on the store
+  as it is, and tells only what is entailed there.** Then which hole
+  woke it does not show (LVish, POPL 2014, §3.1, Example 5). The unifier
+  is the one rule that reads a hole's absence in propagation, as a
+  flexible head, and it takes only steps that every later filling keeps:
+  a pattern solved by its most general solution, two rigid heads taken
+  apart or refused, an argument pruned only where it is rigid (Agda
+  prunes no argument that could still reduce: `MetaVars/Occurs.hs`,
+  issue 1147). A problem waits on any of the holes that block it and is
+  read again when one is filled, as Agda's `Blocker` (`UnblockOnAny`)
+  is woken: one retry for each filling, and no task for each set of
+  holes.
+- **Cost**: one barrier for each choice and one for each freeze; a
+  blocked problem retried once for each of its holes filled; a barrier
+  found where the try's queue is empty. Deterministic reservations
+  (Blelloch, Fineman, Gibbons, Shun, PPoPP 2012, §5.2) would take several
+  choices that do not touch each other at one barrier with the same
+  result; they wait for a measure that asks for them.
+
+What it replaces: the exception that a settled group chooses only where
+its body answered or reads a total (`body_reads_total`, Machine.v and
+`choosing.rs`), the unifier's action for each set of holes it knows
+filled, and the item of the table that leaves a binder of a type
+parameter alone because its wait met a trial.
+
 ### Stages
 
 The engine chooses an item once its attempt has settled: the least
