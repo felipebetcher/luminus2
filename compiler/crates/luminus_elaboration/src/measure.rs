@@ -51,13 +51,11 @@ pub enum CoreSaid {
     Stopped(String),
 }
 
-/// How the core is run: its bound of steps, and the seeds of the orders
-/// it is run in again beside the engine's.
-#[derive(Clone, Copy, Debug)]
-pub struct Runs<'a> {
-    pub steps: u64,
-    pub seeds: &'a [u64],
-}
+/// The bound of steps of one run of the core over a block. A run that
+/// ends takes at most about 100,000 steps on the suite, in an order drawn
+/// one step at a time; a run that reaches the bound is said bounded and
+/// answers nothing.
+pub const STEPS: u64 = 1 << 17;
 
 /// What the measure says of one statement of a block.
 #[derive(Clone, Debug)]
@@ -84,13 +82,13 @@ pub struct Measured {
 /// The measure of the block of the statements `block` among `statements`,
 /// against today's frozen block, `today`, where it has one: a line for
 /// each statement in the engine's order, then one for each in each order
-/// drawn from `runs.seeds`.
+/// drawn from each of `seeds`.
 pub fn measure(
     statements: &[Statement<'_>],
     block: &[u32],
     (names, program): (&Names, &Program),
     today: Option<&Arc<Block>>,
-    runs: Runs<'_>,
+    seeds: &[u64],
 ) -> Vec<Measured> {
     // The list each definition goes down by is found by a search the core
     // does not run yet: it is today's.
@@ -119,7 +117,7 @@ pub fn measure(
     };
     let in_order = |seed| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            conducted(syntax, block, today, &order, runs.steps, seed)
+            conducted(syntax, block, today, &order, seed)
         }))
         .unwrap_or_else(|panic| {
             let said = panic
@@ -143,7 +141,7 @@ pub fn measure(
         })
     };
     let (mut lines, engine) = in_order(None);
-    for &seed in runs.seeds {
+    for &seed in seeds {
         let (mut drawn, frozen) = in_order(Some(seed));
         for line in &mut drawn {
             line.against_engine = match (&engine, &frozen) {
@@ -170,7 +168,6 @@ fn conducted(
     block: &[u32],
     today: Option<&Arc<Block>>,
     order: &dyn Fn(u32) -> Vec<Measure>,
-    steps: u64,
     seed: Option<u64>,
 ) -> (Vec<Measured>, Option<Block>) {
     let frame = syntax.frame;
@@ -180,7 +177,7 @@ fn conducted(
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
-    let ending = machine.run(steps);
+    let ending = machine.run(STEPS);
     let line = |statement, core| Measured {
         statement,
         seed,

@@ -1169,6 +1169,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          panics, so that a number and the tag of a cell fit a word of 32 bits",
     ),
     (
+        "luminus_elaboration/src/measure.rs",
+        &["STEPS"],
+        "a bound: the steps of one run of the elaborator's core in the measure, past \
+         which the run is said bounded and answers nothing",
+    ),
+    (
         "luminus_machine/src/lib.rs",
         &["QUANTUM"],
         "how many steps a task takes before the others have a turn: the order of the \

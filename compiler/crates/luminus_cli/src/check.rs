@@ -983,10 +983,7 @@ fn check_file(
                 &block.statements,
                 (&names, program),
                 elaborated.block.as_ref(),
-                luminus_elaboration::Runs {
-                    steps: limits.steps,
-                    seeds: &seeds,
-                },
+                &seeds,
             );
             let statement = |index: u32| {
                 let statement = statements[index as usize];
