@@ -1208,16 +1208,50 @@ first mechanism of 8.4, `forms/entries.rs`).
   type hole was told, which held a mention of another node's hole renamed
   deeper, and the checker asked a question of it out of place. It states
   the told type with every hole read through (`read_through`).
-- **Left: a hole told two values that convert keeps the first.**
-  `.Reflexivity`'s binder left out, against `Equal(natural(high_u8),
-  255)`, is told `natural(high_u8)` in one order and `255` in another,
-  and freezing writes the first: 35 of the measure's differences between
-  orders, each a definition in one drawn order, froze other terms in
-  another order. Which wait moves the second pair ahead is not found.
-- **Left: where a conflict of `Unify` stands** is the first hole it knows
-  filled (`filled.first()`), and which holes it knows filled follows which
-  wait reached it: 8 differences place a `Mismatch` at two nodes in two
-  orders (`arithmetic/view_of_a_type.lus`, `memory/contents.lus`).
+- **A hole told two values that convert keeps the first, and freezing
+  writes it** (35 of the measure's 43 differences between orders, each a
+  definition in one drawn order). `.Reflexivity` against
+  `Equal(next(3), 4)` compares `Equal(?T, ?x, ?x)` with it, rigid against
+  rigid, and `needed` (`features/conversion.rs`) posts a `Unify` for each
+  part met at a hole: `?x` against `next(3)` and `?x` against `4`. Each
+  waits once between reading `?x` unbound and filling it, so both solve
+  it; the engine binds it to the first filled and posts the equation of
+  the second, which passes, as the two convert. Machine.v reads a layer's
+  equations as a multiset whose meaning is their unifier
+  (`rules/Independence.v`, `layer_alike`), and the search's `equate`
+  (`search/lang.ml`) passes two values only where they come to be one
+  term, so that unifier is one term in every order; the language's
+  `Equate` passes two terms that are not one, and which the hole is bound
+  to, and every term written by reading it through, follows the order.
+  `rename` copies a told hole's value into the solutions it writes
+  (`hole_met`, and the reading through at a head in `renamed`), so the
+  first value reaches other holes too. To decide, in the engine: what a
+  hole is read at once its space has settled, frozen or read through, is
+  chosen among the values its layer's equations hold for it by what is
+  the same in every order (the place of the tell, or an order the
+  language gives its values), and `rename` writes a told hole as its
+  mention wherever the mention can be written, so a hole's value stands
+  in one place and no solution holds a copy read before the hole settled.
+- **The place of a member's fault follows the order** (the other 8). A
+  member that fails runs again in an attempt in the order of the source,
+  and two things reach into that run from the order drawn:
+  - **The memory.** A record is kept for the whole run, so the rerun
+    takes the records the failed attempt made, which follow the order
+    that attempt ran in; taking one is one step, and posts its actions
+    again as tasks of their own, so the rerun's steps, the names of its
+    holes and the conflict it meets first move with it. With the memory
+    off (`Machine::remembers(false)`) 6 of the 8 agree in every order.
+  - **Tasks at one place.** The pick in that order (`earliest_in_order`)
+    takes the earliest place, and of two that are at one place the first
+    on the queue, whose order is drawn. Running `memory/contents.lus`'s
+    `held` alone with the memory off, its reruns meet 45 000 such ties
+    between tasks at one place, most of them two posted actions set
+    apart. Machine.v runs a question's rule at the place under its asker
+    (`enter_rule`, `0 :: place`), so no two tasks share one there.
+  Both are the engine's: an attempt in the order of the source takes no
+  record made outside it, and every task inside it stands at a place of
+  its own, which the audit checks. Then `filled.first()` is a function of
+  that one run, as `faults.rs` intends.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
