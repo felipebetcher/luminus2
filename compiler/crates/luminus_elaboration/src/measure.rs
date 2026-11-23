@@ -115,7 +115,7 @@ pub fn measure(
         Some(Err(refusal)) => return stopped(said_of(refusal, None, &machine, &world).describe()),
         None => return stopped(format!("{ending:?}")),
     };
-    let frozen = freeze(&world, &frame, &order);
+    let frozen = freeze(&world, (&frame, &said), &order);
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
@@ -276,12 +276,41 @@ fn wrong_name(wrong: Wrong) -> String {
     }
 }
 
-/// The block the core froze: each member's declaration as its fact holds
-/// it, written into a builder laid as the frame is; none where a member
-/// has none.
+/// What a member leaves in the block the core freezes
+/// (`language/errors.md`, What a run reports): its declaration where its
+/// statement stood. A member fails with its statement, which gives one
+/// error. A `type` that failed after its parameters keeps the type they
+/// give, with no constructor, and its constructors bind their names to
+/// nothing (`Ok(None)`), as does a member that failed with no type. A
+/// definition that failed keeps its declared type, assumed, which no
+/// declaration of a frozen block holds: there is no frozen block (`Err`).
+fn left(
+    member: Member,
+    (frame, said): (&Frame, &[Option<Refusal>]),
+    world: &Elaborating<'_>,
+) -> Result<Option<Declaration>, ()> {
+    let statement = frame.members[member.index()].statement;
+    let failed = frame
+        .members
+        .iter()
+        .zip(said)
+        .any(|(laid, refused)| laid.statement == statement && refused.is_some());
+    match (world.frozen(member), failed) {
+        (None, _) | (Some(Declaration::Constructor { .. }), true) => Ok(None),
+        (Some(Declaration::Definition { .. }), true) | (Some(Declaration::Declared { .. }), _) => {
+            Err(())
+        }
+        (declaration, _) => Ok(declaration),
+    }
+}
+
+/// The block the core froze: what each member leaves (`left`), written
+/// into a builder laid as the frame is. A member that leaves nothing is
+/// declared of the type `()`, which nothing mentions, since what mentions
+/// it rests on its failure.
 fn freeze(
     world: &Elaborating<'_>,
-    frame: &Frame,
+    (frame, said): (&Frame, &[Option<Refusal>]),
     order: &dyn Fn(u32) -> Vec<Measure>,
 ) -> Option<Block> {
     let growing = world.world().growing();
@@ -289,9 +318,10 @@ fn freeze(
     for _ in &frame.members {
         builder.reserve();
     }
-    let declarations: Vec<Declaration> = (0..frame.members.len())
-        .map(|index| world.frozen(Member::of_index(index)))
-        .collect::<Option<_>>()?;
+    let declarations: Vec<Option<Declaration>> = (0..frame.members.len())
+        .map(|index| left(Member::of_index(index), (frame, said), world))
+        .collect::<Result<_, ()>>()
+        .ok()?;
     // The sites of the store, numbered as freezing first meets each.
     let mut sites = WrittenSites::default();
     let write = |into: (&mut TermBuilder, &mut WrittenSites), term: Term| {
@@ -301,6 +331,11 @@ fn freeze(
     };
     for (index, declaration) in declarations.iter().enumerate() {
         let member = Member::of_index(index);
+        let Some(declaration) = declaration else {
+            let nothing = builder.tuple_type(&[]);
+            builder.external(member, nothing);
+            continue;
+        };
         match *declaration {
             Declaration::Former {
                 type_,
@@ -320,7 +355,7 @@ fn freeze(
     let definitions: Vec<(Member, Term, Term, u32)> = declarations
         .iter()
         .enumerate()
-        .filter_map(|(index, declaration)| match *declaration {
+        .filter_map(|(index, declaration)| match (*declaration)? {
             Declaration::Definition { type_, body } => Some((
                 Member::of_index(index),
                 type_,
