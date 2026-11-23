@@ -741,12 +741,18 @@ The section adds four:
       against it unifies the hole with the sort of `Kinds`, one above
       the site `Type` is written at, and the equation with `Type` fails.
       The `Mismatch` of `levels/basics.lus` and `levels/variance.lus`
-      look like the same. The question is what a hole met by `fits`
-      is told: the term it meets, as Lean does where it has no
-      cumulativity; or, where the hole is bound already, the comparison
-      in the mode it was asked, once the hole reads through. The second
-      keeps a written type as written; it needs `Unify` to carry the mode
-      it was required in.
+      look like the same. Decided: `Unify` carries the mode it was
+      required in. A side that reads through to a bound hole is compared
+      in that mode, so a written type stays as written. An unbound hole
+      met by `fits` is told the other side with each level where `fits`
+      allows more than `same` made new, at the hole's place, and that
+      term is required to fit. This is the most general solution, so the
+      order the hole's equations come in does not show: told the met term
+      as it stands, as Lean does with no cumulativity, the hole would
+      then refuse a written type that comes after it, and accept it where
+      it came first. Rocq does the same: an evar solved in a problem of
+      cumulativity is given fresh universes (`Evarsolve`,
+      `refresh_universes`).
     - **`Constructed` reads the class of each field where the block is
       whole** (`whole_clock`), as positivity did: for a `proposition` or
       `free` `type` whose field reads a definition of its own cycle, a
