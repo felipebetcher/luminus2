@@ -134,6 +134,18 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     counts: Counts,
 }
 
+/// The next step in the order of the source: of the task at the earliest
+/// place that may step, where it is queued and its place; held where an
+/// earlier task of its space, at `held`, waits on facts made outside it.
+enum InOrder {
+    Next(usize, Place),
+    Held {
+        index: usize,
+        held: Place,
+        place: Place,
+    },
+}
+
 /// How a run ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ending {
@@ -281,15 +293,32 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 return Ok(Ending::Stopped);
             }
             let stepped = match self.earliest_in_order() {
-                Some((index, place)) => {
+                Some(InOrder::Next(index, place)) => {
                     self.step_space_before(place) || {
                         let id = self.runnable.take(index).expect("a task queued");
                         self.take_up(id)
                     }
                 }
+                // Work outside goes first, which may tell the fact the
+                // earliest task waits on; where none is left, the task
+                // after it steps.
+                Some(InOrder::Held { index, held, place }) => {
+                    self.step_space_before(held)
+                        || match self.next_runnable_outside_order() {
+                            Some(id) => self.take_up(id),
+                            None => {
+                                self.step_space_with_none_queued()
+                                    || self.step_space_before(place)
+                                    || {
+                                        let id = self.runnable.take(index).expect("a task queued");
+                                        self.take_up(id)
+                                    }
+                            }
+                        }
+                }
                 None => match self.next_runnable() {
                     Some(id) => self.take_up(id),
-                    None => self.step_any_space(),
+                    None => self.step_any_space(None),
                 },
             };
             if !stepped && self.runnable.is_empty() {
@@ -320,9 +349,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// Of the tasks that may step inside a space opened in the order of
     /// the source, the one at the earliest place: where it is queued, and
-    /// its place. Time: O(the tasks queued · the depth of a place), where
-    /// such a space is open; O(1) where none is.
-    fn earliest_in_order(&mut self) -> Option<(usize, Place)> {
+    /// its place. It is held where an earlier task of its space waits on
+    /// facts made outside the space: no task of the space tells them before
+    /// the space is kept, so the wait ends by work outside, or the space is
+    /// stuck as a whole, and no later task meets a conflict first. Time:
+    /// O(the tasks queued · the depth of a place, and the tasks inside each
+    /// such space), where one is open; O(1) where none is.
+    fn earliest_in_order(&mut self) -> Option<InOrder> {
         if self.in_order.is_empty() {
             return None;
         }
@@ -333,19 +366,90 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .filter(|(space, born)| self.spaces.get(*space).is_some_and(|it| it.born == *born))
             .collect();
         self.in_order = live;
+        let held: Vec<(SpaceId, Place)> = self
+            .in_order
+            .iter()
+            .filter_map(|(space, _)| Some((*space, self.held_from(*space)?)))
+            .collect();
         let mut earliest: Option<(usize, Place)> = None;
+        let mut earliest_held: Option<(usize, Place, Place)> = None;
         for (index, id) in self.runnable.iter().enumerate() {
             let Some(task) = self.tasks.get(*id) else {
                 continue;
             };
             let place = task.context.place;
-            if self.stands_in_order(task.space)
-                && earliest.is_none_or(|(_, before)| self.names.earlier(place, before))
-            {
-                earliest = Some((index, place));
+            if !self.stands_in_order(task.space) {
+                continue;
+            }
+            let holder = held.iter().find(|(space, from)| {
+                self.within(task.space, *space) && !self.names.earlier(place, *from)
+            });
+            match holder {
+                None => {
+                    if earliest.is_none_or(|(_, before)| self.names.earlier(place, before)) {
+                        earliest = Some((index, place));
+                    }
+                }
+                Some((_, from)) => {
+                    if earliest_held.is_none_or(|(_, _, before)| self.names.earlier(place, before))
+                    {
+                        earliest_held = Some((index, *from, place));
+                    }
+                }
             }
         }
-        earliest
+        match (earliest, earliest_held) {
+            (Some((index, place)), _) => Some(InOrder::Next(index, place)),
+            (None, Some((index, held, place))) => Some(InOrder::Held { index, held, place }),
+            (None, None) => None,
+        }
+    }
+
+    /// Where the earliest task inside `ordered`, a space opened in the
+    /// order of the source, waits on facts all made outside it: its place.
+    fn held_from(&self, ordered: SpaceId) -> Option<Place> {
+        let earliest = self
+            .tasks_within(ordered)
+            .into_iter()
+            .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
+            .reduce(|first, other| {
+                let (one, two) = (
+                    self.task(other).context.place,
+                    self.task(first).context.place,
+                );
+                if self.names.earlier(one, two) {
+                    other
+                } else {
+                    first
+                }
+            })?;
+        self.waits(earliest)?;
+        let facts = self.wait_facts(earliest);
+        (!facts.is_empty() && facts.iter().all(|fact| !self.made_inside(ordered, *fact)))
+            .then(|| self.task(earliest).context.place)
+    }
+
+    /// A task that may step and stands in no space opened in the order of
+    /// the source, where one is queued.
+    fn next_runnable_outside_order(&mut self) -> Option<TaskId> {
+        let index = self.runnable.iter().position(|id| {
+            self.tasks
+                .get(*id)
+                .is_some_and(|task| !self.stands_in_order(task.space))
+        })?;
+        self.runnable.take(index)
+    }
+
+    /// A step of a settled space around no task on the queue: tasks held
+    /// in the order of the source are on it, and the count of what is
+    /// active leaves out what may step.
+    fn step_space_with_none_queued(&mut self) -> bool {
+        let queued: Vec<SpaceId> = self
+            .runnable
+            .iter()
+            .filter_map(|id| Some(self.tasks.get(*id)?.space))
+            .collect();
+        self.step_any_space(Some(&queued))
     }
 
     /// In the order of the source, the step of a space inside a space
@@ -524,8 +628,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// stable space that did not step and does not defer keeps every space
     /// around it from settling, and the one met last of those is the least,
     /// so one comparison tells whether one is inside. A space found no
-    /// longer stable leaves the set.
-    fn step_any_space(&mut self) -> bool {
+    /// longer stable leaves the set. A space around one of `queued`, the
+    /// spaces of tasks that may step, is passed over.
+    fn step_any_space(&mut self, queued: Option<&[SpaceId]>) -> bool {
         let mut lowest_blocking: Option<luminus_structures::Label> = None;
         let mut at = self.stable.last();
         while let Some((label, id)) = at {
@@ -538,6 +643,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 if id != self.root {
                     self.stable.remove(&self.order, label);
                 }
+                continue;
+            }
+            if queued.is_some_and(|queued| queued.iter().any(|inner| self.within(*inner, id))) {
                 continue;
             }
             if self.step_space(id, lowest_blocking) {

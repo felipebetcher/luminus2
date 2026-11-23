@@ -1,6 +1,8 @@
 //! An attempt opened in the order of the source: of the tasks inside it
 //! that can step, the one at the earliest place steps first, and a space
 //! inside it that may take its step at an earlier place takes it before.
+//! While its earliest task waits on a fact made outside it, work outside
+//! goes before any later task of it.
 //! Every order ends alike, so it changes no verdict; it changes which
 //! conflict the try meets first, which is what the log names.
 
@@ -8,7 +10,8 @@
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, attempt_in, require, rule,
+    Fact, Join, Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, attempt_in,
+    final_value, owned, require, require_that, rule, tells,
 };
 
 macro_rules! a_number {
@@ -273,4 +276,132 @@ fn an_attempt_in_the_order_of_the_source_logs_its_first_conflict() {
         [vec![luminus_rules::refusal(1u64)]]
     );
     assert_eq!(logged(Tries { in_order: false }), [Vec::<Refusal>::new()]);
+}
+
+/// Whether the first member of `Waits` has stood: told by its task once
+/// its attempt has ended.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+struct Stood;
+
+impl Value for Stood {
+    fn id(self) -> ValueId {
+        ().id()
+    }
+    fn of(_: ValueId) -> Stood {
+        Stood
+    }
+}
+
+impl Fact for Stood {
+    type Holds = bool;
+}
+
+impl<W: ?Sized> Join<W> for Stood {
+    fn join(self, old: bool, new: bool, _: &W) -> Option<bool> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: bool, _: &W) -> bool {
+        true
+    }
+    fn holds_a_hole(self, _: bool, _: &W) -> bool {
+        false
+    }
+}
+
+/// A block of two members, each a task of its try: the second, in an
+/// attempt in the order of the source, first reads what the first tells.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Waits;
+
+impl Value for Waits {
+    fn id(self) -> ValueId {
+        ().id()
+    }
+    fn of(_: ValueId) -> Waits {
+        Waits
+    }
+}
+
+impl Question for Waits {
+    type Answer = u32;
+    const BLOCK: bool = true;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+// Refuses with what it is asked once the first member has stood.
+a_number!(RefusesOnceStood);
+
+#[rule]
+fn refuses_once_stood(question: RefusesOnceStood) -> Result<u32, Refusal> {
+    let _ = final_value::<bool>(owned(Waits, Stood)).await;
+    Err(luminus_rules::refusal(u64::from(question.0)))
+}
+
+#[rule]
+fn first_member() -> Result<(), Refusal> {
+    let _ = attempt(answers(world)).await;
+    tells::<Stood>().tell(Waits, Stood, true).await;
+    Ok(())
+}
+
+#[rule]
+fn refused_twice() -> Result<u32, Refusal> {
+    require(RefusesOnceStood(1), &[], 0).await;
+    require(RefusesWith(2), &[], 0).await;
+    Ok(0)
+}
+
+#[rule]
+fn second_member() -> Result<(), Refusal> {
+    let _ = attempt_in(Order::Source, refused_twice(world)).await;
+    Ok(())
+}
+
+#[rule]
+fn waits(_: Waits) -> Result<u32, Refusal> {
+    require_that(first_member(world)).await;
+    require_that(second_member(world)).await;
+    Ok(0)
+}
+
+/// The earliest task of an attempt in the order of the source waits on a
+/// fact made outside it, which only work outside tells: no later task
+/// steps until it is told, so the attempt logs the earlier conflict.
+#[test]
+fn a_task_after_one_that_waits_on_a_fact_made_outside_waits_for_it() {
+    let mut logged: Vec<Vec<Refusal>> = std::iter::once(None)
+        .chain((1..=200).map(Some))
+        .map(|seed| {
+            let language = luminus_rules::Nothing
+                .rule(refuses_with)
+                .rule(refuses_once_stood)
+                .fact::<Stood>()
+                .block(waits);
+            let world = ();
+            let mut machine = Machine::conduct(language, &world, &[asked(Waits)]);
+            if let Some(seed) = seed {
+                machine.draw_order(seed);
+            }
+            assert_eq!(
+                machine.run_checking(10_000, Machine::audit),
+                Ok(Ending::Done)
+            );
+            assert_eq!(machine.verdict(asked(Waits)), Some(Ok(0u32.id())));
+            machine
+                .failures()
+                .iter()
+                .filter_map(|(_, failure)| match failure {
+                    Failure::Unmet {
+                        given: Err(given), ..
+                    } => Some(*given),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    logged.sort_by_key(|refusals| format!("{refusals:?}"));
+    logged.dedup();
+    assert_eq!(logged, [vec![luminus_rules::refusal(1u64)]]);
 }

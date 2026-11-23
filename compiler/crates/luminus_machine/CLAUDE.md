@@ -60,8 +60,12 @@ it is, and says where it replaces a scan of the machine by a structure
   of the tasks inside it that can step, the one at the earliest place,
   one step at a time; a space inside it that may take its step at an
   earlier place takes it first, judged by Machine.v's scan, since tasks
-  queued elsewhere are counted nowhere (`lib.rs`). It is a choice of the
-  next step, so it changes no verdict, only which conflict is met first.
+  queued elsewhere are counted nowhere (`lib.rs`). While its earliest
+  task waits on facts made outside it, work outside goes before any later
+  task of it: no task inside tells such a fact before the attempt is
+  kept, so the wait ends by work outside or not at all, and a later task
+  steps only where nothing outside can. It is a choice of the next step,
+  so it changes no verdict, only which conflict is met first.
   Such an attempt logs the conflict that fails it, under the block whose
   work it is, as a try does (`ending.rs`); its refusal stays the one
   fixed refusal.
