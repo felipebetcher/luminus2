@@ -1489,6 +1489,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["FUEL"],
         "a bound: the waiting calls the run of one rule begins; past it the rule refuses",
     ),
+    (
+        "luminus_rules/src/driving.rs",
+        &["TRIED"],
+        "of the pauses taken up on a thread, the one in this many a test build takes up twice          more to compare: what is checked, never what a run gives",
+    ),
 ];
 
 #[test]
