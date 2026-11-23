@@ -2173,8 +2173,8 @@ Files: `lib.rs`, `spaces.rs`, `trail.rs`, `memory.rs` beside A; then
 `choosing.rs`, `freezing.rs`, `holes.rs` once A is done. Each costs more
 than what it reads or writes:
 - **the settled step**: it walks every task within the space
-  (`tasks_within`), `members` and `children` are never pruned, and
-  `stuck_inside` is quadratic in the spaces inside. Instants asks "a
+  (`tasks_within`, O(the live tasks)), and `stuck_inside` is quadratic
+  in the spaces inside. Instants asks "a
   barrier found where the try's queue is empty", one for each choice:
   part of "finished";
 - reading another block's fact, and every recount: `block_key_of` finds
@@ -2187,13 +2187,22 @@ than what it reads or writes:
   `begin_trail` copies the trails of every trial inside; a layer's copy
   is the whole map;
 - in an attempt in the order of the source, each step scans the queue
-  against every such attempt, and the spaces inside them by the audit's
-  scan (`may_step_by_scan`);
+  against every such attempt, the live tasks for the earliest of each
+  (`held_from`), and the spaces inside them by the audit's scan
+  (`may_step_by_scan`);
 - a read of a hole follows every link with no compression, and a read
   of a fact filters every space that held it; `waits` is computed five
   to eight times for one wake;
 - a memory hit walks every event of the record and of those inside it;
   a paused run is copied as its bytes.
+
+Sampled on the library in the engine's order (`measure.py library
+--seeds=`, about 12 s), the core's run is about 6.3 times today's
+elaborator and kernel on the same blocks. Of the core: rule steps 55%; the order of
+the source 24%, `held_from` 14% and the settled scan under
+`step_space_before` 11%; `waits` 9%, with the walk of a hole's links
+7%; keeping a space, which reads its layer whole (`made_out`), 7%. A
+memory hit is under 1%.
 
 #### F. The proofs
 
