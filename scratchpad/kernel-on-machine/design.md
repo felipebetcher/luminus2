@@ -1389,6 +1389,69 @@ first mechanism of 8.4, `forms/entries.rs`).
   it knows filled, kept in the order cells were numbered. It is placed
   at the one whose node comes first in the source.
 
+**Found writing a path** (`explore/core-paths`, the third mechanism of 8.4,
+`forms/calls.rs`).
+- **What the postfixes are.** Logged over the programs the core reached:
+  a constructor written with its type (`Natural.Successor(n)`,
+  `Option.Some(value = x)`, `Is(x).Shown`, `Point.(x = a, y = b)`, about
+  half), a field of a value (`p.second.y`, `apply(step, word).value`), a
+  call through a field (`law.join(a, b)`, `i2.base.base.operation(..)`), a
+  call on a call (`G(n)(n)`); one `.pointer`, one module path, no index
+  and no `.dereference`: what reads memory is stopped earlier by the
+  forms around it.
+- **Its boundary.** An operand is its primary, then each postfix taking
+  what stands before it, in one loop, as rustc's MIR place is a local and
+  a list of projections: a call applies it (`entries.rs`); a field of a
+  value is its projection, by the name of a field the checker reads it
+  has; a field or `.(...)` after what stands for a type is a constructor
+  of that type, with the call after it as its entries. Not in it: what
+  reads memory, a field through an address, an index, `.dereference` and
+  `.pointer`, which need the accesses the search for tokens finds and the
+  cells of locals (the moves, mechanism 6), counted apart each by its
+  name; a module path, which is the resolution of names, counted apart as
+  "a module".
+- **One layer each, a loop for an operand.** A postfix is no node a hole
+  stands for: it is decided by its form and what stands before it alone,
+  so the steps of an operand are written by its one `Elaborate`, each
+  asking the checker's `Infer` of what stands before it where nothing
+  runs. A hole for each step would be a nesting as deep as the postfixes.
+- **Which fields a value has is the checker's.** `fielded`
+  (`luminus_checker`, `tuples.rs`) is the one reading the projection's
+  rule and the field step share: the fields of a tuple type, of the
+  constructor a branch knows the value is, of a record; an address; or
+  none. The step finds the name among them, and goes through a some-type,
+  whose last field is `self`, where it does not leave the name out. Two
+  rules the checker lacked are written there: a quotient has no field
+  (`language/memory.md`, Records; `equality/quotients_errors.lus`), and the
+  row of two propositions names its fields `to` and `back`
+  (`language/theory.md`, Equality; `equality.rs`, `written`).
+- **A constructor with its type.** What stands before the dot is a type
+  where its type is a sort; a former not applied is applied with every
+  parameter left out. The constructor's type is required to fit the type
+  written, as a constructor's type fits the type expected where `.Name`
+  is read, which decides the parameters it leaves out. Required `same`,
+  every record of fields of an imported type (`u64`) was refused at the
+  type written, where a record of fields of its own block stood; why is
+  not found.
+- **Left open, found by it.**
+  - A lambda given as an entry whose binder's type is a binder the call
+    leaves out is LUS2002 at the lambda, whichever order the entries
+    stand in (`apply(f = function (n) { n }, x = zero)`, and the same with
+    `x` first); with the binder's type written it stands. The postfixes
+    let 39 more definitions reach it (`Undecided`).
+  - A constructor with its type as the value of a definition that writes
+    no type, where that type stands at levels (`Option`, a record of
+    `u64`), is a `Mismatch` at the operand, without the requirement too;
+    with the definition's type written it stands (`modules/unknowns.lus`,
+    `some`).
+  - The row of a record's equality names no field, so `same.second` is
+    LUS2011 (`equality/rows.lus`): its names are the record's, and the row
+    is one shape for every record of that many fields.
+  - The parameters of a constructor with its type are told by the type
+    written and by the type expected, two terms that convert; the core
+    keeps the one written, today the one expected (34 of the terms that
+    part).
+
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
 `Names` of the elaborator of today, so the switch cannot sit in that
