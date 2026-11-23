@@ -51,29 +51,51 @@
 //! program or an action, or computes to a value that holds one. A
 //! variable is known where it is no variable of the program; a join point
 //! where its function mentions no action. A call that is no term never
-//! reduces: an action never unfolds (`evaluate.rs`), and a binding of
+//! reduces: an action never unfolds (`Reader::unfolds_now`), and a binding of
 //! such a call makes its name a new value (`sequences.rs`). A binder its
 //! function's type calls through, and a key, is given only what may stand
 //! in a type: what mentions no variable of the program and no action, and
 //! ends (LUS4021, LUS5003).
 //!
-//! Time: O(1) to join two answers and for each mention; for a call, one
-//! question of the type of its callee where it runs, one of each binder's
-//! type where its argument mentions something rule 6 reads, and for an
-//! argument that holds a code address the parts of its value down to the
-//! functions it holds; at a member, the binders of its type. Space: one
-//! value for each answer.
+//! **The block the elaborator writes** states its actions once they are
+//! found, and they are found from the bodies of its whole cycle, so a
+//! member's attempt cannot read them (`Clock::before_actions`). Every read
+//! of a member's statement goes through one function (`statement`), and
+//! an attempt reads each member of the block as no action, the least,
+//! then says what it found, told to the block as one fact read whole
+//! (`ActionsTold`): its member's reason of its own; each member of the
+//! block it mentions where it runs, carried up in the answers beside the
+//! least reason (`Acting::unseen`); and each member it read as none, a
+//! need. The elaborator's try reads that once every attempt has ended,
+//! finds the least ranks and states them (`ActionsStated`), which every
+//! clock after reads; a member whose need is false has its questions
+//! asked again at the block's end, where they are stated (`BlockEnds`).
+//!
+//! Time: O(1) to join two answers and for each mention, and the union of
+//! the members two answers mention unseen, none in a block handed in; for
+//! a call, one question of the type of its callee where it runs, one of
+//! each binder's type where its argument mentions something rule 6
+//! reads, and for an argument that holds a code address the parts of its
+//! value down to the functions it holds; at a member, the binders of its
+//! type. Space: one value for each answer.
 
-use luminus_rules::{Array, Chain, Refusal, ask, indices, region, waits};
+use luminus_rules::{
+    Array, Chain, Fact, FactRef, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask,
+    final_value, indices, owned, region, tells, waits,
+};
+use luminus_structures::{Handle, InternedSet};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
 
 use crate::World;
 use crate::computation::calls_through;
+use crate::evaluate::Reader;
 use crate::features::answers::{Builds, Event, Stands};
+use crate::features::block::ElaborateBlock;
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::{Here, read_type};
 use crate::values::{Elimination, Global, Head, Node, Source, Value};
+use crate::waiting::Wanted;
 use crate::world::{Asked, Bound, Context, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
@@ -85,7 +107,7 @@ pub enum Reason {
 }
 
 /// What a term runs that rule 6 reads.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Acting {
     /// The least reason it gives where it runs.
     pub(crate) acts: Option<Reason>,
@@ -94,6 +116,16 @@ pub struct Acting {
     /// The lowest level of a variable of the program it mentions where
     /// it runs.
     pub(crate) open: Option<u32>,
+    /// The members of the block in work it mentions where it runs whose
+    /// statement its reader does not see (`Clock::before_actions`): each
+    /// gives a reason where it is found an action.
+    pub(crate) unseen: InternedSet<Member>,
+}
+
+impl Default for Acting {
+    fn default() -> Acting {
+        Acting::NOTHING
+    }
 }
 
 impl Acting {
@@ -101,13 +133,15 @@ impl Acting {
         acts: None,
         new_value: false,
         open: None,
+        unseen: InternedSet::EMPTY,
     };
 
-    pub(crate) fn join(self, other: Acting) -> Acting {
+    pub(crate) fn join(self, other: Acting, world: &World<'_>) -> Acting {
         Acting {
             acts: least(self.acts, other.acts),
             new_value: self.new_value || other.new_value,
             open: least(self.open, other.open),
+            unseen: world.member_sets.union(self.unseen, other.unseen),
         }
     }
 
@@ -150,7 +184,11 @@ impl Acting {
     /// What a part given whole to a constructor or a tuple runs: the
     /// name of a definition there runs nothing.
     fn held_as_name(self) -> Acting {
-        Acting { acts: None, ..self }
+        Acting {
+            acts: None,
+            unseen: InternedSet::EMPTY,
+            ..self
+        }
     }
 }
 
@@ -176,8 +214,8 @@ pub(crate) struct Acts {
 }
 
 impl Acts {
-    fn add(&mut self, acting: Acting) {
-        self.acting = self.acting.join(acting);
+    fn add(&mut self, acting: Acting, world: &World<'_>) {
+        self.acting = self.acting.join(acting, world);
     }
 
     /// What a branch of the rule starts from: nothing.
@@ -186,8 +224,8 @@ impl Acts {
     }
 
     /// What two branches run.
-    pub(crate) fn join(mut self, other: Acts) -> Acts {
-        self.add(other.acting);
+    pub(crate) fn join(mut self, other: Acts, world: &World<'_>) -> Acts {
+        self.add(other.acting, world);
         self
     }
 
@@ -225,25 +263,25 @@ pub(crate) fn place<'w, 'b>(
         // there is refused.
         Stands::Erased => {
             here.runs_nothing(acting)?;
-            acts.add(acting);
+            acts.add(acting, world);
         }
         Stands::Taken(_) => {
             here.runs_nothing(acting)?;
-            acts.add(acting.erased());
+            acts.add(acting.erased(), world);
         }
         Stands::Value
         | Stands::Binder(_)
         | Stands::Field { .. }
         | Stands::Projected(_)
-        | Stands::LabelEntry { .. } => acts.add(acting),
+        | Stands::LabelEntry { .. } => acts.add(acting, world),
         Stands::Opened { .. } | Stands::TakenApart => {
-            acts.add(acting);
+            acts.add(acting, world);
             let (holds, bound) = binding(acting, depth);
             acts.bound = (holds, bound, acting.new_value);
         }
         // A call of a join point runs what its function mentions.
         Stands::JoinFunction { .. } => {
-            acts.add(acting);
+            acts.add(acting, world);
             acts.bound = (acting.acts, Bound::Closed, false);
         }
         // Nothing runs in a `ghost` binding.
@@ -253,9 +291,9 @@ pub(crate) fn place<'w, 'b>(
             match ghost {
                 true => {
                     here.runs_nothing(acting)?;
-                    acts.add(acting.erased());
+                    acts.add(acting.erased(), world);
                 }
-                false => acts.add(acting),
+                false => acts.add(acting, world),
             }
             let (holds, bound) = match (constant, ghost) {
                 (true, _) => (None, Bound::Constant),
@@ -282,7 +320,7 @@ pub(crate) fn place<'w, 'b>(
             if body.kind == Kind::Erased {
                 here.runs_nothing(acting)?;
             }
-            acts.add(acting.body_of(body.kind));
+            acts.add(acting.body_of(body.kind), world);
         }
     }
     Ok(acts)
@@ -297,11 +335,11 @@ pub(crate) fn event<'w, 'b>(
 ) -> Result<Acts, Refusal> {
     let here = Here::new(world, asked);
     match event {
-        Event::Variable(index) => acts.add(here.variable_acting(index)),
+        Event::Variable(index) => acts.add(here.variable_acting(index), world),
         // What it runs comes before the mention.
         Event::Mention { global, type_ } => {
             let acting = mentioned(asked, (global, type_), world).await?;
-            acts.add(acting);
+            acts.add(acting, world);
         }
         Event::Call(call) => {
             let callee = Callee {
@@ -322,20 +360,23 @@ pub(crate) fn event<'w, 'b>(
             );
             acts.given = Array::new();
             let calling = called(asked, (callee, given), world).await?;
-            acts.add(acts.callee);
-            acts.add(calling.own);
+            acts.add(acts.callee, world);
+            acts.add(calling.own, world);
             for &acting in calling.arguments.read(world) {
-                acts.add(acting);
+                acts.add(acting, world);
             }
         }
         Event::Branches {
             branches: Some(branches),
             ..
-        } => acts.add(branches.read(world).acting.acting),
-        Event::Moves => acts.add(Acting {
-            new_value: true,
-            ..Acting::NOTHING
-        }),
+        } => acts.add(branches.read(world).acting.acting, world),
+        Event::Moves => acts.add(
+            Acting {
+                new_value: true,
+                ..Acting::NOTHING
+            },
+            world,
+        ),
         Event::Branches { branches: None, .. }
         | Event::Binds(_)
         | Event::Fields(_)
@@ -349,12 +390,14 @@ pub(crate) fn event<'w, 'b>(
 /// type its call reads.
 #[waits]
 fn stated_action<'w, 'b>(here: Here<'w, 'b>, global: Global) -> Result<bool, Wrong> {
-    if !here
-        .world
-        .source(global.source)
-        .acts(global.member)
-        .is_action()
-    {
+    let acts = match here.reader().statement(global).await? {
+        Stated::Acts(acts) => acts,
+        Stated::Unseen => {
+            read_as_none(here.asked, global.member, here.world).await;
+            luminus_terms::Acts::No
+        }
+    };
+    if !acts.is_action() {
         return Ok(false);
     }
     Ok(matches!(
@@ -393,8 +436,8 @@ impl<R: Copy> Here<'_, '_, R> {
         let level = world.depth(context) - 1 - index;
         Acting {
             acts: variable.acts,
-            new_value: false,
             open: (variable.bound == Bound::Program).then_some(level),
+            ..Acting::NOTHING
         }
     }
 }
@@ -409,7 +452,6 @@ fn mentioned<'w, 'b>(
     (global, type_): (Global, Value),
     world: &'w World<'b>,
 ) -> Result<Acting, Refusal> {
-    let block = world.source(global.source);
     let declared = crate::member_facts::whole_declaration_of(
         asked.clock,
         global,
@@ -418,15 +460,29 @@ fn mentioned<'w, 'b>(
     )
     .await?
     .map_err(|wrong| world.fault(asked, wrong))?;
-    let reason = match (declared, block.acts(global.member)) {
-        (
-            Some((Declaration::Definition { .. } | Declaration::Declared { .. }, _)),
-            luminus_terms::Acts::Yes { rank },
-        ) => Some(match global.source {
-            Source::Work | Source::Written => Reason::Rank(rank),
-            Source::Imported(_) => Reason::Own,
-        }),
-        (Some((Declaration::External { .. }, _)), _) => {
+    let mut unseen = InternedSet::EMPTY;
+    let reason = match declared {
+        Some((Declaration::Definition { .. } | Declaration::Declared { .. }, _)) => {
+            let here = Here::new(world, asked).in_run(region().await);
+            let stated = here
+                .reader()
+                .statement(global)
+                .await
+                .map_err(|wrong| here.refuse(wrong))?;
+            match stated {
+                Stated::Acts(luminus_terms::Acts::Yes { rank }) => Some(match global.source {
+                    Source::Work | Source::Written => Reason::Rank(rank),
+                    Source::Imported(_) => Reason::Own,
+                }),
+                Stated::Acts(luminus_terms::Acts::No) => None,
+                Stated::Unseen => {
+                    read_as_none(asked, global.member, world).await;
+                    unseen = world.member_sets.of([global.member]);
+                    None
+                }
+            }
+        }
+        Some((Declaration::External { .. }, _)) => {
             takes_or_gives(asked, (type_, Context::EMPTY), world)
                 .await?
                 .then_some(Reason::Own)
@@ -435,6 +491,7 @@ fn mentioned<'w, 'b>(
     };
     Ok(Acting {
         acts: reason,
+        unseen,
         ..Acting::NOTHING
     })
 }
@@ -663,11 +720,18 @@ fn called<'w, 'b>(
             }
             false => {
                 here.bound_in_front(acting)?;
-                match callee.builds
+                // Read through a hole, as the term the elaborator writes
+                // there: the name of a definition given whole is a name
+                // where its hole stands for one.
+                let named = callee.builds
                     && matches!(
-                        world.source(asked.source).form(given.term),
+                        here.reader()
+                            .form_through(asked.source, given.term)
+                            .await
+                            .map_err(|wrong| here.refuse(wrong))?,
                         Form::Mention(..)
-                    ) {
+                    );
+                match named {
                     true => acting.held_as_name(),
                     false => acting,
                 }
@@ -806,13 +870,281 @@ pub(crate) fn member_acts<'w, 'b>(
         .await?
         .then_some(Reason::Own);
     let reason = least(own, acting.acts);
-    match world.block.acts(member) {
-        luminus_terms::Acts::No if reason.is_some() => Err(refuse(Wrong::ActionNotStated)),
-        luminus_terms::Acts::Yes { rank }
+    let global = Global {
+        source: Source::Work,
+        member,
+    };
+    let here = Here::new(world, asked).in_run(region().await);
+    let stated = here
+        .reader()
+        .statement(global)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    match stated {
+        Stated::Acts(luminus_terms::Acts::No) if reason.is_some() => {
+            Err(refuse(Wrong::ActionNotStated))
+        }
+        Stated::Acts(luminus_terms::Acts::Yes { rank })
             if reason.is_none_or(|reason| reason >= Reason::Rank(rank)) =>
         {
             Err(refuse(Wrong::ActionNotWitnessed))
         }
-        _ => Ok(()),
+        Stated::Acts(_) => Ok(()),
+        // What the attempt found, which the try reads whole to find the
+        // ranks: a reason of its own, and each member it mentions where
+        // it runs whose statement it did not see.
+        Stated::Unseen => {
+            let own = (reason == Some(Reason::Own)).then_some(ActionTold::Own { member });
+            let mentions = world
+                .member_sets
+                .items_by(acting.unseen, |one, other| one.cmp(other))
+                .into_iter()
+                .map(|&of| ActionTold::Mentions { member, of });
+            let told = world.action_set(own.into_iter().chain(mentions));
+            if told != ActionsToldSet::EMPTY {
+                world.tell_actions(told).await;
+            }
+            Ok(())
+        }
     }
+}
+
+/// What the block whose member `global` is states of its being an
+/// action, as a reader sees it: a block handed in states it on every
+/// clock; the block the elaborator writes states it once its members'
+/// attempts have ended, its try telling `ActionsStated`, and a clock
+/// before that (`Clock::before_actions`) sees none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Stated {
+    Acts(luminus_terms::Acts),
+    Unseen,
+}
+
+impl Reader<'_, '_> {
+    /// The one read of what the block whose member `global` is states of
+    /// its being an action, as the reader at its clock sees it.
+    #[waits]
+    pub(crate) fn statement(self, global: Global) -> Result<Stated, Wrong> {
+        loop {
+            match self.statement_now(global) {
+                Ok(stated) => return Ok(stated),
+                Err(wanted) => {
+                    self.reply(wanted).await?;
+                }
+            }
+        }
+    }
+
+    /// `statement`, read at once: what the block states, or the reply it
+    /// waits on, which only the elaborator's block, read where its actions
+    /// are found, waits on (`member_facts.rs`, `Now`).
+    pub(crate) fn statement_now(self, global: Global) -> Result<Stated, Wanted> {
+        let world = self.world;
+        if global.source.members() != Source::Work || !world.elaborating() {
+            return Ok(Stated::Acts(
+                world.source(global.source).acts(global.member),
+            ));
+        }
+        if !self.clock.sees_actions() {
+            return Ok(Stated::Unseen);
+        }
+        let stated = StatedActs::of(self.held(Wanted::Actions).ok_or(Wanted::Actions)?);
+        Ok(Stated::Acts(
+            world
+                .statements
+                .get(stated.0)
+                .get(global.member.index())
+                .copied()
+                .unwrap_or_default(),
+        ))
+    }
+
+    /// Whether a definition unfolds for this reader, read at once as
+    /// `statement_now` is: where the clock lets it
+    /// (`World::unfolds_on_clock`), and it is stated no action (rule 6 of
+    /// Rules: a call of an action never reduces).
+    pub(crate) fn unfolds_now(self, global: Global) -> Result<bool, Wanted> {
+        if !self.world.unfolds_on_clock(self.clock, global) {
+            return Ok(false);
+        }
+        Ok(match self.statement_now(global)? {
+            Stated::Acts(acts) => !acts.is_action(),
+            Stated::Unseen => true,
+        })
+    }
+}
+
+/// That `asked`'s member read `member` of the block in work as no action,
+/// where it did not see its statement: a need, which the block's end
+/// checks against what it finds (`ActionTold::ReadAsNone`).
+#[waits]
+fn read_as_none<'w, 'b>(asked: Asked, member: Member, world: &'w World<'b>) -> () {
+    let told = ActionTold::ReadAsNone {
+        member: asked.member,
+        of: member,
+    };
+    world.tell_actions(world.action_set([told])).await;
+}
+
+/// What a member's attempt in the elaborator's try told of actions, where
+/// it did not see the block's statement of them (`Clock::before_actions`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ActionTold {
+    /// `member` has a reason of its own to be an action.
+    Own { member: Member },
+    /// `member` mentions `of` where it runs.
+    Mentions { member: Member, of: Member },
+    /// `member` read `of` as no action.
+    ReadAsNone { member: Member, of: Member },
+}
+
+impl ActionTold {
+    /// The order what was told is read in: by what it is, then by its
+    /// members, which the frame numbers.
+    fn order(&self, other: &ActionTold) -> std::cmp::Ordering {
+        let key = |told: &ActionTold| match *told {
+            ActionTold::Own { member } => (0, member, member),
+            ActionTold::Mentions { member, of } => (1, member, of),
+            ActionTold::ReadAsNone { member, of } => (2, member, of),
+        };
+        key(self).cmp(&key(other))
+    }
+}
+
+/// What the members' attempts told of actions: one fact of the block in
+/// work, read whole by its try once every member's attempts have ended, a
+/// set whose join is the union, so what an attempt that failed told goes
+/// with it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub(crate) struct ActionsTold;
+
+impl RuleValue for ActionsTold {
+    fn id(self) -> ValueId {
+        ().id()
+    }
+    fn of(_: ValueId) -> ActionsTold {
+        ActionsTold
+    }
+}
+
+/// A set of what was told of actions, one handle for equal items
+/// (`World::action_sets`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ActionsToldSet(InternedSet<ActionTold>);
+
+impl ActionsToldSet {
+    const EMPTY: ActionsToldSet = ActionsToldSet(InternedSet::EMPTY);
+}
+
+impl RuleValue for ActionsToldSet {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> ActionsToldSet {
+        ActionsToldSet(InternedSet::of(id))
+    }
+}
+
+impl Fact for ActionsTold {
+    type Holds = ActionsToldSet;
+}
+
+impl<'b> Union<World<'b>> for ActionsTold {
+    fn empty(self) -> ActionsToldSet {
+        ActionsToldSet::EMPTY
+    }
+    fn union(self, old: ActionsToldSet, new: ActionsToldSet, world: &World<'b>) -> ActionsToldSet {
+        ActionsToldSet(world.action_sets.union(old.0, new.0))
+    }
+    /// What is told names members, never a value.
+    fn holds_a_hole(self, _: ActionsToldSet, _: &World<'b>) -> bool {
+        false
+    }
+}
+
+/// Which members of the block in work are actions, and at what rank: one
+/// fact of the elaborator's block, told once by its try.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub(crate) struct ActionsStated;
+
+impl RuleValue for ActionsStated {
+    fn id(self) -> ValueId {
+        ().id()
+    }
+    fn of(_: ValueId) -> ActionsStated {
+        ActionsStated
+    }
+}
+
+/// What `ActionsStated` holds: each member's statement, in the order of
+/// the block (`World::statements`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct StatedActs(Handle<Box<[luminus_terms::Acts]>>);
+
+impl RuleValue for StatedActs {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> StatedActs {
+        StatedActs(Handle::of(id))
+    }
+}
+
+impl Fact for ActionsStated {
+    type Holds = StatedActs;
+}
+
+impl<'b> Join<World<'b>> for ActionsStated {
+    /// Told once.
+    fn join(self, old: StatedActs, new: StatedActs, _: &World<'b>) -> Option<StatedActs> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: StatedActs, _: &World<'b>) -> bool {
+        true
+    }
+    fn holds_a_hole(self, _: StatedActs, _: &World<'b>) -> bool {
+        false
+    }
+}
+
+impl World<'_> {
+    /// The set of `told`.
+    fn action_set(&self, told: impl IntoIterator<Item = ActionTold>) -> ActionsToldSet {
+        ActionsToldSet(self.action_sets.of(told))
+    }
+
+    /// Tells the elaborator's block what a member's attempt found of
+    /// actions where it did not see their statement.
+    fn tell_actions(&self, told: ActionsToldSet) -> Once<()> {
+        tells::<ActionsTold>().tell(ElaborateBlock(self.order), ActionsTold, told)
+    }
+
+    /// The fact of the elaborator's block that states its actions.
+    pub(crate) fn actions_stated_fact(&self) -> FactRef {
+        owned(ElaborateBlock(self.order), ActionsStated)
+    }
+
+    /// What the members' attempts told of actions, in the order of what
+    /// each is (`ActionTold::order`).
+    pub fn actions_told_items(&self, told: ActionsToldSet) -> Vec<ActionTold> {
+        self.action_sets
+            .items_by(told.0, ActionTold::order)
+            .into_iter()
+            .copied()
+            .collect()
+    }
+
+    /// States which members of the elaborator's block are actions, each
+    /// member's in the order of the block: its try, once.
+    pub fn state_actions(&self, stated: &[luminus_terms::Acts]) -> Once<()> {
+        let stated = StatedActs(self.statements.intern(stated.into()));
+        tells::<ActionsStated>().tell(ElaborateBlock(self.order), ActionsStated, stated)
+    }
+}
+
+/// What the members' attempts told of actions, read whole by the
+/// elaborator's try once every attempt has ended.
+#[waits]
+pub fn actions_told<'w, 'b>(world: &'w World<'b>) -> ActionsToldSet {
+    final_value(owned(ElaborateBlock(world.order), ActionsTold)).await
 }

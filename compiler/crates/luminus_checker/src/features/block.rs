@@ -113,7 +113,15 @@ impl Question for ElaborateBlock {
 /// What the elaborator's block says of each member, in the order of the
 /// text: that it stands, or its refusal; and the table of its levels.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Elaborated(Handle<(Said, Option<Handle<Table>>)>);
+pub struct Elaborated(Handle<ElaboratedBlock>);
+
+/// What `Elaborated` holds, interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct ElaboratedBlock {
+    said: Said,
+    levels: Option<Handle<Table>>,
+    actions: Handle<Box<[luminus_terms::Acts]>>,
+}
 
 /// Each member's refusal, where it has one, in the order of the text.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -136,25 +144,39 @@ impl World<'_> {
     }
 
     /// What the elaborator's block answers: each member's refusal, where
-    /// it has one, and its levels, where they settle.
-    pub fn elaborated(&self, said: Said, levels: Option<Settled>) -> Elaborated {
-        Elaborated(
-            self.elaborations
-                .intern((said, levels.map(|levels| levels.0))),
-        )
+    /// it has one, its levels, where they settle, and which members are
+    /// actions, in the order of the block.
+    pub fn elaborated(
+        &self,
+        said: Said,
+        levels: Option<Settled>,
+        actions: &[luminus_terms::Acts],
+    ) -> Elaborated {
+        Elaborated(self.elaborations.intern(ElaboratedBlock {
+            said,
+            levels: levels.map(|levels| levels.0),
+            actions: self.statements.intern(actions.into()),
+        }))
+    }
+
+    /// Which members of the elaborator's block are actions, and at what
+    /// rank, in the order of the block, for freezing to state.
+    pub fn elaborated_actions(&self, elaborated: Elaborated) -> &[luminus_terms::Acts] {
+        self.statements
+            .get(self.elaborations.get(elaborated.0).actions)
     }
 
     /// The table of the levels the elaborator's block settled, where they
     /// settle (`levels_settled`), for freezing to state.
     pub fn elaborated_levels(&self, elaborated: Elaborated) -> Option<&Table> {
-        let levels = self.elaborations.get(elaborated.0).1?;
+        let levels = self.elaborations.get(elaborated.0).levels?;
         Some(self.tables.get(levels))
     }
 
     /// Each member's refusal, where it has one, in the order of the text.
     pub fn members_said(&self, elaborated: Elaborated) -> &[Option<Refusal>] {
         self.members_said
-            .get(self.elaborations.get(elaborated.0).0.0)
+            .get(self.elaborations.get(elaborated.0).said.0)
     }
 }
 
@@ -242,7 +264,9 @@ impl World<'_> {
         let clock = self
             .block
             .written(member)
-            .map_or(Clock::FINISHED, |written| Clock::of_type(member, written));
+            .map_or(Clock::FINISHED, |written| {
+                self.members_clock(Clock::of_type(member, written))
+            });
         Declare(self.declarings.intern(Declaring {
             member,
             declaration,
@@ -261,13 +285,50 @@ impl World<'_> {
         let clock = self
             .block
             .written(member)
-            .map_or(Clock::FINISHED, Clock::of_body);
+            .map_or(Clock::FINISHED, |written| {
+                self.members_clock(Clock::of_body(written))
+            });
         Define(self.declarings.intern(Declaring {
             member,
             declaration,
             source,
             clock,
         }))
+    }
+
+    /// The clock a member's own work reads at, `clock`: in the
+    /// elaborator's try, before the block's actions are found, which only
+    /// its end sees (`Clock::before_actions`).
+    fn members_clock(&self, clock: Clock) -> Clock {
+        match self.elaborating() {
+            true => clock.before_actions(),
+            false => clock,
+        }
+    }
+
+    /// The declaration and the definition of `member` asked where the
+    /// block's actions are stated, at its end: the questions a block
+    /// handed in asks of it, which its try asked already, and the
+    /// elaborator's attempt asked before the actions were found.
+    fn stated_questions(
+        &self,
+        member: Member,
+        declared: (Declaration, Source),
+        written: luminus_terms::Written,
+    ) -> (Declare, Define) {
+        let declaring = |clock| Declaring {
+            member,
+            declaration: declared.0,
+            source: declared.1,
+            clock,
+        };
+        (
+            Declare(
+                self.declarings
+                    .intern(declaring(Clock::of_type(member, written))),
+            ),
+            Define(self.declarings.intern(declaring(Clock::of_body(written)))),
+        )
     }
 
     /// The declaration of a `type`'s member asked again where the block is
@@ -325,7 +386,7 @@ pub(crate) fn admit_block<'w, 'b>(
         let declared = declared(member, ends, world).await?;
         ask(world.define_question(member, declared)).await?;
     }
-    let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
+    let ends = world.block_ends(&world.block.members().collect::<Vec<_>>(), &[]);
     ask(ends).await?;
     let told: ToldSet = final_value(world.levels_fact()).await;
     match question.proposes {
@@ -335,7 +396,10 @@ pub(crate) fn admit_block<'w, 'b>(
 }
 
 /// What a block asks once its members stand, of the members that stood,
-/// where the block is whole (`Ends`): what the declarations of its
+/// where the block is whole (`Ends`): the questions of each member the
+/// elaborator's attempt asked before the block's actions were found,
+/// where it read a member found an action as none (`again`), asked where
+/// they are stated; what the declarations of its
 /// `type`s owed of a class while a `type` lacked constructors, that the
 /// `type`s being declared stand in each constructor only positively, that
 /// the value the checker computes of each definition is a value form,
@@ -344,14 +408,18 @@ pub(crate) fn admit_block<'w, 'b>(
 /// has its shape. Each block's rule asks it, then reads its levels whole
 /// (`settle`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct BlockEnds(Handle<Box<[Member]>>);
+pub struct BlockEnds {
+    stood: Handle<Box<[Member]>>,
+    again: Handle<Box<[Member]>>,
+}
 
 impl Value for BlockEnds {
     fn id(self) -> ValueId {
-        self.0.id()
+        (self.stood, self.again).id()
     }
     fn of(id: ValueId) -> BlockEnds {
-        BlockEnds(Handle::of(id))
+        let (stood, again) = <(Handle<Box<[Member]>>, Handle<Box<[Member]>>)>::of(id);
+        BlockEnds { stood, again }
     }
 }
 
@@ -365,9 +433,13 @@ impl Question for BlockEnds {
 
 impl World<'_> {
     /// The ends of the block over `members`, those that stood, in the
-    /// order of the text.
-    pub fn block_ends(&self, members: &[Member]) -> BlockEnds {
-        BlockEnds(self.stood.intern(members.into()))
+    /// order of the text, with the questions of the members of `again`
+    /// asked where the block's actions are stated.
+    pub fn block_ends(&self, members: &[Member], again: &[Member]) -> BlockEnds {
+        BlockEnds {
+            stood: self.stood.intern(members.into()),
+            again: self.stood.intern(again.into()),
+        }
     }
 }
 
@@ -376,8 +448,21 @@ impl AtTheEnd for BlockEnds {}
 #[waits]
 pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> Result<(), Refusal> {
     let ends = Ends::of(question);
-    let count = world.stood.get(question.0).len();
-    let member_at = move |index: usize| world.stood.get(question.0)[index];
+    let count = world.stood.get(question.stood).len();
+    let member_at = move |index: usize| world.stood.get(question.stood)[index];
+    // The questions a member's attempt asked before the block's actions
+    // were found, where it read as none a member found an action, asked
+    // again where they are stated: what the block handed in asks of it.
+    for index in indices(0..world.stood.get(question.again).len()) {
+        let member = world.stood.get(question.again)[index];
+        let Some(written) = world.block.written(member) else {
+            continue;
+        };
+        let declared = declared(member, ends, world).await?;
+        let (declare, define) = world.stated_questions(member, declared, written);
+        ask(declare).await?;
+        ask(define).await?;
+    }
     // What the declarations of a `type` owed of a class while it lacked
     // constructors (`World::declaring`), each declaration asked again.
     for index in indices(0..count) {
@@ -400,7 +485,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     for index in indices(0..count) {
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
-        if let Some(body) = body_asked(member, declared, world).await?
+        if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await?
             && body.standing == Standing::Erased
         {
             let whole = Asked {
@@ -418,7 +503,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     for index in indices(0..count) {
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
-        if let Some(body) = body_asked(member, declared, world).await? {
+        if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await? {
             let typed = ask(world.check(body)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
@@ -530,7 +615,7 @@ impl World<'_> {
             MemberPart::Body => Clock::of_body(written),
             MemberPart::Found => Clock::of_found(member, written),
         };
-        Some(self.scope_where(Context::EMPTY, clock, member))
+        Some(self.scope_where(Context::EMPTY, self.members_clock(clock), member))
     }
 }
 
@@ -621,12 +706,13 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
 }
 
 /// The question of the body of `member`, a definition, against its
-/// declared type, at the clock of its definition; none for a member that
-/// is no definition.
+/// declared type, at the clock of its definition, which sees the block's
+/// actions where `sees` does; none for a member that is no definition.
 #[waits]
 fn body_asked<'w, 'b>(
     member: Member,
     (declaration, source): (Declaration, Source),
+    sees: Clock,
     world: &'w World<'b>,
 ) -> Result<Option<Asked>, Refusal> {
     let written = world
@@ -636,7 +722,7 @@ fn body_asked<'w, 'b>(
     let Declaration::Definition { type_, body } = declaration else {
         return Ok(None);
     };
-    let clock = Clock::of_body(written);
+    let clock = Clock::of_body(written).seeing_actions_as(sees);
     let reader = Reader {
         world,
         region: region().await,
@@ -677,9 +763,9 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         member,
         declaration,
         source,
-        ..
+        clock,
     } = *world.declarings.get(question.0);
-    let Some(body_asked) = body_asked(member, (declaration, source), world).await? else {
+    let Some(body_asked) = body_asked(member, (declaration, source), clock, world).await? else {
         return Ok(());
     };
     let body_typed = ask(world.check(body_asked)).await?;
@@ -690,7 +776,11 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     // What its declared type reached is its question's answer again.
-    let declared = asked(member, (type_, source), Clock::of_type(member, written));
+    let declared = asked(
+        member,
+        (type_, source),
+        Clock::of_type(member, written).seeing_actions_as(clock),
+    );
     let declared_typed = ask(world.infer(declared)).await?;
     let here = Here::new(world, body_asked).in_run(region().await);
     let declared_binders = termination::written_binders(here, (source, type_)).await?;

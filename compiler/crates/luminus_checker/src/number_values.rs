@@ -380,7 +380,18 @@ impl<'w, 'b> Reader<'w, 'b> {
         match known {
             Known::Operation { operation, of } => {
                 let (system, _) = self.global(global.source, instance, of, None);
-                if self.known(system) != Some(Known::Natural) || !self.unfolds(global) {
+                if self.known(system) != Some(Known::Natural) {
+                    return Ok(None);
+                }
+                let unfolds = loop {
+                    match self.unfolds_now(global) {
+                        Ok(unfolds) => break unfolds,
+                        Err(wanted) => {
+                            self.reply(wanted).await?;
+                        }
+                    }
+                };
+                if !unfolds {
                     return Ok(None);
                 }
                 let call = Call {

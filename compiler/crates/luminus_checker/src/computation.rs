@@ -170,9 +170,17 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Err(fact) => self.wait_for(fact).await?,
             }
         };
+        let unfolds = loop {
+            match self.unfolds_now(global) {
+                Ok(unfolds) => break unfolds,
+                Err(wanted) => {
+                    self.reply(wanted).await?;
+                }
+            }
+        };
         let body = match declared {
             Some((Declaration::Definition { body, .. }, source))
-                if self.unfolds(global) && !self.goes_down_on_a_piece(global, spine) =>
+                if unfolds && !self.goes_down_on_a_piece(global, spine) =>
             {
                 Some((body, source))
             }

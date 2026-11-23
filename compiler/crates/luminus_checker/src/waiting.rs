@@ -61,6 +61,9 @@ pub(crate) enum Wanted {
     Kind(luminus_rules::Cell),
     /// A fact of a member of the block in work (`member_facts.rs`).
     Member(crate::member_facts::MemberFact),
+    /// Which members of the elaborator's block are actions, as its try
+    /// states them (`features/actions.rs`).
+    Actions,
 }
 
 /// The answers a kept value read, in the order it read them, each once.
@@ -307,6 +310,11 @@ pub(crate) fn answer_of<'w, 'b>(
         Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))
             .await
             .id(),
+        Wanted::Actions => {
+            final_value::<crate::features::actions::StatedActs>(world.actions_stated_fact())
+                .await
+                .id()
+        }
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

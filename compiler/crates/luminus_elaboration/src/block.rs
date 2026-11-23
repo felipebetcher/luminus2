@@ -30,9 +30,13 @@
 //!   fault it meets first, the member's (`language/errors.md`, What a run
 //!   reports; `faults.rs`). A member that fails keeps its declared type,
 //!   and nothing reads its body.
+//! - Then which members are actions, found from what every member's
+//!   attempts told, read whole, and stated (`actions_found`).
 //! - Then what the block asks of the members that stood (`BlockEnds`), in
 //!   an action of its own (`EndBlock`), so a conflict there is a refusal
-//!   too; and its levels, read whole by the try. A fault of the ends that
+//!   too, with the questions asked again of a member whose attempt read
+//!   as none a member found an action; and its levels, read whole by the
+//!   try. A fault of the ends that
 //!   names a member is the one error of its statement, and the ends are
 //!   asked again over the members of the other statements; one that names
 //!   none, or a refusal of the levels, is each member's that stood.
@@ -43,8 +47,8 @@
 //! of a member that fails; a term read through once for each fact.
 
 use luminus_checker::{
-    BlockEnds, ElaborateBlock, Elaborated, FoundKind, KindAt, MemberFact, MemberPart, Solution,
-    Solved, Source, Wrong, levels_settled, value_at,
+    ActionTold, BlockEnds, ElaborateBlock, Elaborated, FoundKind, KindAt, MemberFact, MemberPart,
+    Solution, Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
@@ -91,6 +95,10 @@ pub(crate) fn elaborate_block<'w, 'b>(
         }
         said = said.with(refused, checker);
     }
+    // Which members are actions, found once every member's attempts have
+    // ended, and stated for what reads them after.
+    let (actions, again) = actions_found(count, world).await;
+    checker.state_actions(actions.read(checker)).await;
     // What the block asks of the members that stood, in an action of its
     // own (`EndBlock`). A fault there that names a member is the one error
     // of its statement, and the ends are asked again over the members of
@@ -98,7 +106,15 @@ pub(crate) fn elaborate_block<'w, 'b>(
     let statement_of = |member: Member| world.syntax.frame.members[member.index()].statement;
     let mut round = 0;
     loop {
-        let ends = checker.block_ends(stood.read(checker));
+        let ends = {
+            let asked_again: Vec<Member> = again
+                .read(checker)
+                .iter()
+                .copied()
+                .filter(|member| stood.read(checker).contains(member))
+                .collect();
+            checker.block_ends(stood.read(checker), &asked_again)
+        };
         post(EndBlock(world.ends.intern((question, ends, round)))).await;
         let ended: Handle<Option<Refusal>> = final_value(owned(question, Ended(round))).await;
         let Some(refusal) = *world.verdicts.get(ended) else {
@@ -132,7 +148,79 @@ pub(crate) fn elaborate_block<'w, 'b>(
             None
         }
     };
-    Ok(checker.elaborated(checker.elaborations_said(said.read(checker)), levels))
+    Ok(checker.elaborated(
+        checker.elaborations_said(said.read(checker)),
+        levels,
+        actions.read(checker),
+    ))
+}
+
+/// Which of the block's `count` members are actions, at what rank, and
+/// which members' questions are asked again where they are stated.
+///
+/// A member's attempt reads each member of the block as no action, since
+/// what is one depends on the bodies of the whole cycle, and tells what it
+/// found (`luminus_checker`, `actions.rs`): a reason of its own, each
+/// member it mentions where it runs, and each member it read as none. The
+/// try reads that whole once every attempt has ended. The actions are the
+/// members a reason of their own reaches backwards along the mentions,
+/// the least set the rules allow, and one breadth-first walk from the
+/// members with a reason of their own finds them all, each at the rank
+/// the checker checks: one more than the rank of the member it was
+/// reached from (Dowling and Gallier, "Linear-time algorithms for testing
+/// the satisfiability of propositional Horn formulae", 1984). A member
+/// that read as none a member found an action read it otherwise than the
+/// block states, so its questions are asked again at the end, where the
+/// actions are stated.
+///
+/// Time: O(members + what was told).
+#[waits]
+fn actions_found<'w, 'b>(
+    count: usize,
+    world: &'w Elaborating<'b>,
+) -> (Array<luminus_terms::Acts>, Array<Member>) {
+    let checker = &world.world;
+    let told = checker.actions_told_items(luminus_checker::actions_told(checker).await);
+    let mut rank: Vec<u32> = vec![0; count];
+    let mut users: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut reached: Vec<usize> = Vec::new();
+    for told in &told {
+        match *told {
+            ActionTold::Own { member } => {
+                if rank[member.index()] == 0 {
+                    rank[member.index()] = 1;
+                    reached.push(member.index());
+                }
+            }
+            ActionTold::Mentions { member, of } => users[of.index()].push(member.index()),
+            ActionTold::ReadAsNone { .. } => {}
+        }
+    }
+    let mut next = 0;
+    while let Some(&member) = reached.get(next) {
+        next += 1;
+        for &user in &users[member] {
+            if rank[user] == 0 {
+                rank[user] = rank[member] + 1;
+                reached.push(user);
+            }
+        }
+    }
+    let actions = rank
+        .iter()
+        .map(|&rank| match std::num::NonZeroU32::new(rank) {
+            Some(rank) => luminus_terms::Acts::Yes { rank },
+            None => luminus_terms::Acts::No,
+        });
+    let mut again: Vec<Member> = told
+        .iter()
+        .filter_map(|told| match *told {
+            ActionTold::ReadAsNone { member, of } if rank[of.index()] > 0 => Some(member),
+            _ => None,
+        })
+        .collect();
+    again.dedup();
+    (Array::of(actions, checker), Array::of(again, checker))
 }
 
 /// Each kind nobody wrote in a member that stood, a site of the block
