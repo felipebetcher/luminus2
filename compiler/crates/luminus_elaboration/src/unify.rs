@@ -54,9 +54,7 @@
 //!     it has a solution, so its value joins those the hole settles from
 //!     (`Equate`); read through, it would join none, and whether it was
 //!     told first follows the order. Those its node's form decides, and
-//!     those the run filled, are read through;
-//!   - what a solution copies of a hole told is the value the hole
-//!     settles at (`rename.rs`, `settled_opened`), which a barrier answers.
+//!     those the run filled, are read through.
 //! - **`Equate`**, the language's `Equation`, an action the engine posts
 //!   where two values meet at a hole: two values of one hole, at its one
 //!   scope, are the same value (`luminus_checker::same_solutions`, which

@@ -47,10 +47,7 @@
 //!   what no solution reads, and a conflict is met where nothing can
 //!   reduce.
 //! - **A hole told** is written as its mention too, and read through only
-//!   where its mention cannot be written, or at the head of a side: there
-//!   it is read at the value it settles at (`settled_opened`), which a
-//!   barrier answers, so no solution holds a copy of the value it was
-//!   told first, which follows the order of the steps.
+//!   where its mention cannot be written, or at the head of a side.
 //! - **No hole is read as told** but by `is_told`, the read of a hole as
 //!   it is (`luminus_rules::as_it_is`), with the `Absence` the engine hands
 //!   the rule for `Unify` alone: a pair no rule fits says each hole that
@@ -739,37 +736,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 }
             }
         };
-        // A hole told whose mention cannot be written is read through, at
-        // the value it settles at: what a solution copies of it is then
-        // the same in every order, where the value it was told first is
-        // not. A hole pruned is told the hole it was pruned to.
+        // A hole told whose mention cannot be written is read through: a
+        // hole pruned is told the hole it was pruned to.
         if told && !matches!(written_spine, Err(Unrenamed::Unwritable(_))) {
-            let opened = self.settled_opened(cell, scope, spine).await?;
+            let opened = self.hole_opened(cell, scope, spine).await?;
             return self.renamed(opened, inversion, inner).await;
         }
         Ok(written_spine)
-    }
-
-    /// The value that waits on the hole `cell`, told, with the values
-    /// `scope` of its scope and the eliminations `spine`, opened at the
-    /// value the hole settles at, which a barrier answers
-    /// (`luminus_rules::settled_value`).
-    #[waits]
-    fn settled_opened(self, cell: Cell, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
-        let (Some(absence), Some(hole)) = (self.absence, cell.hole()) else {
-            return self.hole_opened(cell, scope, spine).await;
-        };
-        let settled: Option<luminus_checker::Solved> =
-            luminus_rules::settled_value(absence.acting(), hole).await;
-        let Some(luminus_checker::Solution::Scoped(term, _)) =
-            settled.map(|settled| self.world.solution(settled))
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let value = self
-            .evaluate(Source::Written, Instance::OWN, scope, term)
-            .await?;
-        self.eliminated(value, spine).await
     }
 
     /// Whether each variable of the hole's scope `scope` is kept by the
@@ -930,8 +903,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
     }
 
-    /// `value` opened once where the hole at its head is told now, at the
-    /// value it settles at; none where its head is no hole told.
+    /// `value` opened once where the hole at its head is told now; none
+    /// where its head is no hole told.
     #[waits]
     fn told_head(self, value: Value) -> Result<Option<Value>, Wrong> {
         let cell = match self.store().node(value) {
@@ -948,7 +921,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Waits {
                 head: Head::Hole { cell, scope },
                 spine,
-            } => self.settled_opened(cell, scope, spine).await?,
+            } => self.hole_opened(cell, scope, spine).await?,
             Node::Waits {
                 head: Head::KindHole { cell, closure },
                 spine,
@@ -1568,7 +1541,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// `value` with each hole at its head that is told now read through,
-    /// at the value it settles at, and nothing else opened.
+    /// and nothing else opened.
     #[waits]
     fn through_told(self, value: Value) -> Result<Value, Wrong> {
         let mut at = value;
