@@ -216,17 +216,19 @@ fn placed(flexible: Option<(Cell, Hole)>, refused: Refusal, world: &Elaborating<
 /// The node a hole stands for, or the node it was made at: a binder left
 /// out at its call, a kind at its function, a type at what it types.
 fn made_at(entry: Hole, world: &Elaborating<'_>) -> Option<luminus_terms::SourcePlace> {
-    let stands = |stands: Stands| Hole { stands, ..entry };
-    match entry.stands {
-        Stands::Node { .. } => node_of(entry),
-        Stands::LeftOut {
-            statement, call, ..
-        } => Some(crate::holes::place_of(statement, call)),
-        Stands::Kind { statement, node } => Some(crate::holes::place_of(statement, node)),
-        Stands::TypeOf(of) | Stands::Unwritten { of, .. } => {
-            made_at(stands(*world.stands.get(of)), world)
-        }
-        Stands::PrunedFrom(_) => None,
+    let mut stands = entry.stands;
+    loop {
+        stands = match stands {
+            Stands::Node { .. } => return node_of(Hole { stands, ..entry }),
+            Stands::LeftOut {
+                statement, call, ..
+            } => return Some(crate::holes::place_of(statement, call)),
+            Stands::Kind { statement, node } => {
+                return Some(crate::holes::place_of(statement, node));
+            }
+            Stands::TypeOf(of) | Stands::Unwritten { of, .. } => *world.stands.get(of),
+            Stands::PrunedFrom(_) => return None,
+        };
     }
 }
 
