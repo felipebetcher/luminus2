@@ -1269,6 +1269,7 @@ fn matches<'w, 'b, 'a>(
             let Node::FunctionType { kind, closure } = store.node(value) else {
                 return Ok(false);
             };
+            let kind = reader.kind(kind).await?;
             let count = reader.binders(closure);
             if (*runs && kind != Kind::Runs)
                 || count < binders.len()

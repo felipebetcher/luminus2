@@ -458,6 +458,10 @@ pub(crate) fn takes_or_gives<'w, 'b>(
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Ok(false);
     };
+    let kind = reader
+        .kind(kind)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     // The library and the kernel read a function the checker runs as
     // one that runs here, where the text names only those that run or
     // are tracked.
@@ -596,6 +600,11 @@ fn called<'w, 'b>(
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Err(here.refuse(Wrong::Malformed));
     };
+    let kind = here
+        .reader()
+        .kind(kind)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let mut own = Acting::NOTHING;
     let mut term = true;
     // A join point is no function value: its call runs what its

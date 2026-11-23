@@ -76,7 +76,7 @@ impl Telescope {
         let whole = reader.weak_head(type_).await?;
         Ok(match reader.store().node(whole) {
             Node::FunctionType { kind, closure } => Telescope {
-                closure: Some((kind, closure)),
+                closure: Some((reader.kind(kind).await?, closure)),
                 binders: reader.binders(closure),
                 whole,
             },

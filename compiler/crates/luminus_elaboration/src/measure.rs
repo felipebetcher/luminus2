@@ -389,7 +389,7 @@ fn freeze(
     // A kind nobody wrote, a site of the block, is written as the block's
     // end found it (`KindFound`).
     let kind_of = |site: luminus_rules::Cell| {
-        let (_, place) = world.kind_sites.get(&site)?;
+        let (_, _, place) = world.world.kind_sites.get(&site)?;
         kinds
             .get(&(place.statement, place.node))
             .map(|kind| luminus_terms::Kinded::Is(*kind))

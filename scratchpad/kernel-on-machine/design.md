@@ -863,7 +863,15 @@ library taken from the elaborator of today:
    `forms/functions.rs`), from the classes the checker reads
    (`kind_read`), and the checker checks the function type as of the
    kind told. The hole is decided by that rule alone, so unification
-   waits on it, as on a node's hole.
+   waits on it, as on a node's hole. A signature's function type that
+   writes no mark names a site of its block instead, no hole: its kind
+   reads the classes of the block whole, which a `type` whose field it
+   is reads again, so it is a question (`KindAt`) that settles in
+   rounds. Its value is a function type of that site
+   (`FunctionKind::Site`). Nothing that opens a value reads the kind; a
+   reader that needs it asks once the signature's holes are told, and a
+   comparison needs it of the block's end, which checks it as it reads
+   the facts about levels (`Need::KindIs`).
 7. **Whether a value mentions a hole is a bit.** A term of the growing
    store gets its bit when it is written: set for `Unknown`, else the
    bits of its parts. A value gets its bit when the store keeps it, from

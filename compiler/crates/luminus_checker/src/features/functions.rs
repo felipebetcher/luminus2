@@ -52,7 +52,7 @@ use crate::features::properties::{Fit, Property};
 use crate::features::{Here, evaluated, never_built, read_type, sort_level};
 use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
-use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
+use crate::values::{Closure, FunctionKind, Head, Level, Node, Source, Spine, Value};
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Functions;
@@ -178,8 +178,8 @@ pub enum KindRead {
 
 /// The kind of a function type that writes no mark, nobody's to decide in
 /// an attempt: a site of the block, which the term names as a name of the
-/// engine (`Kinded::Waits` of a cell that is no hole), read where the
-/// block is whole. The elaborator answers it by the language's rule from
+/// engine (`Kinded::Waits` of a cell that is no hole), asked by whoever
+/// needs the kind (`Reader::kind`). The elaborator answers it by the language's rule from
 /// the classes it reads (`kind_read`); the class of a `type` whose field
 /// the function type is reads it again, so the two are a cycle of
 /// questions, and each assumes the least of itself: the rounds settle at
@@ -347,7 +347,9 @@ fn kind_told<'w, 'b>(
     let value = evaluated(asked, (asked.context, asked.term), world).await?;
     let value = crate::features::weak_head(asked, value, world).await?;
     match world.store.node(value) {
-        Node::FunctionType { kind, .. } => Ok(kind),
+        Node::FunctionType { kind, .. } => {
+            crate::features::typing::kind_of(asked, kind, world).await
+        }
         _ => Err(Here::new(world, asked).refuse(Wrong::Malformed)),
     }
 }
@@ -370,7 +372,7 @@ pub(crate) fn check_function<'w, 'b>(
     };
     let expected_head = read_type(asked, expected, world).await?;
     let Node::FunctionType {
-        kind: expected_kind,
+        kind: expected_function_kind,
         closure,
     } = world.store.node(expected_head)
     else {
@@ -379,6 +381,11 @@ pub(crate) fn check_function<'w, 'b>(
             expected,
         }));
     };
+    let reader = here.reader();
+    let expected_kind = reader
+        .kind(expected_function_kind)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     match kind {
         Kinded::Is(kind) if kind != expected_kind => {
             return Err(here.refuse(Wrong::Mismatch {
@@ -387,6 +394,17 @@ pub(crate) fn check_function<'w, 'b>(
             }));
         }
         Kinded::Is(_) => {}
+        // A function whose kind is at a site of the block has the kind
+        // the block gives the site.
+        Kinded::Waits(site) if !site.is_hole() => {
+            let found = reader.kind(FunctionKind::Site(site)).await;
+            if found.map_err(|wrong| here.refuse(wrong))? != expected_kind {
+                return Err(here.refuse(Wrong::Mismatch {
+                    found: None,
+                    expected,
+                }));
+            }
+        }
         // A function that writes no kind mark has the kind of the type
         // expected (`language/theory.md`, Three kinds of function).
         Kinded::Waits(_) => {
@@ -399,7 +417,7 @@ pub(crate) fn check_function<'w, 'b>(
                 return Err(here.refuse(Wrong::Malformed));
             };
             let found = world.store.value(Node::Function {
-                kind: expected_kind,
+                kind: expected_function_kind,
                 closure,
             });
             require(
@@ -410,7 +428,6 @@ pub(crate) fn check_function<'w, 'b>(
             .await;
         }
     }
-    let reader = here.reader();
     if reader.binders(closure) != binders.len() {
         return Err(here.refuse(Wrong::Mismatch {
             found: None,
@@ -617,6 +634,10 @@ pub(crate) fn infer_application<'w, 'b>(
         return Err(here.refuse(Wrong::Malformed));
     };
     let reader = here.reader();
+    let kind = reader
+        .kind(kind)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     if reader.binders(closure) != arguments.len() {
         return Err(here.refuse(Wrong::Malformed));
     }

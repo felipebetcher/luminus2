@@ -16,6 +16,15 @@
 //! (`Levels::Aside`; `language/theory.md`, Universes). A comparison that
 //! fails needs nothing. That is the one way two comparisons differ.
 //!
+//! **Kinds.** The kind of a function type that writes none is a site of
+//! its block, which the block whole decides (`KindAt`). A comparison that
+//! says its needs does not read it: two function types are one where
+//! their kinds are, and it needs that of the block's end, as a fact about
+//! levels (`Need::KindIs`, `Need::KindsOne`), which checks it against the
+//! kinds found and blames the member that needed it
+//! (`features/block.rs`, `settle`). One that holds its facts reads the
+//! kinds (`Reader::kind`).
+//!
 //! **Holes.** A comparison that requires (`Holes::Require`) opens each
 //! side no further than a hole at its head; where it meets one, it needs
 //! the two sides to compare as it compares there (`Need::Unify`), which
@@ -68,8 +77,8 @@ use crate::features::properties::{Answered, Property};
 use crate::holes::Holes;
 use crate::universes::Pairing;
 use crate::values::{
-    Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Sides, Spine, Statement,
-    StatementClosure, Value,
+    Closure, Elimination, FunctionKind, Global, Head, Instance, Level, Node, ReadUnder, Sides,
+    Spine, Statement, StatementClosure, Value,
 };
 use crate::waiting::{Wanted, caught};
 use crate::world::Wrong;
@@ -96,6 +105,12 @@ pub enum Need {
         right: Instance,
         kind: OneKind,
     },
+    /// That the kind at a site of the block (`KindAt`), which a
+    /// comparison that keeps what it needs does not read, is `kind`: the
+    /// block's end checks it, as it reads the facts about levels.
+    KindIs(luminus_rules::Cell, luminus_terms::Kind),
+    /// That the kinds at two sites of the block are one.
+    KindsOne(luminus_rules::Cell, luminus_rules::Cell),
     /// That two values, one at least a hole whose head was not read,
     /// compare as the comparison did where it met them (`holes.rs`): each
     /// as it stands, so that what is written of it keeps its folded form;
@@ -103,14 +118,16 @@ pub enum Need {
     Unify(ReadUnder<Sides>, Comparison),
 }
 
-/// What a comparison does with the facts about levels it meets.
+/// What a comparison does with the facts about levels it meets, and
+/// with the kinds at sites of the block.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Levels {
-    /// It needs them (`Need`).
+    /// It needs them (`Need`): a kind at a site too, which it does not
+    /// read, as the block whole decides it.
     Told,
     /// Every one holds, and two mentions of one member are one at any
     /// levels: for what is at every level (`language/theory.md`,
-    /// Universes).
+    /// Universes). A kind at a site is read (`KindAt`).
     Aside,
 }
 
@@ -448,6 +465,35 @@ impl<'w, 'b> Comparing<'w, 'b> {
         .await
     }
 
+    /// Whether two kinds of function types are one. A kind at a site of
+    /// the block is read where the comparison keeps nothing it needs,
+    /// and needed of the block's end where it keeps them (`Levels`).
+    #[waits]
+    fn kinds_same(
+        self,
+        needs: Array<Need>,
+        left: FunctionKind,
+        right: FunctionKind,
+    ) -> Result<Option<Array<Need>>, Wrong> {
+        let kept = &self.reader.world.kept;
+        if self.levels == Levels::Aside {
+            let left = self.reader.kind(left).await?;
+            let right = self.reader.kind(right).await?;
+            return Ok((left == right).then_some(needs));
+        }
+        Ok(match (left, right) {
+            (FunctionKind::Is(left), FunctionKind::Is(right)) => (left == right).then_some(needs),
+            (FunctionKind::Site(site), FunctionKind::Is(kind))
+            | (FunctionKind::Is(kind), FunctionKind::Site(site)) => {
+                Some(needs.with(Need::KindIs(site, kind), kept))
+            }
+            (FunctionKind::Site(one), FunctionKind::Site(other)) => Some(match one == other {
+                true => needs,
+                false => needs.with(Need::KindsOne(one, other), kept),
+            }),
+        })
+    }
+
     /// Whether a value is known to be a proof; a value whose type is not
     /// found is not.
     #[waits]
@@ -649,9 +695,9 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     closure: right_closure,
                 },
             ) => {
-                if left_kind != right_kind {
+                let Some(needs) = self.kinds_same(needs, left_kind, right_kind).await? else {
                     return Ok(None);
-                }
+                };
                 let Some((needs, inside, variables)) = self
                     .binders_same(needs, rows, depth, (left_closure, right_closure))
                     .await?

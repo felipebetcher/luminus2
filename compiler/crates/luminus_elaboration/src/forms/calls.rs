@@ -116,7 +116,10 @@ fn operand_written<'w, 'b>(
             let Some(type_) = called.type_ else {
                 return Err(at.fault(world, Wrong::Entries(EntriesWrong::NotAFunction)));
             };
-            let callee = callee_of_kind(type_.kind);
+            let checker = &world.world;
+            let asked = checker.asked_at(at.scope, written.sort_at(None, None));
+            let kind = luminus_checker::kind_of(asked, type_.kind, checker).await?;
+            let callee = callee_of_kind(kind);
             applied(
                 (at, acting),
                 (called, entries, 0),

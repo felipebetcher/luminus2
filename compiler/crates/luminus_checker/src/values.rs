@@ -409,6 +409,35 @@ impl Spine {
     pub const NONE: Spine = Spine(None);
 }
 
+/// The kind of a function type or of a function: written, or at a site
+/// of the block, which the block whole decides (`KindAt`). Nothing that
+/// opens a value reads it: a reader that needs it asks
+/// (`Reader::kind`), and a comparison inside a member needs it of the
+/// block's end (`convert.rs`, `Need::KindIs`).
+#[derive(Clone, Copy, Debug, Identity)]
+pub enum FunctionKind {
+    Is(Kind),
+    Site(luminus_rules::Cell),
+}
+
+impl FunctionKind {
+    /// The kind as a term writes it.
+    pub fn written(self) -> luminus_terms::Kinded<luminus_rules::Cell> {
+        match self {
+            FunctionKind::Is(kind) => luminus_terms::Kinded::Is(kind),
+            FunctionKind::Site(site) => luminus_terms::Kinded::Waits(site),
+        }
+    }
+
+    /// The kind a term writes that waits on no hole.
+    pub(crate) fn of(kind: luminus_terms::Kinded<luminus_rules::Cell>) -> FunctionKind {
+        match kind {
+            luminus_terms::Kinded::Is(kind) => FunctionKind::Is(kind),
+            luminus_terms::Kinded::Waits(site) => FunctionKind::Site(site),
+        }
+    }
+}
+
 /// A value at its head.
 #[derive(Clone, Copy, Debug, Identity)]
 pub enum Node {
@@ -418,12 +447,12 @@ pub enum Node {
     },
     /// A function type: the closure of its whole form.
     FunctionType {
-        kind: Kind,
+        kind: FunctionKind,
         closure: Closure,
     },
     /// A function: the closure of its whole form.
     Function {
-        kind: Kind,
+        kind: FunctionKind,
         closure: Closure,
     },
     /// A tuple type: the closure of its whole form.
@@ -1144,7 +1173,7 @@ pub(crate) mod tests {
         let closed = written.function(Kind::Runs, &[binder], variable);
         let function = |term| {
             store.value(Node::Function {
-                kind: Kind::Runs,
+                kind: super::FunctionKind::Is(Kind::Runs),
                 closure: closure(term, Environment::EMPTY),
             })
         };
@@ -1163,7 +1192,7 @@ pub(crate) mod tests {
         assert!(store.mentions_hole(hole));
         let around = store.push(Environment::EMPTY, hole);
         assert!(store.mentions_hole(store.value(Node::Function {
-            kind: Kind::Runs,
+            kind: super::FunctionKind::Is(Kind::Runs),
             closure: closure(closed, around),
         })));
         assert!(store.mentions_hole(store.value(Node::Tuple(store.values(&[hole])))));

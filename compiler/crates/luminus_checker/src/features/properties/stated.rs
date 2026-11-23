@@ -119,10 +119,8 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
     // function type.
     let read = ends_in(reader, type_).await;
     let (head, result) = read.map_err(refuse)?;
-    if let Node::FunctionType {
-        kind: Kind::Runs,
-        closure,
-    } = world.store.node(head)
+    if let Node::FunctionType { kind, closure } = world.store.node(head)
+        && reader.kind(kind).await.map_err(refuse)? == Kind::Runs
     {
         passes_no_opened(at, closure, world).await?;
     }

@@ -168,8 +168,8 @@ fn kinds_found<'w, 'b>(
         );
         for at in indices(0..sites.len()) {
             let site = sites.read(checker)[at];
-            if let (Ok(found), Some((_, place))) =
-                (ask(KindAt(site)).await, world.kind_sites.get(&site))
+            if let (Ok(found), Some((_, _, place))) =
+                (ask(KindAt(site)).await, checker.kind_sites.get(&site))
             {
                 luminus_rules::tells::<KindFound>()
                     .tell(question, KindFound::at(place), found)

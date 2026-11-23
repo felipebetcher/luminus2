@@ -135,10 +135,9 @@ pub(crate) fn kind_at<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<FoundKind, Refusal> {
     let checker = &world.world;
-    let Some((site, _)) = world.kind_sites.get(&question.0) else {
+    let Some((scope, term, _)) = checker.kind_sites.get(&question.0) else {
         return Err(Refusal::Reason(luminus_rules::Reason::NoEntry));
     };
-    let (scope, term, _) = *world.kinds.get(site);
     let read = kind_read(checker.asked_at(scope, term), checker).await?;
     Ok(FoundKind(kind_by_rule(read)))
 }
@@ -255,7 +254,7 @@ pub(crate) fn lambda<'w, 'b>(
     )
     .await?;
     let written = checker.growing();
-    let term = written.function(Kinded::Is(type_.kind), written_binders.read(world), body);
+    let term = written.function(type_.kind.written(), written_binders.read(world), body);
     crate::forms::written(at, term, acting, world).await
 }
 
@@ -416,8 +415,8 @@ fn signature<'w, 'b>(
         world,
     )
     .await?;
-    // A kind nobody wrote is a site of the block, read where the block is
-    // whole: a name, which no attempt decides (`KindAt`).
+    // A kind nobody wrote is a site of the block: a name, which no attempt
+    // decides, asked of the block (`KindAt`).
     let kind = match marked {
         Some(kind) => Kinded::Is(kind),
         None => Kinded::Waits(luminus_rules::symbol().await),
@@ -426,9 +425,7 @@ fn signature<'w, 'b>(
     let term = written.function_type(kind, binders.read(world), result);
     if let Kinded::Waits(site) = kind {
         let place = crate::holes::place_of(at.index, at.node);
-        world
-            .kind_sites
-            .fill(site, (world.kinds.intern((at.scope, term, site)), place));
+        world.world.kind_sites.fill(site, (at.scope, term, place));
     }
     Ok(term)
 }

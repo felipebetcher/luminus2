@@ -427,6 +427,28 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
 /// refuses the block.
 #[waits]
 pub fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
+    // What comparisons inside the members needed of the kinds at the
+    // block's sites, each checked against the kind found where the block
+    // is whole, in the order of what was told: the first that fails is the
+    // fault, the same in every order.
+    let items = luminus_rules::Array::of(told.items(world), world);
+    for index in luminus_rules::indices(0..items.len()) {
+        let item = items.read(world)[index];
+        let (holds, at) = match item {
+            crate::table::Told::KindIs { site, kind, at } => {
+                (ask(crate::KindAt(site)).await?.0 == kind, at)
+            }
+            crate::table::Told::KindsOne { one, other, at } => {
+                let one = ask(crate::KindAt(one)).await?.0;
+                let other = ask(crate::KindAt(other)).await?.0;
+                (one == other, at)
+            }
+            _ => continue,
+        };
+        if !holds {
+            return Err(world.blamed(at, Wrong::KindDiffers));
+        }
+    }
     let definable = table::formers_definable(world, Ends(())).await?;
     match table::settle(world, told, definable.read(world)) {
         Ok(table) => Ok(Settled(world.tables.intern(table))),

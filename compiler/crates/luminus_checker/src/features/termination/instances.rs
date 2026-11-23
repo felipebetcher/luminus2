@@ -60,14 +60,13 @@ pub(crate) fn handed<'w, 'b, 'a>(
     passed: &'w [&'w Passed],
 ) -> Result<Box<[Handed]>, Refusal> {
     let world = here.world;
-    let Node::FunctionType {
-        kind: Kind::Runs,
-        closure,
-    } = world.store.node(function_type)
-    else {
+    let refuse = move |wrong| here.refuse(wrong);
+    let Node::FunctionType { kind, closure } = world.store.node(function_type) else {
         return Ok(Box::default());
     };
-    let refuse = move |wrong| here.refuse(wrong);
+    if here.reader().kind(kind).await.map_err(refuse)? != Kind::Runs {
+        return Ok(Box::default());
+    }
     let reader = here.reader();
     let mut handed: &[Handed] = &[];
     for index in 0..arguments.len() {
