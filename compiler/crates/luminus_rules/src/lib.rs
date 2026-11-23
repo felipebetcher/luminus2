@@ -46,7 +46,8 @@ pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
     AnyFilled, Attempt, Once, Tells, Under, any_filled, ask, ask_on, asked, at_least, attempt,
     attempt_in, depth, description, fill, final_value, handed, hole, in_force, owned, post,
-    post_on, refusal, refused, require, symbol, tells, under, variable_type, variable_value,
+    post_on, refusal, refused, require, settled_value, symbol, tells, under, variable_type,
+    variable_value,
 };
 pub use runs::{
     Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,

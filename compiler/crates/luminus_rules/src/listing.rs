@@ -315,6 +315,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// What the store of holes reads of `value`, its arguments pushed onto
     /// `parts`: a head of its own where the language declares no equation.
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
+    /// Whether `first` comes before `second` in the order of values the
+    /// language's equation gives (`Equation::before`).
+    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool>;
 
     /// The language with a function that answers a question no feature
     /// owns, for any subject.
@@ -583,6 +586,7 @@ fn no_block<Q: Question>() {
 ///     fn equating(_: Cell, _: ValueId, _: ValueId, _: &W) -> Equate { Equate }
 ///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
 ///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
+///     fn before(_: ValueId, _: ValueId, _: &W) -> Option<bool> { None }
 /// }
 /// struct Whole(Kept);
 /// impl AsRef<Kept> for Whole { fn as_ref(&self) -> &Kept { &self.0 } }
@@ -1030,6 +1034,9 @@ impl<'w> Rules<'w, Kept> for Nothing {
     fn shape(&self, value: ValueId, _: &'w Kept, _: &mut Vec<ValueId>) -> Shape {
         Shape::Rigid(value)
     }
+    fn before(&self, _: ValueId, _: ValueId, _: &'w Kept) -> Option<bool> {
+        None
+    }
 }
 
 impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
@@ -1081,6 +1088,9 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     }
     fn shape(&self, value: ValueId, _: &'w W, _: &mut Vec<ValueId>) -> Shape {
         Shape::Rigid(value)
+    }
+    fn before(&self, _: ValueId, _: ValueId, _: &'w W) -> Option<bool> {
+        None
     }
 }
 
@@ -1463,6 +1473,9 @@ impl<
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         self.rest.shape(value, world, parts)
     }
+    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
+        self.rest.before(first, second, world)
+    }
 }
 
 /// A kind of fact `F`, read as `R` says, before the rest of the listing.
@@ -1626,6 +1639,9 @@ impl<'w, W: Runs + 'w, F: Fact, Rest: Rules<'w, W>, R: Joining<W, F>> Rules<'w, 
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         self.rest.shape(value, world, parts)
     }
+    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
+        self.rest.before(first, second, world)
+    }
 }
 
 /// The equation of holes `E`, before the rest of the listing.
@@ -1705,6 +1721,9 @@ impl<'w, W: Runs + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W> for Equa
     }
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         E::shape(value, world, parts)
+    }
+    fn before(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<bool> {
+        E::before(first, second, world)
     }
 }
 
@@ -1794,5 +1813,8 @@ impl<'w, Part: Runs + 'w, Whole: AsRef<Part> + Runs + 'w, Rs: Rules<'w, Part>> R
     }
     fn shape(&self, value: ValueId, world: &'w Whole, parts: &mut Vec<ValueId>) -> Shape {
         self.rules.shape(value, world.as_ref(), parts)
+    }
+    fn before(&self, first: ValueId, second: ValueId, world: &'w Whole) -> Option<bool> {
+        self.rules.before(first, second, world.as_ref())
     }
 }

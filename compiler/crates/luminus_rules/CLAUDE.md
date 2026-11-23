@@ -15,7 +15,9 @@ What a feature is written against, and all it sees of the engine:
   a choice), an effect, posted and run once in each space, which keeps no
   answer; `Equation` (the action that takes apart two values of holes,
   which the engine posts where they meet at a hole, what a value's shape
-  is, and the value of a hole: a language declares one with `equation`)
+  is, the value of a hole, and the order of values by what they hold,
+  which decides the value a hole is settled at: a language declares one
+  with `equation`)
   and `Fact` (what it holds, and where it is read
   whole, the value it starts from, and its order, by which a space
   freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
@@ -30,6 +32,8 @@ What a feature is written against, and all it sees of the engine:
   holes has a head, and says none), `hole` (made with what its maker
   says it is, its description, which `description` reads, and which
   lives and dies with the hole), `at_least`, `final_value`,
+  `settled_value` (the value a hole is settled at, the same in every
+  order),
   `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
   its steps are taken in; a block's question names its try's,
   `Question::order`), and `Tells`, the capability to tell one kind of

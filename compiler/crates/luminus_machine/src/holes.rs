@@ -284,6 +284,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         );
         self.space_mut(space).layer.set(fact, value);
         self.holders.entry(fact).or_default().push(space);
+        self.note_settled_written();
         let closed = self.cycles_closed(space, hole, value);
         self.cycles.extend(closed);
         if unbound_around && !self.made_inside(space, fact) {
@@ -360,10 +361,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             second,
         };
         if let Some(equation) = equation {
-            let posted = Fact::Posted(self.names.key(equation, None));
+            let key = self.names.key(equation, None);
+            let posted = Fact::Posted(key);
             if self.innermost_holder(space, posted).is_some() {
                 return;
             }
+            if self.equations.insert(key, (first, second)).is_none() {
+                self.equated_by.entry(first).or_default().push(key);
+                self.equated_by.entry(second).or_default().push(key);
+            }
+            self.note_settled_written();
             self.space_mut(space)
                 .layer
                 .set(posted, luminus_rules::Value::id(()));
@@ -629,5 +636,45 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.conflict(space, Failure::Cycle(hole, value), crate::Open::NONE);
         }
         self.cycles.clear();
+    }
+}
+
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+    /// The value `space` settles `hole` at (Machine.v `settled_value`): of
+    /// the values the equations posted on its line hold equal to the value
+    /// the hole leads to, the least by the language's order; none where
+    /// it leads to no value. Where the language orders none of two, the
+    /// value it leads to.
+    pub(crate) fn settled_value(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
+        let Lead::Term(lead) = self.lead_hole(space, hole) else {
+            return None;
+        };
+        let mut equal = vec![lead];
+        let mut seen = Set::new();
+        seen.insert(lead);
+        let mut next = 0;
+        while next < equal.len() {
+            let value = equal[next];
+            next += 1;
+            for key in self.equated_by.get(&value).into_iter().flatten() {
+                if self.innermost_holder(space, Fact::Posted(*key)).is_none() {
+                    continue;
+                }
+                let (first, second) = self.equations[key];
+                let other = if first == value { second } else { first };
+                if seen.insert(other) {
+                    equal.push(other);
+                }
+            }
+        }
+        let mut least = lead;
+        for value in equal {
+            match self.rules.before(value, least, self.world) {
+                Some(true) => least = value,
+                Some(false) => {}
+                None => return Some(lead),
+            }
+        }
+        Some(least)
     }
 }

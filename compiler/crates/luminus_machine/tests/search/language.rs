@@ -874,6 +874,14 @@ impl Interpreter<'_> {
                     QuestionName::InForce => (Asking::InForce(0), Reads::CodeOf),
                     QuestionName::ValueAt => (Asking::ValueAt(0), Reads::CodeOf),
                     QuestionName::AnyFilled(_) => unreachable!("read above"),
+                    QuestionName::Settled(named) => (
+                        Asking::Settled(
+                            value(read, named)
+                                .hole()
+                                .expect("the search reads a settled value of a hole"),
+                        ),
+                        Reads::Value,
+                    ),
                 };
                 (
                     Verb::Ask(asking),
@@ -973,6 +981,11 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     fn hole(hole: Cell, _: &W) -> ValueId {
         Code::of_tree(Tree::Cell(hole)).id()
     }
+    /// The order of the values' texts (`lang.ml`, `before`), a hole's text
+    /// being one for every hole: the world holds no name of a cell.
+    fn before(first: ValueId, second: ValueId, _: &W) -> Option<bool> {
+        Some(content(Code::of(first)) < content(Code::of(second)))
+    }
     /// A term, a hole, or an atom of its own (`lang.ml`, `shape_of`).
     fn shape(value: ValueId, _: &W, parts: &mut Vec<ValueId>) -> Shape {
         let code = Code::of(value);
@@ -1006,6 +1019,43 @@ pub struct Equating<'w> {
 /// The head whose values the equation takes apart through a hole it
 /// makes (`lang.ml`, `through`).
 const THROUGH: u64 = 6;
+
+/// The head whose value is one more than its argument's (`lang.ml`,
+/// `next`).
+const NEXT: u64 = 5;
+
+/// The number a value is, a number or `next` of one (`lang.ml`,
+/// `number`).
+fn number_of(code: Code) -> Option<u64> {
+    match code.tree() {
+        Tree::Number(n) => Some(n),
+        Tree::Term { .. } => match code.parts() {
+            Some((NEXT, parts)) if parts.len() == 1 => number_of(parts[0]).map(|n| n + 1),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A value as text, as the corpus writes it (`lang.ml`, `content`), but a
+/// hole, written `?`.
+fn content(code: Code) -> String {
+    match code.tree() {
+        Tree::Number(n) => n.to_string(),
+        Tree::Cell(_) => "?".to_string(),
+        Tree::After(code) => format!("(s {})", content(code)),
+        Tree::Before(code) => format!("(before {})", content(code)),
+        Tree::Term { .. } => {
+            let (head, parts) = code.parts().expect("a term has parts");
+            let parts: String = parts
+                .into_iter()
+                .map(|part| format!(" {}", content(part)))
+                .collect();
+            format!("(term {head}{parts})")
+        }
+        Tree::Nil | Tree::Cons(..) => unreachable!("a list of arguments is inside a term"),
+    }
+}
 
 impl<'w> Equating<'w> {
     pub fn new(question: Equate, kept: &'w Kept) -> Equating<'w> {
@@ -1050,6 +1100,13 @@ impl Coroutine<Reply> for Equating<'_> {
                 Some((head, parts)) => (Code::number(head), parts),
                 None => (code, Vec::new()),
             };
+            // Two values of one number are one (`lang.ml`, `next`).
+            if let (Some(one), Some(other)) = (number_of(first), number_of(second)) {
+                if one == other {
+                    continue;
+                }
+                return CoroutineState::Complete(Err(Refusal::Data(Code::number(1).id())));
+            }
             let ((head, firsts), (other, seconds)) = (shape(first), shape(second));
             if head != other || firsts.len() != seconds.len() {
                 return CoroutineState::Complete(Err(Refusal::Data(Code::number(1).id())));

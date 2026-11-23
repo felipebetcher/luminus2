@@ -313,6 +313,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             }
         }
+        // What the space posted joins the space around: a hole settled
+        // around may move.
+        self.note_settled_written();
         // A round kept shows what was told inside it of a fact made outside
         // it: a fact a space froze may move without a tell.
         if matches!(self.space(space).kind, SpaceKind::Round { .. }) {

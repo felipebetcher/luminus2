@@ -167,6 +167,8 @@ pub enum Question {
     RuledAt(u32, u32),
     /// Whether any of the holes is filled (lang.ml `QAnyFilled`).
     AnyFilled(Vec<Value>),
+    /// The value a hole is settled at (lang.ml `QSettled`).
+    Settled(Value),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -383,6 +385,7 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
         ("any-filled", values) => Ok(Question::AnyFilled(
             values.iter().map(value_of).collect::<Result<_, _>>()?,
         )),
+        ("settled", [value]) => Ok(Question::Settled(value_of(value)?)),
         _ => Err(format!("not a question: `{expression}`")),
     }
 }
@@ -513,6 +516,9 @@ fn question_expression(question: &Question) -> Expression {
                 .chain(values.iter().map(value_expression))
                 .collect(),
         ),
+        Question::Settled(value) => {
+            Expression::List(vec![word("settled"), value_expression(value)])
+        }
     }
 }
 

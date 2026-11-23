@@ -96,6 +96,12 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
     fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
         world.world.solution_shape(Solved::of(value), parts)
     }
+    /// No order of solutions by what they hold yet: a hole two solutions
+    /// that convert are told is settled at the one it is bound to, which
+    /// follows the order of the steps. The checker's to give.
+    fn before(_: ValueId, _: ValueId, _: &Elaborating<'b>) -> Option<bool> {
+        None
+    }
 }
 
 #[waits]

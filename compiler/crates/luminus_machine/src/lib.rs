@@ -126,6 +126,11 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// How many equations were made: each stands at a place of its own
     /// numbered by the count (`Names::equation_place`).
     equations_made: u32,
+    /// The two values of each equation posted, by the key it is posted
+    /// at, and the equations posted of each value: what the equations a
+    /// space sees hold equal (`settled_value`).
+    equations: Map<Key, (luminus_rules::ValueId, luminus_rules::ValueId)>,
+    equated_by: Map<luminus_rules::ValueId, Vec<Key>>,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
     /// The spaces that may be stable, by their entries.
@@ -263,6 +268,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             memory: memory::Memory::new(),
             makers: Map::new(),
             equations_made: 0,
+            equations: Map::new(),
+            equated_by: Map::new(),
             stable: luminus_structures::LabelSet::new(),
             tries: Map::new(),
             block_spaces: Map::new(),

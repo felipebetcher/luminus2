@@ -73,16 +73,40 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// What `space` holds of a fact read whole: what was told of it, or,
     /// where nothing was, the value it starts from (Machine.v `held_whole`).
     fn held_whole(&self, space: SpaceId, fact: Fact) -> Option<ValueId> {
-        self.held(space, fact).or_else(|| self.whole(fact))
+        match fact {
+            Fact::Made(hole) if hole.is_hole() => self.settled_value(space, hole),
+            _ => self.held(space, fact).or_else(|| self.whole(fact)),
+        }
     }
 
-    /// The whole fact the task waits to read, where it waits on one.
+    /// Some hole's settled value may have moved: every hole a space froze
+    /// is checked once the step is done.
+    pub(crate) fn note_settled_written(&mut self) {
+        let settled: Vec<Fact> = self
+            .freezers
+            .keys()
+            .filter(|fact| matches!(fact, Fact::Made(_)))
+            .copied()
+            .collect();
+        self.written.extend(settled);
+    }
+
+    /// The whole fact the task waits to read, where it waits on one; or the
+    /// hole whose settled value it waits to read, where the hole leads to a
+    /// value: a hole's values only grow, as a fact read whole does, and
+    /// are read once nothing can tell it more (Machine.v `reads_whole`).
     fn whole_read(&self, id: TaskId) -> Option<Fact> {
-        let State::Perform(Verb::Ask(Asking::Final(fact))) = self.task(id).state else {
-            return None;
-        };
-        let fact = self.fact_seen(fact);
-        (self.whole(fact).is_some() && self.waits(id) == Some(Wait::Fact(fact))).then_some(fact)
+        match self.task(id).state {
+            State::Perform(Verb::Ask(Asking::Final(fact))) => {
+                let fact = self.fact_seen(fact);
+                (self.whole(fact).is_some() && self.waits(id) == Some(Wait::Fact(fact)))
+                    .then_some(fact)
+            }
+            State::Perform(Verb::Ask(Asking::Settled(hole))) => self
+                .settled_value(self.task(id).space, hole)
+                .map(|_| Fact::Made(hole)),
+            _ => None,
+        }
     }
 
     /// The task, where it waits to read a whole fact, listed on each space
@@ -134,7 +158,29 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             ) => self
                 .rules
                 .freezing_order((kind, form), (other_kind, other_form)),
-            _ => unreachable!("only a block's fact is read whole"),
+            // A block's facts before the holes, and of two holes the one
+            // made at the earlier place: no two live holes were made at
+            // one.
+            (Fact::Owned { .. }, _) => std::cmp::Ordering::Less,
+            (_, Fact::Owned { .. }) => std::cmp::Ordering::Greater,
+            (Fact::Made(one), Fact::Made(other)) => {
+                let at = |hole| {
+                    self.makers_of(hole)
+                        .iter()
+                        .find_map(|maker| self.space(*maker).made_as.get(&hole))
+                        .map(|made| made.at)
+                };
+                match (at(one), at(other)) {
+                    (Some(one), Some(other)) if self.names.earlier(one, other) => {
+                        std::cmp::Ordering::Less
+                    }
+                    (Some(one), Some(other)) if self.names.earlier(other, one) => {
+                        std::cmp::Ordering::Greater
+                    }
+                    _ => std::cmp::Ordering::Equal,
+                }
+            }
+            _ => unreachable!("only a block's fact or a hole is read whole"),
         }
     }
 

@@ -213,6 +213,14 @@ pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
     })
 }
 
+/// The value `hole` is settled at (`Asking::Settled`): what a term is
+/// written with once its holes are decided, the same in every order.
+pub fn settled_value<V: Value>(hole: crate::Cell) -> Once<V> {
+    once(Verb::Ask(Asking::Settled(hole)), |reply| {
+        V::of(answer(reply).expect("a settled value is no refusal"))
+    })
+}
+
 /// What a rule tells facts of the kind `Fa` with: only the feature that
 /// owns `Fa` is given one (`Within::tells`), or anyone where no feature
 /// does (`tells`).

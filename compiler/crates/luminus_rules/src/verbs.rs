@@ -158,6 +158,10 @@ pub enum Asking {
     /// Go on once any hole watched since the last such ask has a head
     /// (`Verb::Watch`); it says none.
     AnyFilled,
+    /// The value a hole is settled at: once nothing in the space whose
+    /// frame made it can move, the least, by the language's order
+    /// (`Equation::before`), of the values its equations take as one.
+    Settled(crate::Cell),
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an

@@ -362,6 +362,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     let fact = self.fact_seen(fact.fact());
                     self.tell_waits(id, fact, value).map(Wait::Fact)
                 }
+                // A settled read is answered by the space that settles the
+                // hole (`freezing.rs`).
+                Verb::Ask(Asking::Settled(hole)) => {
+                    Some(Wait::Fact(self.final_waits(task.space, hole)))
+                }
                 Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
                     Some(waits) => waits
                         .first()
@@ -443,7 +448,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// What a read of `hole` final waits on: the hole it leads to.
-    fn final_waits(&self, space: SpaceId, hole: Cell) -> Fact {
+    pub(crate) fn final_waits(&self, space: SpaceId, hole: Cell) -> Fact {
         match self.lead_hole(space, hole) {
             crate::holes::Lead::Hole(root) if hole.is_hole() => Fact::Made(root),
             _ => Fact::Made(hole),
@@ -1255,6 +1260,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.note(id, Event::Force(slot, reading));
                 self.stays(id, Reply::Read(Ok(reading)));
             }
+            Asking::Settled(_) => unreachable!("a settled read waits for its space to answer it"),
             Asking::AnyFilled => {
                 self.task_mut(id).watching.clear();
                 self.stays(id, Reply::Done);

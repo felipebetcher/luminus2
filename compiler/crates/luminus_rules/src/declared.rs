@@ -252,4 +252,11 @@ pub trait Equation<W: ?Sized>: Action {
     /// What the store reads of `value`: the hole it refers to, or its head,
     /// with its arguments pushed onto `parts` in order.
     fn shape(value: crate::ValueId, world: &W, parts: &mut Vec<crate::ValueId>) -> Shape;
+    /// Whether `first` comes before `second` in the language's order of
+    /// values, by what they hold and never by when they were made: of the
+    /// values a hole's equations take as one, the hole is settled at the
+    /// least (`settled_value`). None where the language gives no order for
+    /// the two; a hole is then settled at the value it is bound to, the
+    /// first told, which follows the order of the steps.
+    fn before(first: crate::ValueId, second: crate::ValueId, world: &W) -> Option<bool>;
 }
