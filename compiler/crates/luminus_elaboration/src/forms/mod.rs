@@ -18,7 +18,7 @@
 use std::any::TypeId;
 
 use luminus_checker::{Scope, Solution, Value, Wrong, value_at};
-use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, fill, post, waits};
+use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, fill, waits};
 use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
@@ -478,8 +478,7 @@ pub(crate) fn kind_hole<'w, 'b>(
 /// A hole for the binder `binder` a call written by `call` of `at`'s
 /// statement leaves out, at `scope` with the names `locals`, with a type
 /// hole made with it; and its mention where it stands. Unification
-/// decides it, or the table of instances where its type is at a slot
-/// (`table.rs`).
+/// decides it, or a later stage (`entries.rs`).
 #[waits]
 pub(crate) fn left_out<'w, 'b>(
     (at, acting): (At<'b>, Acting),
@@ -493,6 +492,5 @@ pub(crate) fn left_out<'w, 'b>(
         binder,
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
-    post(world.table_item(cell, (at.index, call), locals)).await;
     At { locals, ..at }.mention(world, cell)
 }

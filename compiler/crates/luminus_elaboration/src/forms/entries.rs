@@ -240,8 +240,10 @@ pub(crate) fn applied_to<'w, 'b>(
 
 /// `callee`, of the function type `type_`, applied to an argument for each
 /// of its binders, written for the node of `at`: what `given` fills each
-/// with, and a binder it fills with nothing left out, with its default
-/// `= e` an action of the last stage.
+/// with, and a binder it fills with nothing left out: the table of
+/// instances gives it where its type is at a slot, in an action of the
+/// fourth stage (`table.rs`), and its default `= e` where nothing else
+/// does, in an action of the last stage.
 #[waits]
 fn arguments_written<'w, 'b>(
     (at, acting): (At<'b>, Acting),
@@ -264,13 +266,16 @@ fn arguments_written<'w, 'b>(
             Some(Given::Node(node))
                 if matches!(at.statement.expression(node), Expression::Hole) =>
             {
-                left_out(
+                let hole = left_out(
                     (at, acting),
                     (at.node, index as u32),
                     (at.scope, at.locals),
                     world,
                 )
-                .await?
+                .await?;
+                let arguments = arguments.with(hole, world);
+                post(world.table_item(at, type_, arguments.read(world))).await;
+                hole
             }
             Some(Given::Node(node)) => {
                 part(
@@ -290,8 +295,9 @@ fn arguments_written<'w, 'b>(
                     world,
                 )
                 .await?;
+                let arguments = arguments.with(hole, world);
+                post(world.table_item(at, type_, arguments.read(world))).await;
                 if defaults.read(world)[index] {
-                    let arguments = arguments.with(hole, world);
                     post(world.defaulted(at.scope, type_, arguments.read(world))).await;
                 }
                 hole

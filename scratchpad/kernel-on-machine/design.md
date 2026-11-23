@@ -1461,7 +1461,12 @@ fourth stage, `table.rs`, `forms/operators.rs`).
   write the member the field of the instance there holds
   (`luminus_checker::field_held`), applied by the one loop that writes a
   call's arguments. A binder left out at a slot takes its instance in an
-  action of stage 4 (`FromTable`), which requires it. Counted apart: an
+  action of stage 4 (`FromTable`), which requires it: the trait is read
+  in the callee's signature, with no wait, and only the head of the type
+  it is at is waited on. Waiting on the head of every binder's type, a
+  type parameter among them, made a frozen term follow the order once the
+  trials of the last stage stood beside it (`logical.lus`,
+  `pick_join_is_associative`, merging `explore/one-store`). Counted apart: an
   operator of the machine or of floats, whose tuple is bound in front of
   its statement (the moves); arithmetic at a type that is no number;
   two numbers of two systems; two addresses; an instance of the block in

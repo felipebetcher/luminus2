@@ -12,9 +12,14 @@
 //!
 //! - **A binder a call leaves out** whose type is at a slot the table
 //!   fills takes that instance (`FromTable`), an item of the fourth stage
-//!   (`language/syntax.md`, What is left out): once nothing else in its
-//!   attempt can move, it waits on the heads of its slot, applies the
-//!   instance with each of its binders left out, has the checker check it
+//!   (`language/syntax.md`, What is left out), posted where the call is
+//!   written (`forms/entries.rs`). Once nothing else in its attempt can
+//!   move, it reads the slot in the callee's type at the call's arguments
+//!   (`luminus_checker::binder_slot`): the trait as the signature writes
+//!   it, which waits on nothing, so a binder whose type is no trait waits
+//!   on nothing, then the head of the type the trait is at, which it waits
+//!   on. It applies the instance with each of its binders left out, has
+//!   the checker check it
 //!   at the binder's type, which fixes the binders the result type
 //!   mentions, and requires the binder to be it. Each other binder of the
 //!   instance is a premise, a binder left out that takes its own instance
@@ -30,19 +35,19 @@
 
 use std::sync::Arc;
 
-use luminus_checker::{Comparison, Global, Holds, Source, Wrong, field_held, slot_at, value_at};
-use luminus_elaborator::{InstanceAt, Key, Role};
-use luminus_rules::{
-    Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, indices, require, waits,
+use luminus_checker::{
+    CalleeType, Comparison, Global, Holds, Scope, Source, Wrong, binder_slot, field_held, value_at,
 };
+use luminus_elaborator::{InstanceAt, Key, Role};
+use luminus_rules::{Acting, Action, Array, Refusal, Stage, Value, ValueId, ask, require, waits};
 use luminus_structures::Handle;
-use luminus_terms::{Target, Term};
+use luminus_terms::{Form, Target, Term};
 
 use crate::Elaborating;
+use crate::forms::At;
 use crate::forms::entries::{applied_to, called};
 use crate::forms::mentions::written_at;
-use crate::forms::{At, left_out};
-use crate::holes::{Locals, Reading, entry};
+use crate::holes::{Locals, Reading};
 
 /// The stage of the table of instances: the fourth of the language's ways
 /// of finding a binder a call leaves out (`language/syntax.md`, What is
@@ -121,27 +126,29 @@ pub(crate) fn held_written<'w, 'b>(
     (instance, holds): (Global, Holds),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let (binders, index) = match holds {
+    let index = match holds {
         Holds::Member(member) => return Ok(mention_written(at, member, world)),
-        Holds::Field { binders, index } => (binders, index),
+        Holds::Field { index } => index,
     };
-    let written = world.world.growing();
-    let mut term = mention_written(at, instance, world);
-    if binders > 0 {
-        let mut arguments: Array<Term> = Array::new();
-        for binder in indices(0..binders as usize) {
-            let hole = left_out(
-                (at, acting),
-                (at.node, binder as u32),
-                (at.scope, at.locals),
-                world,
-            )
-            .await?;
-            arguments = arguments.with(hole, world);
-        }
-        term = written.application(term, arguments.read(world));
+    let instance = instance_applied((at, acting), instance, world).await?;
+    Ok(world.world.growing().projection(instance, index))
+}
+
+/// `instance`, written where the node of `at` stands, applied with each of
+/// its binders left out: the type it is checked at fixes those its result
+/// mentions, and each other is a premise, which takes its own instance.
+#[waits]
+fn instance_applied<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    instance: Global,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let mention = mention_written(at, instance, world);
+    let callee = called(at, mention, world).await?;
+    match callee.type_ {
+        Some(_) => applied_to((at, acting), (callee, Array::new()), world).await,
+        None => Ok(mention),
     }
-    Ok(written.projection(term, index))
 }
 
 /// The mention of `global`, a member of a block the run admitted, written
@@ -159,10 +166,17 @@ pub(crate) fn mention_written(at: At<'_>, global: Global, world: &Elaborating<'_
 
 /// That a binder a call leaves out takes the instance the table gives at
 /// the slot of its type, where there is one: an action of the fourth
-/// stage. It carries the binder's hole, the statement and the node of the
-/// call, and the names in scope there, interned in the world.
+/// stage. It carries the call's node and the names in scope there, the
+/// callee's type, and the arguments of the call up to the hole of the
+/// binder, its last, interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FromTable(Handle<(Cell, u32, luminus_syntax::Node, Locals)>);
+pub struct FromTable(Handle<TableItem>);
+
+/// What a `FromTable` carries.
+pub(crate) type TableItem = (Called, (u32, luminus_syntax::Node, Locals), Box<[Term]>);
+
+/// The call a binder is left out of: its scope and its callee's type.
+pub(crate) type Called = (Scope, CalleeType);
 
 impl Value for FromTable {
     fn id(self) -> ValueId {
@@ -181,50 +195,59 @@ impl Action for FromTable {
 }
 
 impl Elaborating<'_> {
-    /// That `hole`, a binder the call `call` of the statement `statement`
-    /// leaves out with the names `locals` in scope, takes its instance.
+    /// That the last of `arguments`, a hole for a binder of `callee` the
+    /// call of the node of `at` leaves out, takes its instance.
     pub(crate) fn table_item(
         &self,
-        hole: Cell,
-        (statement, call): (u32, luminus_syntax::Node),
-        locals: Locals,
+        at: At<'_>,
+        callee: CalleeType,
+        arguments: &[Term],
     ) -> FromTable {
-        FromTable(self.table_items.intern((hole, statement, call, locals)))
+        let place = (at.index, at.node, at.locals);
+        FromTable(
+            self.table_items
+                .intern(((at.scope, callee), place, arguments.into())),
+        )
     }
 }
 
-/// The instance at the slot of the type of the binder of `action`, applied
-/// with each of its binders left out, checked at that type and required to
-/// be the binder; nothing where the type is at no slot the table fills.
+/// The instance at the slot of the type of the binder of `action`, read in
+/// the callee's type at the arguments before it, applied with each of its
+/// binders left out, checked at that type and required to be the binder;
+/// nothing where the type is at no slot the table fills.
 #[waits]
 pub(crate) fn from_table<'w, 'b>(
     action: FromTable,
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let (hole, statement, call, locals) = *world.table_items.get(action.0);
     let checker = &world.world;
-    let Some(described) = entry(hole, world).await else {
+    let ((scope, callee), (statement, call, locals), arguments) = world.table_items.get(action.0);
+    let (scope, callee, statement, call, locals) = (*scope, *callee, *statement, *call, *locals);
+    let (&hole, before) = arguments
+        .split_last()
+        .expect("an item's arguments end with its hole");
+    let mut values = Array::new();
+    for &argument in before {
+        let value = value_at(checker.asked_at(scope, argument), argument, checker).await?;
+        values = values.with(value, world);
+    }
+    let asked = checker.asked_at(scope, hole);
+    let Some((trait_, former, type_)) = binder_slot(asked, (callee, values), checker).await? else {
         return Ok(());
     };
-    let Some(type_hole) = described.type_ else {
-        return Ok(());
+    let Form::Unknown { unknown: cell, .. } = checker.growing().form(hole) else {
+        return Err(checker.member_fault(checker.scope_member(scope), Wrong::Malformed));
     };
     let at = At {
-        hole,
+        hole: cell,
         statement: world.syntax.statements[statement as usize],
         index: statement,
         node: call,
         reading: Reading::Value,
         locals,
-        scope: described.scope,
-        type_: Some(type_hole),
-    };
-    let type_mention = at.mention(world, type_hole)?;
-    let asked = checker.asked_at(at.scope, type_mention);
-    let type_ = value_at(asked, type_mention, checker).await?;
-    let Some((trait_, former)) = slot_at(asked, type_, checker).await? else {
-        return Ok(());
+        scope,
+        type_: None,
     };
     let (Some(trait_), Some(former)) = (key_of(world, trait_), key_of(world, former)) else {
         return Err(at.fault(world, Wrong::Unwritten("an instance of the block in work")));
@@ -240,20 +263,11 @@ pub(crate) fn from_table<'w, 'b>(
         }
         InstanceAt::Absent => return Ok(()),
     };
-    // Each binder of the instance left out: the result type fixes those it
-    // mentions, and each other is a premise.
-    let mention = mention_written(at, instance, world);
-    let callee = called(at, mention, world).await?;
-    let term = match callee.type_ {
-        Some(_) => applied_to((at, acting), (callee, Array::new()), world).await?,
-        None => mention,
-    };
-    let checked = checker.asked_at(at.scope, term).expecting(Some(type_));
+    let term = instance_applied((at, acting), instance, world).await?;
+    let checked = checker.asked_at(scope, term).expecting(Some(type_));
     ask(checker.check(checked)).await?;
-    let hole_mention = at.mention(world, hole)?;
-    let asked = checker.asked_at(at.scope, hole_mention);
-    let value = value_at(asked, hole_mention, checker).await?;
-    let instance = value_at(checker.asked_at(at.scope, term), term, checker).await?;
+    let value = value_at(asked, hole, checker).await?;
+    let instance = value_at(checker.asked_at(scope, term), term, checker).await?;
     let same = (asked.context(), value, instance, Comparison::Same);
     require(checker.converts(asked, same), &[], ()).await;
     Ok(())

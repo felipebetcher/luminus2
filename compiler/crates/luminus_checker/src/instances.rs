@@ -28,8 +28,8 @@ pub enum Holds {
     /// The member its value calls.
     Member(Global),
     /// None: the field is read as it is, the instance applied with each of
-    /// its `binders` left out, then projected to field `index`.
-    Field { binders: u32, index: u32 },
+    /// its binders left out, then projected to field `index`.
+    Field { index: u32 },
 }
 
 /// What the field named `field` of `instance`, a member of a block
@@ -55,7 +55,6 @@ pub fn field_held<'w, 'b>(
         .declared_type(instance, Instance::OWN)
         .await
         .map_err(refuse)?;
-    let mut binders = 0;
     loop {
         let read = reader.weak_head(type_).await.map_err(refuse)?;
         let Node::FunctionType { closure, .. } = store.node(read) else {
@@ -75,7 +74,6 @@ pub fn field_held<'w, 'b>(
             .await
             .map_err(refuse)?;
         depth += count;
-        binders += count;
     }
     let Fielded::Fields(fields) = fielded(at, (value, type_), world).await? else {
         return Ok(None);
@@ -84,7 +82,7 @@ pub fn field_held<'w, 'b>(
         return Ok(None);
     };
     let index = index as u32;
-    let as_field = Holds::Field { binders, index };
+    let as_field = Holds::Field { index };
     let mut held = reader.project(value, index).await.map_err(refuse)?;
     loop {
         held = match store.node(held) {

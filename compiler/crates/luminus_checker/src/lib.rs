@@ -99,8 +99,8 @@ pub use crate::features::sequences::{Gives, binding_gives};
 pub use crate::features::taking_apart::{Branching, Former, branching, taken_former};
 pub use crate::features::tuples::{Fielded, Fields, fielded};
 pub use crate::features::typing::{
-    CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,
-    kind_of, number_type_at, same_solutions, slot_at, type_former, typed_alone, value_at,
+    CalleeType, Compared, binder_slot, builds_erased, callee_default, callee_type, compared_at,
+    is_sort_at, kind_of, number_type_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::holes::{Holes, Scope, Solution, Solved};
 pub use crate::instances::{Holds, field_held};

@@ -159,24 +159,52 @@ pub fn type_former<'w, 'b>(
     })
 }
 
-/// The slot of the table of instances `type_` is at, read where `at`
-/// stands (`language/tokens.md`, The table of instances): the former at
-/// its head, which is the trait, and the former at the head of its first
-/// argument; none where either head is no former. Each head that is a
-/// hole waits on it.
+/// The slot of the table of instances the binder after `before` of
+/// `callee` is at, where `at` stands (`language/tokens.md`, The table of
+/// instances): the trait, the former at the head of the binder's type as
+/// the signature writes it, read at the binders before it as variables;
+/// and the former at the head of the trait's first argument, read at the
+/// values `before` of those binders; with the binder's type read there.
+/// None where either head is no former. The trait is read with no hole,
+/// so a binder whose type is no trait waits on nothing; the head of the
+/// argument, a hole, is waited on.
 #[waits]
-pub fn slot_at<'w, 'b>(
+pub fn binder_slot<'w, 'b>(
     at: Asked,
-    type_: crate::values::Value,
+    (callee, before): (CalleeType, luminus_rules::Array<crate::values::Value>),
     world: &'w World<'b>,
-) -> Result<Option<(crate::values::Global, crate::values::Global)>, Refusal> {
-    let Some(trait_) = type_former(at, type_, world).await? else {
+) -> Result<
+    Option<(
+        crate::values::Global,
+        crate::values::Global,
+        crate::values::Value,
+    )>,
+    Refusal,
+> {
+    let Node::FunctionType { closure, .. } = world.store.node(callee.value) else {
+        return Err(world.fault(at, Wrong::Malformed));
+    };
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let reader = here.reader();
+    let depth = world.depth_of(at.context);
+    let count = before.len() as u32;
+    let variables = luminus_rules::Array::of(
+        (depth..depth + count).map(|level| world.store.variable(level)),
+        world,
+    );
+    let written = reader
+        .binder_type(closure, variables.read(world))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let Some(trait_) = type_former(at, written, world).await? else {
         return Ok(None);
     };
+    let type_ = reader
+        .binder_type(closure, before.read(world))
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let head = crate::features::weak_head(at, type_, world).await?;
-    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
-    let Some(argument) = here
-        .reader()
+    let Some(argument) = reader
         .applied(head)
         .and_then(|(_, _, arguments)| arguments.first().copied())
     else {
@@ -184,7 +212,7 @@ pub fn slot_at<'w, 'b>(
     };
     Ok(type_former(at, argument, world)
         .await?
-        .map(|former| (trait_, former)))
+        .map(|former| (trait_, former, type_)))
 }
 
 /// What `type_` is to a number written at it, read at its weak head where

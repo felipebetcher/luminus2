@@ -98,7 +98,7 @@ pub struct Elaborating<'b> {
     /// What each `Give` carries (`holes.rs`).
     givings: Interned<holes::Giving>,
     /// What each item of the table of instances carries (`table.rs`).
-    table_items: Interned<(Cell, u32, luminus_syntax::Node, holes::Locals)>,
+    table_items: Interned<table::TableItem>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
     term_defaults: Interned<(
