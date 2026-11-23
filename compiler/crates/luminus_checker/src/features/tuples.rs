@@ -5,7 +5,9 @@
 //! is projected as a tuple is, its fields those of its constructor at
 //! the parameters of its type; so is a value a branch knows to be of
 //! one constructor, its fields those of that constructor
-//! (`language/memory.md`, Records).
+//! (`language/memory.md`, Records). A quotient has no field: only a
+//! `match` reads its class. Which fields a value has is read in one place,
+//! `fielded`, which the elaborator reads too, to find a field by its name.
 
 use crate::values::Closure;
 use crate::values::Instance;
@@ -189,23 +191,9 @@ pub(crate) fn infer_projection<'w, 'b>(
     let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();
     let whole = evaluated(asked, (asked.context, value), world).await?;
-    // The binders the fields are read from, and the values they are
-    // read under before the first field: none for a tuple type, the
-    // parameters of the type, under the binders of the constructor the
-    // value is of, or of a record's one constructor.
-    let (closure, before) = match world.store.node(type_) {
-        Node::TupleType(closure) => (closure, Array::new()),
-        Node::Rigid {
-            global,
-            instance,
-            arguments,
-        } => {
-            let head = head_of(asked, (whole, Head::Weak), world).await?;
-            let (closure, before) =
-                whole_binders(here, reader, head, (global, instance, arguments)).await?;
-            (closure, Array::of(before, world))
-        }
-        _ => return Err(here.refuse(Wrong::Malformed)),
+    let Fielded::Fields(Fields { closure, before }) = fielded(asked, (whole, type_), world).await?
+    else {
+        return Err(here.refuse(Wrong::Malformed));
     };
     if before.len() + field as usize >= reader.binders(closure) {
         return Err(here.refuse(Wrong::Malformed));
@@ -224,6 +212,86 @@ pub(crate) fn infer_projection<'w, 'b>(
     ask(world.reads_proof(asked, reading)).await?;
     let parts = place(asked, (parts, typed, Stands::Projected(field)), world).await?;
     answer(asked, (parts, field_type), world).await
+}
+
+/// The fields of a value, as a projection reads them: the binders they
+/// are read from, and the values those binders are read under before the
+/// first field.
+#[derive(Clone, Copy, Debug)]
+pub struct Fields {
+    closure: Closure,
+    before: Array<Value>,
+}
+
+impl Fields {
+    /// The name of each field, in order, as its binder writes it.
+    pub fn names<'w>(self, world: &'w World<'_>) -> impl Iterator<Item = Option<&'w str>> + 'w {
+        let block = world.source(self.closure.source);
+        let binders = match block.form(self.closure.term) {
+            Form::FunctionType { binders, .. } | Form::TupleType { binders } => binders,
+            _ => unreachable!("the fields of a value are read from binders"),
+        };
+        (self.before.len()..binders.len())
+            .map(move |index| binders.get(index).name.map(|name| block.text(name)))
+    }
+}
+
+/// What a value is to a field written after it (`language/memory.md`,
+/// Paths, Records): a value with fields, an address, whose fields are
+/// those of the cell it points to, or neither.
+#[derive(Clone, Copy, Debug)]
+pub enum Fielded {
+    Fields(Fields),
+    Address,
+    Neither,
+}
+
+/// What `whole`, a value of `type_`, is to a field written after it,
+/// where `asked` reads: the fields of a tuple type; of a `type`, those of
+/// the constructor `whole` is, where it is one of that `type`, or else of
+/// the record, its one constructor; none of a quotient. A head that is a
+/// hole waits on it.
+#[waits]
+pub fn fielded<'w, 'b>(
+    asked: Asked,
+    (whole, type_): (Value, Value),
+    world: &'w World<'b>,
+) -> Result<Fielded, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let reader = here.reader();
+    let type_ = head_of(asked, (type_, Head::Type), world).await?;
+    if reader
+        .pointed(type_)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
+        .is_some()
+    {
+        return Ok(Fielded::Address);
+    }
+    let (global, instance, arguments) = match world.store.node(type_) {
+        Node::TupleType(closure) => {
+            let before = Array::new();
+            return Ok(Fielded::Fields(Fields { closure, before }));
+        }
+        Node::Rigid {
+            global,
+            instance,
+            arguments,
+        } => (global, instance, arguments),
+        _ => return Ok(Fielded::Neither),
+    };
+    // A quotient has no path: only a `match` reads its class.
+    if let Some(luminus_terms::Known::Quotient { .. }) = reader.known(global) {
+        return Ok(Fielded::Neither);
+    }
+    let head = head_of(asked, (whole, Head::Weak), world).await?;
+    let Some((closure, before)) =
+        whole_binders(here, reader, head, (global, instance, arguments)).await?
+    else {
+        return Ok(Fielded::Neither);
+    };
+    let before = Array::of(before, world);
+    Ok(Fielded::Fields(Fields { closure, before }))
 }
 
 /// The `type` a constructor builds a value of.
@@ -281,14 +349,15 @@ fn fields_expected<'w, 'b>(
 
 /// The binders of a value of the `type` `global` at `arguments`, and the
 /// parameters they are read at: of the constructor `head` is, where it is
-/// one of that `type`, or of the record.
+/// one of that `type`, or of the record; none where `global` is no
+/// record.
 #[waits]
 fn whole_binders<'w, 'b>(
     here: Here<'w, 'b>,
     reader: Reader<'w, 'b>,
     head: Value,
     (global, instance, arguments): (Global, Instance, ValueList),
-) -> Result<(Closure, Vec<Value>), Refusal> {
+) -> Result<Option<(Closure, Vec<Value>)>, Refusal> {
     let constructor = reader
         .rigid_parts(head)
         .map(|(constructor, _, _)| constructor);
@@ -298,17 +367,28 @@ fn whole_binders<'w, 'b>(
             .map_err(|wrong| here.refuse(wrong))?,
         None => None,
     };
-    match constructor {
-        Some(constructor) if built == Some(global) => {
-            constructor_binders(
-                here,
-                constructor,
-                instance,
-                here.world.store.list(arguments),
-            )
+    if let Some(constructor) = constructor.filter(|_| built == Some(global)) {
+        let arguments = here.world.store.list(arguments);
+        return constructor_binders(here, constructor, instance, arguments)
             .await
-        }
-        _ => record_binders(here, global, instance, arguments).await,
+            .map(Some);
+    }
+    let declared = reader
+        .declaration(global)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let record = matches!(declared, Some((Declaration::Former { .. }, _)))
+        && here
+            .world
+            .source(global.source)
+            .constructors(global.member)
+            .len()
+            == 1;
+    match record {
+        true => record_binders(here, global, instance, arguments)
+            .await
+            .map(Some),
+        false => Ok(None),
     }
 }
 

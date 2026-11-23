@@ -50,6 +50,13 @@ nothing.
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node
   is decided by its form alone: unification waits on it (`unify.rs`).
+- **An operand** is its primary, then each postfix taking what stands
+  before it, in one loop (`forms/calls.rs`): a call applies it, a field
+  projects it by the name the checker's reading of its fields gives
+  (`luminus_checker::fielded`), or names a constructor where it stands for
+  a type. What reads memory (a field through an address, an index,
+  `.dereference`, `.pointer`) waits on the search for tokens and is
+  counted apart.
 - **A form chosen by the role of the head of a type** (`forms/roles.rs`)
   reads that head with `Final` through the checker's reading of what it
   is to the form (`number_type_at`, `compared_at`, `is_sort_at`), and

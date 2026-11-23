@@ -1,24 +1,52 @@
-//! An operand and its call, and `.Name` (`language/syntax.md`, Calls and
-//! Constructors).
+//! An operand and its postfixes, and a constructor (`language/syntax.md`,
+//! Application; `language/memory.md`, Paths and Records).
 //!
-//! - **A call** `f(a, b)` is a hole for its callee, or the former a
-//!   called `Self` names, applied over the binders of its type, which the
-//!   entries fill (`entries.rs`).
-//! - **`.Name(a, b)`** and **`.Name`** are read against the type expected:
-//!   its head, read with `Final`, is a `type`, and `Name` one of its
-//!   constructors, applied over its binders: the parameters of its `type`
-//!   left out, which unification decides, then its fields, which the
-//!   entries fill.
+//! - **An operand** is its primary, then each postfix in the order
+//!   written, each taking what stands before it: one loop over the
+//!   postfixes, as rustc's MIR place is a local and a list of projections.
+//!   What stands before a postfix is a term at the operand's scope; a step
+//!   that needs its type asks the checker's `Infer` of it where nothing
+//!   runs and reads the head with `Final`.
+//! - **A call** `f(a, b)` is what stands before it, or the former a called
+//!   `Self` names, applied over the binders of its type, which the
+//!   entries fill (`entries.rs`). So a call on a call and a call through a
+//!   field are calls of what stands before them.
+//! - **A field** `.name` of a value is its projection: the field of that
+//!   name among those the checker reads the value's fields from
+//!   (`luminus_checker::fielded`), of a tuple, of the constructor a branch
+//!   knows the value is, or of a record. A some-type's parameter left out
+//!   is a field of its own; any other name goes through it to its value,
+//!   its last field `self`.
+//! - **A field of what stands for a type** names a constructor of it,
+//!   applied over the call written after it, `Natural.Successor(n)`;
+//!   `Point.(x = a, y = b)` is its constructor with no name. A former not
+//!   applied stands for its type at every parameter left out,
+//!   `Option.Some(value = x)`. The constructor's type is required to be
+//!   the type written, which decides the parameters left out.
+//! - **`.Name(a, b)`**, **`.Name`** and **`.(a, b)`** are read against the
+//!   type expected: its head, read with `Final`, is a `type`, and the
+//!   constructor of that name, or with none, is applied over its binders.
+//! - **A constructor** is applied over its binders: the parameters of its
+//!   `type` left out, which unification decides, then its fields, which
+//!   the entries fill.
+//! - **What reads memory**, a field through an address, an index,
+//!   `.dereference`, and `.pointer`, which needs a place, waits on the
+//!   accesses the search for tokens finds and the cells of locals, and is
+//!   counted apart by its name.
 //!
-//! Time: O(the entries and the binders), a hole for each binder, and a
-//! lookup of the constructor by its name among those of its `type`.
+//! Time: O(the postfixes, the entries and the binders), a hole for each
+//! binder; a field found by a scan of the fields, once for each some-type
+//! it goes through; a constructor by a lookup among those of its `type`.
 
-use luminus_checker::{EntriesWrong, Global, Value, Wrong, type_former};
-use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, waits};
-use luminus_syntax::{Expression, Node, NodeKind, Postfix, Token};
+use luminus_checker::{
+    Comparison, EntriesWrong, Fielded, Global, Value, Wrong, callee_type, fielded, is_sort_at,
+    type_former, value_at,
+};
+use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, require, waits};
+use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Declaration, Member, Read as _, Target, Term};
 
-use crate::forms::entries::{One, applied, built, called, callee_of_kind};
+use crate::forms::entries::{Called, Callee, One, applied, built, called, callee_of_kind};
 use crate::forms::mentions::Named;
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
@@ -27,7 +55,7 @@ use crate::{Elaborating, Laying, Syntax};
 pub struct Calls;
 impl Feature for Calls {}
 
-node_kinds!(Calls: OperandForm, ConstructorForm);
+node_kinds!(Calls: OperandForm, ConstructorForm, UnnamedConstructorForm);
 
 pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Calls, R>,
@@ -35,6 +63,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature
         .perform_for::<OperandForm, _, _, _>(operand)
         .perform_for::<ConstructorForm, _, _, _>(constructor)
+        .perform_for::<UnnamedConstructorForm, _, _, _>(unnamed_constructor)
 }
 
 #[waits]
@@ -48,29 +77,138 @@ pub(crate) fn operand<'w, 'b>(
     written(at, term, acting, world).await
 }
 
-/// The call an operand writes: its callee, a hole for the callee written
-/// or the constructor its name gives, applied over its binders
-/// (`entries.rs`).
+/// The term an operand writes: its primary, then each postfix applied to
+/// what stands before it.
 #[waits]
 fn operand_written<'w, 'b>(
     at: At<'b>,
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let written = world.world.growing();
     let Expression::Operand { primary, postfixes } = at.statement.expression(at.node) else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    let call = {
-        let postfixes: Vec<Node> = postfixes.collect();
-        let [call] = postfixes[..] else {
-            return Err(at.fault(world, Wrong::Unwritten("an operand of several postfixes")));
+    let postfixes = Array::of(postfixes, world);
+    let (mut term, mut next) = primary_written((at, acting), (primary, postfixes), world).await?;
+    while next < postfixes.len() {
+        let postfix = postfixes.read(world)[next];
+        next += 1;
+        // The call after a field that names a constructor is its entries.
+        let call =
+            postfixes
+                .read(world)
+                .get(next)
+                .and_then(|&after| match at.statement.postfix(after) {
+                    Postfix::Call(entries) => Some(entries),
+                    _ => None,
+                });
+        term = match at.statement.postfix(postfix) {
+            Postfix::Call(entries) => {
+                let entries = entries_of(at, entries, world)?;
+                call_written((at, acting), (term, entries), world).await?
+            }
+            Postfix::Field(name) => match before_step((at, acting), term, world).await? {
+                (type_, Before::Type(value)) => {
+                    let entries = match call {
+                        Some(entries) => {
+                            next += 1;
+                            entries_of(at, entries, world)?
+                        }
+                        None => Array::new(),
+                    };
+                    let name = Some(name);
+                    with_type((at, acting), (name, entries), (type_, value), world).await?
+                }
+                (whole, Before::Value) => projected(at, (whole, name), world).await?,
+            },
+            Postfix::UnnamedConstructor(entries) => {
+                match before_step((at, acting), term, world).await? {
+                    (type_, Before::Type(value)) => {
+                        let entries = entries_of(at, entries, world)?;
+                        with_type((at, acting), (None, entries), (type_, value), world).await?
+                    }
+                    (_, Before::Value) => {
+                        let wrong = Wrong::Unwritten("a constructor after what is no type");
+                        return Err(at.fault_at(world, postfix, wrong));
+                    }
+                }
+            }
+            Postfix::Index(_) => return Err(at.fault(world, Wrong::Unwritten("an index"))),
+            Postfix::Dereference => {
+                return Err(at.fault(world, Wrong::Unwritten("a dereference")));
+            }
+            Postfix::Pointer => {
+                return Err(at.fault(world, Wrong::Unwritten("the address of a place")));
+            }
+            Postfix::Break => return Err(at.fault(world, Wrong::Unwritten("a jump of a loop"))),
+            Postfix::Error => return Err(at.fault(world, Wrong::Malformed)),
         };
-        call
-    };
-    let Postfix::Call(entries) = at.statement.postfix(call) else {
-        return Err(at.fault(world, Wrong::Unwritten("a postfix other than a call")));
-    };
+    }
+    Ok(term)
+}
+
+/// What the primary of an operand writes, and the first postfix it leaves
+/// to the loop: a constructor `.Name` takes the call after it as its
+/// entries, as a called `Self` is its former; any other primary is a hole
+/// of its own.
+#[waits]
+fn primary_written<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (primary, postfixes): (Node, Array<Node>),
+    world: &'w Elaborating<'b>,
+) -> Result<(Term, usize), Refusal> {
+    let first = postfixes.read(world).first().copied();
+    let call = first.and_then(|first| match at.statement.postfix(first) {
+        Postfix::Call(entries) => Some(entries),
+        _ => None,
+    });
+    match (at.statement.kind(primary), call) {
+        (NodeKind::Constructor, _) => {
+            let Expression::Constructor { name } = at.statement.expression(primary) else {
+                return Err(at.fault(world, Wrong::Malformed));
+            };
+            let (entries, next) = match call {
+                Some(entries) => (entries_of(at, entries, world)?, 1),
+                None => (Array::new(), 0),
+            };
+            let term = constructed((at, acting), (Some(name), entries), world).await?;
+            Ok((term, next))
+        }
+        // A `Self` that is called is its former.
+        (NodeKind::SelfType, Some(_)) => {
+            let former = world
+                .syntax
+                .frame
+                .named(at.index)
+                .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
+            let written = world.world.growing();
+            Ok((written.mention_at(Target::Own(former), None), 0))
+        }
+        (_, call) => {
+            if call.is_some_and(|entries| two_entries(entries))
+                && of_an_operation(at, primary, world)
+            {
+                let wrong = Wrong::Unwritten("a function of an operation");
+                return Err(at.fault(world, wrong));
+            }
+            let (_, term) = part(
+                (at, acting),
+                (primary, Reading::Value),
+                (at.scope, at.locals, TypeOfHole::Made),
+                world,
+            )
+            .await?;
+            Ok((term, 0))
+        }
+    }
+}
+
+/// The entries a call or a constructor of the node of `at` writes.
+fn entries_of(
+    at: At<'_>,
+    entries: Children<'_>,
+    world: &Elaborating<'_>,
+) -> Result<Array<Node>, Refusal> {
     let entries = Array::of(entries, world);
     if entries
         .read(world)
@@ -79,54 +217,138 @@ fn operand_written<'w, 'b>(
     {
         return Err(at.fault(world, Wrong::Unwritten("a public entry")));
     }
-    match at.statement.kind(primary) {
-        NodeKind::Constructor => {
-            let Expression::Constructor { name } = at.statement.expression(primary) else {
-                return Err(at.fault(world, Wrong::Malformed));
-            };
-            constructed((at, acting), (name, entries), world).await
-        }
-        kind => {
-            let callee = match kind {
-                // A `Self` that is called is its former.
-                NodeKind::SelfType => {
-                    let former = world
-                        .syntax
-                        .frame
-                        .named(at.index)
-                        .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
-                    written.mention_at(Target::Own(former), None)
-                }
-                _ => {
-                    if entries.len() == 2 && of_an_operation(at, primary, world) {
-                        let wrong = Wrong::Unwritten("a function of an operation");
-                        return Err(at.fault(world, wrong));
-                    }
-                    part(
-                        (at, acting),
-                        (primary, Reading::Value),
-                        (at.scope, at.locals, TypeOfHole::Made),
-                        world,
-                    )
-                    .await?
-                    .1
-                }
-            };
-            let called = called(at, callee, world).await?;
-            let Some(type_) = called.type_ else {
-                return Err(at.fault(world, Wrong::Entries(EntriesWrong::NotAFunction)));
-            };
-            let checker = &world.world;
-            let asked = checker.asked_at(at.scope, written.sort_at(None, None));
-            let kind = luminus_checker::kind_of(asked, type_.kind, checker).await?;
-            let callee = callee_of_kind(kind);
-            applied(
-                (at, acting),
-                (called, entries, 0),
-                (callee, One::ByPlace),
-                world,
-            )
-            .await
+    Ok(entries)
+}
+
+/// Whether a call writes two entries.
+fn two_entries(entries: Children<'_>) -> bool {
+    entries.count() == 2
+}
+
+/// `callee`, written at the scope of `at`, applied over the binders of its
+/// type, which the `entries` fill.
+#[waits]
+fn call_written<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (callee, entries): (Term, Array<Node>),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let called = called(at, callee, world).await?;
+    let Some(type_) = called.type_ else {
+        return Err(at.fault(world, Wrong::Entries(EntriesWrong::NotAFunction)));
+    };
+    let checker = &world.world;
+    let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
+    let kind = luminus_checker::kind_of(asked, type_.kind, checker).await?;
+    applied(
+        (at, acting),
+        (called, entries, 0),
+        (callee_of_kind(kind), One::ByPlace),
+        world,
+    )
+    .await
+}
+
+/// What stands before a step that a field or a constructor is written
+/// after.
+#[derive(Clone, Copy)]
+enum Before {
+    /// A type, by its value.
+    Type(Value),
+    /// A value.
+    Value,
+}
+
+/// What `term`, written at the scope of `at`, is to a step after it: a
+/// type, where its type is a sort; a former not applied, written as its
+/// type at every parameter left out; else a value. The term the step
+/// takes, and what it is.
+#[waits]
+fn before_step<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    term: Term,
+    world: &'w Elaborating<'b>,
+) -> Result<(Term, Before), Refusal> {
+    let checker = &world.world;
+    let asked = checker.asked_at(at.scope, term);
+    let typed = ask(checker.infer(asked)).await?;
+    let type_ = checker.type_found(typed);
+    if is_sort_at(asked, type_, checker).await? {
+        let value = value_at(asked, term, checker).await?;
+        return Ok((term, Before::Type(value)));
+    }
+    let Some(callee) = callee_type(asked, type_, checker).await? else {
+        return Ok((term, Before::Value));
+    };
+    let value = value_at(asked, term, checker).await?;
+    let former = type_former(asked, value, checker).await?;
+    if !former.is_some_and(|former| is_former(former, world)) {
+        return Ok((term, Before::Value));
+    }
+    let called = Called {
+        term,
+        type_: Some(callee),
+    };
+    let entries = Array::new();
+    let type_term = applied(
+        (at, acting),
+        (called, entries, 0),
+        (Callee::Erased, One::ByPlace),
+        world,
+    )
+    .await?;
+    let asked = checker.asked_at(at.scope, type_term);
+    let value = value_at(asked, type_term, checker).await?;
+    Ok((type_term, Before::Type(value)))
+}
+
+/// Whether `global` is the former of a `type`.
+fn is_former(global: luminus_checker::Global, world: &Elaborating<'_>) -> bool {
+    match world.world.imported_block(global.source) {
+        None => matches!(
+            world.syntax.frame.members[global.member.index()].kind,
+            Laying::Former { .. }
+        ),
+        Some(block) => matches!(
+            block.declaration(global.member),
+            Some(Declaration::Former { .. })
+        ),
+    }
+}
+
+/// The field `name` of `whole`, a value written at the scope of `at`: its
+/// projection, through each some-type that does not leave it out.
+#[waits]
+fn projected<'w, 'b>(
+    at: At<'b>,
+    (whole, name): (Term, Token),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let written = checker.growing();
+    let text = at.statement.token_text(name);
+    let mut whole = whole;
+    loop {
+        let asked = checker.asked_at(at.scope, whole);
+        let typed = ask(checker.infer(asked)).await?;
+        let value = value_at(asked, whole, checker).await?;
+        let fields = match fielded(asked, (value, checker.type_found(typed)), checker).await? {
+            Fielded::Fields(fields) => fields,
+            Fielded::Address => {
+                let wrong = Wrong::Unwritten("a field through an address");
+                return Err(at.fault(world, wrong));
+            }
+            Fielded::Neither => return Err(at.fault_at_token(world, name, Wrong::NoSuchField)),
+        };
+        let (found, count, some) = {
+            let names: Vec<Option<&str>> = fields.names(checker).collect();
+            let found = names.iter().position(|&field| field == Some(text));
+            (found, names.len(), names.last() == Some(&Some("self")))
+        };
+        match (found, some) {
+            (Some(field), _) => return Ok(written.projection(whole, field as u32)),
+            (None, true) => whole = written.projection(whole, count as u32 - 1),
+            (None, false) => return Err(at.fault_at_token(world, name, Wrong::NoSuchField)),
         }
     }
 }
@@ -150,17 +372,60 @@ fn of_an_operation<'b>(at: At<'b>, primary: Node, world: &Elaborating<'b>) -> bo
     }
 }
 
-/// The constructor named `name` of the type expected of the node of `at`,
-/// applied over its binders: its `type`'s parameters left out, then its
-/// fields, which `entries` fill.
+/// The constructor named `name`, or with no name, of the type expected of
+/// the node of `at`, applied over its binders.
 #[waits]
 fn constructed<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (name, entries): (Token, Array<Node>),
+    (name, entries): (Option<Token>, Array<Node>),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let expected = expected(at, world).await?;
-    let (callee, parameters) = constructor_of(at, (name, expected), world).await?;
+    let Some(expected) = expected(at, world).await? else {
+        return Err(at.fault(
+            world,
+            Wrong::Unwritten("a constructor with no type expected"),
+        ));
+    };
+    constructor_applied((at, acting), (name, entries), expected, world).await
+}
+
+/// The constructor named `name`, or with no name, of the type `type_`
+/// written before it as the term `written`, applied over its binders: its
+/// type is required to be the type written, which decides the parameters
+/// it leaves out.
+#[waits]
+fn with_type<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (name, entries): (Option<Token>, Array<Node>),
+    (written, type_): (Term, Value),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let term = constructor_applied((at, acting), (name, entries), type_, world).await?;
+    let checker = &world.world;
+    let asked = checker.asked_at(at.scope, term);
+    let typed = ask(checker.infer(asked)).await?;
+    let stated = value_at(checker.asked_at(at.scope, written), written, checker).await?;
+    let fits = (
+        asked.context(),
+        checker.type_found(typed),
+        stated,
+        Comparison::Fits,
+    );
+    require(checker.converts(asked, fits), &[], ()).await;
+    Ok(term)
+}
+
+/// The constructor named `name`, or with no name, of the `type` at the
+/// head of `type_`, applied over its binders: its `type`'s parameters left
+/// out, then its fields, which `entries` fill.
+#[waits]
+fn constructor_applied<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (name, entries): (Option<Token>, Array<Node>),
+    type_: Value,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let (callee, parameters) = constructor_of(at, (name, type_), world).await?;
     let called = called(at, callee, world).await?;
     let callee = built(at, (called, entries), world).await?;
     applied(
@@ -179,45 +444,44 @@ pub(crate) fn constructor<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let at = at(action, world).await?;
-    let term = constructor_written(at, acting, world).await?;
-    written(at, term, acting, world).await
-}
-
-/// The constructor `.Name` writes, with every entry left out.
-#[waits]
-fn constructor_written<'w, 'b>(
-    at: At<'b>,
-    acting: Acting,
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
     let Expression::Constructor { name } = at.statement.expression(at.node) else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    constructed((at, acting), (name, Array::new()), world).await
+    let term = constructed((at, acting), (Some(name), Array::new()), world).await?;
+    written(at, term, acting, world).await
 }
 
-/// The constructor named `name` of the `type` at the head of `expected`,
-/// read with `Final`: its mention, and how many parameters its `type`
-/// has.
+#[waits]
+pub(crate) fn unnamed_constructor<'w, 'b>(
+    action: Elaborate,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let Expression::UnnamedConstructor { entries } = at.statement.expression(at.node) else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let entries = entries_of(at, entries, world)?;
+    let term = constructed((at, acting), (None, entries), world).await?;
+    written(at, term, acting, world).await
+}
+
+/// The constructor named `name`, or with no name, of the `type` at the
+/// head of `type_`, read with `Final`: its mention, and how many
+/// parameters its `type` has.
 #[waits]
 fn constructor_of<'w, 'b>(
     at: At<'b>,
-    (name, expected): (Token, Option<Value>),
+    (name, type_): (Option<Token>, Value),
     world: &'w Elaborating<'b>,
 ) -> Result<(Term, u32), Refusal> {
     let checker = &world.world;
     let written = checker.growing();
-    let Some(expected) = expected else {
-        return Err(at.fault(
-            world,
-            Wrong::Unwritten("a constructor with no type expected"),
-        ));
-    };
     let asked = checker.asked_at(at.scope, written.sort_at(None, None));
-    let Some(former) = type_former(asked, expected, checker).await? else {
+    let Some(former) = type_former(asked, type_, checker).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
     };
-    let (mention, parameters, _) = constructor_in(at, (former, Some(name)), world)?;
+    let (mention, parameters, _) = constructor_in(at, (former, name), world)?;
     Ok((mention, parameters))
 }
 

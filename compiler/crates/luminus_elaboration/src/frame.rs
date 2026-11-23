@@ -42,7 +42,7 @@ pub struct Frame {
     /// The member each statement names: its definition or its former.
     named: Map<u32, Member>,
     /// The constructors of each former of the block, by name; the one
-    /// with no name, by none.
+    /// with no name by none.
     constructors: Map<Member, Map<Option<Box<str>>, Member>>,
 }
 
@@ -345,12 +345,10 @@ impl Frame {
         self.named.get(&statement).copied()
     }
 
-    /// The constructor of `former`, a `type` of the block, named `name`;
-    /// with none, the one that has no name.
+    /// The constructor of `former`, a `type` of the block, named `name`,
+    /// or with no name where `name` is none.
     pub fn constructor(&self, former: Member, name: Option<&str>) -> Option<Member> {
-        self.constructors
-            .get(&former)?
-            .get(&name.map(Box::from))
-            .copied()
+        let constructors = self.constructors.get(&former)?;
+        constructors.get(&name.map(Box::from)).copied()
     }
 }
