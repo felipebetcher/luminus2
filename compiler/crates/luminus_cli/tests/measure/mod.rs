@@ -69,8 +69,8 @@ pub fn take(arguments: &mut Vec<String>) -> Result<Option<Measure>, String> {
     }
 }
 
-/// Measures the library and the programs the filters name, each on a
-/// thread of its own, the library first: it is the longest.
+/// Measures the library and the programs the filters name, over the
+/// threads of the run, the library first: it is the longest.
 pub fn run(filters: &[String], measure: &Measure) -> ExitCode {
     let library = filters.is_empty()
         || filters

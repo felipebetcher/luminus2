@@ -124,31 +124,37 @@ def footprint_bytes(pid):
 def run(binary, filter_, asked, cap, seconds):
     """Runs the net on one filter: its lines, the highest memory seen, why
     it was stopped (None where it ended), and what it wrote where it
-    failed."""
+    failed. Its process and its file of lines go with it, however the
+    script ends."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
     environment = dict(os.environ, LUMINUS_THREADS="2")
-    with tempfile.TemporaryFile(mode="w+") as errors:
-        process = subprocess.Popen([binary, "net=measure", f"measure={lines_path}", *asked, filter_],
-                                   cwd=COMPILER, env=environment, stdout=subprocess.DEVNULL,
-                                   stderr=errors)
-        started, highest, stopped = time.monotonic(), 0, None
-        while process.poll() is None:
-            highest = max(highest, footprint_bytes(process.pid))
-            if highest > cap:
-                stopped = f"past {cap / (1 << 30):g} GB"
-            elif time.monotonic() - started > seconds:
-                stopped = f"past {seconds} s"
-            if stopped:
-                process.kill()
-                process.wait()
-                break
-            time.sleep(0.1)
-        errors.seek(0)
-        failed = errors.read() if process.returncode not in (0, None) and not stopped else ""
-    with open(lines_path, encoding="utf-8", errors="replace") as written:
-        lines = written.read().splitlines()
-    os.unlink(lines_path)
+    try:
+        with tempfile.TemporaryFile(mode="w+") as errors:
+            process = subprocess.Popen(
+                [binary, "net=measure", f"measure={lines_path}", *asked, filter_],
+                cwd=COMPILER, env=environment, stdout=subprocess.DEVNULL, stderr=errors)
+            started, highest, stopped = time.monotonic(), 0, None
+            try:
+                while process.poll() is None:
+                    highest = max(highest, footprint_bytes(process.pid))
+                    if highest > cap:
+                        stopped = f"past {cap / (1 << 30):g} GB"
+                    elif time.monotonic() - started > seconds:
+                        stopped = f"past {seconds} s"
+                    if stopped:
+                        break
+                    time.sleep(0.1)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+            errors.seek(0)
+            failed = errors.read() if process.returncode != 0 and not stopped else ""
+        with open(lines_path, encoding="utf-8", errors="replace") as written:
+            lines = written.read().splitlines()
+    finally:
+        os.unlink(lines_path)
     return lines, highest, stopped, failed
 
 
