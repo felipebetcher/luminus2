@@ -419,11 +419,11 @@ order for an attempt of the engine's own order, and is a value its
 waiter reads.
 
 
-from: a set that many rules add to. A settled group with no item left
-freezes such a fact, at what was told of it or else the value it starts
-from (`held_whole`), where a task inside it waits to read it (`Final`)
-and the fact is told on the group's line to its frame, and gives each
-such reader that value. The proofs hold for any starting value; the
+from: a set that many rules add to. A barrier with no item left inside
+it freezes every such fact its tasks wait to read (`Final`), all at once,
+each by the innermost group on the reader's line, but rounds, told the
+fact on its line to its frame, at what was told of it or else the value
+it starts from (`held_whole`), and gives each reader that value. The proofs hold for any starting value; the
 join's identity is the one that makes a fact nothing told read as one
 told it, and the Rust engine checks that law on the values it meets. A write that then moves what the group sees of the
 fact, a tell or a kept group's join, leaves the fault as the only step

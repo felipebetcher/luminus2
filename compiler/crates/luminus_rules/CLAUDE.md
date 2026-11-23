@@ -19,8 +19,7 @@ What a feature is written against, and all it sees of the engine:
   which decides the value a hole is settled at: a language declares one
   with `equation`)
   and `Fact` (what it holds, and where it is read
-  whole, the value it starts from, and its order, by which a space
-  freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
+  whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins, when it is final and whether it holds a hole, given the
   language's shared state: a fact's value may be a handle to what is
   interned there by its content.
@@ -29,11 +28,15 @@ What a feature is written against, and all it sees of the engine:
   and in each space inside it, a value posted there or in a space around
   running no more; in place where it can, apart where it waits; a
   refusal of it is a conflict), `any_filled` (goes on once one of several
-  holes has a head, and says none), `hole` (made with what its maker
+  holes has a head, and says none; it names one at least), `as_it_is`
+  (a hole's value now, or none, for the unifier alone, which tells only
+  what every later filling keeps), `hole` (made with what its maker
   says it is, its description, which `description` reads, and which
   lives and dies with the hole), `at_least`, `final_value`,
   `settled_value` (the value a hole is settled at, the same in every
-  order),
+  order, or none where nothing is left to give it one: it takes what
+  acts; it, `as_it_is` and `any_filled` name a `Hole`, a cell that is
+  one, so none waits on a name),
   `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
   its steps are taken in; a block's question names its try's,
   `Question::order`), and `Tells`, the capability to tell one kind of

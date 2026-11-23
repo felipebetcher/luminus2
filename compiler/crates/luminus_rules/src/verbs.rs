@@ -158,10 +158,18 @@ pub enum Asking {
     /// Go on once any hole watched since the last such ask has a head
     /// (`Verb::Watch`); it says none.
     AnyFilled,
-    /// The value a hole is settled at: once nothing in the space whose
-    /// frame made it can move, the least, by the language's order
-    /// (`Equation::order`), of the values its equations take as one.
-    Settled(crate::Cell),
+    /// The value a hole is settled at: at a barrier with no choice left,
+    /// the least, by the language's order (`Equation::order`), of the
+    /// values its equations take as one; at a barrier with no freeze left
+    /// either, none where it leads to no value. It reads an absence, so it
+    /// takes what acts.
+    Settled(Acting, crate::Hole),
+    /// A hole as it is: the value it leads to now, or none where it is
+    /// open. It steps at once and reads an absence where no barrier is, so
+    /// only an action may make it, and only to tell what every later
+    /// filling keeps: a hole filled after meets what it told as an
+    /// equation (Machine.v `AsItIs`).
+    AsItIs(Acting, crate::Hole),
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
@@ -185,7 +193,7 @@ pub enum Verb {
         uses: Uses,
     },
     /// A hole the next `Asking::AnyFilled` waits on.
-    Watch(crate::Cell),
+    Watch(crate::Hole),
     /// A put begins; the engine replies `Run` or the put's refusal.
     Enter(ScopeChange),
     /// The put's body has answered.

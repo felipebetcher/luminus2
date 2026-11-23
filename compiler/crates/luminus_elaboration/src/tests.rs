@@ -499,7 +499,8 @@ fn scenario_played<'w, 'b>(
             };
             fill(acting, a, checker.solved(Solution::Scoped(first, closed))).await;
             fill(acting, a, checker.solved(Solution::Scoped(second, closed))).await;
-            let settled: Solved = settled_value(a).await;
+            let settled: Option<Solved> = settled_value(acting, a.hole().expect("a hole")).await;
+            let settled = settled.expect("a hole told a value settles at one");
             assert_eq!(checker.solution(settled), Solution::Scoped(with_b, closed));
         }
         Scenario::Equate { apart } => {

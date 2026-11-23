@@ -364,8 +364,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
                 // A settled read is answered by the space that settles the
                 // hole (`freezing.rs`).
-                Verb::Ask(Asking::Settled(hole)) => {
-                    Some(Wait::Fact(self.final_waits(task.space, hole)))
+                Verb::Ask(Asking::Settled(_, hole)) => {
+                    Some(Wait::Fact(self.final_waits(task.space, hole.cell())))
                 }
                 Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
                     Some(waits) => waits
@@ -376,6 +376,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     None => None,
                 },
                 Verb::Open(..) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
+                // A body a trial took answers its attempt only from the
+                // attempt: it waits until the trial is kept, or, failed,
+                // gives it back as it was (Machine.v `answering`).
+                Verb::Close(_) => match task.openings.last() {
+                    Some(Opening::Attempt { space, .. }) if *space != task.space => {
+                        Some(Wait::Answering)
+                    }
+                    _ => None,
+                },
                 _ => None,
             },
         }
@@ -1045,7 +1054,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             } => self.require(id, question, uses, answer),
             Verb::Post { action, uses } => self.post(id, action, uses),
             Verb::Watch(hole) => {
-                self.task_mut(id).watching.push(hole);
+                self.task_mut(id).watching.push(hole.cell());
                 self.stays(id, Reply::Done);
             }
             Verb::Enter(change) => self.enter(id, change),
@@ -1190,7 +1199,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     ) -> bool {
         let scope = self.task(id).context.scope;
         let view = self.names.view_of(scope, uses.levels()).unwrap_or(None);
-        let posted = Fact::Posted(self.names.key(action, view));
+        let run = self.names.key(action, view);
+        self.record_poster(id, space, run);
+        let posted = Fact::Posted(run);
         if self.innermost_holder(space, posted).is_some() {
             return false;
         }
@@ -1261,7 +1272,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.note(id, Event::Force(slot, reading));
                 self.stays(id, Reply::Read(Ok(reading)));
             }
-            Asking::Settled(_) => unreachable!("a settled read waits for its space to answer it"),
+            Asking::Settled(..) => unreachable!("a settled read waits for its space to answer it"),
+            // A hole as it is: the value it leads to now, or none (Machine.v
+            // `AsItIs`). Only an action reads it, and an action's run is no
+            // record.
+            Asking::AsItIs(_, hole) => {
+                let read = match self.lead_hole(self.task(id).space, hole.cell()) {
+                    crate::holes::Lead::Term(value) => Some(value),
+                    crate::holes::Lead::Hole(_) => None,
+                };
+                self.stays(id, Reply::Read(Ok(read)));
+            }
             Asking::AnyFilled => {
                 self.task_mut(id).watching.clear();
                 self.stays(id, Reply::Done);
@@ -1574,14 +1595,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// An attempt of the task opens a space: its body runs in it, at the
     /// next place, and the task as it was waits for it (Machine.v
-    /// `attempted`).
+    /// `attempted`). An attempt of a later stage never steps here: it waits
+    /// as an opener (`waits`), and its frame opens it as a trial
+    /// (`choosing.rs`, `open_trial`).
     fn open(&mut self, id: TaskId, order: luminus_rules::Order) {
         let task = self.task(id);
-        assert_eq!(
-            task.context.stage,
-            Stage::PROPAGATION,
-            "an attempt of a later stage opens a trial, not built yet"
-        );
         let (context, around) = (task.context, task.space);
         let try_ = self.is_block(self.frame_of(around))
             && self.names.open_count(context.open) == 1

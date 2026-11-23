@@ -227,12 +227,13 @@ impl Value for Posted {
 }
 
 impl luminus_rules::Action for Posted {
-    /// Of stage 1 but 60 to 69 (`wide.ml`, `declare`).
+    /// Of stage 1 but 60 to 69, which propagate, and 58 and 59, of stage
+    /// 2 (`wide.ml`, `declare`).
     fn stage(self) -> Stage {
-        if (60..70).contains(&self.kind) {
-            Stage::PROPAGATION
-        } else {
-            Stage(1)
+        match self.kind {
+            60..=69 => Stage::PROPAGATION,
+            58 | 59 => Stage(2),
+            _ => Stage(1),
         }
     }
 }
@@ -447,6 +448,9 @@ enum Waiting {
 #[derive(Clone, Copy)]
 enum Reads {
     Value,
+    /// A hole as it is or settled: its value, or, open, the refusal
+    /// Machine.v gives, whose data is 0.
+    Lead,
     Done,
     Cell,
     Count,
@@ -662,6 +666,8 @@ impl Interpreter<'_> {
                         Ok(Code::of_option(found.map(Code::of)))
                     }
                     (Reads::CodeOf, Reply::Read(Err(refusal))) => Err(Code::of_refusal(refusal)),
+                    (Reads::Lead, Reply::Read(Ok(Some(value)))) => Ok(Code::of(value)),
+                    (Reads::Lead, Reply::Read(Ok(None))) => Err(Code::number(0)),
                     (_, reply) => unreachable!("an ask is answered as it reads: {reply:?}"),
                 };
                 match read {
@@ -686,7 +692,7 @@ impl Interpreter<'_> {
                             otherwise,
                             results,
                         });
-                        Verb::Watch(*hole)
+                        Verb::Watch(hole.hole().expect("the search watches holes"))
                     }
                     None => {
                         self.now = Now::Wait(Waiting::Ask {
@@ -876,11 +882,23 @@ impl Interpreter<'_> {
                     QuestionName::AnyFilled(_) => unreachable!("read above"),
                     QuestionName::Settled(named) => (
                         Asking::Settled(
+                            Acting::raw(),
                             value(read, named)
                                 .hole()
+                                .and_then(Cell::hole)
                                 .expect("the search reads a settled value of a hole"),
                         ),
-                        Reads::Value,
+                        Reads::Lead,
+                    ),
+                    QuestionName::AsItIs(named) => (
+                        Asking::AsItIs(
+                            Acting::raw(),
+                            value(read, named)
+                                .hole()
+                                .and_then(Cell::hole)
+                                .expect("the search reads a hole as it is"),
+                        ),
+                        Reads::Lead,
                     ),
                 };
                 (

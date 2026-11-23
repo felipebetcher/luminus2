@@ -1491,16 +1491,6 @@ fourth stage, `table.rs`, `forms/operators.rs`).
   the order of the statements) could be waited on first alone; the
   general case needs a wait that stays deterministic without a set for
   each subset.
-- **Left: an item runs only once its attempt's body has answered or waits
-  on a total** (`luminus_machine`, `take_space_step`, `body_reads_total`).
-  A rule of the body that reads a binder the table decides with `Final`
-  blocks the body, and the attempt is refused as stuck before the item
-  runs: the rule of actions reads the key argument of a callee that runs
-  (`least(a = x, b = y)` with `decidable: constant DecidableOrder(T) =
-  _`). The same call stands without `constant`, or with an erased callee.
-- **Left: a default of the last stage never runs**: it opens a trial,
-  which the engine does not build ("an attempt of a later stage opens a
-  trial, not built yet"), so `x = 1` with no type is stuck.
 - **Left: a form that waits on a type a later statement fixes is stuck**:
   the checker checks a sequence's statements in order, so `c: Type = y <
   3; z: u8 = y;` waits on the second from inside the first
@@ -1757,10 +1747,8 @@ LVish's freeze after quiescence is its case of one barrier (Kuper et al.,
   choices that do not touch each other at one barrier with the same
   result; they wait for a measure that asks for them.
 
-What it replaces: the exception that a settled group chooses only where
-its body answered or reads a total (`body_reads_total`, Machine.v and
-`choosing.rs`), and the unifier's action for each set of holes it knows
-filled.
+What it replaces in the core: the unifier's action for each set of holes
+it knows filled.
 
 ### What the engine lacks
 
@@ -1790,13 +1778,6 @@ open. No difference between orders means the gaps of B are latent, not
 absent: the programs do not reach them yet.
 
 **Not gaps.**
-- **An attempt of a later stage opens a trial.** The assertion in
-  `task.rs`, `open` ("not built yet"), cannot be reached: `waits` holds a
-  later-stage `Open` as `Wait::Opener`, and the settled frame opens the
-  trial (`least_opener`, `open_trial`), as Machine.v's `attempted` with
-  `Trial`. `w = function () -> Natural { mk() }`, with `mk = function (n:
-  Natural = 0) -> Natural`, takes its default. A default is stuck only
-  where entry 1 holds it back. The assertion's message goes with entry 1.
 - **A body and its waiter share a place.** In both, an attempt's body
   runs at the attempt's name and its waiter goes on at the place after.
   The waiter goes on only once the attempt has ended, kept at the body's
@@ -1809,153 +1790,26 @@ absent: the programs do not reach them yet.
 
 #### A. The barrier
 
-Files: Machine.v (`group_step`, `step_task`, `equating`, the header),
-the search's language and families, `choosing.rs`, `task.rs`,
-`ending.rs`, `freezing.rs`, `holes.rs`, `names.rs`. One session, in
-the order of the entries: each changes Machine.v first, checked by the
-search, then the Rust and the corpus.
+Machine.v, the search and the machine take the barrier of Instants: a
+choice while the body waits, every decision that reads an absence at a
+barrier (a block's try, its space where it has none, a trial), every
+total frozen at one barrier, "not proved" as a settled read answered
+open after every freeze, a wait that goes on at any one hole stable only
+where none can be written from outside, a body answering its attempt only
+from it, and a read of a hole as it is for the unifier
+(`../proof/search/README.md`, the programs C1 to C6, N1, N2, P1, R1 to
+R4). What is left of it:
 
-1. **A choice while the body waits.**
-   - *Design:* a barrier's first decision is the least choice (Instants);
-     `body_reads_total` goes.
-   - *Machine.v:* a frame or a try chooses only once its body has
-     answered or waits on a read of a total; a trial and a block's group
-     choose whatever their body does. The search checks the rule as it
-     stands.
-   - *Rust:* the same (`take_space_step`, `body_reads_total`). A body
-     that reads with `Final` a hole an item decides is refused as stuck.
-   - *Program:* `bare = function () -> Natural { y = 2; .Zero }`, LUS2002
-     at `2` where today stands. In the engine's language: a try whose
-     body reads `?a` with `Final`, and a default of a later stage that
-     tells `?a = 4`.
-   - *Who:* the default of a number or a comparison with no type, the
-     table, every item whose hole a rule reads with `Final`, and the
-     deciders and the token search. Measured on `arithmetic`, `actions`,
-     `operators`, `traits` with the guard taken out of the Rust alone:
-     `lower` (`traits/table.lus`), `bound`, `grouped`, `runs`, `closed`,
-     `shows`, `steps` come to stand, the 16 trait instances of numbers
-     (`addition_of_natural` and the others) go from counted apart to
-     `Unread`, and `asks` reaches the bound (LUS2001, below).
-   - *Rests on:* nothing. *Changes:* the semantics, one rule for every
-     group.
-
-2. **The barrier is the try's.**
-   - *Design:* a barrier runs where the block's try is stable, and takes
-     one decision.
-   - *Machine.v and Rust:* every settled group takes a step of its own,
-     innermost first: an attempt inside a member chooses its items when
-     it alone is settled, beside work elsewhere in the try.
-   - *Program:* two members, the first with a default of stage 7, the
-     second with an item of stage 4: Machine.v chooses each in its own
-     attempt; the design chooses the stage 4 item first.
-   - *Who:* every choice, freeze and refusal of the core.
-   - *Rests on:* 1. *Changes:* the semantics: question Q2.
-
-3. **Every total frozen at one barrier.**
-   - *Design:* decision 2, "the facts read whole and the holes' settled
-     values are frozen, and their readers go on": all of them, at once.
-   - *Machine.v:* one fact a step, the greatest code (`to_freeze`).
-   - *Rust:* one a step, a block's facts first by the word of their form,
-     then holes by place (`freezing_order`). A form interned in the run
-     has a word that follows the order, and a reader of the first may
-     tell the second: its frozen value, or whether the run faults,
-     follows the order.
-   - *Program:* a space whose tasks read whole two facts of one kind, and
-     a reader of the first that tells the second.
-   - *Who:* the block's levels read beside the settled values of holes.
-   - *Rests on:* 2. *Changes:* the semantics; the order among totals
-     goes.
-
-4. **"Not proved" at a barrier.**
-   - *Design:* decision 3: a decider that waits on holes still open
-     answers "not proved".
-   - *Machine.v and Rust:* no such decision. A decider can only wait on
-     each hole with `Final`, and is refused as stuck with the group.
-   - *Program:* a decider of `n < 3` with `n` a hole nothing tells, beside
-     `else` that takes "not proved".
-   - *Who:* every decider, the decided holes (stage 3), a type's one
-     value (stage 2), the token search through them.
-   - *Rests on:* 2. *Changes:* the semantics: a read the barrier answers
-     with "open", one a barrier, the earliest place first; it takes
-     `Acting` (C).
-
-5. **A place that follows the order.**
-   - *Design:* the least choice "by stage, then place"; "a place keeps
-     the order of the text" (Questions and actions).
-   - *Machine.v:* an action runs at the place of its first poster, and
-     the items its run makes stand there (`step_task`, `Check`); an
-     equation stands under the tell that made it, the second of the two
-     that met (`equating`). Which poster is first, and which tell second,
-     follows the order. The search's equation makes no item, so it
-     cannot see this.
-   - *Rust:* the same, and an equation's place is numbered by a counter
-     of every equation made in the run (`names.rs`, `equation_place`;
-     `holes.rs`, `add_equation`).
-   - *Program:* posters at places 5 and 9 post one action whose run
-     makes a default `?a = 1`; a default at 7 tells `?a = 2`. Posted
-     first at 5, `?a` is 1; at 9, 2. In the core, `Unify` posts `Taught`
-     from an equation's run, and the table's items and the defaults are
-     posted from `Elaborate`.
-   - *Rests on:* nothing. *Changes:* the semantics: question Q5.
-
-6. **A body answers its attempt only from the attempt.**
-   - *Design:* a body a trial took answers its group only from the group
-     (Machine.v, trials; `answering`).
-   - *Rust:* `waits` holds back only a block's question and a round's
-     body. `Verb::Close` steps wherever the task stands, and `close`
-     writes the attempt's answer in a space outside the trial, which the
-     trail does not keep: a trial that took the body and fails leaves
-     the answer behind.
-   - *Program:* a frame whose body waits on `?a`; a trial T1 of a default
-     whose body waits; inside it a second default's trial T2 takes the
-     body, tells `?a`, then meets a conflict. Machine.v answers as if T2
-     never ran; the Rust keeps the frame's answer. Found by reading; the
-     corpus holds no such program.
-   - *Who:* every member with two items, once entry 1 lets bodies wait
-     beside them.
-   - *Rests on:* nothing. *Changes:* nothing of Machine.v: the Rust
-     follows it. First of the session, since entry 1 makes it common.
-
-7. **A wait on nothing.** `AnyFilled` with no hole named, or `Settled`
-   of what is no hole: Machine.v waits on nothing and leaves the block
-   undecided; the Rust waits on `Fact::Unmade` or a cell no step tells,
-   and refuses it as stuck. *Changes:* the types: `any_filled` takes a
-   non-empty list and `settled_value` a hole.
-
-8. **A read of a hole as it is.**
-   - *Design:* "a rule that waits on any of several holes reads again on
-     the store as it is, and tells only what is entailed there"; the
-     unifier is the one rule that reads a hole's absence in propagation.
-   - *Machine.v and Rust:* `AnyFilled` wakes, but no read gives a hole's
-     head or "open" without waiting: `Final` waits. So the unifier can
-     only read again the holes it has waited on, which is why it keeps
-     one action for each set of them.
-   - *What Machine.v needs:* a reading of a hole that steps at once with
-     its head or "open", given to an action only, and a language in the
-     search whose rule uses it as the unifier does (every tell entailed
-     by every later filling), so that every order is checked to end
-     alike. The search's `equate` reads no hole today.
-   - *Who:* the unifier (B).
-   - *What the unifier needs of it:*
-     - **Its signature:** `told_now<V: Value>(acting: Acting, hole: Cell)
-       -> Once<Option<V>>`, a verb `Asking::Now(Cell)` answered in place
-       (`Reply::Read`, as `Description`): no step waits on it.
-     - **`Acting`, or narrower:** it takes `Acting`, so a question, whose
-       answer the memory keeps and gives again after the hole is filled,
-       cannot read it. Narrower still, and better than a list of callers
-       in the structure test: the engine hands a capability of its own
-       (`Absence`, made only in `luminus_rules`) to the function of an
-       action whose type declares that it reads absence, and the verb
-       takes it. `Unify` declares it; no other action of the core does.
-       Inside the core the capability is passed only to `is_told`
-       (`rename.rs`).
-     - **What it answers:** what `final_value` of the hole would answer
-       now, the head the hole leads to through the holes it is bound to
-       (`final_seen`, `hole_head`), or none where that read would wait. Not
-       the settled value: the rule writes a hole known told as its mention
-       (`rename.rs`), and freezing reads it settled.
-   - *Rests on:* 9, since a hole told two values that convert is read at
-     the first told. *Changes:* the semantics.
+5. **The place of an equation's run.** A choice made in an action's run
+   stands, at a barrier, under the least place of the run's posters. An
+   equation's run does not yet: Machine.v stands it under the tell that
+   made it, the second of the two that met, and the machine numbers its
+   place by a count of the equations made (`names.rs`,
+   `equation_place`; `holes.rs`, `add_equation`). The least of the tells
+   that met is the same mechanism as the posters'; a name for the
+   equation that follows no order rests on 9. Which stuck space is
+   refused first still reads the raw place of a space opened in a run.
+   *Who:* `Unify` posts `Taught` from an equation's run.
 
 9. **A total order on the values an equation holds equal.**
    - *Design:* decision 2 freezes the holes' settled values: the least of
@@ -1996,8 +1850,13 @@ search, then the Rust and the corpus.
       finds nothing, and the definition is refused where the language
       takes `h2`.
     - *Who:* the hypotheses (stage 6) alone.
-    - *Rests on:* 1, 2. *Changes:* the semantics: question Q11. Last of
+    - *Rests on:* nothing left. *Changes:* the semantics: question Q11. Last of
       the session: no search before the hypotheses needs it.
+
+12a. **The barrier found by a scan.** A barrier's choice, freeze and
+    open read walk every space inside it (`choosing.rs`, `choose`,
+    `freezing.rs`, `answer_open`), and the settled walk finds a space
+    with a step by trying each stable one (E, the settled step).
 
 #### B. The unifier's waiting and pruning
 
@@ -2095,9 +1954,11 @@ search catch it.
       with about 256 uses, and `Head::Hole` is matched in about 26: a
       branch on a hole sees whether it was read yet. *Verdict.* *Type:*
       `node` only on a value read at its weak head.
-    - **An absence read with no `Acting`.** Instants gives absence to
-      actions alone. Entry 4's "open" and entry 8's read take `Acting`,
-      so a question cannot write them.
+    - **A fact read whole read with no `Acting`.** The settled read and
+      the read of a hole as it is take `Acting`; `final_value` of a fact
+      read whole, a total too, does not, since a `FactRef` does not say
+      whether its fact is told or read whole. *Type:* a reference to a
+      fact typed by its law.
     - **The bound follows the memory.** A run's fuel counts the calls it
       begins (`runs.rs`, `FUEL` in `driving.rs`), and the checker's memos
       (`evaluations`, `heads` in `evaluate.rs`, `Filled::get`) skip calls
@@ -2191,38 +2052,37 @@ posted actions. The search checks every change meanwhile.
   it freezes another term.
 - **A premise that asks for itself** (`traits/instance_errors.lus`,
   `asks`) is the core's: the chain of premises becomes questions, and
-  the engine refuses one asked under itself. With entry 1 it reaches the
+  the engine refuses one asked under itself. With choices taken while a
+  body waits it reaches the
   bound.
 - **The class of a sort at a hole** is the checker's: an open class in
   its values.
-- **`Unread`**, which the trait instances of numbers reach once entry 1
-  holds, is the core's.
+- **`Unread`**, which the trait instances of numbers reach once choices
+  run while a body waits, is the core's.
 
 #### What the searches need
 
-| Search | Needs of the engine | Entries |
+| Search | Needs of the engine | Left |
 |---|---|---|
-| tokens (stage 1) | an item whose trial reads decisions with `Final`, and waits where a decider has not answered | 1, 2, 4 |
-| a type's one value (2), decided holes (3) | an item whose trial runs a decider that waits on the holes it read, "not proved" at a barrier | 1, 2, 4 |
-| the table (4) | an item that waits on the head of the slot | 1, 2, 9 |
-| a fact in scope (5) | an item that waits on the arguments the call fixes | 1, 2 |
-| a hypothesis (6) | one candidate to a trial, in the language's order, tried again where a later proposition finds none | 1, 2, 11 |
-| the default (7) | a trial that requires the default | 1 |
-| deciders | "proved" once proved, "not proved" at a barrier | 4 |
+| tokens (stage 1) | an item whose trial reads decisions with `Final`, and waits where a decider has not answered | none |
+| a type's one value (2), decided holes (3) | an item whose trial runs a decider that waits on the holes it read, "not proved" at a barrier | none |
+| the table (4) | an item that waits on the head of the slot | 9 |
+| a fact in scope (5) | an item that waits on the arguments the call fixes | none |
+| a hypothesis (6) | one candidate to a trial, in the language's order, tried again where a later proposition finds none | 11 |
+| the default (7) | a trial that requires the default | none |
+| deciders | "proved" once proved, "not proved" at a barrier | none |
 
 #### The order to build them in
 
 Three sessions, which never touch one semantic file at once:
-1. **The barrier (A):** 6, 1, 2, 3, 5, 7, 4, 9, 8, 10, 11. Machine.v and
-   the search first in each, then the Rust and the corpus. The settled
-   step of E goes with 2, where the barrier is found.
+1. **The barrier (A):** 5, 9, 10, 11, 12a. Machine.v and
+   the search first in each, then the Rust and the corpus.
 2. **The unifier (B):** its pruning only of rigid arguments at once; its
-   waiting once 8 and 9 have landed.
+   waiting once 9 has landed.
 3. **The type holes (C):** from the start, beside A, in `luminus_rules`,
    `luminus_structures`, `luminus_rule`. It touches the checker and the
    core too, so it runs where no session writes forms, and after B's
-   files are its own again. The two absence reads take `Acting` as A
-   writes them.
+   files are its own again.
 
 Then E's other items and D, beside each other (`memory.rs` is D's).
 

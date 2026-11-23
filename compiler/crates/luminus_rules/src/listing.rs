@@ -508,8 +508,6 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The value a fact read whole starts from; none for a fact read as
     /// it is told.
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId>;
-    /// The order in which facts are frozen: by kind, then by form.
-    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering;
     fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
     /// The action that takes apart an equation of two values of a hole,
     /// where the language declares one.
@@ -1215,9 +1213,6 @@ impl<'w> Rules<'w, Kept> for Nothing {
     fn whole(&self, _: TypeId, _: ValueId) -> Option<ValueId> {
         None
     }
-    fn freezing_order(&self, _: (TypeId, ValueId), _: (TypeId, ValueId)) -> Ordering {
-        Ordering::Equal
-    }
     fn holds_a_hole(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w Kept) -> bool {
         false
     }
@@ -1277,9 +1272,6 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     }
     fn whole(&self, _: TypeId, _: ValueId) -> Option<ValueId> {
         None
-    }
-    fn freezing_order(&self, _: (TypeId, ValueId), _: (TypeId, ValueId)) -> Ordering {
-        Ordering::Equal
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w W) -> bool {
         false
@@ -1520,7 +1512,6 @@ trait FactEntry<'w, W>: 'w {
     fn improve(&self, form: ValueId, old: ValueId, new: ValueId, world: &'w W) -> Option<ValueId>;
     fn is_final(&self, form: ValueId, value: ValueId, world: &'w W) -> bool;
     fn whole(&self, form: ValueId) -> Option<ValueId>;
-    fn order(&self, one: ValueId, other: ValueId) -> Ordering;
     fn holds_a_hole(&self, form: ValueId, value: ValueId, world: &'w W) -> bool;
 }
 
@@ -1673,9 +1664,6 @@ impl<'w, W: 'w, F: Fact, R: Joining<W, F> + 'static> FactEntry<'w, W> for FactOf
     fn whole(&self, form: ValueId) -> Option<ValueId> {
         R::whole(F::of(form)).map(Value::id)
     }
-    fn order(&self, one: ValueId, other: ValueId) -> Ordering {
-        F::of(one).cmp(&F::of(other))
-    }
     fn holds_a_hole(&self, form: ValueId, value: ValueId, world: &'w W) -> bool {
         R::holds_a_hole(F::of(form), F::Holds::of(value), world)
     }
@@ -1783,9 +1771,6 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<'w, Whole>
     }
     fn whole(&self, form: ValueId) -> Option<ValueId> {
         self.entry.whole(form)
-    }
-    fn order(&self, one: ValueId, other: ValueId) -> Ordering {
-        self.entry.order(one, other)
     }
     fn holds_a_hole(&self, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
         self.entry.holds_a_hole(form, value, world.as_ref())
@@ -2001,16 +1986,6 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     }
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
         self.fact(fact)?.whole(form)
-    }
-    /// Facts of a kind listed later come first; two of one kind by form.
-    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
-        match (self.of_fact.get(&one.0), self.of_fact.get(&other.0)) {
-            (Some(a), Some(b)) if a == b => self.facts[*a as usize].order(one.1, other.1),
-            (Some(a), Some(b)) => b.cmp(a),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => Ordering::Equal,
-        }
     }
     fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
         self.fact(fact)

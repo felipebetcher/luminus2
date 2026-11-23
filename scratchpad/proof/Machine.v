@@ -97,18 +97,28 @@
      one value: then the hole is bound to the first told, which follows
      the order, and the other is kept only as the equation posted. So the
      values a hole is told only grow, as a fact read whole does, and are
-     read as one: once nothing in the group whose frame made the hole can
-     move, the group answers the read with the least, by the language's
+     read as one: at a barrier with no choice left, the group whose frame
+     made the hole answers the read with the least, by the language's
      order on values (`before`, what a value holds), of the values the
      equations on its line hold equal to the one the hole leads to
      (`settled_value`). It is frozen with the facts read whole: a write
      after that moves it is the same fault of the rules
      (`moved_frozen`). Read so, a hole two orders told two values is
      read alike (the holes' programs S1 to S3).
+   - A code the language reads as `AsItIs` is a read of a hole as it is,
+     which steps at once: the value the hole leads to now, or that it is
+     open. It reads an absence where no barrier is, so the read is no
+     threshold, and only a rule that tells what every later filling keeps
+     may make it: one that tells, from what it read, only what the
+     constraint it decides entails there, so that where the hole is filled
+     after, what it told meets the filling as an equation. The unifier is
+     that rule (solving a pattern, taking apart two rigid heads, pruning a
+     rigid argument). The search runs such a rule, which ends alike in
+     every order, and one that tells what it read, which does not (the
+     holes' programs R1 to R4).
    - A check is a task of its own, beside the rule that made it. A check
-     of a later stage is an item, chosen later by the attempt it was made
-     in (a round's items by the attempt around it, a block's with no try
-     by the block's group).
+     of a later stage is an item, chosen later by the barrier around the
+     group it was made in.
    - An attempt opens a group, named by the place its body starts at. A group
      has its own layer of the store: the join of what was told in it. A
      read joins the layers from Root in, but those a round keeps
@@ -142,34 +152,55 @@
      waited on. Which conflict of a block the log holds first follows the
      order the machine runs in; the log is the same in every run because
      `run` fixes its order.
-   - A group is stable where no task inside it can step and every blocked
-     task inside it waits on a fact made inside its frame (a block's
-     facts are made in its group), on a fact of a block that has left, or
-     on a cell no step can tell (a name). Nothing outside can then move
-     it. A group
-     settles where it is stable and no group inside it is: only settled
-     groups take a step of their own, so those steps are taken innermost
-     first and two of them are never inside one another. A settled group,
-     in this order:
-     1. opens the trial a task of it waits to open, its own or one in a
-        round of it, as it chooses items: the trial opens where the task
-        is, and takes what is there;
-     2. where its body answered `Refused d`, gives it;
+   - A group is stable where no task inside it can step and nothing
+     outside its frame can still wake one: every blocked task inside it
+     waits on a fact made inside its frame (a block's facts are made in
+     its group), on a fact of a block that has left, or on a cell no step
+     can tell; a read that goes on at any one of several holes waits so
+     on each of them. Else it is only suspended (Oz's stable and
+     suspended). Every step but a stable group's is monotone: it reads by
+     a threshold, and tells what is entailed by what it read. A stable
+     group reads absence, so its steps reach one stable state in every
+     order (timed concurrent constraint programming's `unless c next A`,
+     Dedalus's temporal stratification, LVish's freeze after
+     quiescence). A group takes a step where it is stable and no group
+     inside it has one to take, so those steps are taken innermost first
+     and two of them are never inside one another (`settled`). Its own
+     steps read only its own work (`own_step`):
+     1. it opens the trial a task of it waits to open, its own or one in
+        a round of it: the trial opens where the task is, and takes what
+        is there;
+     2. where its body answered `Refused d`, it gives it;
      3. a trial whose body answered is kept, and a round whose answer
         moved starts again;
-     4. once the frame's body has answered, or waits only on a read of a
-        total (a fact read whole, or the value a hole is settled at),
-        chooses its least item (the least stage, then the earliest place
-        in the text): a body that waits so gives nothing more before it,
-        and the read is answered once no choice is left;
-     5. is kept, where its body answered and nothing is open, blocked or
-        left to choose inside it;
-     6. else freezes a fact read whole, below;
-     7. else refuses one stuck group, the earliest in the text among
-        those inside it with nothing open inside (a trial counts whole),
-        or itself where none is open. What that group's tasks waited on
-        goes to the log. This reads an absence, so it comes last, after
-        every item, one group at a time: the last stage, in effect.
+     4. a group whose body answered, with nothing blocked, open or left
+        to choose inside it, is kept.
+     The rest are a barrier's (`barrier_step`): a block's try, or its
+     group where it has none, and a trial, which holds its frame's work
+     under what its opener chose and decides for it until it ends. Each
+     reads an absence, and a barrier takes one of them, the first that
+     applies:
+     1. the least choice inside it (the least stage, then the earliest
+        place in the text; a choice made in an action's run stands at
+        its place in the run under the least place of the run's posters
+        inside the barrier, which only grow while it is open, so not
+        under whichever poster ran it first) runs, whatever the bodies
+        inside it wait on:
+        a choice sees what every earlier one caused, so two choices that
+        each wait on the other's absence never both run;
+     2. else every fact read whole and every hole's settled value a task
+        inside it waits to read is frozen, all at once, and the readers
+        go on (below);
+     3. else the read of a hole's settled value whose hole leads to no
+        value, the earliest in the text inside it, answers that the hole
+        is open: "not proved" to a decider. It comes after the freeze,
+        since the readers a freeze lets go on propagate, and may still
+        give the hole a value; it is the same read as the freeze's, which
+        answers it where the hole has one;
+     4. else the stuck group earliest in the text among those inside it
+        with nothing open inside (a trial counts whole), or itself where
+        none is open, is refused. What that group's tasks waited on goes
+        to the log.
      A block has left once its question has answered: its verdict is its
      leaving, and the verdicts only grow. Its question answers once
      nothing else of the block runs, as a rule's checks run before it
@@ -177,16 +208,18 @@
      blocks read its facts from then on.
    - A fact can be declared read whole (`whole`), with the value it
      starts from: a set that many rules add to, read once it is complete.
-     A `Final` read of it that waits is answered by a step of a settled
-     group: the group freezes, at what it holds, one fact that tasks
-     inside it wait to read whole, and gives each of them that value.
-     What it holds is what was told of the fact, or the value it starts
-     from where nothing was (`held_whole`): the join's identity, so that
-     a tell of it moves nothing. It does so where the fact is told on the
-     group's line to its frame (`made_here`), and no item of the group is
-     left to choose; of several such facts, the greatest code first. A reader that comes later waits for
-     the group to settle again, and gets the same value. Then nothing inside the group can move and
-     no choice is left in it, and, the group being
+     A `Final` read of it that waits is answered at a barrier with no
+     choice left: of the groups on the reader's line inside the barrier,
+     the innermost on whose line to its frame the fact is told
+     (`made_here`) freezes it at what it holds, and gives the reader that
+     value. What it holds is what was told of the fact, or the value it
+     starts from where nothing was (`held_whole`): the join's identity, so
+     that a tell of it moves nothing. Every fact and settled value the
+     barrier's tasks wait to read is frozen at the one barrier, so no
+     order among them shows: a reader of one that tells another is the
+     fault below in every order. A reader that comes later waits for the
+     next barrier, and gets the same value. Then nothing inside the
+     barrier can move and no choice is left in it, and, the barrier being
      stable, nothing outside it can wake a task inside it or tell the
      fact: what it holds of the fact is what every order holds there
      (Kuper, Turon, Krishnaswami and Newton, "Freeze after writing", POPL
@@ -311,6 +344,9 @@ Record group := Group {
   ends : list nat;                      (* where its body ended *)
   frozen : list (nat * nat);            (* each fact read whole it froze, with the value it held *)
   posted : list act;                    (* what was posted in it: it runs once in it and in each group inside *)
+  posters : list (nat * list nat * option nat);
+                                        (* each run posted by a task in it: the run, and the poster's place,
+                                           inside the run the poster stands in where it stands in one *)
 }.
 
 (* What a block's try met, in the log. *)
@@ -352,9 +388,10 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
    answers; as an action, which is posted, runs once in the group it is
    posted in and in each group inside, and keeps no answer; as the read
    whether any of the holes it names is filled, which says none of them;
-   or as the read of the value a hole is settled at, which the group that
-   made it answers once nothing in it can move (`settled_at`). *)
-Inductive role := Question | Action | AnyFilled | Settled.
+   as the read of the value a hole is settled at, which the group that
+   made it answers at a barrier with no choice left (`freeze`); or as the
+   read of a hole as it is: what it leads to now, or that it is open. *)
+Inductive role := Question | Action | AnyFilled | Settled | AsItIs.
 
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -450,6 +487,7 @@ Definition gone (m : machine) (b : nat) : bool := existsb (fun e => Nat.eqb (key
 
 Definition made_of (m : machine) g := match find_group m g with Some h => made h | None => [] end.
 Definition posted_of (m : machine) g := match find_group m g with Some h => posted h | None => [] end.
+Definition posters_of (m : machine) g := match find_group m g with Some h => posters h | None => [] end.
 
 (* Whether [a] is posted in [g] or a group around it: then it runs no
    more in [g]. *)
@@ -546,18 +584,32 @@ Definition set_group (m : machine) (h : group) :=
 Definition made_out (m : machine) g (n : nat) : machine :=
   let m1 := with_groups m (map (fun h => if strictly m (gid h) g
                                          then Group (gid h) (up h) (kind h) (layer h) (filter (fun c => negb (Nat.eqb c n)) (made h))
-                                                    (main h) (ends h) (frozen h) (posted h)
+                                                    (main h) (ends h) (frozen h) (posted h) (posters h)
                                          else h) (groups m)) in
   match find_group m1 g with
   | Some h => if existsb (Nat.eqb n) (made h) then m1
-              else set_group m1 (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h))
+              else set_group m1 (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h) (posters h))
   | None => m1
+  end.
+(* [t], a task of [g], posted the run [r]: kept with [g], joined into
+   the group around where [g] is kept, gone where it is dropped. Its place
+   is kept inside the run it stands in, if any, and the run by its name,
+   since where that run stands follows which of its posters ran it. *)
+Definition poster (m : machine) g (r : nat) (t : task) : machine :=
+  let e := match run_of t with
+           | None => (r, place_of t, None)
+           | Some (r', n) => (r, firstn (length (place_of t) - n) (place_of t), Some r')
+           end in
+  match find_group m g with
+  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (posted h)
+                                 (e :: posters h))
+  | None => m
   end.
 (* [a] posted in [g]: listed there, so it runs no more in [g] nor in a
    group inside it. *)
 Definition posting (m : machine) g (a : act) : machine :=
   match find_group m g with
-  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (a :: posted h))
+  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (a :: posted h) (posters h))
   | None => m
   end.
 (* The hole [t] makes where it stands: in a block's own work, named by
@@ -588,7 +640,7 @@ Definition indexed {A} (l : list A) := combine (seq 0 (length l)) l.
 
 Definition tell_in (m : machine) g (f v : nat) :=
   match find_group m g with
-  | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h) (ends h) (frozen h) (posted h))
+  | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h) (ends h) (frozen h) (posted h) (posters h))
   | None => m
   end.
 
@@ -957,7 +1009,7 @@ Definition told_in (m : machine) g (f v : nat) : option machine :=
 Definition rehomed (m : machine) (g n : list nat) : machine :=
   let into x := if same_path x g then n else x in
   Machine (map (fun t => moved t (into (group_of t))) (tasks m))
-          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (posted h)) (groups m))
+          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h) (ends h) (frozen h) (posted h) (posters h)) (groups m))
           (map (fun e => let '(a, k, t) := e in (a, k, moved t (into (group_of t)))) (awaiting m))
           (map (fun e => let '(h, s, t) := e in (into h, s, moved t (into (group_of t)))) (items m))
           (aside m) (verdicts m) (said m) (steps m).
@@ -1049,7 +1101,8 @@ Definition keep (m : machine) g (v : nat) :=
   | inl m1 =>
       let m2 := match find_group m1 u with
                 | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h)
-                                                (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of m g) ++ posted h))
+                                                (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of m g) ++ posted h)
+                                                (posters_of m g ++ posters h))
                 | None => m1 end in
       let m2 := fold_left (fun m' n => made_out m' u n) (made_of m g) m2 in
       let m3 := rehomed m2 g u in
@@ -1087,7 +1140,7 @@ Definition enter_rule (m : machine) (i : nat) (t : task) (q : nat) (us : list na
           | Some x =>
               let start := Task (rule q) [MainOf at_] v (forces_of t) ((key, Some x) :: open_of t) at_ at_ (stage (declare q)) (run_of t) in
               let m1 := replace m i [] in
-              Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] [] [] :: groups m1)
+              Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] [] [] [] :: groups m1)
                       ((at_, fun r => Ret r, Task (Ret (Ok 0)) (back :: stack t) (scope_of t) (forces_of t) (open_of t)
                                                   (group_of t) (place_of t) (stage_of t) (run_of t)) :: awaiting m1)
                       (items m1) (aside m1) (verdicts m1) (said m1) (steps m1)
@@ -1103,7 +1156,7 @@ Definition again (m : machine) g (q key x y : nat) (start : task) :=
   let begun := Task (prog_of start) (stack start) (scope_of start) (forces_of start) ((key, Some y) :: tl (open_of start))
                     g (place_of start) (stage_of start) (run_of start) in
   let m1 := cleared m g in
-  Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] [] [] :: groups m1) (awaiting m1) (items m1)
+  Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] [] [] [] :: groups m1) (awaiting m1) (items m1)
           (aside m1) (verdicts m1) (said m1) (steps m1).
 
 (* A round whose answer throws its work away: a refusal, or an answer
@@ -1133,7 +1186,7 @@ Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
   | MainOf g :: _ =>
       match find_group m g with
       | Some h =>
-          let h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h) (posted h) in
+          let h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h) (posted h) (posters h) in
           let m1 := set_group (replace m i []) h' in
           (* a round whose answer moves nothing is kept as it answers *)
           match r with
@@ -1192,7 +1245,7 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
             end in
   let at_ := match kd with Trial => 0 :: n | _ => n end in
   Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) (run_of t) :: tasks m2)
-          (Group n g kd [] [] None [] [] [] :: groups m2)
+          (Group n g kd [] [] None [] [] [] [] :: groups m2)
           ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t) (run_of t)) :: awaiting m2)
           (items m2) (aside m2) (verdicts m2) (said m2) (steps m2).
 
@@ -1247,9 +1300,20 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
              none *)
           if existsb (fun x => is_hole x && match hole_head m g x with Some _ => true | None => false end) us
           then Some (replace m i [stays t (k (Ok 0))]) else None
-      (* the read of a settled value is answered by a step of a settled
-         group (`freeze`) *)
+      (* the read of a settled value is answered at a barrier (`freeze`) *)
       | Settled => None
+      (* a hole as it is: the value it leads to now, or, open, a refusal;
+         a value that is no hole is itself *)
+      | AsItIs =>
+          match us with
+          | [x] => if is_hole x
+                   then match resolve (store_at m g) (Of_hole x) with
+                        | At_term v _ _ => Some (replace m i [stays t (k (Ok v))])
+                        | At_hole _ => Some (replace m i [stays t (k (Refused 0))])
+                        end
+                   else Some (replace m i [stays t (k (Ok x))])
+          | _ => None
+          end
       | _ =>
           (* a question of a later stage is not asked, but by its own check *)
           let checking := match stack t with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end in
@@ -1313,6 +1377,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       let item := Task (Ask (Ruled q us) (fun r => Ret r)) [CheckOf q a] (scope_of t) (forces_of t) (open_of t) g
                        (place_of t) (stage_of t)
                        (if posts then Some (act_run action, length (place_of t)) else run_of t) in
+      let m := if posts then poster m g (act_run action) t else m in
       if posts && posted_around m g action then Some (replace m i [goes_on t k])
       else let m0 := if posts then posting m g action else m in
       if Nat.eqb (stage (declare q)) 0 then Some (replace m0 i [goes_on t k; item])
@@ -1369,20 +1434,33 @@ Definition untold (f : nat) : bool := match fact_of_code f with Made c => negb (
 Definition has_left (m : machine) (f : nat) : bool :=
   match fact_of_code f with Owned b _ => gone m b | Made _ => false end.
 
-(* Nothing inside [g] can step, and every task blocked inside it waits on
-   a fact made inside [home], on a fact of a block that has left, on a
-   fact no step can tell, or to open a trial: of a read of entailment,
-   one of the holes it waits on is enough, since it needs them all
-   bound. A group's script must wait only on holes made inside [home].
-   A read, a tell or a script cut short waits on nothing that counts, so
-   no group around it settles: a limit answers
-   nothing there. *)
+(* Whether [t] goes on once any one of the facts it waits on is told: a
+   read whether any of several holes is filled. Every other wait needs
+   all of its facts, as a read of entailment needs every hole it waits on
+   bound. *)
+Definition wakes_on_any (t : task) : bool :=
+  match prog_of t with Ask (Ruled q _) _ => match role_of q with AnyFilled => true | _ => false end | _ => false end.
+
+(* Nothing inside [g] can step, and nothing outside [home] can still wake
+   a task blocked inside it: it waits on a fact made inside [home], on a
+   fact of a block that has left, on a fact no step can tell, or to open
+   a trial. Of a wait that needs every fact it names, one such fact is
+   enough; of a wait that goes on at any one, every one must be such, or
+   a tell outside wakes it, and the group is only suspended (Oz's
+   suspended, not stable). A group's script must wait only on holes made
+   inside [home]. A read, a tell or a script cut short waits on nothing
+   that counts, so no group around it settles: a limit answers nothing
+   there. *)
 Definition stable_in (m : machine) g home : bool :=
   forallb (fun e => let '(i, t) := e in
                     negb (within m (group_of t) g) ||
                     (negb (can_step m i t) &&
                      (opener t || answering t ||
-                      existsb (fun f => untold f || made_inside m home f || has_left m f) (waits_on m t))))
+                      let unwritten f := untold f || made_inside m home f || has_left m f in
+                      match waits_on m t with
+                      | [] => false
+                      | fs => if wakes_on_any t then forallb unwritten fs else existsb unwritten fs
+                      end)))
           (indexed (tasks m)) &&
   (* a group inside whose script waits, on a hole made inside [home] *)
   forallb (fun h => negb (within m (gid h) g) ||
@@ -1405,11 +1483,6 @@ Definition deferring (m : machine) (h : group) : bool :=
   | _, _ => false
   end.
 
-(* Stable, with no stable group inside it but a round that defers. *)
-Definition settled (m : machine) g : bool :=
-  stable m g && forallb (fun h => negb (strictly m (gid h) g) || negb (stable m (gid h)) || deferring m h) (groups m).
-
-
 Fixpoint earlier_place (p p' : list nat) : bool :=
   match p, p' with
   | [], _ :: _ => true
@@ -1417,9 +1490,6 @@ Fixpoint earlier_place (p p' : list nat) : bool :=
   | _, _ => false
   end.
 Definition earlier (p p' : list nat) := earlier_place (rev p) (rev p').
-Definition before_item (a b : item) :=
-  let '(_, s, t) := a in let '(_, s', t') := b in
-  Nat.ltb s s' || (Nat.eqb s s' && earlier (place_of t) (place_of t')).
 Definition least {A} (lt : A -> A -> bool) (l : list A) : option A :=
   fold_left (fun acc x => match acc with Some y => if lt x y then Some x else acc | None => Some x end) l None.
 (* The position of the least of those [ok], by [lt]. *)
@@ -1458,35 +1528,31 @@ Definition waited (m : machine) g : list (nat * met) :=
                      | Some fs, Some b => map (fun f => (b, Waited f)) fs
                      | _, _ => [] end) (filter (fun h => within m (gid h) g) (groups m)).
 
-(* The fact read whole that [t], inside [g], waits to read, where [g] can
-   freeze it: it is told on [g]'s line to its frame; or the hole whose
-   settled value it waits to read, where [g]'s frame made it and [g]'s
-   view leads it to a value. A hole's values only grow, as a fact read
-   whole does: the values its equations hold equal, read once nothing in
-   the group can move (`settled_value`). *)
-Definition reads_whole (m : machine) g (t : task) : option nat :=
+(* The fact read whole that [t], inside [g], waits to read, with the
+   group that freezes it: of the groups on [t]'s line inside [g] but
+   rounds, the innermost on whose line to its frame it is told; or the
+   hole whose settled value [t] waits to read, with the innermost such
+   group on whose line to its frame it was made, where that group's view
+   leads it to a value. A round never freezes: its run may start again.
+   A hole's values only grow, as a fact read whole does: the values its
+   equations hold equal (`settled_value`). *)
+Definition reads_whole (m : machine) g (t : task) : option (list nat * nat) :=
+  let at_ c := option_map (fun y => (y, c))
+                 (List.find (fun y => within m y g && negb (is_round m y) && made_here m y c) (chain m (group_of t))) in
   match prog_of t with
   | Ask (Final f) _ => let c := fact_code f in
-                       match whole c with
-                       | Some _ => if within m (group_of t) g && made_here m g c then Some c else None
-                       | None => None
-                       end
+                       match whole c with Some _ => at_ c | None => None end
   | Ask (Ruled q [x]) _ =>
       match role_of q with
-      | Settled => if is_hole x && within m (group_of t) g && made_here m g (hole_key x)
-                      && match settled_value m g x with Some _ => true | None => false end
-                   then Some (hole_key x) else None
+      | Settled =>
+          if negb (is_hole x) then None else
+          match at_ (hole_key x) with
+          | Some (y, c) => match settled_value m y x with Some _ => Some (y, c) | None => None end
+          | None => None
+          end
       | _ => None
       end
   | _ => None
-  end.
-
-(* Of the facts read whole that tasks inside [g] wait to read, the one [g]
-   freezes first: the greatest code, an order the facts fix. *)
-Definition to_freeze (m : machine) g : option nat :=
-  match flat_map (fun t => match reads_whole m g t with Some c => [c] | None => [] end) (tasks m) with
-  | [] => None
-  | cs => Some (list_max cs)
   end.
 
 (* What [y] holds now of what it froze: a fact read whole, or the value
@@ -1497,51 +1563,100 @@ Definition frozen_now (m : machine) y (f : nat) : option nat :=
   | Owned _ _ => held_whole m y f
   end.
 
-(* [g] freezes [c] at what it holds of it, and every task inside [g] that
-   waits to read [c] reads that value. *)
-Definition answered (m : machine) g (c v : nat) (t : task) : task :=
+(* A task that waits to read [c] whole, inside [y], reads [v]. *)
+Definition answered (m : machine) y (c v : nat) (t : task) : task :=
   match prog_of t with
-  | Ask (Final f) k => if within m (group_of t) g && Nat.eqb (fact_code f) c then stays t (k (Ok v)) else t
+  | Ask (Final f) k => if within m (group_of t) y && Nat.eqb (fact_code f) c then stays t (k (Ok v)) else t
   | Ask (Ruled q [x]) k =>
       match role_of q with
-      | Settled => if within m (group_of t) g && Nat.eqb (hole_key x) c then stays t (k (Ok v)) else t
+      | Settled => if within m (group_of t) y && Nat.eqb (hole_key x) c then stays t (k (Ok v)) else t
       | _ => t
       end
   | _ => t
   end.
-Definition freeze (m : machine) g (c : nat) :=
-  match find_group m g, frozen_now m g c with
+(* [y] freezes [c] at what it holds of it, and every task inside [y]
+   that waits to read [c] reads that value. *)
+Definition freeze (m : machine) (e : list nat * nat) :=
+  let '(y, c) := e in
+  match find_group m y, frozen_now m y c with
   | Some h, Some v =>
-      let m1 := set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h) (posted h)) in
-      with_tasks m1 (map (answered m g c v) (tasks m1))
+      let m1 := if existsb (fun e => Nat.eqb (fst e) c) (frozen h) then m
+                else set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h) (posted h) (posters h)) in
+      with_tasks m1 (map (answered m y c v) (tasks m1))
   | _, _ => m
   end.
 
-(* A read of a total: a fact read whole, or the value a hole is settled
-   at. *)
-Definition reads_total (t : task) : bool :=
+(* Where the run [r] stands at the barrier [g]: at the least of the
+   places of the tasks inside [g] that posted it, each read so where it
+   stands in a run, which only grow while it is open. Which poster ran it
+   first follows the order; the least place among them does not, once
+   nothing inside [g] can move. *)
+Fixpoint run_place (fuel : nat) (m : machine) g (r : nat) : option (list nat) :=
+  match fuel with
+  | 0 => None
+  | S f =>
+      least earlier
+        (flat_map (fun h => if within m (gid h) g
+                            then flat_map (fun e => let '(r', p, o) := e in
+                                                    if Nat.eqb r r' then
+                                                      match o with
+                                                      | None => [p]
+                                                      | Some o => match run_place f m g o with Some q => [p ++ q] | None => [] end
+                                                      end
+                                                    else []) (posters h)
+                            else []) (groups m))
+  end.
+(* Where [t] stands at the barrier [g]: in a run, at its place inside the
+   run, under where the run stands. *)
+Definition item_place (m : machine) g (t : task) : list nat :=
+  match run_of t with
+  | None => place_of t
+  | Some (r, n) =>
+      match run_place (length (place_of t)) m g r with
+      | Some q => firstn (length (place_of t) - n) (place_of t) ++ q
+      | None => place_of t
+      end
+  end.
+Definition before_item_at (m : machine) g (a b : item) :=
+  let '(_, s, t) := a in let '(_, s', t') := b in
+  Nat.ltb s s' || (Nat.eqb s s' && earlier (item_place m g t) (item_place m g t')).
+
+(* [t], inside [g], waits to read the value a hole made inside [g] is
+   settled at, and the hole leads to none: once no choice and no freeze is
+   left, the read answers that it is open, "not proved" to a decider. *)
+Definition reads_open (m : machine) g (t : task) : bool :=
   match prog_of t with
-  | Ask (Final f) _ => match whole (fact_code f) with Some _ => true | None => false end
-  | Ask (Ruled q _) _ => match role_of q with Settled => true | _ => false end
+  | Ask (Ruled q [x]) _ =>
+      match role_of q with
+      | Settled =>
+          is_hole x &&
+          existsb (fun y => within m y g && negb (is_round m y) && made_here m y (hole_key x)
+                            && match settled_value m y x with Some _ => false | None => true end)
+                  (chain m (group_of t))
+      | _ => false
+      end
   | _ => false
   end.
-(* The body of [g] waits only on a read of a total: it can give nothing
-   more before the read is answered, and the read is answered once no
-   choice is left, so the group chooses its items before it. *)
-Definition body_reads_total (m : machine) g : bool :=
-  existsb (fun t => existsb (fun fr => match fr with MainOf g' => same_path g g' | _ => false end) (stack t)
-                    && reads_total t) (tasks m).
 
-(* The step of a settled group: open a trial, choose an item, be kept,
-   freeze a fact read whole, or refuse one stuck group. *)
-Definition group_step (m : machine) g : option machine :=
-  if negb (settled m g) then None else
+(* A barrier: a block's try, or its group where it has none; or a trial,
+   which holds its frame's work under what its opener chose, and decides
+   for it until it ends, so nothing of the frame is decided beside it. *)
+Definition is_barrier (m : machine) g := match kind_of m g with Try _ | Block _ | Trial => true | _ => false end.
+
+(* The step a stable group takes of its own, which reads only its own
+   work: open the trial a task of its attempt waits to open, its own or
+   one in a round of it (the trial opens where the task is, and takes
+   what is there); give its body's refusal; keep a trial whose body
+   answered; start a round again whose answer moved; keep a group whose
+   body answered, with nothing blocked, open or left to choose inside
+   it. *)
+Definition own_step (m : machine) g : option machine :=
   match find_group m g with
   | None => None
   | Some h => if deferring m h then None else
-      let mine e := same_path (attempt_of m (fst (fst e))) g in
       let blocked := existsb (fun t => within m (group_of t) g) (tasks m) in
       let open := existsb (fun x => strictly m (gid x) g) (groups m) in
+      let choices := existsb (fun e => within m (fst (fst e)) g) (items m) in
       match least_at (fun t => same_path (attempt_of m (group_of t)) g && opener t) before_opener (tasks m) with
       | Some i =>
           match nth_error (tasks m) i with
@@ -1549,25 +1664,6 @@ Definition group_step (m : machine) g : option machine :=
           | None => None
           end
       | None =>
-          let or_else (a b : option machine) := match a with Some _ => a | None => b end in
-          (* the last step but a refusal: nothing inside can move, and no
-             choice is left *)
-          let freezing :=
-            if existsb mine (items m) then None else option_map (freeze m g) (to_freeze m g) in
-          let refuse :=
-            or_else freezing
-              (match least (fun a b => earlier a b) (stuck_inside m g) with
-               | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
-               | None => None
-               end) in
-          let choose :=
-            match least_at mine before_item (items m) with
-            | Some j => match nth_error (items m) j with
-                        | Some (_, _, t) => Some (with_items (with_tasks m (t :: tasks m)) (without j (items m)))
-                        | None => None
-                        end
-            | None => None
-            end in
           match main h, kind h with
           | Some (Refused d), _ => Some (ended m g (Some (Gave d)) (Refused d))
           | Some (Ok v), Trial => Some (keep m g v)
@@ -1576,21 +1672,68 @@ Definition group_step (m : machine) g : option machine :=
               | Some y => Some (again m g q key x y start)
               | None => Some (ended m g None (Refused asks_itself))
               end
-          | _, Trial => or_else choose refuse
-          | _, Round _ _ _ _ => None
-          (* a block's group is the frame of a block without a try: it
-             chooses its items, and its question answers once none is left *)
-          | None, Block _ => or_else choose refuse
-          (* a body that waits only on a read of a total gives nothing more
-             before it: the group chooses its items, and freezes once none
-             is left *)
-          | None, (Frame | Try _) => if body_reads_total m g then or_else choose refuse else refuse
-          | Some (Ok v), _ =>
-              or_else choose (if negb (blocked || open) then Some (keep m g v) else refuse)
-          | _, _ => refuse
+          | Some (Ok v), _ => if negb (blocked || open || choices) then Some (keep m g v) else None
+          | None, _ => None
           end
       end
   end.
+
+(* The decision of a block's barrier, settled, the first that applies:
+   the least choice inside it, by stage and then place, runs; else every
+   fact read whole and every hole's settled value its tasks wait to read
+   is frozen, and their readers go on; else the settled read of a hole
+   that leads to no value, the earliest in the text, answers that the hole
+   is open; else the stuck group earliest in the text inside it is
+   refused. Each reads an absence: no choice before
+   it, nothing more to tell, nothing to wake. *)
+Definition barrier_step (m : machine) g : option machine :=
+  let ins e := within m (fst (fst e)) g in
+  match least_at ins (before_item_at m g) (items m) with
+  | Some j => match nth_error (items m) j with
+              | Some (_, _, t) => Some (with_items (with_tasks m (t :: tasks m)) (without j (items m)))
+              | None => None
+              end
+  | None =>
+      match flat_map (fun t => if within m (group_of t) g then match reads_whole m g t with Some e => [e] | None => [] end else [])
+                     (tasks m) with
+      | e :: es => Some (fold_left freeze (e :: es) m)
+      | [] =>
+          match least_at (fun t => within m (group_of t) g && reads_open m g t) before_opener (tasks m) with
+          | Some i =>
+              match nth_error (tasks m) i with
+              | Some t => match prog_of t with
+                          | Ask _ k => Some (replace m i [stays t (k (Refused 0))])
+                          | _ => None
+                          end
+              | None => None
+              end
+          | None =>
+              match least (fun a b => earlier a b) (stuck_inside m g) with
+              | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
+              | None => None
+              end
+          end
+      end
+  end.
+
+(* The step of [g], stable: its own, or, at a barrier, the barrier's
+   decision. *)
+Definition stable_step (m : machine) g : option machine :=
+  match own_step m g with
+  | Some m' => Some m'
+  | None => if is_barrier m g then barrier_step m g else None
+  end.
+Definition ready (m : machine) g : bool :=
+  stable m g && match stable_step m g with Some _ => true | None => false end.
+
+(* A group takes a step where it is stable and no group inside it has one
+   to take: they are taken innermost first, so two are never inside one
+   another, and a barrier decides once nothing inside it can move. *)
+Definition settled (m : machine) g : bool :=
+  stable m g && forallb (fun h => negb (strictly m (gid h) g) || negb (ready m (gid h))) (groups m).
+
+Definition group_step (m : machine) g : option machine :=
+  if negb (settled m g) then None else stable_step m g.
 
 (* ------------------------------------------------------------ running *)
 
@@ -1673,7 +1816,7 @@ Definition conductor (blocks : list nat) (given : list (nat * nat)) (answered : 
   let bs := combine (seq 0 (length asked)) asked in
   Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0
                              None) bs)
-          (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] [] []) bs ++ [Group [] [] Root given [] None [] [] []])
+          (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] [] [] []) bs ++ [Group [] [] Root given [] None [] [] [] []])
           [] [] [] answered [] 0.
 
 End Machine.
