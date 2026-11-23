@@ -392,6 +392,19 @@ the action's steps at its second poster where the other took them at
 its first, so within more steps than a pair of questions takes (up to
 13 in the search's programs, `../proof/search/wide.ml`).
 
+**Question: an equation's task makes names.** Every task stands at a
+place of its own but an equation's: Machine.v puts each at its group's
+name, where the group's body starts too, since an equation makes no
+name. In the core it may: `Equate` requires `Converts`, which posts
+`Unify`, which runs in place on the equation's task and may prune, and a
+hole is named by its place, so a hole an equation prunes and one the
+body or another equation makes there would be one cell. No program of
+the measure makes one (a check that two holes of a live space never
+share a name finds none). Which equations a space holds follows the
+order the values came in, so no place given by the equation can make the
+names the same in every order; the way out is that an equation makes no
+name, as the model says, or a decision of where what it posts runs.
+
 Every requirement is a `require` of a question or a `post` of an
 action, so it has a value the memory, the dedup and the log can name.
 The engine's scope (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
@@ -905,6 +918,26 @@ The section adds four:
     - **Stuck on holes**: `inductive/indices.lus` (`two`) and
       `levels/structures.lus` are refused as stuck on holes of the core,
       with no fault.
+    - **A signature waits on itself through the kind of a function
+      type** (`termination/fuel.lus`, `Tree` and `Fuel`). A constructor's
+      field `function (index: Natural) -> Self` writes no kind, so the
+      checker's rule of a function type finds it from the class of the
+      result (`kind_found`), asked where the block is whole; the class of
+      `Tree` reads the signature of each of its constructors, `Branch`'s
+      among them, whose `Signature` the try tells only once the attempt
+      that asks has ended. The class and the kind are a cycle: the field
+      is `ghost` where the function is erased, and the function is erased
+      where `Tree` is `ghost`. The kernel of today finds such kinds as the
+      least that agree with the classes: one found while the `type` lacks
+      constructors stands at the least so far, and once the type is whole
+      all are found together, up until none rises (`kinds_owed`,
+      `luminus_kernel/src/rules/count.rs`). The core has no counterpart: a
+      member's facts hold no hole, so a kind that waits on the block
+      cannot stand in a signature the block's wholeness waits on. To
+      decide: where such a kind is found (a choice of a later stage taken
+      least first and checked at the block's end, as positivity is, or a
+      fact of the block the signatures may name), and what a reader of
+      the signature sees meanwhile.
 
 **Levels in the store that grows.** A level of a block is a site
 (`luminus_terms/src/levels.rs`).
@@ -1031,21 +1064,44 @@ engine's layers in every answer.
     same hole and pruned it again, without end.
 - **Question: a hole under a binding is no pattern.** The checker binds
   a variable of a sequence with its value, so the values of the scope
-  of a hole written after `a = n` are `[n, n]`: no pattern, and `Unify`
-  waits for ever (`{ a = n; a }`, the result's hole), or, nested,
-  requires itself without end (`{ a = { b = n; b }; a }`). Every
-  statement after a binding meets it. Lean keeps a let-bound variable
-  in a metavariable's context as itself. Here either a hole's mention
-  reads a bound variable of its scope as the variable, and the value
-  only where the hole is read through, or the inversion leaves out a
-  place of the scope whose value is the binding's: the solution then
-  names the variables the value names, which is what the binding is.
-  Decided: the second. The checker reads a bound variable as its value
-  everywhere, so a solution that names the binding's value says what the
-  binding is, and a hole's spine is its variables with no value
+  of a hole written after `a = n` are `[n, n]`: no pattern, and the group
+  is stuck on the hole (`elaboration/bindings.lus`: `typed`, `nested`,
+  `ignored`). Every statement after a binding meets it. Lean keeps a
+  let-bound variable in a metavariable's context as itself. Here either a
+  hole's mention reads a bound variable of its scope as the variable, and
+  the value only where the hole is read through, or the inversion leaves
+  out a place of the scope whose value is the binding's: the solution
+  then names the variables the value names, which is what the binding
+  is. Decided: the second. The checker reads a bound variable as its
+  value everywhere, so a solution that names the binding's value says
+  what the binding is, and a hole's spine is its variables with no value
   (elaboration-zoo applies a fresh meta to the bound variables of its
   context, never the defined ones). The scope of a hole says which of
   its variables are bound with a value.
+  - **Not built: the scope cannot say it yet.** `Equate` compares a
+    hole's two values at the hole's scope: the form's term for `{ a = n;
+    a }`'s result is `a`, the solution the inversion writes is `n`, and
+    they are one only where the scope binds `a` to `n`. So the core's
+    scope must bind a variable with its value exactly where the checker
+    does. The checker does not always: a binding whose value runs a call
+    that is no term is a new value, with none (`syntax.md`, Blocks;
+    `sequences.rs`, `parts.bound`). That is found by checking the value,
+    at the standing the block is checked at, which the form that makes
+    the holes of the statements after it does not know, and a node can be
+    checked at two standings (a definition with no type is inferred where
+    nothing runs, then defined at its own). Ways out, each a decision:
+    the language makes the transparency of a binding a property of its
+    written form, which the form can read; or a
+    hole's scope binds the variable with a value that waits on the
+    checker's verdict on the binding, a head of its own read through once
+    told; or the binding's value is required where its holes are read in
+    place, and a hole's scope is the context of that question.
+  - A prune that kept every place made `nested` grow without end: one
+    hole met with two spines, one at every place once the holes told
+    were read through, was pruned to all its places, a hole equal to the
+    one pruned, met again as it was. A pruning now drops a place or is
+    none (`Pruning::dropping`), and two spines one at every place are the
+    same.
 - **A call on a piece of a variable does not unfold** (`syntax.md`, When
   a definition unfolds): where the argument at a parameter of the list a
   cycle goes down by is a projection or an application of a variable,
