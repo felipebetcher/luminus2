@@ -928,6 +928,9 @@ pub enum Wrong {
     /// A constructor of a `type` of another module, which that module does
     /// not export (`language/syntax.md`, Modules and visibility; LUS1005).
     NotExported,
+    /// A field written that the value it is written after has not
+    /// (`language/memory.md`, Records; LUS2011).
+    NoSuchField,
     /// A mention of a member of the block in work whose signature
     /// failed: what reads it is not checked, and this is no error of its
     /// own (`member_facts.rs`).

@@ -93,6 +93,7 @@ pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
 pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives};
+pub use crate::features::tuples::{Fielded, Fields, fielded};
 pub use crate::features::typing::{
     CalleeType, Compared, builds_erased, callee_default, callee_type, compared_at, is_sort_at,
     kind_of, number_type_at, same_solutions, type_former, typed_alone, value_at,

@@ -1458,11 +1458,19 @@ fn written(shape: Shape) -> (Block, Term) {
                 let to = builder.variable(to);
                 builder.function_type(Kind::Erased, &[(variable, binder(from))], to)
             };
+            // Its fields are named as the language writes the row,
+            // `(to: ..., back: ...)`, so a path reads them by name.
+            let named = |builder: &mut TermBuilder, type_, text| Binder {
+                name: Some(builder.name(text)),
+                ..binder(type_)
+            };
             let to = arrow(&mut builder, given[0], given[1]);
             let to_field = builder.bind();
             let back = arrow(&mut builder, given[1], given[0]);
             let back_field = builder.bind();
-            builder.tuple_type(&[(to_field, binder(to)), (back_field, binder(back))])
+            let to = named(&mut builder, to, "to");
+            let back = named(&mut builder, back, "back");
+            builder.tuple_type(&[(to_field, to), (back_field, back)])
         }
     };
     let binders: Vec<_> = given
