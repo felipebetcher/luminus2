@@ -2,7 +2,8 @@
 """The measure of the elaborator's core (design.md, The measure).
 
     python3 -I scratchpad/kernel-on-machine/measure.py [--cap GB]
-        [--seconds S] [--jobs N] [--seeds A,B] [--keep FILE] [FILTER]...
+        [--seconds S] [--jobs N] [--seeds A,B] [--definitions A,B]
+        [--keep FILE] [FILTER]...
 
 Runs the net `measure` of the programs (`luminus_cli/tests/programs.rs`)
 with `LUMINUS_ELABORATION` set: each program is checked once as written,
@@ -15,7 +16,8 @@ memory and its time. A folder whose process passes either runs again one
 program to a process, and a program that passes it alone is reported
 stopped, with no line. A filter is a folder of tests/ or a program, as
 the net names it; with none, every folder but syntax/, whose programs
-are read and not checked.
+are read and not checked. `--definitions` measures only the blocks that
+define one of the names it gives.
 
 A definition is a statement, by its file and where it begins; one seen
 by several processes (a module of the library) is counted once. Its row
@@ -118,14 +120,15 @@ def footprint_bytes(pid):
     return int(shown.stdout.strip() or 0) * 1024
 
 
-def run(binary, filter_, seeds, cap, seconds):
+def run(binary, filter_, seeds, cap, seconds, definitions):
     """Runs the net on one filter: its lines, the highest memory seen, why
     it was stopped (None where it ended), and what it wrote where it
     failed."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
     environment = dict(os.environ, LUMINUS_ELABORATION=lines_path,
-                       LUMINUS_ELABORATION_SEEDS=",".join(map(str, seeds)), LUMINUS_THREADS="2")
+                       LUMINUS_ELABORATION_SEEDS=",".join(map(str, seeds)), LUMINUS_THREADS="2",
+                       LUMINUS_ELABORATION_DEFINITIONS=definitions)
     with tempfile.TemporaryFile(mode="w+") as errors:
         process = subprocess.Popen([binary, "net=measure", filter_], cwd=COMPILER,
                                    env=environment, stdout=subprocess.DEVNULL, stderr=errors)
@@ -149,7 +152,7 @@ def run(binary, filter_, seeds, cap, seconds):
     return lines, highest, stopped, failed
 
 
-def measure(binary, filters, seeds, cap, seconds, jobs):
+def measure(binary, filters, seeds, cap, seconds, jobs, definitions):
     """Every line of the filters, the programs stopped, each with why, and
     what the runs that failed wrote."""
     units = []
@@ -160,7 +163,7 @@ def measure(binary, filters, seeds, cap, seconds, jobs):
 
     def one(unit):
         filter_, name, program = unit
-        found, highest, why, failed = run(binary, filter_, seeds, cap, seconds)
+        found, highest, why, failed = run(binary, filter_, seeds, cap, seconds, definitions)
         print(f"  {name}: {highest >> 20} MB" + (f", stopped {why}" if why else ""),
               file=sys.stderr, flush=True)
         if why is None:
@@ -333,6 +336,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=2, help="processes at once")
     parser.add_argument("--seeds", default="7,1013",
                         help="the seeds of the orders drawn, apart by commas")
+    parser.add_argument("--definitions", default="",
+                        help="the definitions measured, by name apart by commas; every one where none")
     parser.add_argument("--keep", help="write every line of the measure to this file")
     parser.add_argument("filters", nargs="*")
     arguments = parser.parse_args()
@@ -343,7 +348,7 @@ def main():
     ]
     binary = test_binary()
     lines, stopped, failures = measure(binary, filters, seeds, int(arguments.cap * (1 << 30)),
-                                       arguments.seconds, arguments.jobs)
+                                       arguments.seconds, arguments.jobs, arguments.definitions)
     if arguments.keep:
         with open(arguments.keep, "w", encoding="utf-8") as kept:
             kept.write("\n".join(lines) + "\n")

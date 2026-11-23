@@ -931,6 +931,14 @@ fn check_file(
                 .expect("LUMINUS_ELABORATION_SEEDS holds numbers apart by commas")
         })
         .collect();
+    // The definitions the measure is of, by name apart by commas; with
+    // none, every one.
+    let definitions = std::env::var("LUMINUS_ELABORATION_DEFINITIONS").unwrap_or_default();
+    let definitions: Vec<&str> = definitions
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
     let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
@@ -967,7 +975,12 @@ fn check_file(
                 }
             }
         };
-        if let Some(measure) = &measure {
+        let measured_here = definitions.is_empty()
+            || block
+                .statements
+                .iter()
+                .any(|&index| definitions.contains(&named(index).0.as_str()));
+        if let Some(measure) = measure.as_ref().filter(|_| measured_here) {
             let today = |index: u32| {
                 elaborated
                     .diagnostics
