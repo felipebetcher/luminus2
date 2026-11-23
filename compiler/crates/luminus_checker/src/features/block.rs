@@ -634,11 +634,14 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
     // What its declared type reached is its question's answer again.
     let declared = asked(member, (type_, source), Clock::of_type(member, written));
     let declared_typed = ask(world.infer(declared)).await?;
+    let here = Here::new(world, body_asked).in_run(region().await);
+    let declared_binders = termination::written_binders(here, (source, type_)).await?;
+    let body_binders = termination::written_binders(here, (source, body)).await?;
     termination::member_ends(
         world,
-        (member, source),
-        (type_, declared_typed),
-        (body, body_typed),
+        member,
+        (declared_typed, declared_binders),
+        (body_typed, body_binders),
     )?;
     let type_value = body_asked
         .expected

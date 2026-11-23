@@ -267,6 +267,26 @@ impl<'w, 'b> Reader<'w, 'b> {
         }))
     }
 
+    /// The form of `term`, of `source`, where a hole is read as the term
+    /// it stands for, once it is told: what a rule that reads the form of
+    /// a part, as a call reads whether its function is a mention, reads
+    /// where the part is a hole. The parts of a form read through stand
+    /// under the hole's scope, which is where the part stands only where
+    /// the hole is mentioned in place.
+    #[waits]
+    pub(crate) fn form_through(self, source: Source, term: Term) -> Result<Form<'w, Cell>, Wrong> {
+        let Form::Unknown { unknown, .. } = self.world.source(source).form(term) else {
+            return Ok(self.world.source(source).form(term));
+        };
+        let Solution::Scoped(told, _) = self
+            .world
+            .solution(Solved::of(self.reply(Wanted::Hole(unknown)).await?))
+        else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(self.world.source(Source::Written).form(told))
+    }
+
     /// The value that waits on the hole `cell`, with the values `scope`
     /// of its scope and the eliminations `spine`, opened: the term the
     /// hole stands for read under them, once the hole is told.

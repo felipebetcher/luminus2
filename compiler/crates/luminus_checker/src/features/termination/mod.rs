@@ -375,7 +375,10 @@ fn placed<'w, 'b>(
         Stands::JoinFunction { level, term, order } => {
             ending.add(world, world.standing(typed));
             match order {
-                Some(order) => join_ends(here, level, order.read(world), (term, typed))?,
+                Some(order) => {
+                    let parameters = written_binders(here, (here.asked.source, term)).await?;
+                    join_ends(here, level, order.read(world), (parameters, typed))?;
+                }
                 None => ending.add(world, world.reached_may_not_end()),
             }
         }
@@ -767,8 +770,14 @@ pub(crate) fn called<'w, 'b, 'a>(
         })) => Some(*callee),
         _ => None,
     };
-    // A mention reaches its call last, after what may not end.
-    let (kept, callee) = match world.source(here.asked.source).form(function) {
+    // A mention reaches its call last, after what may not end. A function
+    // that is a hole is the term written there.
+    let form = here
+        .reader()
+        .form_through(here.asked.source, function)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let (kept, callee) = match form {
         Form::Variable(index) if join => (
             reached,
             Callee::Join(world.depth(here.asked.context) - 1 - index),
@@ -831,22 +840,33 @@ fn step(passed: &[Passed], (first, count): (u32, u32), given: u32, own: u32) -> 
     }
 }
 
-/// The binders of the function or function type `term` is as written.
-fn written_binders(world: &World<'_>, (source, term): (Source, Term)) -> u32 {
-    match world.source(source).form(term) {
+/// The binders of the function or function type `term`, of `source`, is
+/// as written, a hole read as the term it stands for.
+#[waits]
+pub(crate) fn written_binders<'w, 'b>(
+    here: Here<'w, 'b>,
+    (source, term): (Source, Term),
+) -> Result<u32, Refusal> {
+    let form = here
+        .reader()
+        .form_through(source, term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    Ok(match form {
         Form::Function { binders, .. } | Form::FunctionType { binders, .. } => binders.len() as u32,
         _ => 0,
-    }
+    })
 }
 
 /// Checks what the declared type and the body of `member`, a definition
-/// of the block in work whose terms are in `source`, reached against what
-/// the block states of how it ends.
+/// of the block in work, reached against what the block states of how it
+/// ends: each with how many binders it is written with
+/// (`written_binders`).
 pub(crate) fn member_ends(
     world: &World<'_>,
-    (member, source): (Member, Source),
-    declared: (Term, Typed),
-    body: (Term, Typed),
+    member: Member,
+    declared: (Typed, u32),
+    body: (Typed, u32),
 ) -> Result<(), Refusal> {
     let refuse = |wrong| world.member_fault(member, wrong);
     let block = world.block;
@@ -859,8 +879,7 @@ pub(crate) fn member_ends(
     if written.defined >= own.closed {
         return Err(refuse(Wrong::Position));
     }
-    for (term, typed) in [declared, body] {
-        let parameters = written_binders(world, (source, term));
+    for (typed, parameters) in [declared, body] {
         world
             .each_call(
                 world.answer(typed).ends.reached,
@@ -904,13 +923,13 @@ pub(crate) fn member_ends(
             return Err(refuse(Wrong::Malformed));
         }
     }
-    if world.may_not_end(world.answer(body.1).ends.reached) && !world.holds_whole(global) {
+    if world.may_not_end(world.answer(body.0).ends.reached) && !world.holds_whole(global) {
         return Err(refuse(Wrong::MayNotEnd));
     }
     // What its value, or its function's result, holds is stated: a
     // stated path is a prefix of each place, with everything below it,
     // or the same path through the same definition.
-    for place in world.places(world.answer(body.1).ends.held) {
+    for place in world.places(world.answer(body.0).ends.held) {
         if !world.place_holds(&place) {
             continue;
         }
@@ -934,17 +953,16 @@ pub(crate) fn member_ends(
 }
 
 /// Checks each call of the join point named at `level`, whose function
-/// is `value`, inside that function: it goes down by the positions of
-/// `order`.
+/// is written with `parameters` binders (`written_binders`), inside that
+/// function: it goes down by the positions of `order`.
 pub(crate) fn join_ends<R: Copy>(
     here: Here<'_, '_, R>,
     level: u32,
     order: &[u32],
-    (value, typed): (Term, Typed),
+    (parameters, typed): (u32, Typed),
 ) -> Result<(), Refusal> {
     let world = here.world;
     let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
-    let parameters = written_binders(world, (here.asked.source, value));
     world
         .each_call(
             world.answer(typed).ends.reached,
