@@ -134,54 +134,49 @@ fn unified<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    loop {
-        match unification(question, told, checker).await? {
-            Unification::Same => return Ok(()),
-            Unification::Again => {}
-            // Both sides have a head once the holes waited on are read
-            // through: the first of them was the flexible one.
-            Unification::Rigid(left, right) => {
-                return unify_rigid(question, (left, right), checker)
-                    .await
-                    .map_err(|refused| placed(told.first().copied(), refused, world));
-            }
-            Unification::Kind { hole, kind } => {
-                fill(hole, checker.solved(Solution::Kind(kind))).await;
-                return Ok(());
-            }
-            Unification::Solve { hole, spine, body } => {
-                let entry = world
-                    .hole(hole)
-                    .ok_or_else(|| conflict(question, Some(hole), world))?;
-                let type_ = match spine {
-                    0 => None,
-                    _ => Some(type_told(entry.type_, world).await?),
-                };
-                let solution = solution_of(hole, (spine, type_, body), world)
-                    .ok_or_else(|| conflict(question, Some(hole), world))?;
-                fill(hole, checker.solved(solution)).await;
-                return Ok(());
-            }
-            Unification::Waits(holes) => {
-                for index in indices(0..holes.read(checker).len()) {
-                    let waits_on = holes.read(checker)[index];
-                    let again = {
-                        let mut more = told.to_vec();
-                        if !more.contains(&waits_on) {
-                            more.push(waits_on);
-                        }
-                        // The holes read through are a set: kept in one
-                        // order, a set reached by two orders of telling
-                        // is one `Again`, read once.
-                        more.sort_by_key(|cell| cell.index());
-                        Again(world.agains.intern((question, waits_on, more.into())))
-                    };
-                    require(again, &[], ()).await;
-                }
-                return Ok(());
-            }
-            Unification::Conflict { hole } => return Err(conflict(question, Some(hole), world)),
+    match unification(question, told, checker).await? {
+        Unification::Same => Ok(()),
+        // Both sides have a head once the holes waited on are read
+        // through: the first of them was the flexible one.
+        Unification::Rigid(left, right) => unify_rigid(question, (left, right), checker)
+            .await
+            .map_err(|refused| placed(told.first().copied(), refused, world)),
+        Unification::Kind { hole, kind } => {
+            fill(hole, checker.solved(Solution::Kind(kind))).await;
+            Ok(())
         }
+        Unification::Solve { hole, spine, body } => {
+            let entry = world
+                .hole(hole)
+                .ok_or_else(|| conflict(question, Some(hole), world))?;
+            let type_ = match spine {
+                0 => None,
+                _ => Some(type_told(entry.type_, world).await?),
+            };
+            let solution = solution_of(hole, (spine, type_, body), world)
+                .ok_or_else(|| conflict(question, Some(hole), world))?;
+            fill(hole, checker.solved(solution)).await;
+            Ok(())
+        }
+        Unification::Waits(holes) => {
+            for index in indices(0..holes.read(checker).len()) {
+                let waits_on = holes.read(checker)[index];
+                let again = {
+                    let mut more = told.to_vec();
+                    if !more.contains(&waits_on) {
+                        more.push(waits_on);
+                    }
+                    // The holes read through are a set: kept in one
+                    // order, a set reached by two orders of telling
+                    // is one `Again`, read once.
+                    more.sort_by_key(|cell| cell.index());
+                    Again(world.agains.intern((question, waits_on, more.into())))
+                };
+                require(again, &[], ()).await;
+            }
+            Ok(())
+        }
+        Unification::Conflict { hole } => Err(conflict(question, Some(hole), world)),
     }
 }
 

@@ -22,7 +22,10 @@
 //! requires as `Unify`, and goes on: it solves nothing itself. A
 //! comparison that tests (`Holes::Wait`) reads the hole's head and waits
 //! until the hole is told (`holes.rs`). Two calls are compared as
-//! written only where neither mentions a hole.
+//! written by a test where either mentions a hole: a value written with
+//! holes waits on them wherever it is read, told or not, so a shortcut
+//! that refused them would unfold every call the elaborator writes, and
+//! one of a recursive definition on a variable without end.
 //!
 //! **Properties.** What a comparison reads of a type it reads as the
 //! reply its rule received (`waiting.rs`): two values are one where
@@ -238,28 +241,52 @@ impl<'w, 'b> Comparing<'w, 'b> {
             depth,
             ..self.reader
         });
+        // A side at a hole is given to `Unify` with the other as it
+        // stands. Two calls of one definition are compared as written
+        // before either is opened, and a side is opened only after, so a
+        // call is not unfolded where it is met with a hole or with a call
+        // of the same definition: for a recursive definition on a
+        // variable, that would not end.
         if self.holes == Holes::Require {
             let reader = comparing.reader;
-            let opened = (
-                reader.weak_head_where(left, Holes::Require).await?,
-                reader.weak_head_where(right, Holes::Require).await?,
-            );
-            let store = reader.store();
-            let at_hole = |value| {
-                matches!(
-                    store.node(value),
-                    Node::Waits {
-                        head: Head::Hole { .. } | Head::KindHole { .. },
-                        ..
-                    }
+            if at_hole(reader, left) || at_hole(reader, right) {
+                let unify = Need::Unify(reader.under((left, right)));
+                return Ok(Some(needs.with(unify, &reader.world.kept)));
+            }
+            let written = comparing
+                .stage(
+                    needs,
+                    rows,
+                    Stage::Written,
+                    depth,
+                    (left, right),
+                    comparison,
                 )
+                .await?;
+            if written.is_some() {
+                return Ok(written);
+            }
+            // A hole met behind a side is given with that side opened to
+            // it, the other as it stands.
+            let opened = reader.weak_head_where(left, Holes::Require).await?;
+            let met = match at_hole(reader, opened) {
+                true => Some((opened, right)),
+                false => {
+                    let opened = reader.weak_head_where(right, Holes::Require).await?;
+                    at_hole(reader, opened).then_some((left, opened))
+                }
             };
-            if at_hole(opened.0) || at_hole(opened.1) {
-                let need = Need::Unify(reader.under((left, right)));
-                return Ok(Some(needs.with(need, &reader.world.kept)));
+            if let Some(pair) = met {
+                let unify = Need::Unify(reader.under(pair));
+                return Ok(Some(needs.with(unify, &reader.world.kept)));
             }
         }
-        for index in 0..STAGES.len() {
+        // Where it requires, the first way was tried above.
+        let first = match self.holes {
+            Holes::Require => 1,
+            Holes::Wait => 0,
+        };
+        for index in first..STAGES.len() {
             // A way that fails gives back none: what it pushed to `needs`
             // is no part of the array the next way extends.
             let same = comparing
@@ -437,6 +464,15 @@ impl<'w, 'b> Comparing<'w, 'b> {
         left: Value,
         right: Value,
     ) -> Result<Option<Array<Need>>, Wrong> {
+        // A test reads each hole at a head through first, so two calls
+        // written with holes are compared as the calls they were told.
+        let (left, right) = match self.holes {
+            Holes::Wait => (
+                self.reader.holes_read(left).await?,
+                self.reader.holes_read(right).await?,
+            ),
+            Holes::Require => (left, right),
+        };
         let store = self.reader.store();
         let (
             Node::Waits {
@@ -451,11 +487,19 @@ impl<'w, 'b> Comparing<'w, 'b> {
         else {
             return Ok(None);
         };
-        // The shortcut never decides a hole (`holes.rs`).
-        let world = self.reader.world;
-        if left_global != right_global || world.mentions_hole(left) || world.mentions_hole(right) {
+        if left_global != right_global {
             return Ok(None);
         }
+        // The shortcut never decides a hole (`holes.rs`): where a side
+        // mentions one, it tests, reading each hole it meets once told.
+        let world = self.reader.world;
+        let comparing = match world.mentions_hole(left) || world.mentions_hole(right) {
+            true => Comparing {
+                holes: Holes::Wait,
+                ..self
+            },
+            false => self,
+        };
         let Some(needs) = self.mentions_one(
             needs,
             left_global,
@@ -465,7 +509,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         else {
             return Ok(None);
         };
-        let same = self
+        let same = comparing
             .spines_same(
                 needs,
                 rows,
@@ -1562,4 +1606,15 @@ fn branches_read(
     }
     read.sort_unstable();
     read
+}
+
+/// Whether `value` waits on a hole at its head.
+fn at_hole(reader: Reader<'_, '_>, value: Value) -> bool {
+    matches!(
+        reader.store().node(value),
+        Node::Waits {
+            head: Head::Hole { .. } | Head::KindHole { .. },
+            ..
+        }
+    )
 }
