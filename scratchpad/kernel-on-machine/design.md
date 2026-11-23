@@ -1385,7 +1385,11 @@ kernel of today:
          waits (the call posts its result's fit before its arguments are
          checked); a hole's spine holds the variables bound with no
          value; `Elaborate(hole)` for each node; `ElaborateMember`; the
-         tables of the core go.
+         tables of the core go. And the cause of `termination/fuel.lus`:
+         with the core's holes the checker unfolds `spend` past a fuel
+         that is not known, and its memory grows faster than its steps,
+         where the kernel of today unfolds no such call. The rule the
+         kernel has and the checker lacks is found and written once.
       3. **The measure**, beside the first: one script; each program run
          in two or three orders drawn, and the verdict, the fault and the
          terms compared; a bound of steps that refuses where the run had
