@@ -1497,7 +1497,8 @@ fourth stage, `table.rs`, `forms/operators.rs`).
   3; z: u8 = y;` waits on the second from inside the first
   (`operators/orders_waiting.lus`).
 - **Left: a premise that asks for itself** is no LUS2001 yet: the chain
-  of premises is no question, and it runs to the bound.
+  of premises is no question; `traits/instance_errors.lus`, `asks`, ends
+  with its binder left open.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
