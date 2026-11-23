@@ -172,7 +172,8 @@ impl CoreSaid {
 /// the run whose fault names the member. Its place is the node of the
 /// hole its term mentions; else of the innermost question of a hole that
 /// stands for a node that the conflict was met under; else of the hole of
-/// the equation it was met in.
+/// the equation it was met in; a field that is not positive, at the
+/// field.
 fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     refusal: Refusal,
     member: Option<Member>,
@@ -229,13 +230,38 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
                     .find_map(|question| world.node_of_equation(question))
             })
     };
+    let at_field = || match (fault.wrong, fault.member) {
+        (Wrong::NotPositive { field }, Some(member)) => field_node(world, member, field),
+        _ => None,
+    };
     let bytes = at_hole
         .or_else(under)
+        .or_else(at_field)
         .map(|(statement, node)| world.syntax().statements[statement as usize].node_bytes(node));
     CoreSaid::Refused {
         wrong: wrong_name(fault.wrong),
         bytes,
     }
+}
+
+/// The node of the field at `field` among the fields of the constructor
+/// `member`, or of its result where none is given.
+fn field_node(
+    world: &Elaborating<'_>,
+    member: Member,
+    field: Option<u32>,
+) -> Option<(u32, luminus_syntax::Node)> {
+    let laid = world.syntax().frame.members.get(member.index())?;
+    let Laying::Constructor { node, .. } = laid.kind else {
+        return None;
+    };
+    let statement = world.syntax().statements[laid.statement as usize];
+    let declared = statement.constructor(node);
+    let at = match field {
+        Some(field) => declared.fields.into_iter().flatten().nth(field as usize)?,
+        None => declared.result.unwrap_or(node),
+    };
+    Some((laid.statement, at))
 }
 
 /// The name of what was wrong, with no value it holds.

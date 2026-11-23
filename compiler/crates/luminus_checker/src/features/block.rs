@@ -34,7 +34,7 @@ use crate::features::answers::{Hold, Parts, Stands, hold_of, place};
 use crate::features::declarations::Shape;
 use crate::features::known::StatedKnown;
 use crate::features::levels::FieldsFit;
-use crate::features::properties::positivity::Constructed;
+use crate::features::properties::positivity::{Constructed, Positive};
 use crate::features::properties::stated::Stated;
 use crate::features::{Here, actions, computed, sort_level, termination};
 use crate::table::{self, LevelsTold, Table, ToldSet};
@@ -248,7 +248,8 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
 }
 
 /// What a block asks once its members stand, of the members that stood:
-/// that no instance binder grows around a cycle, that each copy the block
+/// that the `type`s being declared stand in each constructor only
+/// positively, that no instance binder grows around a cycle, that each copy the block
 /// reaches stands, and that each member that states a name the rules know
 /// has its shape. Each block's rule asks it, then reads its levels whole
 /// (`settle`).
@@ -284,6 +285,11 @@ impl World<'_> {
 pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> Result<(), Refusal> {
     let count = world.stood.get(question.0).len();
     let member_at = move |index: usize| world.stood.get(question.0)[index];
+    // The `type`s being declared stand in each constructor that stood only
+    // positively (`positivity.rs`), read where every body is told.
+    for index in indices(0..count) {
+        ask(Positive(member_at(index))).await?;
+    }
     // No instance binder grows around a cycle (`termination/instances.rs`).
     let mut bodies = Array::new();
     for index in indices(0..count) {

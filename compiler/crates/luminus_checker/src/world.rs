@@ -735,9 +735,11 @@ pub enum Wrong {
     /// A type given for a marked sort whose class the sort does not
     /// select (LUS2019, `language/theory.md`, The class).
     NotOfSort,
-    /// A `type` being declared that stands in a field where it may not
-    /// (LUS5004, `language/syntax.md`, Inductive types, Positivity).
-    NotPositive,
+    /// A `type` being declared that stands in a field where it may not:
+    /// the field, by its place among the constructor's fields, or none
+    /// where it stands in an index of the result (LUS5004,
+    /// `language/syntax.md`, Inductive types, Positivity).
+    NotPositive { field: Option<u32> },
     /// A mention of a member of its own cycle that is no call smaller
     /// by the lists the block states, or of a member whose cycle closes
     /// after its own; a call of a join point inside its function that is

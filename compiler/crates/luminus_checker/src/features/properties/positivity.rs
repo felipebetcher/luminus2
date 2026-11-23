@@ -1,6 +1,7 @@
 //! Where the `type`s being declared may stand in a field
 //! (`language/syntax.md`, Inductive types, Positivity), as the walk of
-//! the field's type reads it (`mod.rs`), and what the block asks of each
+//! the field's type reads it (`mod.rs`); what the block asks at its end of
+//! each constructor that stood (`Positive`), and what it asks of each
 //! constructor it declares (`Constructed`).
 //!
 //! The types being declared are the `type`s of the block in work, the
@@ -30,7 +31,7 @@ use luminus_rules::{
     Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, rule, waits,
 };
 use luminus_structures::Handle;
-use luminus_terms::{Class, Declaration, Form, Judgment, Polarity};
+use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
 
 use super::class::{Answer, TypeClass};
 use super::{Next, Parts, Properties, Property, Shape, Walk};
@@ -113,10 +114,8 @@ impl<'w> Walk<'w, '_> {
     }
 }
 
-/// What the block asks of a constructor it declares: that the `type`s
-/// being declared stand in its fields only positively and in none of the
-/// indices of its result, and that its fields fit the class its `type`
-/// states: the declaration `Declare` checks.
+/// What the block asks of a constructor it declares: that its fields fit
+/// the class its `type` states: the declaration `Declare` checks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Constructed(pub(crate) Handle<Declaring>);
 
@@ -137,6 +136,33 @@ impl Question for Constructed {
     }
 }
 
+/// What the block asks at its end of a member that stood, where it is a
+/// constructor: that the
+/// `type`s being declared stand in its fields only positively and in none
+/// of the indices of its result. The types being declared are read where
+/// the block is whole, a definition through its body, so it is asked once
+/// every definition of the block is told: in a constructor's declaration
+/// it would read a body of its own cycle before the body is written.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Positive(pub(crate) Member);
+
+impl luminus_rules::Value for Positive {
+    fn id(self) -> ValueId {
+        (self.0.index() as u32).id()
+    }
+    fn of(id: ValueId) -> Positive {
+        Positive(Member::of_index(u32::of(id) as usize))
+    }
+}
+
+impl Question for Positive {
+    type Answer = ();
+    type Owner = Properties;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
 /// A field of a constructor: the term of its type, its value read in
 /// the context of the binders before it, and its mark.
 #[derive(Clone, Copy, Debug)]
@@ -149,12 +175,56 @@ struct Field {
     mark: Option<Class>,
 }
 
+/// A constructor read: its declared type, where it is read, the declared
+/// type of its `type` and the count of its parameters; its parameters,
+/// its fields and its result, each read under the binders before it.
+#[derive(Clone, Copy, Debug)]
+struct ConstructorRead {
+    type_: luminus_terms::Term,
+    source: Source,
+    clock: Clock,
+    former: (Source, luminus_terms::Term),
+    parameters: u32,
+    bound: Array<Field>,
+    fields: Array<Field>,
+    result: Value,
+    budget: Budget,
+}
+
+impl ConstructorRead {
+    /// The question of `term`, a term of the constructor `member`.
+    fn at(&self, member: Member, term: luminus_terms::Term) -> Asked {
+        Asked {
+            term,
+            source: self.source,
+            context: Context::EMPTY,
+            expected: None,
+            member,
+            clock: self.clock,
+            standing: crate::world::Standing::Erased,
+            body: None,
+        }
+    }
+
+    fn reader<'w, 'b>(&self, world: &'w World<'b>) -> Reader<'w, 'b, ()> {
+        Reader {
+            world,
+            region: (),
+            clock: self.clock,
+            refinements: Refinements::NONE,
+            context: Context::EMPTY,
+            depth: 0,
+        }
+    }
+}
+
+/// The constructor `member`, of `declaration` in `source`, read.
 #[rule]
-pub(crate) fn constructed<'w, 'b>(
-    question: Constructed,
+fn constructor_read<'w, 'b>(
+    member: Member,
+    (declaration, source): (Declaration, Source),
     world: &'w World<'b>,
-) -> Result<(), Refusal> {
-    let (member, declaration, source) = *world.declarings.get(question.0);
+) -> Result<ConstructorRead, Refusal> {
     let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
     let (Declaration::Constructor { type_, former, .. }, Some(written)) =
@@ -186,58 +256,43 @@ pub(crate) fn constructed<'w, 'b>(
         declared: member.index() as u32,
         position: written.declared,
     };
-    let at = move |term| Asked {
-        term,
+    let mut read = ConstructorRead {
+        type_,
         source,
-        context: Context::EMPTY,
-        expected: None,
-        member,
         clock,
-        standing: crate::world::Standing::Erased,
-        body: None,
+        former: (former_source, former_type),
+        parameters,
+        bound: Array::new(),
+        fields: Array::new(),
+        result: world.store.variable(0),
+        budget: Budget::new(),
     };
-    let reader = Reader {
-        world,
-        region: (),
-        clock,
-        refinements: Refinements::NONE,
-        context: Context::EMPTY,
-        depth: 0,
-    };
-    let refuse = move |term, wrong| world.fault(at(term), wrong);
+    let reader = read.reader(world);
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
         root.begin(fields_of(reader.in_run(region), (source, type_)))
     };
-    let (budget, fields, parameters_bound, result) = {
-        let (budget, read) = driven(Some(at(type_)), Budget::new(), step, world).await?;
-        let (fields, result) = read.map_err(|wrong| refuse(type_, wrong))?;
-        let bound = (parameters as usize).min(fields.len());
-        let parameters_bound = Array::of(fields[..bound].iter().copied(), world);
-        let fields = Array::of(fields[bound..].iter().copied(), world);
-        (budget, fields, parameters_bound, result)
-    };
-    for at_field in indices(0..fields.len()) {
-        let field = fields.read(world)[at_field];
-        let positive = ask(world.property(
-            Property::Positive,
-            field.type_,
-            field.context,
-            world.whole_clock(),
-        ))
-        .await
-        .map_err(|refusal| world.placed(at(field.term), refusal))?;
-        if positive.0 == 0 {
-            return Err(refuse(field.term, Wrong::NotPositive));
-        }
-    }
-    // An index is compared and never held.
-    let walk = Walk::new(
+    let (budget, fields_read) =
+        driven(Some(read.at(member, type_)), Budget::new(), step, world).await?;
+    let (fields, result) =
+        fields_read.map_err(|wrong| world.fault(read.at(member, type_), wrong))?;
+    let bound = (parameters as usize).min(fields.len());
+    read.bound = Array::of(fields[..bound].iter().copied(), world);
+    read.fields = Array::of(fields[bound..].iter().copied(), world);
+    read.result = result;
+    read.budget = budget;
+    Ok(read)
+}
+
+/// The walk of `property` from the result of the constructor `read`.
+fn result_walk<'w, 'b>(read: &ConstructorRead, world: &'w World<'b>) -> Walk<'w, 'b, ()> {
+    Walk::new(
         world,
         super::PropertyAsked {
             property: Property::Positive,
-            type_: result,
-            context: fields
+            type_: read.result,
+            context: read
+                .fields
                 .read(world)
                 .last()
                 .map_or(Context::EMPTY, |field| field.context),
@@ -247,35 +302,43 @@ pub(crate) fn constructed<'w, 'b>(
             inside: None,
             matching: super::Matching::NONE,
         },
-    );
+    )
+}
+
+#[rule]
+pub(crate) fn constructed<'w, 'b>(
+    question: Constructed,
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
+    let (member, declaration, source) = *world.declarings.get(question.0);
+    let read = constructor_read(member, (declaration, source), world).await?;
+    let (type_, fields, parameters) = (read.type_, read.fields, read.parameters);
+    let refuse = move |term, wrong| world.fault(read.at(member, term), wrong);
+    let reader = read.reader(world);
+    let former = read.former;
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(indices_then_sort(
-            walk.in_run(region),
-            reader.in_run(region),
-            (result, parameters),
-            (former_source, former_type),
-        ))
+        root.begin(stated_sort(reader.in_run(region), former))
     };
-    let (budget, stated) = driven(Some(at(type_)), budget, step, world).await?;
-    let stated = stated
-        .map_err(|wrong| refuse(type_, wrong))?
-        .map_err(|wrong| refuse(type_, wrong))?;
+    let (budget, stated) = driven(Some(read.at(member, type_)), read.budget, step, world).await?;
+    let stated = stated.map_err(|wrong| refuse(type_, wrong))?;
+    let walk = result_walk(&read, world);
     // A proposition holds a proposition, a value its indices fix, or a
     // value of a parameter whose `Objective` another parameter is.
     if stated == Some(Class::Proposition) {
+        let (result, bound) = (read.result, read.bound);
         let step = move |root: Root<'_, 'w>| {
             let region = root.region();
             root.begin({
                 fields_fixed(
                     walk.in_run(region),
                     (result, parameters),
-                    (type_, fields, parameters_bound),
+                    (type_, fields, bound),
                 )
             })
         };
         let held = {
-            let (_, held) = driven(Some(at(type_)), budget, step, world).await?;
+            let (_, held) = driven(Some(read.at(member, type_)), budget, step, world).await?;
             Array::of(held.map_err(|(term, wrong)| refuse(term, wrong))?, world)
         };
         for at_field in indices(0..fields.len().min(held.len())) {
@@ -290,7 +353,7 @@ pub(crate) fn constructed<'w, 'b>(
                 world.whole_clock(),
             ))
             .await
-            .map_err(|refusal| world.placed(at(field.term), refusal))?;
+            .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
             if !TypeClass::of_word(class.0).proposition {
                 return Err(refuse(field.term, Wrong::NotHeldByProof));
             }
@@ -307,7 +370,7 @@ pub(crate) fn constructed<'w, 'b>(
                 world.whole_clock(),
             ))
             .await
-            .map_err(|refusal| world.placed(at(field.term), refusal))?;
+            .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
             let class = TypeClass::of_word(class.0).marked(field.mark);
             if class.used_once != Answer::No {
                 return Err(refuse(field.term, Wrong::MarkDoesNotFit));
@@ -317,25 +380,76 @@ pub(crate) fn constructed<'w, 'b>(
     Ok(())
 }
 
-/// `Err(NotPositive)` where a `type` being declared stands in an index of
-/// `result`, the result of a constructor of `parameters` parameters; else
-/// the class the sort that ends `former_type`, the declared type of its
-/// `type`, writes.
+#[rule]
+pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Result<(), Refusal> {
+    let member = question.0;
+    let global = crate::values::Global {
+        source: crate::values::Source::Work,
+        member,
+    };
+    let Some((declaration, source)) = crate::member_facts::whole_declaration_of(
+        global,
+        crate::member_facts::MemberFact::Body,
+        world,
+    )
+    .await?
+    .map_err(|wrong| world.member_fault(member, wrong))?
+    else {
+        return Err(world.member_fault(member, Wrong::Malformed));
+    };
+    if !matches!(declaration, Declaration::Constructor { .. }) {
+        return Ok(());
+    }
+    let read = constructor_read(member, (declaration, source), world).await?;
+    let fields = read.fields;
+    let refuse = move |term, wrong| world.fault(read.at(member, term), wrong);
+    for at_field in indices(0..fields.len()) {
+        let field = fields.read(world)[at_field];
+        let positive = ask(world.property(
+            Property::Positive,
+            field.type_,
+            field.context,
+            world.whole_clock(),
+        ))
+        .await
+        .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
+        if positive.0 == 0 {
+            let field_index = Some(at_field as u32);
+            return Err(refuse(
+                field.term,
+                Wrong::NotPositive { field: field_index },
+            ));
+        }
+    }
+    // An index is compared and never held.
+    let walk = result_walk(&read, world);
+    let (result, parameters, type_) = (read.result, read.parameters, read.type_);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(names_an_index(walk.in_run(region), (result, parameters)))
+    };
+    let (_, named) = driven(Some(read.at(member, type_)), read.budget, step, world).await?;
+    match named.map_err(|wrong| refuse(type_, wrong))? {
+        true => Err(refuse(type_, Wrong::NotPositive { field: None })),
+        false => Ok(()),
+    }
+}
+
+/// Whether a `type` being declared stands in an index of `result`, the
+/// result of a constructor of `parameters` parameters.
 #[waits]
-fn indices_then_sort<'w, 'b>(
+fn names_an_index<'w, 'b>(
     walk: Walk<'w, 'b>,
-    reader: Reader<'w, 'b>,
     (result, parameters): (Value, u32),
-    former_type: (Source, luminus_terms::Term),
-) -> Result<Result<Option<Class>, Wrong>, Wrong> {
+) -> Result<bool, Wrong> {
     if let Some(arguments) = walk.indices(result, parameters).await? {
         for &index in arguments {
             if walk.mentions_declared(index).await? {
-                return Ok(Err(Wrong::NotPositive));
+                return Ok(true);
             }
         }
     }
-    Ok(Ok(stated_sort(reader, former_type).await?))
+    Ok(false)
 }
 
 /// Whether each of `fields`, of a constructor of a proof, is a value an

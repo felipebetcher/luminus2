@@ -245,6 +245,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .rule(properties::of_type)
                 .rule(properties::fits)
                 .rule(properties::positivity::constructed)
+                .rule(properties::positivity::positive)
                 .rule(properties::proofs::reads_proof)
                 .rule(properties::stated::stated)
         })

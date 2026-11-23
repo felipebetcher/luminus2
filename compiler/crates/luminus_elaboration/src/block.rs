@@ -27,7 +27,9 @@
 //!   the member's (`language/errors.md`, What a run reports). A member
 //!   that fails keeps its declared type, and nothing reads its body.
 //! - Then what the block asks of the members that stood (`BlockEnds`),
-//!   and its levels, read whole.
+//!   and its levels, read whole. A fault of the ends that names a member
+//!   is the one error of its statement, and the ends are asked again over
+//!   the members of the other statements.
 //!
 //! The answer says, for each member, that it stands or its refusal.
 //!
@@ -76,7 +78,43 @@ pub(crate) fn elaborate_block<'w, 'b>(
         }
         said = said.with(refused, checker);
     }
-    ask(checker.block_ends(stood.read(checker))).await?;
+    // A fault of the ends that names a member is the one error of its
+    // statement: the ends are asked again over the members of the others.
+    loop {
+        let Err(refusal) = ask(checker.block_ends(stood.read(checker))).await else {
+            break;
+        };
+        let Some(member) = checker
+            .fault_of(refusal)
+            .and_then(|fault| fault.member)
+            .filter(|member| stood.read(checker).contains(member))
+        else {
+            return Err(refusal);
+        };
+        let statement = world.syntax.frame.members[member.index()].statement;
+        let in_statement =
+            |other: &Member| world.syntax.frame.members[other.index()].statement == statement;
+        let left: Vec<Member> = stood
+            .read(checker)
+            .iter()
+            .copied()
+            .filter(|other| !in_statement(other))
+            .collect();
+        stood = Array::of(left, checker);
+        let now: Vec<Option<Refusal>> = said
+            .read(checker)
+            .iter()
+            .enumerate()
+            .map(|(index, refused)| {
+                if index == member.index() {
+                    Some(refusal)
+                } else {
+                    *refused
+                }
+            })
+            .collect();
+        said = Array::of(now, checker);
+    }
     let levels = levels_settled(checker).await?;
     Ok(checker.elaborated(checker.elaborations_said(said.read(checker)), levels))
 }
