@@ -186,6 +186,18 @@ pub type Key = (usize, Member);
 /// type the trait is at.
 pub type Slot = (Key, Key);
 
+/// What the table of instances holds at a slot, of the blocks before the
+/// one in work (`Names::instance_at`).
+#[derive(Clone, Copy)]
+pub enum InstanceAt<'n> {
+    /// The instance, a member of a block admitted.
+    Declared(&'n Arc<Block>, Member),
+    /// None, where an instance whose type failed, which has no slot, may
+    /// be the one: its name, and where it failed.
+    RestsOn(&'n str, &'n Failure),
+    Absent,
+}
+
 /// What a module holds at a slot: the instance, and the names of its
 /// instances whose type failed.
 pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
@@ -606,6 +618,46 @@ impl Names {
     /// Whether a block is of this file.
     pub(crate) fn holds(&self, block: usize) -> bool {
         self.order.contains_key(&block)
+    }
+
+    /// What the table of instances holds at a slot, of the blocks before
+    /// the one in work (`language/tokens.md`, The table of instances).
+    /// Only the module of the trait or of the former may declare it, and
+    /// the one of the two that reaches the other is the only one that can
+    /// name both, so the slot is read in the file and in the modules of the
+    /// two: no other module may hold it. An instance whose type failed has
+    /// no slot, and may be the one: what reads the slot rests on it. One
+    /// lookup, shared by the elaborator of today and the core. O(1)
+    /// expected: three lookups.
+    pub fn instance_at<'n>(&'n self, program: &'n Program, slot: Slot) -> InstanceAt<'n> {
+        if let Some((block, member)) = self.instances.get(&slot) {
+            return InstanceAt::Declared(block, *member);
+        }
+        let own = |address: usize| address == 0 || self.holds(address);
+        let first = |failed: &'n [(String, Failure)]| {
+            failed
+                .first()
+                .map(|(name, failure)| (name.as_str(), failure))
+        };
+        let mut rests = None;
+        if own(slot.0.0) || own(slot.1.0) {
+            rests = first(&self.instances_failed);
+        }
+        for address in [slot.0.0, slot.1.0] {
+            if own(address) {
+                continue;
+            }
+            if let Some((found, failed)) = program.instance(address, slot) {
+                if let Some((block, member)) = found {
+                    return InstanceAt::Declared(block, *member);
+                }
+                rests = rests.or(first(failed));
+            }
+        }
+        match rests {
+            Some((name, failure)) => InstanceAt::RestsOn(name, failure),
+            None => InstanceAt::Absent,
+        }
     }
 
     /// The role a member of a block of the file plays, where it plays one.

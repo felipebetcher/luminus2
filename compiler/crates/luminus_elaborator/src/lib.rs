@@ -66,7 +66,8 @@ pub use definition::elaborate;
 pub use extension::{Listed, rules};
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
-    Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
+    InstanceAt, Key, Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Slot,
+    Stands,
 };
 pub use operators::of_an_operation;
 pub use printer::dump_core;
