@@ -1550,6 +1550,27 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
                                ret (fun _ -> retn 99)));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
       (50, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
+    (* The kind of a function type nobody wrote and the class of the type
+       whose field it is: a cycle of two questions that each assume the
+       least of themselves, 40 the class (0 ghost, 1 once, 2 many) and 41
+       the kind (0 erased, 1 runs), which runs where the class is more
+       than ghost. *)
+    "K1. Holder: the field's class follows the kind, Second makes the type used once: the kind rises to runs, asked by the class first",
+    [ (10, giving 1 [] (fun _ -> asks 40 (fun _ -> asks 41 ret)));
+      (40, asks 41 (fun k -> same k (lit 0) (retn 1) (retn 1)));
+      (41, asks 40 (fun c -> same c (lit 0) (retn 0) (retn 1))) ], Answers 1;
+    "K1b. the same, the kind asked first",
+    [ (10, giving 1 [] (fun _ -> asks 41 ret));
+      (40, asks 41 (fun k -> same k (lit 0) (retn 1) (retn 1)));
+      (41, asks 40 (fun c -> same c (lit 0) (retn 0) (retn 1))) ], Answers 1;
+    "K2. no Second, and a field that runs makes the type many: the least that agrees, ghost and erased, not many and runs",
+    [ (10, giving 1 [] (fun _ -> asks 40 (fun _ -> asks 41 ret)));
+      (40, asks 41 (fun k -> same k (lit 0) (retn 0) (retn 2)));
+      (41, asks 40 (fun c -> same c (lit 0) (retn 0) (retn 1))) ], Answers 0;
+    "K2b. the same, the kind asked first",
+    [ (10, giving 1 [] (fun _ -> asks 41 ret));
+      (40, asks 41 (fun k -> same k (lit 0) (retn 0) (retn 2)));
+      (41, asks 40 (fun c -> same c (lit 0) (retn 0) (retn 1))) ], Answers 0;
     "F1. a read of whether ?a or ?b is filled goes on once a producer fills ?b",
     [ (10, giving 2 [ 20 ] (fun hs -> any_filled hs (head (List.nth hs 1) ret)));
       (20, eq (fun _ b _ -> tell b nat)) ], Answers 3;
