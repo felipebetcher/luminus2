@@ -58,9 +58,9 @@ it is, and says where it replaces a scan of the machine by a structure
 - A read of whether any of several holes is filled (`Asking::AnyFilled`,
   the holes named by `Verb::Watch` before it) goes on once one has a
   head, and waits on each.
-- A failure is logged with the questions the task that met it was asked
-  under, innermost first (`Machine::failed_under`): the questions open
-  around it, out to its block's. A task of an equation is asked under its
+- A failure is logged with the questions and the actions the task that
+  met it was asked under, innermost first (`Machine::failed_under`): the
+  questions and actions open around it, out to its block's. A task of an equation is asked under its
   own question, then under the tell that made it, so a conflict in it
   names the questions of its teller; only its block's question is open in
   it.

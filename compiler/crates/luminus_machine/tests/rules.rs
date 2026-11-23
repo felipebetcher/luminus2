@@ -1089,3 +1089,59 @@ fn a_description_lives_and_dies_with_its_hole() {
     );
     assert_eq!(machine.verdict(asked(Block(7))), Some(Ok(970u32.id())));
 }
+
+/// An action whose run requires what refuses.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct RequiresRefusal(u32);
+
+impl Value for RequiresRefusal {
+    fn id(self) -> ValueId {
+        u64::from(self.0).id()
+    }
+    fn of(id: ValueId) -> Self {
+        RequiresRefusal(u64::of(id) as u32)
+    }
+}
+
+impl luminus_rules::Action for RequiresRefusal {}
+
+#[waits]
+fn requires_refusal(action: RequiresRefusal, _: &Kept) -> Result<(), Refusal> {
+    require(RefusesWith(action.0), &[], 1).await;
+    Ok(())
+}
+
+#[waits]
+fn posts_what_requires(question: Block, _: &Kept) -> Result<u32, Refusal> {
+    luminus_rules::post(RequiresRefusal(question.0)).await;
+    Ok(question.0)
+}
+
+/// A conflict met in an action's run is logged under the action, as under
+/// a question.
+#[test]
+fn a_conflict_is_logged_with_the_actions_it_was_met_under() {
+    let language = luminus_rules::Nothing
+        .answer(refuses_with)
+        .perform(requires_refusal)
+        .answer(posts_what_requires);
+    let world = Kept::new();
+    let mut machine = Machine::conduct(language, &world, &[asked(Block(9))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    let index = machine
+        .failures()
+        .iter()
+        .position(|(_, failure)| matches!(failure, luminus_machine::Failure::Unmet { .. }))
+        .expect("the requirement is logged");
+    let under: Vec<_> = machine.failed_under(index).collect();
+    assert_eq!(
+        under,
+        [
+            asked(luminus_rules::Performed(RequiresRefusal(9))),
+            asked(Block(9))
+        ]
+    );
+}

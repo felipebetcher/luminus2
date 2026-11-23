@@ -893,9 +893,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         &self.failures
     }
 
-    /// The questions open around the task that met the failure at `index`
-    /// of `failures`, innermost first, out to its block's: each question a
-    /// rule of the task works for, then the question its asker works for.
+    /// The questions and actions open around the task that met the failure
+    /// at `index` of `failures`, innermost first, out to its block's: each
+    /// a rule of the task works for, then the one its asker works for.
     /// None where no task met it, as where a kept space's join refused.
     pub fn failed_under(&self, index: usize) -> impl Iterator<Item = Asked> + '_ {
         self.names
