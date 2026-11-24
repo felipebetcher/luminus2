@@ -90,11 +90,15 @@ state the search reaches, which is where its engine findings came from.
 **The set:**
 - `barrier_stays` (`necessary/Barrier.v`). A barrier's decision reads an
   absence, so no step beside it may undo it. Its failure changes
-  `stable_in`, the rule for when an absence may be read. Running, it
-  holds on 43 checks, X1, X6 and X10 among them: a barrier freezes a
-  class while another block tells the same values and leaves.
-  Explaining, it fails on X11, where a decision rests on another block's
-  conflict (`fixpoint/findings/barrier_stays-barrier.md`).
+  `stable_in`, the rule for when an absence may be read. It holds on 77
+  checks, running and explaining, X1, X6, X10 and X12 among them: a
+  barrier decides while another block tells and leaves. It is proved
+  (`barrier_stays_given`, `necessary/BarrierStays.v`) from two lemmas
+  over what the decision reads (`reads_kept`), both open:
+  `beside_keeps_reads`, that a step beside a ready barrier keeps it, a
+  property of the states a run reaches, which holds on the same 77
+  checks; and `decision_reads_kept`, that a barrier on a state that
+  keeps it decides alike, the decision's locality.
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
   stays so until a target it waits on changes. This is the Rust's index
   of readers. The model tries every task at every step, so no other
