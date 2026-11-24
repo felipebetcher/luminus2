@@ -279,6 +279,10 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                             key.extend([level, node.word()]);
                         }
                     }
+                    // An end of a loop, by the loop's node.
+                    Reading::End(looping) => {
+                        key.extend([6, world.loopings.get(looping).node.word()]);
+                    }
                 }
                 return;
             }
@@ -290,6 +294,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                 let left = match left {
                     Left::Binder(binder) => [0, binder],
                     Left::Hole => [1, 0],
+                    Left::Key(binder) => [2, binder],
                 };
                 return key.extend([1, statement, node.word(), left[0], left[1]]);
             }

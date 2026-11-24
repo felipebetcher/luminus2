@@ -4,8 +4,8 @@
 //! Every answer is read back: a certificate through the kernel's check,
 //! and a counterexample through `Problem::holds`.
 
+use luminus_checker::certificate::refutes;
 use luminus_decide::{Answer, decide};
-use luminus_kernel::refutes;
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 

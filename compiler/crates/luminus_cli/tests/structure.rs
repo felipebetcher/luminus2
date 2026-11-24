@@ -1442,6 +1442,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          facts; past it a product brings none, and a goal it decided is LUS3008",
     ),
     (
+        "luminus_elaboration/src/closure.rs",
+        &["MERGES"],
+        "a bound: the merges the closure of one goal makes; past it the goal is refused as \
+         stopped",
+    ),
+    (
+        "luminus_elaboration/src/decided.rs",
+        &["OPERATIONS"],
+        "a bound: the operations on the words of its numbers the search of one goal makes, \
+         today's default; past it the goal is refused as stopped",
+    ),
+    (
         "luminus_terms/src/form.rs",
         &["ABSOLUTE"],
         "a mark: a start of the sites that is absolute, not relative",

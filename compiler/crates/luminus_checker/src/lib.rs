@@ -90,12 +90,13 @@ use crate::table::LevelsTold;
 pub use crate::convert::Comparison;
 pub use crate::evaluate::Reader;
 pub use crate::features::actions::{ActionTold, ActionsToldSet, actions_told};
-pub use crate::features::answers::{Hold, held_where_asked};
+pub use crate::features::answers::{Hold, held_where_asked, held_where_it_runs};
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
     levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
+pub use crate::features::decided::{Arithmetic, GoalRead, goal_read, reads_a_goal};
 pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives};
@@ -117,7 +118,7 @@ pub use crate::values::{
     Closure, Elimination, Environment, Expected, FunctionKind, Global, Head, Instance, Node,
     ReadUnder, Refinements, Source, Spine, Store, Value, Values,
 };
-pub use crate::waiting::{for_words, passed};
+pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{
     Asked, Clock, Context, EntriesWrong, Fault, Standing, TokenPlace, Typed, World, Wrong,
 };

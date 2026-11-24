@@ -41,7 +41,7 @@ impl<'w> Reader<'w, '_> {
 
     /// The declared type of a member, read under `instance`.
     #[waits]
-    pub(crate) fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
+    pub fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
         let (declaration, source) = self.declaration(global).await?.ok_or(Wrong::Undeclared)?;
         self.evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await
@@ -189,7 +189,7 @@ impl<'w> Reader<'w, '_> {
     /// one, a tuple type of them, and any type whose sort is `proposition
     /// Type`.
     #[waits]
-    pub(crate) fn is_proposition(self, type_: Value) -> Result<bool, Wrong> {
+    pub fn is_proposition(self, type_: Value) -> Result<bool, Wrong> {
         let store = self.store();
         // A call that waits has the sort its head's declared type ends in,
         // as it does at each step it is opened.

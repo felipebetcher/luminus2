@@ -88,6 +88,20 @@ nothing.
   as a call's are. Where it has no type to take it makes its own of its
   fields, from the source and the scope alone: at once where no type is
   expected of it, else as its default in the last stage.
+- **A function bound by a statement and called at each end**, a join
+  point, is written by one module (`forms/joins.rs`): its binders are the
+  type holes the source's binders made, mentioned again under a renaming,
+  and its name is a variable of the scopes inside it (`Local::Join`),
+  which a name, `self` or a label finds and a call reads the type of off
+  the scope. A function inside a body is a function of its signature,
+  checked and never inferred; one that calls itself is a function over a
+  join point of its body. A row two leaves that are code take is a join
+  point bound around its `match`, which is walked again under it
+  (`forms/matches.rs`). A `loop` is a join point of its written variables,
+  its body read with its ends as ends (`Reading::End`); a write binds its
+  name again at the type of the variable it hides, which a scope's value
+  keeps. The list a join point goes down by is the search of the
+  recursion's lists, which the core does not run: the frame gives it.
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/matches.rs`),
   walked whole as one decision before a term is written; a binding is
@@ -101,6 +115,29 @@ nothing.
   `Equal` of its role with every binder left out, which the checker
   requires to be its equation. The motive is a hole the type expected
   decides, or a branch's type where none is expected.
+- **A decided hole** (`decided.rs`) is an item of the third stage,
+  posted by the question that asks for a hole the source leaves out at a
+  type. Where the checker reads the type as a goal a `decided` term
+  proves, the elaborator writes the goal closed over the locals it reads
+  and the checker reads it (`luminus_checker::goal_read`): into a problem,
+  which `luminus_decide` searches, or, for a judgment read off a type, by
+  the walk that is its decision. The hole is told the `decided` term the
+  checker checks. A goal not refuted is refused only where the hole
+  is settled at no value.
+- **Decided equality** (`closure.rs`): where the arithmetic does not
+  decide a proposition, the congruence closure of the equations and the
+  differences in scope does (`luminus_decide`, `closure.rs`), under the
+  binders of a goal of function type. Its explanation is written as a
+  term over the lemmas of the library's roles (`symmetry`,
+  `transitivity`, `congruence`, `.Reflexivity`), a projection of an
+  equation of constructors, and the `match` with no branch; the checker
+  checks it as any term. A number is a leaf, read through its holes
+  alone: the arithmetic reads numbers.
+- **A hypothesis** (`hypothesis.rs`) is an item of the sixth stage,
+  posted beside a decided hole: each variable of the scope whose type is
+  a proposition, then its fields of records and tuples at any depth, the
+  innermost first, is tried in a trial that holds to the end of its
+  frame; the checker checks the one taken at the hole's type.
 - **What a branch taught** (a pair compared under a refinement the scope
   of its flexible hole lacks) decides that hole only in the last stage,
   in a trial (`Taught`, `unify.rs`): the hole is decided by what holds
