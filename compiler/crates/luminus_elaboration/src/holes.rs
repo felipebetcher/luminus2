@@ -124,6 +124,10 @@ pub enum Left {
     /// The binder of this place that the call at the node leaves out, or
     /// asks for with `_`.
     Binder(u32),
+    /// The key of this place that the call at the node leaves out, or asks
+    /// for with `_`: chosen at compile time, the checker computes it, and
+    /// it is held at no class (`language/values.md`, Constants and keys).
+    Key(u32),
     /// The `_` at the node, written where a value goes
     /// (`language/syntax.md`, Holes).
     Hole,
@@ -137,9 +141,6 @@ pub enum Left {
 pub enum KindOf {
     FunctionType,
     Function,
-    /// The type of a join point: the checker's rule of a join point
-    /// requires it to be the kind of the code it stands in.
-    Join,
 }
 
 /// How a node is read: as the value it writes, or as the type of the
@@ -624,6 +625,7 @@ fn alone_typed<'w, 'b>(
         };
         let wrong = match (hold, left) {
             (Hold::Ghost, _) => None,
+            (_, Left::Key(_)) => None,
             (Hold::Free | Hold::Linear, Left::Binder(_)) => {
                 Some(Wrong::Entries(EntriesWrong::Count))
             }

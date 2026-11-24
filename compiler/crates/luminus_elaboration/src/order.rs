@@ -290,6 +290,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                 let left = match left {
                     Left::Binder(binder) => [0, binder],
                     Left::Hole => [1, 0],
+                    Left::Key(binder) => [2, binder],
                 };
                 return key.extend([1, statement, node.word(), left[0], left[1]]);
             }
@@ -301,7 +302,6 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                 let of = match of {
                     KindOf::FunctionType => 0,
                     KindOf::Function => 1,
-                    KindOf::Join => 2,
                 };
                 return key.extend([2, statement, node.word(), of]);
             }

@@ -114,6 +114,7 @@ pub(crate) fn inner<'w, 'b>(
                 holes,
                 binders,
                 result: result_hole,
+                kind,
             };
             joined((at, acting), inner, written_inner, (scope, locals), world).await?
         }
@@ -122,12 +123,13 @@ pub(crate) fn inner<'w, 'b>(
 }
 
 /// What a function inside a body wrote of its signature: the holes of its
-/// binders, the binders and its result's hole.
+/// binders, the binders, its result's hole and its kind.
 #[derive(Clone, Copy)]
 struct Written {
     holes: Array<BinderHoles>,
     binders: Array<Binder>,
     result: Cell,
+    kind: Kinded<Cell>,
 }
 
 /// The body of a function inside a body that calls itself, at `scope` with
@@ -171,10 +173,8 @@ fn joined<'w, 'b>(
         (depth + count, depth, standing(depth)),
         world,
     )?;
-    // The join point is code of the function, of the kind of where it
-    // stands, which the checker's rule of a join point requires.
-    let join_kind = Kinded::Waits(kind_hole((at, acting), KindOf::Join, world).await?);
-    let join_type = written.function_type(join_kind, type_binders.read(world), result);
+    // The join point is the function's body: of the function's kind.
+    let join_type = written.function_type(written_inner.kind, type_binders.read(world), result);
     let join_value = value_at(checker.asked_at(scope, join_type), join_type, checker).await?;
     // Its function, under its own name, and its binders.
     let mut inside = checker.scope_bound(scope, join_value, None);
@@ -547,8 +547,10 @@ pub(crate) fn rows_joined<'w, 'b>(
             locals,
             ..at
         };
-        let kind = kind_hole((kind_at, acting), KindOf::Join, world).await?;
-        let join_type = written.function_type(Kinded::Waits(kind), binders.read(world), result);
+        // Code of the function around it: it runs where code runs, and
+        // where nothing does the checker reads its body erased, as any
+        // function's.
+        let join_type = written.function_type(Kind::Runs, binders.read(world), result);
         let join_value = value_at(checker.asked_at(scope, join_type), join_type, checker).await?;
         // Its function, under its name: each binder's type the same hole.
         let named = Local::Join {

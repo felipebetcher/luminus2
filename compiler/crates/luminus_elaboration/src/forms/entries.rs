@@ -382,6 +382,17 @@ fn arguments_written<'w, 'b>(
             .map(|(binder, _)| matches!(binder.default, Default::Given(_))),
         world,
     );
+    // A key left out is one: the checker computes it.
+    let lefts = Array::of(
+        binders
+            .each(&world.world)
+            .enumerate()
+            .map(|(index, (binder, _))| match binder.constant {
+                true => crate::holes::Left::Key(index as u32),
+                false => crate::holes::Left::Binder(index as u32),
+            }),
+        world,
+    );
     let mut arguments: Array<Term> = Array::new();
     for index in indices(0..defaults.len()) {
         // `_` in the place of a binder asks for it at this call, as `= _`
@@ -393,7 +404,7 @@ fn arguments_written<'w, 'b>(
             {
                 let hole = left_out(
                     (at, acting),
-                    (at.node, index as u32),
+                    (at.node, lefts.read(world)[index]),
                     (at.scope, at.locals),
                     world,
                 )
@@ -415,7 +426,7 @@ fn arguments_written<'w, 'b>(
             None => {
                 let hole = left_out(
                     (at, acting),
-                    (at.node, index as u32),
+                    (at.node, lefts.read(world)[index]),
                     (at.scope, at.locals),
                     world,
                 )

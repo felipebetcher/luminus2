@@ -527,21 +527,21 @@ pub(crate) fn kind_hole<'w, 'b>(
     Ok(luminus_rules::hole(acting, world.described.intern(kind)).await)
 }
 
-/// A hole for the binder `binder` a call written by `call` of `at`'s
+/// A hole for the binder `left` a call written by `call` of `at`'s
 /// statement leaves out, at `scope` with the names `locals`, with a type
 /// hole made with it; and its mention where it stands. Unification
 /// decides it, or a later stage (`entries.rs`).
 #[waits]
 pub(crate) fn left_out<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (call, binder): (Node, u32),
+    (call, left): (Node, Left),
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let stands = Stands::LeftOut {
         statement: at.index,
         node: call,
-        left: Left::Binder(binder),
+        left,
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
     At { locals, ..at }.mention(world, cell)
