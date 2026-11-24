@@ -68,7 +68,9 @@ it is, and says where it replaces a scan of the machine by a structure
   meet at a hole, by the same rule.
 - A read of whether any of several holes is filled (`Asking::AnyFilled`,
   the holes named by `Verb::Watch` before it) goes on once one has a
-  head, and waits on each.
+  head, and waits on each. A read of the holes so named as they are
+  (`Asking::AsTheyAre`) waits on none: it says which lead to a value, all
+  in the one step, as Machine.v's `AsItIs` of each in a row.
 - A read of every value of a hole's class (`Asking::EveryValue`, Machine.v
   `Each`) waits until the class holds a value, as a final read of the
   hole does; then it is posted in its space, as an action is, its run

@@ -83,6 +83,7 @@ impl Rules {
             refinements: Refinements::NONE,
             context: Context::EMPTY,
             depth: 0,
+            reading: crate::evaluate::Reading::Opened,
         };
         let mut rules = Rules::default();
         for &mention in world.block.rules() {

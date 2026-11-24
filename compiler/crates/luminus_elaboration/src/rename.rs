@@ -21,7 +21,11 @@
 //!   checked.
 //! - **What is written is folded**: a definition that waits is written as
 //!   its mention, applied. A closure is read by evaluating its form under
-//!   new variables, binder by binder, and writing what that gives.
+//!   new variables, binder by binder, and writing what that gives, read as
+//!   a value written back is (`Reader::folded`): a projection or a `match`
+//!   of a value that waits is taken as it stands, nothing opened. So a
+//!   recursive call in a branch stays the call its source writes, and
+//!   writing a `match` never unfolds it into another `match` without end.
 //! - **A variable the inversion lacks** where it stands rigid is a
 //!   conflict (`Unrenamed::Escapes`), and so is **the hole solved, met
 //!   again** (`Occurs`). Each is said only once the value at the head of
@@ -46,14 +50,20 @@
 //!   later filling: a solution is the most general, a pruning drops only
 //!   what no solution reads, and a conflict is met where nothing can
 //!   reduce.
-//! - **A hole told** is written as its mention too, and read through only
-//!   where its mention cannot be written, or at the head of a side.
-//! - **No hole is read as told** but by `is_told`, the read of a hole as
-//!   it is (`luminus_rules::as_it_is`), with the `Absence` the engine hands
-//!   the rule for `Unify` alone: a pair no rule fits says each hole that
-//!   may unblock it (`Unification::Waits`), the flexible hole and the hole
-//!   at the head of each value of a scope or spine that is no variable,
-//!   and the rule waits on any of them and reads the pair again.
+//! - **A hole told** is written as its mention too, or pruned, as an open
+//!   one is: a solution writes a hole's mention, never a copy of its value.
+//!   It is read through only where the pair waits on it, as a hole met
+//!   whose scope holds a value that is no variable or whose spine takes it
+//!   apart, and only once the step's reading has it told (`HolesRead`). A
+//!   hole the run pruned reads as the hole it pruned it to.
+//! - **No hole is read as told** but through `HolesRead`, which the rule
+//!   for `Unify` builds from one read of the holes a pair waits on, all at
+//!   one instant (`luminus_rules::as_they_are`), with the `Absence` the
+//!   engine hands it alone, and from what its run filled: a pair no rule
+//!   fits says each hole that may unblock it (`Unification::Waits`), the
+//!   flexible hole and the hole at the head of each value of a scope or
+//!   spine that is no variable, and the rule reads them, waits on any of
+//!   them where none is told, and reads the pair again.
 //! - **A level read under an instance** is written at the site of its
 //!   path from the block in work, by the checker's reads of how it
 //!   represents a value (`Reader::sort_written`, `Reader::mention_written`,
@@ -75,16 +85,31 @@
 //!   (`Unifying`): weak heads, evaluation, a hole read once told, the
 //!   store of values and the building of a context. They wait where the
 //!   reader waits, in the run of the rule for `Unify`.
+//! - **A `match` is written only as the language's rule checks it.** Its
+//!   branches state the equations the unification of its scrutinee leaves
+//!   (`luminus_checker::branchings`, `enter`), and a scrutinee written in
+//!   another shape than the one it was checked on leaves others: a weak
+//!   head unfolds a definition with its arguments for its parameters, so
+//!   a variable scrutinee may stand as a value that is none. The walk
+//!   keeps the context it stands in (`Unifying::walked`), each binder it
+//!   opens bound with its type and each branch in the context the rule
+//!   gives it; the rule is read on the scrutinee there, and a `match`
+//!   whose branches state other hypotheses is not written.
 //! - A form no term of the store that grows writes, or one this rule does
 //!   not write yet, is refused by its name (`Unrenamed::Unwritable`), which
 //!   the rule for `Unify` counts apart and never takes for a conflict: a
 //!   `cast`, a
 //!   join point, a move, an array of one item repeated, a proof the
-//!   checker is not shown, `ap`, a family, what an allocation made; an
-//!   elimination by a `match`, a statement that takes a value apart or a
-//!   field of a cell; a sort at a `max` or some steps above a level; a
-//!   level read under a mention that writes no site; a member of the
-//!   block in work read under a mention.
+//!   checker is not shown, `ap`, a family, what an allocation made; a
+//!   `match` whose scrutinee leaves other equations than its branches
+//!   state, or whose scrutinee's type the walk does not read (a binder a
+//!   comparison bound past the context); a statement that takes a value
+//!   apart or a field of a cell; a sort at a `max` or some steps above a
+//!   level; a level read under a mention that writes no site; a member of
+//!   the block in work read under a mention. Where the value as it stands
+//!   waits on a hole and only its unfolding is such a form, the pair
+//!   waits. The rule for `Unify` goes on through the told holes at the
+//!   pair's heads, and counts it apart only once those are all told.
 //!
 //! Time: O(the nodes written, and the values read to write them), each
 //! sort and mention of another block O(the depth of its instance); a
@@ -92,12 +117,15 @@
 //! the nodes written.
 
 use luminus_checker::{
-    Closure, Comparison, Context, Elimination, Environment, Global, Head, Holes, Instance, Node,
-    Reader, Refinements, Scope, Source, Spine, Unify, Value, Wrong, passed,
+    Closure, Comparison, Context, Elimination, Environment, FunctionKind, Global, Head, Holes,
+    Instance, Node, Reader, Refinements, Scope, Solution, Solved, Source, Spine, Unify, Value,
+    Wrong, branchings, passed,
 };
-use luminus_rules::{Array, Cell, region, waits};
+use luminus_rules::{Array, Cell, indices, region, waits};
 use luminus_structures::{Identity as _, Interned};
-use luminus_terms::{Binder, Declaration, Default, Form, Kind, Kinded, Target, Term, Unwritten};
+use luminus_terms::{
+    Binder, Branch, Declaration, Default, Form, Kind, Kinded, Target, Term, Unwritten,
+};
 
 use crate::Elaborating;
 
@@ -177,23 +205,65 @@ pub(crate) struct Unifying<'w, 'b> {
     /// Whether a hole may be solved by a pair read under a refinement its
     /// scope lacks: only in the last stage (`Unification::Taught`).
     taught: bool,
-    /// How a hole met is read as told.
-    told: Told,
+    /// What the step has read of the holes beside their shape: nothing,
+    /// for a unit test of the walks.
+    pub(crate) reading: HolesRead<'w>,
+    /// Whether the value is one a call was unfolded to (`renamed`): a
+    /// `match` it is stuck on is written with its branches as they stand,
+    /// no call in them unfolded, so a recursive definition on a variable
+    /// unfolds once.
+    pub(crate) unfolded: bool,
+    /// Whether the value is inside a branch of such a `match`: a call in it
+    /// is never unfolded.
+    pub(crate) folded: bool,
+    /// The context the walk stands in, each binder it opened bound with
+    /// its type, where the variables it reads are those of a context: a
+    /// `match` met is written only where the language's rule is read on
+    /// its scrutinee there (`match_written`). None where they are not.
+    pub(crate) walked: Option<Context>,
 }
 
-/// How the walks read whether a hole met is told.
-#[derive(Clone, Copy)]
-pub(crate) enum Told {
-    /// As it is, with the absence the engine hands the rule for `Unify`
-    /// alone.
-    AsItIs(luminus_rules::Absence),
-    /// Once it is: each hole met is waited on and read through, so what
-    /// is written mentions none. A stage that writes what it read where
-    /// the holes it reads are decided (`decided.rs`).
-    Waited,
-    /// Never: a unit test of the walks.
-    #[cfg(test)]
-    Never,
+/// What a step of the rule for `Unify` knows of the holes beside their
+/// shape: the told ones among those it read as they are, all at one
+/// instant (`luminus_rules::as_they_are`), what its own run filled, and
+/// the holes its run cannot prune. What a step tells is never read off it:
+/// a hole at the head of a side is solved, and a hole met is written as its
+/// mention or pruned, told or not. It is read only where no tell fits the
+/// pair as it stands, to go on through a hole there (`opened`), which takes
+/// the pair further apart and tells nothing in place of what the pair as it
+/// stands would tell.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct HolesRead<'w> {
+    /// The holes read told.
+    pub(crate) told: &'w [Cell],
+    /// The holes the run filled, each with what it told it.
+    pub(crate) filled: &'w [(Cell, Solved)],
+    /// The holes the run neither solves nor prunes: those with no hole
+    /// over the variables a prune keeps, and those their node's form
+    /// decides. A pair that meets one waits on it, and reads it through
+    /// once told.
+    pub(crate) waited: &'w [Cell],
+    /// Whether each hole met is told once it is: the walk waits on it and
+    /// reads it through, so what it writes mentions none. A stage that
+    /// writes what it read where the holes it reads are decided
+    /// (`decided.rs`).
+    pub(crate) waiting: bool,
+}
+
+impl HolesRead<'_> {
+    /// Whether `cell` is told: read so, filled by the run, or every hole
+    /// where the walk waits on each.
+    fn told(self, cell: Cell) -> bool {
+        self.waiting || self.told.contains(&cell) || self.filled(cell).is_some()
+    }
+
+    /// What the run told `cell`, where it filled it.
+    fn filled(self, cell: Cell) -> Option<Solved> {
+        self.filled
+            .iter()
+            .find(|(filled, _)| *filled == cell)
+            .map(|&(_, solved)| solved)
+    }
 }
 
 impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
@@ -206,16 +276,23 @@ impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
 
 impl<'w, 'b> Unifying<'w, 'b> {
     /// The walks for a writer that waits on each hole it meets and reads
-    /// it through (`Told::Waited`): a stage that writes a value at a hole's
-    /// scope (`decided.rs`).
+    /// it through (`HolesRead::waiting`): a stage that writes a value at a
+    /// hole's scope (`decided.rs`).
     pub(crate) fn writing(reader: Reader<'w, 'b>, world: &'w Elaborating<'b>) -> Self {
+        let walked = (world.world.depth(reader.context) == reader.depth).then_some(reader.context);
         Unifying {
             reader,
             prunings: &world.prunings,
             described: &world.described,
             renamings: &world.renamings,
             taught: false,
-            told: Told::Waited,
+            reading: HolesRead {
+                waiting: true,
+                ..HolesRead::default()
+            },
+            unfolded: false,
+            folded: false,
+            walked,
         }
     }
 }
@@ -277,9 +354,11 @@ const MENTION: &str = "a mention under a mention that writes no site";
 /// fails. The memory changes no answer.
 #[derive(Default)]
 pub(crate) struct Renamings {
-    /// Each value met in a walk: the walk, the value and the binders inside
-    /// the solution it stands under, by their ids.
-    keys: Interned<(luminus_rules::ValueId, luminus_rules::ValueId, u32)>,
+    /// Each value met in a walk: the walk, the value, the binders inside
+    /// the solution it stands under, by their ids, and whether it is in a
+    /// branch of an unfolding, where nothing is unfolded again: a value that
+    /// escapes there may not where it is unfolded.
+    keys: Interned<(luminus_rules::ValueId, luminus_rules::ValueId, u32, bool)>,
     /// What each was written as, which the run's state names.
     results: luminus_structures::Arena<Renamed>,
     /// One for each walk begun: its handle names the walk.
@@ -320,7 +399,27 @@ pub(crate) enum Unrenamed {
 /// A term written, or why none was.
 pub(crate) type Renamed = Result<Term, Unrenamed>;
 
+/// A `match` whose scrutinee's type the walk does not read where it is
+/// written: a binder it opened past what the context gives.
+const MATCH_UNTYPED: &str = "a `match` whose scrutinee's type is not read where it is written";
+
+/// A `match` whose scrutinee, written, leaves other equations than its
+/// branches state, as one an unfolding gave a value for a variable it was
+/// checked on.
+const MATCH_RESHAPED: &str =
+    "a `match` whose scrutinee leaves other equations than its branches state";
+
 impl<'w, 'b> Unifying<'w, 'b> {
+    /// This walk, one binder of the type `type_` further in.
+    fn bound(self, type_: Value) -> Self {
+        Unifying {
+            walked: self
+                .walked
+                .map(|context| self.world.bind(context, type_, None)),
+            ..self
+        }
+    }
+
     /// The inversion of `values`, the values of a hole's scope and then
     /// the arguments of its spine, read where `around` variables stand,
     /// for a solution of `solved`, but the places of its scope `left_out`
@@ -401,9 +500,21 @@ impl<'w, 'b> Unifying<'w, 'b> {
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Result<Renamed, Wrong> {
-        let opened = self.opened_through(value).await?;
+        let opened = self.weak_head_where(value, Holes::Require).await?;
         let store = self.store();
         let written = self.world.growing();
+        // A hole at the head: its most general solution follows the head it
+        // is told, so the pair waits on it, and goes on through it once the
+        // reading has it told. The hole solved, met, is no solution.
+        if let Some(cell) = head_hole(store.node(opened)) {
+            if cell == inversion.solved {
+                return Ok(Err(Unrenamed::Occurs));
+            }
+            return match self.opened(opened).await? {
+                Some(through) => self.widened_at(through, inversion, inner).await,
+                None => Ok(Err(Unrenamed::Waits(Array::of([cell], self.world)))),
+            };
+        }
         let (global, held, arguments) = match store.node(opened) {
             Node::Sort { class, .. } => {
                 let site = written.told_site(inversion.solved, None);
@@ -444,24 +555,29 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// `value` written `inner` binders inside the solution, as it stands,
-    /// or, where that meets a conflict or a prune, with the told holes at
-    /// its head read through, and only then unfolded at its head: a call a
-    /// told hole stands for is written as the call, and a prune is taken
-    /// only where nothing unfolding drops it.
+    /// or, where that meets a conflict or a prune, unfolded at its head,
+    /// no hole read: a call is written as the call, and a prune is taken
+    /// only where nothing unfolding drops it. A hole met is written as
+    /// `hole_met` says.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
         use luminus_rules::Value as _;
         let key = self
             .renamings
             .keys
-            .intern((inversion.walk.id(), value.id(), inner))
+            .intern((inversion.walk.id(), value.id(), inner, self.folded))
             .id();
         if let Some(renamed) = self.world.renaming_kept(self.region, key) {
             let renamed: luminus_structures::Handle<Renamed> =
                 luminus_structures::Handle::of(renamed);
             return Ok(*self.renamings.results.get(renamed));
         }
-        let renamed = self.renamed_once(value, inversion, inner).await?;
+        // A walk that waits on each hole it meets writes none.
+        let read = match self.reading.waiting {
+            true => self.through(value).await?,
+            false => value,
+        };
+        let renamed = self.renamed_once(read, inversion, inner).await?;
         // Only what neither where the value stands nor a later telling
         // changes is kept: a value that cannot be written at all. What is
         // written, a wait and a prune follow where the value stands (a hole
@@ -481,35 +597,32 @@ impl<'w, 'b> Unifying<'w, 'b> {
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Result<Renamed, Wrong> {
-        // A walk that waits on each hole it meets writes none.
-        let value = match self.told {
-            Told::Waited => self.through_told(value).await?,
-            Told::AsItIs(_) => value,
-            #[cfg(test)]
-            Told::Never => value,
-        };
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
+        if self.folded {
+            return Ok(written);
+        }
+        // Only what is rigid is said once the head is unfolded: what an
+        // unfolding drops is no conflict and no prune. A value that waits
+        // on a hole waits, as it stands, and is written as it stands once
+        // the hole is told, as the source wrote it (Agda unfolds a `Def`
+        // only where a rigid occurrence fails, `MetaVars/Occurs.hs`).
         if !matches!(
             written,
-            Err(Unrenamed::Escapes
-                | Unrenamed::Occurs
-                | Unrenamed::Waits(_)
-                | Unrenamed::Pruned(_))
+            Err(Unrenamed::Escapes | Unrenamed::Occurs | Unrenamed::Pruned(_))
         ) {
             return Ok(written);
         }
-        let through = self.through_told(value).await?;
-        if !through.identical(&value) {
-            return self.renamed(through, inversion, inner).await;
-        }
-        let opened = self.opened_through(value).await?;
+        let opened = self.weak_head_where(value, Holes::Require).await?;
         if !opened.identical(&value) {
-            let again = self.renamed(opened, inversion, inner).await?;
+            let unfolding = Unifying {
+                unfolded: true,
+                ..self
+            };
+            let again = unfolding.renamed(opened, inversion, inner).await?;
             // A call whose unfolding is stuck where no hole blocks it, on a
             // variable, is rigid (Agda, `hasBadRigid`, a neutral `Def`): a
             // prune met in it stands, though the unfolding cannot be
-            // written. A hole that blocks it makes the pair wait instead
-            // (`spine_written`).
+            // written.
             if let (Err(Unrenamed::Pruned(_)), Err(Unrenamed::Unwritable(_))) = (written, again) {
                 return Ok(written);
             }
@@ -609,7 +722,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     }
                     Head::Moved(_) => return Ok(Err(Unrenamed::Unwritable("a move"))),
                 };
-                return self.applied_written(at, spine, inversion, inner).await;
+                return self
+                    .applied_written((at, head), spine, inversion, inner)
+                    .await;
             }
             Node::Natural { natural, magnitude } => {
                 let Some(type_) = self.mention_written(natural, unsited(self.reader, natural))
@@ -694,22 +809,25 @@ impl<'w, 'b> Unifying<'w, 'b> {
         };
         let mut environment = closure.environment;
         let mut renamed: Array<Binder> = Array::new();
+        let mut walk = self;
         for position in 0..binders.len() {
             let binder = binders.get(position);
             let under = inner + position as u32;
-            let type_ = self
+            let type_value = self
+                .folded()
                 .evaluate(closure.source, closure.instance, environment, binder.type_)
                 .await?;
-            let type_ = match self.renamed(type_, inversion, under).await? {
+            let type_ = match walk.renamed(type_value, inversion, under).await? {
                 Ok(type_) => type_,
                 Err(unrenamed) => return Ok(Err(unrenamed)),
             };
             let default = match binder.default {
                 Default::Given(default) => {
                     let value = self
+                        .folded()
                         .evaluate(closure.source, closure.instance, environment, default)
                         .await?;
-                    match self.renamed(value, inversion, under).await? {
+                    match walk.renamed(value, inversion, under).await? {
                         Ok(default) => Default::Given(default),
                         Err(unrenamed) => return Ok(Err(unrenamed)),
                     }
@@ -724,16 +842,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
             };
             renamed = renamed.with(binder, self.world);
             environment = store.push(environment, store.variable(inversion.around + under));
+            walk = walk.bound(type_value);
         }
         let inner = inner + binders.len() as u32;
         let inside = match inside {
             Some(inside) => {
                 let value = self
+                    .folded()
                     .evaluate(closure.source, closure.instance, environment, inside)
                     .await?;
                 let inside = match widened {
-                    true => self.widened_at(value, inversion, inner).await?,
-                    false => self.renamed(value, inversion, inner).await?,
+                    true => walk.widened_at(value, inversion, inner).await?,
+                    false => walk.renamed(value, inversion, inner).await?,
                 };
                 match inside {
                     Ok(inside) => Some(inside),
@@ -771,11 +891,166 @@ impl<'w, 'b> Unifying<'w, 'b> {
         })
     }
 
-    /// `at` written, applied to the eliminations of `spine` renamed.
+    /// `scrutinee`, written, taken apart by the `match` whose whole form
+    /// `closure` holds, `inner` binders inside the solution: its motive,
+    /// each branch, its default and what it respects written as `binding`
+    /// writes a closure, each name a new variable.
+    #[waits]
+    fn match_written(
+        self,
+        (scrutinee, scrutinee_value): (Term, Value),
+        closure: Closure,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Renamed, Wrong> {
+        let source = self.world.source(closure.source);
+        let Form::Match {
+            motive,
+            branches,
+            default,
+            respects,
+            ..
+        } = source.form(closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        // The language's rule read on the scrutinee as it is written: each
+        // branch states the equations it leaves, which a scrutinee another
+        // than the one the `match` was checked on may not.
+        let Some(context) = self.walked else {
+            return Ok(Err(Unrenamed::Unwritable(MATCH_UNTYPED)));
+        };
+        let reader = self.reader.in_context(context);
+        let Some((scrutinee_type, branchings)) = branchings(reader, scrutinee_value).await? else {
+            return Ok(Err(Unrenamed::Unwritable(MATCH_UNTYPED)));
+        };
+        for (number, branch) in branches.iter() {
+            let form = source.branch_form(branch);
+            let fits = branchings.get(number as usize).is_some_and(|branching| {
+                branching.fields as usize == form.fields()
+                    && branching.hypotheses as usize == form.names.len() - form.fields()
+            });
+            if !fits {
+                return Ok(Err(Unrenamed::Unwritable(MATCH_RESHAPED)));
+            }
+        }
+        let motive_walked = (source.branch_form(motive).names.len() == 1)
+            .then(|| self.world.bind(context, scrutinee_type, None));
+        let motive = match self
+            .branch_written(closure, motive, inversion, (inner, motive_walked))
+            .await?
+        {
+            Ok(motive) => motive,
+            Err(unrenamed) => return Ok(Err(unrenamed)),
+        };
+        let numbered = self
+            .region
+            .freeze(&branches.iter().collect::<Vec<(u32, Branch)>>());
+        let mut written: Array<(u32, Branch)> = Array::new();
+        for index in indices(0..numbered.len()) {
+            let (number, branch) = numbered[index];
+            let walked = Some(branchings[number as usize].context);
+            match self
+                .branch_written(closure, branch, inversion, (inner, walked))
+                .await?
+            {
+                Ok(branch) => written = written.with((number, branch), self.world),
+                Err(unrenamed) => return Ok(Err(unrenamed)),
+            }
+        }
+        let mut others: [Option<Branch>; 2] = [None, None];
+        for (index, branch) in [(0, default), (1, respects)] {
+            if let Some(branch) = branch {
+                match self
+                    .branch_written(closure, branch, inversion, (inner, None))
+                    .await?
+                {
+                    Ok(branch) => others[index] = Some(branch),
+                    Err(unrenamed) => return Ok(Err(unrenamed)),
+                }
+            }
+        }
+        Ok(Ok(self.world.growing().match_(
+            scrutinee,
+            motive,
+            written.read(self.world),
+            others[0],
+            others[1],
+        )))
+    }
+
+    /// The branch `branch` of the `match` `closure` holds, `inner` binders
+    /// inside the solution: each name a new variable, the type of each
+    /// hypothesis and the body evaluated under those before it and renamed,
+    /// walked in `walked`, the context with its fields bound, where it is
+    /// known.
+    #[waits]
+    fn branch_written(
+        self,
+        closure: Closure,
+        branch: Branch,
+        inversion: Inversion<'w>,
+        (inner, walked): (u32, Option<Context>),
+    ) -> Result<Result<Branch, Unrenamed>, Wrong> {
+        let mut walk = Unifying { walked, ..self };
+        let store = self.store();
+        let source = self.world.source(closure.source);
+        let written = self.world.growing();
+        let form = source.branch_form(branch);
+        let fields = form.fields();
+        let mut environment = closure.environment;
+        let mut hypotheses: Array<Term> = Array::new();
+        for position in indices(0..form.names.len()) {
+            let under = inner + position as u32;
+            if position >= fields {
+                let type_ = self
+                    .folded()
+                    .evaluate(
+                        closure.source,
+                        closure.instance,
+                        environment,
+                        form.hypotheses.get(position - fields),
+                    )
+                    .await?;
+                match walk.renamed(type_, inversion, under).await? {
+                    Ok(type_) => hypotheses = hypotheses.with(type_, self.world),
+                    Err(unrenamed) => return Ok(Err(unrenamed)),
+                }
+                walk = walk.bound(type_);
+            }
+            environment = store.push(environment, store.variable(inversion.around + under));
+        }
+        let body = self
+            .folded()
+            .evaluate(closure.source, closure.instance, environment, form.body)
+            .await?;
+        let body = match walk
+            .renamed(body, inversion, inner + form.names.len() as u32)
+            .await?
+        {
+            Ok(body) => body,
+            Err(unrenamed) => return Ok(Err(unrenamed)),
+        };
+        let names: Vec<Option<luminus_terms::Name>> = (0..form.names.len())
+            .map(|index| {
+                form.names
+                    .get(index)
+                    .map(|name| written.name(source.text(name)))
+            })
+            .collect();
+        Ok(Ok(written.branch(
+            &names,
+            hypotheses.read(self.world),
+            body,
+        )))
+    }
+
+    /// `at`, `head` written, applied to the eliminations of `spine`
+    /// renamed.
     #[waits]
     fn applied_written(
         self,
-        mut at: Term,
+        (mut at, head): (Term, Head),
         spine: Spine,
         inversion: Inversion<'w>,
         inner: u32,
@@ -783,7 +1058,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let store = self.store();
         let written = self.world.growing();
         let eliminations = self.region.freeze(&store.eliminations(spine));
+        // The value `at` writes: `head` with the eliminations before.
+        let mut before = Spine::NONE;
         for &elimination in eliminations {
+            let value = store.value(Node::Waits {
+                head,
+                spine: before,
+            });
+            before = store.extend(before, elimination);
             at = match elimination {
                 Elimination::Apply(arguments) => {
                     match self.each(store.list(arguments), inversion, inner).await? {
@@ -792,8 +1074,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     }
                 }
                 Elimination::Project(field) => written.projection(at, field),
-                Elimination::Match(_) => {
-                    return Ok(Err(Unrenamed::Unwritable("an elimination by a `match`")));
+                Elimination::Match(closure) => {
+                    let writing = Unifying {
+                        folded: self.folded || self.unfolded,
+                        ..self
+                    };
+                    match writing
+                        .match_written((at, value), closure, inversion, inner)
+                        .await?
+                    {
+                        Ok(taken) => taken,
+                        Err(unrenamed) => return Ok(Err(unrenamed)),
+                    }
                 }
                 Elimination::Take(_) => {
                     return Ok(Err(Unrenamed::Unwritable(
@@ -831,9 +1123,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if cell == inversion.solved {
             return Ok(Err(Unrenamed::Occurs));
         }
+        // A walk that waits on each hole it meets writes none: it reads it
+        // through once told.
+        if self.reading.waiting
+            && let Some(opened) = self.opened_hole((cell, scope, spine)).await?
+        {
+            return self.renamed(opened, inversion, inner).await;
+        }
         let depth = inversion.binders + inner;
         let scope = self.scope_through(scope).await?;
-        let told = self.is_told(cell).await;
+        let told = self.reading.told(cell);
         // What a branch taught is written of the final values of the holes
         // it holds: a hole met is read through once told, and never written
         // as its mention or pruned, so the trial follows from what holds at
@@ -845,16 +1144,22 @@ impl<'w, 'b> Unifying<'w, 'b> {
             None => Err(Unrenamed::Waits(self.waiting_on(cell, scope))),
             Some((scope_kept, indices)) => {
                 let mention = written(self.world.growing().unknown(depth, cell, indices))?;
-                let spined = self.spine_written(mention, spine, inversion, inner).await?;
+                let head = Head::Hole { cell, scope };
+                let spined = self
+                    .spine_written((mention, head), spine, inversion, inner)
+                    .await?;
                 let spine_kept: &[bool] = match spined {
                     Spined::Kept(kept) => kept,
                     _ => &[],
                 };
+                // A hole the run cannot prune is waited on.
+                let waited = self.reading.waited.contains(&cell);
                 match (
                     Pruning::dropping(cell, scope_kept.into(), spine_kept.into()),
                     spined,
                 ) {
                     (_, Spined::Unwritable(form)) => Err(Unrenamed::Unwritable(form)),
+                    (Some(_), _) if waited => Err(Unrenamed::Waits(self.waiting_on(cell, scope))),
                     (Some(pruning), _) => Err(Unrenamed::Pruned(self.prune(pruning))),
                     (None, Spined::Written(term)) => return Ok(Ok(term)),
                     (None, Spined::Waits(waits)) => {
@@ -868,10 +1173,21 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 }
             }
         };
-        // A hole told whose mention cannot be written is read through: a
-        // hole pruned is told the hole it was pruned to.
-        if told && !matches!(written_spine, Err(Unrenamed::Unwritable(_))) {
-            let opened = self.hole_opened(cell, scope, spine).await?;
+        // Where its mention is not written, a hole is read through only
+        // where the pair waits on it and the reading has it told: the pair
+        // goes on through it. A hole is pruned whether it is told or not,
+        // and what it was told meets the hole it is pruned to as an
+        // equation; once the run has pruned it, it reads as the run told
+        // it, the hole it was pruned to. In the trial of what a branch
+        // taught, a hole told is read through.
+        let through = match written_spine {
+            Err(Unrenamed::Waits(_)) => told,
+            Err(Unrenamed::Pruned(_)) => {
+                (self.taught && told) || self.reading.filled(cell).is_some()
+            }
+            _ => false,
+        };
+        if through && let Some(opened) = self.opened_hole((cell, scope, spine)).await? {
             return self.renamed(opened, inversion, inner).await;
         }
         Ok(written_spine)
@@ -908,7 +1224,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     #[waits]
     fn spine_written(
         self,
-        mention: Term,
+        (mention, head): (Term, Head),
         spine: Spine,
         inversion: Inversion<'w>,
         inner: u32,
@@ -926,7 +1242,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let [Elimination::Apply(arguments)] = eliminations[..] else {
             return Ok(
                 match self
-                    .applied_written(mention, spine, inversion, inner)
+                    .applied_written((mention, head), spine, inversion, inner)
                     .await?
                 {
                     Ok(term) => Spined::Written(term),
@@ -1009,66 +1325,106 @@ impl<'w, 'b> Unifying<'w, 'b> {
         holes
     }
 
-    /// Whether the hole `cell` is told: now, by the one read of a hole as
-    /// it is (`luminus_rules::as_it_is`), which only the rule for `Unify`
-    /// is handed; or once it is, where the walks wait for it, whose read of
-    /// it then waits until it is told. By a unit test of the walks, no hole
-    /// is told.
+    /// `value` opened one step where the hole at its head is told in the
+    /// reading: by what the run told it, where the run filled it, else
+    /// read through; none where its head is no such hole.
     #[waits]
-    fn is_told(self, cell: Cell) -> bool {
-        let Some(hole) = cell.hole() else {
-            return false;
-        };
-        match self.told {
-            Told::AsItIs(absence) => {
-                let told: Option<luminus_checker::Solved> =
-                    luminus_rules::as_it_is(absence, hole).await;
-                told.is_some()
-            }
-            Told::Waited => true,
-            #[cfg(test)]
-            Told::Never => false,
-        }
-    }
-
-    /// Whether the hole at the head of `value` is told now; none where its
-    /// head is no hole.
-    #[waits]
-    fn head_told(self, value: Value) -> Option<bool> {
+    fn opened(self, value: Value) -> Result<Option<Value>, Wrong> {
         match self.store().node(value) {
-            Node::Waits {
-                head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
-                ..
-            } => Some(self.is_told(cell).await),
-            _ => None,
-        }
-    }
-
-    /// `value` opened once where the hole at its head is told now; none
-    /// where its head is no hole told.
-    #[waits]
-    fn told_head(self, value: Value) -> Result<Option<Value>, Wrong> {
-        let cell = match self.store().node(value) {
-            Node::Waits {
-                head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
-                ..
-            } => cell,
-            _ => return Ok(None),
-        };
-        if !self.is_told(cell).await {
-            return Ok(None);
-        }
-        Ok(Some(match self.store().node(value) {
             Node::Waits {
                 head: Head::Hole { cell, scope },
                 spine,
-            } => self.hole_opened(cell, scope, spine).await?,
+            } => self.opened_hole((cell, scope, spine)).await,
             Node::Waits {
                 head: Head::KindHole { cell, closure },
                 spine,
-            } => self.kind_opened(cell, closure, spine).await?,
-            _ => unreachable!("the head read above is a hole"),
-        }))
+            } if self.reading.told(cell) => Ok(Some(self.kind_opened(cell, closure, spine).await?)),
+            _ => Ok(None),
+        }
+    }
+
+    /// `value` opened one step where the hole at its head is told and its
+    /// rule decides it (`opened`).
+    #[waits]
+    fn opened_decided(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let Some(cell) = head_hole(self.store().node(value)) else {
+            return Ok(None);
+        };
+        if !self.decided(cell).await {
+            return Ok(None);
+        }
+        self.opened(value).await
+    }
+
+    /// The value that waits on the hole `cell`, with the values `scope` of
+    /// its scope and the eliminations `spine`, opened where the reading has
+    /// it told: by what the run told it, where the run filled it, so the
+    /// run reads its own solution and not whichever value was told first,
+    /// else read through.
+    #[waits]
+    fn opened_hole(
+        self,
+        (cell, scope, spine): (Cell, Environment, Spine),
+    ) -> Result<Option<Value>, Wrong> {
+        if !self.reading.told(cell) {
+            return Ok(None);
+        }
+        if let Some(Solution::Scoped(term, _)) = self
+            .reading
+            .filled(cell)
+            .map(|solved| self.world.solution(solved))
+        {
+            let value = self
+                .evaluate(Source::Written, Instance::OWN, scope, term)
+                .await?;
+            return Ok(Some(self.eliminated(value, spine).await?));
+        }
+        Ok(Some(self.hole_opened(cell, scope, spine).await?))
+    }
+
+    /// Whether the hole `cell` is decided by its node's form alone: never
+    /// solved or pruned, but waited on and read through once told. Its
+    /// shape, by what its maker said it is.
+    #[waits]
+    fn decided(self, cell: Cell) -> bool {
+        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+            luminus_rules::description(cell).await;
+        described
+            .is_some_and(|described| self.described.get(described).stands.decided_by_its_rule())
+    }
+}
+
+/// The kind hole of a pair met by what has a kind: a function type or a
+/// function whose kind waits on it, against a function type or a
+/// function, and the kind of that one.
+fn kind_met(left: Node, right: Node) -> Option<(Cell, FunctionKind)> {
+    match (left, right) {
+        (
+            Node::Waits {
+                head: Head::KindHole { cell, .. },
+                ..
+            },
+            Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+        )
+        | (
+            Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+            Node::Waits {
+                head: Head::KindHole { cell, .. },
+                ..
+            },
+        ) => Some((cell, kind)),
+        _ => None,
+    }
+}
+
+/// The hole at the head of `node`, where it waits on one.
+fn head_hole(node: Node) -> Option<Cell> {
+    match node {
+        Node::Waits {
+            head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+            ..
+        } => Some(cell),
+        _ => None,
     }
 }
 
@@ -1095,7 +1451,7 @@ enum Spined<'w> {
 /// kept and the refinements, each an inversion and a rename).
 #[waits]
 pub(crate) fn pruned_scope<'w, 'b>(
-    (prune, absence): (Prune, luminus_rules::Absence),
+    (prune, reading): (Prune, HolesRead<'w>),
     (scope, type_): (Scope, Option<Term>),
     world: &'w Elaborating<'b>,
 ) -> Result<Option<(Scope, Option<Term>)>, luminus_rules::Refusal> {
@@ -1107,7 +1463,10 @@ pub(crate) fn pruned_scope<'w, 'b>(
         described: &world.described,
         renamings: &world.renamings,
         taught: false,
-        told: Told::AsItIs(absence),
+        reading,
+        unfolded: false,
+        folded: false,
+        walked: None,
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -1286,6 +1645,18 @@ pub enum Unification {
     Prune { prune: Prune, flexible: Cell },
 }
 
+/// What a pair says as it stands (`Unifying::shaped`).
+enum Shaped {
+    Says(Unification),
+    /// Two holes at the heads, neither made under the other: neither may
+    /// be solved as the other, as a hole made under a branch's refinement
+    /// would stand where the refinement is not. Neither is told the
+    /// other's value either, which would tell the hole told second what
+    /// the one told first was, a value that follows the order: the pair
+    /// waits until both are told, and compares them.
+    Meet([Cell; 2]),
+}
+
 /// A side whose head is a hole.
 #[derive(Clone, Copy, Debug)]
 struct Flexible {
@@ -1325,88 +1696,173 @@ pub(crate) fn heads_as_met(question: Unify, world: &Elaborating<'_>) -> [Option<
 #[waits]
 pub(crate) fn unification<'w, 'b>(
     question: Unify,
-    (absence, taught, read_through): (luminus_rules::Absence, bool, &'w [Cell]),
+    (taught, reading): (bool, HolesRead<'w>),
     world: &'w Elaborating<'b>,
-) -> Result<Unification, luminus_rules::Refusal> {
+) -> Result<Step, luminus_rules::Refusal> {
     let checker = &world.world;
     let pair = checker.unified(question);
     let comparison = checker.unify_comparison(question);
+    let reader = Reader::of(checker, pair).in_run(region().await);
+    // The walk is typed where the pair reads only variables its context
+    // gives: a comparison that bound past the context gave them no type.
+    let walked = (checker.depth(reader.context) == reader.depth).then_some(reader.context);
     let unifying = Unifying {
-        reader: Reader::of(checker, pair).in_run(region().await),
+        reader,
         prunings: &world.prunings,
         described: &world.described,
         renamings: &world.renamings,
         taught,
-        told: Told::AsItIs(absence),
+        reading,
+        unfolded: false,
+        folded: false,
+        walked,
     };
     let sides = pair.subject().pair();
-    let said = passed(
-        unifying
-            .unification_of(sides, read_through, comparison)
-            .await,
-    )?;
+    let said = passed(unifying.unification_of(sides, comparison).await)?;
     said.map_err(|wrong| checker.member_fault(checker.unify_member(question), wrong))
 }
 
+/// What a step of the rule for `Unify` says: what to do with the pair
+/// (`said`), and the holes the pair as it stands waits on where it went
+/// on through told holes to say it (`standing`), empty where it did not.
+/// Going on through a told hole compares with what it was told and tells
+/// nothing in place of what the pair as it stands would tell once those
+/// holes are told: the rule ends only once none of them is left.
+#[derive(Clone, Copy, Debug)]
+pub struct Step {
+    pub said: Unification,
+    pub standing: Array<Cell>,
+}
+
 impl<'w, 'b> Unifying<'w, 'b> {
-    /// What the rule for `Unify` is to do with `left` and `right`, the
-    /// holes told read through. Of two holes, the one whose scope is
-    /// deeper is solved, the other where its spine is no pattern. Time:
-    /// O(the nodes written, and the values read to write them).
-    ///
-    /// A side at a hole told, but one of `read_through`, that has a solution
-    /// is solved all the same: the solution told the hole is equated with
-    /// its value (`Equate`), and joins the values the hole is settled at the
-    /// least of. Read through and compared as a rigid side, it would join
-    /// none, and whether the hole was told before the pair was read follows
-    /// the order of the steps, so the set the hole settles from would too.
+    /// What the rule for `Unify` is to do with `left` and `right`. What it
+    /// tells comes from the pair as it stands, every hole at a head taken
+    /// as flexible, told or not (`shaped`): a hole solved that is told meets
+    /// what it was told as an equation (`Equate`), whose values the hole is
+    /// settled at the least of. Only where nothing is told of the pair as it
+    /// stands (`Unification::Waits`, `Unification::Taught`) does it go on
+    /// through the holes at its heads that the reading has told, and then
+    /// again from the pair so read; what the pair as it stands waits on is
+    /// said beside (`Step`). Time: O(the nodes written, and the values read
+    /// to write them), for each hole gone through.
     #[waits]
     fn unification_of(
         self,
-        (written_left, written_right): (Value, Value),
-        read_through: &'w [Cell],
+        (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<Unification, Wrong> {
-        // Each hole at a head as met is read once: a later read may find it
-        // told where this one did not, and the pair is decided by one.
-        let store = self.store();
-        let told_left = self.head_told(written_left).await;
-        let told_right = self.head_told(written_right).await;
-        for (side, other, told) in [
-            (written_left, written_right, told_left),
-            (written_right, written_left, told_right),
-        ] {
-            let Some(flexible) = flexible(store.node(side)) else {
-                continue;
+    ) -> Result<Step, Wrong> {
+        let (mut left, mut right) = (left, right);
+        let mut standing: Option<Array<Cell>> = None;
+        loop {
+            let said = match self.shaped((left, right), comparison).await? {
+                Shaped::Says(said) => said,
+                // Neither is told the other: the pair goes on through both
+                // at once, and before that waits on each not told.
+                Shaped::Meet(holes) => {
+                    let untold: Vec<Cell> = holes
+                        .into_iter()
+                        .filter(|&hole| !self.reading.told(hole))
+                        .collect();
+                    if !untold.is_empty() {
+                        return Ok(Step {
+                            said: Unification::Waits(Array::of(untold, self.world)),
+                            standing: standing.unwrap_or_default(),
+                        });
+                    }
+                    Unification::Waits(Array::of(holes, self.world))
+                }
             };
-            if told != Some(true) || read_through.contains(&flexible.cell) {
-                continue;
+            let standing_now = standing.unwrap_or_default();
+            // A solution the store cannot write tells nothing of the pair
+            // as it stands: the step goes on through its told holes, as
+            // where it waits.
+            if !matches!(
+                said,
+                Unification::Waits(_) | Unification::Taught { .. } | Unification::Unwritten(_)
+            ) {
+                return Ok(Step {
+                    said,
+                    standing: standing_now,
+                });
             }
-            if let solved @ Unification::Solve { .. } =
-                self.solve(flexible, other, comparison).await?
+            // Where nothing can be written, a hole its rule decides is read
+            // through, its one value; a hole another step solves is not, as
+            // its value told first would be copied with the levels and the
+            // sites of its own place.
+            let further = match said {
+                Unification::Unwritten(_) => (
+                    self.opened_decided(left).await?,
+                    self.opened_decided(right).await?,
+                ),
+                _ => (self.opened(left).await?, self.opened(right).await?),
+            };
+            if matches!(further, (None, None)) {
+                return Ok(Step {
+                    said,
+                    standing: standing_now,
+                });
+            }
+            if standing.is_none()
+                && let Unification::Waits(holes) = said
             {
-                return Ok(solved);
+                standing = Some(holes);
             }
+            left = further.0.unwrap_or(left);
+            right = further.1.unwrap_or(right);
         }
-        // Each side is read with the told holes at its head read through,
-        // and opened no further: a side at a hole is solved with the other
-        // as it stands, and two rigid sides are compared by the stages of
-        // a comparison, as written first, which open what they need. So a
-        // call is not unfolded here, which for a recursive definition on a
-        // variable would not end.
-        let left = match told_left {
-            Some(false) => written_left,
-            _ => self.through_told(written_left).await?,
-        };
-        let right = match told_right {
-            Some(false) => written_right,
-            _ => self.through_told(written_right).await?,
-        };
+    }
+
+    /// What the pair `left`, `right` tells as it stands: no hole is read
+    /// as told. A hole at a head the run cannot solve, decided by its
+    /// node's form or filled by the run, is waited on. Of two holes the one
+    /// whose scope is deeper is solved, the other where its spine is no
+    /// pattern; of two neither made under the other, neither (`Shaped`).
+    #[waits]
+    fn shaped(
+        self,
+        (left, right): (Value, Value),
+        comparison: Comparison,
+    ) -> Result<Shaped, Wrong> {
+        Ok(Shaped::Says(
+            match self.shaped_as(left, right, comparison).await? {
+                Ok(said) => said,
+                Err(holes) => return Ok(Shaped::Meet(holes)),
+            },
+        ))
+    }
+
+    /// `shaped`, two holes neither made under the other given apart.
+    #[waits]
+    fn shaped_as(
+        self,
+        left: Value,
+        right: Value,
+        comparison: Comparison,
+    ) -> Result<Result<Unification, [Cell; 2]>, Wrong> {
         if left.identical(&right) {
-            return Ok(Unification::Same);
+            return Ok(Ok(Unification::Same));
         }
         let store = self.store();
-        match (flexible(store.node(left)), flexible(store.node(right))) {
+        let one = self.solvable(store.node(left)).await;
+        let other = self.solvable(store.node(right)).await;
+        // A kind hole met by a function or a function type is told its
+        // kind (`kind_met`); met by anything else it says nothing of the
+        // other side, and the pair waits on it.
+        let met = kind_met(store.node(left), store.node(right));
+        let unsolved = |side: Value, solvable: Option<Flexible>| match solvable {
+            None => head_hole(store.node(side)).filter(|&cell| {
+                self.reading.filled(cell).is_some() || met.is_none_or(|(hole, _)| hole != cell)
+            }),
+            Some(_) => None,
+        };
+        let mut waits = Array::new();
+        for hole in [unsolved(left, one), unsolved(right, other)]
+            .into_iter()
+            .flatten()
+        {
+            waits = waits.with(hole, self.world);
+        }
+        let said = match (one, other) {
             (Some(one), Some(other)) if one.cell == other.cell => self.two_spines(one, other).await,
             (Some(one), Some(other)) => {
                 // A hole is solved with another only where it is made
@@ -1418,45 +1874,46 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 let (first, second) = match (one_under, other_under) {
                     (true, false) => ((one, right), None),
                     (false, true) => ((other, left), None),
-                    (false, false) => {
-                        let waits = Array::of([one.cell, other.cell], self.world);
-                        return Ok(Unification::Waits(waits));
-                    }
+                    (false, false) => return Ok(Err([one.cell, other.cell])),
                     (true, true) => match depth(other) > depth(one) {
                         true => ((other, left), Some((one, right))),
                         false => ((one, right), Some((other, left))),
                     },
                 };
-                match (self.pattern(first.0).await?.is_some(), second) {
-                    (false, Some(second)) => self.solve(second.0, second.1, comparison).await,
-                    _ => self.solve(first.0, first.1, comparison).await,
+                let (first, second) = match (self.pattern(first.0).await?.is_some(), second) {
+                    (false, Some(second)) => (second, Some(first)),
+                    (_, second) => (first, second),
+                };
+                // Either is a most general solution of the pair: where the
+                // first is a form the store cannot write, the other is told.
+                match (self.solve(first.0, first.1, comparison).await?, second) {
+                    (Unification::Unwritten(_), Some(second)) => {
+                        self.solve(second.0, second.1, comparison).await
+                    }
+                    (said, _) => Ok(said),
                 }
             }
-            // The side solved for is renamed as it was given, so that a
+            // The side solved for is renamed as it stands, so that a
             // mention stays a mention where nothing below it must open.
-            (Some(one), None) => self.solve(one, written_right, comparison).await,
-            (None, Some(other)) => self.solve(other, written_left, comparison).await,
+            (Some(one), None) => self.solve(one, right, comparison).await,
+            (None, Some(other)) => self.solve(other, left, comparison).await,
+            (None, None) if !waits.is_empty() => Ok(Unification::Waits(waits)),
             (None, None) => {
-                let told = match (store.node(left), store.node(right)) {
-                    (
-                        Node::Waits {
-                            head: Head::KindHole { cell, .. },
-                            ..
-                        },
-                        Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                    )
-                    | (
-                        Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                        Node::Waits {
-                            head: Head::KindHole { cell, .. },
-                            ..
-                        },
-                    ) => Some((cell, kind)),
-                    _ => None,
+                let told = met;
+                // A hole met with a kind at a site of the block is told the
+                // kind the block gives the site, unless its rule decides it
+                // or the run told it: then the pair waits on it, and goes on
+                // through it.
+                let unsolved = match told {
+                    Some((hole, _)) => {
+                        self.reading.filled(hole).is_some() || self.decided(hole).await
+                    }
+                    None => false,
                 };
                 Ok(match told {
-                    // A hole met with a kind at a site of the block is told
-                    // the kind the block gives the site.
+                    Some((hole, _)) if unsolved => {
+                        Unification::Waits(Array::of([hole], self.world))
+                    }
                     Some((hole, kind)) => Unification::Kind {
                         hole,
                         kind: self.kind(kind).await?,
@@ -1464,7 +1921,25 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     None => Unification::Rigid(left, right),
                 })
             }
+        };
+        said.map(Ok)
+    }
+
+    /// A side whose head is a hole the run may solve: neither decided by
+    /// its node's form nor filled by the run.
+    #[waits]
+    fn solvable(self, node: Node) -> Option<Flexible> {
+        let side = flexible(node)?;
+        // In the trial of what a branch taught, a hole told is decided:
+        // the trial compares with it.
+        if self.reading.filled(side.cell).is_some()
+            || (self.taught && self.reading.told(side.cell))
+            || self.reading.waited.contains(&side.cell)
+            || self.decided(side.cell).await
+        {
+            return None;
         }
+        Some(side)
     }
 
     /// The values of the scope of a flexible side, then the arguments of
@@ -1577,6 +2052,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if !self.taught && !self.sees(side.cell).await {
             return Ok(Unification::Taught { hole: side.cell });
         }
+        // A told hole at the head of the other side that reads through to
+        // the hole solved makes the two sides one hole: no occurrence. The
+        // pair goes on through it, where one hole met twice is one hole's
+        // two spines (`two_spines`).
+        if let Some(met) = head_hole(self.store().node(value))
+            && met != side.cell
+            && self.reading.told(met)
+            && let Some(opened) = self.opened(value).await?
+            && head_hole(self.store().node(opened)) == Some(side.cell)
+        {
+            return Ok(Unification::Waits(Array::of([met], self.world)));
+        }
         let left_out = self.left_out(side.cell).await?;
         let Some((values, scope)) = self.spine_through(side, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
@@ -1653,7 +2140,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             let value = match store.variable_level(value) {
                 Some(_) => value,
                 None if left_out.get(place) == Some(&true) => value,
-                None => self.through_told(value).await?,
+                None => self.through(value).await?,
             };
             opened = opened.with(value, self.world);
         }
@@ -1676,37 +2163,24 @@ impl<'w, 'b> Unifying<'w, 'b> {
         for &value in values {
             let value = match store.variable_level(value) {
                 Some(_) => value,
-                None => self.through_told(value).await?,
+                None => self.through(value).await?,
             };
             opened = store.push(opened, value);
         }
         Ok(opened)
     }
 
-    /// `value` with each hole at its head that is told now read through,
-    /// and nothing else opened.
+    /// `value` with each hole at its head that the reading has told read
+    /// through, and nothing else opened: where a variable is asked, a value
+    /// of a scope or a spine the pair waits on.
     #[waits]
-    fn through_told(self, value: Value) -> Result<Value, Wrong> {
+    fn through(self, value: Value) -> Result<Value, Wrong> {
         let mut at = value;
         loop {
-            at = match self.told_head(at).await? {
+            at = match self.opened(at).await? {
                 Some(opened) => opened,
                 None => return Ok(at),
             };
-        }
-    }
-
-    /// `value` opened at its weak head, each hole at its head that is told
-    /// now read through: one that is open stops it.
-    #[waits]
-    fn opened_through(self, value: Value) -> Result<Value, Wrong> {
-        let mut at = self.weak_head_where(value, Holes::Require).await?;
-        loop {
-            let next = match self.told_head(at).await? {
-                Some(opened) => opened,
-                None => return Ok(at),
-            };
-            at = self.weak_head_where(next, Holes::Require).await?;
         }
     }
 
@@ -1792,15 +2266,19 @@ fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
 
 /// The binder of the solution the variable at `level` is, `inner`
 /// binders inside it: one the inversion maps it to, or one bound inside
-/// the value. O(log n).
+/// the value; always one of the binders the walk writes under, and none,
+/// an escape, where the variable is past them. O(log n).
 fn binder_of(level: u32, inversion: Inversion<'_>, inner: u32) -> Option<u32> {
     match level.checked_sub(inversion.around) {
         Some(inside) => (inside < inner).then_some(inversion.binders + inside),
+        // An inversion written under fewer binders than its own
+        // (`Inversion::under`) lacks those past them.
         None => inversion
             .levels
             .binary_search_by_key(&level, |&(level, _)| level)
             .ok()
-            .map(|index| inversion.levels[index].1),
+            .map(|index| inversion.levels[index].1)
+            .filter(|&binder| binder < inversion.binders),
     }
 }
 
@@ -1883,6 +2361,7 @@ mod tests {
             refinements,
             context,
             depth: around,
+            reading: luminus_checker::Reading::Opened,
         }
     }
 
@@ -1916,7 +2395,10 @@ mod tests {
                 described: &described,
                 renamings: &renamings,
                 taught: false,
-                told: super::Told::Never,
+                reading: super::HolesRead::default(),
+                unfolded: false,
+                folded: false,
+                walked: None,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -2132,7 +2614,10 @@ mod tests {
                 described: &described,
                 renamings: &renamings,
                 taught: false,
-                told: super::Told::Never,
+                reading: super::HolesRead::default(),
+                unfolded: false,
+                folded: false,
+                walked: None,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())

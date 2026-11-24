@@ -78,7 +78,7 @@ impl Acting {
     }
 }
 
-/// What reads a hole as it is (`as_it_is`), and acts as `Acting` does:
+/// What reads holes as they are (`as_they_are`), and acts as `Acting` does:
 /// the engine makes one only for the function of an action whose type
 /// declares that it reads an absence (`ReadsAbsence`), so no other
 /// function can read one.
@@ -190,6 +190,11 @@ pub enum Asking {
     /// filling keeps: a hole filled after meets what it told as an
     /// equation (Machine.v `AsItIs`).
     AsItIs(Acting, crate::Hole),
+    /// The holes watched since the last such ask (`Verb::Watch`), as they
+    /// are at one instant: a word whose bit `i` says the `i`th of them, of
+    /// 64 at most, leads to a value now. It is `AsItIs` of each, read in
+    /// one step, so no other task steps between two of the reads.
+    AsTheyAre(Acting),
     /// Every value of a hole's class, past and future (Machine.v `Each`):
     /// once the class holds one, the run is kept as it is, and taken up
     /// again, as a run of its own, at each value the class holds and at
@@ -219,7 +224,8 @@ pub enum Verb {
         action: Asked,
         uses: Uses,
     },
-    /// A hole the next `Asking::AnyFilled` waits on.
+    /// A hole the next `Asking::AnyFilled` waits on, or the next
+    /// `Asking::AsTheyAre` reads.
     Watch(crate::Hole),
     /// A put begins; the engine replies `Run` or the put's refusal.
     Enter(ScopeChange),

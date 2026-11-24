@@ -21,11 +21,15 @@
 //! What evaluating a closure gives, and what opening a value to its weak
 //! head gives, is kept in the store by all it read (`values.rs`,
 //! `ReadUnder`), for every rule, where computing it ended: with the
-//! answers it read (`Kept`). A rule that reads it again reads it in one
-//! lookup, and reads those answers again from its own replies, waiting
-//! for each it holds no reply to. So a value kept saves the steps that
+//! questions it read and their answers (`Kept`). A rule that reads it
+//! again reads it in one lookup, and reads those questions again from
+//! its own replies, waiting for each it holds no reply to; it takes the
+//! value where each answer is the one the value read, and else computes
+//! its own, as where none is kept. So a value kept saves the steps that
 //! made it and never changes what a rule gives, whichever rule kept it:
-//! what it read is a pure function of the key and of the answers.
+//! what it read is a pure function of the key and of the answers. A hole
+//! another attempt told another term, or a kind a round assumed another
+//! way, is an answer that differs.
 //!
 //! Time: O(the steps of the computation), each bounded by the fuel of the
 //! run (`luminus_rules::Runs::FUEL`), and expected O(1) for each closure
@@ -38,7 +42,7 @@ use luminus_rules::{Chain, InRun, Region, waits};
 use luminus_terms::{Declaration, Ends, Form, Kinded, Known, SequenceStatement, Target, Term};
 
 use crate::World;
-use crate::holes::{Holes, keeps};
+use crate::holes::Holes;
 use crate::member_facts::Now;
 use crate::values::{
     Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Kept, Node, ReadUnder,
@@ -46,6 +50,25 @@ use crate::values::{
 };
 use crate::waiting::caught;
 use crate::world::{Clock, Context, Wrong};
+
+/// How a reader reads a form that projects, matches or takes the field
+/// of a value that waits: opened, as evaluation reads a glued value in the
+/// elaboration-zoo, or as it stands, as its `quote` does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reading {
+    /// The value opened to its weak head, which the elimination reduces,
+    /// or is added to where that waits.
+    Opened,
+    /// Where a value is read to be written back as a term (`folded`):
+    /// the elimination is added to the value as it stands, nothing opened,
+    /// as the source writes it. A term written so need not be reduced, and
+    /// its writer opens a head only where it cannot write it as it stands.
+    /// So a closure read under new variables meets a recursive call folded,
+    /// writing it never unfolds the call again, and the reading costs the
+    /// form, not what its calls compute. A head is always opened as
+    /// `Opened` reads.
+    Folded,
+}
 
 /// Where a computation reads: the world, the clock of the block in
 /// work, what the branches around it learned of its variables, the
@@ -64,11 +87,34 @@ pub struct Reader<'w, 'b, R = Region<'w>> {
     pub refinements: Refinements,
     pub context: Context,
     pub depth: u32,
+    pub reading: Reading,
 }
 
 impl<R: Copy> std::fmt::Debug for Reader<'_, '_, R> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "Reader({:?})", self.under(()))
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// This reader, reading in `context`: its variables, their types and
+    /// what the branches around learned of them.
+    pub fn in_context(self, context: Context) -> Self {
+        Reader {
+            refinements: self.world.refinements(context),
+            context,
+            depth: self.world.depth(context),
+            ..self
+        }
+    }
+
+    /// This reader, reading a form as a value written back as a term is
+    /// read (`Reading::Folded`).
+    pub fn folded(self) -> Self {
+        Reader {
+            reading: Reading::Folded,
+            ..self
+        }
     }
 }
 
@@ -82,6 +128,7 @@ impl<'w, 'b> Reader<'w, 'b, ()> {
             refinements: read.refinements,
             context: read.context,
             depth: read.depth,
+            reading: Reading::Opened,
         }
     }
 }
@@ -105,6 +152,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             refinements: self.refinements,
             context: self.context,
             depth: self.depth,
+            reading: Reading::Opened,
         }
     }
 
@@ -143,18 +191,26 @@ impl<'w, 'b> Reader<'w, 'b> {
             term,
             environment,
         };
-        let Some(key) = self.kept(closure) else {
+        // What a folded reading gives is read once, by its writer.
+        let Some(key) = self
+            .kept(closure)
+            .filter(|_| self.reading == Reading::Opened)
+        else {
             return self.evaluate_form(closure).await;
         };
         let store = self.store();
-        if let Some(kept) = store.evaluations.get(&key) {
-            self.reread(kept.reads).await?;
+        let kept = store.evaluations.get(&key);
+        if let Some(kept) = kept
+            && self.reread(kept.reads).await?
+        {
             return Ok(kept.value);
         }
         let mark = self.read_mark();
         let value = self.evaluate_form(closure).await?;
-        let reads = self.read_since(mark);
-        if keeps(self.world, reads) {
+        // Kept by the first run to end computing it: one that waited
+        // meanwhile may find it kept by another, read under other answers.
+        if store.evaluations.get(&key).is_none() {
+            let reads = self.read_since(mark);
             store.evaluations.fill(key, Kept { value, reads });
         }
         Ok(value)
@@ -362,12 +418,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// `function` given `arguments`.
+    /// `function` given `arguments`. A function whose kind waits on a hole
+    /// is applied as any other: its kind is no part of what it computes.
     #[waits]
     pub fn apply<'a>(self, function: Value, arguments: &'a [Value]) -> Result<Value, Wrong> {
         let store = self.store();
         Ok(match store.node(function) {
-            Node::Function { closure, .. } => {
+            Node::Function { closure, .. }
+            | Node::Waits {
+                head: Head::KindHole { closure, .. },
+                spine: Spine::NONE,
+            } => {
                 let block = self.world.source(closure.source);
                 let Form::Function { binders, body, .. } = block.form(closure.term) else {
                     return Err(Wrong::Malformed);
@@ -422,6 +483,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The field `field` of `value`.
     #[waits]
     pub fn project(self, value: Value, field: u32) -> Result<Value, Wrong> {
+        if let Some(kept) = self.as_it_stands(value, Elimination::Project(field)) {
+            return Ok(kept);
+        }
         let store = self.store();
         let value = self.weak_head(value).await?;
         Ok(match store.node(value) {
@@ -452,11 +516,27 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
+    /// `value` taken further by `elimination` as it stands, where it waits
+    /// and the reader reads it folded: nothing is opened.
+    fn as_it_stands(self, value: Value, elimination: Elimination) -> Option<Value> {
+        let store = self.store();
+        match (self.reading, store.node(value)) {
+            (Reading::Folded, Node::Waits { head, spine }) => Some(store.value(Node::Waits {
+                head,
+                spine: store.extend(spine, elimination),
+            })),
+            _ => None,
+        }
+    }
+
     /// The address of the field `field` of the record in the cell at
     /// `at`, of the type `type_`: a step nothing opens, on an address
     /// that waits (`language/memory.md`, A record in a cell).
     #[waits]
     pub fn field_address(self, at: Value, type_: Value, field: u32) -> Result<Value, Wrong> {
+        if let Some(kept) = self.as_it_stands(at, Elimination::Field { type_, field }) {
+            return Ok(kept);
+        }
         let store = self.store();
         let at = self.weak_head(at).await?;
         match store.node(at) {
@@ -522,6 +602,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// waits where it waits.
     #[waits]
     pub fn match_value(self, scrutinee: Value, closure: Closure) -> Result<Value, Wrong> {
+        if let Some(kept) = self.as_it_stands(scrutinee, Elimination::Match(closure)) {
+            return Ok(kept);
+        }
         let store = self.store();
         let scrutinee = self.weak_head(scrutinee).await?;
         let parts = self
@@ -879,16 +962,26 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value` opened as `weak_head` opens it, a hole at its head read
-    /// as `holes` says: through, or not at all (`holes.rs`). A head that
-    /// read a hole or stopped at one is not kept.
+    /// as `holes` says: through, or not at all (`holes.rs`). Its head is
+    /// kept for each way of reading a hole at the head, a reader that
+    /// reads none stopping at one where the other goes through.
     #[waits]
     pub fn weak_head_where(self, value: Value, holes: Holes) -> Result<Value, Wrong> {
+        if self.reading == Reading::Folded {
+            let opening = Reader {
+                reading: Reading::Opened,
+                ..self
+            };
+            return opening.weak_head_where(value, holes).await;
+        }
         let store = self.store();
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        if let Some(kept) = store.heads.get(&self.under(value)) {
-            self.reread(kept.reads).await?;
+        let kept = store.heads.get(&(self.under(value), holes));
+        if let Some(kept) = kept
+            && self.reread(kept.reads).await?
+        {
             return Ok(kept.value);
         }
         let mark = self.read_mark();
@@ -899,30 +992,20 @@ impl<'w, 'b> Reader<'w, 'b> {
             at = next;
             opened = opened.with(self, (at, self.read_mark()));
         }
-        let stopped = matches!(
-            store.node(at),
-            Node::Waits {
-                head: Head::Hole { .. } | Head::KindHole { .. },
-                ..
-            }
-        );
-        if stopped || !keeps(self.world, self.read_since(mark)) {
-            return Ok(at);
-        }
+        // A key kept for another attempt's answers keeps them.
         for (each, from) in opened.last_first() {
-            let key = self.under(each);
+            let key = (self.under(each), holes);
             if store.heads.get(&key).is_none() {
                 let reads = self.read_since(from);
                 store.heads.fill(key, Kept { value: at, reads });
             }
         }
-        store.heads.fill(
-            self.under(value),
-            Kept {
-                value: at,
-                reads: self.read_since(mark),
-            },
-        );
+        if store.heads.get(&(self.under(value), holes)).is_none() {
+            let reads = self.read_since(mark);
+            store
+                .heads
+                .fill((self.under(value), holes), Kept { value: at, reads });
+        }
         Ok(at)
     }
 

@@ -1127,6 +1127,63 @@ where
         written
     }
 
+    /// An unknown told a function, applied to as many arguments as it has
+    /// binders, written as what it reduces to: its body under a binding of
+    /// each binder to its argument, at the binder's own type
+    /// (`{ x: T = a; body }`). Written as told, it would be a function
+    /// applied, whose type is checked and never inferred. None where the
+    /// application is no such one.
+    fn told_function_applied<T: Writes>(
+        &mut self,
+        builder: &mut T,
+        function: Term,
+        arguments: crate::form::Terms<'_>,
+    ) -> Result<Option<Term>, WriteError<U>> {
+        let Form::Unknown { unknown, renaming } = self.from.form(function) else {
+            return Ok(None);
+        };
+        let Some(solution) = (self.holes)(unknown) else {
+            return Ok(None);
+        };
+        let Form::Function { binders, body, .. } = self.from.form(solution) else {
+            return Ok(None);
+        };
+        if binders.len() != arguments.len() {
+            return Ok(None);
+        }
+        // The function's terms read its scope as the renaming gives it, and
+        // its binders as the names bound; the arguments read where the
+        // application stands.
+        let levels = renaming
+            .iter()
+            .map(|index| self.scope.level(index))
+            .collect();
+        let mut inside = Scope { outer: 0, levels };
+        let mut bound = Vec::with_capacity(binders.len());
+        let mut written = Vec::with_capacity(binders.len());
+        for index in 0..binders.len() {
+            let binder = binders.get(index);
+            let value = self.term(builder, arguments.get(index))?;
+            let around = std::mem::replace(&mut self.scope, inside);
+            let type_ = self.term(builder, binder.type_);
+            inside = std::mem::replace(&mut self.scope, around);
+            let name = self.name(builder, binder.name);
+            let variable = builder.bind();
+            inside.levels.push(builder.depth() - 1);
+            bound.push((variable, name));
+            written.push(Bound::Bind {
+                type_: type_?,
+                mark: binder.mark,
+                constant: binder.constant,
+                value,
+            });
+        }
+        let around = std::mem::replace(&mut self.scope, inside);
+        let result = self.term(builder, body);
+        self.scope = around;
+        Ok(Some(builder.sequence(&written, &bound, result?)))
+    }
+
     /// Opens a binder in the target for the next variable of the term.
     fn bind<T: Writes>(&mut self, builder: &mut T) -> T::Bound {
         let variable = builder.bind();
@@ -1265,11 +1322,14 @@ where
             Form::Application {
                 function,
                 arguments,
-            } => {
-                let function = self.term(builder, function)?;
-                let arguments = self.terms(builder, arguments.iter())?;
-                builder.application(function, &arguments)
-            }
+            } => match self.told_function_applied(builder, function, arguments)? {
+                Some(reduced) => reduced,
+                None => {
+                    let function = self.term(builder, function)?;
+                    let arguments = self.terms(builder, arguments.iter())?;
+                    builder.application(function, &arguments)
+                }
+            },
             Form::Tuple { fields } => {
                 let fields = self.terms(builder, fields.iter())?;
                 builder.tuple(&fields)

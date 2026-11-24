@@ -100,10 +100,13 @@ pub enum Stands {
     TypeOf(Handle<Stands>),
     /// The type a definition does not write: of the hole that stands for
     /// `of`, its value, the definition at `place`. It is of the sort
-    /// written there.
+    /// written there. `told` where its maker tells it at once (`told`),
+    /// a term of its own, which no step solves: it is decided by its rule,
+    /// as a node's hole is.
     Unwritten {
         of: Handle<Stands>,
         place: luminus_terms::SourcePlace,
+        told: bool,
     },
     /// What the binding the node `node` of a statement writes in a
     /// sequence gives its name, marked `mark`: its value, or a new value,
@@ -393,7 +396,11 @@ pub(crate) fn made_under<'w, 'b>(
     let type_stands = match typed {
         TypeOfHole::None | TypeOfHole::Given(_) => None,
         TypeOfHole::Made => Some(Stands::TypeOf(of())),
-        TypeOfHole::Sorted(place) => Some(Stands::Unwritten { of: of(), place }),
+        TypeOfHole::Sorted(place) => Some(Stands::Unwritten {
+            of: of(),
+            place,
+            told: false,
+        }),
     };
     let type_ = match (typed, type_stands) {
         (TypeOfHole::Given(type_), _) => Some(type_),
@@ -430,7 +437,7 @@ pub(crate) fn made_under<'w, 'b>(
 /// the type of `of`, at `place`: what a scope keeps of a variable's type
 /// and a join point mentions again under a renaming (`forms/joins.rs`),
 /// where the term is a node's hole, which stands only where it is
-/// mentioned in place.
+/// mentioned in place, or a binder of a loop's telescope.
 #[waits]
 pub(crate) fn told<'w, 'b>(
     acting: Acting,
@@ -441,7 +448,11 @@ pub(crate) fn told<'w, 'b>(
     let of = world.stands.intern(of);
     let cell = made(
         acting,
-        Stands::Unwritten { of, place },
+        Stands::Unwritten {
+            of,
+            place,
+            told: true,
+        },
         (scope, TypeOfHole::None),
         world,
     )
@@ -777,18 +788,19 @@ enum Placed {
     Elsewhere,
 }
 
-impl Elaborating<'_> {
-    /// Whether a hole that stands as `stands` does is decided by one rule
+impl Stands {
+    /// Whether a hole that stands as this does is decided by one rule
     /// alone (`scratchpad/kernel-on-machine/design.md`, Holes: a hole only
     /// one rule decides), which unification waits on in place of solving
     /// it: a hole that stands for a node, by its form; the kind of a
     /// function type that writes no mark, by the language's rule
     /// (`FindKind`); and what a binding gives its name, by the rule for the
     /// binding (`Give`).
-    pub(crate) fn decided_by_its_rule(&self, stands: Stands) -> bool {
+    pub(crate) fn decided_by_its_rule(self) -> bool {
         matches!(
-            stands,
+            self,
             Stands::Node { .. }
+                | Stands::Unwritten { told: true, .. }
                 | Stands::Kind {
                     of: KindOf::FunctionType,
                     ..
@@ -796,7 +808,9 @@ impl Elaborating<'_> {
                 | Stands::Binding { .. }
         )
     }
+}
 
+impl Elaborating<'_> {
     /// What a hole made to stand as `stands` does stands for: a `_` at a
     /// node is no node a form writes, but what the source leaves out there,
     /// which unification and the stages after it find.

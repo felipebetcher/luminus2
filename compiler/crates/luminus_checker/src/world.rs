@@ -1362,6 +1362,7 @@ impl World<'_> {
                 refinements: crate::values::Refinements::NONE,
                 context: Context::EMPTY,
                 depth: 0,
+                reading: crate::evaluate::Reading::Opened,
             };
             reader.holes_told(term).await?;
             let closure = Closure {

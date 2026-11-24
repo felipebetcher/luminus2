@@ -55,7 +55,8 @@ use luminus_structures::{Filled, Handle, Interned, Queue, Set};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
 use crate::World;
-use crate::waiting::{Reads, Wanted};
+use crate::holes::Holes;
+use crate::waiting::{Answered, Reads};
 use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
@@ -595,9 +596,10 @@ pub struct Store {
     /// answers it read.
     pub(crate) evaluations: Filled<ReadUnder<Closure>, Kept>,
     /// The weak head of each value opened so far, by what it was read
-    /// under, with the answers it read.
-    pub(crate) heads: Filled<ReadUnder<Value>, Kept>,
-    reads: Interned<Box<[Wanted]>>,
+    /// under and how a hole at its head is read, with the answers it
+    /// read.
+    pub(crate) heads: Filled<(ReadUnder<Value>, Holes), Kept>,
+    reads: Interned<Box<[Answered]>>,
 }
 
 impl Store {
@@ -908,14 +910,14 @@ impl Store {
         self.families.get(id).item
     }
 
-    pub(crate) fn reads(&self, reads: Vec<Wanted>) -> Reads {
+    pub(crate) fn reads(&self, reads: Vec<Answered>) -> Reads {
         if reads.is_empty() {
             return Reads(None);
         }
         Reads(Some(self.reads.intern(reads.into())))
     }
 
-    pub(crate) fn reads_of(&self, reads: Reads) -> &[Wanted] {
+    pub(crate) fn reads_of(&self, reads: Reads) -> &[Answered] {
         reads.0.map_or(&[], |id| self.reads.get(id))
     }
 

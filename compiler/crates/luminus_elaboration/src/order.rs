@@ -325,7 +325,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                 key.push(5);
                 *world.stands.get(of)
             }
-            Stands::Unwritten { of, place } => {
+            Stands::Unwritten { of, place, .. } => {
                 key.extend([6, place.statement, place.node]);
                 *world.stands.get(of)
             }

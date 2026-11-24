@@ -249,6 +249,7 @@ pub(crate) fn lambda<'w, 'b>(
         let stands = crate::holes::Stands::Unwritten {
             of: world.stands.intern(left_out),
             place: crate::holes::place_of(at.index, written_at),
+            told: false,
         };
         let hole = crate::holes::made(acting, stands, (scope, TypeOfHole::None), world).await?;
         let type_ = At { locals, ..at }.mention(world, hole)?;
@@ -317,6 +318,7 @@ pub(crate) fn lambda_body<'w, 'b>(
     let unwritten = Stands::Unwritten {
         of,
         place: at.place(),
+        told: false,
     };
     let rest = made(acting, unwritten, (at.scope, TypeOfHole::None), world).await?;
     let mut statements: Array<Sequenced> = Array::new();
@@ -807,7 +809,11 @@ fn statement<'w, 'b>(
             let of = world
                 .stands
                 .intern(value_stands(at, (value, Reading::Inferred), locals));
-            let unwritten = Stands::Unwritten { of, place };
+            let unwritten = Stands::Unwritten {
+                of,
+                place,
+                told: false,
+            };
             let type_cell = made(acting, unwritten, (scope, TypeOfHole::None), world).await?;
             (Reading::Inferred, None, false, type_cell)
         }

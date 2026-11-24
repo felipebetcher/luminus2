@@ -134,6 +134,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
+        reading: crate::evaluate::Reading::Opened,
     };
     let refuse = move |wrong| here.refuse(wrong);
     match declaration {
