@@ -29,7 +29,13 @@
 //! side no further than a hole at its head; where it meets one, it needs
 //! the two sides to compare as it compares there (`Need::Unify`), which
 //! the rule that asked requires as `Unify`, and goes on: it solves
-//! nothing itself. A
+//! nothing itself. So does it with a pair that mentions a hole anywhere,
+//! but the pair the rule for `Unify` compares in its own task: a part of
+//! the pair may wait on a hole's value, and a wait inside the comparison
+//! would hold every other part of it, which may be what tells the hole.
+//! The rule for `Unify` takes the pair apart one layer, and each part
+//! that mentions a hole is a `Unify` of its own, as Agda postpones each
+//! argument of a rigid pair that blocks apart from the others. A
 //! comparison that tests (`Holes::Wait`) reads the hole's head and waits
 //! until the hole is told (`holes.rs`). Two calls are compared as
 //! written by a test where either mentions a hole: a value written with
@@ -193,6 +199,9 @@ pub(crate) struct Comparing<'w, 'b> {
     pub(crate) reader: Reader<'w, 'b>,
     levels: Levels,
     holes: Holes,
+    /// The pair the rule for `Unify` compares in its own task, where it
+    /// is that rule's comparison (`same`).
+    own: Option<(Value, Value)>,
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -232,6 +241,16 @@ impl<'w, 'b> Comparing<'w, 'b> {
             reader,
             levels,
             holes,
+            own: None,
+        }
+    }
+
+    /// This comparison, as the rule for `Unify` makes it of the pair
+    /// `own`, which it compares in its own task.
+    pub(crate) fn of_own(self, own: (Value, Value)) -> Self {
+        Comparing {
+            own: Some(own),
+            ..self
         }
     }
 
@@ -272,6 +291,19 @@ impl<'w, 'b> Comparing<'w, 'b> {
             if at_hole(reader, left) || at_hole(reader, right) {
                 let unify = Need::Unify(reader.under(Sides(left, right)), comparison, self.levels);
                 return Ok(Some(needs.with(unify, &reader.world.kept)));
+            }
+            // A pair that mentions a hole is given to `Unify` as a pair of
+            // its own, but the pair that rule compares in its own task
+            // (`own`): a part of it may read a hole's value, and a wait
+            // there would hold every other part, which may be what tells
+            // the hole.
+            let world = reader.world;
+            let own = self
+                .own
+                .is_some_and(|(one, other)| one.identical(&left) && other.identical(&right));
+            if !own && (world.mentions_hole(left) || world.mentions_hole(right)) {
+                let unify = Need::Unify(reader.under(Sides(left, right)), comparison, self.levels);
+                return Ok(Some(needs.with(unify, &world.kept)));
             }
             let written = comparing
                 .stage(
@@ -686,6 +718,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 .same(needs, rows, depth, (cells, right), Comparison::Same)
                 .await;
         }
+        if let Some(peeled) = self.successors_peeled(left, right) {
+            return match peeled {
+                Some(pair) => self.same(needs, rows, depth, pair, comparison).await,
+                None => Ok(None),
+            };
+        }
         let store = reader.store();
         match (store.node(left), store.node(right)) {
             (
@@ -953,6 +991,43 @@ impl<'w, 'b> Comparing<'w, 'b> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// Two numbers of one `Natural`, one at least more than a value, as
+    /// the constructors they stand for (`number_values.rs`, `rigid_parts`):
+    /// `.Successor` is injective, so the closed part they share is dropped
+    /// from both at once, and the two are compared by what is left; none
+    /// where one is `.Zero` and the other is not. Not for a pair of other
+    /// values. O(the words of the two closed parts).
+    fn successors_peeled(self, left: Value, right: Value) -> Option<Option<(Value, Value)>> {
+        let reader = self.reader;
+        let store = reader.store();
+        let parts = |value: Value| match store.node(value) {
+            Node::Natural { natural, magnitude } => Some((natural, magnitude, None)),
+            Node::Offset { natural, by, rest } => Some((natural, by, Some(rest))),
+            _ => None,
+        };
+        let ((natural, left_by, left_rest), (other, right_by, right_rest)) =
+            (parts(left)?, parts(right)?);
+        if natural != other || (left_rest.is_none() && right_rest.is_none()) {
+            return None;
+        }
+        let (left_by, right_by) = (store.words(left_by), store.words(right_by));
+        let shared = match luminus_structures::natural::compare(left_by, right_by) {
+            std::cmp::Ordering::Greater => right_by,
+            _ => left_by,
+        };
+        if shared.is_empty() {
+            return Some(None);
+        }
+        let less = |by: &[u32], rest: Option<Value>| {
+            let by = luminus_structures::natural::difference(by, shared).unwrap_or_default();
+            match rest {
+                Some(rest) => reader.more(natural, &by, rest),
+                None => reader.natural_number(natural, &by),
+            }
+        };
+        Some(Some((less(left_by, left_rest), less(right_by, right_rest))))
     }
 
     /// The call `held` of a held definition at a weak head, opened one

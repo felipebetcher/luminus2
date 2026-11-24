@@ -3425,6 +3425,20 @@ of each `Unify` step). The causes, the largest first:
    a call that would open, of a `Definition` (`convert.rs`,
    `written_same`). The library: 391 counted apart to 283, 101 of them
    now the same, none worse, no difference between orders.
+2. **A comparison that waited on a hole in one part held the others**
+   (22 more over the measure). `Pair(plus(?n, 1), .Successor(?n))`
+   against `Pair(plus(m, 1), .Successor(m))`: the first arguments are two
+   calls of one definition, whose test waits until `?n` is told, and the
+   second, which tells it, was never compared. Today's conversion goes on
+   with the other parts, as Agda postpones each blocked argument apart.
+   A comparison that requires now gives a pair that mentions a hole to
+   `Unify` whole, but the pair the rule for `Unify` compares in its own
+   task (`convert.rs`, `same`, `Comparing::own`): that rule takes it
+   apart one layer, and each part that mentions a hole is a `Unify` of
+   its own, which waits alone. With it, two numbers of one `Natural` more
+   than a value are taken apart as the constructors they stand for
+   (`successors_peeled`): `1 + ?n` against `1 + m` is `?n` against `m`,
+   where the linear reading waited on `?n`.
 
 ## The order of the work
 
