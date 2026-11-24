@@ -213,16 +213,23 @@ Proof.
   tauto.
 Qed.
 
-Theorem holds_task_b_iff s t : holds_task_b (@same) s t = true <-> holds_task s t.
+Lemma holds_task_here_b_iff s t : holds_task_here_b (@same) s t = true <-> holds_task_here s t.
 Proof.
-  unfold holds_task_b, holds_task. cbv zeta. destruct (joined_by t) as [[a b]|].
-  - rewrite orb_true_iff, existsb_exists. split.
-    + intros [H|(t' & Hin & H)]; [now left|right].
+  unfold holds_task_here_b, holds_task_here. cbv zeta. destruct (joined_by t) as [[a b]|].
+  - rewrite existsb_exists. split.
+    + intros (t' & Hin & H).
       destruct (joined_by t') as [[a' b']|] eqn:J; [|discriminate].
       apply andb_true_iff in H as [G H]. apply same_path_eq in G. now exists t', a', b'.
-    + intros [H|(t' & a' & b' & Hin & J & G & H)]; [now left|right].
+    + intros (t' & a' & b' & Hin & J & G & H).
       exists t'. split; [exact Hin|]. now rewrite J, G, same_path_refl.
   - rewrite existsb_exists. split; (intros (u & Hu & H); exists u; split; [exact Hu|now apply task_alike_b_iff]).
+Qed.
+
+Theorem holds_task_b_iff s t : holds_task_b (@same) s t = true <-> holds_task s t.
+Proof.
+  unfold holds_task_b, holds_task. destruct (joined_by t) as [[a b]|].
+  - rewrite orb_true_iff. now rewrite holds_task_here_b_iff.
+  - apply holds_task_here_b_iff.
 Qed.
 
 (* ------------------------------------------------------------ covered *)
@@ -465,10 +472,20 @@ Proof.
   rewrite !andb_true_iff, !same_path_eq, !same_spec. tauto.
 Qed.
 
+Lemma kept_aside_alike_b_iff h k : kept_aside_alike_b (@same) h k = true <-> kept_aside_alike h k.
+Proof. unfold kept_aside_alike_b, kept_aside_alike. rewrite !andb_true_iff, group_alike_b_iff, !same_list_iff. tauto. Qed.
+
+Lemma waiter_alike_b_iff e f : waiter_alike_b (@same) e f = true <-> waiter_alike e f.
+Proof. unfold waiter_alike_b, waiter_alike. rewrite andb_true_iff, same_spec, task_alike_b_iff. tauto. Qed.
+
 Lemma aside_alike_b_iff : forall a b, aside_alike_b (@same) a b = true <-> aside_alike a b.
 Proof.
   fix IH 1. intros [x [ts gs ws cs xs]] [y [ts' gs' ws' cs' xs']]. cbn [aside_alike_b].
-  rewrite !andb_true_iff, same_path_eq, !matched_same_iff, (matched_iff _ aside_alike).
+  rewrite !andb_true_iff, same_path_eq, !matched_same_iff.
+  rewrite (matched_iff _ task_alike) by (apply forall_all; intros; apply task_alike_b_iff).
+  rewrite (matched_iff _ kept_aside_alike) by (apply forall_all; intros; apply kept_aside_alike_b_iff).
+  rewrite (matched_iff _ waiter_alike) by (apply forall_all; intros; apply waiter_alike_b_iff).
+  rewrite (matched_iff _ aside_alike).
   2: exact ((fix go (l : list set_aside) : Forall (fun u => forall v, aside_alike_b (@same) u v = true <-> aside_alike u v) l :=
                match l with [] => Forall_nil _ | u :: l' => Forall_cons _ (IH u) (go l') end) xs).
   split.
@@ -622,10 +639,10 @@ Proof.
   unfold alike_b, alike. rewrite !andb_true_iff.
   rewrite (forallb_unless (fun h => failed_at s1 (gid h)) (fun h => views_alike_b L (@same) s1 s2 (gid h))
              (fun h => views_alike L s1 s2 (gid h))) by (intros; apply views_alike_b_iff).
-  rewrite (forallb_unless (fun t => failed_at s1 (group_of t)) (holds_task_b (@same) s2) (holds_task s2))
-    by (intros; apply holds_task_b_iff).
-  rewrite (forallb_unless (fun t => failed_at s2 (group_of t)) (holds_task_b (@same) s1) (holds_task s1))
-    by (intros; apply holds_task_b_iff).
+  rewrite (forallb_unless (fun t => failed_at s1 (group_of t)) (holds_task_here_b (@same) s2) (holds_task_here s2))
+    by (intros; apply holds_task_here_b_iff).
+  rewrite (forallb_unless (fun t => failed_at s2 (group_of t)) (holds_task_here_b (@same) s1) (holds_task_here s1))
+    by (intros; apply holds_task_here_b_iff).
   rewrite (matched_iff _ group_alike_top) by (apply forall_all; intros; apply group_alike_top_b_iff).
   rewrite (matched_iff _ aside_alike) by (apply forall_all; intros; apply aside_alike_b_iff).
   rewrite !same_list_iff, matched_same_iff, !conflicts_alike_b_iff, !same_spec.

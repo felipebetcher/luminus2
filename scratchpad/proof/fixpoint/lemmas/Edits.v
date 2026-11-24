@@ -86,7 +86,7 @@ Qed.
 Lemma holds_task_kept s s' t : layers_kept s s' -> (forall x, incl (posted_of s x) (posted_of s' x)) ->
   holds_task s t -> holds_task s' t.
 Proof.
-  intros K P H. unfold holds_task in *. pose proof K as (_ & T & _). rewrite T.
+  intros K P H. unfold holds_task, holds_task_here in *. pose proof K as (_ & T & _). rewrite T.
   destruct (joined_by t) as [[a b]|].
   - destruct H as [H|(t' & a' & b' & Ht & J & Eg & E)]; [left; now rewrite (same_class_kept s s' _ _ _ K)|right].
     exists t', a', b'. repeat rewrite (same_class_kept s s' _ _ _ K). auto.
