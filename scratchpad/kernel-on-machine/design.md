@@ -1772,6 +1772,36 @@ mechanism of 8.4, `forms/joins.rs`).
   a key's argument where code runs, and the elaborator's rule of what is
   left out refused it as a binder that runs.
 
+- **A `loop`, as the mechanism will write it** (not built). A loop that is
+  a statement of a block, or its last expression, is a join point bound
+  where it stands and called with the current value of each written
+  variable (`language/values.md`, The translation); what it writes is a
+  variable of the scope found by the variable it stands for, not by its
+  name: a scope's value says the level of the variable it rebinds
+  (`Local::Value`, with the type hole of the binding), so a write
+  `mutable x = e` is a binding of `x` at the type of the variable it
+  hides, read over the current value of each other written variable, and
+  a call passes the current one. The body is read with its ends as ends
+  (a `Reading` of its own): a block's last expression and each branch of a
+  `match` that is an end are ends; a call of the loop is the call of its
+  join point, `name.break(e)` and any other value the tuple of the current
+  written variables and the value. The value's type is the type of the
+  loop's hole, which the type expected tells, as a row's join point's
+  result is. After the loop the result is opened, and the names it binds
+  must stand in the elaborator's scopes as the checker binds them: new
+  values where the call is no term, else the projections of the call,
+  which only the checker's answer says; so, as a binding's value posts
+  what it gives (`Give`), the question of the opened value posts what each
+  name is. Counted apart until a session takes them: invariants (binders a
+  decider or the search for tokens finds), tokens a loop carries, a jump
+  that is no end (a label, below), and a call that comes back where
+  nothing runs; and most loops go down by a measure.
+- **A label** (`Ends::Rest`), not built: the rest of a block after a part
+  whose ends jump, or after a binding whose or-pattern's sides meet, is a
+  join point whose body is the rest of the sequence, its entry the part.
+  The same scopes serve: the rest is read under the label's name and
+  parameters.
+
   Found by it, and left:
   - **A definition's body is checked where nothing runs first.** The
     checker decides that the value of a definition of a `free` type that is
