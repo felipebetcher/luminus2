@@ -8,7 +8,7 @@
    entry of a fact is below what `held` joins over the chain, and its
    decision is the one the view reads. *)
 From Stdlib Require Import List Bool.
-From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information fixpoint.lemmas.Assembly.
+From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.Assembly.
 Import ListNotations.
 
 (* ------------------------------------------------------------ names *)

@@ -10,10 +10,8 @@ Definition sound_at_least : Prop := local L is_at_least.
 Definition grows_at_least : Prop := grows L is_at_least.
 Definition closed_at_least (s0 : state) : Prop := closed L s0 is_at_least.
 Definition rises_at_least : Prop := rises L is_at_least.
-Theorem grows_at_least_holds : ends_grow L -> grows_at_least.
+Theorem grows_at_least_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_at_least.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now left. Qed.
 Theorem sound_at_least_holds : sound_at_least.
 Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now left. Qed.
-Theorem rises_at_least_holds : chains_nest L -> chains_rise L -> rises_at_least.
-Proof. apply rises_at_least_from_chains. Qed.
 End AtLeast.

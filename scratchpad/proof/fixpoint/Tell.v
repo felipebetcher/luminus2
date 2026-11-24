@@ -2,7 +2,7 @@
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Reads fixpoint.lemmas.TellAndRet.
+From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Reads.
 Import ListNotations.
 
 Section Tell.
@@ -14,6 +14,4 @@ Definition closed_tell (s0 : state) : Prop := closed L s0 is_tell.
 Definition rises_tell : Prop := rises L is_tell.
 
 (* A tell reads the groups alone (`tell_alike`). *)
-Theorem sound_tell_holds : sound_tell.
-Proof. apply local_of_alike, tell_alike. Qed.
 End Tell.

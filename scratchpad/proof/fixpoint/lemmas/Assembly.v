@@ -9,18 +9,7 @@ Import ListNotations.
 
 (* ------------------------------------------------------------ classes *)
 
-Lemma through_keeps fuel eqs seen v : In v seen -> In v (equal_through fuel eqs seen).
-Proof.
-  revert seen. induction fuel as [|n IH]; intros seen Hv; [exact Hv|].
-  cbn [equal_through]. destruct (flat_map _ eqs); [exact Hv|].
-  apply IH. apply in_or_app. now right.
-Qed.
 
-Lemma same_class_same s g a : same_class s g a a = true.
-Proof.
-  apply existsb_exists. exists a. split; [|apply value_eqb_refl].
-  apply through_keeps. now left.
-Qed.
 
 (* ------------------------------------------------------------ indices *)
 
@@ -126,6 +115,8 @@ Proof.
   destruct (proj1 (meeting_alike L n) s s g by0 kept br a b eq_refl) as (_ & added & _ & A & _).
   apply A.
 Qed.
+Lemma mode_equated s g by0 kept br a b : mode_of (equated L s g by0 kept br a b) = mode_of s.
+Proof. apply mode_equate. Qed.
 
 Lemma mode_fold {A} (F : state -> A -> state) l s :
   (forall s' x, mode_of (F s' x) = mode_of s') -> mode_of (fold_left F l s) = mode_of s.
@@ -139,11 +130,11 @@ Proof. unfold make_parts; apply mode_fold; intros; apply mode_fold; intros; appl
 
 Lemma mode_told_in s g f v s' : told_in L s g f v = Some s' -> mode_of s' = mode_of s.
 Proof.
-  unfold told_in, fact_tell_in. intros H.
-  repeat match goal with
-         | H : (if ?c then _ else _) = _ |- _ => destruct c
-         | H : match ?c with _ => _ end = _ |- _ => destruct c
-         end; try discriminate; injection H as <-; try destruct (value_eqb _ _); try reflexivity; apply mode_edit_group.
+  unfold told_in. destruct (negb _); [discriminate|]. intros H; injection H as <-.
+  rewrite mode_fold.
+  - unfold fact_tell_in. repeat match goal with |- context [match ?c with _ => _ end] => destruct c end;
+      first [reflexivity | apply mode_edit_group].
+  - intros s' h. match goal with |- context [if ?c then _ else _] => destruct c end; [apply mode_met_conflict|reflexivity].
 Qed.
 
 Lemma mode_two_decisions s g x w v from : mode_of (two_decisions s g x w v from) = mode_of s.
@@ -152,7 +143,7 @@ Proof. unfold two_decisions. destruct (same_path g []); [reflexivity|apply mode_
 Lemma mode_decided_in s g by0 kept x v : mode_of (decided_in L s g by0 kept x v) = mode_of s.
 Proof.
   unfold decided_in. destruct (decision_of L s g _); [destruct (value_eqb _ _); [reflexivity|apply mode_two_decisions]|].
-  rewrite mode_equate. apply mode_fold. intros; apply mode_two_decisions.
+  first [rewrite mode_equated | rewrite mode_equate]. apply mode_fold. intros; apply mode_two_decisions.
 Qed.
 
 Lemma mode_decide s g from x v : mode_of (decide L s g from x v) = mode_of s.
@@ -160,10 +151,10 @@ Proof. apply mode_decided_in. Qed.
 
 Lemma mode_kept_equation s u g e : mode_of (kept_equation L s u g e) = mode_of s.
 Proof.
-  unfold kept_equation; destruct (by_rule e); [|apply mode_equate].
+  unfold kept_equation; destruct (by_rule e); [|first [apply mode_equated | apply mode_equate]].
   destruct (decided_side L e) as [[x v]|]; [|reflexivity].
   destruct x as [b [w|w]|]; try apply mode_decided_in;
-    destruct (decision_of L s u _); first [reflexivity | apply mode_equate].
+    destruct (decision_of L s u _); first [reflexivity | first [apply mode_equated | apply mode_equate]].
 Qed.
 
 Lemma mode_join_into s u g s1 : join_into L s u g = inl s1 -> mode_of s1 = mode_of s.
@@ -171,8 +162,7 @@ Proof.
   unfold join_into. intros H.
   match type of H with context [fold_right ?F (inl s) ?l] =>
     assert (Hf : forall s2, fold_right F (inl s) l = inl s2 -> mode_of s2 = mode_of s) end.
-  { generalize (rev (fold_left (fun acc e => if existsb (fun x => fact_eqb (fst x) (fst e)) acc then acc else acc ++ [e])
-                               (layer_facts s g) [])).
+  { generalize (rev (first_each (layer_facts s g))).
     intros l; induction l as [|[f v] l IH]; intros s2 E; cbn in E; [now injection E as <-|].
     destruct (fold_right _ (inl s) l) as [s3|]; [|discriminate].
     destruct (told_in L s3 u f v) eqn:T; [|discriminate]. injection E as <-.
@@ -196,9 +186,9 @@ Proof.
   unfold back_to, tell.
   destruct (stack t) as [|[] rest]; try reflexivity;
     repeat match goal with |- context [match ?c with _ => _ end] => destruct c end;
-    first [reflexivity | rewrite mode_met_conflict; reflexivity | rewrite mode_equate; reflexivity
+    first [reflexivity | rewrite mode_met_conflict; reflexivity | first [rewrite mode_equated | rewrite mode_equate]; reflexivity
           | rewrite mode_keep; reflexivity
-          | rewrite mode_fold by (intros; apply mode_equate); rewrite mode_equate; reflexivity].
+          | rewrite mode_fold by (intros; first [apply mode_equated | apply mode_equate]); first [rewrite mode_equated | rewrite mode_equate]; reflexivity].
 Qed.
 
 Lemma mode_enter_rule s i t q k : mode_of (enter_rule L s i t q k) = mode_of s.
@@ -219,9 +209,9 @@ Lemma mode_step_task s i t s' : step_task L s i t = Some s' -> mode_of s' = mode
 Proof.
   unfold step_task; intros H. cbn zeta in H.
   repeat split_on H; try (match type of H with None = _ => discriminate H end); apply some_eq in H; subst s';
-    first [ rewrite mode_equate; reflexivity
+    first [ first [rewrite mode_equated | rewrite mode_equate]; reflexivity
           | rewrite mode_decide; reflexivity
-          | unfold tell; rewrite mode_equate, mode_make_parts, mode_edit_group; reflexivity
+          | unfold tell; rewrite mode_equated, mode_make_parts, mode_edit_group; reflexivity
           | rewrite mode_met_conflict; reflexivity
           | rewrite mode_edit_group; reflexivity
           | apply mode_back_to | apply mode_enter_rule | apply mode_made_in

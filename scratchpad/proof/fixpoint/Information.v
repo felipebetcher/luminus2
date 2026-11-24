@@ -127,6 +127,13 @@ Lemma wf_tasks_in_groups s : wf s -> tasks_in_groups s = true. Proof. wf_part. Q
 Lemma wf_tasks_apart s : wf s -> tasks_apart s = true. Proof. wf_part. Qed.
 Lemma wf_waiters_apart s : wf s -> waiters_apart s = true. Proof. wf_part. Qed.
 Lemma wf_choices_apart s : wf s -> choices_apart s = true. Proof. wf_part. Qed.
+Lemma wf_root_held s : wf s -> root_held s = true. Proof. wf_part. Qed.
+Lemma wf_rounds_standing s : wf s -> rounds_standing s = true. Proof. wf_part. Qed.
+Lemma wf_facts_apart s : wf s -> facts_apart s = true. Proof. wf_part. Qed.
+Lemma wf_decisions_name_holes s : wf s -> decisions_name_holes L s = true. Proof. wf_part. Qed.
+Lemma wf_decisions_agree s : wf s -> decisions_agree L s = true. Proof. wf_part. Qed.
+Lemma wf_views_bounded s : wf s -> views_bounded L s = true. Proof. wf_part. Qed.
+Lemma wf_names_owned s : wf s -> names_owned s = true. Proof. wf_part. Qed.
 Lemma wf_names_apart s : wf s -> names_apart s.
 Proof. exact (wf_groups_apart s). Qed.
 

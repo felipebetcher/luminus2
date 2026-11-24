@@ -10,7 +10,7 @@
    as there are equations a round adds nothing, and nothing is left with
    one end seen and the other not. `class_in` gives one round more. *)
 From Stdlib Require Import List Bool Arith Lia Relations.
-From Proof Require Import Engine EngineLayer1 fixpoint.lemmas.Assembly.
+From Proof Require Import Engine EngineLayer1 fixpoint.lemmas.Foundations fixpoint.lemmas.Assembly.
 Import ListNotations.
 
 Section Graph.

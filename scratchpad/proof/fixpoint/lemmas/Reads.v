@@ -55,14 +55,27 @@ Proof.
   apply (in_without _ _ t); [assumption|assumption|congruence].
 Qed.
 
-(* A verb whose step only replaces its task keeps what the state held. *)
+(* A verb whose step only replaces its task keeps what the state held:
+   the state covers each of its items (`covered_refl`), the state the step
+   leaves holds them but the task, and the end of the step keeps what is
+   covered (`ends_grow`). *)
 Lemma grows_of_replace (P : prog -> Prop) :
   (forall s i t s', P (program t) -> step_task L s i t = Some s' -> exists ts, s' = replace s i ts) ->
-  ends_grow L -> grows L P.
+  ends_grow L -> covered_refl L -> wf_clash_free L -> grows L P.
 Proof.
-  intros Hrep Hends s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  intros Hrep Hends Hrefl Hcf s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hrep _ _ _ _ Hp Hs) as (ts & ->).
-  apply Hends; [assumption | exact (wf_names_apart L s Hwf) | now apply (items_replace _ _ t)].
+  apply Hends; [assumption | exact (wf_names_apart L s Hwf) |].
+  destruct j as [| u | | | | | | | | | | | | | | |];
+    try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+  right. apply holds_task_in.
+  pose proof (items_replace s i t ts (ITask u) Ht Hj Hne) as Hu.
+  unfold items_of in Hu. apply in_app_or in Hu as [Hu|Hu]; [apply in_flat_map in Hu as (h & _ & Hh); exfalso;
+    unfold group_items in Hh; destruct Hh as [E|Hh]; [discriminate E|];
+    repeat (apply in_app_or in Hh as [Hh|Hh]); try (apply in_map_iff in Hh as (? & E & _); discriminate E);
+    destruct (main h); [destruct Hh as [E|[]]; discriminate E|destruct Hh]|].
+  apply in_app_or in Hu as [Hu|Hu]; [apply in_map_iff in Hu as (u' & E & Hu'); injection E as ->; exact Hu'|].
+  repeat (apply in_app_or in Hu as [Hu|Hu]); apply in_map_iff in Hu as (? & E & _); discriminate E.
 Qed.
 
 (* Whether a group has failed reads the groups alone. *)
@@ -519,15 +532,16 @@ Proof.
     + exists x. split; [apply in_map_iff; exists x; now rewrite E|exact Hj].
 Qed.
 
-(* A verb whose step keeps every item but its task, and the names apart,
-   keeps what the state held. *)
+(* A verb whose step keeps what the state covers but its task, and the
+   names apart, keeps what the state held. *)
 Lemma grows_of_kept (P : prog -> Prop) :
   (forall s i t s', wf L s -> nth_error (tasks s) i = Some t -> P (program t) -> step_task L s i t = Some s' ->
-     names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s')) ->
-  ends_grow L -> grows L P.
+     names_apart s' /\ forall j, covered L s j -> j <> ITask t -> covered L s' j) ->
+  ends_grow L -> covered_refl L -> wf_clash_free L -> grows L P.
 Proof.
-  intros Hk Hends s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
-  destruct (Hk s i t s' Hwf Ht Hp Hs) as [Hn Hi]. apply Hends; auto.
+  intros Hk Hends Hrefl Hcf s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  destruct (Hk s i t s' Hwf Ht Hp Hs) as [Hn Hi]. apply Hends; [exact Hl|exact Hn|].
+  apply Hi; [|exact Hne]. apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj].
 Qed.
 
 Lemma made_in_keeps s g x : names_apart s ->
@@ -901,70 +915,6 @@ Proof.
     injection Hd as <- <-. rewrite E2 in He'. now apply (is_side_names X x e').
 Qed.
 
-Theorem rises_bound_from_chains : chains_nest -> chains_rise -> rises L (fun p => exists x k, p = Bound x k).
-Proof.
-  intros Hn Hr I J t s' Hl (x & k & Hp) Hcov Hf WI WJ Hq _ Hs.
-  pose proof (failed_SJ J t Hf) as HfJ.
-  unfold step_task in Hs |- *. cbv zeta in Hs |- *. rewrite HfJ.
-  set (SI := with_tasks (state_of I) [t]) in *. set (SJ := with_tasks (state_of J) [t]) in *.
-  set (g := group_of t) in *.
-  match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end.
-  rewrite Hp in Hs |- *. unfold read in Hs |- *. rewrite Hp in Hs |- *.
-  match type of Hs with context [decision_of L ?a ?b ?c] => destruct (decision_of L a b c) as [w|] eqn:Hw; [|discriminate Hs] end.
-  unfold decision_of in Hw.
-  match type of Hw with context [find ?P (store_at ?a ?b)] => destruct (find P (store_at a b)) as [e|] eqn:F; [|discriminate Hw] end. apply find_some in F as [He Pe].
-  apply andb_true_iff in Pe as [Br _].
-  unfold store_at in He. apply in_flat_map in He as (y & Hy & He).
-  pose proof (Hr I J t Hcov Hf WI WJ y Hy) as HyJ.
-  destruct (Hcov _ (equality_from_items I [t] y e He)) as [(g' & E & Hg')|Hc].
-  { cbn in E; injection E as <-. exfalso.
-    rewrite <- (failed_at_of_groups SJ (state_of J) _ eq_refl) in Hg'.
-    rewrite (failed_inside SJ g y (fun z Hz => Hn SJ g y z WJ HyJ Hz) Hg') in HfJ. discriminate. }
-  rewrite Br in Hc. destruct (decided_side L e) as [[Y v]|] eqn:D.
-  2:{ exfalso. unfold decided_side, is_side in *. pose proof Hl as ((Hh & _) & _).
-      destruct (value_eqb (one e) (of_hole L (decided_hole x))) eqn:E1; [apply value_eqb_eq in E1; rewrite E1, Hh in D; discriminate D|].
-      destruct (value_eqb (other e) (of_hole L (decided_hole x))) eqn:E2; [|congruence].
-      apply value_eqb_eq in E2; rewrite E2, Hh in D. destruct (shape_of L (one e)); discriminate D. }
-  unfold decision_of in Hc. rewrite (store_at_groups (state_of J) SJ _ eq_refl) in Hc.
-  match type of Hc with context [find ?P (store_at ?a ?b)] => destruct (find P (store_at a b)) as [e'|] eqn:F'; [|discriminate Hc] end. apply find_some in F' as [He' Pe'].
-  apply andb_true_iff in Pe' as [Br' _].
-  pose proof (decided_names (decided_hole x) e w Y v e' Hl Hw D Hc) as Hn'.
-  assert (Hin : In e' (store_at SJ g)).
-  { unfold store_at in *. apply in_flat_map in He' as (z & Hz & He'). apply in_flat_map. exists z. split; [|exact He'].
-    exact (Hn SJ g y z WJ HyJ Hz). }
-  unfold decision_of. match goal with |- context [find ?P (store_at ?a ?b)] => destruct (find P (store_at a b)) as [e''|] eqn:F'' end.
-  - apply find_some in F'' as [_ P'']. apply andb_true_iff in P'' as [_ P''].
-    destruct (is_side L (decided_hole x) e''); [eexists; reflexivity|discriminate].
-  - exfalso. pose proof (find_none _ _ F'' e' Hin) as P. cbn in P. rewrite Br' in P.
-    destruct (is_side L (decided_hole x) e'); [discriminate|contradiction].
-Qed.
 
-Theorem rises_at_least_from_chains : chains_nest -> chains_rise -> rises L (fun p => exists f v k, p = AtLeast f v k).
-Proof.
-  intros Hn Hr I J t s' Hl (f & v & k & Hp) Hcov Hf WI WJ Hq _ Hs.
-  unfold step_task in Hs |- *. rewrite (failed_SJ J t Hf).
-  match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
-  unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ J t Hq).
-  match type of Hs with context [conflicting_in ?a ?b ?c] => destruct (conflicting_in a b c); [discriminate Hs|] end.
-  match type of Hs with context [seen L ?a t f] => destruct (seen L a t f) as [w|] eqn:Hw; [|discriminate Hs] end.
-  destruct (join L f v (holds w)) as [u|] eqn:Hu; [|discriminate Hs].
-  destruct (value_eqb u (holds w)) eqn:E; [|discriminate Hs]. apply value_eqb_eq in E; subst u.
-  destruct (seen_rises Hl Hn Hr I J t Hcov Hf WI WJ Hq f w Hw) as (R & HR & Hle).
-  rewrite HR. pose proof (le_trans L Hl f v (holds w) (holds R) Hu Hle) as Hv. unfold le in Hv.
-  rewrite Hv, value_eqb_same. eexists; reflexivity.
-Qed.
 
-Theorem rises_final_value_from_chains : chains_nest -> chains_rise -> rises L (fun p => exists f k, p = FinalValue f k).
-Proof.
-  intros Hn Hr I J t s' Hl (f & k & Hp) Hcov Hf WI WJ Hq _ Hs.
-  pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & Hfin & _) & _).
-  unfold step_task in Hs |- *. rewrite (failed_SJ J t Hf).
-  match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
-  unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ J t Hq).
-  match type of Hs with context [conflicting_in ?a ?b ?c] => destruct (conflicting_in a b c); [discriminate Hs|] end.
-  match type of Hs with context [seen L ?a t f] => destruct (seen L a t f) as [w|] eqn:Hw; [|discriminate Hs] end.
-  destruct (is_final L f (holds w)) eqn:F; [|discriminate Hs].
-  destruct (seen_rises Hl Hn Hr I J t Hcov Hf WI WJ Hq f w Hw) as (R & HR & Hle).
-  rewrite HR. unfold le in Hle. rewrite (Hfin f (holds w) (holds R) (holds R) F Hle), F. eexists; reflexivity.
-Qed.
 End Rises.

@@ -4,7 +4,7 @@
    in front of the tasks and changes nothing else but the groups;
    `step_ends` changes the groups and, in the explanation, the conflicts. *)
 From Stdlib Require Import List Bool.
-From Proof Require Import Engine EngineStatements fixpoint.Information.
+From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information.
 Import ListNotations.
 
 Lemma existsb_ext {A} (f g : A -> bool) l : (forall x, f x = g x) -> existsb f l = existsb g l.
@@ -519,4 +519,55 @@ Qed.
 (* `ends_grow` as it holds: the end of a step keeps what the state covers. *)
 Theorem ends_keep_covered s j : names_apart s -> covered L s j -> covered L (step_ends L s) j.
 Proof. apply refuted_keeps_covered. Qed.
+
+(* ------------------------------------------------------------ what a change of tasks keeps *)
+
+Lemma through_keeps fuel eqs seen v : In v seen -> In v (equal_through fuel eqs seen).
+Proof.
+  revert seen. induction fuel as [|n IH]; intros seen Hv; [exact Hv|].
+  cbn [equal_through]. destruct (flat_map _ eqs); [exact Hv|].
+  apply IH. apply in_or_app. now right.
+Qed.
+
+Lemma same_class_same s g a : same_class s g a a = true.
+Proof.
+  apply existsb_exists. exists a. split; [|apply value_eqb_refl].
+  apply through_keeps. now left.
+Qed.
+
+Lemma held_with_tasks s ts g f : held L (with_tasks s ts) g f = held L s g f.
+Proof. unfold held. now rewrite (chain_groups (with_tasks s ts) s g eq_refl). Qed.
+
+Lemma decision_of_with_tasks s ts g x : decision_of L (with_tasks s ts) g x = decision_of L s g x.
+Proof. unfold decision_of. now rewrite (store_at_groups (with_tasks s ts) s g eq_refl). Qed.
+
+Lemma items_with_tasks s ts j : In j (items_of s) -> (forall u, j <> ITask u) -> In j (items_of (with_tasks s ts)).
+Proof.
+  unfold items_of, with_tasks; simpl. intros H Hnt.
+  apply in_app_or in H as [H|H]; apply in_or_app; [now left|right].
+  apply in_app_or in H as [H|H]; [apply in_map_iff in H as (u & <- & _); exfalso; now apply (Hnt u)|].
+  apply in_or_app; now right.
+Qed.
+
+(* What is not a task, a state covers as the same state with other tasks. *)
+Lemma covered_with_tasks s ts j : (forall u, j <> ITask u) -> covered L s j -> covered L (with_tasks s ts) j.
+Proof.
+  intros Hnt [[g [Hg Hf]]|H]; [left; exists g; split; [exact Hg|]; now rewrite (failed_at_of_groups (with_tasks s ts) s g eq_refl)|].
+  right. destruct j; cbn -[held decision_of same_class decided_side items_of] in H |- *;
+    try (exfalso; eapply Hnt; reflexivity); try exact I;
+    try (apply items_with_tasks; [exact H|exact Hnt]).
+  - destruct H as (w & Hw & Hj). exists w. now rewrite held_with_tasks.
+  - destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|];
+      first [rewrite decision_of_with_tasks; exact H | rewrite (same_class_groups (with_tasks s ts) s _ _ _ eq_refl); exact H].
+  - destruct a; [apply items_with_tasks; [exact H|exact Hnt]|exact I].
+Qed.
+
+(* A task a state holds, it holds. *)
+Lemma holds_task_in s u : In u (tasks s) -> holds_task s u.
+Proof.
+  intros Hu. unfold holds_task. destruct (joined_by u) as [[a b]|] eqn:J.
+  - right. exists u, a, b. split; [exact Hu|]. split; [exact J|]. split; [reflexivity|]. now rewrite !same_class_same.
+  - exists u. split; [exact Hu|]. repeat split; intros x Hx; exact Hx.
+Qed.
+
 End Kept.

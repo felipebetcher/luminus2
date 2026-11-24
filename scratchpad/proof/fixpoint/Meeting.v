@@ -2,7 +2,7 @@
    and the two classes it joins met through their canonical members, in
    the group and in each group inside that holds more of either. What it
    reads is the groups; what it adds to the tasks is the language's
-   equations; and it keeps everything the state held. *)
+   equations; and it keeps everything the state covered. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
@@ -23,12 +23,12 @@ Definition meeting_reads_groups : Prop :=
 
 Definition meeting_grows : Prop :=
   forall n s g by_ kept by_rule a b j, laws L -> names_apart s ->
-    In j (items_of s) -> covered L (equate L n s g by_ kept by_rule a b) j.
+    covered L s j -> covered L (equate L n s g by_ kept by_rule a b) j.
 
 (* Where the meeting is done, the two values are one in [g]'s view. *)
 Definition meeting_joins : Prop :=
   forall s g by_ kept by_rule a b, laws L -> names_apart s -> find_group s g <> None ->
-    same_class (equate L tell_fuel s g by_ kept by_rule a b) g a b = true.
+    same_class (equated L s g by_ kept by_rule a b) g a b = true.
 
 Theorem meeting_reads_groups_holds : meeting_reads_groups.
 Proof.
