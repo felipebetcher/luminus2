@@ -2344,6 +2344,23 @@ says which facts it read; the elaborator keeps those.
   value of its class, a fault of the run (`tests/meetings/used_once.lus`,
   `never_one`, when every hole the source leaves out read its own first):
   so no item reads a settled value it can do without.
+- **Open: a judgment a hypothesis answers, in a constructor's result.**
+  `Equivalent` (`library/prelude.lus`) writes `Step(..): Self(Related,
+  x, y)`, leaving out `objective: Objective(T) = _`. In the language's
+  order, decided holes come before a hypothesis, so the hole gets a
+  `decided` term, and the result is refused (`ConstructorResult`), which
+  asks for the parameter itself. A judgment is no proposition, so the two
+  values do not convert. Today stands, by running the hypotheses before
+  the deciders. Either the order changes for judgments, or a parameter a
+  constructor's result leaves out is the parameter: a question of the
+  language.
+- **Found: the checker unfolds a `#[unfolds_only_when_closed]` call on
+  open arguments**, which the kernel keeps shut (`luminus_kernel`,
+  `evaluate.rs`, `only_when_closed`). Its reading then proves
+  `twice(n) == n + n`, which the language says does not follow
+  (`tests/arithmetic/unfolds_only_when_closed.lus`, `not_read`, LUS3001
+  today, standing in the core). The rule belongs in the checker's
+  evaluation.
 - `luminus_decide` cuts a certificate by the checker's `reach`, the rule
   that checks it. It named it through `luminus_kernel`, which only
   re-exported it.
