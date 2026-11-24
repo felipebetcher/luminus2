@@ -1614,6 +1614,15 @@ let check_alike_pairs () =
               if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
                 let later = reach s2 in
                 let unmatched = List.filter (fun s1' -> not (List.exists (both s1') later)) (steps language s1) in
+                (* the same, per verb of a task's step: the cases it is proved by *)
+                if fault_now language s1 = None then
+                  List.iteri (fun i t -> match step_task language s1 i t with
+                      | Some s' -> let s1' = step_ends language s' in
+                          note ("alike_steps_alike (pairs of states reached) " ^ verb t.program) (List.exists (both s1') later)
+                            (fun () -> task_shown t (); Printf.printf "  reached:\n"; show_state s1;
+                                       Printf.printf "  reached, alike:\n"; show_state s2;
+                                       Printf.printf "  the step, none the second runs to alike to it:\n"; show_state s1')
+                      | None -> ()) s1.tasks;
                 note alike_pairs (unmatched = []) (fun () ->
                     if !printed = 0 then begin
                       incr printed;
