@@ -171,6 +171,8 @@ pub enum Question {
     Settled(Value),
     /// What a hole leads to now, or that it is open (lang.ml `QAsItIs`).
     AsItIs(Value),
+    /// Every value of a hole's class (lang.ml `QEach`).
+    Each(Value),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -389,6 +391,7 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
         )),
         ("settled", [value]) => Ok(Question::Settled(value_of(value)?)),
         ("as-it-is", [value]) => Ok(Question::AsItIs(value_of(value)?)),
+        ("each", [value]) => Ok(Question::Each(value_of(value)?)),
         _ => Err(format!("not a question: `{expression}`")),
     }
 }
@@ -525,6 +528,7 @@ fn question_expression(question: &Question) -> Expression {
         Question::AsItIs(value) => {
             Expression::List(vec![word("as-it-is"), value_expression(value)])
         }
+        Question::Each(value) => Expression::List(vec![word("each"), value_expression(value)]),
     }
 }
 

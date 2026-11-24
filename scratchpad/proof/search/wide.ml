@@ -136,6 +136,7 @@ let ending_of blocks (m : machine) =
     clashes = log (function Clash (f, v) -> Some (Printf.sprintf "clash %s %d" (show_fact f) v)
                           | Unmet (q, a) -> Some (Printf.sprintf "check q%d %d" q a) | Gave d -> Some (Printf.sprintf "gave %d" d)
                           | Unequal (a, b) -> Some (Printf.sprintf "unequal %d %d" a b) | Cycle (x, v) -> Some (Printf.sprintf "cycle ?%d %d" x v)
+                          | Untaken (h, v) -> Some (Printf.sprintf "untaken %d %d" h v)
                           | Waited _ | FedBack _ -> None);
     fault = is_faulted m; classes = hole_classes m }
 
@@ -173,7 +174,7 @@ let meaning (m : machine) g =
   (* a value is read as the least of those the equations posted on the
      chain hold equal to it (Machine.v `settled_value`): two values the
      language's equation took as one are one *)
-  let posted = List.concat_map (fun h -> List.filter_map (function Equated (a, b) -> Some (a, b) | Acted _ -> None)
+  let posted = List.concat_map (fun h -> List.filter_map (function Equated (a, b) -> Some (a, b) | _ -> None)
                                          (Engine.posted_of m h)) chain in
   let rec closure seen =
     let next = List.filter_map (fun (a, b) -> if List.mem a seen && not (List.mem b seen) then Some b
@@ -203,11 +204,13 @@ let exact = Sys.getenv_opt "FINGERPRINT" = Some "exact"
 let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
   if exact && not alike then Digest.string (s (m.tasks, m.groups, m.awaiting, m.items, m.aside, m.verdicts, if log then m.said else [])) else
-  let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
+  let sorted f l = List.sort String.compare (List.map (fun x -> s (f x)) l) in
   let made_eqs l = List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l in
   let layer l = latest (List.filter (fun (f, _) -> match fact_of_code f with Owned _ -> true | Made _ -> false) l)
                 @ (if alike then List.sort compare (made_eqs l) else made_eqs l) in
-  let group g = { g with layer = layer g.layer; made = List.sort compare g.made; posted = List.sort compare g.posted } in
+  (* a read posted holds its reader's continuation: sorted by its bytes *)
+  let acts l = List.sort (fun a b -> String.compare (s a) (s b)) l in
+  let group g = { g with layer = layer g.layer; made = List.sort compare g.made; posted = acts g.posted } in
   if alike then
     (* each group's store read by its meaning: the bindings of its chain
        and the equations its tasks still have to take apart, solved
@@ -216,13 +219,14 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
                                    @ [ (0, Hashtbl.hash (meaning m g.gid)) ]; made = List.sort compare g.made;
                            (* an equation posted is read by its meaning, as the task that
                               takes it apart is: what it told is in the store *)
-                           posted = List.sort compare (List.filter (function Acted _ -> true | Equated _ -> false) g.posted) } in
+                           posted = acts (List.filter (function Equated _ -> false | _ -> true) g.posted) } in
     Digest.string (s (sorted Fun.id (List.filter (fun t -> not (equating t)) m.tasks), sorted group m.groups, sorted Fun.id m.awaiting,
                       sorted Fun.id m.items, sorted Fun.id m.aside, List.sort compare m.verdicts, if log then sorted Fun.id m.said else []))
   else
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
                     sorted Fun.id m.aside, List.sort compare m.verdicts,
                     if log then sorted Fun.id m.said else []))
+
 
 (* `settled_stays` (rules/Independence.v): a step of a task outside a
    settled group, or of a group neither inside it nor around it, leaves
@@ -278,6 +282,7 @@ let task_step (m : machine) (t : task0) (m' : machine) =
               | MainOf _ :: _ -> "a body answers its group"
               | CheckOf _ :: _ -> if lost then "a check fails" else "a check passes"
               | EquateOf _ :: _ -> if lost then "an equation found apart" else "an equation taken apart"
+              | TookOf _ :: _ -> if lost then "a read taken up refuses" else "a read taken up ends"
               | BlockOf _ :: _ -> "a block's question answers")
   | Ask ((AtLeast _ | Final _), _) -> "a read"
   | Ask (Ruled _, _) -> if new_round then "a question opens a round" else "a question asked"
@@ -335,11 +340,16 @@ let classify l sys (m : machine) =
    they do meet, up to 12. *)
 let farther = Array.make 14 0
 let faulted_pairs = ref 0
-let check_confluence l sys m es =
+(* [kids] are the machines [m] steps to, each with what the search found
+   of it where it visited it: its fingerprint alike and those of the
+   machines it steps to, each machine fingerprinted and stepped once. *)
+let check_confluence l sys m kids =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
   let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
-  let reach m' = fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
-  let reached = List.map reach es in
+  let reach (m', found) = match found with
+    | Some (a, nexts) -> a :: nexts
+    | None -> fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
+  let reached = List.map reach kids and es = List.map fst kids in
   (* every machine within [k] steps of [m'], by fingerprint alike;
      machines are told apart as they are, since two alike machines may
      take different steps *)
@@ -879,6 +889,7 @@ let sq = function
   | QAnyFilled xs -> Printf.sprintf "(any-filled%s)" (String.concat "" (List.map (fun x -> " " ^ sv x) xs))
   | QSettled x -> Printf.sprintf "(settled %s)" (sv x)
   | QAsItIs x -> Printf.sprintf "(as-it-is %s)" (sv x)
+  | QEach x -> Printf.sprintf "(each %s)" (sv x)
 let rec sp = function
   | PRet (Some v) -> Printf.sprintf "(ok %d)" v | PRet None -> "refused" | PRefuse d -> Printf.sprintf "(refuse %d)" d
   | PAsk (q, a, b) -> Printf.sprintf "(ask %s %s %s)" (sq q) (sp a) (sp b)
@@ -912,6 +923,7 @@ let dump_ending blocks (m : machine) =
          orders them by codes the table gave out *)
       | Unequal (a, b) -> let a, b = tree a, tree b in Some (Printf.sprintf "unequal %s %s" (min a b) (max a b))
       | Cycle (x, v) -> Some (Printf.sprintf "cycle %s %s" (tree x) (tree v))
+      | Untaken (_, v) -> Some (Printf.sprintf "untaken %s" (tree v))
       | FedBack (f, _, _) -> Some (Printf.sprintf "fed-back %s" (dump_fact f))) in
   let list name items = "(" ^ String.concat " " (name :: items) ^ ")" in
   (list "verdicts" (List.map verdict blocks) ^ " " ^ list "owned" (List.sort compare owned), list "waited" waited, list "met" met)
@@ -968,26 +980,35 @@ and explore_with l name sys blocks order start =
   dumped := [];
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
   let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false and classes = Hashtbl.create 256 in
+  (* of each machine visited, its fingerprint alike and those of the
+     machines it steps to: what the check of local confluence reads *)
+  let found = Hashtbl.create 256 in
   (* each machine's endings, verdicts and facts, the log left out *)
-  let rec go m depth =
+  let rec go ?k m depth =
     if depth > 2000 || Hashtbl.length seen >= !cap then (cut := true; [])
     else begin
-      let k = fingerprint m in
+      let k = match k with Some k -> k | None -> fingerprint m in
       match Hashtbl.find_opt seen k with
       | Some e -> e
       | None ->
         Hashtbl.add seen k [];
         check_invariants ~l name m;
         let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
+        let a = fingerprint ~log:false ~alike:true m in
+        let kids = List.map (fun m' -> (fingerprint m', m')) next in
         let reached = match next with
           | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                   let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped;
                   [ { e with waited = []; clashes = [] } ]
-          | es ->
-              if !checking then begin check_confluence l sys m es; check_settled l sys m end;
-              List.sort_uniq compare (List.concat_map (fun m' -> go m' (depth + 1)) es) in
+          | _ ->
+              let reached = List.sort_uniq compare (List.concat_map (fun (k', m') -> go ~k:k' m' (depth + 1)) kids) in
+              if !checking then begin
+                check_confluence l sys m (List.map (fun (k', m') -> (m', Hashtbl.find_opt found k')) kids);
+                check_settled l sys m end;
+              reached in
+        Hashtbl.replace found k (a, List.map (fun (k', m') -> match Hashtbl.find_opt found k' with
+            | Some (a', _) -> a' | None -> fingerprint ~log:false ~alike:true m') kids);
         Hashtbl.replace seen k reached;
-        let a = fingerprint ~log:false ~alike:true m in
         (match Hashtbl.find_opt classes a with
          | None -> Hashtbl.add classes a (reached, m)
          | Some (before, m1) ->
@@ -1499,6 +1520,10 @@ let settled_or (x : named) k (open_ : built) = ask (fun d -> QSettled (x d)) k (
    [open_]. *)
 let as_it_is (x : named) (filled : named -> built) (open_ : built) : built =
   ask (fun d -> QAsItIs (x d)) filled (fun _ -> open_)
+(* Every value of [x]'s class, past and future, each given to [body] as a
+   run of its own; the reader goes on with [after]. *)
+let each_value (x : named) (body : named -> built) (after : built) : built =
+  ask (fun d -> QEach (x d)) body (fun _ -> after)
 let rec holes n k = if n = 0 then k [] else ask (fun _ -> QHole) (fun h -> holes (n - 1) (fun hs -> k (h :: hs))) refuse_of
 (* The [n] holes given in slot 0 of the scope: the parts of the term there. *)
 let given n (k : named list -> built) : built = fun d ->
@@ -1885,6 +1910,45 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b nat));
       (23, on (fun a b c -> any_filled [ a; b ]
                  (as_it_is a (fun _ -> tell c nat (retn 0)) (tell c bool (retn 0))))) ], Differs;
+    (* A read of every value of a hole's class (Machine.v, `Each`), as the
+       unifier reads a told hole through: V1, V3 to V5 copy each value,
+       V2 the value told first. *)
+    "V1. ?a told next(3) and 4 beside, one number; a rule reads every value of ?a and tells ?b List of each: ?b settled at List(next(3)) in every order",
+    [ (10, giving 3 [ 20; 21; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (60, on (fun a b _ -> each_value a (fun v -> tell b (lst v) (retn 0)) (retn 0))) ], Answers 1;
+    "V2. the same where the rule waits on ?a and tells ?b List of the value ?a leads to, the one told first: the ending follows the order",
+    [ (10, giving 3 [ 20; 21; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (60, on (fun a b _ -> any_filled [ a ] (as_it_is a (fun v -> tell b (lst v) (retn 0)) (retn 0)))) ], Differs;
+    "V3. ?a told 4 beside the read, next(3) in an attempt that is refused: the value joined in the attempt is taken up there and goes with it, ?b settled at List(4)",
+    [ (10, giving 3 [ 21; 60 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+         let after = settled_at b (fun r -> same r (lst (lit 4)) (retn 1) (retn 2)) in
+         attempt (tell a (t next [ lit 3 ]) (refuse 7)) (fun _ -> after) (fun _ -> after)));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (60, on (fun a b _ -> each_value a (fun v -> tell b (lst v) (retn 0)) (retn 0))) ], Answers 1;
+    "V4. the same, the attempt kept: ?b settled at List(next(3))",
+    [ (10, giving 3 [ 21; 60 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+         let after = settled_at b (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2)) in
+         attempt (tell a (t next [ lit 3 ]) (retn 0)) (fun _ -> after) (fun _ -> after)));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (60, on (fun a b _ -> each_value a (fun v -> tell b (lst v) (retn 0)) (retn 0))) ], Answers 1;
+    "V5. the read made in an attempt, ?a told next(3) and 4 in its frame: the attempt waits for ?a's first value as a final read of ?a would, then binds ?b, made outside it, which nothing around binds: refused as stuck, 99, in every order",
+    [ (10, giving 3 [ 20; 21 ] (fun hs -> let b = List.nth hs 1 in
+         attempt (check_at 60 0 (retn 0))
+           (fun _ -> settled_at b (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2))) (fun _ -> retn 99)));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (60, on (fun a b _ -> each_value a (fun v -> tell b (lst v) (retn 0)) (retn 0))) ], Answers 99;
+    "V6. the read made in an attempt, ?a told 4 and ?b List(next(3)) in its frame: the attempt tells ?b List(4), which ?b's class takes, and is kept; ?b settled at List(next(3))",
+    [ (10, giving 3 [ 21; 22 ] (fun hs -> let b = List.nth hs 1 in
+         attempt (check_at 60 0 (retn 0))
+           (fun _ -> settled_at b (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2))) (fun _ -> retn 99)));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (22, eq (fun _ b _ -> tell b (lst (t next [ lit 3 ]))));
+      (60, on (fun a b _ -> each_value a (fun v -> tell b (lst v) (retn 0)) (retn 0))) ], Answers 1;
     (* "Not proved" (Machine.v, `reads_open`): a settled read of a hole
        that leads to no value answers that it is open, once no freeze is
        left. *)
@@ -2010,6 +2074,44 @@ let random_totals st =
       (show_spec (Hole_ target)) in
   (name, (10, holes 1 (fun _ -> body)) :: rules)
 
+(* Random programs of a read of every value of a hole's class (Machine.v
+   `Each`): producers tell holes values among 4, next(3) (which is 4), Nat
+   and List and Pair of them, so a class holds values that are not one
+   term; a copier reads every value of one of their holes and tells a
+   fourth, which no producer names, the value or Wrapped of it, a head
+   no producer tells, beside the producers or in an attempt; the block
+   reads a hole settled. A copier that tells a larger value that a class
+   it reads holds a part of (List of a value, where a producer tells
+   List) grows that class without end in some orders, before the
+   conflict that ends it is met, as any rule that tells larger values
+   does. *)
+let wrapped = 12
+let random_copies st =
+  let n = 3 in
+  let rec spec depth = match Random.State.int st (if depth = 0 then 4 else 6) with
+    | 0 -> Hole_ (Random.State.int st n) | 1 -> Atom 4 | 2 -> Atom 99 | 3 -> Atom nat
+    | 4 -> List_ (spec (depth - 1)) | _ -> Pair_ (spec (depth - 1), spec (depth - 1)) in
+  let rec built hs = function
+    | Atom 99 -> t next [ lit 3 ] | Hole_ i -> List.nth hs i | Atom k -> lit k
+    | List_ x -> lst (built hs x) | Pair_ (a, b) -> t pair [ built hs a; built hs b ] in
+  let rec shown = function Atom 99 -> "next(3)" | Atom 4 -> "4" | Hole_ i -> show_spec (Hole_ i) | Atom k -> show_spec (Atom k)
+    | List_ x -> "List(" ^ shown x ^ ")" | Pair_ (a, b) -> "Pair(" ^ shown a ^ "," ^ shown b ^ ")" in
+  let producers = List.init 2 (fun _ -> List.init (1 + Random.State.int st 2) (fun _ -> (Random.State.int st n, spec 1))) in
+  let rules = List.mapi (fun i eqs ->
+      (20 + i, given n (fun hs -> List.fold_right (fun (j, x) k -> tell (List.nth hs j) (built hs x) k) eqs (retn 0)))) producers in
+  let from = Random.State.int st n and into = n and wrap = Random.State.bool st
+  and inside = Random.State.int st 3 = 0 and target = Random.State.int st (n + 1) in
+  let copier = (60, given (n + 1) (fun hs -> each_value (List.nth hs from)
+                                         (fun v -> tell (List.nth hs into) (if wrap then t wrapped [ v ] else v) (retn 0)) (retn 0))) in
+  let answer r = same r (lit 4) (retn 1) (same r (t next [ lit 3 ]) (retn 2) (same r (lit nat) (retn 3) (retn 4))) in
+  let body hs = if inside then attempt (check_at 60 0 (retn 0)) (fun _ -> settled_at (List.nth hs target) answer) (fun _ -> retn 99)
+                else settled_at (List.nth hs target) answer in
+  let name = Printf.sprintf "%s; every value of %s told %s%s%s; settled %s"
+      (String.concat " | " (List.map (fun eqs -> String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ shown x) eqs)) producers))
+      (show_spec (Hole_ from)) (show_spec (Hole_ into)) (if wrap then " as Wrapped" else "") (if inside then " in an attempt" else "")
+      (show_spec (Hole_ target)) in
+  (name, (10, giving (n + 1) (List.map fst rules @ (if inside then [] else [ 60 ])) body) :: copier :: rules)
+
 (* A program of the holes' store as a system, and a check of it: every
    order ends alike, decided, and as expected where something is. *)
 let holes_system rules : system = List.map (fun (k, b) -> (k, b 0)) rules
@@ -2017,11 +2119,11 @@ let rec check_holes (name, rules, expected) = check_holes_opt (name, rules, Some
 and check_holes_opt (name, rules, expected) =
   let sys = holes_system rules in
   by_codes := false;
-  (* a program expected to end two ways has pairs that do not meet: they
-     are what it shows, no failure *)
-  let confluence_before = !confluence in
+  (* a program expected to end two ways has pairs that do not meet, and
+     machines alike that end apart: they are what it shows, no failure *)
+  let confluence_before = !confluence and alike_before = !alike_steps in
   let ends, was_cut, n = explore_with (lang sys) (lazy name) sys [0] [0] [] in
-  if expected = Some Differs then confluence := confluence_before;
+  if expected = Some Differs then (confluence := confluence_before; alike_steps := alike_before);
   dump_system sys was_cut;
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
@@ -2332,7 +2434,12 @@ let firsts () =
   List.filter_map Fun.id [ c3.first; cf.first; ch.first; cc.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !alike_steps; f !stays; !first_diff ]
 
 (* One part of the quick check: what it ran, what failed, how long. *)
+(* A part of the quick check; with PART, only the parts whose name starts
+   with it run. *)
 let part name (run : unit -> int) =
+  match Sys.getenv_opt "PART" with
+  | Some p when not (String.length name >= String.length p && String.sub name 0 (String.length p) = p) -> ()
+  | _ ->
   let t0 = Unix.gettimeofday () and before = failures () and s0 = !states and (p0, _, _) = !confluence in
   let systems = run () in
   let after = failures () in
@@ -2457,6 +2564,12 @@ let quick () =
   part "holes as a store of equations" (fun () -> List.iter check_holes holes_programs; List.length holes_programs);
   part "holes, random" (fun () -> random_holes_part 7 60);
   part "holes nested, random" (fun () -> random_nest_part 11 60);
+  part "holes read by every value, random" (fun () ->
+      let st = Random.State.make [| 3 |] and saved = !cap and cuts = !cut in
+      cap := 5_000;
+      for _ = 1 to 24 do let name, rules = random_copies st in check_holes_opt (name, rules, None) done;
+      Printf.printf "  %d cut short at %d states\n" (!cut - cuts) !cap;
+      cut := cuts; cap := saved; 24);
   part "holes settled beside defaults, random" (fun () ->
       let st = Random.State.make [| 5 |] and saved = !cap in
       cap := 5_000;
@@ -2484,6 +2597,16 @@ let () =
     checking := true;
     let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 200 in
     ignore (random_search seed count); report () end
+  else if Array.length Sys.argv > 1 && Sys.argv.(1) = "copies" then begin
+    (* the random programs of a read of every value alone: SEED, DRAWS *)
+    checking := true;
+    let st = Random.State.make [| (try int_of_string (Sys.getenv "SEED") with _ -> 3) |] in
+    cap := 5_000;
+    for _ = 1 to (try int_of_string (Sys.getenv "DRAWS") with _ -> 40) do
+      let name, rules = random_copies st in
+      if Sys.getenv_opt "SHOW" <> None then Printf.printf "> %s\n%!" name;
+      check_holes_opt (name, rules, None) done;
+    report_holes () end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "holes" then begin
     checking := true;
     let draws = try int_of_string (Sys.getenv "DRAWS") with _ -> 400 in

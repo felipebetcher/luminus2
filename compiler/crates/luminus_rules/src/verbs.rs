@@ -190,6 +190,13 @@ pub enum Asking {
     /// filling keeps: a hole filled after meets what it told as an
     /// equation (Machine.v `AsItIs`).
     AsItIs(Acting, crate::Hole),
+    /// Every value of a hole's class, past and future (Machine.v `Each`):
+    /// once the class holds one, the run is kept as it is, and taken up
+    /// again, as a run of its own, at each value the class holds and at
+    /// each that joins it after, replied `Read(Some(value))`; the run
+    /// that asked is replied `Read(None)` and goes on. It acts: each run
+    /// taken up is posted, as an action is.
+    EveryValue(Acting, crate::Hole),
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
@@ -224,6 +231,9 @@ pub enum Verb {
     Open(Acting, Order),
     /// The attempt's body has answered.
     Close(Answer),
+    /// A run taken up at a value of a hole's class has answered
+    /// (`Asking::EveryValue`): it ends, and a refusal is a conflict.
+    TakenUp(Answer),
 }
 
 /// The order the steps inside an attempt are taken in. Every order ends
