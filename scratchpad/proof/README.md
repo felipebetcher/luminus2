@@ -152,7 +152,7 @@ runs, and named where a theorem uses it.
 |---|---|---|---|---|
 | `reads_are_thresholds` | moderate: four reads, each over a lemma that `held` and `class_head` only rise | the base of every order theorem | alike machines step alike, on every state | **proved** (EngineLayer1.v) |
 | `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
-| `frozen_stays` | easy: `fault_now` names the least freeze that moved | what a barrier froze is what every order holds | F7 and the programs read whole | in the set (`NECESSARY.md`): revision 6 broke its proof |
+| `frozen_stays` | easy: `fault_now` names the least freeze that moved | what a barrier froze is what every order holds | F7 and the programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
 | `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove, by the fixed point below |
 
@@ -298,7 +298,6 @@ admitted; each track re-proves those of its row of `TRACKS.md`:
 - tell: `meeting_reads_groups_holds` (Meeting.v), over `meeting_alike`
   (equate keeps everything but the groups and the tasks);
 - heads: `sound_attempt`, over `local_of_alike` too;
-- barrier: `frozen_stays` (EngineLayer1.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
 Lemmas left with no user are kept for that work: `fold_alike` and
