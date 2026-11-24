@@ -46,6 +46,14 @@ impl Value for Term {
 }
 
 impl Term {
+    /// What the term holds, in the language's order of values.
+    fn key(self) -> (u64, u64, u64) {
+        match self {
+            Term::Number { base, nexts } => (0, u64::from(base), u64::from(nexts)),
+            Term::Hole(cell) => (1, cell.index() as u64, 0),
+        }
+    }
+
     /// `next` of a number.
     fn next(self) -> Term {
         match self {
@@ -115,34 +123,32 @@ impl<W> Equation<W> for Equate {
         _: &W,
         _: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> std::cmp::Ordering {
-        let key = |value: ValueId| match Term::of(value) {
-            Term::Number { base, nexts } => (0, u64::from(base), u64::from(nexts)),
-            Term::Hole(cell) => (1, cell.index() as u64, 0),
-        };
-        key(first).cmp(&key(second))
+        Term::of(first).key().cmp(&Term::of(second).key())
     }
 }
 
-/// The runs of each kind by the word of their value, which this language
-/// makes the same in every order: its holes are made by one run, in one
-/// order.
-macro_rules! by_word {
-    ($($kind:ty),*) => {
-        $(
-            impl OrderOfRuns<Kept> for $kind {
-                fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> Option<ValueId>) -> Option<u64> {
-                    None
-                }
-                fn order(
-                    (first, _): (Self, &[ViewBinding]),
-                    (second, _): (Self, &[ViewBinding]),
-                    _: &Kept,
-                    _: &dyn Fn(Cell) -> Option<ValueId>,
-                ) -> std::cmp::Ordering {
-                    u64::of(first.id()).cmp(&u64::of(second.id()))
-                }
+/// The runs of a kind of action by what each holds, read by `$key`.
+macro_rules! ordered_by {
+    ($kind:ty, |$run:ident| $key:expr) => {
+        impl luminus_rules::OrderOfRuns<Kept> for $kind {
+            fn place(
+                self,
+                _: &[luminus_rules::ViewBinding],
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Option<u64> {
+                None
             }
-        )*
+            fn order(
+                (first, _): (Self, &[luminus_rules::ViewBinding]),
+                (second, _): (Self, &[luminus_rules::ViewBinding]),
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> std::cmp::Ordering {
+                let key = |$run: $kind| $key;
+                key(first).cmp(&key(second))
+            }
+        }
     };
 }
 
@@ -253,7 +259,9 @@ impl Value for Setup {
 
 impl Action for Setup {}
 
-by_word!(TellNumber, Copy, Setup);
+ordered_by!(TellNumber, |run| (run.hole, run.number.key()));
+ordered_by!(Copy, |run| (run.from, run.into, run.every));
+ordered_by!(Setup, |run| run.0);
 
 /// Two equations by their values, each by the language's order.
 impl OrderOfRuns<Kept> for Equate {

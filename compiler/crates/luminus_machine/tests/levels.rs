@@ -366,7 +366,7 @@ impl luminus_rules::OrderOfRuns<Kept> for One {
         _: &Kept,
         _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
     ) -> std::cmp::Ordering {
-        u64::of(first.block.id()).cmp(&u64::of(second.block.id()))
+        (first.block.number, first.block.levels).cmp(&(second.block.number, second.block.levels))
     }
 }
 
@@ -385,7 +385,7 @@ impl luminus_rules::OrderOfRuns<Kept> for Settle {
         _: &Kept,
         _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
     ) -> std::cmp::Ordering {
-        u64::of(first.0.id()).cmp(&u64::of(second.0.id()))
+        (first.0.number, first.0.levels).cmp(&(second.0.number, second.0.levels))
     }
 }
 

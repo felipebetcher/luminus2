@@ -1057,34 +1057,35 @@ impl Value for RequiresRefusal {
 
 impl luminus_rules::Action for RequiresRefusal {}
 
-/// The runs of each kind of action by the word of their value: the
-/// language makes its actions' values the same in every order.
-macro_rules! ordered_by_word {
-    ($($kind:ty),*) => {
-        $(
-            impl luminus_rules::OrderOfRuns<Kept> for $kind {
-                fn place(
-                    self,
-                    _: &[luminus_rules::ViewBinding],
-                    _: &Kept,
-                    _: &dyn Fn(Cell) -> Option<ValueId>,
-                ) -> Option<u64> {
-                    None
-                }
-                fn order(
-                    (first, _): (Self, &[luminus_rules::ViewBinding]),
-                    (second, _): (Self, &[luminus_rules::ViewBinding]),
-                    _: &Kept,
-                    _: &dyn Fn(Cell) -> Option<ValueId>,
-                ) -> std::cmp::Ordering {
-                    u64::of(first.id()).cmp(&u64::of(second.id()))
-                }
+/// The runs of a kind of action by what each holds, read by `$key`.
+macro_rules! ordered_by {
+    ($kind:ty, |$run:ident| $key:expr) => {
+        impl luminus_rules::OrderOfRuns<Kept> for $kind {
+            fn place(
+                self,
+                _: &[luminus_rules::ViewBinding],
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Option<u64> {
+                None
             }
-        )*
+            fn order(
+                (first, _): (Self, &[luminus_rules::ViewBinding]),
+                (second, _): (Self, &[luminus_rules::ViewBinding]),
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> std::cmp::Ordering {
+                let key = |$run: $kind| $key;
+                key(first).cmp(&key(second))
+            }
+        }
     };
 }
 
-ordered_by_word!(FirstTry, SecondTry, FillFive, RequiresRefusal);
+ordered_by!(FirstTry, |run| (run.0.h.index(), run.0.g.index()));
+ordered_by!(SecondTry, |run| (run.0.h.index(), run.0.g.index()));
+ordered_by!(FillFive, |run| run.0.index());
+ordered_by!(RequiresRefusal, |run| run.0);
 
 #[waits]
 fn requires_refusal(action: RequiresRefusal, _: Acting, _: &Kept) -> Result<(), Refusal> {
