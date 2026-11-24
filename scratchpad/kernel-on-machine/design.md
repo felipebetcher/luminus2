@@ -2672,7 +2672,15 @@ search catch it.
         What is the same in every order and linear is a run that pays each
         distinct computation it reads once: an entry keeps its own work and
         the entries it read, a run the entries it has paid, and a hit walks
-        what it has not paid. Not built.
+        what it has not paid. Built once, on `explore/type-holes-paid`: 0
+        differences between orders and no row moved, but the library held
+        57% more heap (194 to 304 MB) and ran 4.5% more instructions. Not
+        the nodes nor the set paid: the entries each computation in work
+        has read are kept beside the run, and a run's state is copied into
+        the world's store at each pause, as the questions it read are
+        (`READS`): 3.4 million pauses copied 24 million entries. It wants
+        the computations in work kept where a pause does not copy them,
+        each entry written once.
     - **A value forged from a word.** `ValueId(word)` is public, `u64::of`
       reads any value's word, `Cell::new` and `Cell::index` are public
       (`Cell::of` of a word in the checker's `values.rs` and the core's
