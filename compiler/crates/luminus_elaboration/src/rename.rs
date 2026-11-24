@@ -200,6 +200,8 @@ pub(crate) struct Unifying<'w, 'b> {
     prunings: &'w Interned<Pruning>,
     /// What each hole is, as its maker said (`holes.rs`).
     described: &'w Interned<crate::holes::Hole>,
+    /// What each value was written as in a walk (`Renamings`).
+    renamings: &'w Renamings,
     /// Whether a hole may be solved by a pair read under a refinement its
     /// scope lacks: only in the last stage (`Unification::Taught`).
     taught: bool,
@@ -287,6 +289,8 @@ pub(crate) struct Inversion<'w> {
     around: u32,
     /// The hole solved.
     solved: Cell,
+    /// The walk of the renamer this inversion writes in (`Renamings`).
+    walk: Walk,
 }
 
 /// A sort at a `max` or some steps above a level, or at a level read
@@ -296,6 +300,45 @@ const SORT: &str = "a sort at a level no site writes";
 /// A member of the block in work read under a mention, or a mention read
 /// where a mention on the way writes no site.
 const MENTION: &str = "a mention under a mention that writes no site";
+
+/// What each value was written as in one walk of the renamer, by the
+/// walk, the value and where it was met. A value is renamed as it stands,
+/// and where that fails, opened and renamed again: the opened value holds
+/// the values it held, so without this each level of a value renames all
+/// below it twice, 2^k renamings for k levels. In a walk, the inversion
+/// and the reading are one, so what a value is written as is a function of
+/// the key, and the memory changes no answer.
+#[derive(Default)]
+pub(crate) struct Renamings {
+    written: luminus_structures::Filled<RenamingKey, luminus_structures::Handle<Renamed>>,
+    /// What each was written as, which `written` names.
+    results: luminus_structures::Arena<Renamed>,
+    /// One for each walk begun: its handle names the walk.
+    walks: luminus_structures::Arena<()>,
+}
+
+/// A walk of the renamer: one inversion, read in one step.
+type Walk = luminus_structures::Handle<()>;
+
+/// A value met in a walk: the walk, the value, the binders it stands
+/// under, whether it is an unfolding or in a branch of one, and the
+/// context the walk stands in there.
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+struct RenamingKey {
+    walk: Walk,
+    value: Value,
+    inner: u32,
+    unfolded: bool,
+    folded: bool,
+    walked: Option<Context>,
+}
+
+impl Renamings {
+    /// A walk begun, named new.
+    fn walk(&self) -> Walk {
+        self.walks.push(())
+    }
+}
 
 /// Why a value was not renamed.
 #[derive(Clone, Copy, Debug)]
@@ -370,6 +413,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             binders: values.len() as u32,
             around,
             solved,
+            walk: self.renamings.walk(),
         })
     }
 
@@ -465,6 +509,34 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// `hole_met` says.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
+        let key = RenamingKey {
+            walk: inversion.walk,
+            value,
+            inner,
+            unfolded: self.unfolded,
+            folded: self.folded,
+            walked: self.walked,
+        };
+        if let Some(renamed) = self.renamings.written.get(&key) {
+            return Ok(*self.renamings.results.get(renamed));
+        }
+        let renamed = self.renamed_once(value, inversion, inner).await?;
+        // A run taken up twice, as a trial copies it, computes it twice.
+        if self.renamings.written.get(&key).is_none() {
+            let kept = self.renamings.results.push(renamed);
+            self.renamings.written.fill(key, kept);
+        }
+        Ok(renamed)
+    }
+
+    /// `renamed`, computed.
+    #[waits]
+    fn renamed_once(
+        self,
+        value: Value,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Renamed, Wrong> {
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
         if self.folded {
             return Ok(written);
@@ -1290,6 +1362,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
         reader: Reader::of(checker, under).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        renamings: &world.renamings,
         taught: false,
         reading,
         unfolded: false,
@@ -1538,6 +1611,7 @@ pub(crate) fn unification<'w, 'b>(
         reader,
         prunings: &world.prunings,
         described: &world.described,
+        renamings: &world.renamings,
         taught,
         reading,
         unfolded: false,
@@ -2118,6 +2192,7 @@ mod tests {
     //! where two or three variables stand, and renames one by the
     //! inversion of some of them.
 
+    use super::Renamings;
     use luminus_checker::{
         Clock, Closure, Context, Environment, Global, Head, Instance, Node, Reader, Refinements,
         Source, Spine, Store, Value, Values, World, Wrong, for_words,
@@ -2206,12 +2281,14 @@ mod tests {
         let reader = reader(world, (Refinements::NONE, Context::EMPTY, around));
         let values = store(world).values(scope);
         let prunings = Interned::new();
+        let renamings = Renamings::default();
         let described = Interned::new();
         for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                renamings: &renamings,
                 taught: false,
                 reading: super::HolesRead::default(),
                 unfolded: false,
@@ -2423,12 +2500,14 @@ mod tests {
         let four = world.refine(four, known);
         let reader = reader(&world, (known, four, 4));
         let prunings = Interned::new();
+        let renamings = Renamings::default();
         let described = Interned::new();
         let pruned = for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                renamings: &renamings,
                 taught: false,
                 reading: super::HolesRead::default(),
                 unfolded: false,
