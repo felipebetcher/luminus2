@@ -388,9 +388,9 @@ Each runs on A and on M in every order. M ends alike in every order.
 |---|---|---|
 | a body refuses with data 1, a check waits outside (B1) | the data reaches the continuation | the same |
 | a tell of the block's fact inside an attempt, told the same value beside it (B2) | refused (C1): answer 2 | an ask, answered: answer 1 |
-| two later items fill one hole; the one first in the text is kept later (B3) | answer | the same |
+| two later items fill one hole; the one first in the text is kept later (B3) | answer | refused: the items by their values |
 | the same, the other item first in the text | refused | the same |
-| the two items made by two tasks side by side | answer | the same |
+| the two items made by two tasks side by side | answer | refused: the items by their values |
 | a trial reaches an attempt open in its frame, whose continuation conflicts | undecided | the trial fails; the inner attempt is refused as stuck; answer |
 | a block waits on a block that failed | undecided | refused, its wait in the log |
 | a trial beside an unrelated check that waits | answer | the same |
@@ -408,10 +408,14 @@ try is opened again:
 Two of them end undecided because they read cell 0, which nothing makes:
 a program reaches that only by writing a name as a number.
 
-The orders of items are where B3 shows. M takes items by the text, so
-the first and second B3 programs differ only by the text: answer, then
-refused. Under B3 the order would be the order the checks were kept. In
-the third program that follows the schedule, so the verdict would too.
+The orders of items are where B3 shows. Design.v takes items by the
+text, so the first and second B3 programs differ only by the text:
+answer, then refused. Under B3 the order would be the order the checks
+were kept; in the third program that follows the schedule, so the
+verdict would too. M takes an item where the language places its value
+(`run_at`), whoever made it and wherever, so all three end alike: q1 is
+chosen first. The search counts such a difference from Design.v apart,
+where two items of a later stage may be chosen.
 
 ## The holes' store (`wide holes`)
 
@@ -455,12 +459,12 @@ not fit:
 | C6: a trial inside a trial wakes an attempt's body, then clashes | refused as stuck: the body answers its attempt only from it |
 | N1: a decider of a hole nothing tells | not proved |
 | N2: a decider of `?b`, which a reader of a first freeze tells | `Nat`, at the second freeze |
-| P1: two rules post one action whose run makes a default, a default between them | `Nat`: the run's default stands under its least poster |
+| P1: two rules post one action whose run makes a default, a default between them | `Nat`: the run's default stands at the place its value is given, whoever posted it |
 
 On the base rule (a frame chose only once its body answered or read a
 total, and one hole made inside was enough for a wait on any of
 several), C1, C1b, C2, C3 and C3c are refused as stuck and C4 ends two
-ways; with choices at the run's first poster, P1 ends `Nat` or `Bool`.
+ways; with a run standing at its first poster, P1 ends `Nat` or `Bool`.
 
 A hole read as it is (`AsItIs`): R1 decides `?b = ?a` by reading `?a`
 and telling `?b` its value, or `?a` where it is open; R3 waits on any of
