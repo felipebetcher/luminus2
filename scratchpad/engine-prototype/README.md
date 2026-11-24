@@ -70,6 +70,37 @@ conflict only where the variable is rigid, a prune drops only variables
 met rigidly, `scope_kept` waits where a value is no variable, a pair of
 rigid heads is taken apart into a `Unify` for each part.
 
+### A binding's name as a variable with a definition (form C)
+
+`luminus_checker::LETS`: the scope after a binding keeps its name as a
+variable, and what the binding gives it is a definition beside it, a
+refinement a weak head opens (`scope_given`); a hole's `under` leaves the
+definitions out (`scope_taught`), and `left_out` leaves a place out where
+the scope defines it, by the scope alone. The inversion maps a place left
+out as the variable the mention gives it there, where it gives one. With
+A' (`Blocked`), against the base, each run of the folders and the library
+once:
+
+| | base | C with A' |
+|---|---|---|
+| `propositions`, `traits`, `loops` | 43.55, 40.94, 37.93 G | 43.09, 40.94, 37.99 G |
+| … definitions moved | | 2 (`excluded_middle` keeps its row, its terms part elsewhere; `walk_list` counted apart for another reason) |
+| library instructions, heap | 471.3 G, 109.5 MB | 605.1 G, 795.3 MB |
+| library steps, engine's order | 7,721,727 | 7,865,227 (1.019) |
+| differences between orders | 1 in the library, 1 in `propositions` | 0 |
+| steps blocked where `left_out` reads a hole | | 0 |
+
+None of A''s stuck definitions stays stuck: `left_out` reads no hole. The
+library moves 47 definitions, none by a read of absence:
+
+| moved | count | why |
+|---|---|---|
+| stands, or counted apart, to "a goal not decided" | 35 | a decided goal reads a binding's name as a local with no value |
+| stands, or counted apart, to `Mismatch` | 5 (`fixed_integers.lus`) | not found |
+| to the bound of steps or of the clock | 2 (`rational_product_with_inverse_is_one`; `niche_value_is_exact_window`, which holds 818 MB) | a weak head opens each definition wherever it reads the variable |
+| better (counted apart to stands) | 2 | |
+| other | 3 | |
+
 ## 3. The order by structure
 
 | what the order serves | comparisons | nodes walked |

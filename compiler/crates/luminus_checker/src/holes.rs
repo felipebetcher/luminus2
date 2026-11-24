@@ -54,6 +54,10 @@
 //! is mentioned; `mentions_hole` O(1).
 
 use luminus_rules::{Cell, Shape, Value as RuleValue, ValueId, waits};
+
+/// Whether a binding's name stays a variable of the scopes after it, its
+/// value a definition beside it (the prototype's form C).
+pub const LETS: bool = true;
 use luminus_structures::Handle;
 use luminus_terms::{Form, Kind, Renaming, Term};
 
@@ -232,8 +236,62 @@ impl World<'_> {
             },
             spine: Spine::NONE,
         });
-        let context = self.with_mark(self.bind(under.context, type_, Some(value)), mark);
+        if !LETS {
+            let context = self.with_mark(self.bind(under.context, type_, Some(value)), mark);
+            return self.scope_where(context, under.clock, member);
+        }
+        // Form C: the name stays a variable of the scope, and what the
+        // binding gives it is a definition beside it, which a weak head
+        // reads (`Reader::open`) and an inversion never does.
+        let context = self.with_mark(bound, mark);
+        let level = self.depth(under.context);
+        let refinements = self.store.refine(self.refinements(context), level, value);
+        let context = self.refine(context, refinements);
         self.scope_where(context, under.clock, member)
+    }
+
+    /// The refinements of `scope` that a branch taught, a binding's
+    /// definition left out (`scope_given`, form C).
+    pub fn scope_taught(&self, scope: Scope) -> crate::values::Refinements {
+        let all = self.scope_refinements(scope);
+        if !LETS {
+            return all;
+        }
+        let mut taught = crate::values::Refinements::NONE;
+        for (_, level, value) in self.store.refinement_nodes(all) {
+            if !self.is_definition(level, value) {
+                taught = self.store.refine(taught, level, value);
+            }
+        }
+        taught
+    }
+
+    /// Whether `scope` holds a binding's definition beside the variable at
+    /// `level` (form C).
+    pub fn scope_defines(&self, scope: Scope, level: u32) -> bool {
+        self.store
+            .refinement_nodes(self.scope_refinements(scope))
+            .into_iter()
+            .any(|(_, at, value)| at == level && self.is_definition(at, value))
+    }
+
+    /// Whether a refinement of the variable at `level` to `value` is a
+    /// binding's definition (`scope_given`): the hole of what it gives,
+    /// at the scope that ends with that variable.
+    fn is_definition(&self, level: u32, value: crate::values::Value) -> bool {
+        let Node::Waits {
+            head: Head::Hole { scope, .. },
+            spine,
+        } = self.store.node_as_it_stands(value)
+        else {
+            return false;
+        };
+        spine == Spine::NONE
+            && self.store.length(scope) == level + 1
+            && self
+                .store
+                .lookup(scope, 0)
+                .is_some_and(|last| self.store.variable_level(last) == Some(level))
     }
 
     /// The values of the variables of `scope`, where it is read: each

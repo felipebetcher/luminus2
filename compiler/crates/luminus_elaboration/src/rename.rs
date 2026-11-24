@@ -441,6 +441,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
         let mut bound = Vec::new();
+        let mut given: Vec<(u32, u32)> = Vec::new();
         for (place, &value) in values.iter().enumerate() {
             // A join point's name is no value, so no solution names it.
             let joined = matches!(
@@ -452,6 +453,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
             );
             if left_out.get(place) == Some(&true) {
                 bound.push((place as u32, value));
+                // Form C: where the mention gives the place a variable, as
+                // a binding that gives a new value does, it is that
+                // variable too.
+                if luminus_checker::LETS
+                    && let Some(level) = store.variable_level(value)
+                {
+                    given.push((level, place as u32));
+                }
                 continue;
             }
             if joined {
@@ -463,6 +472,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
         levels.sort_unstable_by_key(|&(level, _)| level);
         if levels.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return None;
+        }
+        for (level, place) in given {
+            if let Err(at) = levels.binary_search_by_key(&level, |&(level, _)| level) {
+                levels.insert(at, (level, place));
+            }
         }
         Some(Inversion {
             levels: self.region.freeze(&levels),
@@ -2069,6 +2083,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
         );
         let mut left_out = Array::new();
         let mut undecided = Array::new();
+        // Form C: a place is left out where the scope holds a binding's
+        // definition beside its variable, by what the scope says alone.
+        if luminus_checker::LETS {
+            for place in 0..values.len() {
+                let defined = self.world.scope_defines(scope, place as u32);
+                left_out = left_out.with(defined, self.world);
+            }
+            return Ok(Ok(left_out.read(self.world)));
+        }
         for place in luminus_rules::indices(0..values.len()) {
             let mut value = values[place];
             if let Node::Waits {

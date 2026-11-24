@@ -548,7 +548,7 @@ pub(crate) fn made_giving<'w, 'b>(
             scope,
             type_: Some(type_),
             gives: Some(gives),
-            under: world.world.scope_refinements(scope),
+            under: world.world.scope_taught(scope),
         },
         world,
     )

@@ -916,6 +916,23 @@ impl Store {
 
     /// The value a variable is solved as, where it is. O(the variables
     /// solved).
+    /// Each node of `refinements`, outermost first: the refinements up to
+    /// it, its level and its value.
+    pub(crate) fn refinement_nodes(
+        &self,
+        refinements: Refinements,
+    ) -> Vec<(Refinements, u32, Value)> {
+        let mut nodes = Vec::new();
+        let mut at = refinements;
+        while let Some(id) = at.0 {
+            let node = self.refinements.get(id);
+            nodes.push((at, node.level, node.value));
+            at = node.rest;
+        }
+        nodes.reverse();
+        nodes
+    }
+
     pub fn refined(&self, refinements: Refinements, level: u32) -> Option<Value> {
         let mut at = refinements;
         while let Some(id) = at.0 {

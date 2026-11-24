@@ -995,6 +995,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut opened = Chain::EMPTY;
         let mut at = value;
         while let Some(next) = self.open_where(at, holes).await? {
+            // A binding's variable whose definition is the variable itself
+            // (form C, a binding that gives a new value) opens no further.
+            if crate::holes::LETS && luminus_structures::Identity::identical(&next, &value) {
+                break;
+            }
             at = next;
             opened = opened.with(self, (at, self.read_mark()));
         }
