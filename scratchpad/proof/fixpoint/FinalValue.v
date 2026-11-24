@@ -1,7 +1,7 @@
 (* The step of `FinalValue`: a fact's final value read (`read`). Its four parts of the fixed point:
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
-From Proof Require Import Engine fixpoint.Information.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Reads.
 
 Section FinalValue.
 Variable L : language.
@@ -10,4 +10,6 @@ Definition sound_final_value : Prop := local L is_final_value.
 Definition grows_final_value : Prop := grows L is_final_value.
 Definition closed_final_value (s0 : state) : Prop := closed L s0 is_final_value.
 Definition rises_final_value : Prop := rises L is_final_value.
+Theorem grows_final_value_holds : ends_grow L -> grows_final_value.
+Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; left. Qed.
 End FinalValue.

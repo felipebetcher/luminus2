@@ -1,13 +1,11 @@
-(* The verbs that read and make: the parts of the fixed point proved of
-   them. A step of `AtLeast`, `FinalValue`, `Bound` or `Require` only
-   replaces its task, so it keeps what the state held where the end of a
-   step does (`ends_grow`, Ends.v, taken as a hypothesis). A step of `Ask`,
-   `Require`, `MakeHole`, `MakeDecided` or `Post` is taken wherever its
-   group has not failed, so it rises with any information. *)
+(* What the verbs that read and make are proved from. A step of
+   `AtLeast`, `FinalValue`, `Bound` or `Require` only replaces its task,
+   so it keeps what the state held where the end of a step does
+   (`ends_grow`). A step of `Ask`, `Require`, `MakeHole`, `MakeDecided`
+   or `Post` is taken wherever its group has not failed, so it rises with
+   any information. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information fixpoint.Ends
-  fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.Bound
-  fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Post.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends.
 Import ListNotations.
 
 (* ------------------------------------------------------------ a task replaced *)
@@ -79,39 +77,8 @@ Proof.
   destruct Hp as [(f & v & k & Hp)|[(f & k & Hp)|(x & k & Hp)]]; rewrite Hp in Hs;
     destruct (read L s t) as [[p from]|]; try discriminate; injection Hs as <-; eauto.
 Qed.
-
-Theorem grows_at_least_proved : ends_grow L -> grows_at_least L.
-Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now left. Qed.
-
-Theorem grows_final_value_proved : ends_grow L -> grows_final_value L.
-Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; left. Qed.
-
-Theorem grows_bound_proved : ends_grow L -> grows_bound L.
-Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; right. Qed.
-
-Theorem grows_require_proved : ends_grow L -> grows_require L.
-Proof.
-  apply grows_of_replace. intros s i t s' (q & a & k & Hp) Hs.
-  unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|].
-  rewrite Hp in Hs. injection Hs as <-. eauto.
-Qed.
+End Reads.
 
 (* Each of these steps wherever its group has not failed. *)
 Ltac taken Hp Hf := unfold step_task; rewrite Hf, Hp;
   repeat match goal with |- context [if ?b then _ else _] => destruct b end; discriminate.
-
-Theorem rises_ask_proved : rises_ask L.
-Proof. apply rises_of_unread. intros s i t (q & k & Hp) Hf. taken Hp Hf. Qed.
-
-Theorem rises_require_proved : rises_require L.
-Proof. apply rises_of_unread. intros s i t (q & a & k & Hp) Hf. taken Hp Hf. Qed.
-
-Theorem rises_make_hole_proved : rises_make_hole L.
-Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf. taken Hp Hf. Qed.
-
-Theorem rises_make_decided_proved : rises_make_decided L.
-Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf. taken Hp Hf. Qed.
-
-Theorem rises_post_proved : rises_post L.
-Proof. apply rises_of_unread. intros s i t (a & k & Hp) Hf. taken Hp Hf. Qed.
-End Reads.
