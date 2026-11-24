@@ -148,6 +148,18 @@ runs, and named where a theorem uses it.
 | `propagation_diamond` | false as stated: three tells of one hole whose class has no one head post different equation tasks in two orders (a class meets through the canonical member it holds at the time), so two steps meet again only once those tasks have run | determinism of propagation | every state of every program reaches one end (`holes.sh`) | open: restate as joinability, see "Layer 1" below |
 | `propagation_ends_alike` | easy from the diamond and ending (Newman) | the same | | prove |
 
+**Layer 1: what is open.** Two steps of propagation meet again in one
+step each where they touch different parts of the state, but not two
+tells into one class: the class meets through the canonical member it
+holds at the time, so the equation tasks the two orders post differ,
+and the states are alike only once those tasks have run. What holds is
+joinability: from every state, every run that ends without a fault ends
+in one state (`holes.sh` checks it on every state of every program).
+`propagation_diamond` is to be restated so, and proved either over the
+equation tasks a class's meeting leaves (each one's two values end in one
+class, as the language's equation is an equivalence), or left to the
+search as an assumption, with `propagation_ends_alike` proved from it.
+
 **Layer 2: barriers.**
 
 | Statement | Hard | Guards | Search today | Choice |
