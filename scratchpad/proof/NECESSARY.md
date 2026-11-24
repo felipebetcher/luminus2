@@ -88,6 +88,43 @@ break it, and a document cannot say that for a machine.
 | `explains_every_refusal` | explanation | `explains_every_refusal` |
 | `explains_only_refusals` | explanation | `explains_only_refusals` |
 
+## What the set rests on
+
+Every premise a proof of a statement of the table above takes that is
+not proved, read from the proofs' types and their `_given` statements; `Print Assumptions` finds
+each proof closed under the global context. A premise is of one of three
+kinds:
+- **reached**: a fact of every state or step a run reaches. Its proof
+  needs an induction over runs, so it rests on the search;
+- **contract**: the contract should take it, as a part of `well_formed`
+  or a premise of a statement, because without it the statement is false
+  (the finding is named);
+- **lemma**: a fact of one state or one step, provable without a run,
+  and left open.
+
+The counts are the search's checks where the premise is tested, on one
+run of `search/holes.sh`.
+
+| Premise | Taken by | Kind | The search's check |
+|---|---|---|---|
+| `ends_grow` (`fixpoint/Ends.v`) | every `grows_*` proved: `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Tell`, `Decide`, `TellFact`, `Attempt` | lemma | `ends_grow`, 142,957 |
+| `covered_refl` (`fixpoint/Information.v`) | the same `grows_*` | contract: false as stated (`covered_refl-heads.md`); proved as `covered_refl_given` (`fixpoint/lemmas/Covering.v`), whose premise is the next row | `covered_refl`, 65,135 |
+| `keeps_no_conflict` (`fixpoint/lemmas/Covering.v`): no group keeps a conflict | `covered_refl_given` | contract: `covered_refl` takes `mode_of s = Running`, and `well_formed` that a running state keeps no conflict | `keeps_no_conflict`, 65,135 |
+| `wf_clash_free` (`fixpoint/Information.v`) | the same `grows_*` | lemma | `wf_clash_free`, 65,135 |
+| `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in, its proof on the re-prove list of `README.md` | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
+| `chain_unfailed` (`fixpoint/lemmas/Reads.v`): nothing on the less's chain of the task's group has failed in the more | `rises_given` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | contract: `rises` takes it in place of `failed_at (state_of J) (group_of t) = false` (`rises_at_least-reads.md`) | `chain_unfailed`, 127,459 |
+| `mode_of s1 = mode_of s2` | `meeting_reads_groups_given` (`fixpoint/Meeting.v`) | contract: a premise of `meeting_reads_groups` (`meeting_reads_groups-tell.md`) | none needed: it is no fact of a state, and its one use, `meeting_alike` through `same_but_tasks`, proves it |
+| `beside_keeps_reads` (`necessary/BarrierStays.v`) | `barrier_stays_given` | reached | `beside_keeps_reads`, 77 |
+| `decision_reads_kept` (`necessary/BarrierStays.v`) | `barrier_stays_given` | lemma: the locality of a barrier's decision (`necessary/DecisionReads.v` proves what it rests on) | its conclusion on every step beside a barrier's decision, where `beside_keeps_reads` gives its premise: `barrier_stays: still ready`, 50, and `barrier_stays and own steps: the same decision`, 2,361; explaining 27 and 155 |
+| `reached_structured` (`necessary/TakesTell.v`): no two groups share a name, every parent is a group, every chain ends at Root, Root is a group and its own parent, every task is in a group | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `reached_structured`, 25,841 |
+| `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 173,552 |
+
+A statement with no proof yet adds the premises of its proof when it
+lands: `sound_ret`, `grows_ret` and `grows_head_of` (the re-prove list of
+`README.md`); `alike_steps_alike`; `one_head_parts_one`, stated with its
+premises as `one_head_parts_one_given` (`necessary/Classes.v`);
+`frame_untouched`; `explains_every_refusal` and `explains_only_refusals`.
+
 ## Layer 1, propagation
 
 **The set.** Every one-step statement of `fixpoint/` and `EngineLayer1.v`

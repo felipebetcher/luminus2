@@ -83,9 +83,9 @@ Proof.
   exact F.
 Qed.
 
-Theorem grows_tell_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_tell.
+Theorem grows_tell_holds : ends_grow L -> wf_clash_free L -> grows_tell.
 Proof.
-  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
   pose proof (wf_names_apart L s Hwf) as D.
   unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Other : match holes_in L (S (depth L v)) v with
@@ -100,7 +100,7 @@ Proof.
       match type of H1 with Some ?X = Some _ => assert (E1 : s' = X) by congruence end. subst s'.
       destruct (tell_grows (replace s i [goes_on t k]) (group_of t)
                   (Teller (sources_of L s t) (match origin_of t with Equating _ _ x' => x' | _ => None end)) None
-                  (of_hole L x) v j Hl D (covered_replace L s i t _ j Hl Hwf Hrefl Hcf Ht Hj Hne)) as [D' C].
+                  (of_hole L x) v j Hl D (covered_replace L s i t _ j Hl Hwf Hm Hcf Ht Hj Hne)) as [D' C].
       now apply Hends.
     - injection H1 as <-. now rewrite faulted_ends in Hf. }
   destruct (stack t) as [|[] rest]; try exact (Other Hs).
