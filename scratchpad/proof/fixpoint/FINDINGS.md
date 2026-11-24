@@ -6,9 +6,8 @@ the search reaches, one of two states on pairs from one run, one of a
 step on every step taken. A track that finds a statement false all the
 same, or a statement it needs missing, writes an entry: one file in
 `fixpoint/findings/`, named for the statement and the track, so that
-entries written in parallel never meet. The contract changes only in a
-revision that takes the entries grouped by the causes below; until then
-a track proves against the tagged statements and goes on with the rest.
+entries written in parallel never meet. What a track does then, and
+when the contract changes, is in `../TRACKS.md`.
 
 An entry gives:
 - the statement, and its file;

@@ -239,9 +239,9 @@ against the tagged statements.
 failed to break it. A track that finds a statement false all the same,
 or a statement missing, writes an entry, one file in `fixpoint/findings/`
 with the counterexample proved in a file of `fixpoint/lemmas/`;
-`fixpoint/FINDINGS.md` says how, and holds the causes found so far. The
-contract changes only in a revision that takes the entries grouped by
-cause.
+`fixpoint/FINDINGS.md` says how, and holds the causes found so far.
+What a track does then, and when the contract changes, is in
+`TRACKS.md`.
 
 **Building.** `sh check.sh` builds what a change reaches and stops at the
 first file that fails: every `.v` at the root and under `fixpoint/` (a new
