@@ -91,12 +91,12 @@ first step answers what the try comes to (`try_`). The programs:
   posted an action that tells; the barrier opens the trial only once the
   action has told, so its copy holds every meeting. TB1 sets aside a
   group whose layer holds four equations (`../fixpoint/FINDINGS.md`,
-  cause 27);
+  cause 28);
 - FB1: FU2 with a class: while choice 50's trial waits, the try's barrier
   freezes fact 8, and an action woken by it tells into a frame around the
   trial's a value an attempt inside the trial's frame holds a head of;
   the trial, stuck, is given back, and the copy meets what was told
-  (cause 28);
+  (cause 29);
 - HM1: a value `wrap(v)`, which no head takes apart and which the
   language's equation computes to `v`, stands for conversion with
   computation; a class's values in a frame are `wrap(List(List(Nat)))`,
@@ -237,14 +237,13 @@ expected and alike in every order, every state reaches one end and every
 state is well formed: 67,352 states, and 48,071 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
-`alike_steps_alike` holds on A5 and A7 and breaks on E2
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
-the step of `Ret` that accepts an equation
-(`../fixpoint/findings/alike_steps_alike_ret-tell.md`). The pair check
-compares only states that agree on what `alike` compares exactly, and
-reads the graph the search walked, so E2 takes about 35 seconds. On the E
-programs its `Tell` case holds on 71,280 pairs, and its `Ret` case breaks
-864 of 87,286. `one_head_parts_one` holds with its three
+`alike_steps_alike` holds on A5, A7 and TH1, and on E2 at every kind of
+step but a group's own, which breaks 48 of 486 pairs
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`). On WT3 its
+`Ret` case breaks 324 of 18,213, where the search's language breaks
+`equation_law` (`../fixpoint/findings/equation_law-search.md`). The pair
+check compares only states that agree on what `alike` compares exactly,
+and reads the graph the search walked, so E2 takes about 25 seconds. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining

@@ -203,9 +203,11 @@ state the search reaches, which is where its engine findings came from.
   the other, running. The search merges states by `alike`, so its
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
-  reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`), at a step of
-  `Ret` and at a group's own step. It is proved from its cases, of two
+  reached states (`PAIRS=1`) it holds on A5, A7 and TH1, and on E2 at
+  every kind of step but a group's own
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`); on WT3 a step of
+  `Ret` breaks it, where the search's language breaks `equation_law`
+  (`fixpoint/findings/equation_law-search.md`). It is proved from its cases, of two
   states each reached (`alike_steps_alike_from_cases`,
   `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
   own step, the barrier's step and the fault.

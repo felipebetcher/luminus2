@@ -81,20 +81,28 @@ Definition views_alike (s1 s2 : state) (g : list nat) : Prop :=
 Definition joined_by (t : task) : option (value * value) :=
   match stack t with EquationOf a b _ _ :: _ => Some (a, b) | _ => None end.
 
-(* Whether [s] holds the task [t], or more. An equation task is read by
-   the two classes it joins, in its group's view: a task of the group
-   joining the same two classes, either way round, or the two classes one,
-   which is what it runs for. Which members a meeting handed it no read
-   sees. Any other task is held as a task alike. `alike` and the
-   information order (fixpoint/Information.v) both read a task so. *)
-Definition holds_task (s : state) (t : task) : Prop :=
+(* Whether [s] holds the task [t] now: an equation task by a task of its
+   group joining the same two classes, either way round, whichever members
+   a meeting handed each, which no read sees; any other task as a task
+   alike. `alike` reads a task so: an equation's run writes into its own
+   group's layer when it accepts, so a state that holds its two classes
+   one by other means holds other work. *)
+Definition holds_task_here (s : state) (t : task) : Prop :=
   match joined_by t with
   | Some (a, b) =>
       let g := group_of t in
-      same_class s g a b = true \/
       exists t' a' b', In t' (tasks s) /\ joined_by t' = Some (a', b') /\ group_of t' = g /\
         ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a')) = true
   | None => exists u, In u (tasks s) /\ task_alike t u
+  end.
+(* Whether [s] holds the task [t], or more: held now, or an equation task
+   whose two classes [s] holds one, which is what it runs for. The
+   information order (fixpoint/Information.v) reads a task so: a run that
+   accepted is covered by what it joined. *)
+Definition holds_task (s : state) (t : task) : Prop :=
+  match joined_by t with
+  | Some (a, b) => same_class s (group_of t) a b = true \/ holds_task_here s t
+  | None => holds_task_here s t
   end.
 
 (* A failed group is the top of its lattice: of it, its name, place, kind
@@ -129,8 +137,8 @@ with aside_alike : set_aside -> set_aside -> Prop :=
    of them sharing a group in a well-formed state; and where something
    came from read as a set. *)
 Definition alike (s1 s2 : state) : Prop :=
-  (forall t, In t (tasks s1) -> failed_at s1 (group_of t) = false -> holds_task s2 t) /\
-  (forall t, In t (tasks s2) -> failed_at s2 (group_of t) = false -> holds_task s1 t) /\
+  (forall t, In t (tasks s1) -> failed_at s1 (group_of t) = false -> holds_task_here s2 t) /\
+  (forall t, In t (tasks s2) -> failed_at s2 (group_of t) = false -> holds_task_here s1 t) /\
   alike_lists group_alike_top (filter (fun h => negb (failed_above s1 (gid h))) (groups s1))
                               (filter (fun h => negb (failed_above s2 (gid h))) (groups s2)) /\
   (forall h, In h (groups s1) -> failed_at s1 (gid h) = false -> views_alike s1 s2 (gid h)) /\
@@ -215,8 +223,8 @@ Definition frozen_stays : Prop :=
 (* A step is taken alike from alike states. *)
 (* Running: the explanation takes one order, by names, and is no run
    the search merges. *)
-(* `holds_task` reads an equation task by the classes it joins, so a run
-   partway is alike one not begun, and the step that accepts it is
+(* `holds_task_here` reads an equation task by the classes it joins, so a
+   run partway is alike one not begun, and the step that accepts it is
    matched by the other's run to its end: a step is matched by a run,
    which may be none. *)
 Definition alike_steps_alike : Prop :=

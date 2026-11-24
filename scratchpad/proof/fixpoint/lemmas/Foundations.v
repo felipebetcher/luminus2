@@ -573,7 +573,7 @@ Qed.
 (* A task a state holds, it holds. *)
 Lemma holds_task_in s u : In u (tasks s) -> holds_task s u.
 Proof.
-  intros Hu. unfold holds_task. destruct (joined_by u) as [[a b]|] eqn:J.
+  intros Hu. unfold holds_task, holds_task_here. destruct (joined_by u) as [[a b]|] eqn:J.
   - right. exists u, a, b. split; [exact Hu|]. split; [exact J|]. split; [reflexivity|]. now rewrite !same_class_same.
   - exists u. split; [exact Hu|]. repeat split; intros x Hx; exact Hx.
 Qed.
