@@ -115,12 +115,36 @@ pub(crate) fn called<'w, 'b>(
 ) -> Result<Called, Refusal> {
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, callee);
-    let typed = ask(checker.infer(asked)).await?;
-    let type_ = callee_type(asked, checker.type_found(typed), checker).await?;
+    // A join point's name is no value, and the checker gives it no type
+    // where it is no callee: its type is the scope's (`joins.rs`).
+    let found = match joined_at(at, callee, world) {
+        Some(index) => checker
+            .type_of(asked.context(), index)
+            .ok_or_else(|| at.fault(world, Wrong::Malformed))?,
+        None => {
+            let typed = ask(checker.infer(asked)).await?;
+            checker.type_found(typed)
+        }
+    };
+    let type_ = callee_type(asked, found, checker).await?;
     Ok(Called {
         term: callee,
         type_,
     })
+}
+
+/// The index of the variable `callee` is where it names a join point of
+/// the scope of `at`.
+fn joined_at(at: At<'_>, callee: Term, world: &Elaborating<'_>) -> Option<u32> {
+    let luminus_terms::Form::Variable(index) = world.world.growing().form(callee) else {
+        return None;
+    };
+    let locals = world.locals(at.locals);
+    let level = (locals.len() as u32).checked_sub(index + 1)?;
+    match locals.get(level as usize)? {
+        crate::holes::Local::Join { .. } => Some(index),
+        crate::holes::Local::Value(_) => None,
+    }
 }
 
 /// Whether the constructor `called` is a counted callee: where an entry of

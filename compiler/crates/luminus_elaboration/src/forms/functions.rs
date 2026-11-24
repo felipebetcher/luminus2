@@ -39,9 +39,12 @@
 //!   part of its own (`Reading::Patterned`, `lambda_body`), written once
 //!   the lambda is checked and its binders' types told.
 //!
-//! A function inside a body binds `self` to itself, so it is no value of
-//! a sequence's binding: it is counted apart, with a function that writes
-//! no result, which gives `Unit`, and a block with no value.
+//! - **A function inside a body** is a function of its signature, and one
+//!   that calls itself is a function over a join point of its body
+//!   (`joins.rs`).
+//!
+//! A function that writes no result, which gives `Unit`, and a block with
+//! no value are counted apart.
 //!
 //! Time: O(the binders, or the statements), a hole for each part.
 
@@ -55,7 +58,7 @@ use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, at, binders, kind_hole, matches, node_kinds, part, written};
+use crate::forms::{At, at, binders, joins, kind_hole, matches, node_kinds, part, written};
 use crate::holes::{Elaborate, KindOf, Locals, Reading, Stands, TypeOfHole, made, made_giving};
 use crate::marks::{Marking, marking};
 
@@ -483,6 +486,7 @@ fn kind_of<'w, 'b>(
 
 /// The parts of a function as written.
 struct Parts {
+    label: Option<luminus_syntax::Token>,
     binders: Array<Node>,
     result: Option<Node>,
     body: Option<Node>,
@@ -499,10 +503,8 @@ fn function_of(at: At<'_>, function: Node, world: &Elaborating<'_>) -> Result<Pa
     else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    if name.is_some() {
-        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
-    }
     Ok(Parts {
+        label: name,
         binders: Array::of(binders, world),
         result,
         body,
@@ -518,10 +520,14 @@ fn signature<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let Parts {
+        label,
         binders: nodes,
         result,
         ..
     } = function_of(at, function, world)?;
+    if label.is_some() {
+        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
+    }
     let Some(result) = result else {
         return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
     };
@@ -559,6 +565,7 @@ fn value<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let Parts {
+        label,
         binders: nodes,
         result,
         body,
@@ -566,11 +573,22 @@ fn value<'w, 'b>(
     let Some(body) = body else {
         return signature((at, acting), (function, marked), world).await;
     };
-    if !whole {
-        return Err(at.fault(world, Wrong::Unwritten("a function inside a body")));
-    }
-    if result.is_none() {
+    let Some(result) = result else {
         return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
+    };
+    if !whole {
+        let inner = joins::Inner {
+            function,
+            label,
+            binders: nodes,
+            result,
+            body,
+            marked,
+        };
+        return joins::inner((at, acting), inner, world).await;
+    }
+    if label.is_some() {
+        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
     }
     let (binders, scope, locals) =
         binders((at, acting), nodes, (at.scope, at.locals), world).await?;

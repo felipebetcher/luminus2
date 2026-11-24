@@ -165,10 +165,34 @@ pub enum Reading {
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
 }
 
-/// The names of the variables of a scope, by level: a name the source
-/// gives, or none where it gives none. Interned in the world.
+/// What the source names each variable of a scope, by level. Interned in
+/// the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Option<luminus_syntax::Token>]>>);
+pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Local]>>);
+
+/// A variable of a scope, as the source names it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Local {
+    /// A value, by the name the source gives it, or none.
+    Value(Option<luminus_syntax::Token>),
+    /// A join point (`forms/joins.rs`): the node of the function or the
+    /// `loop` whose join point it is, and the name it goes by there, a
+    /// label or a loop's name. The join point of a function is what `self`
+    /// names in its body.
+    Join {
+        node: luminus_syntax::Node,
+        name: Option<luminus_syntax::Token>,
+    },
+}
+
+impl Local {
+    /// The name the source gives the variable.
+    pub(crate) fn name(self) -> Option<luminus_syntax::Token> {
+        match self {
+            Local::Value(name) | Local::Join { name, .. } => name,
+        }
+    }
+}
 
 /// What a hole is, as its maker says: the description it is made with
 /// (`luminus_rules::hole`), which lives and dies with it.
@@ -514,10 +538,12 @@ fn written_typed<'w, 'b>(
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = asked.of_term(term, Source::Written);
-    // A tuple is checked, never inferred: its type is the type expected or
-    // the one its form makes (`forms/tuples.rs`), the hole's type.
+    // A tuple and a function are checked, never inferred: the type of a
+    // tuple is the type expected or the one its form makes
+    // (`forms/tuples.rs`), and a function's its signature
+    // (`forms/joins.rs`), the hole's type.
     let expected = match (asked.expected(), checker.growing().form(term)) {
-        (None, Form::Tuple { .. }) => type_,
+        (None, Form::Tuple { .. } | Form::Function { .. }) => type_,
         (expected, _) => expected,
     };
     let answered = match expected {

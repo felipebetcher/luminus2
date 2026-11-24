@@ -24,13 +24,14 @@ use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::holes::{
-    Elaborate, Hole, KindOf, Left, Locals, Reading, Stands, TypeOfHole, entry, made,
+    Elaborate, Hole, KindOf, Left, Local, Locals, Reading, Stands, TypeOfHole, entry, made,
 };
 use crate::marks::marking;
 
 pub(crate) mod calls;
 pub(crate) mod entries;
 pub(crate) mod functions;
+pub(crate) mod joins;
 pub(crate) mod matches;
 pub(crate) mod mentions;
 pub(crate) mod operators;
@@ -347,13 +348,19 @@ impl<'b> Elaborating<'b> {
         }
     }
 
-    /// The names of the variables of a scope.
-    pub(crate) fn locals(&self, locals: Locals) -> &[Option<Token>] {
+    /// The variables of a scope, as the source names them.
+    pub(crate) fn locals(&self, locals: Locals) -> &[Local] {
         self.locals.get(locals.0)
     }
 
-    /// The names `locals`, with `more` after them.
+    /// The names `locals`, with values of the names `more` after them.
     pub(crate) fn locals_with(&self, locals: Locals, more: &[Option<Token>]) -> Locals {
+        let more: Vec<Local> = more.iter().map(|&name| Local::Value(name)).collect();
+        self.locals_then(locals, &more)
+    }
+
+    /// The names `locals`, with `more` after them.
+    pub(crate) fn locals_then(&self, locals: Locals, more: &[Local]) -> Locals {
         let mut all = self.locals(locals).to_vec();
         all.extend_from_slice(more);
         Locals(self.locals.intern(all.into()))
@@ -398,8 +405,40 @@ pub(crate) fn binders<'w, 'b>(
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
 ) -> Result<(luminus_rules::Array<luminus_terms::Binder>, Scope, Locals), Refusal> {
+    let (written, _, scope, locals) =
+        binders_holed((at, acting), nodes, (scope, locals), world).await?;
+    Ok((written, scope, locals))
+}
+
+/// The holes a binder is written of: its type's, and its default's where
+/// it is a value `= e`, each over the scope of the binders before it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BinderHoles {
+    pub type_: Cell,
+    pub default: Option<Cell>,
+}
+
+/// `binders`, with the holes each binder is written of, so that a binder
+/// may be written again elsewhere, its holes mentioned under another
+/// renaming (`joins.rs`).
+#[waits]
+pub(crate) fn binders_holed<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    nodes: luminus_rules::Array<Node>,
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<
+    (
+        luminus_rules::Array<luminus_terms::Binder>,
+        luminus_rules::Array<BinderHoles>,
+        Scope,
+        Locals,
+    ),
+    Refusal,
+> {
     let checker = &world.world;
     let mut written = luminus_rules::Array::new();
+    let mut holes = luminus_rules::Array::new();
     let (mut scope, mut locals) = (scope, locals);
     for index in luminus_rules::indices(0..nodes.len()) {
         let node = nodes.read(world)[index];
@@ -423,23 +462,30 @@ pub(crate) fn binders<'w, 'b>(
             world,
         )
         .await?;
-        let default = match default {
-            None => luminus_terms::Default::Written,
+        let (default, default_hole) = match default {
+            None => (luminus_terms::Default::Written, None),
             Some(default) => match at.statement.expression(default) {
-                luminus_syntax::Expression::Hole => luminus_terms::Default::Found,
+                luminus_syntax::Expression::Hole => (luminus_terms::Default::Found, None),
                 _ => {
                     let typed = TypeOfHole::Given(type_hole);
-                    let (_, value) = part(
+                    let (cell, value) = part(
                         (at, acting),
                         (default, Reading::Value),
                         (scope, locals, typed),
                         world,
                     )
                     .await?;
-                    luminus_terms::Default::Given(value)
+                    (luminus_terms::Default::Given(value), Some(cell))
                 }
             },
         };
+        holes = holes.with(
+            BinderHoles {
+                type_: type_hole,
+                default: default_hole,
+            },
+            world,
+        );
         let value =
             luminus_checker::value_at(checker.asked_at(scope, type_), type_, checker).await?;
         let text = at.statement.token_text(name);
@@ -456,7 +502,7 @@ pub(crate) fn binders<'w, 'b>(
         scope = checker.scope_bound(scope, value, mark);
         locals = world.locals_with(locals, &[Some(name)]);
     }
-    Ok((written, scope, locals))
+    Ok((written, holes, scope, locals))
 }
 
 /// A kind hole: the kind of the function or function type `at` writes

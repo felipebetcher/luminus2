@@ -1,0 +1,320 @@
+//! A function bound by a statement and called at each end, a join point
+//! (`language/values.md`, `loop`, The translation; the fourth mechanism of
+//! `scratchpad/kernel-on-machine/design.md`, step 8.4). The core's join
+//! point is a statement of a sequence (`SequenceStatement::Join`): a
+//! function typed in its scope, under its own name, which stands only as
+//! the function of a call.
+//!
+//! - **Its binders** are written again from holes made once: each binder
+//!   the source writes is a type hole over the scope of the binders before
+//!   it, mentioned in the join point's type and in its function under a
+//!   renaming that sends each binder to the binder of the join point that
+//!   stands for it (`rebound`). A node is read once.
+//! - **Its name** is a variable of the scopes inside it, `Local::Join`, so
+//!   a name, `self` or a label finds it; a call of it reads its type off
+//!   the scope (`entries.rs`, `called`), since the checker gives a join
+//!   point's name no type where it is no callee.
+//! - **A function inside a body** (`language/syntax.md`, Functions) is a
+//!   function of a declared type, checked and never inferred: its type is
+//!   its signature, which its hole's type is required to be, as a tuple's
+//!   own type is (`tuples.rs`). One whose body calls it, by `self` outside
+//!   a function inside it or by its label anywhere, binds its body to a
+//!   join point of its binders, and the function calls it with them, so
+//!   the function stays a value (`language/values.md`, How it ends).
+//! - **The list a join point goes down by** is found by the search of the
+//!   recursion's lists (`Ending`), which the core does not run: the measure
+//!   hands it today's.
+//!
+//! Time: O(the binders) holes for a function, and for one that calls
+//! itself O(the binders × the scope) for the renamings, beside a walk of
+//! its body's nodes to find whether it calls itself.
+
+use luminus_checker::{Comparison, Scope, Wrong, value_at};
+use luminus_rules::{Acting, Array, Cell, Refusal, indices, require, waits};
+use luminus_syntax::{Node, NodeKind, Statement, Token};
+use luminus_terms::{Binder, Bound, Default, JoinEnds, Kind, Kinded, Term};
+
+use crate::Elaborating;
+use crate::forms::{At, BinderHoles, binders_holed, kind_hole, part};
+use crate::holes::{KindOf, Local, Locals, Reading, TypeOfHole};
+
+/// A function written inside a body, `function`, a node of `at`'s
+/// statement, of its parts as written, of the kind `marked` or a kind
+/// hole; its label where it writes one.
+#[derive(Clone, Copy)]
+pub(crate) struct Inner {
+    pub function: Node,
+    pub label: Option<Token>,
+    pub binders: Array<Node>,
+    pub result: Node,
+    pub body: Node,
+    pub marked: Option<Kind>,
+}
+
+/// The term a function inside a body writes: the function, whose hole's
+/// type is required to be its signature; where its body calls it, the
+/// function over a join point of its body.
+#[waits]
+pub(crate) fn inner<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    inner: Inner,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let (binders, holes, scope, locals) =
+        binders_holed((at, acting), inner.binders, (at.scope, at.locals), world).await?;
+    let (result_hole, result) = part(
+        (at, acting),
+        (inner.result, Reading::Value),
+        (scope, locals, TypeOfHole::None),
+        world,
+    )
+    .await?;
+    // Where a function type is expected, a function that writes no kind
+    // has the kind of that type; where none is, the language's rule finds
+    // it from its signature (`language/theory.md`, Three kinds of
+    // function). Its signature is of its kind.
+    let alone = matches!(at.reading, Reading::Inferred | Reading::Subject);
+    let of = match alone {
+        true => KindOf::FunctionType,
+        false => KindOf::Function,
+    };
+    let kind = match inner.marked {
+        Some(kind) => Kinded::Is(kind),
+        None => Kinded::Waits(kind_hole((at, acting), of, world).await?),
+    };
+    let written = checker.growing();
+    let signature = written.function_type(kind, binders.read(world), result);
+    if let (Kinded::Waits(hole), true) = (kind, alone) {
+        crate::forms::functions::kind_found((at.scope, signature, hole), world).await?;
+    }
+    // Checked and never inferred: its type is its signature.
+    let Some(type_hole) = at.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let type_ = at.mention(world, type_hole)?;
+    let asked = checker.asked_at(at.scope, type_);
+    let hole_type = value_at(asked, type_, checker).await?;
+    let declared = value_at(checker.asked_at(at.scope, signature), signature, checker).await?;
+    let same = (asked.context(), hole_type, declared, Comparison::Same);
+    require(checker.converts(asked, same), &[], ()).await;
+    let body = match calls_itself(at.statement, inner) {
+        false => {
+            let (_, body) = part(
+                (at, acting),
+                (inner.body, Reading::Value),
+                (scope, locals, TypeOfHole::Made),
+                world,
+            )
+            .await?;
+            body
+        }
+        true => {
+            let written_inner = Written {
+                holes,
+                binders,
+                result: result_hole,
+                kind,
+            };
+            joined((at, acting), inner, written_inner, (scope, locals), world).await?
+        }
+    };
+    Ok(written.function(kind, binders.read(world), body))
+}
+
+/// What a function inside a body wrote of its signature: the holes of its
+/// binders, the binders, its result's hole, and its kind, its type's too.
+#[derive(Clone, Copy)]
+struct Written {
+    holes: Array<BinderHoles>,
+    binders: Array<Binder>,
+    result: Cell,
+    kind: Kinded<Cell>,
+}
+
+/// The body of a function inside a body that calls itself, at `scope` with
+/// the names `locals`, under its binders: a join point of the binders,
+/// whose function's body is the function's, called with the binders.
+#[waits]
+fn joined<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    inner: Inner,
+    written_inner: Written,
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let written = checker.growing();
+    let outer = world.locals(at.locals).len() as u32;
+    let count = written_inner.binders.len() as u32;
+    let depth = outer + count;
+    // Each binder of the function stands for the one of its place; the
+    // scope outside the function stands for itself.
+    let standing = move |first: u32| {
+        move |level: u32| match level < outer {
+            true => level,
+            false => first + level - outer,
+        }
+    };
+    // The join point's type, under the function's binders.
+    let mut type_binders = Array::new();
+    for index in indices(0..count as usize) {
+        let binder = rebound_binder(
+            at,
+            (written_inner, index),
+            (depth + index as u32, standing(depth)),
+            world,
+        )?;
+        type_binders = type_binders.with(binder, world);
+    }
+    let result = rebound(
+        at,
+        written_inner.result,
+        (depth + count, depth, standing(depth)),
+        world,
+    )?;
+    let join_type = written.function_type(written_inner.kind, type_binders.read(world), result);
+    let join_value = value_at(checker.asked_at(scope, join_type), join_type, checker).await?;
+    // Its function, under its own name, and its binders.
+    let mut inside = checker.scope_bound(scope, join_value, None);
+    let name = Local::Join {
+        node: inner.function,
+        name: inner.label,
+    };
+    let mut inside_locals = world.locals_then(locals, &[name]);
+    let first = depth + 1;
+    let mut function_binders = Array::new();
+    for index in indices(0..count as usize) {
+        let binder = rebound_binder(
+            at,
+            (written_inner, index),
+            (first + index as u32, standing(first)),
+            world,
+        )?;
+        let type_value = value_at(
+            checker.asked_at(inside, binder.type_),
+            binder.type_,
+            checker,
+        )
+        .await?;
+        inside = checker.scope_bound(inside, type_value, binder.mark);
+        let token = binder_name(at, inner.binders.read(world)[index]);
+        inside_locals = world.locals_with(inside_locals, &[token]);
+        function_binders = function_binders.with(binder, world);
+    }
+    let (_, body) = part(
+        (at, acting),
+        (inner.body, Reading::Value),
+        (inside, inside_locals, TypeOfHole::Made),
+        world,
+    )
+    .await?;
+    let function = written.function(written_inner.kind, function_binders.read(world), body);
+    let ends = ending(at, inner.function, world)?;
+    // The function calls its join point with its binders.
+    let malformed = || at.fault(world, Wrong::Malformed);
+    let callee = written.variable(depth + 1, 0).map_err(|_| malformed())?;
+    let mut arguments = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        arguments.push(
+            written
+                .variable(depth + 1, count - index)
+                .map_err(|_| malformed())?,
+        );
+    }
+    let call = written.application(callee, &arguments);
+    let label = inner
+        .label
+        .map(|label| written.name(at.statement.token_text(label)));
+    let statement = Bound::Join {
+        type_: join_type,
+        value: function,
+        ends,
+    };
+    Ok(written.sequence(&[statement], &[label], call))
+}
+
+/// The binder `index` of a function inside a body, written again at
+/// `depth`, the binders before it sent by `standing`, a map of the levels
+/// of the scope it was written in to those where it is written again.
+fn rebound_binder(
+    at: At<'_>,
+    (written_inner, index): (Written, usize),
+    (depth, standing): (u32, impl Fn(u32) -> u32),
+    world: &Elaborating<'_>,
+) -> Result<Binder, Refusal> {
+    let outer = world.locals(at.locals).len() as u32;
+    let written_at = outer + index as u32;
+    let holes = written_inner.holes.read(world)[index];
+    let binder = written_inner.binders.read(world)[index];
+    let type_ = rebound(at, holes.type_, (depth, written_at, &standing), world)?;
+    let default = match (binder.default, holes.default) {
+        (Default::Given(_), Some(hole)) => {
+            Default::Given(rebound(at, hole, (depth, written_at, &standing), world)?)
+        }
+        (default, _) => default,
+    };
+    Ok(Binder {
+        type_,
+        default,
+        ..binder
+    })
+}
+
+/// The mention of `hole`, a hole of a scope of `written_at` variables,
+/// where `depth` variables stand, each variable of its scope sent by
+/// `standing` to its level there.
+pub(crate) fn rebound(
+    at: At<'_>,
+    hole: Cell,
+    (depth, written_at, standing): (u32, u32, impl Fn(u32) -> u32),
+    world: &Elaborating<'_>,
+) -> Result<Term, Refusal> {
+    let renaming: Vec<u32> = (0..written_at)
+        .map(|level| depth - 1 - standing(level))
+        .collect();
+    world
+        .world
+        .growing()
+        .unknown(depth, hole, &renaming)
+        .map_err(|_| at.fault(world, Wrong::Malformed))
+}
+
+/// The name a binder node gives.
+fn binder_name(at: At<'_>, node: Node) -> Option<Token> {
+    match at.statement.binder(node) {
+        luminus_syntax::BinderForm::Binder { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+/// How the join point of `node`, a function or a loop of `at`'s statement
+/// that calls itself, ends: the list its calls go down by, which the
+/// search of the recursion's lists finds; the core does not run it, and
+/// counts the join point apart.
+fn ending(at: At<'_>, _node: Node, world: &Elaborating<'_>) -> Result<JoinEnds, Refusal> {
+    Err(at.fault(
+        world,
+        Wrong::Unwritten("the list a join point goes down by"),
+    ))
+}
+
+/// Whether the body of the function `inner` calls it: names `self`
+/// outside a function inside it, or its label anywhere. O(the nodes of the
+/// body).
+fn calls_itself(statement: Statement<'_>, inner: Inner) -> bool {
+    let label = inner.label.map(|label| statement.token_text(label));
+    let mut work = vec![(inner.body, true)];
+    while let Some((node, own)) = work.pop() {
+        match statement.kind(node) {
+            NodeKind::SelfValue if own => return true,
+            NodeKind::Name if label.is_some_and(|label| statement.node_text(node) == label) => {
+                return true;
+            }
+            _ => {}
+        }
+        let inside = own && statement.kind(node) != NodeKind::Function;
+        work.extend(statement.children(node).map(|child| (child, inside)));
+    }
+    false
+}

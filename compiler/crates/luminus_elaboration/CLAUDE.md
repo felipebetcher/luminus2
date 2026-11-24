@@ -88,6 +88,15 @@ nothing.
   as a call's are. Where it has no type to take it makes its own of its
   fields, from the source and the scope alone: at once where no type is
   expected of it, else as its default in the last stage.
+- **A function bound by a statement and called at each end**, a join
+  point, is written by one module (`forms/joins.rs`): its binders are the
+  type holes the source's binders made, mentioned again under a renaming,
+  and its name is a variable of the scopes inside it (`Local::Join`),
+  which a name, `self` or a label finds and a call reads the type of off
+  the scope. A function inside a body is a function of its signature,
+  checked and never inferred; one that calls itself is a function over a
+  join point of its body. The list a join point goes down by is the
+  search of the recursion's lists, which the core does not run.
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/matches.rs`),
   walked whole as one decision before a term is written; a binding is

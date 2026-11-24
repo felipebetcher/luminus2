@@ -70,7 +70,7 @@ pub struct Elaborating<'b> {
     /// What the members' verdicts hold (`block.rs`).
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
-    locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
+    locals: Interned<Box<[holes::Local]>>,
     /// What each prune keeps (`rename.rs`).
     prunings: Interned<rename::Pruning>,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
