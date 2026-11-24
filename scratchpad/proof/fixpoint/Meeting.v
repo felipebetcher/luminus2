@@ -63,19 +63,20 @@ Theorem meeting_grows_holds : meeting_grows.
 Proof.
   intros n s g by_ kept br a b j _ D Hd Hj.
   destruct (proj1 (meeting_grown L n) s g by_ kept br a b D) as [Gr|[-> Gr]].
-  - apply (covered_grown L not_rule s); [exact Gr| |exact Hj].
+  - apply (covered_grown L not_rule s); [exact D|exact Gr| |exact Hj].
     intros g' x w Hw. rewrite (decision_of_grown L not_rule s _ (proj1 Gr)); [exact Hw|].
     intros e N y. unfold decision_in. now rewrite N.
-  - apply (covered_grown L not_rule (told_by_rule L s g by_ a b)); [exact Gr| |].
+  - assert (D1 : names_apart (told_by_rule L s g by_ a b)) by (apply names_apart_edit; [reflexivity|exact D]).
+    apply (covered_grown L not_rule (told_by_rule L s g by_ a b)); [exact D1|exact Gr| |].
     { intros g' x w Hw. rewrite (decision_of_grown L not_rule _ _ (proj1 Gr)); [exact Hw|].
       intros e N y. unfold decision_in. now rewrite N. }
     unfold told_by_rule. set (e := Equality a b (told_from (meeting L s g by_ a b)) true).
     assert (Ds : decided_side L e = decided_side L (Equality a b [] true)) by reflexivity.
     destruct (decided_side L e) as [[x v]|] eqn:E.
-    + apply (covered_grown L (fun _ => True) s); [now apply add_equation_grown| |exact Hj].
+    + apply (covered_grown L (fun _ => True) s); [exact D|now apply add_equation_grown| |exact Hj].
       intros g' y w Hw. apply (decision_added L s g e x v); try assumption; [reflexivity|].
       apply (Hd eq_refl x v). now rewrite <- Ds.
-    + apply (covered_grown L (fun e' => e' = e) s); [now apply add_equation_grown| |exact Hj].
+    + apply (covered_grown L (fun e' => e' = e) s); [exact D|now apply add_equation_grown| |exact Hj].
       intros g' y w Hw. rewrite (decision_of_grown L (fun e' => e' = e) s); [exact Hw| |].
       * exact (proj1 (add_equation_grown _ s g e D eq_refl)).
       * intros e' -> y'. unfold decision_in. now rewrite E.
