@@ -135,6 +135,10 @@ nothing.
   alone: the arithmetic reads numbers; the equations of numbers the
   closure proves are given back to the arithmetic, each a hypothesis
   written with its proof.
+- **Views** (`views.rs`): the facts the checker states through the view
+  the table holds at a type's former, the range of each number read and
+  each relation in scope read of the numbers, each a lemma written with
+  its proof, a hypothesis of the arithmetic.
 - **Cases** (`cases.rs`): where neither decides, a goal whose values wait
   on a `match` on a variable is that `match`, each branch a hole of its
   own (`Stands::Case`) that the check of the `match` asks at the motive

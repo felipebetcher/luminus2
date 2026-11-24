@@ -3025,6 +3025,14 @@ hole that write a proof term, not a certificate.
   a pure function of the names, so the set read is the same in every
   order; it is read whole once every rule has ended
   (`Filled::entries_once_ended`), as a fact is read whole at the end.
+    - What a view says (`views.rs`): where the arithmetic does not decide
+    a goal, each atom that is the number of a value through the view the
+    table holds at its type's former is stated in its range, and each
+    equation, difference and negated difference in scope of two values
+    of a type with a view of their numbers, each a lemma of the prelude
+    over the view written with its proof (`Hypothesis::Given`), its type
+    read off the lemma's at the values. A view's former is a `type` or a
+    declared former applied (`FixedInteger` is declared).
   - The rules of computation in force are not stated yet (`rules.on`):
     `tests/computation/conditional.lus` and `lists.lus` wait on them.
   - `layout` is not stated yet: read, it refuses a binder with no layout

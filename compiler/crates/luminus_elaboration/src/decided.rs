@@ -145,13 +145,30 @@ pub(crate) fn decided<'w, 'b>(
             };
             // The arithmetic again, with the equations of numbers the
             // closure proves.
+            // The arithmetic again, with the facts the checker states: the
+            // equations of numbers the closure proves, and what the views
+            // say of the numbers read and of the relations in scope.
             let (again, waits_on) = match closing {
                 Closing::Proof(term) => (Searched::Proved(term), (Array::new(), 0)),
-                Closing::Shared(given, waits_on) if !given.is_empty() => (
-                    searched(world, (cell, hole, goal), (refined, given)).await?,
-                    waits_on,
-                ),
-                Closing::Shared(_, waits_on) => (arithmetic, waits_on),
+                Closing::Shared(shared, waits_on) => {
+                    let given = match unproved {
+                        Some(_) => {
+                            let in_scope = crate::hypothesis::in_scope(world, hole).await?;
+                            let viewed =
+                                crate::views::facts(world, (cell, hole), (goal, refined), in_scope)
+                                    .await?;
+                            shared.extended(viewed.read(world).iter().copied(), world)
+                        }
+                        None => shared,
+                    };
+                    match given.is_empty() {
+                        true => (arithmetic, waits_on),
+                        false => (
+                            searched(world, (cell, hole, goal), (refined, given)).await?,
+                            waits_on,
+                        ),
+                    }
+                }
             };
             // Cases, on the first variable a value read waits on a `match`
             // on, in a trial with the holes of its branches. Numbers that

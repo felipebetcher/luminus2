@@ -46,6 +46,7 @@ mod runs;
 mod stated;
 mod table;
 mod unify;
+mod views;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};

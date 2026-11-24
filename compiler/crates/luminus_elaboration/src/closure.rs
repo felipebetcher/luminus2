@@ -530,18 +530,7 @@ pub(crate) fn proved<'w, 'b>(
         return Ok(nothing);
     };
     // The writing of the proof.
-    let variables = reader.region.freeze(
-        &(0..base)
-            .map(|level| store.variable(level))
-            .collect::<Vec<Value>>(),
-    );
-    let refined = reader.region.freeze(
-        &(0..base as usize)
-            .map(|place| refined.read(world).get(place).copied().unwrap_or(false))
-            .collect::<Vec<bool>>(),
-    );
-    let writing = Unifying::writing(reader, world);
-    let Some(inversion) = writing.invert((variables, refined), base, cell) else {
+    let Some((writing, inversion)) = writer_at(world, reader, (cell, refined)) else {
         return Ok(nothing);
     };
     let Some(lemmas) = Lemmas::of(world, hole) else {
@@ -664,7 +653,10 @@ pub(crate) fn proved<'w, 'b>(
 /// arguments, read off the context or the member's type; none for any
 /// other value.
 #[waits]
-fn called_type<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<Option<Value>, Wrong> {
+pub(crate) fn called_type<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    value: Value,
+) -> Result<Option<Value>, Wrong> {
     let store = reader.store();
     let value = reader.holes_read(value).await?;
     if let Some(level) = store.variable_level(value) {
@@ -783,6 +775,31 @@ fn waited_on<'w, 'b>(
         })
         .len() as u32;
     Ok((Array::of(found, world), first))
+}
+
+/// The walks that write a value back where `reader` reads, a hole's
+/// scope and the binders after it, with the inversion of its variables, but
+/// the places `refined` says are written through; for the hole `cell`.
+pub(crate) fn writer_at<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    reader: Reader<'w, 'b>,
+    (cell, refined): (luminus_rules::Cell, Array<bool>),
+) -> Option<(Unifying<'w, 'b>, Inversion<'w>)> {
+    let store = reader.store();
+    let base = reader.depth;
+    let variables = reader.region.freeze(
+        &(0..base)
+            .map(|level| store.variable(level))
+            .collect::<Vec<Value>>(),
+    );
+    let refined = reader.region.freeze(
+        &(0..base as usize)
+            .map(|place| refined.read(world).get(place).copied().unwrap_or(false))
+            .collect::<Vec<bool>>(),
+    );
+    let writing = Unifying::writing(reader, world);
+    let inversion = writing.invert((variables, refined), base, cell)?;
+    Some((writing, inversion.under(base)))
 }
 
 /// A binder of `type_`, with no name.
