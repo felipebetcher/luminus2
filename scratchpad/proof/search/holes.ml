@@ -355,6 +355,16 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
          let a = List.hd hs in tell a (wrap (lst (lst nat))) (tell a (lst (lst (List.hd rs))) (retn 0)))))))));
     (60, four (fun _ p b s -> tell p (wrap (lst (lst nat))) (tell b (lst (lst s)) (retn 0))));
     (61, four (fun a p b _ -> tell p (wrap (lst (lst nat))) (tell a p (tell a b (retn 0)))))], Answers 99;
+  "TB1. the block posts 60, which tells ?b = wrap(List(List(Nat))) and ?b = List(List(?q)), and opens a frame that tells ?x = ?b and holds List(List(?r)) for ?x in an attempt inside; the frame's choice refuses, so its trial is given back: 99",
+  [ (10, fixed (giving 3 [ 60 ] (fun hs -> let x = List.nth hs 0 and b = List.nth hs 1 in
+         or_99 (check 50 hs (tell x b (or_99 (holes 600 [] 1 (fun rs -> tell x (lst (lst (List.hd rs))) never))))))));
+    (60, on (fun _ b q -> tell b (wrap (lst (lst nat))) (tell b (lst (lst q)) (retn 0))));
+    (50, fixed (refuse 3))], Answers 99;
+  "TB2. the same inside the block's try, 60 posted in the try beside the frame: 99",
+  [ (10, fixed (try_ (giving 3 [ 60 ] (fun hs -> let x = List.nth hs 0 and b = List.nth hs 1 in
+         or_99 (check 50 hs (tell x b (or_99 (holes 600 [] 1 (fun rs -> tell x (lst (lst (List.hd rs))) never)))))))));
+    (60, on (fun _ b q -> tell b (wrap (lst (lst nat))) (tell b (lst (lst q)) (retn 0))));
+    (50, fixed (refuse 3))], Answers 99;
   "D3. ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused",
   [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
