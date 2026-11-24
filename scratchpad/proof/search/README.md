@@ -1,5 +1,45 @@
 # A bounded search of the design for counterexamples
 
+## Engine.v's programs (`holes.sh`)
+
+`./holes.sh [PREFIX]` extracts `../Engine.v` (`EngineExtract.v`), builds
+`holes.ml` against it and runs every named program of the holes, the
+imitation, the barrier, trials, rounds, M1 to M7, E1 and E2 in every
+order, then 200 random programs of three holes against an independent
+unifier (`DRAWS`, `SEED`). Each must end as expected and alike in every
+order, and every two steps from one state must meet again within
+`DEPTH` (4) steps each. States alike are merged by a fingerprint: lists
+as multisets, a layer by its latest value of each fact and hole. `SHOW`
+prints every ending, `PATHTO=fault` the path to the first ending that
+starts so, `UNMET=1` the first pair that does not meet. The whole run
+takes a few seconds.
+
+The programs that read a hole as it is (R1 to R5), every value of a
+class (V1 to V6, IM1, IM1x, I2), whether any hole is filled (F1, F2, C4)
+and a hole at least a value (5c) read what Engine.v has no verb for, and
+are not ported. Where Engine.v's rules differ from Machine.v's, the
+expectation follows Engine.v, and the program says so: a class with a
+head settles at its head (S1 to S5, IM2, IM3, W1, W2, D7: 4, where
+Machine.v settled at the least by text, next(3)); M6 ends at the fault
+`OneHoleTwoUnknowns` in every order.
+
+### What it finds
+
+Of 107 named programs, 63 end as expected in every order with every pair
+of steps meeting again. 39 end as expected, but some pair of steps never
+meets: the two orders end in two states that hold the same classes and
+differ in which value a hole is bound to. Five end two ways: M6b, S5,
+6f, 6l, 9. Of the 200 random programs, 33 differ only so and 7 end two
+ways, each in the value a hole settles at.
+
+All of them come from one structure. A layer binds a hole to the value
+told first, and the tell meets a new value against the class as it is
+then (`equated`, `meet_classes`, `bound`): which equations are posted,
+which imitations are made, and in the five whether a clash is seen,
+follow the order. The class each order ends with is one; the
+representation is not.
+
+
 Evidence, not proof. Every program up to a size, over a small alphabet,
 is run by the design's own evaluator, and checked against the statements
 that are about to be proved. A search that finds nothing up to size n

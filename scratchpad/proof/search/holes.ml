@@ -1,0 +1,811 @@
+(* The programs of the holes, run on Engine.v in every order.
+
+   Engine.v is extracted to OCaml (`EngineExtract.v`) and given a small
+   language: values are terms of heads over parts, holes, and three
+   values no head takes apart. Each program is a block's question and the
+   rules it asks and posts; it is run from the start in every order of
+   its steps, states alike merged by a fingerprint, and checked:
+   - every order ends alike: the block's verdict, or the same fault, and
+     each hole Root holds settled at the same value;
+   - the verdict is the one expected;
+   - two steps from one state meet again within one step each, where
+     neither faults (local confluence).
+
+   `./holes.sh` builds and runs every program; `./holes.sh PREFIX` those
+   whose name starts with it; `SHOW=1` prints every ending; `CAP` bounds
+   the states of a program; `DRAWS` and `SEED` choose the random part. *)
+open Engine
+
+(* ------------------------------------------------------------ values *)
+
+(* A value is a number for a term: an atom (a head with no parts; the
+   small ones are numbers too), a head over parts, a hole, and three that
+   no head takes apart: [next(n)], which computes to n + 1, so the
+   language's equation takes it as one with that number; [thr(...)],
+   whose equation goes through a hole it makes; and [sel(?y)], whose head
+   waits on ?y: Nat where ?y is Bool, else Bool. *)
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Sel of int
+let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
+let back : (int, term) Hashtbl.t = Hashtbl.create 1024
+let intern t = match Hashtbl.find_opt terms t with
+  | Some v -> v
+  | None -> let v = Hashtbl.length terms in Hashtbl.add terms t v; Hashtbl.add back v t; v
+let () = for n = 0 to 99 do ignore (intern (Atom n)) done
+let atom n = intern (Atom n)
+let term v = Hashtbl.find back v
+let nat = atom 3 and bool = atom 4
+let list_ = 7 and pair = 8
+let node h ps = if ps = [] then atom h else intern (Node (h, ps))
+let lst x = node list_ [ x ]
+let pr a b = node pair [ a; b ]
+let next x = intern (Next x)
+let thr xs = intern (Thr xs)
+let hv x = intern (HoleT x)
+let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
+let is_hole_v v = match term v with HoleT _ -> true | _ -> false
+let sel y = match term y with Atom 4 -> nat | Atom _ | Node _ -> bool | _ -> intern (Sel y)
+
+(* The data a language declares: a question, an action and a description
+   are a code over values. *)
+let data : (int * int list, int) Hashtbl.t = Hashtbl.create 256
+let data_back : (int, int * int list) Hashtbl.t = Hashtbl.create 256
+let datum code args = match Hashtbl.find_opt data (code, args) with
+  | Some w -> w
+  | None -> let w = Hashtbl.length data in Hashtbl.add data (code, args) w; Hashtbl.add data_back w (code, args); w
+let undatum w = Hashtbl.find data_back w
+
+let rec content v = match term v with
+  | Atom n -> string_of_int n
+  | Node (h, ps) -> Printf.sprintf "(%d%s)" h (String.concat "" (List.map (fun p -> " " ^ content p) ps))
+  | HoleT x -> "?" ^ hole_text x
+  | Next x -> "(next " ^ content x ^ ")"
+  | Thr xs -> "(thr" ^ String.concat "" (List.map (fun p -> " " ^ content p) xs) ^ ")"
+  | Sel y -> "(sel " ^ content y ^ ")"
+and datum_text w = let (c, args) = undatum w in
+  Printf.sprintf "[%d%s]" c (String.concat "" (List.map (fun a -> " " ^ content a) args))
+and hole_text = function
+  | Described (b, Opened w) -> Printf.sprintf "%d%s" b (datum_text w)
+  | Described (b, Decides w) -> Printf.sprintf "%d!%s" b (datum_text w)
+  | Part (x, h, i) -> Printf.sprintf "(%s.%d.%d)" (hole_text x) h i
+
+(* ------------------------------------------------------------ the language *)
+
+let shape_of v = match term v with
+  | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
+  | Next _ | Thr _ -> Other | Sel _ -> Waits
+let rebuild h ps = node h ps
+
+(* The atoms 20 and 21 are one number to the equation: a class may hold
+   both heads, as `Natural` beside `Offset` does. *)
+let rec number v = match term v with
+  | Atom 21 -> Some 20 | Atom n -> Some n
+  | Next x -> Option.map (fun n -> n + 1) (number x)
+  | _ -> None
+
+(* The language's equation of two values the tell does not take apart:
+   two numbers by their number, a hole told the other side, [sel] once
+   its hole has a head, two [thr] through a hole it makes and every part
+   told that hole, two values of one head part by part; else refused. *)
+let equation a b =
+  let rec go = function
+    | [] -> Ret (Ok (atom 0))
+    | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when (match term a with Sel _ -> true | _ -> false) || (match term b with Sel _ -> true | _ -> false) ->
+        let s, o = match term a with Sel y -> (y, b) | _ -> (match term b with Sel y -> (y, a) | _ -> assert false) in
+        HeadOf (as_hole s, fun yv -> go ((sel yv, o) :: rest))
+    | (a, b) :: rest when number a <> None && number b <> None ->
+        if number a = number b then go rest else Ret (Refused (atom 1))
+    | (a, b) :: rest when is_hole_v a -> Tell (as_hole a, b, go rest)
+    | (a, b) :: rest when is_hole_v b -> Tell (as_hole b, a, go rest)
+    | (a, b) :: rest -> (match term a, term b with
+        | Thr xs, Thr ys when List.length xs = List.length ys ->
+            MakeHole (datum 900 [ a; b ], fun n -> go (List.map (fun x -> (x, hv n)) (xs @ ys) @ rest))
+        | Node (h, xs), Node (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | _ -> Ret (Refused (atom 1))) in
+  go [ (a, b) ]
+
+(* Codes: 10 the block; 25, 26 and 40 to 49 questions that ask
+   themselves, from 0; 30 and 50 to 57 choices of stage 1, 58 and 59 of
+   stage 2, 52 and 53 tried to the end of their frame; 60 to 69 actions
+   that propagate; every other code a question. *)
+let is_action c = c = 30 || (c >= 50 && c < 70)
+let stage_of c = if c = 30 || (c >= 50 && c < 58) then 1 else if c = 58 || c = 59 then 2 else 0
+let rules : (int * (int list -> prog)) list ref = ref []
+let rule_of w = let (c, args) = undatum w in
+  match List.assoc_opt c !rules with Some r -> r args | None -> Ret (Refused (atom 77))
+let before a b = String.compare (content a) (content b) < 0
+let action_before a b =
+  let (c, xs) = undatum a and (d, ys) = undatum b in
+  c < d || (c = d && String.compare (String.concat " " (List.map content xs)) (String.concat " " (List.map content ys)) < 0)
+
+let language : language = {
+  shape_of; rebuild; of_hole = hv;
+  join = (fun _ a b -> if a = b then Some a else None);
+  is_final = (fun _ _ -> true); whole = (fun _ -> None); owner = (fun _ -> 0);
+  rule = rule_of;
+  answer_join = (fun _ a b -> Some (max a b));
+  assumption = (fun q -> let (c, _) = undatum q in if c = 25 || c = 26 || (c >= 40 && c < 50) then Some (atom 0) else None);
+  block_question = (fun _ -> datum 10 []);
+  perform = rule_of;
+  stage = (fun a -> stage_of (fst (undatum a)));
+  place_of_action = (fun a -> Some { statement = fst (undatum a); node = 0; inside = 0 });
+  holds_to_end = (fun a -> let c = fst (undatum a) in c = 52 || c = 53);
+  equation; value_before = before; action_before;
+}
+
+(* ------------------------------------------------------------ the rules' words *)
+
+let retn n = Ret (Ok (atom n))
+let ret v = Ret (Ok v)
+let refuse n = Ret (Refused (atom n))
+let tell a v k = Tell (as_hole a, v, k)
+(* A hole's head, as an atom; a value no head takes apart, as it is. *)
+let head_value v = match term v with Node (h, _) -> atom h | _ -> v
+let head a k = HeadOf (as_hole a, fun v -> k (head_value v))
+(* The parts of a hole's imitation. *)
+let parts_of a k = HeadOf (as_hole a, fun v -> k (match term v with Node (_, ps) -> ps | _ -> []))
+let rec head_at a path k = match path with
+  | [] -> head a k
+  | i :: rest -> parts_of a (fun ps -> if i < List.length ps then head_at (List.nth ps i) rest k else refuse 8)
+let same a b yes no = if a = b then yes else no
+let attempt body ok no = Attempt (body, function Ok v -> ok v | Refused d -> no d)
+let or_99 body = attempt body ret (fun _ -> retn 99)
+(* [n] holes a maker at [site] describes, with [args]. *)
+let holes site args n k =
+  let rec go i acc = if i = n then k (List.rev acc) else MakeHole (datum site (args @ [ atom i ]), fun x -> go (i + 1) (hv x :: acc)) in
+  go 0 []
+(* The hole description [k] of [xs] names. *)
+let made k xs body = MakeHole (datum (100 + k) xs, fun x -> body (hv x))
+let made_decided xs body = MakeDecided (datum 103 xs, body)
+let dv d = hv (decided_hole d)
+let decide d v k = Decide (d, v, k)
+let settled_at a k = SettledValue (as_hole a, function Some v -> k v | None -> refuse 0)
+let settled_or a k open_ = SettledValue (as_hole a, function Some v -> k v | None -> open_)
+(* A check of a question, or a post of an action or a choice. *)
+let check c args k = if is_action c then Post (datum c args, k) else Require (datum c args, atom 0, k)
+let checks cs args k = List.fold_right (fun c k -> check c args k) cs k
+let giving n cs last = holes 0 [] n (fun hs -> checks cs hs (last hs))
+let asks q args k = Ask (datum q args, function Ok v -> k v | Refused _ -> refuse 0)
+let ruled q args k no = Ask (datum q args, function Ok v -> k v | Refused d -> no d)
+let round q args first again = ruled q args (fun r -> same r (atom 0) first (again r)) (fun d -> Ret (Refused d))
+(* A wait nothing ends. *)
+let never = holes 9999 [] 1 (fun zs -> head (List.hd zs) (fun _ -> retn 0))
+let arg args i = try List.nth args i with _ -> atom 0
+let on f args = f (arg args 0) (arg args 1) (arg args 2)
+let four f args = f (arg args 0) (arg args 1) (arg args 2) (arg args 3)
+let eq f = on (fun a b c -> f a b c (retn 0))
+(* A default of a choice: the hole told [v] in an attempt, which gives
+   it up where it does not fit. *)
+let default pick v = on (fun a b c -> attempt (tell (pick a b c) v (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0))
+
+type expect = Answers of int | AnswersV of int | Refuses | Faults
+
+(* ------------------------------------------------------------ the programs *)
+
+let programs : (string * (int * (int list -> prog)) list * expect) list =
+  let fixed p = fun (_ : int list) -> p in
+  let member site q = fixed (attempt (holes site [] 1 (fun ps -> check q ps (head (List.hd ps) (fun _ -> retn 0))))
+                               (fun _ -> retn 0) (fun _ -> retn 1)) in
+  let n3 = next (atom 3) and four_ = atom 4 in
+  [
+  "T1. a trial of a later stage decides ?a, made in its frame, and nothing else does",
+  [ (10, fixed (giving 1 [ 24; 30 ] (fun _ -> retn 5)));
+    (24, on (fun a _ _ -> head a (fun h -> same h nat (retn 0) (refuse 3))));
+    (30, on (fun a _ _ -> attempt (tell a nat (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)))], Answers 5;
+  "T2. a search of two candidates: ?a = Bool is refused by a check of the frame, ?a = Nat is kept",
+  [ (10, fixed (giving 1 [ 24; 30 ] (fun _ -> retn 5)));
+    (24, on (fun a _ _ -> head a (fun h -> same h nat (retn 0) (refuse 3))));
+    (30, on (fun a _ _ -> attempt (tell a bool (retn 0)) (fun _ -> retn 0)
+               (fun _ -> attempt (tell a nat (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0))))], Answers 5;
+  "A1. an action posted twice in one group runs once there: ?a = List(Nat)",
+  [ (10, fixed (giving 1 [ 60; 60 ] (fun hs -> head (List.hd hs) ret)));
+    (60, eq (fun a _ _ -> tell a (lst nat)))], Answers list_;
+  "A2. an action posted in the frame runs no more in an attempt inside it",
+  [ (10, fixed (giving 1 [ 60 ] (fun hs -> or_99 (check 60 hs (head (List.hd hs) ret)))));
+    (60, eq (fun a _ _ -> tell a (lst nat)))], Answers list_;
+  "A3. an action posted in an attempt that fails is posted again in the frame",
+  [ (10, fixed (giving 1 [] (fun hs ->
+       attempt (check 60 hs (tell (List.hd hs) nat (retn 0))) (fun _ -> retn 1) (fun _ -> check 60 hs (head (List.hd hs) ret)))));
+    (60, eq (fun a _ _ -> tell a (lst nat)))], Answers list_;
+  "A4. the frame's action waits on ?b; an attempt binds ?b and posts it again, then the frame binds ?b",
+  [ (10, fixed (giving 2 [ 61 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+       let after = tell b nat (head a ret) in
+       attempt (tell b nat (tell a (lst bool) (check 61 hs (retn 0)))) (fun _ -> after) (fun _ -> after))));
+    (61, on (fun a b _ -> head b (fun h -> tell a (lst h) (retn 0))))], Answers list_;
+  "A5. an action posted in an attempt, then in its frame while the attempt lives, runs in both; its hole is one, by its description",
+  [ (10, fixed (giving 3 [ 24; 25 ] (fun hs -> let b = List.nth hs 1 and c = List.nth hs 2 in
+       attempt (check 60 hs (tell b nat (head c (fun _ -> retn 0)))) (fun _ -> retn 1) (fun _ -> retn 2))));
+    (24, fun args -> on (fun _ b c -> head b (fun _ -> check 60 args (tell c nat (retn 0)))) args);
+    (25, eq (fun _ b _ -> tell b nat));
+    (60, on (fun a _ _ -> holes 600 [ a ] 1 (fun hs -> tell a (lst (List.hd hs)) (retn 0))))], Answers 1;
+  "E1. two equations of one group, each through a hole it makes: thr(?x,Nat) = thr(Nat,?x) and thr(?u,Bool) = thr(Bool,?u): ?x = Nat",
+  [ (10, fixed (giving 4 [ 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
+    (20, four (fun a _ x _ -> tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))));
+    (21, four (fun _ b _ u -> tell b (thr [ u; bool ]) (tell b (thr [ bool; u ]) (retn 0))))], Answers 3;
+  "E2. an equation through a hole it makes, in an attempt and again in its frame while the attempt lives",
+  [ (10, fixed (giving 2 [ 24 ] (fun hs -> let a = List.nth hs 0 and x = List.nth hs 1 in
+       attempt (tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))) (fun _ -> head x ret) (fun _ -> retn 99))));
+    (24, on (fun a x _ -> tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))], Answers 3;
+  "M1. two rules make the element of ?a: one tells ?a = List(?e), the other ?e = Nat",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (20, on (fun a _ _ -> made 0 [ a ] (fun e -> tell a (lst e) (retn 0))));
+    (21, on (fun a _ _ -> made 0 [ a ] (fun e -> tell e nat (retn 0))))], Answers 3;
+  "M2. a trial makes the hole its frame made, by the same description, and decides it",
+  [ (10, fixed (giving 1 [ 30 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (30, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0)))], Answers 3;
+  "M3. a candidate that made the hole and told it Bool is refused by a check of the frame; the next makes it again and tells Nat",
+  [ (10, fixed (giving 1 [ 24; 30 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (24, on (fun a _ _ -> made 0 [ a ] (fun e -> head e (fun h -> same h nat (retn 0) (refuse 3)))));
+    (30, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0)
+               (fun _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0))))], Answers 3;
+  "M4. an attempt makes the hole and tells it Nat while a check of its frame made it and waits on its head",
+  [ (10, fixed (giving 1 [ 24 ] (fun hs -> let a = List.hd hs in
+       attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> made 0 [ a ] (fun e -> head e ret)) (fun _ -> retn 99))));
+    (24, on (fun a _ _ -> made 0 [ a ] (fun e -> head e (fun _ -> retn 0))))], Answers 3;
+  "M5. two attempts beside each other make the hole and tell it Nat",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (20, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)));
+    (21, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)))], Answers 3;
+  "M6. two attempts beside each other make the hole and tell it Nat and Bool: the fault OneHoleTwoUnknowns in every order",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (20, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)));
+    (21, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)))], Faults;
+  "M6b. the same with List(Nat) and List(Bool): the conflict is below the head, the fault the same",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (20, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e (lst nat) (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)));
+    (21, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e (lst bool) (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)))], Faults;
+  "M6c. two attempts that each made the hole tell it Nat and Bool, the frame made it too: one unknown, a type error, refused",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
+    (20, on (fun a _ _ -> made 0 [ a ] (fun _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> refuse 1))));
+    (21, on (fun a _ _ -> made 0 [ a ] (fun _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0) (fun _ -> refuse 1))))], Refuses;
+  "M7. two descriptions of one value make two holes: ?e = Nat and ?f = Bool",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> made 1 [ List.hd hs ] (fun f -> head f ret))));
+    (20, on (fun a _ _ -> made 0 [ a ] (fun e -> made 1 [ a ] (fun f -> tell e nat (tell f bool (retn 0))))))], Answers 4;
+  "D1. a decided hole bound to Nat by its rule, read by another rule",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 3;
+  "D2. two rules bind a decided hole to Nat and Bool: the fault Twice",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d bool (retn 0))))], Faults;
+  "D3. ?b told the decided hole, then List(Nat); the hole's rule binds it to Nat: the second tell tells the hole, the fault",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
+    (21, on (fun a b _ -> made_decided [ a ] (fun d -> tell b (dv d) (tell b (lst nat) (retn 0)))))], Faults;
+  "D4. a decided hole made and bound by one action posted in an attempt and again in its frame",
+  [ (10, fixed (giving 1 [] (fun hs -> attempt (check 62 hs (retn 0))
+       (fun _ -> check 62 hs (made_decided [ List.hd hs ] (fun d -> head (dv d) ret))) (fun _ -> retn 99))));
+    (62, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 3;
+  "D5. a decided hole bound to next(3) and to 4: two bindings, the fault",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d n3 (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d four_ (retn 0))))], Faults;
+  "D6. two rules bind a decided hole to Nat alike: one binding",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 3;
+  "D7. a decided hole bound to ?b, which two rules tell next(3) and 4: settled at 4, the class's head",
+  [ (10, fixed (giving 2 [ 20; 21; 22 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> settled_at (dv d) (fun r -> same r four_ (retn 1) (retn 2))))));
+    (20, on (fun a b _ -> made_decided [ a ] (fun d -> decide d b (retn 0))));
+    (21, on (fun _ b _ -> tell b n3 (retn 0)));
+    (22, on (fun _ b _ -> tell b four_ (retn 0)))], Answers 1;
+  "D8. a rule tells a decided hole a value: the fault",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> tell (dv d) nat (retn 0))))], Faults;
+  "I1. two runs read ?h's head and tell ?h its imitation: nothing moves, List",
+  [ (10, fixed (giving 1 [ 20; 21; 22 ] (fun hs -> head (List.hd hs) ret)));
+    (20, on (fun a _ _ -> parts_of a (fun ps -> tell a (lst (List.hd ps)) (retn 0))));
+    (21, on (fun a _ _ -> parts_of a (fun ps -> tell a (lst (List.hd ps)) (retn 0))));
+    (22, eq (fun a _ _ -> tell a (lst nat)))], Answers list_;
+  "IMa. ?h = List(Nat): the part of its imitation settles at Nat",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> parts_of (List.hd hs) (fun ps -> settled_at (List.hd ps) (fun r -> same r nat (retn 1) (retn 2))))));
+    (20, eq (fun a _ _ -> tell a (lst nat)))], Answers 1;
+  "IMb. ?h = List(?d) and List(Nat): ?d is Nat",
+  [ (10, fixed (giving 2 [ 20; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (lst nat)));
+    (22, on (fun a b _ -> tell a (lst b) (retn 0)))], Answers 1;
+  "IMc. ?h = List(Nat); a step reads ?h's head and tells ?d its part: ?d is Nat",
+  [ (10, fixed (giving 2 [ 20; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (lst nat)));
+    (22, on (fun a b _ -> parts_of a (fun ps -> tell b (List.hd ps) (retn 0))))], Answers 1;
+  "IMd. ?h, which nothing tells, beside a block that never reads it: the block answers",
+  [ (10, fixed (giving 1 [] (fun _ -> retn 1)))], Answers 1;
+  "IMJ1. ?h = List(?d) told by one step, its part read by another and told ?d, ?h = List(Nat) beside: ?d is Nat",
+  [ (10, fixed (giving 2 [ 20; 22; 23 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (lst nat)));
+    (22, on (fun a b _ -> tell a (lst b) (retn 0)));
+    (23, on (fun a b _ -> parts_of a (fun ps -> tell b (List.hd ps) (retn 0))))], Answers 1;
+  "IMJ3. ?h told List(next(3)) and List(4); a step reads ?h's part and tells ?d it: ?d settled at 4, the class's head",
+  [ (10, fixed (giving 2 [ 20; 21; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r four_ (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (lst n3)));
+    (21, eq (fun a _ _ -> tell a (lst four_)));
+    (22, on (fun a b _ -> parts_of a (fun ps -> tell b (List.hd ps) (retn 0))))], Answers 1;
+  "IMJ4. ?h = Pair(?c, ?d) by one step, Pair(Nat, Bool) beside, the second part read by another and told ?d: Bool",
+  [ (10, fixed (giving 3 [ 20; 22; 23 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r bool (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (pr nat bool)));
+    (22, on (fun a b c -> tell a (pr c b) (retn 0)));
+    (23, on (fun a b _ -> parts_of a (fun ps -> tell b (List.nth ps 1) (retn 0))))], Answers 1;
+  "IM3. ?h told List(next(3)) and List(4): one imitation, its part one with both numbers, settled at 4",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> parts_of (List.hd hs) (fun ps -> settled_at (List.hd ps) (fun r -> same r four_ (retn 1) (retn 2))))));
+    (20, eq (fun a _ _ -> tell a (lst n3)));
+    (21, eq (fun a _ _ -> tell a (lst four_)))], Answers 1;
+  "S1. a hole told next(3) and 4, one number: settled at its head, 4",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> settled_at (List.hd hs) (fun r -> same r four_ (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a n3)); (21, eq (fun a _ _ -> tell a four_))], Answers 1;
+  "S1o. a hole told next(3) and next(next(2)), no head: settled at the least by structure, next(next(2))",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> settled_at (List.hd hs) (fun r -> same r (next (next (atom 2))) (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a n3)); (21, eq (fun a _ _ -> tell a (next (next (atom 2)))))], Answers 1;
+  "S2. S1 in an attempt, whose group settles the hole it made",
+  [ (10, fixed (attempt (giving 1 [ 20; 21 ] (fun hs -> settled_at (List.hd hs) (fun r -> same r four_ (retn 1) (retn 2)))) ret (fun _ -> retn 99)));
+    (20, eq (fun a _ _ -> tell a n3)); (21, eq (fun a _ _ -> tell a four_))], Answers 1;
+  "S3. Pair(next(3), ?b) and Pair(4, Nat): ?a settled at its imitation read through, Pair(4, Nat), and ?b is Nat",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+       settled_at a (fun r -> same r (pr four_ nat) (head b ret) (retn 2)))));
+    (20, eq (fun a b _ -> tell a (pr n3 b))); (21, eq (fun a _ _ -> tell a (pr four_ nat)))], Answers 3;
+  "S4. ?a told Pair(next(3), Nat), Pair(4, Nat) and Pair(?c, Nat): ?c settled at 4",
+  [ (10, fixed (giving 3 [ 20; 21; 22 ] (fun hs -> settled_at (List.nth hs 2) (fun r -> same r four_ (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (pr n3 nat))); (21, eq (fun a _ _ -> tell a (pr four_ nat)));
+    (22, eq (fun a _ c -> tell a (pr c nat)))], Answers 1;
+  "S5. ?a told List(next(3)), ?b List(4) and List(?c), then ?a = ?b: ?c settled at 4",
+  [ (10, fixed (giving 3 [ 20; 21; 22; 23 ] (fun hs -> settled_at (List.nth hs 2) (fun r -> same r four_ (retn 1) (retn 2)))));
+    (20, eq (fun a _ _ -> tell a (lst n3))); (21, eq (fun _ b _ -> tell b (lst four_)));
+    (22, eq (fun _ b c -> tell b (lst c))); (23, eq (fun a b _ -> tell a b))], Answers 1;
+  "W1. a body reads ?a settled while a default of a later stage is still to choose: chosen first, 4",
+  [ (10, fixed (attempt (giving 1 [ 50 ] (fun hs -> settled_at (List.hd hs) (fun r -> same r four_ (retn 1) (retn 2)))) ret (fun _ -> retn 99)));
+    (50, eq (fun a _ _ -> tell a four_))], Answers 1;
+  "W2. the same, the default telling 4 where propagation told next(3): settled at 4",
+  [ (10, fixed (holes 1000 [] 1 (fun _ -> attempt (giving 1 [ 20; 50 ] (fun hs -> settled_at (List.hd hs) (fun r -> same r four_ (retn 1) (retn 2)))) ret (fun _ -> retn 99))));
+    (20, eq (fun a _ _ -> tell a n3)); (50, eq (fun a _ _ -> tell a four_))], Answers 1;
+  "HO1. ?a told next(3) and next(next(2)), its head read: answered at the barrier with the least by structure",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a _ _ -> tell a n3)); (21, eq (fun a _ _ -> tell a (next (next (atom 2)))))], AnswersV (next (next (atom 2)));
+  "WT1. ?a told sel(?y), a value whose head waits on ?y, and ?y = Bool beside: ?a is Nat",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a y _ -> tell a (sel y))); (21, eq (fun _ y _ -> tell y bool))], Answers 3;
+  "WT2. the same, ?y = Nat: ?a is Bool",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a y _ -> tell a (sel y))); (21, eq (fun _ y _ -> tell y nat))], Answers 4;
+  "WT3. ?a told sel(?y) and Bool, ?y = Bool beside: refused",
+  [ (10, fixed (giving 2 [ 20; 21; 22 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a y _ -> tell a (sel y))); (21, eq (fun _ y _ -> tell y bool)); (22, eq (fun a _ _ -> tell a bool))], Refuses;
+  "TH1. ?a told the atoms 20 and 21, one number, two heads, read by head: the fault TwoHeads",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Faults;
+  "TH2. the same, read by no rule: no fault, the block answers",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun _ -> retn 1)));
+    (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Answers 1;
+  "K1. Holder: two questions that ask each other from 0: the kind rises to runs, the class asked first",
+  [ (10, fixed (asks 40 [] (fun _ -> asks 41 [] ret)));
+    (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 1) (retn 1))));
+    (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 1;
+  "K1b. the same, the kind asked first",
+  [ (10, fixed (asks 41 [] ret));
+    (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 1) (retn 1))));
+    (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 1;
+  "K2. no Second: the least that agrees, ghost and erased",
+  [ (10, fixed (asks 40 [] (fun _ -> asks 41 [] ret)));
+    (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 0) (retn 2))));
+    (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 0;
+  "K2b. the same, the kind asked first",
+  [ (10, fixed (asks 41 [] ret));
+    (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 0) (retn 2))));
+    (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 0;
+  "1. two producers, ?a = List(?U) and ?a = List(Nat): ?U = Nat",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret)));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)))], Answers 3;
+  "1b. the same, the reader of ?U a check beside them",
+  [ (10, fixed (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)));
+    (22, on (fun _ u r -> head u (fun h -> tell r h (retn 0))))], Answers 3;
+  "1c. the same, the reader of ?a: its head, List",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret)));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)))], Answers list_;
+  "2. a clash, ?a = List(?U) and ?a = Nat: refused",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret)));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a nat))], Refuses;
+  "2b. a clash below the head, List(Bool) and List(Nat): refused",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a _ _ -> tell a (lst bool))); (21, eq (fun a _ _ -> tell a (lst nat)))], Refuses;
+  "3. a chain, ?a = ?b, ?b = ?c, ?c = Nat: ?a = Nat",
+  [ (10, fixed (giving 3 [ 20; 21; 22 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a b _ -> tell a b)); (21, eq (fun _ b c -> tell b c)); (22, eq (fun _ _ c -> tell c nat))], Answers 3;
+  "3b. the chain told the other way",
+  [ (10, fixed (giving 3 [ 20; 21; 22 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a b _ -> tell b a)); (21, eq (fun _ b c -> tell c b)); (22, eq (fun _ _ c -> tell c nat))], Answers 3;
+  "4. a cycle, ?a = List(?b) and ?b = ?a: refused",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a b _ -> tell a (lst b))); (21, eq (fun a b _ -> tell b a))], Refuses;
+  "4b. a cycle through three: refused",
+  [ (10, fixed (giving 3 [ 20; 21; 22 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a b _ -> tell a (lst b))); (21, eq (fun _ b c -> tell b c)); (22, eq (fun a _ c -> tell c a))], Refuses;
+  "4c. a cycle of one, ?a = List(?a): refused",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> head (List.hd hs) ret))); (20, eq (fun a _ _ -> tell a (lst a)))], Refuses;
+  "5. a reader of the head of ?a.0 before anything is known, woken by ?a = List(?U), then ?U = Nat",
+  [ (10, fixed (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
+    (22, on (fun a _ r -> head_at a [ 0 ] (fun h -> tell r h (retn 0))));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun _ u _ -> tell u nat))], Answers 3;
+  "5b. the head of ?a.1, ?a = Pair(Bool, ?U), ?U = Nat",
+  [ (10, fixed (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
+    (22, on (fun a _ r -> head_at a [ 1 ] (fun h -> tell r h (retn 0))));
+    (20, eq (fun a u _ -> tell a (pr bool u))); (21, eq (fun _ u _ -> tell u nat))], Answers 3;
+  "7. a part computed from ?y by a rule: ?a = List(?r), ?r = f(?y), f(Bool) = Nat; ?a = List(Nat), ?y = Bool",
+  [ (10, fixed (giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret)));
+    (20, eq (fun a r _ -> tell a (lst r)));
+    (21, on (fun _ r y -> head y (fun h -> same h bool (tell r nat (retn 0)) (tell r bool (retn 0)))));
+    (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y bool))], Answers 3;
+  "7b. the same, ?y = Nat: refused",
+  [ (10, fixed (giving 3 [ 20; 21; 22; 23 ] (fun hs -> head (List.nth hs 1) ret)));
+    (20, eq (fun a r _ -> tell a (lst r)));
+    (21, on (fun _ r y -> head y (fun h -> same h bool (tell r nat (retn 0)) (tell r bool (retn 0)))));
+    (22, eq (fun a _ _ -> tell a (lst nat))); (23, eq (fun _ _ y -> tell y nat))], Refuses;
+  "6a. in an attempt, ?l made in it = List(?a) and = List(Nat): waits for ?a = Nat outside",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> let a = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret)))))));
+    (20, eq (fun a _ _ -> tell a nat))], Answers 3;
+  "6b. the same, nothing told outside: the attempt is refused as stuck",
+  [ (10, fixed (giving 1 [] (fun hs -> let a = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret)))))))], Answers 99;
+  "6c. the same, ?a = Bool outside: the attempt fails",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> let a = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in tell l (lst a) (tell l (lst nat) (head a ret)))))));
+    (20, eq (fun a _ _ -> tell a bool))], Answers 99;
+  "6d. a hole made in a kept attempt joins its frame: ?l = List(Nat) inside, ?a = ?l after",
+  [ (10, fixed (giving 1 [] (fun hs -> let a = List.hd hs in
+       attempt (holes 1001 [] 1 (fun ls -> let l = List.hd ls in tell l (lst nat) (ret l)))
+         (fun l -> tell a l (head_at a [ 0 ] ret)) (fun _ -> retn 99))))], Answers 3;
+  "6e. what a refused attempt bound goes with it: ?a = Bool inside, refused; ?a = Nat outside",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> let a = List.hd hs in
+       attempt (holes 1001 [] 1 (fun ls -> let l = List.hd ls in tell l (lst bool) (refuse 1)))
+         (fun _ -> head a ret) (fun _ -> head a ret))));
+    (20, eq (fun a _ _ -> tell a nat))], Answers 3;
+  "6f. inside an attempt, ?a made outside = List(?l): kept once ?a = List(Nat) outside entails it",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> let a = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in tell a (lst l) (head l ret))))));
+    (20, eq (fun a _ _ -> tell a (lst nat)))], Answers 3;
+  "6g. two producers side by side inside an attempt, on holes made in it",
+  [ (10, fixed (or_99 (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret))));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)))], Answers 3;
+  "6h. two producers inside an attempt, on a hole made outside, nothing told outside: refused as stuck",
+  [ (10, fixed (giving 2 [] (fun hs -> or_99 (checks [ 20; 21 ] hs (head (List.nth hs 1) ret)))));
+    (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)))], Answers 99;
+  "6i. in an attempt, ?l = ?U (made outside) and ?l = Nat; ?U = Nat outside",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> let u = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in check 23 [ l; u ] (tell l nat (head l ret)))))));
+    (20, eq (fun u _ _ -> tell u nat)); (23, eq (fun l u _ -> tell l u))], Answers 3;
+  "6j. the same, nothing told outside: refused as stuck",
+  [ (10, fixed (giving 1 [] (fun hs -> let u = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in check 23 [ l; u ] (tell l nat (head l ret)))))));
+    (23, eq (fun l u _ -> tell l u))], Answers 99;
+  "6k. the same, ?U = Bool outside: the attempt fails",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> let u = List.hd hs in
+       or_99 (holes 1001 [] 1 (fun ls -> let l = List.hd ls in check 23 [ l; u ] (tell l nat (head l ret)))))));
+    (20, eq (fun u _ _ -> tell u bool)); (23, eq (fun l u _ -> tell l u))], Answers 99;
+  "6l. in an attempt, ?y = ?z and ?z = Nat; around, ?z = List(?y): the attempt fails",
+  [ (10, fixed (giving 2 [ 20 ] (fun hs -> let y = List.nth hs 0 and z = List.nth hs 1 in
+       or_99 (tell y z (tell z nat (head y ret))))));
+    (20, eq (fun y z _ -> tell z (lst y)))], Answers 99;
+  "8. ?w = ?z told in a frame that made ?z, read in a frame inside it; ?w = Nat outside",
+  [ (10, fixed (holes 1002 [] 1 (fun ws -> let w = List.hd ws in
+       check 23 [ w ] (attempt (holes 1003 [] 1 (fun zs -> tell w (List.hd zs) (or_99 (head w ret)))) ret (fun _ -> retn 98)))));
+    (23, eq (fun w _ _ -> tell w nat))], Answers 3;
+  "8b. ?y = ?z and ?y = ?w side by side in a frame that made ?z, ?y = ?w outside; ?w = Nat outside",
+  [ (10, fixed (holes 1002 [] 2 (fun hs -> let y = List.nth hs 0 and w = List.nth hs 1 in
+       tell y w (check 23 [ y; w ] (attempt (holes 1003 [] 1 (fun zs -> let z = List.hd zs in
+         checks [ 21; 22 ] [ y; w; z ] (or_99 (head y ret)))) ret (fun _ -> retn 98))))));
+    (21, on (fun y _ z -> tell y z (retn 0))); (22, on (fun y w _ -> tell y w (retn 0))); (23, on (fun _ w _ -> tell w nat (retn 0)))], Answers 3;
+  "10. a trial tells ?a = List(Bool) of a hole made outside its frame, ?a = Nat beside the frame: the candidate fails, the frame is kept",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> or_99 (check 30 hs (retn 5)))));
+    (20, eq (fun a _ _ -> tell a nat));
+    (30, on (fun a _ _ -> attempt (tell a (lst bool) (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)))], Answers 5;
+  "9. a round's ?y = Bool, which its frame refutes by ?u = ?y and ?u = Nat beside it: refused",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> asks 25 hs ret)));
+    (20, eq (fun u y _ -> tell u y)); (21, eq (fun u _ _ -> tell u nat));
+    (25, fun args -> round 25 args (on (fun u y _ -> tell y bool (holes 1004 [] 1 (fun xs -> let x = List.hd xs in tell x u (head x ret)))) args) ret)], Refuses;
+  "9b. a round tells ?y = Bool of a hole made outside it that nothing else binds: refused as stuck",
+  [ (10, fixed (giving 2 [] (fun hs -> ruled 25 hs (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret))));
+    (25, fun args -> asks 25 args (fun _ -> on (fun _ y _ -> tell y bool (retn 4)) args))], Refuses;
+  "9h. the same, and ?y = Bool beside the round: Bool",
+  [ (10, fixed (giving 2 [ 21 ] (fun hs -> ruled 25 hs (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret))));
+    (21, eq (fun _ y _ -> tell y bool));
+    (25, fun args -> asks 25 args (fun _ -> on (fun _ y _ -> tell y bool (retn 4)) args))], Answers 4;
+  "9c. a round's first run tells ?y = Bool of a hole made outside, its second ?y = Nat: refused as stuck",
+  [ (10, fixed (giving 2 [] (fun hs -> ruled 25 hs (fun _ -> head (List.nth hs 1) ret) (fun _ -> head (List.nth hs 1) ret))));
+    (25, fun args -> round 25 args (on (fun _ y _ -> tell y bool (retn 4)) args) (fun x -> on (fun _ y _ -> tell y nat (ret x)) args))], Refuses;
+  "9d. a first run tells ?x = ?u and ?x = Bool of its own ?x, the second ?x = Nat: refused as stuck",
+  [ (10, fixed (giving 2 [] (fun hs -> asks 25 hs ret)));
+    (25, fun args -> round 25 args (on (fun u _ _ -> holes 1004 [] 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (retn 4)))) args)
+           (fun x -> holes 1004 [] 1 (fun xs -> tell (List.hd xs) nat (ret x))))], Refuses;
+  "9e. the same, and ?u = Nat beside the round: refused",
+  [ (10, fixed (giving 2 [ 21 ] (fun hs -> asks 25 hs ret)));
+    (21, eq (fun u _ _ -> tell u nat));
+    (25, fun args -> round 25 args (on (fun u _ _ -> holes 1004 [] 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (retn 4)))) args)
+           (fun x -> holes 1004 [] 1 (fun xs -> tell (List.hd xs) nat (ret x))))], Refuses;
+  "9f. a round reads its own ?x through ?x = ?u, and ?u = Nat beside it: Nat",
+  [ (10, fixed (giving 2 [ 21 ] (fun hs -> asks 25 hs ret)));
+    (21, eq (fun u _ _ -> tell u nat));
+    (25, fun args -> asks 25 args (fun _ -> on (fun u _ _ -> holes 1004 [] 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))) args))], Answers 3;
+  "11. a round tells ?y = Bool, its frame ?y = ?w and ?w = Nat; a round inside reads the part of its own ?x = List(?w): refused",
+  [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> asks 25 hs ret)));
+    (20, eq (fun y w _ -> tell y w)); (21, eq (fun _ w _ -> tell w nat));
+    (25, fun args -> round 25 args (on (fun y _ _ -> tell y bool (ruled 26 args ret (fun _ -> retn 0))) args) ret);
+    (26, fun args -> round 26 args (on (fun _ w _ -> holes 1005 [] 1 (fun xs -> let x = List.hd xs in
+                     tell x (lst w) (parts_of x (fun ps -> head (List.hd ps) (fun h -> same h bool (retn 1) never))))) args) ret)], Refuses;
+  "12. a round tells ?x = ?u and ?x = Bool side by side, of its own ?x, reads ?x's head and is kept: ?u = Bool",
+  [ (10, fixed (giving 1 [] (fun hs -> ruled 25 hs (fun _ -> head (List.hd hs) ret) (fun _ -> head (List.hd hs) ret))));
+    (25, fun args -> round 25 args (on (fun u _ _ -> holes 1006 [] 1 (fun xs -> let x = List.hd xs in
+                     checks [ 27; 28 ] [ x; u ] (head x (fun h -> same h bool (retn 0) never)))) args) ret);
+    (27, on (fun x u _ -> tell x u (retn 0))); (28, on (fun x _ _ -> tell x bool (retn 0)))], Answers 4;
+  "C1. an attempt's body reads ?a's head, which only a default of a later stage decides: Nat",
+  [ (10, fixed (or_99 (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret))));
+    (50, default (fun a _ _ -> a) nat)], Answers 3;
+  "C1b. the same in the block's group",
+  [ (10, fixed (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret)));
+    (50, default (fun a _ _ -> a) nat)], Answers 3;
+  "C1n. a default that tells with no attempt of its own: the engine's trial gives it up where it does not fit, Nat beside",
+  [ (10, fixed (giving 1 [ 20; 50 ] (fun hs -> head (List.hd hs) ret)));
+    (20, eq (fun a _ _ -> tell a nat)); (50, eq (fun a _ _ -> tell a bool))], Answers 3;
+  "C2. two defaults, each deciding the other's hole through a rule: ?a = Nat first, ?b = Bool given up",
+  [ (10, fixed (giving 2 [ 20; 21; 50; 51 ] (fun hs -> head (List.nth hs 1) ret)));
+    (20, on (fun a b _ -> head a (fun _ -> tell b nat (retn 0))));
+    (21, on (fun a b _ -> head b (fun _ -> tell a nat (retn 0))));
+    (50, default (fun a _ _ -> a) nat); (51, default (fun _ b _ -> b) bool)], Answers 3;
+  "C2b. the same where each default leads to a clash: both given up, refused as stuck",
+  [ (10, fixed (giving 2 [ 20; 21; 50; 51 ] (fun hs -> head (List.nth hs 1) ret)));
+    (20, on (fun a b _ -> head a (fun _ -> tell b nat (retn 0))));
+    (21, on (fun a b _ -> head b (fun _ -> tell a bool (retn 0))));
+    (50, default (fun a _ _ -> a) nat); (51, default (fun _ b _ -> b) bool)], Refuses;
+  "C3. an attempt inside the block reads ?a, made outside it, which a default of the block decides: Nat",
+  [ (10, fixed (giving 1 [ 50 ] (fun hs -> or_99 (head (List.hd hs) ret))));
+    (50, default (fun a _ _ -> a) nat)], Answers 3;
+  "C3b. the default posted inside that attempt: it binds ?a there, which the store around never entails: refused as stuck",
+  [ (10, fixed (giving 1 [] (fun hs -> or_99 (check 50 hs (head (List.hd hs) ret)))));
+    (50, default (fun a _ _ -> a) nat)], Answers 99;
+  "C3c. two attempts nested, the inner reading ?a of the outer, which a default of the outer decides: Nat",
+  [ (10, fixed (or_99 (giving 1 [ 50 ] (fun hs -> or_99 (head (List.hd hs) ret)))));
+    (50, default (fun a _ _ -> a) nat)], Answers 3;
+  "C5. two members, each with a default of its own, of stages 2 and 1: both stand",
+  [ (10, fixed (giving 0 [ 22; 23 ] (fun _ -> retn 5)));
+    (22, member 1007 58); (23, member 1008 51);
+    (58, default (fun p _ _ -> p) nat); (51, default (fun q _ _ -> q) bool)], Answers 5;
+  "C6. a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: refused as stuck",
+  [ (10, fixed (giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.hd hs) ret))));
+    (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));
+    (51, on (fun a _ _ -> attempt (tell a nat (tell a bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0)))], Answers 99;
+  "N1. a decider reads ?n settled, which nothing tells: not proved, 2",
+  [ (10, fixed (giving 1 [] (fun hs -> settled_or (List.hd hs) (fun _ -> retn 1) (retn 2))))], Answers 2;
+  "N2. a reader of ?a settled tells ?b what it read; a decider of ?b reads it at the second freeze: Nat",
+  [ (10, fixed (giving 2 [ 20; 24 ] (fun hs -> settled_or (List.nth hs 1) ret (retn 2))));
+    (20, eq (fun a _ _ -> tell a nat));
+    (24, on (fun a b _ -> settled_at a (fun v -> tell b v (retn 0))))], Answers 3;
+  "P1. two rules post one action, whose run posts a default ?a = Nat; a default ?a = Bool at a later place: Nat",
+  [ (10, fixed (giving 1 [ 22; 51; 23 ] (fun hs -> head (List.hd hs) ret)));
+    (22, fun args -> check 60 args (retn 0)); (23, fun args -> check 60 args (retn 0));
+    (60, fun args -> check 50 args (retn 0));
+    (50, default (fun a _ _ -> a) nat); (51, default (fun a _ _ -> a) bool)], Answers 3;
+  "H1. hypotheses tried to the end: p takes h1, q finds nothing, so p's candidate fails and p takes h2, which q fits: ?x = 2",
+  [ (10, fixed (giving 1 [ 52; 53 ] (fun hs -> head (List.hd hs) ret)));
+    (52, on (fun a _ _ -> attempt (tell a (atom 1) (retn 0)) (fun _ -> retn 0)
+               (fun _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))));
+    (53, on (fun a _ _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1)))], Answers 2;
+  "H1e. the same, p's choice of candidate told its own hole: p took h2",
+  [ (10, fixed (giving 2 [ 52; 53 ] (fun hs -> head (List.nth hs 1) ret)));
+    (52, on (fun a e _ -> attempt (tell a (atom 1) (tell e (atom 11) (retn 0))) (fun _ -> retn 0)
+               (fun _ -> attempt (tell a (atom 2) (tell e (atom 12) (retn 0))) (fun _ -> retn 0) (fun _ -> refuse 1))));
+    (53, on (fun a _ _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1)))], Answers 12;
+  "H1b. the same, each candidate kept once its body answered: p keeps h1, q finds nothing, refused",
+  [ (10, fixed (giving 1 [ 50; 51 ] (fun hs -> head (List.hd hs) ret)));
+    (50, on (fun a _ _ -> attempt (tell a (atom 1) (retn 0)) (fun _ -> retn 0)
+               (fun _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))));
+    (51, on (fun a _ _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1)))], Refuses;
+  ]
+
+(* ------------------------------------------------------------ random programs *)
+
+(* Three holes, two or three producers beside each other, each telling
+   one or two equations of atoms, List, Pair and the holes; the block reads
+   the head of one hole. The verdict expected is an independent unifier's
+   over all the equations at once: a clash or a cycle refuses, a hole left
+   open is refused as stuck. *)
+type spec = H of int | A of int | L of spec | P of spec * spec
+let rec build hs = function
+  | H i -> List.nth hs i | A n -> atom n | L s -> lst (build hs s) | P (a, b) -> pr (build hs a) (build hs b)
+let rec show_spec = function
+  | H i -> "?" ^ String.make 1 (Char.chr (97 + i)) | A n -> if n = 3 then "Nat" else "Bool"
+  | L s -> "List(" ^ show_spec s ^ ")" | P (a, b) -> "Pair(" ^ show_spec a ^ "," ^ show_spec b ^ ")"
+let reference eqs target =
+  let s = Hashtbl.create 8 in
+  let rec walk = function H i -> (match Hashtbl.find_opt s i with Some v -> walk v | None -> H i) | v -> v in
+  let rec occurs i v = match walk v with H j -> i = j | A _ -> false | L x -> occurs i x | P (a, b) -> occurs i a || occurs i b in
+  let rec unify a b = match walk a, walk b with
+    | H i, H j when i = j -> true
+    | H i, v | v, H i -> not (occurs i v) && (Hashtbl.replace s i v; true)
+    | A m, A n -> m = n
+    | L x, L y -> unify x y
+    | P (a, b), P (c, d) -> unify a c && unify b d
+    | _ -> false in
+  if not (List.for_all (fun (i, v) -> unify (H i) v) eqs) then Refuses
+  else match walk (H target) with
+    | H _ -> Refuses | A n -> Answers n | L _ -> Answers list_ | P _ -> Answers pair
+let random_program st =
+  let rec spec d = match Random.State.int st (if d = 0 then 2 else 4) with
+    | 0 -> H (Random.State.int st 3) | 1 -> A (if Random.State.bool st then 3 else 4)
+    | 2 -> L (spec (d - 1)) | _ -> P (spec (d - 1), spec (d - 1)) in
+  let producer () = List.init (1 + Random.State.int st 2) (fun _ -> (Random.State.int st 3, spec 2)) in
+  let producers = List.init (2 + Random.State.int st 2) (fun _ -> producer ()) in
+  let target = Random.State.int st 3 in
+  let codes = List.mapi (fun i _ -> 20 + i) producers in
+  let name = Printf.sprintf "random: %s; read ?%c"
+      (String.concat " | " (List.map (fun eqs -> String.concat ", " (List.map (fun (i, v) -> show_spec (H i) ^ " = " ^ show_spec v) eqs)) producers))
+      (Char.chr (97 + target)) in
+  let rule eqs = fun args -> List.fold_right (fun (i, v) k -> tell (List.nth args i) (build args v) k) eqs (retn 0) in
+  (name, (10, fun _ -> giving 3 codes (fun hs -> head (List.nth hs target) ret)) :: List.map2 (fun c eqs -> (c, rule eqs)) codes producers,
+   reference (List.concat producers) target)
+
+(* ------------------------------------------------------------ running *)
+
+let ms x = Marshal.to_string x [ Marshal.Closures; Marshal.No_sharing ]
+let sorted l = List.sort compare (List.map ms l)
+let latest l = List.rev (List.fold_left (fun acc (k, v) -> if List.mem_assoc k acc then acc else (k, v) :: acc) [] l)
+let told_key t = (t.holds, sorted t.told_by, t.kept_from_maker)
+let task_key t = ms (t.program, t.stack, t.asked, t.group_of, t.name, t.works_for, t.origin_of, sorted t.depends)
+let group_key g =
+  ms (g.gid, g.up, ms g.kind_of_group, g.opened_at,
+      List.sort compare (List.map (fun (f, t) -> (f, told_key t)) (latest g.facts)),
+      List.sort compare (List.map (fun (x, t) -> (x, told_key t)) (latest g.bindings)),
+      List.sort_uniq compare g.made, List.sort_uniq compare g.posted, g.main, g.ends,
+      List.sort_uniq compare g.frozen, List.sort_uniq compare g.heads_read, List.sort_uniq compare g.conflicting)
+(* A state's fingerprint: its parts as bytes, closures with what they
+   hold, lists read as multisets and layers by their latest value of each
+   fact and hole: the search merges only states `alike` takes as one. *)
+let fingerprint s =
+  Digest.string (ms (List.sort compare (List.map task_key s.tasks), List.sort compare (List.map group_key s.groups),
+                     sorted s.awaiting, List.sort compare s.choices, sorted s.aside, List.sort compare s.verdicts,
+                     sorted s.conflicts, s.faulted))
+
+let fault_text = function
+  | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns" | Twice _ -> "Twice"
+(* How a run ended: the block's verdict or the fault, and each hole Root
+   made settled. *)
+let ending s =
+  let verdict = match s.faulted with
+    | Some f -> "fault " ^ fault_text f
+    | None -> (match List.assoc_opt 0 s.verdicts with
+        | Some (Ok v) -> "answer " ^ content v | Some (Refused _) -> "refused" | None -> "undecided") in
+  let root_made = match find_group s [] with Some g -> g.made | None -> [] in
+  let classes = if s.faulted <> None then [] else
+      List.sort compare (List.filter_map (fun x -> match x with
+          | Described _ -> Some (hole_text x ^ " = " ^ (match settled_value language s [] x with Some v -> content v | None -> "open"))
+          | Part _ -> None) root_made) in
+  (verdict, classes)
+
+let ints l = "[" ^ String.concat ";" (List.map string_of_int l) ^ "]"
+let rec prog_text = function
+  | Ret (Ok v) -> "ret " ^ content v | Ret (Refused v) -> "refuse " ^ content v
+  | Ask (q, _) -> "ask " ^ datum_text q | Require (q, _, _) -> "require " ^ datum_text q
+  | AtLeast _ -> "at_least" | FinalValue _ -> "final" | HeadOf (x, _) -> "head ?" ^ hole_text x
+  | Bound _ -> "bound" | MakeHole (w, _) -> "make " ^ datum_text w | MakeDecided (w, _) -> "make! " ^ datum_text w
+  | Tell (x, v, _) -> "tell ?" ^ hole_text x ^ " = " ^ content v | TellFact _ -> "tell fact"
+  | Decide (_, v, _) -> "decide " ^ content v | Post (a, _) -> "post " ^ datum_text a
+  | Attempt _ -> "attempt" | SettledValue (x, _) -> "settled ?" ^ hole_text x | WholeValue _ -> "whole"
+let kind_text = function
+  | Root -> "root" | OfBlock _ -> "block" | Try _ -> "try" | Frame -> "frame" | Trial a -> "trial " ^ datum_text a | Round _ -> "round"
+let show_state s =
+  List.iter (fun g -> Printf.printf "    group %s up %s %s main %s binds %s made %d\n" (ints g.gid) (ints g.up) (kind_text g.kind_of_group)
+      (match g.main with Some (Ok v) -> content v | Some (Refused _) -> "refused" | None -> "-")
+      (String.concat ", " (List.map (fun (x, t) -> "?" ^ hole_text x ^ "=" ^ content t.holds) g.bindings)) (List.length g.made)) s.groups;
+  List.iter (fun g -> List.iter (fun x -> Printf.printf "    class of ?%s in %s: %s\n" (hole_text x) (ints g.gid)
+      (String.concat ", " (List.map content (class_values language s g.gid x)))) g.made) s.groups;
+  List.iter (fun g -> List.iter (fun a -> match a with Equated (x, y) -> Printf.printf "    posted in %s: %s = %s\n" (ints g.gid) (content x) (content y) | _ -> ()) g.posted) s.groups;
+  List.iter (fun t -> Printf.printf "    task in %s at %s: %s%s\n" (ints t.group_of) (ints t.name) (prog_text t.program)
+      (match t.stack with EquationOf (a, b, _) :: _ -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | _ -> "")) s.tasks;
+  Printf.printf "    choices %s waiting %d aside %d verdicts %s\n"
+    (String.concat ", " (List.map (fun (g, a) -> ints g ^ datum_text a) s.choices)) (List.length s.awaiting) (List.length s.aside)
+    (String.concat ", " (List.map (fun (b, r) -> string_of_int b ^ (match r with Ok v -> " ok " ^ content v | Refused _ -> " refused")) s.verdicts))
+let trace s0 =
+  let rec go s i = Printf.printf "  state %d (%d steps)\n" i (List.length (steps language s)); show_state s;
+    match steps language s with [] -> () | s' :: _ -> if i < 200 then go s' (i + 1) in
+  go s0 0
+
+let cap = ref (try int_of_string (Sys.getenv "CAP") with Not_found -> 200_000)
+let total_states = ref 0 and total_pairs = ref 0 and failures = ref 0 and cut_short = ref 0
+
+(* Every ending of every order; then local confluence over what it
+   found. *)
+let explore s0 =
+  let seen : (Digest.t, Digest.t list * bool) Hashtbl.t = Hashtbl.create 1024 in
+  let states : (Digest.t, state) Hashtbl.t = Hashtbl.create 1024 in
+  let ends = ref [] and cut = ref false in
+  let parent : (Digest.t, Digest.t) Hashtbl.t = Hashtbl.create 1024 in
+  let path_to = Sys.getenv_opt "PATHTO" and printed = ref false in
+  let print_path fp =
+    let rec chain fp acc = match Hashtbl.find_opt parent fp with Some p -> chain p (fp :: acc) | None -> fp :: acc in
+    List.iteri (fun i k -> Printf.printf "  -- step %d\n" i; show_state (Hashtbl.find states k)) (chain fp []) in
+  let stack = ref [ (fingerprint s0, s0) ] in
+  while !stack <> [] do
+    let (fp, s) = List.hd !stack in
+    stack := List.tl !stack;
+    if not (Hashtbl.mem seen fp) then begin
+      Hashtbl.replace states fp s;
+      if Hashtbl.length seen >= !cap then cut := true else begin
+        let next = steps language s in
+        let faulty = s.faulted <> None in
+        if next = [] then begin
+          Hashtbl.add seen fp ([], faulty);
+          let e = ending s in if not (List.mem e !ends) then ends := e :: !ends;
+          (match path_to with
+           | Some p when not !printed && (let (v, _) = e in String.length v >= String.length p && String.sub v 0 (String.length p) = p) ->
+               printed := true; print_path fp
+           | _ -> ())
+        end else begin
+          let kids = List.map (fun s' -> (fingerprint s', s')) next in
+          Hashtbl.add seen fp (List.map fst kids, faulty);
+          List.iter (fun (k, _) -> if not (Hashtbl.mem parent k) && not (Hashtbl.mem seen k) then Hashtbl.replace parent k fp) kids;
+          stack := kids @ !stack
+        end
+      end
+    end
+  done;
+  (* two steps from one state meet again, each within [depth] steps,
+     where neither steps to a fault *)
+  let pairs = ref 0 and unmet = ref 0 in
+  let depth = try int_of_string (Sys.getenv "DEPTH") with Not_found -> 4 in
+  let near k =
+    let found = Hashtbl.create 16 in
+    let rec go d k = if not (Hashtbl.mem found k) || d > 0 then begin
+        Hashtbl.replace found k ();
+        if d > 0 then match Hashtbl.find_opt seen k with Some (ks, _) -> List.iter (go (d - 1)) ks | None -> () end in
+    go depth k; found in
+  let faulty k = match Hashtbl.find_opt seen k with Some (ks, f) -> f || List.exists (fun k' -> match Hashtbl.find_opt seen k' with Some (_, f') -> f' | None -> false) ks | None -> true in
+  let shown = ref false in
+  Hashtbl.iter (fun parent (kids, _) ->
+      let kids = List.sort_uniq compare kids in
+      List.iteri (fun i k1 -> List.iteri (fun j k2 ->
+          if i < j && Hashtbl.mem seen k1 && Hashtbl.mem seen k2 && not (faulty k1 || faulty k2) then begin
+            incr pairs;
+            let n1 = near k1 and n2 = near k2 in
+            if not (Hashtbl.fold (fun k () acc -> acc || Hashtbl.mem n2 k) n1 false) then begin
+              incr unmet;
+              if Sys.getenv_opt "UNMET" <> None && not !shown then begin
+                shown := true;
+                Printf.printf "  UNMET from:\n"; show_state (Hashtbl.find states parent);
+                Printf.printf "  first:\n"; show_state (Hashtbl.find states k1);
+                Printf.printf "  second:\n"; show_state (Hashtbl.find states k2)
+              end
+            end
+          end) kids) kids) seen;
+  (List.rev !ends, !cut, Hashtbl.length seen, !pairs, !unmet)
+
+let check (name, rs, expected) =
+  rules := rs;
+  let s0 = start language Running [ 0 ] [] in
+  if Sys.getenv_opt "TRACE" <> None then trace s0;
+  let ends, cut, n, pairs, unmet = explore s0 in
+  total_states := !total_states + n; total_pairs := !total_pairs + pairs;
+  if cut then incr cut_short;
+  let alike = match ends with e :: rest -> List.for_all (( = ) e) rest | [] -> false in
+  let verdict_ok (v, _) = match expected with
+    | Answers n -> v = "answer " ^ content (atom n)
+    | AnswersV x -> v = "answer " ^ content x
+    | Refuses -> v = "refused"
+    | Faults -> String.length v > 5 && String.sub v 0 5 = "fault" in
+  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut in
+  if not ok then incr failures;
+  let show = Sys.getenv_opt "SHOW" <> None in
+  if not ok || show then begin
+    Printf.printf "%s %s\n  %d states, %d pairs, %d unmet%s\n" (if ok then "ok  " else "FAIL") name n pairs unmet (if cut then ", cut short" else "");
+    List.iter (fun (v, cs) -> Printf.printf "  %s%s\n" v (if cs = [] then "" else "; " ^ String.concat ", " cs)) ends
+  end
+
+let () =
+  let prefix = if Array.length Sys.argv > 1 then Sys.argv.(1) else "" in
+  let chosen = List.filter (fun (n, _, _) -> String.length n >= String.length prefix && String.sub n 0 (String.length prefix) = prefix) programs in
+  List.iter check chosen;
+  let draws = try int_of_string (Sys.getenv "DRAWS") with Not_found -> if prefix = "" then 200 else 0 in
+  let st = Random.State.make [| (try int_of_string (Sys.getenv "SEED") with Not_found -> 7) |] in
+  let saved = !cap in
+  cap := min !cap 20_000;
+  for _ = 1 to draws do check (random_program st) done;
+  cap := saved;
+  Printf.printf "%d programs, %d drawn: %d failures, %d cut short; %d states, %d pairs checked for local confluence\n"
+    (List.length chosen) draws !failures !cut_short !total_states !total_pairs

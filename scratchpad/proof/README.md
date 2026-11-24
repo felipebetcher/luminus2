@@ -93,6 +93,8 @@ the engine too.
 | the barrier's order: choice, then freeze, then "not proved", then stuck | determinism | relative | `freeze_before_a_choice_moves_it` (Necessity); "not proved" after the freeze: argued (the readers a freeze lets go on may fill the hole) | |
 | the stuck groups at the least place refused at once | determinism | not forced against one at a time in a total order of groups; kept because it needs no such order | argued | |
 | a choice's trial, opened by the engine, holding its frame | a language that searches can back out; the frame's work is not done twice | relative | `trial_holds_its_frame`, `trial_given_back_or_kept`, `trial_ends_alike` (EngineStatements); `undo_restores` (DCore) | `restoring_writes_every_change` (Lower) |
+| an attempt in a choice's run is a trial of its own, opened once its group is settled (`open_candidate`) | every program: a hypothesis whose candidate fails a later choice tries the next | relative | the search's H1 and H1e: without it a choice's candidates are attempts kept at once, and p never takes h2 | |
+| a choice's run that answers `Refused` fails the attempt around it; one that conflicts is given up | a default that does not fit is given up; a hypothesis that finds nothing refuses its frame | relative | the search's C1n and H1b | |
 | a trial held to the end of its frame (`holds_to_end`) | every program: a candidate whose later choice fails gives way to the next | relative | `holds_to_end_is_needed` (Necessity); `holds_to_end_kept_last` (EngineStatements) | |
 | `Attempt` | a language that searches can back out of a conflict | relative | `run_attempt_conflict` (Design.v): to restate | |
 | a round for a question that assumes something of itself | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) | |
@@ -125,7 +127,6 @@ the engine too.
 | law `Every`: contributions and vetoes | | not forced: `Contribution` has no user |
 | `passes` (`Question::admits`) | | not forced: no question overrides it |
 | `otherwise` | | not forced: a rule that names anything (`otherwise_is_a_rule`, Declares) |
-| a task of a later stage opening its own trial | | not forced: the engine opens a choice's trial |
 | the log a block's try met, `said` | | not forced: no step reads it; the error comes from the explanation |
 | an equation's sides in the order of their words | 4 | the imitation first, else the order by structure: `told_first_follows_the_order`, `least_is_order_free` (Necessity) |
 
@@ -228,9 +229,13 @@ the trials; the explanation once the search holds it.
 
 ## What is left to write in Engine.v
 
-- The search's programs run on Engine.v: `search/lang.ml` onto the typed
-  data, then every program of holes, the catalogue and the seven read
-  whole, each in every order, before any proof starts.
+- The holes' store as a set of equations. A layer binds a hole to the
+  value told first, and the tell meets a new value against the class as
+  it is then: the class each order ends with is one, but the equations
+  posted on the way, the imitations made, and in five programs the
+  ending, follow the order (`search/holes.sh`, "What it finds").
+- The catalogue and the seven programs that read a fact whole, on
+  Engine.v.
 - A block given as having left (`conductor`'s `answered` in Machine.v),
   where the memory needs it.
 
