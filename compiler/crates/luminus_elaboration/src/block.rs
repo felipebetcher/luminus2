@@ -51,8 +51,8 @@ use luminus_checker::{
     Solution, Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Cell, Fact, FactRef, Join, Order, Refusal, Value, ValueId, ask, attempt,
-    attempt_in, final_value, indices, owned, post, require, settled_value, waits,
+    Acting, Action, Array, Cell, Fact, Join, Order, Refusal, Value, ValueId, ask, attempt,
+    attempt_in, final_value, indices, lead, owned, post, require, settled_value, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
@@ -551,42 +551,20 @@ pub(crate) fn elaborate_member<'w, 'b>(
 }
 
 /// `term`, a term of the store that grows under `depth` binders, written
-/// again there with every hole it reaches read through: each hole's
-/// solution as told, and the holes that mentions, each once. It waits for
-/// each hole to be decided where it runs, and a hole nothing decides is a
-/// group the engine refuses as stuck.
+/// again there as a member's attempt freezes it: each hole it reaches at
+/// the solution it is settled at (`settled_value`), the least by what it
+/// holds of those its equations take as one, so the same in every order,
+/// once nothing in the attempt that made it can move; and the holes that
+/// mentions, each once. A hole settled at no value is undecided: its lead
+/// never comes, and the engine refuses the attempt as stuck there, at the
+/// hole.
 ///
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
 /// the holes; then the walk (`GrowingTerms::written_through`).
 #[waits]
-pub(crate) fn read_through<'w, 'b>(
-    member: Member,
-    (depth, term): (u32, Term),
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    reading_through(member, (depth, term), None, world).await
-}
-
-/// `term` read through as a member's attempt freezes it: each hole at the
-/// solution it is settled at (`settled_value`), the least by what it
-/// holds of those its equations take as one, so the same in every order,
-/// once nothing in the attempt that made it can move.
-#[waits]
 fn settled_through<'w, 'b>(
     (member, acting): (Member, Acting),
     (depth, term): (u32, Term),
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    reading_through(member, (depth, term), Some(acting), world).await
-}
-
-/// `term` read through, each hole settled where `settled` gives what acts,
-/// else as told (`read_through`, `settled_through`).
-#[waits]
-fn reading_through<'w, 'b>(
-    member: Member,
-    (depth, term): (u32, Term),
-    settled: Option<Acting>,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
@@ -605,15 +583,9 @@ fn reading_through<'w, 'b>(
         if told.get(&cell, checker).is_some() {
             continue;
         }
-        // A hole settled at no value is undecided: read with `Final`, it
-        // waits, and the attempt is refused as stuck there, at the hole.
-        let settled = match settled {
-            Some(acting) => settled_value::<Solved>(acting, hole).await,
-            None => None,
-        };
-        let solved: Solved = match settled {
-            Some(solved) => solved,
-            None => final_value(FactRef::Made(cell)).await,
+        let Some(solved) = settled_value::<Solved>(acting, hole).await else {
+            lead::<luminus_checker::Lead>(hole).await;
+            return Err(checker.member_fault(member, Wrong::Malformed));
         };
         told = told.insert(cell, solved, checker);
         if let Solution::Scoped(inner, _) = checker.solution(solved) {

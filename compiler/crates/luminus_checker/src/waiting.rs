@@ -40,7 +40,7 @@ use std::cell::RefCell;
 
 use luminus_rules::{
     Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive,
-    final_value, waits,
+    final_value, lead, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept};
 
@@ -353,9 +353,8 @@ pub(crate) fn answer_of<'w, 'b>(
         // What a hole was told, at the end of its bindings
         // (`holes.rs`, `Solution`).
         Wanted::Hole(cell) => {
-            final_value::<crate::holes::Solved>(luminus_rules::FactRef::Made(cell))
-                .await
-                .id()
+            let hole = cell.hole().ok_or(Refusal::Reason(Reason::NoEntry))?;
+            lead::<crate::holes::Lead>(hole).await.id()
         }
         Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
         Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))

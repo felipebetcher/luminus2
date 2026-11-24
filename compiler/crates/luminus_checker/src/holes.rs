@@ -29,8 +29,12 @@
 //!   is told, so an attempt that never tells one is stuck on it; a
 //!   comparison needs it of the block's end (`convert.rs`,
 //!   `Need::KindIs`).
-//! - **Its head is read** through the hole's `Final`, which waits in
-//!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). What a
+//! - **Its head is read** through the hole's lead (`Lead`), which waits
+//!   in place until the hole is told (`Wanted::Hole`, `waiting.rs`). The
+//!   lead is the solution told first, so only the checker's reader reads
+//!   its form, to read the value's weak head, which every solution of the
+//!   class shares; a term's form comes from the solution the hole is
+//!   settled at. What a
 //!   hole stands for is told in the space of an attempt, and another
 //!   attempt may tell it another term, while the store of values is shared
 //!   by every attempt: a value kept for every rule keeps what each hole it
@@ -93,6 +97,62 @@ impl RuleValue for Solved {
     }
     fn of(id: ValueId) -> Solved {
         Solved(Handle::of(id))
+    }
+}
+
+/// What a hole's class leads with (`luminus_rules::lead`): the solution
+/// told first, which follows the order of the steps. Two solutions of one
+/// class convert, so they have one weak head and need not have one form:
+/// a lead is read by the checker's reader alone, at its weak head
+/// (`Reader::hole_opened`), and gives the rules no form to write a term
+/// from or to branch on. A term's form comes from the solution the hole is
+/// settled at (`luminus_rules::settled_value`), or from what a rule fills
+/// itself. Two readers outside take its form, each by its name, for what
+/// it is: `decided`, a hole whose class holds the one value its rule
+/// tells, and `told_first`, the unifier's copy.
+#[derive(Clone, Copy, Debug)]
+pub struct Lead(Solved);
+
+impl luminus_structures::Identity for Lead {
+    fn identical(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+    fn hash_identity<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&self.0, state);
+    }
+}
+
+impl RuleValue for Lead {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Lead {
+        Lead(Solved::of(id))
+    }
+}
+
+impl luminus_rules::Leads for Lead {}
+
+impl Lead {
+    /// The solution, as the checker's own readers of a lead read it.
+    pub(crate) fn solution(self, world: &World<'_>) -> Solution {
+        world.solution(self.0)
+    }
+
+    /// The solution of a hole that its maker's rule alone tells: the
+    /// class holds that one value, so the lead is the value it is settled
+    /// at, in every order. Only a hole the elaborator says its rule
+    /// decides is read so (`luminus_elaboration`, `holes.rs`).
+    pub fn decided(self, world: &World<'_>) -> Solution {
+        world.solution(self.0)
+    }
+
+    /// The solution told first, whose form follows the order of the steps:
+    /// what the unifier copies where it goes on through a told hole
+    /// (`scratchpad/kernel-on-machine/design.md`, Open: the copy), and what
+    /// a test that runs in one order reads.
+    pub fn told_first(self, world: &World<'_>) -> Solution {
+        world.solution(self.0)
     }
 }
 
@@ -324,9 +384,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Form::Unknown { unknown, .. } = self.world.source(source).form(term) else {
             return Ok(self.world.source(source).form(term));
         };
-        let Solution::Scoped(told, _) = self
-            .world
-            .solution(Solved::of(self.reply(Wanted::Hole(unknown)).await?))
+        let Solution::Scoped(told, _) =
+            Lead::of(self.reply(Wanted::Hole(unknown)).await?).solution(self.world)
         else {
             return Err(Wrong::Malformed);
         };
@@ -338,9 +397,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// hole stands for read under them, once the hole is told.
     #[waits]
     pub fn hole_opened(self, cell: Cell, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
-        let Solution::Scoped(term, _) = self
-            .world
-            .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
+        let Solution::Scoped(term, _) =
+            Lead::of(self.reply(Wanted::Hole(cell)).await?).solution(self.world)
         else {
             return Err(Wrong::Malformed);
         };
@@ -386,8 +444,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             }
             seen = seen.insert(cell, (), world);
-            let solved = Solved::of(self.reply(Wanted::Hole(cell)).await?);
-            if let Solution::Scoped(inner, _) = world.solution(solved) {
+            let lead = Lead::of(self.reply(Wanted::Hole(cell)).await?);
+            if let Solution::Scoped(inner, _) = lead.solution(world) {
                 pending = pending.extended(written.unknowns(inner), world);
             }
         }
@@ -399,9 +457,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// kind the hole stands for, once it is told.
     #[waits]
     pub fn kind_opened(self, cell: Cell, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
-        let Solution::Kind(kind) = self
-            .world
-            .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
+        let Solution::Kind(kind) =
+            Lead::of(self.reply(Wanted::Hole(cell)).await?).solution(self.world)
         else {
             return Err(Wrong::Malformed);
         };
@@ -432,13 +489,13 @@ mod tests {
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
         Acting, Action, Cell, Fact, Feature, Half, Join, Question, Refusal, Rules,
-        Value as RuleValue, ValueId, ask, asked, fill, final_value, hole, owned, post, region,
-        require, tells, waits,
+        Value as RuleValue, ValueId, ask, asked, fill, final_value, hole, lead, owned, post,
+        region, require, tells, waits,
     };
     use luminus_structures::{Handle, Identity as _};
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
-    use super::{Solution, Solved};
+    use super::{Lead, Solution, Solved};
     use crate::World;
     use crate::convert::Comparison;
     use crate::evaluate::Reader;
@@ -857,9 +914,9 @@ mod tests {
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 fill(acting, cell, told_term(world, a)).await;
-                let solved = final_value::<Solved>(luminus_rules::FactRef::Made(cell)).await;
+                let lead: Lead = lead(cell.hole().expect("a hole")).await;
                 assert_eq!(
-                    world.solution(solved),
+                    lead.told_first(world),
                     Solution::Scoped(a, closed_scope(world))
                 );
                 Ok(type_.structure())

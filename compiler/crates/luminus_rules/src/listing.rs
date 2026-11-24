@@ -50,7 +50,7 @@ use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
 use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
-use crate::verbs::{Absence, Acting, Asked, Asking, Reply, Rule, Uses, Verb};
+use crate::verbs::{Absence, Acting, Asked, Asking, FactRef, Reply, Rule, Uses, Verb};
 use luminus_structures::Kept;
 
 /// What a rule did when resumed.
@@ -190,7 +190,7 @@ impl<Q: 'static, B: Question, Fa: Fact> Guard<Q> for ByFact<Q, B, Fa> {
     fn start(&self, question: Q) -> Reading<Fa::Holds> {
         let (block, form) = (self.fact)(question);
         Reading {
-            verb: Verb::Ask(Asking::Final(owned(block, form))),
+            verb: Verb::Ask(Asking::Final(FactRef::Owned(owned(block, form)))),
             sent: false,
             yes: self.yes,
         }

@@ -182,14 +182,14 @@ pub fn post_on<A: crate::declared::Action>(action: A, uses: &[u32]) -> Once<()> 
 /// impl Fact for Seen { type Holds = bool; }
 /// let _ = owned(Size, Seen);
 /// ```
-pub fn owned<F: Fact, B: Question>(block: B, form: F) -> FactRef {
+pub fn owned<F: Fact, B: Question>(block: B, form: F) -> Owned {
     const {
         assert!(
             B::BLOCK,
             "a block's fact is named by a block's question, whose one rule is its try"
         )
     };
-    FactRef::Owned(owned_fact(block, form))
+    owned_fact(block, form)
 }
 
 /// A block's fact, by the block and its form, as a tell names it.
@@ -201,16 +201,40 @@ fn owned_fact<F: Fact, B: Question>(block: B, form: F) -> Owned {
     }
 }
 
-/// Goes on once the fact holds at least `value`.
-pub fn at_least<V: Value>(fact: FactRef, value: V) -> Once<()> {
-    once(Verb::Ask(Asking::AtLeast(fact, value.id())), |_| ())
+/// Goes on once the block's fact holds at least `value`.
+pub fn at_least<V: Value>(fact: Owned, value: V) -> Once<()> {
+    once(
+        Verb::Ask(Asking::AtLeast(FactRef::Owned(fact), value.id())),
+        |_| (),
+    )
 }
 
-/// The fact's final answer, once it has one.
-pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
-    once(Verb::Ask(Asking::Final(fact)), |reply| {
+/// The block's fact's final answer, once it has one. A hole is read by
+/// what its reader is: `lead`, `settled_value`, `every_value`.
+pub fn final_value<V: Value>(fact: Owned) -> Once<V> {
+    once(Verb::Ask(Asking::Final(FactRef::Owned(fact))), |reply| {
         V::of(answer(reply).expect("a fact's final answer is no refusal"))
     })
+}
+
+/// The value that leads `hole`'s class, once it has one: the first told,
+/// so which one follows the order of the steps, and two values of a
+/// class convert with one weak head and need not have one form. A
+/// language reads it only as a type it declares a lead (`Leads`), which
+/// gives no form, so no term is written from it; a term's form comes
+/// from the value the hole is settled at (`settled_value`).
+///
+/// ```compile_fail,E0277
+/// # use luminus_rules::*;
+/// fn read(hole: Hole) -> Once<bool> {
+///     lead::<bool>(hole)
+/// }
+/// ```
+pub fn lead<V: crate::Leads>(hole: crate::Hole) -> Once<V> {
+    once(
+        Verb::Ask(Asking::Final(FactRef::Made(hole.cell()))),
+        |reply| V::of(answer(reply).expect("a hole's lead is no refusal")),
+    )
 }
 
 /// The value `hole` is settled at (`Asking::Settled`): what a term is
@@ -463,7 +487,7 @@ where
 /// first value or the latest (LVish, POPL 2014, §3.1, Example 5); a run
 /// for each tells, for all of them together, the same in every order,
 /// where what it tells for each is entailed by the value it is given. It
-/// waits until the class holds a value, as `final_value` of the hole
+/// waits until the class holds a value, as `lead` of the hole
 /// waits for its head; then the engine keeps the run as it is, takes up
 /// a copy of it at each value, as a run of its own posted where the
 /// value joins, and the call goes on at once with no value. A copy is

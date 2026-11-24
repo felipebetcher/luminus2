@@ -234,7 +234,7 @@ impl<'b> World<'b> {
 
     /// The fact of the block's levels, which its rules tell and its try
     /// reads whole: the block's question's.
-    pub(crate) fn levels_fact(&self) -> luminus_rules::FactRef {
+    pub(crate) fn levels_fact(&self) -> luminus_rules::Owned {
         use crate::features::block::{ElaborateBlock, levels_told};
         match self.elaborating() {
             true => levels_told(ElaborateBlock(self.order)),
@@ -1345,12 +1345,12 @@ impl World<'_> {
                 break;
             };
             next += 1;
-            let solved = crate::holes::Solved::of(
+            let lead = crate::holes::Lead::of(
                 world
                     .reply(region, crate::waiting::Wanted::Hole(cell))
                     .await?,
             );
-            let crate::holes::Solution::Scoped(term, _) = world.solution(solved) else {
+            let crate::holes::Solution::Scoped(term, _) = lead.solution(world) else {
                 return Err(Wrong::Malformed);
             };
             // What the solution mentions of the scope, and each hole it
