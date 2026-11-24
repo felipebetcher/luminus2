@@ -840,20 +840,14 @@ pub(crate) fn loop_form<'w, 'b>(
             false => at_level + 1,
         };
         let type_ = rebound(at, hole, (depth, level, standing), world)?;
-        let of = world.stands.intern(crate::holes::Stands::Node {
+        let of = crate::holes::Stands::Node {
             statement: at.index,
             node: at.node,
             reading: at.reading,
             locals: at.locals,
-        });
-        let unwritten = crate::holes::Stands::Unwritten {
-            of,
-            place: crate::holes::place_of(at.index, at.node),
-            told: true,
         };
-        let own = crate::holes::made(acting, unwritten, (inside, TypeOfHole::None), world).await?;
-        let solution = luminus_checker::Solution::Scoped(type_, inside);
-        luminus_rules::fill(acting, own, checker.solved(solution)).await;
+        let place = crate::holes::place_of(at.index, at.node);
+        let own = crate::holes::told(acting, (of, place), (inside, type_), world).await?;
         let type_value = value_at(checker.asked_at(inside, type_), type_, checker).await?;
         inside = checker.scope_bound(inside, type_value, binder.mark);
         let local = Local::Value {

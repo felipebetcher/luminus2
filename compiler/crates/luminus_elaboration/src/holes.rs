@@ -437,7 +437,7 @@ pub(crate) fn made_under<'w, 'b>(
 /// the type of `of`, at `place`: what a scope keeps of a variable's type
 /// and a join point mentions again under a renaming (`forms/joins.rs`),
 /// where the term is a node's hole, which stands only where it is
-/// mentioned in place.
+/// mentioned in place, or a binder of a loop's telescope.
 #[waits]
 pub(crate) fn told<'w, 'b>(
     acting: Acting,
