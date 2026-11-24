@@ -970,7 +970,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             },
             Head::Global(global, instance) => match self.computed(global, instance, spine).await? {
                 Some(computed) => Some(computed),
-                None => self.call_opened(global, instance, spine).await?,
+                None => self.call_opened(global, instance, spine, false).await?,
             },
             Head::Cast(cast) => self.cast_opened(cast, spine).await?,
             Head::Join(statement) => self.join_opened(statement, spine).await?,
