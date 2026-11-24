@@ -1529,7 +1529,19 @@ The mechanism, one for every form above:
     now stop there with `Mismatch` (`Access(at, v)`, `Access(at, [1, 2,
     3])`). So does a word where a `Natural` or an `Integer` is expected
     (`length = function (count: u64) -> Natural { count }`): its view at
-    the fit.
+    the fit. 21 definitions of the measure at fcf447ed stop at
+    `.Initialized` alone. The mechanism they need, not written yet: a
+    node of a type of its own (a name, a call) read where a value goes
+    is filled by a rule that makes a hole for the node, infers its type,
+    and reads the head of the type expected with `Final`. Where that head
+    plays `Content` and the node's own type does not, it writes
+    `.Initialized` of the node; where it plays the `Natural` or the
+    `Integer` and the node is a word, its view; anywhere else the node.
+    The node's own type may be what tells the head expected, so the rule
+    also posts an item of the last stage that requires the type expected
+    to be the node's own: at a barrier where nothing else told the head,
+    no coercion. It costs a hole for each such node, and nothing reads
+    absence.
   - The engine names a hole by its description under its maker, and a
     binder a call leaves out is described by the node and the binder's
     number. Two calls a form writes for one node, each leaving a binder
