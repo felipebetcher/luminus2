@@ -13,7 +13,13 @@
    - A step of `MakeHole`, `MakeDecided`, `Post` or `Ask` keeps every item
      of the state but its task, and no two groups of one name
      (`grows_of_kept`): an edit keeps the group's name and items, and a
-     round's group is fresh (`opened_fresh`). *)
+     round's group is fresh (`opened_fresh`).
+   - A read by `AtLeast`, `FinalValue` or `Bound` the less information
+     answers, the more answers: each layer of the less is covered in the
+     more, the more is clash-free so `held` is the join of its layers
+     (`fold_above`, `fold_below`), and a decision is covered by one that
+     names the same hole (`decided_names`). It rests on two facts of
+     chains (`chains_nest`, `chains_rise`), taken as hypotheses. *)
 From Stdlib Require Import List Bool PeanoNat.
 From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations.
 Import ListNotations.
@@ -609,3 +615,356 @@ Proof.
     unfold items_of in Hr |- *; simpl in *. rewrite !in_app_iff in *; simpl in *. rewrite ?in_app_iff in *. simpl in *. rewrite ?in_app_iff in *. tauto.
 Qed.
 End Grows.
+
+(* ------------------------------------------------------------ the reads rise *)
+
+Section Order.
+Variable L : language.
+Hypothesis Hl : laws L.
+
+(* [a] is at most [b] in the lattice of [f]. *)
+Definition le f a b := join L f a b = Some b.
+
+Lemma le_refl f a : le f a a.
+Proof. destruct Hl as ((_ & _ & _ & _ & Hi & _) & _). apply Hi. Qed.
+
+Lemma le_trans f a b c : le f a b -> le f b c -> le f a c.
+Proof.
+  destruct Hl as ((_ & _ & _ & _ & _ & _ & Ha & _) & _). unfold le; intros Hab Hbc.
+  specialize (Ha f a b c). rewrite Hab, Hbc in Ha. now rewrite <- Ha.
+Qed.
+
+(* A join is above both, and below every bound of both. *)
+Lemma join_bound f a b w : le f a w -> le f b w -> exists u, join L f a b = Some u /\ le f a u /\ le f b u /\ le f u w.
+Proof.
+  destruct Hl as ((_ & _ & _ & _ & Hi & Hc & Ha & _) & _). unfold le; intros Haw Hbw.
+  pose proof (Ha f a b w) as E. rewrite Hbw, Haw in E.
+  destruct (join L f a b) as [u|] eqn:Hu; [|discriminate].
+  exists u. split; [reflexivity|]. split; [|split; [|exact E]].
+  - pose proof (Ha f a a b) as E2. rewrite Hi, Hu in E2. now rewrite E2.
+  - pose proof (Ha f a b b) as E2. rewrite Hu, Hi, Hu in E2. now rewrite Hc, E2.
+Qed.
+
+(* What a fold of `held` gives: below every bound of the layers it reads. *)
+Definition layer_value s f x := assoc fact_eqb (layer_facts s x) f.
+Definition fold_held s f (C : list (list nat)) : option told :=
+  fold_right (fun h acc =>
+                match assoc fact_eqb (layer_facts s h) f, acc with
+                | Some v, Some w => Some (joined L f w v)
+                | Some v, None => Some v
+                | None, _ => acc
+                end) None C.
+
+Lemma held_fold s g f : held L s g f = fold_held s f (chain s g).
+Proof. reflexivity. Qed.
+
+Lemma fold_below s f C W :
+  (forall x v, In x C -> layer_value s f x = Some v -> le f (holds v) W) -> forall r, fold_held s f C = Some r -> le f (holds r) W.
+Proof.
+  induction C as [|x C IH]; cbn; [discriminate|]. intros Hb r.
+  pose proof (fun v => Hb x v (or_introl eq_refl)) as Hx. unfold layer_value in Hx.
+  destruct (assoc fact_eqb (layer_facts s x) f) as [v|] eqn:E; fold (fold_held s f C);
+    [destruct (fold_held s f C) as [w|] eqn:F|].
+  - intros H; injection H as <-. pose proof (IH (fun y u Hy => Hb y u (or_intror Hy)) w eq_refl) as Hw.
+    destruct (join_bound f (holds w) (holds v) W Hw (Hx v eq_refl)) as (u & Hu & _ & _ & Huw).
+    unfold joined; rewrite Hu; exact Huw.
+  - intros H; injection H as <-. exact (Hx v eq_refl).
+  - apply IH. intros y u Hy; apply Hb; now right.
+Qed.
+
+(* With a bound of every layer, the fold is defined where a layer holds a
+   value, and above each. *)
+Lemma fold_above s f C w0 :
+  (forall x v, In x C -> layer_value s f x = Some v -> le f (holds v) w0) ->
+  forall x v, In x C -> layer_value s f x = Some v -> exists r, fold_held s f C = Some r /\ le f (holds v) (holds r) /\ le f (holds r) w0.
+Proof.
+  induction C as [|y C IH]; cbn; [contradiction|]. intros Hb x v Hx Hv.
+  pose proof (fun u => Hb y u (or_introl eq_refl)) as Hy. unfold layer_value in Hy.
+  assert (HC : forall z u, In z C -> layer_value s f z = Some u -> le f (holds u) w0) by (intros z u Hz Hu; apply (Hb z u); [right; exact Hz|exact Hu]).
+  fold (fold_held s f C).
+  destruct (assoc fact_eqb (layer_facts s y) f) as [a|] eqn:E.
+  - destruct (fold_held s f C) as [w|] eqn:F.
+    + assert (Hw : le f (holds w) w0) by (exact (fold_below s f C w0 HC w F)).
+      destruct (join_bound f (holds w) (holds a) w0 Hw (Hy a eq_refl)) as (u & Hu & Hwu & Hau & Huw).
+      exists (joined L f w a). unfold joined; rewrite Hu; cbn. split; [reflexivity|]. split; [|exact Huw].
+      destruct Hx as [<-|Hx].
+      * unfold layer_value in Hv; rewrite E in Hv; injection Hv as <-; exact Hau.
+      * destruct (IH HC x v Hx Hv) as (r & Hr & Hvr & _). assert (Er : r = w) by (unfold fold_held in *; congruence); subst r.
+        exact (le_trans _ _ _ _ Hvr Hwu).
+    + exists a. split; [reflexivity|]. split; [|exact (Hy a eq_refl)].
+      destruct Hx as [<-|Hx].
+      * unfold layer_value in Hv; rewrite E in Hv; injection Hv as <-; apply le_refl.
+      * destruct (IH HC x v Hx Hv) as (r & Hr & _). unfold fold_held in *; congruence.
+  - destruct Hx as [<-|Hx]; [unfold layer_value in Hv; rewrite E in Hv; discriminate|].
+    exact (IH HC x v Hx Hv).
+Qed.
+End Order.
+
+Lemma in_picks {A} (p : item -> option A) I a : In a (picks p I) -> exists i, In i I /\ p i = Some a.
+Proof.
+  unfold picks; intros H. apply in_flat_map in H as (i & Hi & H).
+  destruct (p i) eqn:E; [|contradiction]. destruct H as [<-|[]]. eauto.
+Qed.
+
+Lemma fact_eqb_true a b : fact_eqb a b = true -> a = b.
+Proof. destruct a, b; cbn; intros H; apply Nat.eqb_eq in H; now subst. Qed.
+
+Lemma assoc_in {B} f (l : list (fact * B)) v : assoc fact_eqb l f = Some v -> In (f, v) l.
+Proof.
+  induction l as [|[f' v'] l IH]; cbn; [discriminate|].
+  destruct (fact_eqb f f') eqn:E; [intros H; injection H as <-; apply fact_eqb_true in E; subst; now left|].
+  intros H; right; auto.
+Qed.
+
+(* The group a well-formed... information holds under a name, by its items. *)
+Lemma found_from_items I x h :
+  find_group (state_of I) x = Some h -> exists u k a, In (IGroup x u k a) I /\ h = group_from I x u k a.
+Proof.
+  unfold find_group; intros F. pose proof (find_some _ _ F) as [Hh E].
+  change (groups (state_of I)) with (picks (fun i => match i with IGroup g up k a => Some (group_from I g up k a) | _ => None end) I) in Hh.
+  apply in_picks in Hh as (i & Hi & Hp). destruct i; try discriminate. injection Hp as <-.
+  cbn in E. apply same_path_true in E. subst. eauto.
+Qed.
+
+Section Rises.
+Variable L : language.
+
+Lemma layer_from_items I ts x f v :
+  layer_value (with_tasks (state_of I) ts) f x = Some v -> In (IFact x f v) I.
+Proof.
+  unfold layer_value, layer_facts. change (find_group (with_tasks (state_of I) ts) x) with (find_group (state_of I) x).
+  destruct (find_group (state_of I) x) as [h|] eqn:F; [|discriminate].
+  destruct (found_from_items I x h F) as (u & k & a & _ & ->).
+  intros H. apply assoc_in in H. rewrite group_from_picks in H. cbn in H.
+  apply in_picks in H as (i & Hi & Hp). destruct i; try discriminate. cbn in Hp.
+  destruct (same_path x g) eqn:E; [|discriminate]. injection Hp as -> ->. apply same_path_true in E; now subst.
+Qed.
+
+Lemma held_groups s1 s2 g f : groups s1 = groups s2 -> held L s1 g f = held L s2 g f.
+Proof. intros G; unfold held; rewrite (chain_groups _ _ _ G). destruct s1, s2; cbn in G; subst; reflexivity. Qed.
+
+Lemma conflicting_groups s1 s2 g x : groups s1 = groups s2 -> conflicting_in s1 g x = conflicting_in s2 g x.
+Proof. intros G; unfold conflicting_in; rewrite (chain_groups _ _ _ G). destruct s1, s2; cbn in G; subst; reflexivity. Qed.
+
+Lemma clash_free_groups s1 s2 : groups s1 = groups s2 -> clash_free L s1 -> clash_free L s2.
+Proof.
+  intros G Hc g f Hf. rewrite <- (failed_at_of_groups _ _ _ G) in Hf. destruct (Hc g f Hf) as (w & Hw).
+  exists w. intros x v Hx Hv. apply (Hw x v); [now rewrite (chain_groups _ _ _ G)|].
+  unfold layer_facts, find_group in *; now rewrite G.
+Qed.
+
+Lemma fold_some s f C r : fold_held L s f C = Some r -> exists x v, In x C /\ layer_value s f x = Some v.
+Proof.
+  induction C as [|x C IH]; cbn; [discriminate|]. unfold layer_value.
+  destruct (assoc fact_eqb (layer_facts s x) f) as [v|] eqn:E; [intros _; exists x, v; auto|].
+  intros H. destruct (IH H) as (y & u & Hy & Hu). exists y, u; auto.
+Qed.
+
+(* A group failed on a chain inside [g]'s fails [g]. *)
+Lemma failed_inside s g x : (forall z, In z (chain s x) -> In z (chain s g)) -> failed_at s x = true -> failed_at s g = true.
+Proof.
+  unfold failed_at; intros Hsub H. apply existsb_exists in H as (z & Hz & E). apply existsb_exists. exists z; auto.
+Qed.
+
+(* What the proofs of the reads take of chains, in a well-formed state and
+   between two: a chain read from a group on [g]'s chain stays on [g]'s
+   chain; and [g]'s chain in the less information is on its chain in the
+   more. *)
+Definition chains_nest : Prop :=
+  forall s g x z, wf L s -> In x (chain s g) -> In z (chain s x) -> In z (chain s g).
+Definition chains_rise : Prop :=
+  forall I J t, (forall j, In j I -> covered L (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
+    wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) ->
+    forall x, In x (chain (with_tasks (state_of I) [t]) (group_of t)) -> In x (chain (with_tasks (state_of J) [t]) (group_of t)).
+
+Section Held.
+Hypothesis Hl : laws L.
+Hypothesis Hnest : chains_nest.
+Hypothesis Hrise : chains_rise.
+Variables (I J : list item) (t : task).
+Let SI := with_tasks (state_of I) [t].
+Let SJ := with_tasks (state_of J) [t].
+Hypothesis Hcov : forall j, In j I -> covered L (state_of J) j.
+Hypothesis Hf : failed_at (state_of J) (group_of t) = false.
+Hypothesis WI : wf L SI.
+Hypothesis WJ : wf L SJ.
+Hypothesis Hq : quiet L (state_of J).
+
+Lemma groups_SJ : groups SJ = groups (state_of J). Proof. reflexivity. Qed.
+
+(* What the less information's view holds of a fact, the more holds as
+   high. *)
+Lemma held_rises f w : held L SI (group_of t) f = Some w -> exists R, held L SJ (group_of t) f = Some R /\ le L f (holds w) (holds R).
+Proof.
+  intros Hw. set (g := group_of t).
+  assert (HfJ : failed_at SJ g = false) by (rewrite (failed_at_of_groups _ _ _ groups_SJ); exact Hf).
+  destruct (clash_free_groups _ _ (eq_sym groups_SJ) (proj2 Hq) g f HfJ) as (w0 & Hw0).
+  assert (Hb : forall x v, In x (chain SJ g) -> layer_value SJ f x = Some v -> le L f (holds v) w0) by exact Hw0.
+  (* each layer of the less is below a value the more holds on its chain *)
+  assert (Hlayer : forall x a, In x (chain SI g) -> layer_value SI f x = Some a ->
+            exists r, fold_held L SJ f (chain SJ x) = Some r /\ le L f (holds a) (holds r) /\ In x (chain SJ g)).
+  { intros x a Hx Ha. pose proof (Hrise I J t Hcov Hf WI WJ x Hx) as HxJ.
+    pose proof (layer_from_items I [t] x f a Ha) as Hi.
+    destruct (Hcov _ Hi) as [(g' & E & Hg')|(r & Hr & Hle)].
+    - cbn in E; injection E as <-. exfalso.
+      rewrite <- (failed_at_of_groups _ _ _ groups_SJ) in Hg'.
+      rewrite (failed_inside SJ g x (fun z Hz => Hnest SJ g x z WJ HxJ Hz) Hg') in HfJ. discriminate.
+    - exists r. rewrite (held_groups _ SJ _ _ (eq_sym groups_SJ)) in Hr. split; [exact Hr|]. split; [exact Hle|exact HxJ]. }
+  destruct (fold_some SI f (chain SI g) w Hw) as (x0 & a0 & Hx0 & Ha0).
+  destruct (Hlayer x0 a0 Hx0 Ha0) as (r0 & Hr0 & _ & Hx0J).
+  destruct (fold_some SJ f (chain SJ x0) r0 Hr0) as (y0 & b0 & Hy0 & Hb0).
+  assert (Hy0g : In y0 (chain SJ g)) by exact (Hnest SJ g x0 y0 WJ Hx0J Hy0).
+  destruct (fold_above L Hl SJ f (chain SJ g) w0 Hb y0 b0 Hy0g Hb0) as (R & HR & _ & _).
+  (* every layer of the more's chain is below R *)
+  assert (HRb : forall y b, In y (chain SJ g) -> layer_value SJ f y = Some b -> le L f (holds b) (holds R)).
+  { intros y b Hy Hyb. destruct (fold_above L Hl SJ f (chain SJ g) w0 Hb y b Hy Hyb) as (R' & HR' & Hle & _).
+    unfold fold_held in *; rewrite HR in HR'; injection HR' as <-; exact Hle. }
+  exists R. split; [exact HR|].
+  apply (fold_below L Hl SI f (chain SI g)); [|exact Hw].
+  intros x a Hx Ha. destruct (Hlayer x a Hx Ha) as (r & Hr & Har & HxJ).
+  apply (le_trans L Hl _ _ (holds r)); [exact Har|].
+  apply (fold_below L Hl SJ f (chain SJ x)); [|exact Hr].
+  intros y b Hy Hyb. apply (HRb y b); [exact (Hnest SJ g x y WJ HxJ Hy)|exact Hyb].
+Qed.
+
+Lemma picks_in {A} (p : item -> option A) l i a : In i l -> p i = Some a -> In a (picks p l).
+Proof. intros Hi Hp. unfold picks. apply in_flat_map. exists i. split; [exact Hi|rewrite Hp; now left]. Qed.
+
+Lemma verdict_in_items s b r : In (IVerdict b r) (items_of s) -> In (b, r) (verdicts s).
+Proof.
+  intros H. pose proof (picks_in (fun i => match i with IVerdict b r => Some (b, r) | _ => None end) _ _ (b, r) H eq_refl) as P.
+  unfold items_of in P. rewrite !picks_app, picks_flat_map, !picks_map in P.
+  rewrite (flat_map_none (fun h => picks _ (group_items h))) in P by (intros; now rewrite picks_no_group).
+  cbn in P. rewrite ?flat_map_nil in P. rewrite flat_map_one in P by (intros []; reflexivity). cbn in P. now rewrite app_nil_r in P.
+Qed.
+
+Lemma gone_rises b : gone SI b = true -> gone SJ b = true.
+Proof.
+  unfold gone; intros H. apply existsb_exists in H as ([b' r] & He & E). apply existsb_exists. exists (b', r). split; [|exact E].
+  change (verdicts SI) with (picks (fun i => match i with IVerdict b r => Some (b, r) | _ => None end) I) in He.
+  apply in_picks in He as (i & Hi & Hp). destruct i; try discriminate. injection Hp as -> ->.
+  destruct (Hcov _ Hi) as [(g & E' & _)|Hin]; [discriminate|].
+  exact (verdict_in_items _ _ _ Hin).
+Qed.
+
+(* A fact the less information's task sees, the more sees as high. *)
+Lemma seen_rises f w : seen L SI t f = Some w -> exists R, seen L SJ t f = Some R /\ le L f (holds w) (holds R).
+Proof.
+  unfold seen. destruct (block_eqb (owner L f) (works_for t)) eqn:B; [rewrite !orb_true_l; apply held_rises|].
+  rewrite !orb_false_l. destruct (gone SI (owner L f)) eqn:G; [|intros H; discriminate H].
+  rewrite (gone_rises _ G). apply held_rises.
+Qed.
+
+Lemma conflicting_SJ g x : conflicting_in SJ g x = false.
+Proof. rewrite (conflicting_groups SJ (state_of J)) by reflexivity. apply (proj1 Hq). Qed.
+
+Lemma failed_SJ : failed_at SJ (group_of t) = false.
+Proof. rewrite (failed_at_of_groups SJ (state_of J)) by reflexivity. exact Hf. Qed.
+End Held.
+
+Lemma value_eqb_eq a b : value_eqb a b = true -> a = b.
+Proof. destruct a, b; cbn; intros H; apply Nat.eqb_eq in H; now subst. Qed.
+Lemma value_eqb_same a : value_eqb a a = true.
+Proof. destruct a; cbn; apply Nat.eqb_refl. Qed.
+
+Lemma equality_from_items I ts x e :
+  In e (layer_equations (with_tasks (state_of I) ts) x) -> In (IEquality x e) I.
+Proof.
+  unfold layer_equations. change (find_group (with_tasks (state_of I) ts) x) with (find_group (state_of I) x).
+  destruct (find_group (state_of I) x) as [h|] eqn:F; [|intros []].
+  destruct (found_from_items I x h F) as (u & k & a & _ & ->).
+  intros H. rewrite group_from_picks in H. cbn in H.
+  apply in_picks in H as (i & Hi & Hp). destruct i; try discriminate. cbn in Hp.
+  destruct (same_path x g) eqn:E; [|discriminate]. injection Hp as ->. apply same_path_true in E; now subst.
+Qed.
+
+Lemma is_side_names X Y e' : is_side L Y e' = Some (of_hole L X) -> is_side L X e' <> None.
+Proof.
+  unfold is_side. destruct (value_eqb (one e') (of_hole L Y)) eqn:E1.
+  - intros H; injection H as H. destruct (value_eqb (one e') (of_hole L X)); [congruence|]. rewrite H, value_eqb_same; congruence.
+  - destruct (value_eqb (other e') (of_hole L Y)); [|discriminate]. intros H; injection H as H.
+    rewrite H, value_eqb_same. congruence.
+Qed.
+
+(* A decision of [X] the less holds is covered by one of a side its
+   equality names, which names [X] too. *)
+Lemma decided_names X e w Y v e' : laws L -> is_side L X e = Some w -> decided_side L e = Some (Y, v) ->
+  is_side L Y e' = Some v -> is_side L X e' <> None.
+Proof.
+  intros ((Hh & _ & Hv & _) & _) He Hd He'.
+  unfold is_side in He. unfold decided_side in Hd.
+  destruct (value_eqb (one e) (of_hole L X)) eqn:E1.
+  - apply value_eqb_eq in E1. rewrite E1, Hh in Hd. injection Hd as <- <-. rewrite He'. congruence.
+  - destruct (value_eqb (other e) (of_hole L X)) eqn:E2; [|discriminate]. apply value_eqb_eq in E2.
+    destruct (shape_of L (one e)) eqn:S1.
+    all: try (rewrite E2, Hh in Hd; injection Hd as <- <-; rewrite He'; congruence).
+    injection Hd as <- <-. rewrite E2 in He'. now apply (is_side_names X x e').
+Qed.
+
+Theorem rises_bound_from_chains : chains_nest -> chains_rise -> rises L (fun p => exists x k, p = Bound x k).
+Proof.
+  intros Hn Hr I J t s' Hl (x & k & Hp) Hcov Hf WI WJ Hq _ Hs.
+  pose proof (failed_SJ J t Hf) as HfJ.
+  unfold step_task in Hs |- *. cbv zeta in Hs |- *. rewrite HfJ.
+  set (SI := with_tasks (state_of I) [t]) in *. set (SJ := with_tasks (state_of J) [t]) in *.
+  set (g := group_of t) in *.
+  match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end.
+  rewrite Hp in Hs |- *. unfold read in Hs |- *. rewrite Hp in Hs |- *.
+  match type of Hs with context [decision_of L ?a ?b ?c] => destruct (decision_of L a b c) as [w|] eqn:Hw; [|discriminate Hs] end.
+  unfold decision_of in Hw.
+  match type of Hw with context [find ?P (store_at ?a ?b)] => destruct (find P (store_at a b)) as [e|] eqn:F; [|discriminate Hw] end. apply find_some in F as [He Pe].
+  apply andb_true_iff in Pe as [Br _].
+  unfold store_at in He. apply in_flat_map in He as (y & Hy & He).
+  pose proof (Hr I J t Hcov Hf WI WJ y Hy) as HyJ.
+  destruct (Hcov _ (equality_from_items I [t] y e He)) as [(g' & E & Hg')|Hc].
+  { cbn in E; injection E as <-. exfalso.
+    rewrite <- (failed_at_of_groups SJ (state_of J) _ eq_refl) in Hg'.
+    rewrite (failed_inside SJ g y (fun z Hz => Hn SJ g y z WJ HyJ Hz) Hg') in HfJ. discriminate. }
+  rewrite Br in Hc. destruct (decided_side L e) as [[Y v]|] eqn:D.
+  2:{ exfalso. unfold decided_side, is_side in *. pose proof Hl as ((Hh & _) & _).
+      destruct (value_eqb (one e) (of_hole L (decided_hole x))) eqn:E1; [apply value_eqb_eq in E1; rewrite E1, Hh in D; discriminate D|].
+      destruct (value_eqb (other e) (of_hole L (decided_hole x))) eqn:E2; [|congruence].
+      apply value_eqb_eq in E2; rewrite E2, Hh in D. destruct (shape_of L (one e)); discriminate D. }
+  unfold decision_of in Hc. rewrite (store_at_groups (state_of J) SJ _ eq_refl) in Hc.
+  match type of Hc with context [find ?P (store_at ?a ?b)] => destruct (find P (store_at a b)) as [e'|] eqn:F'; [|discriminate Hc] end. apply find_some in F' as [He' Pe'].
+  apply andb_true_iff in Pe' as [Br' _].
+  pose proof (decided_names (decided_hole x) e w Y v e' Hl Hw D Hc) as Hn'.
+  assert (Hin : In e' (store_at SJ g)).
+  { unfold store_at in *. apply in_flat_map in He' as (z & Hz & He'). apply in_flat_map. exists z. split; [|exact He'].
+    exact (Hn SJ g y z WJ HyJ Hz). }
+  unfold decision_of. match goal with |- context [find ?P (store_at ?a ?b)] => destruct (find P (store_at a b)) as [e''|] eqn:F'' end.
+  - apply find_some in F'' as [_ P'']. apply andb_true_iff in P'' as [_ P''].
+    destruct (is_side L (decided_hole x) e''); [eexists; reflexivity|discriminate].
+  - exfalso. pose proof (find_none _ _ F'' e' Hin) as P. cbn in P. rewrite Br' in P.
+    destruct (is_side L (decided_hole x) e'); [discriminate|contradiction].
+Qed.
+
+Theorem rises_at_least_from_chains : chains_nest -> chains_rise -> rises L (fun p => exists f v k, p = AtLeast f v k).
+Proof.
+  intros Hn Hr I J t s' Hl (f & v & k & Hp) Hcov Hf WI WJ Hq _ Hs.
+  unfold step_task in Hs |- *. rewrite (failed_SJ J t Hf).
+  match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
+  unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ J t Hq).
+  match type of Hs with context [conflicting_in ?a ?b ?c] => destruct (conflicting_in a b c); [discriminate Hs|] end.
+  match type of Hs with context [seen L ?a t f] => destruct (seen L a t f) as [w|] eqn:Hw; [|discriminate Hs] end.
+  destruct (join L f v (holds w)) as [u|] eqn:Hu; [|discriminate Hs].
+  destruct (value_eqb u (holds w)) eqn:E; [|discriminate Hs]. apply value_eqb_eq in E; subst u.
+  destruct (seen_rises Hl Hn Hr I J t Hcov Hf WI WJ Hq f w Hw) as (R & HR & Hle).
+  rewrite HR. pose proof (le_trans L Hl f v (holds w) (holds R) Hu Hle) as Hv. unfold le in Hv.
+  rewrite Hv, value_eqb_same. eexists; reflexivity.
+Qed.
+
+Theorem rises_final_value_from_chains : chains_nest -> chains_rise -> rises L (fun p => exists f k, p = FinalValue f k).
+Proof.
+  intros Hn Hr I J t s' Hl (f & k & Hp) Hcov Hf WI WJ Hq _ Hs.
+  pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & Hfin & _) & _).
+  unfold step_task in Hs |- *. rewrite (failed_SJ J t Hf).
+  match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
+  unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ J t Hq).
+  match type of Hs with context [conflicting_in ?a ?b ?c] => destruct (conflicting_in a b c); [discriminate Hs|] end.
+  match type of Hs with context [seen L ?a t f] => destruct (seen L a t f) as [w|] eqn:Hw; [|discriminate Hs] end.
+  destruct (is_final L f (holds w)) eqn:F; [|discriminate Hs].
+  destruct (seen_rises Hl Hn Hr I J t Hcov Hf WI WJ Hq f w Hw) as (R & HR & Hle).
+  rewrite HR. unfold le in Hle. rewrite (Hfin f (holds w) (holds R) (holds R) F Hle), F. eexists; reflexivity.
+Qed.
+End Rises.

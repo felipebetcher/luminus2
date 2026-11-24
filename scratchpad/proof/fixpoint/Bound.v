@@ -14,4 +14,6 @@ Theorem grows_bound_holds : ends_grow L -> grows_bound.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; right. Qed.
 Theorem sound_bound_holds : sound_bound.
 Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now right; right. Qed.
+Theorem rises_bound_holds : chains_nest L -> chains_rise L -> rises_bound.
+Proof. apply rises_bound_from_chains. Qed.
 End Bound.

@@ -14,4 +14,6 @@ Theorem grows_final_value_holds : ends_grow L -> grows_final_value.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; left. Qed.
 Theorem sound_final_value_holds : sound_final_value.
 Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now right; left. Qed.
+Theorem rises_final_value_holds : chains_nest L -> chains_rise L -> rises_final_value.
+Proof. apply rises_final_value_from_chains. Qed.
 End FinalValue.
