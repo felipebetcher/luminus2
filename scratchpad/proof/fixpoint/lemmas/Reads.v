@@ -1613,7 +1613,7 @@ End Classes.
 (* What `heads_in` adds of a value. *)
 Definition head_step (acc : list (head * nat)) (v : value) : list (head * nat) :=
   match shape_of L v with
-  | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h) acc then acc else acc ++ [(h, length ps)]
+  | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc then acc else acc ++ [(h, length ps)]
   | _ => acc
   end.
 

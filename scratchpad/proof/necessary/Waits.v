@@ -21,7 +21,8 @@ Variable L : language.
 
 Definition head_step (acc : list (head * nat)) (v : value) : list (head * nat) :=
   match shape_of L v with
-  | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h) acc then acc else acc ++ [(h, length ps)]
+  | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc
+                     then acc else acc ++ [(h, length ps)]
   | _ => acc
   end.
 
@@ -34,72 +35,75 @@ Proof. destruct a, b; cbn; intros H; apply Nat.eqb_eq in H; now subst. Qed.
 Lemma head_eqb_refl a : head_eqb a a = true.
 Proof. destruct a; apply Nat.eqb_refl. Qed.
 
+(* A head with its number of parts, as the values of a list have them. *)
+Definition heads_of_values (vs : list value) (e : head * nat) : Prop :=
+  exists v ps, In v vs /\ shape_of L v = HeadOver (fst e) ps /\ snd e = length ps.
+
 (* What the fold holds came from the start or from a value of the list. *)
-Lemma heads_fold_from vs acc h n :
-  In (h, n) (fold_left head_step vs acc) ->
-  In (h, n) acc \/ exists v ps, In v vs /\ shape_of L v = HeadOver h ps /\ n = length ps.
+Lemma heads_fold_from vs acc e :
+  In e (fold_left head_step vs acc) -> In e acc \/ heads_of_values vs e.
 Proof.
   revert acc. induction vs as [|v vs IH]; intros acc H; [now left|].
   cbn in H. destruct (IH _ H) as [K|(w & ps & Hw & Hs & Hn)].
   - unfold head_step in K. destruct (shape_of L v) as [x|k ps| |] eqn:Hs; try now left.
     destruct (existsb _ acc); [now left|].
-    apply in_app_or in K as [K|[K|[]]]; [now left|]. injection K as <- <-.
+    apply in_app_or in K as [K|[K|[]]]; [now left|]. subst e.
     right. exists v, ps. repeat split; [now left|exact Hs].
   - right. exists w, ps. repeat split; [now right|exact Hs|exact Hn].
 Qed.
 
 (* Every head of the list, or of the start, is in the fold. *)
-Lemma heads_fold_has vs acc h :
-  ((exists n, In (h, n) acc) \/ exists v ps, In v vs /\ shape_of L v = HeadOver h ps) ->
-  exists n, In (h, n) (fold_left head_step vs acc).
+Lemma heads_fold_has vs acc e : In e acc \/ heads_of_values vs e -> In e (fold_left head_step vs acc).
 Proof.
   revert acc. induction vs as [|v vs IH]; intros acc H.
   - destruct H as [H|(v & ps & [] & _)]. exact H.
-  - cbn. apply IH. destruct H as [(n & Hn)|(w & ps & [<-|Hw] & Hs)].
-    + left. exists n. unfold head_step. destruct (shape_of L v); try exact Hn.
+  - cbn. apply IH. destruct H as [Hn|(w & ps & [<-|Hw] & Hs & Hn)].
+    + left. unfold head_step. destruct (shape_of L v); try exact Hn.
       destruct (existsb _ acc); [exact Hn|apply in_or_app; now left].
-    + left. unfold head_step. rewrite Hs.
-      destruct (existsb (fun e => head_eqb (fst e) h) acc) eqn:E.
-      * apply existsb_exists in E as ([k m] & Hk & E). cbn in E. apply head_eqb_true in E as ->. now exists m.
-      * exists (length ps). apply in_or_app. right. now left.
+    + left. unfold head_step. destruct e as [h n]. cbn [fst snd] in Hs, Hn. subst n. rewrite Hs.
+      destruct (existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc) eqn:E.
+      * apply existsb_exists in E as ([k m] & Hk & E). apply andb_prop in E as [E1 E2]. cbn in E1, E2.
+        apply head_eqb_true in E1 as ->. apply Nat.eqb_eq in E2 as ->. exact Hk.
+      * apply in_or_app. right. now left.
     + right. now exists w, ps.
 Qed.
 
-(* Each head once. *)
-Lemma heads_fold_apart vs acc : NoDup (map fst acc) -> NoDup (map fst (fold_left head_step vs acc)).
+(* Each pair once. *)
+Lemma heads_fold_apart vs acc : NoDup acc -> NoDup (fold_left head_step vs acc).
 Proof.
   revert acc. induction vs as [|v vs IH]; intros acc H; [exact H|]. cbn. apply IH.
   unfold head_step. destruct (shape_of L v) as [|h ps| |]; try exact H.
-  destruct (existsb (fun e => head_eqb (fst e) h) acc) eqn:E; [exact H|].
-  rewrite map_app. cbn. apply NoDup_app; [exact H|constructor; [intros []|constructor]|].
-  intros k Hk [->|[]]. apply in_map_iff in Hk as ([k' m] & Hk & Hin). cbn in Hk. subst k'.
-  assert (existsb (fun e => head_eqb (fst e) k) acc = true) by (apply existsb_exists; exists (k, m); split; [exact Hin|apply head_eqb_refl]).
+  destruct (existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc) eqn:E; [exact H|].
+  apply NoDup_app; [exact H|constructor; [intros []|constructor]|].
+  intros e He [<-|[]].
+  assert (existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc = true)
+    by (apply existsb_exists; exists (h, length ps); split; [exact He|cbn; now rewrite head_eqb_refl, Nat.eqb_refl]).
   congruence.
 Qed.
 
-(* The heads of a list: those of its values, each once. *)
-Definition heads_of_values (vs : list value) (h : head) : Prop := exists v ps, In v vs /\ shape_of L v = HeadOver h ps.
-
-Lemma heads_in_iff vs h : In h (map fst (heads_in L vs)) <-> heads_of_values vs h.
+Lemma heads_in_iff vs e : In e (heads_in L vs) <-> heads_of_values vs e.
 Proof.
   rewrite heads_in_fold. split.
-  - intros H. apply in_map_iff in H as ([k n] & Hk & H). cbn in Hk. subst k.
-    destruct (heads_fold_from _ _ _ _ H) as [[]|(v & ps & Hv & Hs & _)]. now exists v, ps.
-  - intros H. destruct (heads_fold_has vs [] h (or_intror H)) as (n & Hn).
-    apply in_map_iff. now exists (h, n).
+  - intros H. destruct (heads_fold_from _ _ _ H) as [[]|K]. exact K.
+  - intros H. apply heads_fold_has. now right.
 Qed.
 
-Lemma heads_in_apart vs : NoDup (map fst (heads_in L vs)).
+Lemma heads_in_apart vs : NoDup (heads_in L vs).
 Proof. rewrite heads_in_fold. apply heads_fold_apart. constructor. Qed.
 
-(* Two lists of the same values have as many heads. *)
+(* Two lists of the same values hold the same heads. *)
+Lemma heads_in_same vs ws :
+  (forall v, In v vs <-> In v ws) -> forall e, In e (heads_in L vs) <-> In e (heads_in L ws).
+Proof.
+  intros H e. rewrite !heads_in_iff. unfold heads_of_values.
+  split; intros (v & ps & Hv & Hs); exists v, ps; split; try exact Hs; apply H; exact Hv.
+Qed.
+
 Lemma heads_in_same_length vs ws :
   (forall v, In v vs <-> In v ws) -> length (heads_in L vs) = length (heads_in L ws).
 Proof.
-  intros H. rewrite <- (length_map fst (heads_in L vs)), <- (length_map fst (heads_in L ws)).
-  assert (I : forall h, In h (map fst (heads_in L vs)) <-> In h (map fst (heads_in L ws))).
-  { intros h. rewrite !heads_in_iff. unfold heads_of_values. split; intros (v & ps & Hv & Hs); exists v, ps; split; try exact Hs; apply H; exact Hv. }
-  apply Nat.le_antisymm; apply NoDup_incl_length; try apply heads_in_apart; intros h; apply I.
+  intros H. pose proof (heads_in_same vs ws H) as I.
+  apply Nat.le_antisymm; apply NoDup_incl_length; try apply heads_in_apart; intros e; apply I.
 Qed.
 
 Lemma the_head_length vs : the_head L vs = None <-> length (heads_in L vs) <> 1.
@@ -120,11 +124,12 @@ Section Waits.
 Variable L : language.
 
 (* Where a tell of a block's fact is taken stays, while the chain of the
-   group it is told in stays and that group has not failed: the kinds of
-   the groups of a chain do not change in a step, and no try of a block
-   opens around a group that already holds a task. *)
+   group it is told in stays, that group has not failed, and a task of it
+   stays: the kinds of the groups of a chain do not change in a step, and
+   a try opened is inside, never around (TakesTell.v). *)
 Definition takes_tell_stays : Prop :=
-  forall s s2 g f, laws L -> reached L s -> step L s s2 ->
+  forall s s2 g f t, laws L -> reached L s -> step L s s2 ->
+    In t (tasks s) -> In t (tasks s2) -> group_of t = g ->
     failed_at s g = false -> failed_at s2 g = false -> chain s g = chain s2 g ->
     takes_tell L s g f = false -> takes_tell L s2 g f = false.
 
@@ -196,7 +201,7 @@ Proof.
     destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & Hheld & _).
     destruct (takes_tell L s (group_of t) f) eqn:Et.
     + destruct (told_in L s (group_of t) f _); discriminate.
-    + rewrite (Hstays s s2 (group_of t) f Hl Hr Hstep Hf Hf2 Hchain Et).
+    + rewrite (Hstays s s2 (group_of t) f t Hl Hr Hstep (nth_error_In _ _ Hi) (nth_error_In _ _ Hi2) eq_refl Hf Hf2 Hchain Et).
       destruct (negb (block_eqb (owner L f) (works_for t))); [discriminate|].
       destruct (held L s (group_of t) f) as [w|], (held L s2 (group_of t) f) as [w2|]; cbn in Hheld; try discriminate.
       * injection Hheld as Hw. rewrite <- Hw. destruct (join L f (holds w) v); [|discriminate].
