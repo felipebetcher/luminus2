@@ -567,7 +567,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// Whether `value`, with definitions folded, names the variable at
     /// `level`: nothing is opened.
     #[waits]
-    pub(crate) fn names_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
+    pub fn names_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
         self.names_variable_at(value, level).await
     }
 

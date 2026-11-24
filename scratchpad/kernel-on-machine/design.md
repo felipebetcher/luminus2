@@ -2392,6 +2392,56 @@ the source leaves out at a type.
   that checks it. It named it through `luminus_kernel`, which only
   re-exported it.
 
+**Written proofs** (`explore/core-proofs`): the deciders of a decided
+hole that write a proof term, not a certificate.
+- **What waits on them**, measured at 706a39c3: 134 definitions are
+  counted apart as a goal not decided, 85 of them standing today. A log
+  of the decider of today's elaborator that proved each of their holes
+  orders the 85: the arithmetic 28 (with views and ranges 16, fraction
+  laws 11, equations of the closure 4, `depth` facts of function
+  hypotheses 2, a rule with a condition 1, some among several); `Empty`
+  or a contradiction 22, most of them the closure's; `Equal` by the
+  closure 14; cases 14; a judgment read off a type 7; none logged 3.
+- **The closure first** (`closure.rs`): it decides the `Equal` goals,
+  most contradictions and the equations the arithmetic needs from it.
+- **The proof is a term at the hole's scope**, checked by the checker's
+  rules of a call, a projection, a function and a `match`, and not a
+  certificate of steps checked by lookups: injectivity and disjointness
+  are already the rows of `Equal` at constructors, so a checker of steps
+  would state them a second time. The checker gains no rule.
+- **A number is a leaf to the closure**, read through its holes alone and
+  never to its weak head: the language reads a call of an operation of a
+  number as one number to the closure, and the arithmetic reads numbers.
+  Two are one leaf by identity or as one variable.
+- **Any other leaf is one with a leaf before it** that converts at a type
+  that converts, both at their weak heads, as the reading of the
+  arithmetic compares its atoms. A head is its member, at any instance.
+- **A value is written back as it was met**, not at its weak head: a
+  variable a refinement decides is written as the variable, which the
+  walks of `rename.rs` write where they refuse the constructor read
+  under the branch's instance ("a mention under a mention that writes no
+  site").
+- **The hypotheses are walked once**, by the walk the hypothesis stage
+  tries its candidates in (`hypothesis.rs`, `in_scope`).
+- **Found: the checker's weak head of `power_of_two(64 + x)` does not end
+  within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
+  where the reading of the arithmetic, which opens a step at a time and
+  reads a value once, reads it at once. The closure no longer asks it.
+- **Found: the block in work states nothing it reads.** The frame's
+  block has no rules (`Block::rules`), so the checker's world in the core
+  reads no fraction type, no view, no reader of the number of a fixed
+  integer and no rule of computation (`luminus_checker`, `computation.rs`,
+  `Rules::read`). Of the 85, the 23 of fraction laws, views and rules
+  wait on it.
+- **Found: the core's default branch states no exclusion.** The
+  decision tree writes the default branch with no hypothesis
+  (`forms/matches.rs`, `written_up`), where the language gives it, for
+  each constructor with a branch of its own, `function (fields,
+  Equal(e, .C(fields))) -> Empty`, which the checker checks
+  (`taking_apart.rs`, `default_branch`). The closure reads such a
+  hypothesis; the 6 programs of `tests/equality/default_branch.lus` wait
+  on the tree stating it.
+
 ### Moves
 
 A move is a statement the token search writes in front of the statement
