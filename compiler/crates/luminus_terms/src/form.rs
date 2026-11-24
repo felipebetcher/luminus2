@@ -123,7 +123,11 @@ impl PartialOrd for Import {
 
 impl Ord for Import {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        luminus_structures::census::ordered(u64::from(self.0), u64::from(other.0), false)
+        luminus_structures::census::ordered(
+            u64::from(self.0),
+            u64::from(other.0),
+            "luminus_terms::Import",
+        )
     }
 }
 
@@ -154,7 +158,11 @@ impl PartialOrd for Unknown {
 
 impl Ord for Unknown {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        luminus_structures::census::ordered(u64::from(self.0), u64::from(other.0), false)
+        luminus_structures::census::ordered(
+            u64::from(self.0),
+            u64::from(other.0),
+            "luminus_terms::Unknown",
+        )
     }
 }
 

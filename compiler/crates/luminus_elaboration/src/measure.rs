@@ -283,12 +283,14 @@ fn conducted(
     let named = named_in(syntax.names, syntax.program);
     let kinds = kinds_found(&machine);
     let frozen = luminus_structures::census::in_phase(phase, || {
-        luminus_checker::census_store(world.world(), || {
-            freeze(
-                &world,
-                (frame, &bodies(&machine, &world), &kinds, elaborated),
-                order,
-            )
+        luminus_structures::census::in_rule("the measure's freeze", || {
+            luminus_checker::census_store(world.world(), || {
+                freeze(
+                    &world,
+                    (frame, &bodies(&machine, &world), &kinds, elaborated),
+                    order,
+                )
+            })
         })
     });
     let admitted = frozen.as_ref().map(|frozen| {

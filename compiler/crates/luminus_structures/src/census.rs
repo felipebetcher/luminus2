@@ -60,36 +60,69 @@ pub fn mix(word: u64) -> u64 {
     mixed ^ (mixed >> 31)
 }
 
-/// Whether the engine owns `T`: a type of the machine or of the crate
-/// of rules, whose orders are the schedule's and stay as they are.
-pub fn engine_type<T>() -> bool {
-    let name = std::any::type_name::<T>();
-    name.starts_with("luminus_machine::") || name.starts_with("luminus_rules::")
+/// The crate an owner names: a type by its path, a map by the file it
+/// was made in.
+fn crate_of(owner: &str) -> &str {
+    if let Some(at) = owner.find("crates/") {
+        let rest = &owner[at + "crates/".len()..];
+        return rest.split('/').next().unwrap_or(rest);
+    }
+    let path = owner.trim_start_matches(['(', '&', '[']);
+    path.split("::").next().unwrap_or(path)
 }
 
-/// Whether a place in the source is the engine's: in the machine or the
-/// crate of rules.
-pub fn engine_place(place: &std::panic::Location<'_>) -> bool {
-    let file = place.file();
-    file.contains("luminus_machine") || file.contains("luminus_rules")
+/// Whether the engine owns what `owner` names: a type or a map of the
+/// machine or of the crate of rules, whose orders are the schedule's and
+/// stay as they are.
+pub fn engine_owner(owner: &str) -> bool {
+    matches!(crate_of(owner), "luminus_machine" | "luminus_rules")
 }
 
-/// Two handle numbers compared as `LUMINUS_ORDER` says: by the number
-/// where it is off or `natural`, else by a keyed mix of it, then the
-/// number.
-pub fn ordered(left: u64, right: u64, natural: bool) -> std::cmp::Ordering {
+/// Two handle numbers of a type `owner` names compared as
+/// `LUMINUS_ORDER` says: by the number where it is off or the engine owns
+/// the type, else by a keyed mix of it, then the number.
+pub fn ordered(left: u64, right: u64, owner: &'static str) -> std::cmp::Ordering {
     let seed = order_seed();
-    if seed == 0 || natural {
+    if seed == 0 {
+        return left.cmp(&right);
+    }
+    let natural = engine_owner(owner);
+    met("comparison of handles", owner, natural);
+    if natural {
         return left.cmp(&right);
     }
     (mix(seed ^ left), left).cmp(&(mix(seed ^ right), right))
 }
 
+type Met = std::collections::HashMap<(&'static str, &'static str, bool), u64>;
+
+/// How often each knob was met where it is on, by what it met and the
+/// owner, and whether it was left natural.
+fn knobs() -> &'static Mutex<Met> {
+    static KNOBS: OnceLock<Mutex<Met>> = OnceLock::new();
+    KNOBS.get_or_init(|| Mutex::new(Met::new()))
+}
+
+fn met(what: &'static str, owner: &'static str, natural: bool) {
+    if census_on() {
+        *knobs()
+            .lock()
+            .expect("the census is not poisoned")
+            .entry((what, owner, natural))
+            .or_insert(0) += 1;
+    }
+}
+
 /// The places `0..length` of a map in the order `LUMINUS_MAP_ORDER`
 /// iterates them; none where it is off.
-pub(crate) fn map_order(length: usize, natural: bool) -> Option<Vec<u32>> {
+pub(crate) fn map_order(length: usize, made: &'static str) -> Option<Vec<u32>> {
     let seed = map_seed();
-    if seed == 0 || natural || length < 2 {
+    if seed == 0 || length < 2 {
+        return None;
+    }
+    let natural = engine_owner(made);
+    met("walk of a map", made, natural);
+    if natural {
         return None;
     }
     let mut order: Vec<u32> = (0..length as u32).collect();
@@ -392,6 +425,13 @@ pub fn read(kind: &'static str, saw: Saw, rule: Option<&'static str>) {
 pub fn census_lines() -> String {
     let counted = counts().lock().expect("the census is not poisoned");
     let mut lines = String::new();
+    for (&(what, owner, natural), &count) in knobs().lock().expect("not poisoned").iter() {
+        let how = if natural { "left natural" } else { "permuted" };
+        let owned = crate_of(owner);
+        lines.push_str(&format!(
+            "knob\t{owned}\t{owner}\t-\t{what}, {how}\t{count}\n"
+        ));
+    }
     for ((kind, phase, rule, site, outcome), count) in counted.iter() {
         lines.push_str(&format!(
             "{kind}\t{phase}\t{rule}\t{site}\t{outcome}\t{count}\n"

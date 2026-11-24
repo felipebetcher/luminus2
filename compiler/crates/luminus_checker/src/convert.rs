@@ -1825,6 +1825,7 @@ fn branches_read(
 }
 
 /// Whether `value` waits on a hole at its head.
+#[track_caller]
 fn at_hole(reader: Reader<'_, '_>, value: Value) -> bool {
     matches!(
         reader.store().node_as_it_stands(value),

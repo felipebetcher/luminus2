@@ -83,7 +83,7 @@ impl<T> Ord for Id<T> {
         crate::census::ordered(
             u64::from(self.word.get()),
             u64::from(other.word.get()),
-            crate::census::engine_type::<T>(),
+            std::any::type_name::<T>(),
         )
     }
 }

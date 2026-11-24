@@ -806,6 +806,7 @@ impl Store {
     /// The level of the variable `value` is as it stands, with nothing
     /// applied. A variable stays one, so `Some` is settled; `None` is not
     /// where `value` waits on a hole (`Reader::is_variable` reads it).
+    #[track_caller]
     pub fn variable_level(&self, value: Value) -> Option<u32> {
         match self.node_as_it_stands(value) {
             Node::Waits {

@@ -47,9 +47,9 @@ pub struct Map<K, V> {
     entries: Vec<Bucket<K, V>>,
     /// A power of two of slots, or none.
     slots: Vec<u32>,
-    /// Made by the engine: iterated in the order of insertion whatever
-    /// the census draws (`census.rs`).
-    natural: bool,
+    /// The file it was made in: one of the engine's iterates in the order
+    /// of insertion whatever the census draws (`census.rs`).
+    made: &'static str,
 }
 
 fn hash_of<Q: Hash + ?Sized>(key: &Q) -> u64 {
@@ -65,7 +65,7 @@ impl<K, V> Map<K, V> {
         Self {
             entries: Vec::new(),
             slots: Vec::new(),
-            natural: crate::census::engine_place(std::panic::Location::caller()),
+            made: std::panic::Location::caller().file(),
         }
     }
 
@@ -87,7 +87,7 @@ impl<K, V> Map<K, V> {
     pub fn iter(&self) -> Iter<'_, K, V> {
         Iter {
             entries: &self.entries,
-            order: crate::census::map_order(self.entries.len(), self.natural)
+            order: crate::census::map_order(self.entries.len(), self.made)
                 .map(std::sync::Arc::from),
             front: 0,
             back: self.entries.len(),
@@ -97,7 +97,7 @@ impl<K, V> Map<K, V> {
     /// The census (`LUMINUS_MAP_ORDER`): the entries laid in the order
     /// it draws, the table built again, before a walk that changes them.
     fn shuffled(&mut self) {
-        let Some(order) = crate::census::map_order(self.entries.len(), self.natural) else {
+        let Some(order) = crate::census::map_order(self.entries.len(), self.made) else {
             return;
         };
         let mut taken: Vec<Option<Bucket<K, V>>> = self.entries.drain(..).map(Some).collect();
@@ -269,7 +269,7 @@ impl<K: Hash + Eq, V> Map<K, V> {
         let mut map = Self {
             entries: Vec::with_capacity(capacity),
             slots: Vec::new(),
-            natural: crate::census::engine_place(std::panic::Location::caller()),
+            made: std::panic::Location::caller().file(),
         };
         if capacity > 0 {
             map.slots = vec![0; (capacity * 2).next_power_of_two().max(8)];
@@ -559,7 +559,7 @@ impl<K: Clone, V: Clone> Clone for Map<K, V> {
         Self {
             entries: self.entries.clone(),
             slots: self.slots.clone(),
-            natural: self.natural,
+            made: self.made,
         }
     }
 }
