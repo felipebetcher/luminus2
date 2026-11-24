@@ -836,6 +836,25 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "X12. block 0's try reads ?y settled, not proved; block 1 tells its fact 10 = 3 and leaves beside it: 2",
   [ (10, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
     (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))))], Answers 2;
+  "B1. three blocks, each try reads ?y settled, not proved: 2",
+  [ (10, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
+    (11, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
+    (12, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))))], Answers 2;
+  "B2. block 0's try reads ?y settled beside a check that waits on block 1's fact 10 at least 3; block 1 tells it 3 and leaves: 2",
+  [ (10, fixed (try_ (giving 1 [ 20 ] (fun hs -> settled_or (List.hd hs) (fun _ -> retn 1) (retn 2)))));
+    (20, fun _ -> at_least 10 (atom 3) (retn 0));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))))], Answers 2;
+  "B3. block 0's default opens a trial in its frame; block 1 reads ?y settled and tells its fact 10 beside it: Nat",
+  [ (10, fixed (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret)));
+    (50, default (fun a _ _ -> a) nat);
+    (11, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (tell_fact 10 (atom 3) (retn 2))))))], Answers 3;
+  "B4. block 1 tells ?x = List(?x), a cycle refused at its step's end; block 0's try reads ?y settled: 2",
+  [ (10, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
+    (11, fixed (try_ (made 0 [] (fun x -> tell x (lst x) (retn 0)))))], Answers 2;
+  "B5. block 0's try reads ?y settled beside a check that waits on block 1's fact 15, which block 1 tells 1 and 2, a conflict: block 1 refused leaves no value, block 0 refused as stuck",
+  [ (10, fixed (try_ (giving 1 [ 20 ] (fun hs -> settled_or (List.hd hs) (fun _ -> retn 1) (retn 2)))));
+    (20, fun _ -> at_least 15 (atom 1) (retn 0));
+    (11, fixed (try_ (tell_fact 15 (atom 1) (tell_fact 15 (atom 2) (retn 0)))))], Refuses;
   ]
 
 (* ------------------------------------------------------------ random programs *)
@@ -1445,7 +1464,7 @@ let reads_kept s s2 g =
 
 (* A group's decision against every other step of [s]: still ready, and
    the same inside the group. *)
-let decisions_stay settled_stays own_settled_stays decision_stays s next =
+let decisions_stay ?(keep = fun _ _ _ -> ()) settled_stays own_settled_stays decision_stays s next =
     List.iter (fun h ->
         match decision s h.gid with
         | None -> ()
@@ -1453,22 +1472,91 @@ let decisions_stay settled_stays own_settled_stays decision_stays s next =
             let g = h.gid in
             let mine = step_ends language d in
             let mine_print = fingerprint mine in
+            let barrier = own_step language s g = None in
+            if barrier then keep s g mine;
             List.iter (fun s2 ->
-                if s2.faulted = None && fingerprint s2 <> mine_print && find_group s2 g <> None && not (failed_at s2 g) then
+                if s2.faulted = None && fingerprint s2 <> mine_print && find_group s2 g <> None && not (failed_at s2 g) then begin
+                  if barrier && fault_now language s2 = None then
+                    note beside_keeps_reads (reads_kept s s2 g) (fun () ->
+                        Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s; Printf.printf "  beside it:\n"; show_state s2);
                   match decision s2 g with
                   | None -> note (if own_step language s g = None then settled_stays else own_settled_stays) false (fun () ->
                         Printf.printf "  group %s, ready in:\n" (ints g); show_state s; Printf.printf "  not after:\n"; show_state s2)
                   | Some d2 ->
-                      if own_step language s g = None then
-                        note beside_keeps_reads (reads_kept s s2 g) (fun () ->
-                            Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s; Printf.printf "  beside it:\n"; show_state s2);
                       note (if own_step language s g = None then settled_stays else own_settled_stays) true (fun () -> ());
                       note decision_stays (inside_key mine g = inside_key (step_ends language d2) g) (fun () ->
                           Printf.printf "  group %s decides in:\n" (ints g); show_state s; Printf.printf "  otherwise after:\n"; show_state s2;
                           let depends st = List.iter (fun t -> if within st t.group_of g then
                               Printf.printf "    the task at %s rests on %d sources\n" (ints t.name) (List.length t.depends)) st.tasks in
-                          Printf.printf "  decided there:\n"; depends mine; Printf.printf "  decided after:\n"; depends (step_ends language d2)))
+                          Printf.printf "  decided there:\n"; depends mine; Printf.printf "  decided after:\n"; depends (step_ends language d2))
+                end)
               next) s.groups
+
+(* `BREAK=name` breaks the check of that name on purpose, to show it runs
+   and can fail: each mutates what it reads, as named beside it. *)
+let breaking name = Sys.getenv_opt "BREAK" = Some name
+
+(* `decision_reads_kept` (../necessary/BarrierStays.v): a ready barrier, on
+   any state of its program that keeps what its decision read, still
+   decides, and decides alike inside it. Each barrier's decision is kept
+   with its state, and checked once the program has run against every
+   state the program reaches, the steps beside it among them. Broken on
+   purpose, the second decision loses a task inside the barrier, or the
+   barrier's own group. *)
+let decision_reads_kept = tally "decision_reads_kept"
+let barriers : (state * int list * state) list ref = ref []
+let program_states : state list ref = ref []
+let check_decisions_read () =
+  List.iter (fun (s, g, mine) ->
+      List.iter (fun s2 ->
+          if s2 != s && s2.faulted = None && fault_now language s2 = None && find_group s2 g <> None
+             && not (failed_at s2 g) && reads_kept s s2 g then begin
+            let theirs = if ready_barrier language s2 g then Option.map (step_ends language) (decision s2 g) else None in
+            let theirs = if not (breaking "decision_reads_kept") then theirs else Option.map (fun st ->
+                match List.partition (fun t -> within st t.group_of g) st.tasks with
+                | _ :: kept, rest -> { st with tasks = kept @ rest }
+                | [], _ -> { st with groups = List.filter (fun h -> h.gid <> g) st.groups }) theirs in
+            note decision_reads_kept (match theirs with Some t2 -> inside_key mine g = inside_key t2 g | None -> false) (fun () ->
+                Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s;
+                Printf.printf "  in a state that keeps what it read:\n"; show_state s2;
+                match theirs with
+                | Some t2 -> Printf.printf "  decides otherwise:\n"; show_state t2
+                | None -> Printf.printf "  decides nothing\n")
+          end) !program_states) !barriers
+
+(* What a barrier's decision reads stays apart from other blocks', in
+   every state: no task runs in Root; no group of another block lies
+   inside a group's frame; a block that has left holds no group. Broken on
+   purpose: a task moved to Root; a group of block 99 opened inside the
+   first group of a block; a verdict written for the first block that
+   holds a group. *)
+let block_of_kind = function OfBlock b | Try b -> Some b | _ -> None
+let block_around_of s g =
+  List.find_map (fun y -> match find_group s y with Some h -> block_of_kind h.kind_of_group | None -> None) (chain s g)
+let no_task_in_root = tally "no task in Root"
+let blocks_apart = tally "no other block's group inside a frame"
+let left_holds_no_group = tally "a block that has left holds no group"
+let invariants s =
+  let first_block = List.find_opt (fun h -> block_of_kind h.kind_of_group <> None) s.groups in
+  let s1 = match s.tasks with
+    | t :: rest when breaking "no task in Root" -> { s with tasks = { t with group_of = [] } :: rest } | _ -> s in
+  note no_task_in_root (List.for_all (fun t -> t.group_of <> []) s1.tasks) (fun () -> show_state s1);
+  let s2 = match first_block with
+    | Some h when breaking "no other block's group inside a frame" ->
+        { s with groups = { h with gid = 77 :: h.gid; up = h.gid; kind_of_group = OfBlock 99 } :: s.groups }
+    | _ -> s in
+  note blocks_apart (List.for_all (fun h ->
+      h.gid = [] ||
+      let frame = frame_of s2 h.gid and b = block_around_of s2 h.gid in
+      List.for_all (fun k -> match block_of_kind k.kind_of_group with
+          | Some b' -> not (within s2 k.gid frame) || Some b' = b
+          | None -> true) s2.groups) s2.groups) (fun () -> show_state s2);
+  let s3 = match first_block with
+    | Some h when breaking "a block that has left holds no group" ->
+        (match block_of_kind h.kind_of_group with Some b -> { s with verdicts = (b, TakenBack) :: s.verdicts } | None -> s)
+    | _ -> s in
+  note left_holds_no_group (List.for_all (fun (b, _) ->
+      not (List.exists (fun h -> block_of_kind h.kind_of_group = Some b) s3.groups)) s3.verdicts) (fun () -> show_state s3)
 
 (* Layer 1: a task returns to a group's body only where the group has no
    outcome yet, or has failed (`body_unanswered`, ../fixpoint/Ret.v): the
@@ -1489,12 +1577,14 @@ let checks_of_a_state s next =
   if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
   heads_parts s;
   bodies_unanswered s;
+  invariants s;
+  program_states := s :: !program_states;
   if s.faulted = None then begin
     note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
         show_state s;
         let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
         Printf.printf "  its steps:\n"; one s; Printf.printf "  reversed, its steps:\n"; one (reversed s));
-    decisions_stay settled_stays own_settled_stays decision_stays s next;
+    decisions_stay ~keep:(fun s g mine -> barriers := (s, g, mine) :: !barriers) settled_stays own_settled_stays decision_stays s next;
     List.iteri (fun i t ->
         if step_task language s i t = None && not (failed_at s t.group_of) then begin
           let k = lazy (task_key t) and g = t.group_of in
@@ -1592,8 +1682,10 @@ let explaining_own_settled_stays = tally "a group's own step still ready, explai
 let explaining_decision_stays = tally "barrier_stays and own steps, explaining: the same decision"
 let () = checks_explaining_hook := (fun s next ->
     commuting s next;
+    invariants s;
+    program_states := s :: !program_states;
     if s.faulted = None then
-      decisions_stay explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
+      decisions_stay ~keep:(fun s g mine -> barriers := (s, g, mine) :: !barriers) explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
 let roots_order_free = tally "roots_order_free"
 let explains_every_refusal = tally "explains_every_refusal"
 let explains_only_refusals = tally "explains_only_refusals"
@@ -1607,7 +1699,10 @@ and roots_text s = String.concat "; " (List.map (fun (Conflict (w, from)) ->
     (roots language s))
 let explain running_ends =
   let s0 = start language Explaining !blocks [] in
+  barriers := []; program_states := [];
   let _, cut, _, pairs, unmet, finals = explore ~wf:false s0 in
+  measured "decision_reads_kept" check_decisions_read;
+  barriers := []; program_states := [];
   if not cut then begin
     ignore (pairs, unmet);
     (match finals with
@@ -1616,8 +1711,12 @@ let explain running_ends =
          note roots_order_free (List.for_all (fun e -> roots_key e = k) rest) (fun () ->
              List.iter (fun e -> Printf.printf "  roots: %s\n" (roots_text e)) (f :: rest))
      | [] -> ());
+    let starts p v = String.length v >= String.length p && String.sub v 0 (String.length p) = p in
+    (* every block answers: block 0's verdict, and each other block's *)
+    let block_answers c = not (starts "block " c) ||
+      (match String.split_on_char ' ' c with _ :: _ :: verdict -> starts "answer" (String.concat " " verdict) | _ -> false) in
     let refused = List.for_all (fun (v, _) -> v = "refused") running_ends
-    and answers = List.for_all (fun (v, _) -> String.length v > 6 && String.sub v 0 6 = "answer") running_ends in
+    and answers = List.for_all (fun (v, cs) -> starts "answer" v && List.for_all block_answers cs) running_ends in
     List.iter (fun e ->
         if refused then note explains_every_refusal (roots language e <> []) (fun () -> show_state e);
         if answers then note explains_only_refusals (roots language e = []) (fun () ->
@@ -1641,7 +1740,10 @@ let check (name, rs, expected) =
   let ill_before = !ill_formed in
   let words = Gc.minor_words () in
   reached_states := [];
+  barriers := []; program_states := [];
   let ends, cut, n, pairs, unmet, _ = explore s0 in
+  if checks_wanted && !checking then measured "decision_reads_kept" check_decisions_read;
+  barriers := []; program_states := [];
   if Sys.getenv_opt "PAIRS" <> None then check_alike_pairs ();
   if Sys.getenv_opt "COST" <> None then
     Printf.printf "%8.1f Mwords %6d states  %s\n" ((Gc.minor_words () -. words) /. 1e6) n name;

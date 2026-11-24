@@ -90,15 +90,35 @@ state the search reaches, which is where its engine findings came from.
 **The set:**
 - `barrier_stays` (`necessary/Barrier.v`). A barrier's decision reads an
   absence, so no step beside it may undo it. Its failure changes
-  `stable_in`, the rule for when an absence may be read. It holds on 77
-  checks, running and explaining, X1, X6, X10 and X12 among them: a
-  barrier decides while another block tells and leaves. It is proved
+  `stable_in`, the rule for when an absence may be read. It is proved
   (`barrier_stays_given`, `necessary/BarrierStays.v`) from two lemmas
-  over what the decision reads (`reads_kept`), both open:
-  `beside_keeps_reads`, that a step beside a ready barrier keeps it, a
-  property of the states a run reaches, which holds on the same 77
-  checks; and `decision_reads_kept`, that a barrier on a state that
-  keeps it decides alike, the decision's locality.
+  over what the decision reads (`reads_kept`), which rest on the search:
+  - `beside_keeps_reads`: a step beside a ready barrier keeps what its
+    decision reads. It holds on 584 checks, every step beside a barrier's
+    decision whose state has no fault and holds the barrier unfailed,
+    running and explaining.
+  - `decision_reads_kept`: a ready barrier on a state that keeps what its
+    decision read decides alike inside it. It holds on 17,058 checks:
+    each barrier's decision against every state its program reaches,
+    running and explaining, that keeps what it read. Whether a task can
+    step reads its view alone (`step_reads_its_view`,
+    `necessary/DecisionReads.v`) is the part of it every verb meets.
+  - Their proofs would need three invariants of the states a run
+    reaches, which `well_formed` does not hold: no task runs in Root, no
+    group of another block lies inside a group's frame, and a block that
+    has left holds no group. Each holds on 30,284 states, running and
+    explaining.
+
+  The programs that reach these: X1, X6, X10 and X12, a barrier deciding
+  while another block tells and leaves; B1, three blocks each with a
+  barrier; B2, a barrier beside a read of another block's fact that
+  waits until that block leaves; B3, a trial open in a block's frame
+  while another block's barrier decides; B4, a cycle refused at another
+  block's step's end; B5, a read of another block's fact that met a
+  conflict. `barrier_stays` itself holds on 515 checks still ready and
+  3,862 deciding alike running, 69 and 202 explaining (the second with
+  a group's own steps). Each of the new checks fails when broken on
+  purpose (`BREAK`, `search/README.md`).
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
   stays so until a target it waits on changes. This is the Rust's index
   of readers. The model tries every task at every step, so no other

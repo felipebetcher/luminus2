@@ -23,7 +23,7 @@ program must:
 `SHOW` prints every ending, `PATHTO=fault` the path to the first ending
 that starts so, `UNMET=1` the first state that reaches two ends, `TRACE`
 one order step by step. The search alone takes about 6 seconds; with
-every statement below, about 40.
+every statement below, about 45.
 
 The programs that read a hole as it is (R1 to R5), every value of a
 class (V1 to V6, IM1, IM1x, I2), whether any hole is filled (F1, F2, C4)
@@ -60,6 +60,13 @@ first step answers what the try comes to (`try_`). The programs:
   each block, and X5 reads a fact whose value held a hole as its block
   settled it; X8, two blocks that each read the other's fact, ends with
   neither;
+- B1 to B5: a barrier beside other blocks' work. B1 has three blocks,
+  each with a barrier; in B2 a barrier waits beside a read of another
+  block's fact until that block leaves; in B3 a block's default opens a
+  trial in its frame while another block's barrier decides; in B4
+  another block's cycle is refused at its step's end; in B5 another
+  block's fact met a conflict, so its block is refused, leaves no value,
+  and the read of it waits until the reader is refused as stuck;
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
   place;
@@ -143,7 +150,8 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, with `beside_keeps_reads` on each step beside a barrier's decision,
+step, with `beside_keeps_reads` on each step beside a barrier's decision
+whose state has no fault and holds the barrier unfailed,
 `waits_on_is_enough` and its premise `takes_tell_stays`,
 `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
@@ -156,7 +164,19 @@ program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
-counterpart for a group's own step, with `beside_keeps_reads`. The explaining run as a
+counterpart for a group's own step, with `beside_keeps_reads`. Once a
+program has run, running and again explaining, it checks
+`decision_reads_kept`: each barrier's decision against every state the
+program reaches that keeps what the decision read. On every state,
+running and explaining, it checks three invariants a barrier's locality
+rests on: no task in Root, no group of another block inside a group's
+frame, and no group of a block that has left. `BREAK=name` breaks the
+check of that name on purpose, to show it runs and can fail: for
+`decision_reads_kept` the second decision loses a task inside the
+barrier, and for each invariant the state checked gets a task in Root,
+a group of block 99 inside a block's group, or a verdict for a block that
+holds a group. `explains_only_refusals` is checked where every block
+answers, block 0 and each other. The explaining run as a
 whole is not compared across orders: past a conflict, a read answers in
 one order and waits for ever in another, and only its roots are the same
 (`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
@@ -170,8 +190,8 @@ Every named program but A7
 (`../fixpoint/findings/alike_steps_alike-order.md`) and SC1
 (`../fixpoint/findings/fixing-a-script-entailed-around.md`), and every one of
 the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 65,145 states,
-and 46,288 pairs of steps checked to meet again. Every statement of
+state reaches one end and every state is well formed: 66,410 states,
+and 47,378 pairs of steps checked to meet again. Every statement of
 `../necessary/` holds on everything it runs on. `one_head_parts_one`
 holds with its three premises: the view has not failed, the class met no
 conflict, and its values with a head have one head over one number of
