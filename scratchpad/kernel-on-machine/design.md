@@ -1951,21 +1951,27 @@ R4). What is left of it:
       holds across the orders; S4 and S5 end two ways with an equation
       against the first value alone, one way with every pair.
 
-11. **A trial kept once its frame has no choice left.**
-    - *Design:* not covered by Instants. A hypothesis for a type that
-      holds a hole is one candidate to a trial, and "where a later
-      proposition of the definition is then left with no answer, the
-      next is tried" (`language/syntax.md`, A proposition left out).
-    - *Machine.v and Rust:* a trial is kept once its body has answered
-      and it is settled, before the frame's next item: a later item with
-      no answer fails the frame, not the trial before it.
-    - *Program:* `p: P(?x) = _` and `q: Q(?x) = _`, with `h1: P(1)`,
-      `h2: P(2)`, `k: Q(2)` in scope: the first trial takes `h1`, `q`
-      finds nothing, and the definition is refused where the language
-      takes `h2`.
-    - *Who:* the hypotheses (stage 6) alone.
-    - *Rests on:* nothing left. *Changes:* the semantics: question Q11. Last of
-      the session: no search before the hypotheses needs it.
+11. **A trial kept once its frame has no choice left.** Built.
+    - *Design:* a hypothesis for a type that holds a hole is one
+      candidate to a trial, and "where a later proposition of the
+      definition is then left with no answer, the next is tried"
+      (`language/syntax.md`, A proposition left out). A trial whose
+      opener says it holds to the end of its frame is kept only once its
+      body has answered and no choice is left inside it; until then its
+      barrier takes the choices inside it, so a later choice that finds
+      no answer fails it, and its opener tries the next candidate. Every
+      other trial is kept once its body has answered.
+    - *Machine.v:* `Trial whole`; the language says of a question whose
+      rule opens trials whether they hold to the end (`to_end`), read off
+      the opener's innermost question (`holds_to_end`). The search's H1:
+      `p: P(?x) = _` and `q: Q(?x) = _`, with `h1: P(1)`, `h2: P(2)`,
+      `k: Q(2)`; p tries `h1`, `q` finds nothing, p's trial fails and p
+      takes `h2`: `?x = 2` in every order. H1b, the trials kept at once,
+      is refused. The quick check holds.
+    - *Rust:* `Action::holds_to_end`, read off the action whose rule opens
+      the trial (`SpaceKind::Trial { whole }`); the corpus holds H1 and
+      H1b, and agrees in every order.
+    - *Who:* the hypotheses (stage 6), when they are written.
 
 12a. **The barrier found by a scan.** A barrier's choice, freeze and
     open read walk every space inside it (`choosing.rs`, `choose`,
@@ -2294,12 +2300,13 @@ stops a form or changes an answer and each is measured where it bites.
   give: each node's work in its own node's run.
 - **Q10 (entry 10).** One equation for a pair, in the language's order,
   as Machine.v (entry 10).
-- **Q11 (entry 11). How is a trial kept to the end of its frame?** (a)
-  Its opener says so (`attempt_in` with a kind of trial), and it is kept
-  only once its frame has no choice left. (b) Every trial is so: each
-  default nests the rest of the definition, its frame copied at each.
-  (c) The rule ends its body on a read that waits for the end, writable
-  today and silent on why. **Pick (a).**
+- **Q11 (entry 11).** The opener says so, and the trial is kept only
+  once no choice is left inside it (entry 11). It is said by the action
+  whose function opens the trial (`Action::holds_to_end`), not at each
+  `attempt_in`: a hypothesis tries all its candidates so, and the
+  declaration beside its stage keeps one place for it. Every trial so
+  would nest the rest of the definition under each default; a body that
+  waits for the end would say nothing of why.
 - **Q12 (the checker). How does a later statement fix a type an earlier
   one waits on?** (a) The sequence posts the check of each statement
   whose type is declared (written, or a hole) before it asks them in

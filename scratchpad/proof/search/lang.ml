@@ -299,3 +299,8 @@ and two' a depth m q =
       List.concat_map (fun ok -> List.map (fun no -> q ok no) (programs a (depth + 1) j)) (programs a (depth + 1) i)) splits
 
 let up_to a n = List.concat (List.init n (fun i -> programs a 0 (i + 1)))
+
+(* Whether a trial the rule of question [q] opens holds to the end of its
+   frame (Machine.v, `to_end`): 52 and 53, the candidates of a hypothesis
+   tried in order. *)
+let to_end q = q = 52 || q = 53
