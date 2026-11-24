@@ -1491,7 +1491,14 @@ let bodies_unanswered s =
 
 (* The states one program reaches, kept where PAIRS is set. *)
 let reached_states : state list ref = ref []
+(* The checks a track adds, each in a file of its own
+   (`checks_<track>.ml`, compiled after this one and before run.ml): each
+   registers a check of every state the named programs reach, running,
+   with its successors. *)
+let state_checks : (state -> state list -> unit) list ref = ref []
+let add_state_check c = state_checks := !state_checks @ [ c ]
 let checks_of_a_state s next =
+  List.iter (fun c -> c s next) !state_checks;
   if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
   heads_parts s;
   bodies_unanswered s;
@@ -1552,7 +1559,8 @@ let checks_of_a_state s next =
 let () = checks_of_a_state_hook := checks_of_a_state
 
 (* Layer 2, `alike_steps_alike` as stated: two states a run reaches,
-   alike, where one has a step the other has none alike to. Every list
+   alike, where one has a step that leaves a state alike to none the
+   other runs to. Every list
    reversed is one such pair; these are the others, among the states one
    program reaches. Each pair costs `alike_b`, so it runs with PAIRS set. *)
 let alike_pairs = tally "alike_steps_alike (pairs of states reached)"
@@ -1560,18 +1568,41 @@ let check_alike_pairs () =
   let states = List.filter (fun s -> s.faulted = None) !reached_states in
   let both a b = alike_b language same a b && alike_b language same b a in
   let printed = ref 0 in
-  List.iter (fun s1 ->
-      List.iter (fun s2 ->
-          if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
-            let next2 = steps language s2 in
-            let unmatched = List.filter (fun s1' -> not (List.exists (both s1') next2)) (steps language s1) in
-            note alike_pairs (unmatched = []) (fun () ->
-                if !printed = 0 then begin
-                  incr printed;
-                  Printf.printf "  reached:\n"; show_state s1; Printf.printf "  reached, alike:\n"; show_state s2;
-                  List.iter (fun s1' -> Printf.printf "  a step of the first, none of the second alike to it:\n"; show_state s1') unmatched
-                end)
-          end) states) states
+  (* every state [s] runs to, itself included, once for each state: the
+     program's states are all reached already, so the walk ends on them *)
+  let reached : (Digest.t, state list) Hashtbl.t = Hashtbl.create 64 in
+  let reach s =
+    let k0 = fingerprint s in
+    match Hashtbl.find_opt reached k0 with
+    | Some l -> l
+    | None ->
+        let seen = Hashtbl.create 64 in
+        let rec go acc = function
+          | [] -> acc
+          | x :: rest ->
+              let k = fingerprint x in
+              if Hashtbl.mem seen k then go acc rest else (Hashtbl.add seen k (); go (x :: acc) (steps language x @ rest)) in
+        let l = go [] [ s ] in Hashtbl.replace reached k0 l; l in
+  (* what `alike` keeps of a state: its groups by name and kind, outside a
+     failed one, and its verdicts; only states that agree on it are
+     compared *)
+  let key s = ms (List.sort compare (List.filter_map (fun h ->
+      if failed_above s h.gid then None else Some (h.gid, ms h.kind_of_group)) s.groups), List.sort compare s.verdicts) in
+  let buckets : (string, state list) Hashtbl.t = Hashtbl.create 64 in
+  List.iter (fun s -> let k = key s in Hashtbl.replace buckets k (s :: (try Hashtbl.find buckets k with Not_found -> []))) states;
+  Hashtbl.iter (fun _ bucket ->
+      List.iter (fun s1 ->
+          List.iter (fun s2 ->
+              if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
+                let later = reach s2 in
+                let unmatched = List.filter (fun s1' -> not (List.exists (both s1') later)) (steps language s1) in
+                note alike_pairs (unmatched = []) (fun () ->
+                    if !printed = 0 then begin
+                      incr printed;
+                      Printf.printf "  reached:\n"; show_state s1; Printf.printf "  reached, alike:\n"; show_state s2;
+                      List.iter (fun s1' -> Printf.printf "  a step of the first, none the second runs to alike to it:\n"; show_state s1') unmatched
+                    end)
+              end) bucket) bucket) buckets
 
 (* Layer 4: the explanation, on every end of the program run explaining,
    beside how it ends running. Two conflicts are alike where they met the
@@ -1679,19 +1710,34 @@ let check (name, rs, expected) =
     List.iter (fun (v, cs) -> Printf.printf "  %s%s\n" v (if cs = [] then "" else "; " ^ String.concat ", " cs)) ends
   end
 
-let () =
-  let prefix = if Array.length Sys.argv > 1 then Sys.argv.(1) else "" in
-  let chosen = List.filter (fun (n, _, _) -> String.length n >= String.length prefix && String.sub n 0 (String.length prefix) = prefix) programs in
-  List.iter check chosen;
-  let draws = try int_of_string (Sys.getenv "DRAWS") with Not_found -> if prefix = "" then 200 else 0 in
-  let st = Random.State.make [| (try int_of_string (Sys.getenv "SEED") with Not_found -> 7) |] in
-  let saved = !cap in
-  cap := min !cap 20_000;
-  checking := false;
-  for _ = 1 to draws do check (random_program st) done;
-  cap := saved;
-  Printf.printf "%d programs, %d drawn: %d failures, %d cut short, %d states ill formed; %d states, %d pairs checked for local confluence\n"
-    (List.length chosen) draws !failures !cut_short !ill_formed !total_states !total_pairs;
-  Printf.printf "%-34s %10s %10s %10s %8s %12s\n" "statement" "ran" "premises" "held" "broken" "Mwords";
-  List.iter (fun (n, t) -> Printf.printf "%-34s %10d %10d %10d %8d %12.0f\n" n t.ran t.met t.held (t.met - t.held) (t.words /. 1e6))
-    (List.sort compare (Hashtbl.fold (fun n t acc -> (n, t) :: acc) tallies []))
+(* The gate of the set: each statement of the table "The set and its
+   checks" of ../NECESSARY.md is tested by the checks its row names, each
+   of which met its premises somewhere, or its row says `none:` and why.
+   A whole run that finds a statement with no check fails. *)
+let check_the_set () =
+  let here = Filename.dirname Sys.executable_name in
+  let file = try Sys.getenv "NECESSARY" with Not_found -> Filename.concat here "NECESSARY.md" in
+  let lines =
+    let ic = open_in file in
+    let rec go acc = match input_line ic with l -> go (l :: acc) | exception End_of_file -> close_in ic; List.rev acc in
+    go [] in
+  let rec after = function [] -> [] | l :: rest -> if l = "## The set and its checks" then rest else after rest in
+  let names cell =
+    let parts = String.split_on_char '`' cell in
+    List.filteri (fun i _ -> i mod 2 = 1) parts in
+  let rows = List.filter_map (fun l ->
+      match String.split_on_char '|' l with
+      | [ ""; stmt; _; checks; "" ] when String.length (String.trim stmt) > 0 && (String.trim stmt).[0] = '`' ->
+          Some (List.hd (names stmt), String.trim checks)
+      | _ -> None) (after lines) in
+  let unchecked = List.filter_map (fun (stmt, cell) ->
+      if String.length cell >= 5 && String.sub cell 0 5 = "none:" then None
+      else
+        let missing = List.filter (fun n -> match Hashtbl.find_opt tallies n with Some t -> t.met = 0 | None -> true) (names cell) in
+        if names cell = [] || missing <> [] then Some (stmt, missing) else None) rows in
+  Printf.printf "the set: %d statements, %d with no check\n" (List.length rows) (List.length unchecked);
+  List.iter (fun (stmt, missing) ->
+      Printf.printf "UNCHECKED %s: %s\n" stmt (if missing = [] then "no check named" else "no check met its premises: " ^ String.concat ", " missing))
+    unchecked;
+  if rows = [] || unchecked <> [] then exit 1
+

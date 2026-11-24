@@ -213,7 +213,7 @@ Proof.
   - (* Ret *) both.
   - (* the reads *) both.
   - both.
-  - (* HeadOf *) both.
+  - (* HeadOf *) rewrite (view_class_head s s2 t W W2 V). both.
   - both.
   - (* Tell *) destruct (stack t) as [|[] ]; try solve [both];
       (destruct (holes_in L (S (depth L v)) v) as [hs|]; [|split; discriminate]);
