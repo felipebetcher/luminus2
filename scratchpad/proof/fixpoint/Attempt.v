@@ -19,4 +19,6 @@ Proof.
 Qed.
 Theorem sound_attempt_holds : sound_attempt.
 Proof. apply local_of_alike, attempt_alike. Qed.
+Theorem grows_attempt_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_attempt.
+Proof. apply grows_of_views. intros s i t s' Hwf Ht Hp. now apply attempt_keeps. Qed.
 End Attempt.
