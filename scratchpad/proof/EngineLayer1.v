@@ -26,7 +26,7 @@ Qed.
 Lemma below_climbs L f v w w2 :
   laws L -> join L f v w = Some w -> join L f w w2 = Some w2 -> join L f v w2 = Some w2.
 Proof.
-  intros (_ & _ & _ & _ & _ & _ & Hassoc & _) Hvw Hww2.
+  intros ((_ & _ & _ & _ & _ & _ & Hassoc & _) & _) Hvw Hww2.
   specialize (Hassoc f v w w2). rewrite Hvw, Hww2 in Hassoc. now rewrite <- Hassoc.
 Qed.
 
@@ -34,7 +34,7 @@ Qed.
 Theorem reads_are_thresholds L : EngineStatements.reads_are_thresholds L.
 Proof.
   intros s s2 t p from Hlaws Hgrows Hread.
-  pose proof Hlaws as (_ & _ & _ & _ & _ & _ & _ & Hfinal & _).
+  pose proof Hlaws as ((_ & _ & _ & _ & _ & _ & _ & Hfinal & _) & _).
   destruct Hgrows as (_ & Hconf & _ & Hseen & Hhead & Hdec).
   unfold read in Hread.
   destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k] eqn:Hp;

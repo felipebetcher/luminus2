@@ -181,13 +181,14 @@ Record language := Language {
   action_before : action -> action -> bool;
 }.
 
-(* What the language promises, and the net checks on the values it
-   meets. *)
+(* What the language promises of its values, its facts and its orders, and
+   the net checks on the values it meets; with its equation's law
+   (`equation_law`, after the engine), `laws`. *)
 Definition strict_total {A} (lt : A -> A -> bool) : Prop :=
   (forall a, lt a a = false) /\
   (forall a b c, lt a b = true -> lt b c = true -> lt a c = true) /\
   (forall a b, a <> b -> lt a b = true \/ lt b a = true).
-Definition laws (L : language) : Prop :=
+Definition value_laws (L : language) : Prop :=
   (forall x, shape_of L (of_hole L x) = IsHole x) /\
   (forall h ps, shape_of L (rebuild L h ps) = HeadOver h ps) /\
   (forall v x, shape_of L v = IsHole x -> v = of_hole L x) /\
@@ -835,6 +836,65 @@ Definition kept_marks (s : state) u g : state :=
   edit_group s u (fun h => Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h)
                                  (main h) (ends h) (frozen h) (heads_read h) (conflicting h) (marks ++ kept_makers h)).
 
+(* What the language's equation of [a] and [b] comes to against [g]'s view
+   as it stands: accepted, refused, or waiting at a read the view does not
+   answer; with the equalities it told and the holes it made on the way.
+   A run of it as a task reads the same, by threshold, and tells the
+   same. *)
+Inductive equation_end := Accepts | Rejects | Waiting.
+Fixpoint run_in (fuel : nat) (s : state) g (b : block) (p : prog) (told : list (value * value)) (made : list hole)
+  : equation_end * list (value * value) * list hole :=
+  match fuel with
+  | 0 => (Waiting, rev told, rev made)
+  | S n =>
+      match p with
+      | Ret (Ok _) => (Accepts, rev told, rev made)
+      | Ret (Refused _) => (Rejects, rev told, rev made)
+      | HeadOf x k => match class_head s g x with
+                      | Some (h, m) => run_in n s g b (k (imitation x h m)) told made
+                      | None => (Waiting, rev told, rev made)
+                      end
+      | Tell x v k => run_in n s g b k ((of_hole L x, v) :: told) made
+      | MakeHole w k => let x := Described b (Opened w) in run_in n s g b (k x) told (x :: made)
+      | _ => (Waiting, rev told, rev made)
+      end
+  end.
+Definition equation_run (s : state) g (a b : value) : equation_end * list (value * value) * list hole :=
+  run_in tell_fuel s g (block_around s g) (equation L a b) [] [].
+Definition outcome_of (e : equation_end * list (value * value) * list hole) : equation_end := fst (fst e).
+Definition told_of (e : equation_end * list (value * value) * list hole) : list (value * value) := snd (fst e).
+Definition made_by (e : equation_end * list (value * value) * list hole) : list hole := snd e.
+Definition as_equalities (l : list (value * value)) : list equality := map (fun p => Equality (fst p) (snd p) [] false) l.
+
+(* The law of the language's equation: an equivalence, read by the two
+   classes it joins, that agrees with taking apart and only rises as the
+   view grows. So an equation task is read by the two classes it joins:
+   which members a meeting handed it no read sees. *)
+Definition equation_law : Prop :=
+  forall s g a b,
+    (* the same end for any members of the two classes, either way round *)
+    (forall a' b', same_class s g a a' = true -> same_class s g b b' = true ->
+       outcome_of (equation_run s g a b) = outcome_of (equation_run s g b' a')) /\
+    (* what an accepted equation tells joins what the two classes alone
+       decide: the closure it leaves is the same, but the holes it made *)
+    (forall a' b', same_class s g a a' = true -> same_class s g b b' = true ->
+       outcome_of (equation_run s g a b) = Accepts ->
+       let e1 := equation_run s g a b in let e2 := equation_run s g a' b' in
+       forall v w, negb (existsb (fun x => value_eqb (of_hole L x) v || value_eqb (of_hole L x) w) (made_by e1 ++ made_by e2)) = true ->
+         (In w (class_in (as_equalities ((a, b) :: told_of e1) ++ store_at s g) v) <->
+          In w (class_in (as_equalities ((a', b') :: told_of e2) ++ store_at s g) v))) /\
+    (* transitive *)
+    (forall c, outcome_of (equation_run s g a b) = Accepts -> outcome_of (equation_run s g b c) = Accepts ->
+       outcome_of (equation_run s g a c) = Accepts) /\
+    (* agrees with taking apart *)
+    (forall h ps qs, shape_of L a = HeadOver h ps -> shape_of L b = HeadOver h qs -> length ps = length qs ->
+       (outcome_of (equation_run s g a b) = Accepts <->
+        forall p q, In (p, q) (combine ps qs) -> outcome_of (equation_run s g p q) = Accepts)) /\
+    (* rises: an end once reached stays as the view grows *)
+    (forall s2, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
+       outcome_of (equation_run s g a b) <> Waiting ->
+       outcome_of (equation_run s2 g a b) = outcome_of (equation_run s g a b)).
+
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store
    around holds no value for. *)
@@ -951,7 +1011,7 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
           if is_failed h then replace s i [] else
           let h' := with_main h r (name t) in
           let s1 := set_group (replace s i []) h' in
-          match r with Ok v => if round_kept h' then keep s1 g v else s1 | Refused _ => s1 end
+          s1
       | None => replace s i []
       end
   | RequireOf q a :: _ =>
@@ -1066,15 +1126,9 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   match program t with
   | Ret r =>
       match stack t with
-      | [BlockOf _] =>
-          (* a block's question answers once nothing else of the block runs,
-             from the block's own group: one a trial took waits to be given
-             back *)
-          if existsb (fun e => negb (Nat.eqb (fst e) i) && within s (group_of (snd e)) g) (indexed (tasks s))
-             || existsb (fun h => strictly s (gid h) g) (groups s)
-             || existsb (fun e => within s (fst e) g) (choices s)
-             || negb (same_path (up_of s g) [])
-          then None else Some (back_to s i t r)
+      (* a block's question answers once nothing else of the block runs: an
+         absence, read by the block's group (`own_step`) *)
+      | [BlockOf _] => None
       | MainOf g' :: _ => if same_path g g' then Some (back_to s i t r) else None
       | _ => Some (back_to s i t r)
       end
@@ -1268,6 +1322,23 @@ Definition own_step (s : state) g : option state :=
           | None => None
           end
       | None =>
+      (* a block's question that has answered, once nothing else of the
+         block runs: the block leaves, its group kept into Root *)
+      if is_failed h then Some (ended s g (Refused taken_back)) else
+      match kind_of_group h, least_at (fun t => match program t, stack t with
+                                                 | Ret _, [BlockOf _] => same_path (group_of t) g
+                                                 | _, _ => false end) (fun _ _ => false) (tasks s) with
+      | OfBlock _, Some i =>
+          match nth_error (tasks s) i with
+          | Some t => match program t with
+                      | Ret r => if existsb (fun e => negb (Nat.eqb (fst e) i) && within s (group_of (snd e)) g) (indexed (tasks s))
+                                    || existsb (fun x => strictly s (gid x) g) (groups s) || choices_left
+                                    || negb (same_path (up_of s g) [])
+                                 then None else Some (back_to s i t r)
+                      | _ => None end
+          | None => None
+          end
+      | _, _ =>
       match main h, kind_of_group h with
       | Some Failed, _ => Some (ended s g (Refused taken_back))
       (* a choice's run that found no answer fails the attempt around it *)
@@ -1278,11 +1349,12 @@ Definition own_step (s : state) g : option state :=
       | Some (Answered (Ok v)), Trial a => if holds_to_end L a && choices_left then None else Some (keep s g v)
       | Some (Answered (Ok v)), Round q x start =>
           match answer_join L q x v with
-          | Some y => Some (again s g q y start)
+          | Some y => Some (if value_eqb y x then keep s g v else again s g q y start)
           | None => Some (ended s g (Refused taken_back))
           end
       | Some (Answered (Ok v)), _ => if negb (busy || choices_left) then Some (keep s g v) else None
       | None, _ => None
+      end
       end
       end
   end.
@@ -1493,3 +1565,6 @@ Fixpoint run (fuel : nat) (pick : nat -> nat) (s : state) : state :=
   end.
 
 End Engine.
+
+(* Everything the language promises. *)
+Definition laws (L : language) : Prop := value_laws L /\ equation_law L.
