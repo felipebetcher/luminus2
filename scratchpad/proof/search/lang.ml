@@ -135,6 +135,13 @@ let rec content v =
         | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
         | None -> Printf.sprintf "(raw %d)" v)
 let before a b = String.compare (content a) (content b) < 0
+(* The place of the run of an action or an equation (Machine.v, `run_at`):
+   its value's text, a step for each character, innermost first. A run's
+   text is a pair's, its parentheses closed, so none starts another's. Its
+   steps are [run_step] and above, where no step of the text reaches, so
+   the place is apart from the text's. *)
+let run_step = 256
+let run_at r = let c = content r in List.rev (List.init (String.length c) (fun i -> run_step + Char.code c.[i]))
 
 (* The cells a value mentions: a cell's name, or those of a term's
    arguments. *)

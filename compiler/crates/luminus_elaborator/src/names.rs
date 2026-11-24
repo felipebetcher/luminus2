@@ -947,9 +947,30 @@ impl Program {
         self.modules.get(&file)
     }
 
-    /// The module of a block of another file.
-    pub(crate) fn home(&self, block: usize) -> Option<&Arc<Module>> {
+    /// The module of a block of another file, by the block's address.
+    #[must_use]
+    pub fn home(&self, block: usize) -> Option<&Arc<Module>> {
         self.homes.get(&block)
+    }
+
+    /// A member of a block as the file of `names` writes it, or as its
+    /// module's name and its own name there: the same in every run.
+    /// O(1) expected.
+    #[must_use]
+    pub fn member_written(
+        &self,
+        names: &Names,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> Option<String> {
+        if let Some((_, written)) = names.written(block, member) {
+            return Some(written.to_owned());
+        }
+        let module = self.home(Arc::as_ptr(block) as usize)?;
+        match module.names.written(block, member) {
+            Some((Reach::Own, name)) => Some(format!("{}.{name}", module.name())),
+            _ => None,
+        }
     }
 
     /// The instance a module of the run declares at a slot, and the names

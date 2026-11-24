@@ -74,7 +74,7 @@ pub struct Elaborating<'b> {
     /// What each prune keeps (`rename.rs`).
     prunings: Interned<rename::Pruning>,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
-    equations: Interned<(Cell, luminus_checker::Solved, luminus_checker::Solved)>,
+    equations: Interned<(luminus_checker::Solved, luminus_checker::Solved)>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
     /// the member whose work it is (`holes.rs`).
     elaborations: Interned<(Cell, luminus_terms::SourcePlace, luminus_terms::Member)>,

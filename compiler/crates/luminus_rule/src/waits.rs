@@ -45,11 +45,14 @@ use syn::{Expr, ExprAsync, ExprAwait, ExprClosure, Ident, Item, Macro, Stmt, Typ
 use crate::awaits::{parenthesized, rewrite_arguments, tokens_await};
 
 /// The body of a waiting function: the statements of its plain function,
-/// after `run` and `mark` are bound. `returns` is what it gives.
+/// after `run` and `mark` are bound. `returns` is what it gives. The
+/// coroutine stands at `name`, the function's, so an error of what the
+/// body keeps across its waits points at the function.
 pub(crate) fn body(
     statements: &[Stmt],
     returns: &Type,
     lifetime: &syn::Lifetime,
+    name: Span,
 ) -> syn::Result<TokenStream> {
     let run = Ident::new("run", Span::mixed_site());
     let mark = Ident::new("mark", Span::mixed_site());
@@ -68,10 +71,7 @@ pub(crate) fn body(
         first.extend(errors);
         return Err(first);
     }
-    let at = statements
-        .first()
-        .map_or_else(Span::call_site, syn::spanned::Spanned::span);
-    Ok(quote_spanned! {at=>
+    Ok(quote_spanned! {name=>
         ::luminus_rules::begin(#run, #mark, move || {
             #[coroutine]
             move |#run: ::luminus_rules::Run<#lifetime, '_>| -> #returns {

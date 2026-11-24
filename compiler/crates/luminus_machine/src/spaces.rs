@@ -104,10 +104,13 @@ pub enum Failure {
         waited: Option<Fact>,
         described: Option<ValueId>,
     },
-    /// An equation of two values told of `hole` that the language's rule
-    /// found apart, with the refusal it gave.
+    /// An equation of two values that the language's rule found apart,
+    /// with the refusal it gave: of the holes the pair was met at, the one
+    /// the language's order puts first, and what its maker said it is,
+    /// read while it lives.
     Unequal {
         hole: Cell,
+        described: Option<ValueId>,
         first: ValueId,
         second: ValueId,
         refused: Refusal,
