@@ -146,9 +146,14 @@ program tells the variants of B apart.
 
 ## The quick check
 
-`../machine/quick.sh` is the check after every change to Machine.v, in
-under a minute. It prints the time of each part; a part over its share
-is the finding, and is made smaller, not given longer. It runs:
+`../machine/quick.sh` is the check after every change to Machine.v. Its
+cost is counted, never timed: a time moves with what else the machine
+runs, a count does not. Each part has a share of states, and of pairs
+checked for local confluence (`shares` in `wide.ml`), and prints what it
+counted against it, with the machines it stepped (each a call of the
+machine's `enabled`) and the fingerprints it took; a part over its share
+fails, and is the finding, made smaller, not given more. A bound of time
+only stops a run that does not end. It runs:
 - the catalogue on the machine (`../machine/check.sh`);
 - `wide quick`:
   - every named program in every order, with local confluence,
@@ -163,47 +168,41 @@ is the finding, and is made smaller, not given longer. It runs:
     follows the text, or where the machine refused as stuck what Design.v
     ran on and the block went on past the refusal (`bare`, "Rounds"
     below);
-  - the programs of the holes' store, by hand, 60 at random and 60
-    nesting attempts, trials and rounds at random (below);
+  - the programs of the holes' store, by hand, and at random (below);
   - a random search, seed 1, 200 draws: every verb, a try or none,
     rounds, holes made by the frame, checks beside, rules that go on
     after a refusal. Each draw is run in every order, with every check, up
     to 5,000 states. A failure is shrunk to its smallest program. `SEED`
     and `DRAWS` choose another search.
 
-The full sweeps below, with local confluence on every pair, run only
-when a machine is handed to the prover as final, at `nice`.
+`PART` runs only the parts whose name starts with it. The search steps
+each machine it reaches once, and fingerprints it once as it is and once
+alike: the check of local confluence reads, for each step, what the
+search found of the machine it reaches. It stepped and fingerprinted
+each again before, once more for each machine that stepped to it:
+3,992,941 machines stepped and 18,007,263 fingerprints over the same
+states and pairs, where it now takes 1,569,805 and 6,443,063.
 
-On Machine.v at the commit of this text, over the minute the check is
-given: 93 seconds in all, 20 of them the catalogue, which Rocq's
-evaluator runs. The search steps each machine it reaches once and
-fingerprints it once as it is and once alike: the check of local
-confluence reads, for each step, what the search found of the machine
-the step reaches, its fingerprint alike and those of the machines it
-steps to, where it computed them again before, as many times as the
-machine had machines stepping to it. `PART` runs only the parts whose
-name starts with it.
-
-| Part | Systems | States | Pairs | Seconds |
-|---|---|---|---|---|
-| build | | | | 3 |
-| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | 20 |
-| named programs | 23 | 7.7k | 21,254 | 0.4 |
-| witnesses in their own language | 8 | 226 | 184 | 0.0 |
-| facts read whole | 12 | 1.9k | 4,237 | 0.1 |
-| holes as a store of bindings | 89 | 148k | 996,840 | 9.8 |
-| holes, random | 60 | 39k | 381,489 | 2.4 |
-| holes nested, random | 60 | 58k | 1,188,876 | 8.1 |
-| holes read by every value, random | 24 | 36k | 395,812 | 3.3 |
-| holes settled beside defaults, random | 60 | 5.7k | 16,854 | 0.2 |
-| family verbs | 46 | 38k | | 1.6 |
-| family blocks | 625 | 199k | | 6.3 |
-| family trials | 1,200 | 91k | | 1.5 |
-| family nested | 1,626 | 231k | | 12.1 |
-| family rounds | 160 | 13k | | 0.3 |
-| family witness | 140 | 101k | 328,274 | 4.2 |
-| family bare | 480 | 102k | 204,212 | 2.9 |
-| random, seed 1 | 200 | 133k | 538,689 | 16.7 |
+| Part | Systems | States (share) | Pairs (share) | Stepped | Fingerprints |
+|---|---|---|---|---|---|
+| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | | |
+| named programs | 23 | 7,717 (8,000) | 21,254 (22,000) | 7,717 | 28,768 |
+| witnesses in their own language | 8 | 226 (300) | 184 (200) | 226 | 606 |
+| facts read whole | 12 | 1,909 (2,000) | 4,237 (5,000) | 1,909 | 6,706 |
+| holes as a store of equations | 89 | 148,289 (150,000) | 996,840 (1,000,000) | 216,489 | 996,234 |
+| holes, random | 60 | 39,009 (40,000) | 381,489 (400,000) | 40,388 | 211,537 |
+| holes nested, random | 60 | 57,984 (60,000) | 1,188,876 (1,200,000) | 61,544 | 420,513 |
+| holes read by every value, random | 24 | 35,684 (36,000) | 395,812 (400,000) | 35,991 | 208,595 |
+| holes settled beside defaults, random | 60 | 5,653 (6,000) | 16,854 (17,000) | 5,700 | 20,152 |
+| family verbs | 46 | 37,512 (38,000) | | 37,512 | 197,042 |
+| family blocks | 625 | 198,975 (200,000) | | 198,975 | 883,600 |
+| family trials | 1,200 | 90,951 (91,000) | | 90,951 | 257,952 |
+| family nested | 1,626 | 231,112 (232,000) | | 231,112 | 663,682 |
+| family rounds | 160 | 12,586 (13,000) | | 12,586 | 35,896 |
+| family witness | 140 | 101,297 (102,000) | 328,274 (330,000) | 101,297 | 401,056 |
+| family bare | 480 | 101,708 (102,000) | 204,212 (205,000) | 101,708 | 347,940 |
+| random, seed 1 | 200 | 133,398 (134,000) | 538,689 (540,000) | 425,700 | 1,762,784 |
+| in all | | 1,204,010 (1,214,300) | 4,076,721 (4,119,200) | 1,569,805 | 6,443,063 |
 
 Nothing failed. `bare` holds 64 systems where the machine refuses a
 round as stuck and Design.v runs it again. On 4eaeac61 the random search
