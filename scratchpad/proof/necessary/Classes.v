@@ -74,8 +74,11 @@ Definition view_met (s : state) k (Q : pending) : Prop :=
 Definition posts_met (s : state) k (Q : pending) : Prop :=
   forall j x y, In j (chain s k) -> In (Equated x y) (posted_of s j) -> parts_joined s k Q x y.
 
-Definition met (s : state) (Q : pending) : Prop :=
-  forall k, In k (map gid (groups s)) -> view_met s k Q /\ posts_met s k Q.
+(* Every view met up to [Qv], and every pair posted up to [Qp]. *)
+Definition met2 (s : state) (Qv Qp : pending) : Prop :=
+  forall k, In k (map gid (groups s)) -> view_met s k Qv /\ posts_met s k Qp.
+
+Definition met (s : state) (Q : pending) : Prop := met2 s Q Q.
 
 (* Each chain holds the chain of every group on it. *)
 Definition nested (s : state) : Prop := forall k j, In j (chain s k) -> incl (chain s j) (chain s k).
@@ -164,23 +167,21 @@ Lemma parts_joined_by s k Q Q' v w : (forall x y, joined s k Q x y -> joined s k
   parts_joined s k Q v w -> parts_joined s k Q' v w.
 Proof. intros I H h ps qs Hv Hw Hl i p q Hp Hq. apply I. exact (H h ps qs Hv Hw Hl i p q Hp Hq). Qed.
 
-Lemma met_incl s Q Q' : incl Q Q' -> met s Q -> met s Q'.
+Lemma met2_by s Qv Qp Qv' Qp' :
+  (forall k x y, joined s k Qv x y -> joined s k Qv' x y) -> (forall k x y, joined s k Qp x y -> joined s k Qp' x y) ->
+  met2 s Qv Qp -> met2 s Qv' Qp'.
 Proof.
-  intros I M k Hk. destruct (M k Hk) as [V P]. split.
-  - intros v w h ps F Mk Sv O C. apply (parts_joined_by s k Q); [intros; now apply (joined_incl _ _ Q)|].
-    exact (V v w h ps F Mk Sv O C).
-  - intros j x y Hj Hp. apply (parts_joined_by s k Q); [intros; now apply (joined_incl _ _ Q)|]. exact (P j x y Hj Hp).
+  intros Iv Ip M k Hk. destruct (M k Hk) as [V P]. split.
+  - intros v w h ps F Mk Sv O C. apply (parts_joined_by s k Qv); [apply Iv|]. exact (V v w h ps F Mk Sv O C).
+  - intros j x y Hj Hp. apply (parts_joined_by s k Qp); [apply Ip|]. exact (P j x y Hj Hp).
 Qed.
 
-Lemma met_discharge s P Q : nested s -> (forall j a b, In (j, a, b) P -> same_class s j a b = true) ->
-  met s (P ++ Q) -> met s Q.
-Proof.
-  intros N D M k Hk. destruct (M k Hk) as [V P']. split.
-  - intros v w h ps F Mk Sv O C. apply (parts_joined_by s k (P ++ Q)); [intros; now apply (joined_discharge _ _ P)|].
-    exact (V v w h ps F Mk Sv O C).
-  - intros j x y Hj Hp. apply (parts_joined_by s k (P ++ Q)); [intros; now apply (joined_discharge _ _ P)|].
-    exact (P' j x y Hj Hp).
-Qed.
+Lemma met2_incl s Qv Qp Qv' Qp' : incl Qv Qv' -> incl Qp Qp' -> met2 s Qv Qp -> met2 s Qv' Qp'.
+Proof. intros Iv Ip. apply met2_by; intros; [now apply (joined_incl _ _ Qv)|now apply (joined_incl _ _ Qp)]. Qed.
+
+Lemma met2_discharge s P Qv Qp : nested s -> (forall j a b, In (j, a, b) P -> same_class s j a b = true) ->
+  met2 s (P ++ Qv) (P ++ Qp) -> met2 s Qv Qp.
+Proof. intros N D. apply met2_by; intros; now apply (joined_discharge _ _ P). Qed.
 
 (* ------------------------------------------------------------ marks *)
 
@@ -561,13 +562,13 @@ Proof.
 Qed.
 
 Section Tell.
-Variables (s : state) (g : list nat) (a b : value) (f : list source) (br : bool) (Q : pending).
+Variables (s : state) (g : list nat) (a b : value) (f : list source) (br : bool) (Q Qp : pending).
 Let s1 := add_equation s g (Equality a b f br).
 Let Q' := Q ++ owed_at_tell s g a b ++ flat_map (owed_inside s s1 g a b) (groups s1).
 Hypothesis D : names_apart s.
 Hypothesis N : nested s.
 Hypothesis Hg : In g (map gid (groups s)).
-Hypothesis M : met s ((g, a, b) :: Q).
+Hypothesis M : met2 s ((g, a, b) :: Q) ((g, a, b) :: Qp).
 
 Let G : Forall2 (group_grown (fun _ => True)) (groups s) (groups s1) := proj1 (add_grown s g _ D).
 Let N1 : nested s1 := nested_grown _ _ _ G N.
@@ -578,8 +579,11 @@ Proof.
   intros F. unfold find_group in F. apply (find_none _ _ F) in Hh. rewrite E, same_path_refl in Hh. discriminate.
 Qed.
 
+Lemma lifted_to Q0 Q1 k x y : incl Q0 Q1 -> joined s k ((g, a, b) :: Q0) x y -> joined s1 k Q1 x y.
+Proof. intros I. exact (lift _ s s1 k g a b Q0 Q1 x y G N1 tell_joins I). Qed.
+
 Lemma lifted k x y : joined s k ((g, a, b) :: Q) x y -> joined s1 k Q' x y.
-Proof. apply (lift _ s s1 k g a b Q Q' x y G N1 tell_joins). apply incl_appl, incl_refl. Qed.
+Proof. apply lifted_to. apply incl_appl, incl_refl. Qed.
 
 (* Two values of one head over [n] parts, one in [a]'s class and one in
    [b]'s in [k]'s view, where the view [j] on [k]'s chain owes the meeting
@@ -690,7 +694,7 @@ Qed.
 
 (* Once the tell has added [a = b], each view is met up to the meetings
    the tell takes next. *)
-Lemma tell_owes : met s1 Q'.
+Lemma tell_owes : met2 s1 Q' Qp.
 Proof.
   intros k Hk. rewrite (gids_grown _ _ _ G) in Hk. destruct (M k Hk) as [V P]. split.
   - intros v w h ps F Mk Sv O C. apply (failed_down _ _ _ _ G) in F.
@@ -707,7 +711,167 @@ Proof.
       assert (Mw : marked s1 k (OfValue w) = false) by (unfold marked in *; now rewrite <- (marked_as_class _ _ _ _ _ C)).
       exact (cross_case k w v Hk Hgk Nab F Mw h (length ps) (one_shape_class _ _ _ _ _ _ C O) Aw (same_class_sym _ _ _ _ Vb)).
   - intros j x y Hj Hp. unfold s1 in Hp. rewrite posted_add in Hp. rewrite (chain_grown _ _ _ G) in Hj.
-    apply (parts_joined_map s s1 k ((g, a, b) :: Q)); [intros; now apply lifted|]. exact (P j x y Hj Hp).
+    apply (parts_joined_map s s1 k ((g, a, b) :: Qp)); [intros; now apply (lifted_to Qp)|]. exact (P j x y Hj Hp).
 Qed.
 End Tell.
+
+(* ------------------------------------------------------------ steps that leave the classes as they are *)
+
+(* [r] reads every layer, failure and conflict kept as [s] does. *)
+Definition alike_layers (s r : state) : Prop :=
+  map gid (groups r) = map gid (groups s) /\ (forall k, chain r k = chain s k) /\
+  (forall j, layer_equations r j = layer_equations s j) /\ (forall k, failed_at r k = failed_at s k) /\
+  (forall k, entries_around r k = entries_around s k).
+
+Lemma store_alike s r k : alike_layers s r -> store_at r k = store_at s k.
+Proof.
+  intros (_ & C & E & _). unfold store_at. rewrite C. apply flat_map_same. intros y _. apply E.
+Qed.
+
+Lemma same_class_alike s r k x y : alike_layers s r -> same_class r k x y = same_class s k x y.
+Proof. intros A. unfold same_class, class_of. now rewrite (store_alike _ _ _ A). Qed.
+
+Lemma class_of_alike s r k v : alike_layers s r -> class_of r k v = class_of s k v.
+Proof. intros A. unfold class_of. now rewrite (store_alike _ _ _ A). Qed.
+
+Lemma marked_as_alike s r k kind x : alike_layers s r -> marked_as r k kind x = marked_as s k kind x.
+Proof.
+  intros A. unfold marked_as. rewrite (proj2 (proj2 (proj2 (proj2 A)))). apply existsb_ext. intros e.
+  destruct (snd e) as [y|]; [|reflexivity]. f_equal. destruct x, y; unfold same_subject; try reflexivity.
+  now rewrite (same_class_alike _ _ _ _ _ A).
+Qed.
+
+Lemma joined_alike s r k Q x y : alike_layers s r -> joined s k Q x y -> joined r k Q x y.
+Proof.
+  intros A. apply joined_by; [|apply rst_refl|apply rst_sym|apply rst_trans].
+  intros a b [H|(j & Hj & Hq)]; [apply joined_step; now rewrite (same_class_alike _ _ _ _ _ A)|].
+  eapply joined_owed; [rewrite (proj1 (proj2 A)); exact Hj|exact Hq].
+Qed.
+
+Lemma view_met_alike s r k Q : alike_layers s r -> view_met s k Q -> view_met r k Q.
+Proof.
+  intros A V v w h ps F Mk Sv O C. apply (parts_joined_map s r k Q); [intros x0 y0 H0; exact (joined_alike _ _ _ _ _ _ A H0)|].
+  apply (V v w h ps).
+  - now rewrite <- (proj1 (proj2 (proj2 (proj2 A)))).
+  - unfold marked in *. now rewrite <- (marked_as_alike _ _ _ _ _ A).
+  - exact Sv.
+  - intros u h' us Hu Su. apply (O u h' us); [now rewrite (class_of_alike _ _ _ _ A)|exact Su].
+  - now rewrite <- (same_class_alike _ _ _ _ _ A).
+Qed.
+
+Lemma nested_alike s r : alike_layers s r -> nested s -> nested r.
+Proof. intros A N k j. rewrite !(proj1 (proj2 A)). apply N. Qed.
+
+(* A step that leaves the classes and adds posts whose parts are joined. *)
+Lemma met2_alike s r Qv Qp : alike_layers s r ->
+  (forall j act, In act (posted_of r j) -> In act (posted_of s j) \/
+     (forall x y, act = Equated x y -> forall k, In k (map gid (groups s)) -> In j (chain s k) -> parts_joined s k Qp x y)) ->
+  met2 s Qv Qp -> met2 r Qv Qp.
+Proof.
+  intros A Pn M k Hk. rewrite (proj1 A) in Hk. destruct (M k Hk) as [V P]. split; [exact (view_met_alike _ _ _ _ A V)|].
+  intros j x y Hj Hp. rewrite (proj1 (proj2 A)) in Hj. apply (parts_joined_map s r k Qp); [intros x0 y0 H0; exact (joined_alike _ _ _ _ _ _ A H0)|].
+  destruct (Pn j _ Hp) as [H|H]; [exact (P j x y Hj H)|exact (H x y eq_refl k Hk Hj)].
+Qed.
+
+Lemma find_posting s g act j : find_group (posting s g act) j =
+  match find_group s g with
+  | Some hh => if same_path j g then Some (with_posted hh (act :: posted hh)) else find_group s j
+  | None => find_group s j
+  end.
+Proof.
+  unfold posting. destruct (find_group s g) as [hh|] eqn:F.
+  - exact (find_group_edit s g (fun h => with_posted h (act :: posted h)) hh j F (fun _ => eq_refl)).
+  - unfold edit_group. now rewrite F.
+Qed.
+
+Lemma posting_alike s g act : names_apart s -> alike_layers s (posting s g act).
+Proof.
+  intros D. pose proof (proj1 (posting_grown (fun _ => True) s g act D)) as G.
+  assert (Same : forall j, match find_group (posting s g act) j with Some h => (equations h, main h, met_here h) | None => ([], None, []) end =
+                         match find_group s j with Some h => (equations h, main h, met_here h) | None => ([], None, []) end).
+  { intros j. rewrite find_posting. destruct (find_group s g) as [hh|] eqn:F; [|reflexivity].
+    destruct (same_path j g) eqn:J; [|reflexivity]. apply same_path_eq in J as ->. now rewrite F. }
+  repeat split.
+  - exact (gids_grown _ _ _ G).
+  - intros k. exact (chain_grown _ _ _ G k).
+  - intros j. unfold layer_equations. specialize (Same j).
+    destruct (find_group (posting s g act) j), (find_group s j); congruence.
+  - intros k. unfold failed_at. rewrite (chain_grown _ _ _ G). apply existsb_ext. intros x. specialize (Same x).
+    unfold is_failed. destruct (find_group (posting s g act) x), (find_group s x);
+      apply (f_equal (fun t => snd (fst t))) in Same; cbn in Same; first [rewrite Same | rewrite <- Same | idtac]; reflexivity.
+  - intros k. unfold entries_around. rewrite (chain_grown _ _ _ G). apply flat_map_same. intros x _. specialize (Same x).
+    destruct (find_group (posting s g act) x), (find_group s x); congruence.
+Qed.
+
+Lemma posted_posting s g act j a' : In a' (posted_of (posting s g act) j) -> In a' (posted_of s j) \/ (a' = act /\ j = g).
+Proof.
+  unfold posted_of. rewrite find_posting. destruct (find_group s g) as [hh|] eqn:F; [|now left].
+  destruct (same_path j g) eqn:J; [|now left]. apply same_path_eq in J as ->. rewrite F. cbn.
+  intros [<- | H]; [now right|now left].
+Qed.
+
+Lemma tasks_alike s ts : alike_layers s (with_tasks s ts).
+Proof.
+  assert (E : groups (with_tasks s ts) = groups s) by reflexivity.
+  repeat split; intros;
+    first [exact (chain_groups _ _ _ E _) | (unfold failed_at; rewrite (chain_groups _ _ _ E); reflexivity)
+          | (unfold entries_around; rewrite (chain_groups _ _ _ E); reflexivity) | reflexivity].
+Qed.
+
+Lemma alike_trans s r t : alike_layers s r -> alike_layers r t -> alike_layers s t.
+Proof.
+  intros (A1 & B1 & C1 & D1 & E1) (A2 & B2 & C2 & D2 & E2). repeat split; intros; congruence.
+Qed.
+
+(* ------------------------------------------------------------ taking apart *)
+
+Lemma taken_apart_heads x y h xs ys : shape_of L x = HeadOver h xs -> shape_of L y = HeadOver h ys ->
+  length xs = length ys -> taken_apart L x y = Some (combine xs ys).
+Proof. intros Sx Sy E. unfold taken_apart. now rewrite Sx, Sy, head_eqb_refl, E, Nat.eqb_refl. Qed.
+
+Lemma taken_apart_some x y pairs : taken_apart L x y = Some pairs ->
+  exists h xs ys, shape_of L x = HeadOver h xs /\ shape_of L y = HeadOver h ys /\ length xs = length ys /\ pairs = combine xs ys.
+Proof.
+  unfold taken_apart. destruct (shape_of L x) as [|h xs| |], (shape_of L y) as [|k ys| |]; try discriminate.
+  destruct (head_eqb h k && Nat.eqb (length xs) (length ys)) eqn:E; [|discriminate].
+  apply andb_prop in E as [E1 E2]. apply head_eqb_true in E1 as <-. apply Nat.eqb_eq in E2.
+  intros H. injection H as <-. now exists h, xs, ys.
+Qed.
+
+Lemma oriented_cases x y : oriented L x y = (x, y) \/ oriented L x y = (y, x).
+Proof. unfold oriented. destruct (value_before L y x); auto. Qed.
+
+Lemma in_combine_nth {X Y} (xs : list X) (ys : list Y) p q : In (p, q) (combine xs ys) ->
+  exists i, nth_error xs i = Some p /\ nth_error ys i = Some q.
+Proof.
+  revert ys; induction xs as [|x xs IH]; intros [|y ys] H; cbn in H; try contradiction.
+  destruct H as [E|H]; [injection E as -> ->; now exists 0|]. destruct (IH ys H) as (i & Hi). now exists (S i).
+Qed.
+
+(* The meeting of two values owed in [k]'s view. *)
+Definition owed_pair (k : list nat) (x y : value) : pending :=
+  match taken_apart L x y with Some pairs => map (fun e => (k, fst e, snd e)) pairs | None => [] end.
+
+Lemma owed_meeting_pair k c1 c2 : owed_meeting k c1 c2 =
+  match canonical L (values_in L c1), canonical L (values_in L c2) with Some x, Some y => owed_pair k x y | _, _ => [] end.
+Proof. reflexivity. Qed.
+
+(* A pair posted whose parts the meetings owe. *)
+Lemma posted_pair_joined s k Q x y j : In j (chain s k) -> incl (owed_pair j x y) Q -> parts_joined s k Q x y.
+Proof.
+  intros Hj I h ps qs Sx Sy Hl i p q Hp Hq. apply (joined_owed _ _ _ j); [exact Hj|]. apply I.
+  unfold owed_pair. rewrite (taken_apart_heads x y h ps qs Sx Sy Hl). apply in_map_iff.
+  exists (p, q). split; [reflexivity|exact (nth_combine _ _ _ _ _ Hp Hq)].
+Qed.
+
+(* No pair two values of one head over as many parts make. *)
+Lemma posted_unapart s k Q x y : taken_apart L x y = None -> parts_joined s k Q x y.
+Proof. intros T h ps qs Sx Sy Hl. rewrite (taken_apart_heads x y h ps qs Sx Sy Hl) in T. discriminate. Qed.
+
+Lemma canonical_in vs x : canonical L vs = Some x -> In x vs.
+Proof.
+  unfold canonical. destruct (the_head L vs) as [[h n]|]; intros E.
+  - apply least_by_in in E. now apply filter_In in E.
+  - now apply least_by_in in E.
+Qed.
 End Classes.
