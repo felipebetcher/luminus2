@@ -76,9 +76,9 @@ use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
 use crate::features::{
-    actions, block, casts, constants, conversion, copies, decided, declarations, functions, known,
-    levels, matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing,
-    variables,
+    actions, answers, block, casts, constants, conversion, copies, decided, declarations,
+    functions, known, levels, matches, memory, mentions, numbers, properties, sequences, sorts,
+    tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -90,6 +90,7 @@ use crate::table::LevelsTold;
 pub use crate::convert::Comparison;
 pub use crate::evaluate::{Reader, Reading};
 pub use crate::features::actions::{ActionTold, ActionsToldSet, actions_told};
+pub use crate::features::answers::typed;
 pub use crate::features::answers::{Hold, held_where_asked, held_where_it_runs};
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
@@ -107,11 +108,12 @@ pub use crate::features::typing::{
     compared_at, is_sort_at, kind_of, number_type_at, same_solutions, type_former, typed_alone,
     value_at,
 };
+pub use crate::features::uses::Uses;
 pub use crate::holes::{Holes, Scope, Solution, Solved};
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
-pub use crate::questions::{Check, Infer, Typing, UnknownForm};
+pub use crate::questions::{Check, Count, Infer, Typing, TypingQuestion, UnknownForm};
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
@@ -260,7 +262,12 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
         .whole_fact::<actions::ActionsTold>()
         .fact::<actions::ActionsStated>()
         .fact::<member_facts::MemberFact>()
-        .feature::<Typing, _>(|typing| typing.answer(typing::unread).answer(typing::check_by_type))
+        .feature::<Typing, _>(|typing| {
+            typing
+                .answer(typing::unread)
+                .answer(typing::check_by_type)
+                .answer(answers::count)
+        })
         .feature::<Conversion, _>(|feature| feature.answer(conversion::converts))
         .feature::<Blocks, _>(|blocks| {
             blocks

@@ -2,8 +2,9 @@
 //! written, rule 1 of Rules; `language/syntax.md`, Inductive types,
 //! Functions, Blocks; `language/memory.md`, Records).
 //!
-//! **What an answer carries** (`Uses`), beside its type: what the term
-//! used, a count for each path, as if it stood where a use counts once;
+//! **What a count answers** (`Uses`), a question of its own over a typing
+//! that holds (`answers.rs`, `count`): what the term used, a count for each
+//! path, as if it stood where a use counts once;
 //! and what flows out of it, the paths its value is (a variable, a field
 //! of one, what a block or each branch ends in), each with where it was
 //! written. A path is a variable, by its level, and the fields taken of
@@ -34,11 +35,11 @@
 //! or of an erased function, a `ghost` or `constant` binding, the body
 //! of an erased function, the value of a definition the checker
 //! computes). A binder closed in a body reads it, so it cannot be the
-//! rule's that places the body. A term asked where nothing is counted
-//! answers nothing.
+//! rule's that places the body. A term where nothing is counted uses
+//! nothing, and its count is not replayed.
 //!
-//! **Placing a part** is its rule's (`answers.rs`): it adds the part's
-//! uses, and counts what flows out of it by where it stands (`Place`,
+//! **Placing a part** is its rule's (`answers.rs`), replayed by the count:
+//! it adds the part's count, and counts what flows out of it by where it stands (`Place`,
 //! read off `Stands`): at a binder, by
 //! how the binder holds a value of its type (`Hold`), nothing where it
 //! holds it `ghost`; as the result of a function, once; as the function
@@ -81,8 +82,8 @@
 //! otherwise than `ghost` is LUS4004. The function of a join point is
 //! code of the one around, and reads all but what is used once, which is
 //! LUS4004 too. Every variable around a tracked lambda is erased there.
-//! An answer carries the variables it mentions outside a type, erased or
-//! not (`UsesNode::mentions`); a function written inside another, of any
+//! The typing of a term carries the variables it mentions outside a type,
+//! erased or not (`Mentions`); a function written inside another, of any
 //! kind, captures none whose type `Capturable` does not hold of (LUS4028),
 //! but an erased one whose result is objective.
 //!
@@ -275,9 +276,100 @@ enum Flowing {
     LooksAtNothing,
 }
 
-/// What a term used and what flows out of it: nothing, or a node.
+/// What a term used and what flows out of it: nothing, or a node. The
+/// answer of its count (`questions.rs`, `Count`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Uses(Option<Handle<UsesNode>>);
+
+impl luminus_rules::Value for Uses {
+    fn id(self) -> luminus_rules::ValueId {
+        self.0.id()
+    }
+    fn of(id: luminus_rules::ValueId) -> Uses {
+        Uses(luminus_rules::Value::of(id))
+    }
+}
+
+/// The variables a term mentions outside a type, erased or not, each by
+/// its level with where it is first mentioned, sorted: what a function
+/// written around it captures (LUS4028). Where a term stands changes
+/// nothing of it, so it is the typing's.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Mentions(Option<Handle<Box<[(u32, Term)]>>>);
+
+impl World<'_> {
+    /// The variables `mentions` names, each with where it is first
+    /// mentioned.
+    pub(crate) fn mentioned(&self, mentions: Mentions) -> &[(u32, Term)] {
+        mentions
+            .0
+            .map_or(&[], |mentions| self.mentions.get(mentions))
+    }
+}
+
+/// What a rule mentions of the parts placed so far
+/// (`features/answers.rs`): each part's, but one placed where nothing
+/// runs (`Stands::Erased`), and each variable the rule is; a scope that
+/// closes keeps what is bound around it. O(log the variables mentioned)
+/// for each mention.
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct Mentioning(Dictionary<u32, Term>);
+
+impl Mentioning {
+    /// The variable at `level` is mentioned at `site`, where it was not
+    /// before.
+    fn mention(&mut self, world: &World<'_>, level: u32, site: Term) {
+        if self.0.get(&level, world).is_none() {
+            self.0 = self.0.insert(level, site, world);
+        }
+    }
+
+    pub(crate) fn place(&mut self, world: &World<'_>, typed: Typed, stands: Stands) {
+        if let Stands::Erased = stands {
+            return;
+        }
+        for &(level, site) in world.mentioned(world.answer(typed).mentions) {
+            self.mention(world, level, site);
+        }
+    }
+
+    pub(crate) fn event(&mut self, world: &World<'_>, asked: Asked, event: Event) {
+        match event {
+            Event::Variable(index) => {
+                let level = world.depth(asked.context) - 1 - index;
+                self.mention(world, level, asked.term);
+            }
+            Event::Close => {
+                let outer = world.depth(asked.context);
+                let around = self.0.entries(world).into_iter();
+                self.0 = Dictionary::of(around.filter(|(level, _)| *level < outer), world);
+            }
+            _ => {}
+        }
+    }
+
+    /// What `other` mentions, after what this does.
+    pub(crate) fn absorb(mut self, world: &World<'_>, other: Mentioning) -> Mentioning {
+        for (level, site) in other.0.entries(world) {
+            self.mention(world, level, site);
+        }
+        self
+    }
+
+    /// Two branches met: what either mentions, whether its end is
+    /// reached or not.
+    pub(crate) fn join(self, world: &World<'_>, other: Mentioning) -> Mentioning {
+        self.absorb(world, other)
+    }
+
+    pub(crate) fn answer(self, world: &World<'_>) -> Mentions {
+        let entries = self.0.entries(world);
+        match entries.is_empty() {
+            true => Mentions(None),
+            false => Mentions(Some(world.mentions.intern(entries.into_boxed_slice()))),
+        }
+    }
+}
 
 impl Uses {
     /// Each variable a term used or whose value flows out of it, by its
@@ -307,10 +399,6 @@ pub struct UsesNode {
     flows: Box<[Flow]>,
     /// The end of the term is never reached.
     diverges: bool,
-    /// The variables it mentions outside a type, erased or not, each by
-    /// its level with where it is first mentioned, sorted: what a
-    /// function written around it captures (LUS4028).
-    mentions: Box<[(u32, Term)]>,
 }
 
 /// Where a part stands, which counts what flows out of it.
@@ -368,26 +456,15 @@ impl World<'_> {
         uses.0.map(|id| self.uses.get(id))
     }
 
-    /// What flows out of a variable of `level`, written at `site`, where
-    /// something is counted, and its mention.
-    pub(crate) fn variable_uses(&self, level: u32, site: Term, counted: bool) -> Uses {
-        let path = self.use_path(level, &[]);
-        let flows: Box<[Flow]> = match counted {
-            true => Box::new([Flow {
-                what: Flowing::Path(path),
-                site,
-                slot: None,
-                field: 0,
-                tuple: false,
-            }]),
-            false => Box::default(),
-        };
-        Uses(Some(self.uses.intern(UsesNode {
-            counts: Box::default(),
-            flows,
-            diverges: false,
-            mentions: Box::new([(level, site)]),
-        })))
+    /// What flows out of a variable of `level`, written at `site`.
+    pub(crate) fn variable_uses(&self, level: u32, site: Term) -> Uses {
+        self.flowing(Flow {
+            what: Flowing::Path(self.use_path(level, &[])),
+            site,
+            slot: None,
+            field: 0,
+            tuple: false,
+        })
     }
 
     /// What flows out of a mention or a call of an erased function.
@@ -417,25 +494,18 @@ impl World<'_> {
             counts: Box::default(),
             flows: Box::new([flow]),
             diverges: false,
-            mentions: Box::default(),
         })))
     }
 
-    /// What flows out of `typed`.
-    pub(crate) fn flows(&self, typed: Typed) -> Vec<Flow> {
-        self.uses_node(self.answer(typed).uses)
-            .map_or_else(Vec::new, |node| node.flows.to_vec())
+    /// What flows out of what used `uses`.
+    fn flows(&self, uses: Uses) -> &[Flow] {
+        self.uses_node(uses).map_or(&[], |node| &node.flows)
     }
 
-    /// The variables `uses` mentions, each by its level with where it is
-    /// first mentioned.
-    pub(crate) fn mentions(&self, uses: Uses) -> &[(u32, Term)] {
-        self.uses_node(uses).map_or(&[], |node| &node.mentions)
-    }
-
-    /// The one path that flows out of `typed`, where exactly one does.
-    pub(crate) fn flowing_path(&self, typed: Typed) -> Option<Path> {
-        match self.flows(typed).as_slice() {
+    /// The one path that flows out of what used `uses`, where exactly one
+    /// does.
+    pub(crate) fn flowing_path(&self, uses: Uses) -> Option<Path> {
+        match self.flows(uses) {
             [
                 Flow {
                     what: Flowing::Path(path),
@@ -461,15 +531,9 @@ pub(crate) struct Counting {
     counts: Dictionary<Path, Count>,
     flows: Array<Flow>,
     diverges: bool,
-    mentions: Dictionary<u32, Term>,
 }
 
 impl Counting {
-    /// Adds what `typed` used, and gives back what flows out of it.
-    pub(crate) fn add<'w>(&mut self, world: &'w World<'_>, typed: Typed) -> &'w [Flow] {
-        self.add_uses(world, world.answer(typed).uses)
-    }
-
     /// Adds what `uses` used, and gives back what flows out of it.
     pub(crate) fn add_uses<'w>(&mut self, world: &'w World<'_>, uses: Uses) -> &'w [Flow] {
         let Some(node) = world.uses_node(uses) else {
@@ -478,17 +542,14 @@ impl Counting {
         for &(path, count) in &node.counts {
             self.count(world, path, count);
         }
-        for &(level, site) in &node.mentions {
-            self.mention(world, level, site);
-        }
         self.diverges |= node.diverges;
         &node.flows
     }
 
-    /// Adds what `typed` used, and what flows out of it flows out of the
+    /// Adds what `uses` used, and what flows out of it flows out of the
     /// rule too.
-    pub(crate) fn pass(&mut self, world: &World<'_>, typed: Typed) {
-        let flows = self.add(world, typed);
+    pub(crate) fn pass(&mut self, world: &World<'_>, uses: Uses) {
+        let flows = self.add_uses(world, uses);
         self.flow(world, flows);
     }
 
@@ -536,14 +597,6 @@ impl Counting {
             None => count,
         };
         self.counts = self.counts.insert(path, count, world);
-    }
-
-    /// The variable at `level` is mentioned at `site`, where it was not
-    /// before.
-    fn mention(&mut self, world: &World<'_>, level: u32, site: Term) {
-        if self.mentions.get(&level, world).is_none() {
-            self.mentions = self.mentions.insert(level, site, world);
-        }
     }
 
     /// Counts `flows` where they stand.
@@ -721,12 +774,6 @@ impl Counting {
 
     /// What two branches used: `other` after `self`.
     pub(crate) fn join(&mut self, world: &World<'_>, mut other: Counting) {
-        // What either mentions is mentioned, whether its end is reached
-        // or not.
-        for (level, site) in other.mentions.entries(world) {
-            self.mention(world, level, site);
-        }
-        other.mentions = self.mentions;
         match (self.diverges, other.diverges) {
             (true, false) => {
                 *self = other;
@@ -875,36 +922,15 @@ impl Counting {
         );
     }
 
-    /// What the rule mentions, with nothing counted: the answer of a
-    /// part where nothing is counted. The variables of `depth` and above,
-    /// bound inside it, are none of the scope's.
-    pub(crate) fn mentioned(self, world: &World<'_>, depth: u32) -> Counting {
-        Counting {
-            mentions: Dictionary::of(
-                self.mentions
-                    .entries(world)
-                    .into_iter()
-                    .filter(|(level, _)| *level < depth),
-                world,
-            ),
-            ..Counting::default()
-        }
-    }
-
     /// The answer of what the rule used.
     pub(crate) fn uses(self, world: &World<'_>) -> Uses {
-        if self.counts.is_empty()
-            && self.flows.is_empty()
-            && !self.diverges
-            && self.mentions.is_empty()
-        {
+        if self.counts.is_empty() && self.flows.is_empty() && !self.diverges {
             return Uses::default();
         }
         Uses(Some(world.uses.intern(UsesNode {
             counts: world.counted(self.counts).into_boxed_slice(),
             flows: self.flows.read(world).into(),
             diverges: self.diverges,
-            mentions: self.mentions.entries(world).into_boxed_slice(),
         })))
     }
 }
@@ -1007,26 +1033,26 @@ impl Using {
     }
 }
 
-/// Counts what `typed` used and what flows out of it where `stands`
-/// says, read where `asked` stands.
+/// Counts what `typed`, whose count is `uses`, used and what flows out of
+/// it where `stands` says, read where `asked` stands.
 #[waits]
 pub(crate) fn place<'w, 'b>(
     asked: Asked,
-    (mut using, typed, stands): (Using, Typed, Stands),
+    (mut using, typed, uses, stands): (Using, Typed, Uses, Stands),
     world: &'w World<'b>,
 ) -> Result<Using, Refusal> {
     let here = Here::new(world, asked);
     match stands {
         Stands::Erased => {}
-        Stands::Value | Stands::LabelEntry { .. } => using.counting.pass(world, typed),
+        Stands::Value | Stands::LabelEntry { .. } => using.counting.pass(world, uses),
         Stands::JoinFunction { .. } => {
-            using.counting.add(world, typed);
+            using.counting.add_uses(world, uses);
         }
         Stands::Binder(at)
         | Stands::Taken(at)
         | Stands::Argument { at, .. }
         | Stands::Field { at, .. } => {
-            let flows = using.counting.add(world, typed);
+            let flows = using.counting.add_uses(world, uses);
             if !flows.is_empty() {
                 let hold = hold_of(
                     asked,
@@ -1060,25 +1086,25 @@ pub(crate) fn place<'w, 'b>(
             }
         }
         Stands::Callee => {
-            let flows = using.counting.add(world, typed);
+            let flows = using.counting.add_uses(world, uses);
             using.counting.place(here, flows, Place::Once)?;
         }
         // What flows out is the field of what the value is.
         Stands::Projected(field) => {
-            let flows = using.counting.add(world, typed);
+            let flows = using.counting.add_uses(world, uses);
             let flows = using.counting.projected(here, flows, field)?;
             using.counting.flow(world, &flows);
         }
         Stands::Bound { hold, .. } => {
             using.reached_before_value = Some(!using.counting.diverges);
-            let flows = using.counting.add(world, typed);
+            let flows = using.counting.add_uses(world, uses);
             using.counting.place(here, flows, Place::Binder(hold))?;
         }
         // The names a pattern opens of a path are its fields; of any
         // other value, new binders, the value taken apart.
         Stands::Opened { start, names } => {
-            let path = world.flowing_path(typed);
-            let flows = using.counting.add(world, typed);
+            let path = world.flowing_path(uses);
+            let flows = using.counting.add_uses(world, uses);
             match (path, asked.standing) {
                 (_, Standing::Erased) => {}
                 // A record of no field has no name to carry its use:
@@ -1101,8 +1127,8 @@ pub(crate) fn place<'w, 'b>(
         // The value is taken apart, once; in a branch the paths below it
         // are the fields the branch binds.
         Stands::TakenApart => {
-            let path = world.flowing_path(typed);
-            let flows = using.counting.add(world, typed);
+            let path = world.flowing_path(uses);
+            let flows = using.counting.add_uses(world, uses);
             let type_ = world.answer(typed).type_;
             let hold = scrutinee_hold(asked, (path, type_), world).await?;
             let flows = Array::of(flows.iter().copied(), world);
@@ -1112,7 +1138,7 @@ pub(crate) fn place<'w, 'b>(
         // held `ghost` by the class of its type counts nothing of what
         // flows into it.
         Stands::Body(body) => {
-            let flows = using.counting.add(world, typed);
+            let flows = using.counting.add_uses(world, uses);
             if body.standing != Standing::Erased && !flows.is_empty() {
                 let hold = hold_of(
                     asked,
@@ -1140,10 +1166,12 @@ pub(crate) fn event<'w, 'b>(
         // What flows out of a variable is the variable, where something
         // is counted; it is mentioned wherever it stands.
         Event::Variable(index) => {
-            let level = world.depth(asked.context) - 1 - index;
-            let uses = world.variable_uses(level, asked.term, !here.uncounted());
-            let flows = using.counting.add_uses(world, uses);
-            using.counting.flow(world, flows);
+            if !here.uncounted() {
+                let level = world.depth(asked.context) - 1 - index;
+                let uses = world.variable_uses(level, asked.term);
+                let flows = using.counting.add_uses(world, uses);
+                using.counting.flow(world, flows);
+            }
         }
         // A mention of an erased function, or of a declared value its
         // mark holds `ghost` (`language/syntax.md`, Declared values: an
@@ -1235,11 +1263,11 @@ pub(crate) fn event<'w, 'b>(
                     .place(here, taken.flows.read(world), Place::Once)?;
             }
         }
-        // Where nothing is counted, a scope only mentions.
+        // Where nothing is counted, a scope counts nothing.
         Event::Close => {
-            let (standing, outer) = match using.function {
-                Some(body) => (body.standing, body.outer),
-                None => (asked.standing, world.depth(asked.context)),
+            let standing = match using.function {
+                Some(body) => body.standing,
+                None => asked.standing,
             };
             let mut counting = using.counting;
             let binders = using.binders;
@@ -1247,7 +1275,7 @@ pub(crate) fn event<'w, 'b>(
             using.binders = Array::new();
             using.aliases = Array::new();
             using.counting = match standing {
-                Standing::Erased => counting.mentioned(world, outer),
+                Standing::Erased => Counting::default(),
                 _ => {
                     counting.alias(world, aliases.read(world));
                     close(asked, (counting, binders), world).await?
@@ -1328,9 +1356,8 @@ pub(crate) fn absorb<'w, 'b>(
     Ok(using)
 }
 
-/// The share of the answer of the rule `asked` asks: what its parts
-/// used. What is left of a function written inside another is what it
-/// captures.
+/// The count of the rule `asked` asks: what its parts used. What is left
+/// of a function written inside another is what it captures.
 #[waits]
 pub(crate) fn answer<'w, 'b>(
     asked: Asked,
@@ -1345,26 +1372,15 @@ pub(crate) fn answer<'w, 'b>(
         return Ok(using.counting.uses(world));
     };
     let counting = using.counting;
-    let uses = match (asked.context == Context::EMPTY, body.standing) {
-        (true, _) | (false, Standing::Erased) => counting.uses(world),
-        // Every outer variable a tracked lambda mentions is erased there.
-        (false, Standing::Tracked) => counting.mentioned(world, body.outer).uses(world),
+    match (asked.context == Context::EMPTY, body.standing) {
+        (true, _) | (false, Standing::Erased) => Ok(counting.uses(world)),
+        // Every outer variable a tracked lambda uses is erased there.
+        (false, Standing::Tracked) => Ok(Uses::default()),
         (false, Standing::Runs) => {
             captures(asked, (counting, body.join), world).await?;
-            counting.uses(world)
+            Ok(counting.uses(world))
         }
-    };
-    // What a function written inside another captures is objective
-    // (LUS4028), but for that of a join point, which is code of the one
-    // around.
-    if asked.context != Context::EMPTY && !body.join {
-        let at = Asked {
-            context: body.context,
-            ..asked
-        };
-        objective_captures(at, (uses, body.outer, body.kind, body.result), world).await?;
     }
-    Ok(uses)
 }
 
 /// A record one branch used whole and another field by field, each
@@ -1563,14 +1579,6 @@ pub(crate) fn close<'w, 'b>(
             .iter()
             .any(|binder| binder.level == level)
     };
-    counting.mentions = Dictionary::of(
-        counting
-            .mentions
-            .entries(world)
-            .into_iter()
-            .filter(|(level, _)| !levels(*level)),
-        world,
-    );
     // What flows out of the scope from a binder of it counts once there,
     // and flows on as its binder holds it.
     let closing = {
@@ -1868,17 +1876,17 @@ fn around<'w, 'b>(
 
 /// Refuses what a function written inside another captures that is not
 /// objective (`language/syntax.md`, What no lambda captures, LUS4028):
-/// each variable bound below `outer` that `uses` mentions outside a type,
+/// each variable bound below `outer` that `mentions` names,
 /// whose type `Capturable` does not hold of, read with no fact and then
 /// with the facts of `asked`'s context. An erased function whose
 /// `result` is objective under its binders captures anything.
 #[waits]
 pub(crate) fn objective_captures<'w, 'b>(
     asked: Asked,
-    (uses, outer, kind, result): (Uses, u32, Kind, Value),
+    (mentions, outer, kind, result): (Mentions, u32, Kind, Value),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    let mentions = world.mentions(uses);
+    let mentions = world.mentioned(mentions);
     if !mentions.iter().any(|(level, _)| *level < outer)
         || (kind == Kind::Erased && judged(asked, (Judgment::Objective, result), world).await?)
     {

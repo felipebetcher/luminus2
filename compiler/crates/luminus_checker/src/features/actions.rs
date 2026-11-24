@@ -350,7 +350,7 @@ pub(crate) fn event<'w, 'b>(
                 builds: call.builds != Builds::Nothing,
             };
             let given = acts.given.read(world);
-            let values = call.values.read(world);
+            let values = world.store.list(call.values);
             let given = Array::of(
                 given.iter().enumerate().map(|(position, &given)| Given {
                     value: values.get(position).copied().or(given.value),
@@ -366,10 +366,6 @@ pub(crate) fn event<'w, 'b>(
                 acts.add(acting, world);
             }
         }
-        Event::Branches {
-            branches: Some(branches),
-            ..
-        } => acts.add(branches.read(world).acting.acting, world),
         Event::Moves => acts.add(
             Acting {
                 new_value: true,
@@ -377,7 +373,9 @@ pub(crate) fn event<'w, 'b>(
             },
             world,
         ),
-        Event::Branches { branches: None, .. }
+        // What the branches run was taken where they met
+        // (`answers::branches`).
+        Event::Branches { .. }
         | Event::Binds(_)
         | Event::Fields(_)
         | Event::Through(_)

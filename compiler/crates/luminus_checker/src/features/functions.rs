@@ -46,7 +46,8 @@ use crate::compile_time::chosen_type;
 use crate::computation::{calls_through, parameters_named};
 use crate::convert::Comparison;
 use crate::features::answers::{
-    At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
+    At, Binder, BinderList, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event,
+    hold_of, place,
 };
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::{Fit, Property};
@@ -84,8 +85,9 @@ pub(crate) fn infer_function_type<'w, 'b>(
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let typed = {
-            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.erased(binder.type_, context));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -129,20 +131,21 @@ pub(crate) fn infer_function_type<'w, 'b>(
         }
         if let Default::Given(default) = binder.default {
             let typed = {
-                let answered = ask(world.check(Asked {
+                let part_question = world.check(Asked {
                     expected: Some(type_),
                     ..here.erased(default, context)
-                }))
-                .await?;
-                parts.part(answered)
+                });
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         }
         context = world.bind(context, type_, None);
     }
     let typed = {
-        let answered = ask(world.infer(here.erased(result, context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(result, context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -456,8 +459,9 @@ pub(crate) fn check_function<'w, 'b>(
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let typed = {
-            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.erased(binder.type_, context));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -554,14 +558,15 @@ pub(crate) fn check_function<'w, 'b>(
         )
         .await;
     }
+    let bound = BinderList::of(world, bound.read(world));
     let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
     let typed = {
-        let answered = ask(world.check(Asked {
+        let part_question = world.check(Asked {
             standing,
             ..here.part(body, context, Some(result))
-        }))
-        .await?;
-        parts.part(answered)
+        });
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let body = Body {
         kind: expected_kind,
@@ -625,8 +630,9 @@ pub(crate) fn infer_application<'w, 'b>(
         Some(type_) => (type_, true),
         None => {
             let typed = {
-                let answered = ask(world.infer(here.part(function, asked.context, None))).await?;
-                parts.part(answered)
+                let part_question = world.infer(here.part(function, asked.context, None));
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             let type_ = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Callee), world).await?;
@@ -712,12 +718,12 @@ pub(crate) fn infer_application<'w, 'b>(
             false => asked.standing,
         };
         let typed = {
-            let answered = ask(world.check(Asked {
+            let part_question = world.check(Asked {
                 standing,
                 ..here.part(argument, asked.context, Some(type_))
-            }))
-            .await?;
-            parts.part(answered)
+            });
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let at = At {
             type_,
@@ -751,7 +757,7 @@ pub(crate) fn infer_application<'w, 'b>(
             _ => None,
         },
         builds,
-        values,
+        values: world.store.values(values.read(world)),
         result,
     };
     let parts = event(asked, (parts, Event::Call(call)), world).await?;

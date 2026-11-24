@@ -16,7 +16,8 @@ use luminus_structures::Handle;
 use luminus_terms::Tag;
 
 use crate::World;
-use crate::world::{Asked, Typed};
+use crate::features::uses::Uses;
+use crate::world::{Asked, Standing, Typed};
 
 /// What type a term has.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -55,6 +56,98 @@ impl Value for Check {
     }
 }
 
+/// A question of typing: whether a term has the type asked, or what type
+/// it has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TypingQuestion {
+    Check(Check),
+    Infer(Infer),
+}
+
+impl TypingQuestion {
+    pub(crate) fn asked(self) -> Handle<Asked> {
+        match self {
+            TypingQuestion::Check(Check(asked, _)) | TypingQuestion::Infer(Infer(asked, _)) => {
+                asked
+            }
+        }
+    }
+
+    fn tag(self) -> Tag {
+        match self {
+            TypingQuestion::Check(Check(_, tag)) | TypingQuestion::Infer(Infer(_, tag)) => tag,
+        }
+    }
+}
+
+impl From<Check> for TypingQuestion {
+    fn from(question: Check) -> TypingQuestion {
+        TypingQuestion::Check(question)
+    }
+}
+
+impl From<Infer> for TypingQuestion {
+    fn from(question: Infer) -> TypingQuestion {
+        TypingQuestion::Infer(question)
+    }
+}
+
+/// What a typing used where it stands (`features/uses.rs`): the replay of
+/// the log its answer keeps (`features/answers.rs`, `count`). Its subject
+/// is the form of the term typed, so the count of a term that is a hole is
+/// the elaborator's.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Count(pub(crate) TypingQuestion, pub(crate) Standing);
+
+impl Count {
+    pub fn typing(self) -> TypingQuestion {
+        self.0
+    }
+
+    pub fn standing(self) -> Standing {
+        self.1
+    }
+}
+
+impl Value for Count {
+    fn id(self) -> ValueId {
+        let (typing, standing) = (self.0, self.1);
+        let checks = matches!(typing, TypingQuestion::Check(_));
+        let standing = match standing {
+            Standing::Runs => 0,
+            Standing::Tracked => 1,
+            Standing::Erased => 2,
+        };
+        let code = typing.tag() as u32 | u32::from(checks) << 8 | standing << 9;
+        (typing.asked(), code).id()
+    }
+    fn of(id: ValueId) -> Count {
+        let (asked, code) = <(Handle<Asked>, u32)>::of(id);
+        let tag = Tag::ALL[(code & 0xff) as usize];
+        let typing = match code >> 8 & 1 {
+            1 => TypingQuestion::Check(Check(asked, tag)),
+            _ => TypingQuestion::Infer(Infer(asked, tag)),
+        };
+        let standing = match code >> 9 {
+            0 => Standing::Runs,
+            1 => Standing::Tracked,
+            _ => Standing::Erased,
+        };
+        Count(typing, standing)
+    }
+}
+
+impl Question for Count {
+    type Answer = Uses;
+    type Owner = Typing;
+    fn subject(self) -> Option<TypeId> {
+        Some(form_kind(self.0.tag()))
+    }
+    fn join(self, first: Uses, second: Uses) -> Option<Uses> {
+        (first == second).then_some(first)
+    }
+}
+
 /// The feature every other builds on: the questions of a term.
 pub struct Typing;
 impl Feature for Typing {}
@@ -88,6 +181,16 @@ impl World<'_> {
 
     pub fn check(&self, asked: Asked) -> Check {
         Check(self.asked.intern(asked), self.tag(asked.source, asked.term))
+    }
+
+    /// The count of what `typing` used, where it stands at `standing`.
+    pub fn count(&self, typing: TypingQuestion, standing: Standing) -> Count {
+        Count(typing, standing)
+    }
+
+    /// What a question of typing asks.
+    pub fn typing_asked(&self, question: TypingQuestion) -> Asked {
+        self.asked(question.asked())
     }
 
     /// What `Infer` asks.

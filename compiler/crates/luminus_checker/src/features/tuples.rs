@@ -50,8 +50,9 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
             return Err(here.refuse(Wrong::KeyOutOfPlace));
         }
         let typed = {
-            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.erased(binder.type_, context));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -68,12 +69,12 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         // (`language/syntax.md`, Defaults).
         if let Default::Given(default) = binder.default {
             let typed = {
-                let answered = ask(world.check(Asked {
+                let part_question = world.check(Asked {
                     expected: Some(type_),
                     ..here.erased(default, context)
-                }))
-                .await?;
-                parts.part(answered)
+                });
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         }
@@ -146,16 +147,16 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
         let mark = world.binder_mark(closure, first + index);
         let erased = here.uncounted() || mark == Some(Class::Ghost);
         let typed = {
-            let answered = ask(world.check(Asked {
+            let part_question = world.check(Asked {
                 standing: if erased {
                     Standing::Erased
                 } else {
                     asked.standing
                 },
                 ..here.part(field, asked.context, Some(type_))
-            }))
-            .await?;
-            parts.part(answered)
+            });
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let at = At {
             type_,
@@ -185,8 +186,9 @@ pub(crate) fn infer_projection<'w, 'b>(
     };
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.part(value, asked.context, None))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(value, asked.context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();

@@ -504,7 +504,9 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
         if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await? {
-            let typed = ask(world.check(body)).await?;
+            let question = world.check(body);
+            let typed = ask(question).await?;
+            ask(world.count(question.into(), body.standing)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
     }
@@ -683,8 +685,9 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
     // A declared type is erased: it stands as a part of no rule.
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(type_)).await?;
-        parts.part(answered)
+        let part_question = world.infer(type_);
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_type = typed.type_(world);
     place(type_, (parts, typed, Stands::Erased), world).await?;
@@ -769,7 +772,10 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
     let Some(body_asked) = body_asked(member, (declaration, source), clock, world).await? else {
         return Ok(());
     };
-    let body_typed = ask(world.check(body_asked)).await?;
+    let body_question = world.check(body_asked);
+    let body_typed = ask(body_question).await?;
+    // What the body uses, counted where it stands, once it is typed.
+    ask(world.count(body_question.into(), body_asked.standing)).await?;
     let body = body_asked.term;
     let type_ = declaration.type_();
     let written = world

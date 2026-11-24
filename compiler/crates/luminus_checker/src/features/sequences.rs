@@ -55,14 +55,15 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
-use luminus_rules::{Array, Boxed, Feature, InRun, Refusal, ask, indices, region, require, waits};
+use luminus_rules::{Array, Feature, InRun, Refusal, ask, indices, region, require, waits};
 use luminus_terms::{Ends, Form, SequenceStatement, Term};
 
 use crate::World;
 use crate::compile_time::decided;
 use crate::convert::Comparison;
 use crate::features::answers::{
-    Binder, Event, Fields, Hold, Holding, Parts, Stands, absorb, answer, event, hold_of, place,
+    Binder, BinderList, Event, Fields, Hold, Holding, Order, Parts, Stands, absorb, answer,
+    branches, event, hold_of, place,
 };
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
@@ -179,12 +180,12 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 // A `ghost` binding is erased, and the checker computes a
                 // constant: nothing is counted in either.
                 let ghost = mark == Some(luminus_terms::Class::Ghost) || constant;
-                let answered = ask(world.check(Asked {
+                let part_question = world.check(Asked {
                     standing: if ghost { Standing::Erased } else { standing },
                     ..inside.part(value, context, Some(declared))
-                }))
-                .await?;
-                let typed = parts.part(answered);
+                });
+                let answered = ask(part_question).await?;
+                let typed = parts.part(part_question, answered);
                 // The checker computes a constant where code runs
                 // (`constants.rs`).
                 if constant && standing == Standing::Runs {
@@ -234,13 +235,14 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     site: value,
                     ends,
                 };
-                let binders = Array::of([binder], world);
+                let binders = BinderList::of(world, &[binder]);
                 parts = event(inside.asked, (parts, Event::Binds(binders)), world).await?;
             }
             SequenceStatement::Open { value, names } => {
                 let typed = {
-                    let answered = ask(world.infer(inside.part(value, context, None))).await?;
-                    parts.part(answered)
+                    let part_question = world.infer(inside.part(value, context, None));
+                    let answered = ask(part_question).await?;
+                    parts.part(part_question, answered)
                 };
                 let value_type = typed.type_(world);
                 let start = world.depth(context);
@@ -316,7 +318,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                                 if !order.is_empty() {
                                     loop_without_key(inside, closure)?;
                                 }
-                                Some(Array::of(order.iter().copied(), world))
+                                Some(Order::of(world, order))
                             }
                             _ => {
                                 loop_without_key(inside, closure)?;
@@ -324,9 +326,10 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                             }
                         };
                         let typed = {
-                            let answered =
-                                ask(world.check(inside.part(value, named, Some(declared)))).await?;
-                            parts.part(answered)
+                            let part_question =
+                                world.check(inside.part(value, named, Some(declared)));
+                            let answered = ask(part_question).await?;
+                            parts.part(part_question, answered)
                         };
                         let stands = Stands::JoinFunction {
                             level,
@@ -347,14 +350,15 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         // body, which never calls it.
                         let (sequence, typed) = match ending {
                             Ending::Checked { rest, .. } => {
-                                let typed =
-                                    ask(world.check(inside.part(value, named, Some(rest)))).await?;
-                                (rest, parts.part(typed))
+                                let part_question =
+                                    world.check(inside.part(value, named, Some(rest)));
+                                let typed = ask(part_question).await?;
+                                (rest, parts.part(part_question, typed))
                             }
                             Ending::Found => {
-                                let typed =
-                                    ask(world.infer(inside.part(value, named, None))).await?;
-                                (world.answer(typed).type_, parts.part(typed))
+                                let part_question = world.infer(inside.part(value, named, None));
+                                let typed = ask(part_question).await?;
+                                (world.answer(typed).type_, parts.part(part_question, typed))
                             }
                         };
                         let stands = Stands::LabelEntry {
@@ -394,6 +398,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                             };
                             label_binders = label_binders.with(binder, world);
                         }
+                        let label_binders = BinderList::of(world, label_binders.read(world));
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
                         let rest = reader
@@ -414,8 +419,9 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 default,
             } => {
                 let typed = {
-                    let answered = ask(world.infer(inside.part(value, context, None))).await?;
-                    parts.part(answered)
+                    let part_question = world.infer(inside.part(value, context, None));
+                    let answered = ask(part_question).await?;
+                    parts.part(part_question, answered)
                 };
                 let value_type = typed.type_(world);
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
@@ -509,12 +515,8 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 }
                 // The rest of the sequence is the branch of the
                 // constructor, which meets the others where it ends.
-                let met = Event::Branches {
-                    branches: branched.map(|branched| Boxed::new(branched, world)),
-                    taken,
-                    rest: true,
-                };
-                parts = event(statement_asked, (parts, met), world).await?;
+                let met = (parts, branched, taken, true);
+                parts = branches(statement_asked, met, world).await?;
                 let entry = enter(inside, taken, constructor, scrutinee).await?;
                 let Entry::Fits(entered) = entry else {
                     return Err(inside.refuse(Wrong::NeverFits));
@@ -555,12 +557,18 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
     let inside = Here::new(world, at(asked, context)).in_run(region().await);
     let (type_, typed, type_context) = match ending {
         Ending::Found => {
-            let typed = ask(world.infer(here.part(result, context, None))).await?;
-            (world.answer(typed).type_, parts.part(typed), context)
+            let part_question = world.infer(here.part(result, context, None));
+            let typed = ask(part_question).await?;
+            (
+                world.answer(typed).type_,
+                parts.part(part_question, typed),
+                context,
+            )
         }
         Ending::Checked { sequence, rest } => {
-            let typed = ask(world.check(here.part(result, context, Some(rest)))).await?;
-            (sequence, parts.part(typed), asked.context)
+            let part_question = world.check(here.part(result, context, Some(rest)));
+            let typed = ask(part_question).await?;
+            (sequence, parts.part(part_question, typed), asked.context)
         }
     };
     parts = place(inside.asked, (parts, typed, Stands::Value), world).await?;
@@ -641,8 +649,9 @@ fn a_type<'w, 'b>(
 ) -> Result<(Value, Parts), Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let typed = {
-        let answered = ask(world.infer(here.erased(term, here.asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(term, here.asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;

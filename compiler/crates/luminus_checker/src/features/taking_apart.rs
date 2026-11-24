@@ -42,7 +42,7 @@ use crate::waiting::caught;
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
 /// The `type` applied that a scrutinee is of.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct TakenApart {
     former: Global,
     instance: Instance,
@@ -170,8 +170,9 @@ pub(crate) fn constructor_branches<'w, 'b>(
         let at = entered.at;
         let expected = motive_at(here, motive, at).await?;
         let typed = {
-            let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-            parts.part(answered)
+            let part_question = world.check(here.part(form.body, context, Some(expected)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         parts = place(asked, (parts, typed, Stands::Value), world).await?;
         // The scrutinee is taken apart, once, where a branch of a
@@ -219,8 +220,9 @@ pub(crate) fn hypotheses<'w, 'b>(
         let equation = entered.equations.read(world)[position];
         let type_term = stated.get(position);
         let typed = {
-            let answered = ask(world.infer(here.erased(type_term, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.erased(type_term, context));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -302,8 +304,9 @@ pub(crate) fn default_branch<'w, 'b>(
         let number = own.read(world)[position];
         let type_term = form.hypotheses.get(position);
         let typed = {
-            let answered = ask(world.infer(here.erased(type_term, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.erased(type_term, context));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -321,8 +324,9 @@ pub(crate) fn default_branch<'w, 'b>(
     }
     let expected = motive_at(here, motive, scrutinee_value).await?;
     let typed = {
-        let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-        parts.part(answered)
+        let part_question = world.check(here.part(form.body, context, Some(expected)));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     parts = place(asked, (parts, typed, Stands::Value), world).await?;
     if !here.uncounted() {

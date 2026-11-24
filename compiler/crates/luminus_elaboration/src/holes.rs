@@ -51,8 +51,8 @@
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Comparison, EntriesWrong, Hold, Infer, Scope, Solution, Source, Standing, Typed,
-    Wrong, held_where_asked, typed_alone, value_at,
+    Asked, Check, Comparison, Count, EntriesWrong, Hold, Infer, Scope, Solution, Source, Standing,
+    Typed, TypingQuestion, Uses, Wrong, held_where_asked, typed_alone, value_at,
 };
 use luminus_rules::{
     Acting, Action, Cell, FactRef, Refusal, Value as RuleValue, ValueId, ask, description, fill,
@@ -593,28 +593,12 @@ pub(crate) fn check_hole<'w, 'b>(
 #[waits]
 fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let Some((cell, entry, type_term, placed)) = mention(asked, world).await else {
-        return Err(checker.fault(asked, Wrong::Malformed));
-    };
-    // A node's term is read where its hole's scope is: where it stands, or
-    // under variables after its scope that it does not see.
-    let read = match (entry.stands, placed) {
-        (_, Placed::InPlace) => asked,
-        (Stands::Node { .. }, Placed::Under) => {
-            asked.within(checker.asked_at(entry.scope, asked.term()).context())
-        }
-        (Stands::Node { .. }, Placed::Elsewhere) => {
-            return Err(checker.fault(asked, Wrong::Malformed));
-        }
-        (_, Placed::Under | Placed::Elsewhere) => asked,
-    };
-    let type_ = match type_term {
-        Some(term) => {
-            let at = asked.of_term(term, Source::Written).expecting(None);
-            Some(value_at(at, term, checker).await?)
-        }
-        None => None,
-    };
+    let Read {
+        cell,
+        entry,
+        read,
+        type_,
+    } = hole_read(asked, world).await?;
     if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
         let fits = (asked.context(), type_, expected, Comparison::Fits);
         require(checker.converts(asked, fits), &[], ()).await;
@@ -645,18 +629,89 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     Ok(answered)
 }
 
-/// What `asked` of the hole `cell`, which stands for the node at `place`,
-/// of the type `type_`, answers: what the term written there answers,
-/// asked as `asked` is.
+/// The hole a question of a term that is a hole asks of, as the hole's
+/// question reads it: the hole, its description, the question it reads a
+/// node's term with, and the value of its type where it has one.
+#[derive(Clone, Copy)]
+struct Read {
+    cell: Cell,
+    entry: Hole,
+    read: Asked,
+    type_: Option<luminus_checker::Value>,
+}
+
+/// How `asked`, a question of a term that is a hole, reads the hole.
 #[waits]
-fn written_typed<'w, 'b>(
-    (asked, read): (Asked, Asked),
-    (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
-    world: &'w Elaborating<'b>,
-) -> Result<Typed, Refusal> {
+fn hole_read<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Read, Refusal> {
     let checker = &world.world;
-    // The term written there reads in the hole's scope, which `read` is:
-    // the question's context where the hole stands in place.
+    let Some((cell, entry, type_term, placed)) = mention(asked, world).await else {
+        return Err(checker.fault(asked, Wrong::Malformed));
+    };
+    // A node's term is read where its hole's scope is: where it stands, or
+    // under variables after its scope that it does not see.
+    let read = match (entry.stands, placed) {
+        (_, Placed::InPlace) => asked,
+        (Stands::Node { .. }, Placed::Under) => {
+            asked.within(checker.asked_at(entry.scope, asked.term()).context())
+        }
+        (Stands::Node { .. }, Placed::Elsewhere) => {
+            return Err(checker.fault(asked, Wrong::Malformed));
+        }
+        (_, Placed::Under | Placed::Elsewhere) => asked,
+    };
+    let type_ = match type_term {
+        Some(term) => {
+            let at = asked.of_term(term, Source::Written).expecting(None);
+            Some(value_at(at, term, checker).await?)
+        }
+        None => None,
+    };
+    Ok(Read {
+        cell,
+        entry,
+        read,
+        type_,
+    })
+}
+
+/// What the count of uses asks of a term that is a hole (`Count`): of a
+/// hole that stands for a node, the count of the term written there, at
+/// the same standing, whose fault is placed at the node; any other hole
+/// uses nothing.
+#[waits]
+pub(crate) fn count_hole<'w, 'b>(
+    question: Count,
+    world: &'w Elaborating<'b>,
+) -> Result<Uses, Refusal> {
+    let checker = &world.world;
+    if question.standing() == Standing::Erased {
+        return Ok(Uses::default());
+    }
+    let asked = checker.typing_asked(question.typing());
+    let Read {
+        cell,
+        entry,
+        read,
+        type_,
+    } = hole_read(asked, world).await?;
+    let Some(place) = node_of(entry) else {
+        return Ok(Uses::default());
+    };
+    let written = written_question((asked, read), (cell, type_), world).await?;
+    ask(checker.count(written, question.standing()))
+        .await
+        .map_err(|refused| checker.placed_at_node(refused, place))
+}
+
+/// The question of the term written for the hole `cell`, of the type
+/// `type_`, asked as `asked` is, read as `read` says: in the hole's scope.
+#[waits]
+fn written_question<'w, 'b>(
+    (asked, read): (Asked, Asked),
+    (cell, type_): (Cell, Option<luminus_checker::Value>),
+    world: &'w Elaborating<'b>,
+) -> Result<TypingQuestion, Refusal> {
+    let checker = &world.world;
     let Solution::Scoped(term, _) = checker.solution(final_value(FactRef::Made(cell)).await) else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
@@ -669,10 +724,25 @@ fn written_typed<'w, 'b>(
         (None, Form::Tuple { .. } | Form::Function { .. }) => type_,
         (expected, _) => expected,
     };
-    let answered = match expected {
-        Some(expected) => ask(checker.check(at.expecting(Some(expected)))).await,
-        None => ask(checker.infer(at)).await,
-    };
+    Ok(match expected {
+        Some(expected) => checker.check(at.expecting(Some(expected))).into(),
+        None => checker.infer(at).into(),
+    })
+}
+
+/// What `asked` of the hole `cell`, which stands for the node at `place`,
+/// of the type `type_`, answers: what the term written there answers,
+/// asked as `asked` is.
+#[waits]
+fn written_typed<'w, 'b>(
+    (asked, read): (Asked, Asked),
+    (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
+    world: &'w Elaborating<'b>,
+) -> Result<Typed, Refusal> {
+    let checker = &world.world;
+    let written = written_question((asked, read), (cell, type_), world).await?;
+    let expected = checker.typing_asked(written).expected();
+    let answered = luminus_checker::typed(written).await;
     let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;
     // Where no type is asked, the type found fits the hole's type, which a
     // prune of the hole reads.

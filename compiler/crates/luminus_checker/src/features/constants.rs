@@ -109,12 +109,13 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
     };
     let region = region().await;
     let here = Here::new(world, asked).in_run(region);
-    let typed = match asked.expected {
-        Some(_) => ask(world.check(asked)).await?,
-        None => ask(world.infer(asked)).await?,
+    let typing = match asked.expected {
+        Some(_) => world.check(asked).into(),
+        None => world.infer(asked).into(),
     };
+    let uses = ask(world.count(typing, Standing::Runs)).await?;
     let depth = world.depth(asked.context);
-    let variables = Array::of(world.answer(typed).uses.variables(world), world);
+    let variables = Array::of(uses.variables(world), world);
     for at in indices(0..variables.len()) {
         let (level, site) = variables.read(world)[at];
         if level >= depth {

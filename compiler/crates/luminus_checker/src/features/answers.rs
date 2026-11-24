@@ -1,37 +1,52 @@
 //! What an answer carries up (`scratchpad/kernel-on-machine/design.md`,
-//! Answers): beside its type, the share of each analysis.
+//! Answers, and The count over a typing): beside its type, the share of
+//! each analysis of the typing, and the log its count replays.
 //!
-//! **The analyses.** `uses` (`uses.rs`: what a term used and what flows
-//! out of it), `ends` (`termination/`, with `held.rs`: what it reaches of
-//! the cycles around it and what its value holds that may not end) and
-//! `acting` (`actions.rs`: what it runs that rule 6 reads). Each is a
-//! module with an accumulator (`Using`, `Ending`, `Acts`) and four
-//! hooks: `place` (a part placed), `event` (something only the rule
-//! knows), `answer` (its share of the rule's answer) and, as plain
-//! methods, `branch`, `join` and `absorb`. An analysis is one module and
-//! one line in each list below; no rule names it.
+//! **The analyses of the typing.** `ends` (`termination/`, with
+//! `held.rs`: what a term reaches of the cycles around it and what its
+//! value holds that may not end), `acting` (`actions.rs`: what it runs
+//! that rule 6 reads) and `mentioning` (`uses.rs`, `Mentioning`: the
+//! variables it mentions outside a type). Each is a module with an
+//! accumulator (`Ending`, `Acts`, `Mentioning`) and hooks: `place` (a part
+//! placed), `event` (something only the rule knows), `answer` (its share
+//! of the rule's answer) and, as plain methods, `branch`, `join` and
+//! `absorb`. An analysis is one module and one line in each list below;
+//! no rule names it.
+//!
+//! **The count of uses** (`uses.rs`) is a question of its own (`Count`),
+//! of a typing and where it stands: it replays the log the typing's
+//! answer keeps (`Log`), what the rule placed and told in order, each
+//! part by its own count where it stands. So a rule of typing waits on no
+//! count, and the count reads a typing that already holds.
 //!
 //! **A rule** asks its parts and places each through `place`, saying
 //! where it stands (`Stands`): erased, the value of the rule, at a
 //! binder, a field, the function of a call, a value taken apart, the
 //! body of a function... Each analysis takes its share of the part from
-//! that one call. What only the rule knows is told once, in one
-//! vocabulary (`Event`): a variable or a member mentioned, a call, the
-//! binders bound, where a branch ends, that a scope closes. A rule
-//! answers only through `answer`, which builds the answer from the
-//! parts, so nothing a part carries is left out by a rule that forgot
-//! it, and a part asked is placed: `answer` counts the parts placed
-//! against those asked through `part`.
+//! that one call, and the log keeps it with the question that typed the
+//! part. What only the rule knows is told once, in one vocabulary
+//! (`Event`): a variable or a member mentioned, a call, the binders bound,
+//! where a branch ends, that a scope closes. A rule answers only through
+//! `answer`, which builds the answer from the parts, so nothing a part
+//! carries is left out by a rule that forgot it, and a part asked is
+//! placed: `answer` counts the parts placed against those asked through
+//! `part`.
 //!
 //! **Branches.** A branch is placed into a `Parts` of its own
 //! (`branch`), which keeps what the rule around reads of its scope: the
-//! labels bound before it and the value taken apart. Two branches meet
-//! by `join`; a branch that is the rest of the rule around, by `absorb`.
+//! labels bound before it and the value taken apart. Branches of a value
+//! taken apart meet by `join` and are told by `branches`; a branch that is
+//! the rest of the rule around is taken in by `absorb`. The log of each is
+//! frozen where it is taken in, and equal logs are one.
 //!
 //! Time: each hook is the analysis' own, stated at the top of its
-//! module; a placement adds O(1) beside them.
+//! module; a placement adds O(1) beside them, and freezing a log
+//! O(its steps). A count is O(the steps of the logs it replays) beside
+//! what `uses.rs` states, each part's count asked once by the engine.
+//! Space: a log of O(the parts placed and the events told) for each
+//! typing, interned.
 
-use luminus_rules::{Array, Boxed, FrozenList, Refusal, region, waits};
+use luminus_rules::{Array, FrozenList, Refusal, ask, region, waits};
 use luminus_structures::Handle;
 use luminus_terms::{Class, Kind, Term};
 
@@ -42,14 +57,15 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::property_at;
 use crate::features::taking_apart::TakenApart;
 use crate::features::termination::{self, Ending};
-use crate::features::uses::{self, Using};
-use crate::values::{Global, Value};
+use crate::features::uses::{self, Mentioning, Uses, Using};
+use crate::questions::{Count, TypingQuestion};
+use crate::values::{Global, Value, Values};
 use crate::world::{Asked, Context, Standing, Typed, TypedNode, Variable};
 
 /// The binder a part flows into: its type, the mark written on it, and
 /// where the value it holds stands (`Standing::Runs` or
 /// `Standing::Tracked`, inside a tracked function).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct At {
     pub(crate) type_: Value,
     pub(crate) mark: Option<Class>,
@@ -73,7 +89,7 @@ impl At {
 }
 
 /// What an argument of a call is to the value the call builds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Role {
     /// An argument of a type former.
     Former,
@@ -86,7 +102,7 @@ pub(crate) enum Role {
 }
 
 /// What a call builds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Builds {
     /// A type: its arguments stand.
     Former,
@@ -112,7 +128,7 @@ impl Builds {
 }
 
 /// The body of a function, as the function places it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Body {
     pub(crate) kind: Kind,
     /// The type of the result, read in `context`.
@@ -131,7 +147,7 @@ pub(crate) struct Body {
 }
 
 /// Where a part stands, as the rule that places it says.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) enum Stands {
     /// Where nothing runs and nothing is counted: a type, a binder's
     /// default, a proof, a hypothesis. It holds nothing that may not end
@@ -170,7 +186,7 @@ pub(crate) enum Stands {
     JoinFunction {
         level: u32,
         term: Term,
-        order: Option<Array<u32>>,
+        order: Option<Order>,
     },
     /// The entry of the label named at `level`, of `parameters`: what
     /// follows is its body.
@@ -179,8 +195,39 @@ pub(crate) enum Stands {
     Body(Body),
 }
 
+/// The positions of the binders a join point goes down by, in order.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Order(Handle<Box<[u32]>>);
+
+impl Order {
+    pub(crate) fn of(world: &World<'_>, positions: &[u32]) -> Order {
+        Order(world.orders.intern(positions.into()))
+    }
+
+    pub(crate) fn read<'w>(self, world: &'w World<'_>) -> &'w [u32] {
+        world.orders.get(self.0)
+    }
+}
+
+/// Binders bound together, to close where their scope does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct BinderList(Option<Handle<Box<[Binder]>>>);
+
+impl BinderList {
+    pub(crate) fn of(world: &World<'_>, binders: &[Binder]) -> BinderList {
+        match binders.is_empty() {
+            true => BinderList(None),
+            false => BinderList(Some(world.binders.intern(binders.into()))),
+        }
+    }
+
+    pub(crate) fn read<'w>(self, world: &'w World<'_>) -> &'w [Binder] {
+        self.0.map_or(&[], |binders| world.binders.get(binders))
+    }
+}
+
 /// A call whose function and arguments were placed.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Call {
     pub(crate) function: Term,
     /// The function's value: the name of a join point stands for its
@@ -194,13 +241,13 @@ pub(crate) struct Call {
     pub(crate) join: Option<u32>,
     pub(crate) builds: Builds,
     /// The value of each argument.
-    pub(crate) values: Array<Value>,
+    pub(crate) values: Values,
     /// The type the call has.
     pub(crate) result: Value,
 }
 
 /// How the fields a branch binds are held.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Holding {
     /// As fields of the value taken apart.
     Taken,
@@ -211,7 +258,7 @@ pub(crate) enum Holding {
 }
 
 /// The fields a branch, or a statement, binds.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Fields {
     /// The constructor, where the value is of one.
     pub(crate) constructor: Option<Global>,
@@ -231,7 +278,7 @@ pub(crate) struct Fields {
 }
 
 /// What only the rule knows, told to each analysis once.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) enum Event {
     /// The variable `index`, counted from the innermost, is the term.
     Variable(u32),
@@ -243,7 +290,7 @@ pub(crate) enum Event {
     /// of a tracked function does (rule 6 of Rules).
     Moves,
     /// Binders bound, to close where the scope does.
-    Binds(Array<Binder>),
+    Binds(BinderList),
     /// The fields bound, to close where the scope does.
     Fields(Fields),
     /// The value taken apart is used through the fields a branch binds,
@@ -251,58 +298,84 @@ pub(crate) enum Event {
     Through(Option<(u32, u32)>),
     /// The scope of the binders bound closes.
     Close,
-    /// The branches of a value taken apart, `taken`, met: none where
-    /// there are none. Where `rest`, the rest of the rule is one more
-    /// branch, which it absorbs after.
+    /// The branches of a value taken apart, `taken`, met, by what they
+    /// placed and told: none where there are none. Where `rest`, the rest
+    /// of the rule is one more branch, which it absorbs after. A rule
+    /// tells it through `branches`, which hands each analysis the parts
+    /// of the branches.
     Branches {
-        branches: Option<Boxed<Parts>>,
+        branches: Option<Log>,
         taken: TakenApart,
         rest: bool,
     },
 }
 
 /// What a rule placed and told of the count of uses, in order, each with
-/// the question it was told under: the count is its replay (`answer`).
-#[derive(Clone, Copy, Debug)]
+/// the question it was told under: the count is its replay (`count`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Step {
-    Place(Handle<Asked>, Typed, Stands),
-    Event(Handle<Asked>, Event),
+    /// A part, by the question that typed it and its answer, and where it
+    /// stands.
+    Place(Handle<Asked>, TypingQuestion, Typed, Handle<Stands>),
+    Event(Handle<Asked>, Handle<Event>),
     /// The rest of the rule, a branch of it, taken in.
-    Absorb(Handle<Asked>, Boxed<Parts>),
+    Absorb(Handle<Asked>, Log),
     /// Two branches met, the first given first.
-    Join(Boxed<Parts>, Boxed<Parts>),
+    Join(Log, Log),
+}
+
+/// What a rule placed and told, frozen where it is answered: what its
+/// count replays. Equal logs are one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Log(Option<Handle<Box<[Step]>>>);
+
+impl Log {
+    fn of(world: &World<'_>, steps: &[Step]) -> Log {
+        match steps.is_empty() {
+            true => Log(None),
+            false => Log(Some(world.logs.intern(steps.into()))),
+        }
+    }
+
+    pub(crate) fn read<'w>(self, world: &'w World<'_>) -> &'w [Step] {
+        self.0.map_or(&[], |steps| world.logs.get(steps))
+    }
 }
 
 /// What each analysis carries of the parts placed so far: what the rule
-/// reaches and runs, and the log of what it placed and told, which the
-/// count of uses replays.
+/// reaches and runs, what it mentions, and the log of what it placed and
+/// told, which the count of uses replays.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Parts {
     log: Array<Step>,
     pub(crate) ends: Ending,
     pub(crate) acting: Acts,
+    mentioning: Mentioning,
+    /// The body of the function the rule is, once placed.
+    body: Option<Body>,
     /// The parts asked through `part`, and those placed.
     asked: u32,
     placed: u32,
 }
 
-/// A part asked, to be placed.
+/// A part asked, to be placed: the question that typed it, and its
+/// answer.
 #[must_use = "a part asked is placed where it stands"]
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Part(Typed);
+pub(crate) struct Part(TypingQuestion, Typed);
 
 impl Part {
     /// The type the part has.
     pub(crate) fn type_(&self, world: &World<'_>) -> Value {
-        world.answer(self.0).type_
+        world.answer(self.1).type_
     }
 }
 
 impl Parts {
-    /// A part answered, which this rule places.
-    pub(crate) fn part(&mut self, typed: Typed) -> Part {
+    /// A part `question` answered `typed`, which this rule places.
+    pub(crate) fn part(&mut self, question: impl Into<TypingQuestion>, typed: Typed) -> Part {
         self.asked += 1;
-        Part(typed)
+        Part(question.into(), typed)
     }
 
     /// What the name the part placed last binds is to the analyses, and
@@ -324,6 +397,8 @@ impl Parts {
             log: Array::new(),
             ends: self.ends.branch(),
             acting: self.acting.branch(),
+            mentioning: Mentioning::default(),
+            body: None,
             asked: 0,
             placed: 0,
         }
@@ -331,14 +406,21 @@ impl Parts {
 
     /// Two branches met: `other` after `self`.
     pub(crate) fn join(self, world: &World<'_>, other: Parts) -> Parts {
-        let met = Step::Join(Boxed::new(self, world), Boxed::new(other, world));
+        let met = Step::Join(self.frozen(world), other.frozen(world));
         Parts {
             log: Array::of([met], world),
             ends: self.ends.join(world, other.ends),
             acting: self.acting.join(other.acting, world),
+            mentioning: self.mentioning.join(world, other.mentioning),
+            body: None,
             asked: self.asked + other.asked,
             placed: self.placed + other.placed,
         }
+    }
+
+    /// The log of what was placed and told, frozen.
+    fn frozen(self, world: &World<'_>) -> Log {
+        Log::of(world, self.log.read(world))
     }
 }
 
@@ -349,22 +431,28 @@ pub(crate) fn place<'w, 'b>(
     (parts, part, stands): (Parts, Part, Stands),
     world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
-    let Parts {
-        log,
-        ends,
-        acting,
-        asked: count,
-        placed,
-    } = parts;
-    let typed = part.0;
-    let ends = termination::place(asked, (ends, typed, stands), world).await?;
-    let acting = actions::place(asked, (acting, typed, stands), world).await?;
+    let Part(question, typed) = part;
+    let ends = termination::place(asked, (parts.ends, typed, stands), world).await?;
+    let acting = actions::place(asked, (parts.acting, typed, stands), world).await?;
+    let mut mentioning = parts.mentioning;
+    mentioning.place(world, typed, stands);
+    let step = Step::Place(
+        world.asked.intern(asked),
+        question,
+        typed,
+        world.placements.intern(stands),
+    );
     Ok(Parts {
-        log: log.with(Step::Place(world.asked.intern(asked), typed, stands), world),
+        log: parts.log.with(step, world),
         ends,
         acting,
-        asked: count,
-        placed: placed + 1,
+        mentioning,
+        body: match stands {
+            Stands::Body(body) => Some(body),
+            _ => parts.body,
+        },
+        placed: parts.placed + 1,
+        ..parts
     })
 }
 
@@ -375,30 +463,52 @@ pub(crate) fn event<'w, 'b>(
     (parts, event): (Parts, Event),
     world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
-    if let Event::Branches {
-        branches: Some(branches),
-        ..
-    } = &event
-    {
-        let branches = branches.read(world);
-        debug_assert_eq!(branches.asked, branches.placed, "a branch places its parts");
-    }
-    let Parts {
-        log,
-        ends,
-        acting,
-        asked: count,
-        placed,
-    } = parts;
-    let ends = termination::event(asked, (ends, event), world).await?;
-    let acting = actions::event(asked, (acting, event), world).await?;
+    let ends = termination::event(asked, (parts.ends, event), world).await?;
+    let acting = actions::event(asked, (parts.acting, event), world).await?;
+    let mut mentioning = parts.mentioning;
+    mentioning.event(world, asked, event);
     Ok(Parts {
-        log: log.with(Step::Event(world.asked.intern(asked), event), world),
+        log: parts.log.with(
+            Step::Event(world.asked.intern(asked), world.events.intern(event)),
+            world,
+        ),
         ends,
         acting,
-        asked: count,
-        placed,
+        mentioning,
+        ..parts
     })
+}
+
+/// Tells each analysis that the branches of the value `taken` met, each
+/// placed into `branched`: none where there are none. Where `rest`, the
+/// rest of the rule is one more branch, which it absorbs after.
+#[waits]
+pub(crate) fn branches<'w, 'b>(
+    asked: Asked,
+    (parts, branched, taken, rest): (Parts, Option<Parts>, TakenApart, bool),
+    world: &'w World<'b>,
+) -> Result<Parts, Refusal> {
+    let Some(branched) = branched else {
+        let met = Event::Branches {
+            branches: None,
+            taken,
+            rest,
+        };
+        return event(asked, (parts, met), world).await;
+    };
+    debug_assert_eq!(branched.asked, branched.placed, "a branch places its parts");
+    let parts = Parts {
+        ends: parts.ends.absorb(world, branched.ends),
+        acting: parts.acting.join(branched.acting, world),
+        mentioning: parts.mentioning.absorb(world, branched.mentioning),
+        ..parts
+    };
+    let met = Event::Branches {
+        branches: Some(branched.frozen(world)),
+        taken,
+        rest,
+    };
+    event(asked, (parts, met), world).await
 }
 
 /// The parts of the rest of the rule, a branch of it, taken in after
@@ -409,24 +519,22 @@ pub(crate) fn absorb<'w, 'b>(
     (parts, rest): (Parts, Parts),
     world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
-    let Parts {
-        log,
-        ends,
-        acting,
-        asked: count,
-        placed,
-    } = parts;
-    let absorbed = Step::Absorb(world.asked.intern(asked), Boxed::new(rest, world));
+    let absorbed = Step::Absorb(world.asked.intern(asked), rest.frozen(world));
     Ok(Parts {
-        log: log.with(absorbed, world),
-        ends: ends.absorb(world, rest.ends),
-        acting: acting.join(rest.acting, world),
-        asked: count + rest.asked,
-        placed: placed + rest.placed,
+        log: parts.log.with(absorbed, world),
+        ends: parts.ends.absorb(world, rest.ends),
+        acting: parts.acting.join(rest.acting, world),
+        mentioning: parts.mentioning.absorb(world, rest.mentioning),
+        body: parts.body,
+        asked: parts.asked + rest.asked,
+        placed: parts.placed + rest.placed,
     })
 }
 
-/// The answer of the rule `asked` asks, of `type_`, built of its parts.
+/// The answer of the rule `asked` asks, of `type_`, built of its parts:
+/// what a function written inside another mentions is objective
+/// (LUS4028), but for that of a join point, which is code of the one
+/// around.
 #[waits]
 pub(crate) fn answer<'w, 'b>(
     asked: Asked,
@@ -437,31 +545,61 @@ pub(crate) fn answer<'w, 'b>(
         parts.asked, parts.placed,
         "every part a rule asks is placed where it stands"
     );
-    let Parts {
-        log, ends, acting, ..
-    } = parts;
-    let using = replayed(log, world).await?;
-    let uses = uses::answer(asked, using, world).await?;
+    let mentions = parts.mentioning.answer(world);
+    if let Some(body) = parts.body
+        && asked.context != Context::EMPTY
+        && !body.join
+    {
+        let at = Asked {
+            context: body.context,
+            ..asked
+        };
+        uses::objective_captures(at, (mentions, body.outer, body.kind, body.result), world).await?;
+    }
     Ok(world.typed(TypedNode {
         type_,
-        uses,
-        ends: ends.answer(world),
-        acting: acting.answer(world, type_),
+        ends: parts.ends.answer(world),
+        acting: parts.acting.answer(world, type_),
+        mentions,
+        log: parts.frozen(world),
     }))
 }
 
-/// What a log comes to once replayed by the count of uses: where it was
-/// placed and told, in order. A branch is replayed from where the rule
-/// stands when the branch is taken in. A loop: the log being replayed is
-/// a local, and those it was entered from wait on a stack in the region
-/// of the run, so a sequence of many statements that take a value apart
-/// nests no deeper on the thread's stack and leaves nothing in the
-/// world. O(the steps of the logs), beside what each step costs
-/// `uses.rs`.
+/// What the typing `question` asks used, where it stands at `standing`:
+/// the replay of the log its answer keeps. Nothing is counted where
+/// nothing runs.
 #[waits]
-fn replayed<'w, 'b>(log: Array<Step>, world: &'w World<'b>) -> Result<Using, Refusal> {
+pub(crate) fn count<'w, 'b>(question: Count, world: &'w World<'b>) -> Result<Uses, Refusal> {
+    if question.standing() == Standing::Erased {
+        return Ok(Uses::default());
+    }
+    let typed = typed(question.typing()).await?;
+    let asked = world.asked(question.typing().asked());
+    let using = replayed(world.answer(typed).log, world).await?;
+    uses::answer(asked, using, world).await
+}
+
+/// The answer of the typing `question`.
+#[waits]
+pub fn typed(question: TypingQuestion) -> Result<Typed, Refusal> {
+    match question {
+        TypingQuestion::Check(question) => ask(question).await,
+        TypingQuestion::Infer(question) => ask(question).await,
+    }
+}
+
+/// What a log comes to once replayed by the count of uses: where it was
+/// placed and told, in order, each part by its count where it stands. A
+/// branch is replayed from where the rule stands when the branch is taken
+/// in. A loop: the log being replayed is a local, and those it was
+/// entered from wait on a stack in the region of the run, so a sequence
+/// of many statements that take a value apart nests no deeper on the
+/// thread's stack and leaves nothing in the world. O(the steps of the
+/// logs), beside what each step costs `uses.rs`.
+#[waits]
+fn replayed<'w, 'b>(log: Log, world: &'w World<'b>) -> Result<Using, Refusal> {
     let region = region().await;
-    let entered = |log: Array<Step>, using: Using, then: Then| Replaying {
+    let entered = |log: Log, using: Using, then: Then| Replaying {
         log,
         at: 0,
         using,
@@ -478,33 +616,40 @@ fn replayed<'w, 'b>(log: Array<Step>, world: &'w World<'b>) -> Result<Using, Ref
             let step = steps[top.at];
             top.at += 1;
             let enters = match step {
-                Step::Place(at, typed, stands) => {
-                    top.using =
-                        uses::place(world.asked(at), (top.using, typed, stands), world).await?;
+                Step::Place(at, question, typed, stands) => {
+                    let stands = *world.placements.get(stands);
+                    let uses = match stands {
+                        Stands::Erased => Uses::default(),
+                        _ => {
+                            let standing = world.asked(question.asked()).standing;
+                            ask(world.count(question, standing)).await?
+                        }
+                    };
+                    let placed = (top.using, typed, uses, stands);
+                    top.using = uses::place(world.asked(at), placed, world).await?;
                     None
                 }
-                Step::Event(
-                    at,
+                Step::Event(at, event) => match *world.events.get(event) {
                     event @ Event::Branches {
                         branches: Some(branches),
                         ..
-                    },
-                ) => {
-                    let then = Then::Branches(at, event);
-                    Some(entered(branches.read(world).log, top.using.branch(), then))
-                }
-                Step::Event(at, event) => {
-                    let asked = world.asked(at);
-                    top.using = uses::event(asked, (top.using, event, None), world).await?;
-                    None
-                }
+                    } => {
+                        let then = Then::Branches(at, event);
+                        Some(entered(branches, top.using.branch(), then))
+                    }
+                    event => {
+                        let asked = world.asked(at);
+                        top.using = uses::event(asked, (top.using, event, None), world).await?;
+                        None
+                    }
+                },
                 Step::Absorb(at, rest) => {
                     let then = Then::Absorb(at);
-                    Some(entered(rest.read(world).log, top.using.branch(), then))
+                    Some(entered(rest, top.using.branch(), then))
                 }
                 Step::Join(first, second) => {
                     let then = Then::First(second, top.using);
-                    Some(entered(first.read(world).log, top.using, then))
+                    Some(entered(first, top.using, then))
                 }
             };
             if let Some(inner) = enters {
@@ -519,7 +664,7 @@ fn replayed<'w, 'b>(log: Array<Step>, world: &'w World<'b>) -> Result<Using, Ref
         }
         let done = top.using;
         if let Then::First(second, start) = top.then {
-            top = entered(second.read(world).log, start, Then::Second(done));
+            top = entered(second, start, Then::Second(done));
             continue;
         }
         if depth == 0 {
@@ -546,7 +691,7 @@ fn replayed<'w, 'b>(log: Array<Step>, world: &'w World<'b>) -> Result<Using, Ref
 /// with that where it ends.
 #[derive(Clone, Copy, Debug)]
 struct Replaying {
-    log: Array<Step>,
+    log: Log,
     at: usize,
     using: Using,
     then: Then,
@@ -563,7 +708,7 @@ enum Then {
     Absorb(Handle<Asked>),
     /// It is the first of two branches: the second is replayed from the
     /// same start, and meets it.
-    First(Boxed<Parts>, Using),
+    First(Log, Using),
     /// It is the second, which meets the first.
     Second(Using),
 }
@@ -626,7 +771,7 @@ impl Hold {
 /// in `context`, where it is written, which a fault names where no use
 /// stands, and whether it ends the path it is bound on: it holds a value
 /// of a type none of which can be built, and the path had not ended.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Binder {
     pub(crate) level: u32,
     pub(crate) hold: Hold,

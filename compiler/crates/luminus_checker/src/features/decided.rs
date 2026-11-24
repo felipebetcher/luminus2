@@ -67,8 +67,9 @@ pub(crate) fn infer_decided<'w, 'b>(
     };
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.erased(goal, Context::EMPTY))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(goal, Context::EMPTY));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let goal_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -294,8 +295,9 @@ pub fn goal_read<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Option<GoalRead>, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
-    let typed = ask(world.infer(here.erased(goal, Context::EMPTY))).await?;
-    let goal_type = Parts::default().part(typed).type_(world);
+    let part_question = world.infer(here.erased(goal, Context::EMPTY));
+    let typed = ask(part_question).await?;
+    let goal_type = Parts::default().part(part_question, typed).type_(world);
     let reader = here.reader_in(Context::EMPTY);
     let (_, opened, judgment) = goal_opened(here, reader, (goal_type, goal), locals)
         .await

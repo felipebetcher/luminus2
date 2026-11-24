@@ -51,8 +51,9 @@ pub(crate) fn infer_number<'w, 'b>(
     }
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.erased(stated, asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(stated, asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let (parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let mut parts = parts;
@@ -81,8 +82,9 @@ pub(crate) fn infer_number<'w, 'b>(
     }
     if let Some(rest) = rest {
         let typed = {
-            let answered = ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
-            parts.part(answered)
+            let part_question = world.check(here.part(rest, asked.context, Some(type_)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let at = At::item(asked, type_);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
@@ -104,8 +106,9 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     };
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.erased(stated, asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(stated, asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let (mut parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let reader = here.reader();
@@ -126,9 +129,9 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     for item in indices(0..items.len()) {
         let term = items.get(item);
         let typed = {
-            let answered =
-                ask(world.check(here.part(term, asked.context, Some(item_type)))).await?;
-            parts.part(answered)
+            let part_question = world.check(here.part(term, asked.context, Some(item_type)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let at = At::item(asked, item_type);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;

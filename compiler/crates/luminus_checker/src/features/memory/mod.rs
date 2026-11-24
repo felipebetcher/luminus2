@@ -53,12 +53,14 @@ pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     let mut parts = Parts::default();
     let address = {
-        let answered = ask(world.infer(here.part(at, asked.context, None))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(at, asked.context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let stated = {
-        let answered = ask(world.infer(here.erased(type_, asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(type_, asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let stated_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
@@ -214,8 +216,9 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     for at in indices(0..2) {
         let term = [type_, cells][at];
         let typed = {
-            let answered = ask(world.infer(here.erased(term, asked.context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.erased(term, asked.context));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -257,8 +260,9 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     for item in indices(0..items_count) {
         let term = items.get(item);
         let typed = {
-            let answered = ask(world.check(here.part(term, asked.context, Some(held)))).await?;
-            parts.part(answered)
+            let part_question = world.check(here.part(term, asked.context, Some(held)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let at = At::item(asked, held);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
@@ -306,16 +310,18 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let refuse = move |wrong| here.refuse(wrong);
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.erased(type_, asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(type_, asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader();
     let (array, held, count) = sized_stated(here, (type_type, type_)).await?;
     let stated = {
-        let answered = ask(world.infer(here.erased(statement, asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(statement, asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let statement_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
@@ -333,8 +339,9 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         return Err(refuse(Wrong::Malformed));
     }
     let list_typed = {
-        let answered = ask(world.infer(here.erased(cells, asked.context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.erased(cells, asked.context));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let list_type = list_typed.type_(world);
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
@@ -346,12 +353,12 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     .await;
     let proved = cells_proved(here, (cells, statement_type), (held, count)).await?;
     let length = {
-        let answered = ask(world.check(Asked {
+        let part_question = world.check(Asked {
             expected: Some(proved),
             ..here.erased(length, asked.context)
-        }))
-        .await?;
-        parts.part(answered)
+        });
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let parts = place(asked, (parts, length, Stands::Erased), world).await?;
     answer(asked, (parts, array), world).await
