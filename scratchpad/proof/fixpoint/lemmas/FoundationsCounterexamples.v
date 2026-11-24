@@ -100,11 +100,10 @@ Proof.
 Qed.
 End Counterexamples.
 
-(* `ends_grow` and `covered_refl` are false with their premises: a layer
-   holds every value told of a fact, the latest first, and `covered` reads
-   the latest alone (`held`). A layer whose older value is not below its
-   latest is well formed and has no clash, and does not cover the older
-   value. Of two values, one is not below the other, so every language
+(* `ends_grow` is false with its premise: a layer holds every value told
+   of a fact, the latest first, and `covered` reads the latest alone
+   (`held`). A layer whose older value is not below its latest, its groups
+   named apart, does not cover the older value. Of two values, one is not below the other, so every language
    that keeps its laws has such a layer. The engine never writes one:
    `told_in` writes the join of what the layer held and what is told. *)
 Definition fact_zero := Fact 0.
@@ -124,17 +123,6 @@ Proof. reflexivity. Qed.
 
 Lemma falling_names_apart a b : names_apart (falling a b).
 Proof. reflexivity. Qed.
-
-Lemma falling_well_formed a b : wf L (falling a b).
-Proof. reflexivity. Qed.
-
-Lemma falling_clash_free a b : laws L -> clash_free L (falling a b).
-Proof.
-  intros [V _]. assert (Idem : forall f a, join L f a a = Some a) by apply V.
-  intros g f _. exists a. intros x v _ E.
-  destruct x as [|k x]; cbn in E; [|discriminate].
-  destruct f as [[|n]]; cbn in E; [injection E as <-; apply Idem|discriminate].
-Qed.
 
 Lemma falling_does_not_cover a b : join L fact_zero b a <> Some a ->
   ~ covered L (falling a b) (IFact [] fact_zero (Told b [])).
@@ -160,9 +148,4 @@ Proof.
   rewrite <- falling_ends_as_it_is. exact (H _ _ Hl (falling_names_apart a b) (falling_holds_older a b)).
 Qed.
 
-Theorem covered_refl_fails_on_a_falling_layer : laws L -> ~ covered_refl L.
-Proof.
-  intros Hl H. destruct (one_falls Hl) as (a & b & N). apply (falling_does_not_cover a b N).
-  exact (H _ _ Hl (falling_well_formed a b) (falling_clash_free a b Hl) (falling_holds_older a b)).
-Qed.
 End Falling.
