@@ -776,6 +776,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (20, fixed (at_least 0 (atom 2) (tell_fact 1 (atom 9) (retn 0)))); (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 9;
   "F11. an attempt inside the try tells fact 5 = 1, which the try never holds: stuck, refused, 0",
   [ (10, fixed (try_ (attempt (tell_fact 5 (atom 1) (retn 0)) (fun _ -> retn 1) (fun _ -> retn 0))))], Answers 0;
+  "F12. a rule tells fact 0 = 2 beside an attempt and a rule that each tell ?a = 1, in either order, so that two states alike hold the tell in different layers: 0",
+  [ (10, fixed (try_ (giving 1 [ 20; 21 ] (fun hs -> attempt (tell (List.hd hs) (atom 1) (retn 0)) ret (fun _ -> retn 8)))));
+    (20, on (fun a _ _ -> tell a (atom 1) (retn 0)));
+    (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 0;
   (* Sources: a run has a place where it is an action's, so these tell
      from actions, each at a place of its own. *)
   "P2. actions at two places tell fact 0 = 2; a third reads it at least 2 and tells fact 1 = 9: 9",
