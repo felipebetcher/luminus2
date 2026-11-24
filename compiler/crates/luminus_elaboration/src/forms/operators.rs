@@ -58,7 +58,7 @@ use luminus_terms::Term;
 use crate::holes::{decided_solution, entry};
 
 use crate::Elaborating;
-use crate::forms::entries::{applied_to, called};
+use crate::forms::entries::{Named, applied_to, called};
 use crate::forms::roles::{constructor_written, missing_role, role_applied, role_written};
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole, place_of};
@@ -261,7 +261,7 @@ fn typed_as<'w, 'b>(
 fn operation_written<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (trait_, field, former): (Role, &'static str, Global),
-    given: Array<(&'static str, Term)>,
+    given: Named,
     world: &'w Elaborating<'b>,
 ) -> Result<Option<Term>, Refusal> {
     let Some(instance) = instance_at(at, (trait_, former), world)? else {

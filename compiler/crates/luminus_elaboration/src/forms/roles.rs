@@ -45,7 +45,7 @@ use luminus_syntax::Expression;
 use luminus_terms::{Target, Term};
 
 use crate::Elaborating;
-use crate::forms::entries::{DEFAULT, applied_to, called};
+use crate::forms::entries::{DEFAULT, Named, applied_to, called};
 use crate::forms::mentions::written_at;
 use crate::forms::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
@@ -227,7 +227,7 @@ fn float_parts(
     token: luminus_syntax::Token,
     double: Option<bool>,
     world: &Elaborating<'_>,
-) -> Result<(Role, Array<(&'static str, Term)>), Refusal> {
+) -> Result<(Role, Named), Refusal> {
     let text: String = at
         .statement
         .token_text(token)
@@ -459,7 +459,7 @@ pub(crate) fn repeated<'w, 'b>(
     let Some(type_hole) = at.type_ else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    let mut given: Array<(&'static str, Term)> = Array::new();
+    let mut given: Named = Array::new();
     for (name, node) in [("count", count), ("item", item)] {
         let (_, mention) = part(
             (at, acting),
@@ -503,7 +503,7 @@ pub(crate) fn role_written(at: At<'_>, role: Role, world: &Elaborating<'_>) -> O
 pub(crate) fn role_applied<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     role: Role,
-    given: Array<(&'static str, Term)>,
+    given: Named,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let callee = role_written(at, role, world)
