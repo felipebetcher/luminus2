@@ -97,3 +97,34 @@ An entry gives:
 - Fix proposed: in the explaining run, a tell adds its sources to a
   fact's as a set, and a read records what it asked (its threshold), the
   same in every order.
+
+### `covered_refl`, `covered_transitive` (fixpoint/Information.v): two decisions of one hole
+
+- Counterexample: `covered_refl_fails` and `covered_transitive_fails`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root holds `x = y2` then
+  `x = y1`, both decided by rule: its item `x = y1` is not covered. And a
+  state that adds `x = y2` in an inner group's own layer covers every
+  item of one that holds `x = y1` at Root, but the inner view now reads
+  `x = y2`.
+- Cause: 5. A decided equality is covered by the decision its view reads
+  (`decision_of`, the first in the store). `wf` and `clash_free` allow two
+  decisions of one hole in a view that has not failed: `clash_free`
+  bounds a fact's values, not a hole's decisions. A run that is not
+  explaining never holds such a view (`decided_in` fails the attempt
+  around it), so the premise is missing, not the order wrong.
+- Fix proposed: `clash_free` also says that outside a failed group a
+  view's decisions of a hole agree: every by-rule equality of the store
+  that names the hole names the same value.
+
+### `decision_of` (Engine.v): a decision whose value is a decided hole
+
+- Counterexample: none proved; argued. A rule decides `y := x`, `x` a
+  decided hole not yet decided. `decision_of` reads an equality by
+  `is_side`, either side, so `x`'s view now reads `y` as `x`'s decision:
+  `Bound x` answers `y`, which no rule of `x` told, and a later
+  `Decide x := v`, `v` not `y`, meets "two decisions" and fails the
+  attempt, or faults `Twice` at Root.
+- Cause: new. `decision_of` names the hole of a decision by either side;
+  `decided_side` names it by the side its hole is on.
+- Fix proposed: `decision_of` reads a by-rule equality as a decision of
+  the hole `decided_side` gives, and of no other.
