@@ -874,4 +874,109 @@ Proof.
   - apply least_by_in in E. now apply filter_In in E.
   - now apply least_by_in in E.
 Qed.
+
+(* ------------------------------------------------------------ the values a tell can reach *)
+
+Section Reach.
+Variable U : list value.
+
+(* Every equality of every layer is between values of [U]. *)
+Definition store_in (s : state) : Prop :=
+  forall hh e, In hh (groups s) -> In e (equations hh) -> In (one e) U /\ In (other e) U.
+
+Definition fit (s : state) : Prop := names_apart s /\ nested s /\ store_in s.
+
+Lemma class_in_U s k v u : store_in s -> In v U -> In u (class_of s k v) -> In u U.
+Proof.
+  intros S Hv Hu. unfold class_of in Hu. apply class_iff in Hu.
+  assert (Edge : forall x y, In (x, y) (pairs (store_at s k)) -> In x U /\ In y U).
+  { intros x y H. apply in_map_iff in H as (e & E & He). injection E as <- <-.
+    unfold store_at in He. apply in_flat_map in He as (j & _ & He). unfold layer_equations in He.
+    destruct (find_group s j) as [hh|] eqn:F; [|destruct He]. apply find_group_some in F as [Hh _]. exact (S hh e Hh He). }
+  revert Hv. induction Hu as [x y [E|E]|x|x y z _ IH1 _ IH2]; intros Hx.
+  - exact (proj2 (Edge _ _ E)).
+  - exact (proj1 (Edge _ _ E)).
+  - exact Hx.
+  - exact (IH2 (IH1 Hx)).
+Qed.
+
+Lemma store_in_edit s g fe : store_in s ->
+  (forall hh, In hh (groups s) -> forall e, In e (equations (fe hh)) -> In e (equations hh) \/ (In (one e) U /\ In (other e) U)) ->
+  store_in (edit_group s g fe).
+Proof.
+  intros S Fe. unfold edit_group. destruct (find_group s g) as [h|] eqn:F; [|exact S].
+  apply find_group_some in F as [Hh _]. unfold set_group, with_groups. intros hh e Hhh He. cbn in Hhh.
+  apply in_map_iff in Hhh as (x & Ex & Hx). destruct (same_path (gid x) (gid (fe h))); subst hh.
+  - destruct (Fe h Hh e He) as [H|H]; [exact (S h e Hh H)|exact H].
+  - exact (S x e Hx He).
+Qed.
+
+Lemma store_in_add s g a b f br : store_in s -> In a U -> In b U -> store_in (add_equation s g (Equality a b f br)).
+Proof.
+  intros S Ha Hb. apply store_in_edit; [exact S|]. intros hh _ e [<- | He]; [right; split; assumption|now left].
+Qed.
+
+Lemma store_in_posting s g act : store_in s -> store_in (posting s g act).
+Proof. intros S. apply store_in_edit; [exact S|]. intros hh _ e He. now left. Qed.
+
+Lemma store_in_tasks s ts : store_in s -> store_in (with_tasks s ts).
+Proof. intros S. exact S. Qed.
+
+Lemma fit_alike s r : alike_layers s r -> store_in r -> fit s -> fit r.
+Proof.
+  intros A S (D & N & _). split; [unfold names_apart; rewrite (proj1 A); exact D|split; [exact (nested_alike _ _ A N)|exact S]].
+Qed.
+
+(* ------------------------------------------------------------ the classes left *)
+
+(* For each view, how many classes the values of [U] fall into. *)
+Definition classes_left (s : state) : nat :=
+  list_sum (map (fun k => apart_count (same_class s k) U) (map gid (groups s))).
+
+Lemma lsum_cons (x : nat) l : list_sum (x :: l) = x + list_sum l.
+Proof. reflexivity. Qed.
+
+Lemma sum_le (f f' : list nat -> nat) l : (forall k, In k l -> f' k <= f k) -> list_sum (map f' l) <= list_sum (map f l).
+Proof.
+  induction l as [|k l IH]; intros H; cbn [map]; [cbn; lia|]. rewrite !lsum_cons. pose proof (H k (or_introl eq_refl)).
+  assert (list_sum (map f' l) <= list_sum (map f l)) by (apply IH; intros; apply H; now right). lia.
+Qed.
+
+Lemma sum_lt (f f' : list nat -> nat) l k0 : (forall k, In k l -> f' k <= f k) -> In k0 l -> f' k0 < f k0 ->
+  list_sum (map f' l) < list_sum (map f l).
+Proof.
+  induction l as [|k l IH]; intros H H0 Lt; [destruct H0|]. cbn [map]. rewrite !lsum_cons. pose proof (H k (or_introl eq_refl)).
+  destruct H0 as [<- | H0].
+  - assert (list_sum (map f' l) <= list_sum (map f l)) by (apply sum_le; intros; apply H; now right). lia.
+  - assert (list_sum (map f' l) < list_sum (map f l)) by (apply IH; [intros; apply H; now right|exact H0|exact Lt]). lia.
+Qed.
+
+Lemma classes_left_grown ok s r : Forall2 (group_grown ok) (groups s) (groups r) -> classes_left r <= classes_left s.
+Proof.
+  intros G. unfold classes_left. rewrite (gids_grown _ _ _ G). apply sum_le. intros k _.
+  apply apart_count_mono. intros u v _ _. apply (same_class_grown _ _ _ G).
+Qed.
+
+Lemma classes_left_drop ok s r k a b : Forall2 (group_grown ok) (groups s) (groups r) ->
+  In k (map gid (groups s)) -> In a U -> In b U -> same_class s k a b = false -> same_class r k a b = true ->
+  classes_left r < classes_left s.
+Proof.
+  intros G Hk Ha Hb N J. unfold classes_left. rewrite (gids_grown _ _ _ G). apply (sum_lt _ _ _ k).
+  - intros k' _. apply apart_count_mono. intros u v _ _. apply (same_class_grown _ _ _ G).
+  - exact Hk.
+  - apply (apart_count_drop _ _ U a b); try assumption.
+    + apply same_class_same.
+    + apply same_class_sym.
+    + apply same_class_trans.
+    + apply same_class_sym.
+    + apply same_class_trans.
+    + intros u v _ _. apply (same_class_grown _ _ _ G).
+Qed.
+
+Lemma classes_left_alike s r : alike_layers s r -> classes_left r = classes_left s.
+Proof.
+  intros A. unfold classes_left. rewrite (proj1 A). apply Nat.le_antisymm; apply sum_le; intros k _; apply apart_count_mono;
+    intros u v _ _ H; [rewrite (same_class_alike _ _ _ _ _ A)|rewrite (same_class_alike _ _ _ _ _ A) in H]; exact H.
+Qed.
+End Reach.
 End Classes.
