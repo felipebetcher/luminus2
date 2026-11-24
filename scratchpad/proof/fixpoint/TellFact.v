@@ -12,4 +12,6 @@ Definition closed_tell_fact (s0 : state) : Prop := closed L s0 is_tell_fact.
 Definition rises_tell_fact : Prop := rises L is_tell_fact.
 Theorem sound_tell_fact_holds : sound_tell_fact.
 Proof. apply local_of_beside. intros s i t s' A _ Ht Hp HA TA Hs. exact (tell_fact_beside L s i t s' A Hp Ht HA TA Hs). Qed.
+Theorem grows_tell_fact_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_tell_fact.
+Proof. apply tell_fact_grows. Qed.
 End TellFact.
