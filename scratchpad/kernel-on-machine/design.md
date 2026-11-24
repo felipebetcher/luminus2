@@ -1506,10 +1506,12 @@ fourth stage, `table.rs`, `forms/operators.rs`).
   of premises is no question; `traits/instance_errors.lus`, `asks`, ends
   with its binder left open.
 
-**The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
-read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
-`Names` of the elaborator of today, so the switch cannot sit in that
-crate.
+**The measure.** The net `measure` (`luminus_cli/tests/measure/`) hands
+the check a `Measure`, the file its lines go to, and `check_file`
+(`luminus_cli/src/check.rs`) runs the core: the core uses the `Names` of
+the elaborator of today, so the switch cannot sit in that crate. The
+library is measured once, as the base every program is checked over,
+and a program's run measures only what it checks.
 - After `elaborate` of each block, the core elaborates the same
   statements, with the same names and imported blocks.
 - It writes a line for each definition: today's verdict, the core's
@@ -2090,8 +2092,8 @@ Files: `lib.rs`, `spaces.rs`, `trail.rs`, `memory.rs` beside A; then
 `choosing.rs`, `freezing.rs`, `holes.rs` once A is done. Each costs more
 than what it reads or writes:
 - **the settled step**: it walks every task within the space
-  (`tasks_within`), `members` and `children` are never pruned, and
-  `stuck_inside` is quadratic in the spaces inside. Instants asks "a
+  (`tasks_within`, O(the live tasks)), and `stuck_inside` is quadratic
+  in the spaces inside. Instants asks "a
   barrier found where the try's queue is empty", one for each choice:
   part of "finished";
 - reading another block's fact, and every recount: `block_key_of` finds
@@ -2104,13 +2106,24 @@ than what it reads or writes:
   `begin_trail` copies the trails of every trial inside; a layer's copy
   is the whole map;
 - in an attempt in the order of the source, each step scans the queue
-  against every such attempt, and the spaces inside them by the audit's
-  scan (`may_step_by_scan`);
+  against every such attempt;
+- a barrier's choice reads where each run stands from every post ever
+  made inside it, to as many levels as the deepest choice's place has
+  steps, each level building every run's place anew (`run_places`): a
+  run whose runs nest without end pays it at every choice;
 - a read of a hole follows every link with no compression, and a read
   of a fact filters every space that held it; `waits` is computed five
   to eight times for one wake;
 - a memory hit walks every event of the record and of those inside it;
   a paused run is copied as its bytes.
+
+Sampled on the library in the engine's order (`measure.py library
+--seeds=`, about 7 s), the core's run is about 3.5 times today's
+elaborator and kernel on the same blocks. Of the core: rule steps 68%;
+a barrier's `run_places` 19%; the order of the source 5%; `waits` 6%,
+with the walk of a hole's links 4%. A memory hit is under 1%. In
+`traits/instance_errors.lus`, `asks` runs to the bound of steps, and
+`run_places` is 99% of its 35 s.
 
 #### F. The proofs
 

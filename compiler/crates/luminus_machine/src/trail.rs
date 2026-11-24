@@ -303,12 +303,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 space.around = Some(frame);
             }
             space.active = 0;
-            let around = space.around;
             self.spaces.restore(id, space);
             self.index_space(id);
-            if let Some(around) = around {
-                self.space_mut(around).children.push(id);
-            }
         }
         for (id, mut task) in trail.tasks {
             task.counted = Vec::new();
@@ -374,7 +370,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 task.counted = Vec::new();
                 task.counted_for = None;
             }
-            self.enlist(id);
             self.recount(id);
             self.ready(id);
         }
@@ -424,7 +419,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.rules.remove(&mut self.frames, snapshot);
             }
         }
-        self.enlist(id);
     }
 
     /// A trial kept: the copies it holds of what was there when the trial

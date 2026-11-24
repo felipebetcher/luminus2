@@ -17,7 +17,8 @@
 //! hole (`NamedPlace`).
 //!
 //! Time: O(1) to push onto a list and to advance a place; O(depth) to
-//! read a variable by its level, to compare two places, and to name one.
+//! read a variable by its level and to name a place; to compare two
+//! places, O(the steps of each below the tail they share).
 
 use luminus_rules::{Asked, Cell, CellKind, Stage, ValueId};
 use luminus_structures::{Chains, Id, Interner, List, MapRoot, Numbering, PersistentMaps};
@@ -132,6 +133,35 @@ pub struct Context {
     pub place: Place,
     pub stage: Stage,
     pub run: Option<Run>,
+}
+
+/// A walk out of a place: its innermost step, then each of the steps
+/// around it.
+struct Walk<'a> {
+    places: &'a Chains<u32>,
+    here: Option<u32>,
+    outer: List<u32>,
+}
+
+impl Walk<'_> {
+    /// Whether the steps left are the same link of the same list as the
+    /// other walk's: then the two are equal from here out.
+    fn shares_tail(&self, other: &Walk<'_>) -> bool {
+        self.here.is_none() && other.here.is_none() && self.outer == other.outer
+    }
+}
+
+impl Iterator for Walk<'_> {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if let Some(here) = self.here.take() {
+            return Some(here);
+        }
+        let link = self.places.link(self.outer?);
+        self.outer = link.below;
+        Some(link.value)
+    }
 }
 
 pub struct Names {
@@ -257,17 +287,38 @@ impl Names {
     }
 
     /// Whether `a` comes before `b` in the text: Design.v `earlier`, the
-    /// outermost step first.
+    /// outermost step first. The deeper place's innermost steps past the
+    /// other's depth are passed over, then both are walked out together,
+    /// the outermost step where they differ kept, up to the tail they
+    /// share. Time: O(the steps of each below the tail they share), with
+    /// nothing allocated.
     pub fn earlier(&self, a: Place, b: Place) -> bool {
-        let (mut a, mut b) = (self.steps(a), self.steps(b));
-        a.reverse();
-        b.reverse();
-        for (x, y) in a.iter().zip(&b) {
-            if x != y {
-                return x < y;
+        let (depth_a, depth_b) = (self.depth_of_place(a), self.depth_of_place(b));
+        let (mut a_steps, mut b_steps) = (self.walk(a), self.walk(b));
+        for _ in depth_b..depth_a {
+            a_steps.next();
+        }
+        for _ in depth_a..depth_b {
+            b_steps.next();
+        }
+        let mut outermost_difference = None;
+        while !a_steps.shares_tail(&b_steps) {
+            match (a_steps.next(), b_steps.next()) {
+                (Some(x), Some(y)) if x != y => outermost_difference = Some(x < y),
+                (Some(_), Some(_)) => {}
+                _ => break,
             }
         }
-        a.len() < b.len()
+        outermost_difference.unwrap_or(depth_a < depth_b)
+    }
+
+    /// The steps of a place, innermost first, as a walk out.
+    fn walk(&self, place: Place) -> Walk<'_> {
+        Walk {
+            places: &self.places,
+            here: place.here,
+            outer: place.outer,
+        }
     }
 
     // ------------------------------------------------------------ scopes
@@ -425,5 +476,52 @@ impl Names {
         *self
             .cells
             .get(Id::from_index(self.cell_numbering.index(cell.index())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `earlier` is the order of the steps, outermost first, a place
+    /// before every place inside it: what comparing the two lists whole
+    /// says, over places that share their tails and places that do not.
+    #[test]
+    fn earlier_is_the_order_of_the_steps_outermost_first() {
+        let mut names = Names::new();
+        let mut places = vec![Place::EMPTY];
+        for round in 0..6 {
+            let mut more = Vec::new();
+            for (index, place) in places.iter().enumerate() {
+                let child = names.child(*place, (index % 3) as u32);
+                more.push(child);
+                more.push(names.advance(child));
+                more.push(names.advance(*place));
+                if round % 2 == 0 {
+                    more.push(names.equation_place(*place, 1));
+                }
+            }
+            places.extend(more);
+            places.truncate(400);
+        }
+        // The same steps through a list of its own: no tail shared.
+        let apart: Vec<Place> = places
+            .iter()
+            .take(60)
+            .map(|place| {
+                let mut steps = names.steps(*place);
+                steps.reverse();
+                names.place(&steps)
+            })
+            .collect();
+        places.extend(apart);
+        for &a in &places {
+            for &b in &places {
+                let (mut x, mut y) = (names.steps(a), names.steps(b));
+                x.reverse();
+                y.reverse();
+                assert_eq!(names.earlier(a, b), x < y, "{x:?} against {y:?}");
+            }
+        }
     }
 }

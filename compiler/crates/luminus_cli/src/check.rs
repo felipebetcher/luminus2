@@ -235,7 +235,7 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
 /// kernel stands on the base and checks within its bounds.
 #[must_use]
 pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
-    let run = run(sources, kernel, base);
+    let run = run(sources, kernel, base, None);
     run.report(sources)
 }
 
@@ -281,7 +281,7 @@ impl Base {
     pub fn new(sources: &Sources, limits: Limits) -> (Self, Report) {
         let none = Self::none(limits);
         let kernel = none.kernel();
-        let run = run(sources, &kernel, &none);
+        let run = run(sources, &kernel, &none, None);
         let mut modules = Map::default();
         for file in sources.files() {
             let Some(module) = &run.modules[file.index()] else {
@@ -332,6 +332,14 @@ impl Base {
     #[must_use]
     pub fn check(&self, sources: &Sources) -> Report {
         check_with(sources, &self.kernel(), self)
+    }
+
+    /// Checks the files over the base, and measures the elaborator's core
+    /// on each block of each file checked: a module taken from the base
+    /// is not checked, so not measured.
+    #[must_use]
+    pub fn measure(&self, sources: &Sources, measure: &Measure) -> Report {
+        run(sources, &self.kernel(), self, Some(measure)).report(sources)
     }
 
     /// The module a file is, where it is one of the base: what its file
@@ -542,7 +550,7 @@ struct Taken {
     reached: Option<Vec<Arc<Module>>>,
 }
 
-fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
+fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure>) -> Run {
     let limits = kernel.limits();
     let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
     let order = order(sources);
@@ -644,6 +652,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
                     &taken.program,
                     limits,
                     kernel,
+                    measure,
                 );
                 (found, module, false)
             }
@@ -686,7 +695,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
 #[must_use]
 pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     let base = Base::none(limits);
-    let run = run(sources, &base.kernel(), &base);
+    let run = run(sources, &base.kernel(), &base, None);
     let mut out = String::new();
     for file in &run.order.files {
         let Some(module) = &run.modules[file.index()] else {
@@ -831,14 +840,27 @@ fn symbols_agree(
     }
 }
 
+/// What the measure of the elaborator's core against today's asks of a
+/// check (`luminus_elaboration::measure`,
+/// `scratchpad/kernel-on-machine/measure.py`).
+pub struct Measure {
+    /// The file the lines are appended to.
+    pub lines: std::path::PathBuf,
+    /// The seeds of the orders the core runs in beside the engine's.
+    pub seeds: Vec<u64>,
+    /// Where given, only a block with a statement of this name is
+    /// measured.
+    pub definition: Option<String>,
+}
+
 /// Appends the lines of the measure of the elaborator's core to the file
 /// `measure` names.
-fn measured(measure: &std::ffi::OsStr, lines: &str) {
+fn measured(measure: &Measure, lines: &str) {
     use std::io::Write as _;
     let written = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(measure)
+        .open(&measure.lines)
         .and_then(|mut out| out.write_all(lines.as_bytes()));
     if let Err(error) = written {
         eprintln!("the measure of the elaboration is not written: {error}");
@@ -907,6 +929,7 @@ fn check_file(
     program: &Program,
     limits: Limits,
     kernel: &Kernel,
+    measure: Option<&Measure>,
 ) -> (Found, Arc<Module>) {
     let tree = sources.tree(file);
     let at = |bytes: std::ops::Range<u32>| Location {
@@ -916,29 +939,6 @@ fn check_file(
     };
     let mut found = Found::default();
     let statements: Vec<_> = tree.statements().collect();
-    // The measure of the elaborator's core against today's
-    // (`scratchpad/kernel-on-machine/design.md`, The measure): the file
-    // each definition's line is written to, and the seeds of the orders
-    // the core runs in beside the engine's, apart by commas.
-    let measure = std::env::var_os("LUMINUS_ELABORATION");
-    let seeds: Vec<u64> = std::env::var("LUMINUS_ELABORATION_SEEDS")
-        .unwrap_or_default()
-        .split(',')
-        .filter(|seed| !seed.trim().is_empty())
-        .map(|seed| {
-            seed.trim()
-                .parse()
-                .expect("LUMINUS_ELABORATION_SEEDS holds numbers apart by commas")
-        })
-        .collect();
-    // The definitions the measure is of, by name apart by commas; with
-    // none, every one.
-    let definitions = std::env::var("LUMINUS_ELABORATION_DEFINITIONS").unwrap_or_default();
-    let definitions: Vec<&str> = definitions
-        .split(',')
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .collect();
     let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
@@ -975,12 +975,16 @@ fn check_file(
                 }
             }
         };
-        let measured_here = definitions.is_empty()
-            || block
-                .statements
-                .iter()
-                .any(|&index| definitions.contains(&named(index).0.as_str()));
-        if let Some(measure) = measure.as_ref().filter(|_| measured_here) {
+        // The measure of the elaborator's core against today's
+        // (`scratchpad/kernel-on-machine/design.md`, The measure).
+        if let Some(measure) = measure.filter(|measure| {
+            measure.definition.as_ref().is_none_or(|definition| {
+                block
+                    .statements
+                    .iter()
+                    .any(|index| named(*index).0 == *definition)
+            })
+        }) {
             let today = |index: u32| {
                 elaborated
                     .diagnostics
@@ -996,7 +1000,7 @@ fn check_file(
                 &block.statements,
                 (&names, program),
                 elaborated.block.as_ref(),
-                &seeds,
+                &measure.seeds,
             );
             let statement = |index: u32| {
                 let statement = statements[index as usize];

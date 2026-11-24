@@ -205,18 +205,51 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// Whether `space` may take a step while tasks outside it can step,
-    /// which are counted nowhere, as Machine.v says it, by a scan of every
-    /// task and space inside: stable, with a step, and no space inside it
-    /// stable with one (`settled`).
-    pub(crate) fn may_step_by_scan(&self, space: SpaceId) -> bool {
-        self.stable_by_scan(space)
+    /// Machine.v's `stable`, read off the count while tasks are on the
+    /// queue. Only a task on the queue can be counted for what it waited
+    /// on before it was woken (`ready`, `recount`): every other task inside
+    /// is counted for what it waits on now. So the count is taken without
+    /// what each task on the queue inside was counted, and each of those
+    /// is read as the scan reads it, which the audit holds equal to the
+    /// scan. Time: O(the tasks on the queue).
+    pub(crate) fn stable_beside_queue(&self, space: SpaceId) -> bool {
+        let home = self.frame_of(space);
+        let born = self.space(space).born;
+        let mut stale = 0;
+        for id in self.runnable.iter() {
+            let Some(task) = self.tasks.get(*id) else {
+                continue;
+            };
+            if !self.within(task.space, space) {
+                continue;
+            }
+            if task.counted.contains(&(space, born)) {
+                stale += 1;
+            }
+            let quiet = matches!(task.state, State::Waiting(_))
+                || match self.waits(*id) {
+                    None => false,
+                    Some(Wait::Answering | Wait::Waiter | Wait::Opener) => true,
+                    Some(Wait::Fact(_)) => self.quiet_in(*id, home),
+                };
+            if !quiet {
+                return false;
+            }
+        }
+        self.space(space).active == stale
+    }
+
+    /// Whether `space` may take a step while tasks are on the queue:
+    /// stable, with a step, and no space inside it stable with one
+    /// (Machine.v `settled`).
+    pub(crate) fn may_step_beside_queue(&self, space: SpaceId) -> bool {
+        self.stable_beside_queue(space)
             && self.has_step(space)
             && self
                 .subtree(space)
                 .into_iter()
                 .skip(1)
-                .all(|inner| !self.stable_by_scan(inner) || !self.has_step(inner))
+                .all(|inner| !self.stable_beside_queue(inner) || !self.has_step(inner))
     }
 
     /// Whether `space`, stable, has a step to take: its own or, at a
@@ -647,7 +680,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for id in self.members_of(frame) {
             if id != opener {
                 self.task_mut(id).space = trial;
-                self.enlist(id);
             }
         }
         for id in inside.iter().copied() {
@@ -700,7 +732,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         task.context.place = body_place;
         task.space = trial;
         task.state = State::Resume(luminus_rules::Reply::Run);
-        self.enlist(opener);
         self.ready(opener);
     }
 }

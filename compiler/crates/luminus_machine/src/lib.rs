@@ -22,6 +22,7 @@ mod memory;
 mod names;
 mod spaces;
 mod task;
+mod tasks;
 mod trail;
 
 pub use freezing::Fault;
@@ -64,7 +65,9 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     world: &'w W,
     frames: R::Frames,
     names: Names,
-    tasks: Slots<Task>,
+    tasks: tasks::Tasks,
+    /// The tasks in the order of their places (`tasks.rs`).
+    by_place: tasks::ByPlace,
     spaces: Slots<Space>,
     /// The entries and exits of the spaces, in order: where each stands.
     order: OrderList,
@@ -240,7 +243,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             world,
             frames: R::Frames::default(),
             names,
-            tasks,
+            tasks: tasks::Tasks::of(tasks),
+            by_place: tasks::ByPlace::default(),
             spaces,
             order,
             holders: Map::new(),
@@ -287,13 +291,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         for space in spaces {
             machine.index_space(space);
-            if space != root {
-                machine.space_mut(root).children.push(space);
-            }
-        }
-        let ids: Vec<TaskId> = machine.tasks.ids().collect();
-        for id in ids {
-            machine.enlist(id);
         }
         machine
     }
@@ -398,6 +395,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .filter(|(space, born)| self.spaces.get(*space).is_some_and(|it| it.born == *born))
             .collect();
         self.in_order = live;
+        self.by_place.take_up(&mut self.tasks, &self.names);
         let held: Vec<(SpaceId, Place)> = self
             .in_order
             .iter()
@@ -439,22 +437,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// Where the earliest task inside `ordered`, a space opened in the
     /// order of the source, waits on facts all made outside it: its place.
+    /// The tasks are read in the order of their places, as of the last
+    /// `take_up` (`tasks.rs`).
     fn held_from(&self, ordered: SpaceId) -> Option<Place> {
         let earliest = self
-            .tasks_within(ordered)
-            .into_iter()
-            .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
-            .reduce(|first, other| {
-                let (one, two) = (
-                    self.task(other).context.place,
-                    self.task(first).context.place,
-                );
-                if self.names.earlier(one, two) {
-                    other
-                } else {
-                    first
-                }
-            })?;
+            .by_place
+            .first(|id| self.within(self.task(id).space, ordered))?;
         self.waits(earliest)?;
         let facts = self.wait_facts(earliest);
         (!facts.is_empty() && facts.iter().all(|fact| !self.made_inside(ordered, *fact)))
@@ -476,20 +464,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// in the order of the source are on it, and the count of what is
     /// active leaves out what may step.
     fn step_space_with_none_queued(&mut self) -> bool {
-        let queued: Vec<SpaceId> = self
-            .runnable
+        let queued = self.queued_spaces();
+        self.step_any_space(Some(&queued))
+    }
+
+    /// The space of each task on the queue.
+    fn queued_spaces(&self) -> Vec<SpaceId> {
+        self.runnable
             .iter()
             .filter_map(|id| Some(self.tasks.get(*id)?.space))
-            .collect();
-        self.step_any_space(Some(&queued))
+            .collect()
     }
 
     /// In the order of the source, the step of a space inside a space
     /// opened in that order, at a place before `before`, the earliest of
     /// those that may step (Machine.v's `pick`, of a group's step): a round
     /// takes up its answer there before the steps after the question.
-    /// Time: O(the spaces inside · the tasks and spaces inside each), paid
-    /// only where such a space is open.
+    /// Time: O(the spaces inside · the spaces inside each · the tasks on
+    /// the queue), paid only where such a space is open.
     fn step_space_before(&mut self, before: Place) -> bool {
         let mut earliest: Option<(SpaceId, Place)> = None;
         for (ordered, _) in self.in_order.clone() {
@@ -497,7 +489,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let name = self.space(space).name;
                 if self.names.earlier(name, before)
                     && earliest.is_none_or(|(_, first)| self.names.earlier(name, first))
-                    && self.may_step_by_scan(space)
+                    && self.may_step_beside_queue(space)
                 {
                     earliest = Some((space, name));
                 }
@@ -840,9 +832,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
         }
         for id in self.tasks.ids() {
-            if !self.members_of(self.task(id).space).contains(&id) {
-                return Err(format!("task {id:?} is not listed in its space"));
-            }
             // A requirement in place that cannot go on has moved out.
             let task = self.task(id);
             if !task.queued
@@ -865,15 +854,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 ));
             }
         }
-        for space in self.spaces.ids() {
-            if let Some(around) = self.space(space).around
-                && !self.children_of(around).contains(&space)
-            {
-                return Err(format!(
-                    "space {space:?} is not listed in the space around it"
-                ));
-            }
-        }
         if self.runnable.is_empty() {
             for space in self.spaces.ids() {
                 if space != self.root
@@ -887,14 +867,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     ));
                 }
             }
-            for space in self.spaces.ids() {
-                if (self.space(space).active == 0) != self.stable_by_scan(space) {
-                    return Err(format!(
-                        "space {space:?} counts {} active tasks, and is stable: {}",
-                        self.space(space).active,
-                        self.stable_by_scan(space)
-                    ));
-                }
+        }
+        // What the count says beside the queue is what the scan says.
+        for space in self.spaces.ids() {
+            if self.stable_beside_queue(space) != self.stable_by_scan(space) {
+                return Err(format!(
+                    "space {space:?} counts {} active tasks beside the queue, and is stable: {}",
+                    self.space(space).active,
+                    self.stable_by_scan(space)
+                ));
             }
         }
         let mut holes = 0;

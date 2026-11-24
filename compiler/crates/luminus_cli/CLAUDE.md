@@ -61,6 +61,9 @@ is to a run, one check of it, the tunings each is checked again
 under, and the base of the library for each set of limits, made once
 a run, which every program is checked over: what every run loads of
 `library/`, the modules bare in every file and the modules of roles.
+`tests/measure/` is the net `measure`, which runs alone: the
+elaborator's core measured against today's, the base of the library
+once and each program over it (`Base::measure`).
 `tests/structure.rs` holds the recursions that pass no guard, the
 integer constants, and the places that decide a question
 (`DECIDERS`), each with its reason. `check_with` checks with a
