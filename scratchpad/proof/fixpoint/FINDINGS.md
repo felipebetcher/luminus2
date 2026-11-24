@@ -95,7 +95,12 @@ A revision removes the entries it resolves.
     the store (`universe`); a meeting it would cut short goes to the
     language's equation, and a value the measure does not bound is the
     fault `Unmeasured`. The equation's run, which no measure bounds, is a
-    relation (`runs_to`), and its law speaks of where it ends.
+    relation (`runs_to`), and its law speaks of where it ends. No answer
+    reads a fuel: settling a value goes into a class only where no class
+    above it on the way down is that class (`settled_in`), so the walk
+    ends on the classes it reads, and the fuel, counted on the state, is
+    never what ends it (the search's L1, a class with no hole that
+    reaches itself).
 11. **Names that collide or stay.** Names are points (`advance`): every
     step of a task advances its name; a task or a waiter owns its point,
     the later points of its line and every name below them, and no two
@@ -122,7 +127,10 @@ A revision removes the entries it resolves.
     a class holds, which side closes a cycle, which of two values met:
     each was read in the order told. A fault names the least by
     structure (`fault_now`), and a conflict names no value
-    (`met`).
+    (`met`). A head is kept with its number of parts, a head at another
+    number being another head (`heads_in`), so a class's heads are a set
+    and none is read from the value of it told first (the search's
+    TH3).
 17. **Explaining, a read before a conflict and a wait after it.** Past a
     conflict, which conflicts a run meets depends on whether a read came
     before one or after it (WT3, EX1): a read answers in one order and

@@ -344,7 +344,7 @@ Definition trial_of (e : set_aside) := match e with Aside x _ => x end.
 
 Inductive fault :=
   | FedBack (f : target) (frozen_in : list nat)
-  | TwoHeads (x : hole) (h k : head)
+  | TwoHeads (x : hole) (h k : head * nat)
   | OneHoleTwoUnknowns (x : hole)
   | Twice (x : decided)
   | Unmeasured (v : value).
@@ -409,6 +409,9 @@ Definition as_set {A} (lt : A -> A -> bool) (l : list A) : list A := fold_right 
 (* The order of what the language names by a word and gives no order of
    its own: the word's, a function of what it names. *)
 Definition head_before (a b : head) := match a, b with Head x, Head y => Nat.ltb x y end.
+(* A head with its number of parts: by the head, then the number. *)
+Definition head_parts_before (a b : head * nat) :=
+  head_before (fst a) (fst b) || (negb (head_before (fst b) (fst a)) && Nat.ltb (snd a) (snd b)).
 Definition fact_before (a b : fact) := match a, b with Fact x, Fact y => Nat.ltb x y end.
 
 Section Engine.
@@ -526,7 +529,9 @@ Definition held_whole (s : state) g (f : fact) : option value :=
    What the Rust keeps. Per view, a union-find over the values told, each
    root with the class's canonical member (`canonical`): the least of its
    values with a head where it has one, else the least of its values;
-   and whether it holds a value that waits and no head. A merge is the
+   whether it holds a second head, a head at another number of parts
+   being another head; and whether it holds a value that waits and no
+   head. A merge is the
    union's cost and one comparison of the two members, so the member is
    kept in O(1) per merge, a comparison costing the prefix two values
    share. Each class also keeps the groups inside the view that hold
@@ -537,7 +542,8 @@ Definition held_whole (s : state) g (f : fact) : option value :=
    apart part by part, or one equation of the language's, run as a task.
    No consequence walks a class. A read of a hole's head is one find and
    the class's head; of its settled value, one find per part read
-   through. Which member is canonical no read sees: the Rust may keep any
+   through, with the roots of the classes it is inside on the way down,
+   where a class met again is not read through. Which member is canonical no read sees: the Rust may keep any
    value of the class's head, or the least. *)
 
 Definition store_at (s : state) g : list equality := flat_map (layer_equations s) (chain s g).
@@ -587,10 +593,14 @@ Definition is_cycle (w : met) : bool := match w with Cycle => true | _ => false 
    one of several values that reads no order of the state. *)
 Definition least_by {A} (lt : A -> A -> bool) (l : list A) : option A :=
   match l with [] => None | x :: rest => Some (fold_left (fun lo u => if lt u lo then u else lo) rest x) end.
-(* The heads values have, each once, with its number of parts. *)
+(* The heads values have, each with its number of parts, each such pair
+   once: a head at another number of parts is another head, so what the
+   list holds is a function of the values as a set, and no value of a
+   class is read for having been told first. *)
 Definition heads_in (vs : list value) : list (head * nat) :=
   fold_left (fun acc v => match shape_of L v with
-                          | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h) acc then acc else acc ++ [(h, length ps)]
+                          | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc
+                                             then acc else acc ++ [(h, length ps)]
                           | _ => acc end) vs [].
 Definition the_head (vs : list value) : option (head * nat) := match heads_in vs with [e] => Some e | _ => None end.
 Definition has_head (h : head) (v : value) : bool := match shape_of L v with HeadOver h' _ => head_eqb h h' | _ => false end.
@@ -626,22 +636,29 @@ Definition universe (s : state) (vs : list value) : list value := flat_map subte
 
 (* The value [v]'s class settles at in [g]: where it has a head, its
    canonical member with each part read through; else its least value;
-   else, where it holds no value, its least hole. *)
-Fixpoint settled_in (fuel : nat) (s : state) g (v : value) : value :=
+   else, where it holds no value, its least hole. [above] holds a value
+   of each class the walk is inside: a class met again there settles at
+   its canonical member, not read through. So the walk ends on the
+   classes it reads, each met once on a way down, and its answer is a
+   function of them alone. *)
+Fixpoint settled_in (fuel : nat) (s : state) g (above : list value) (v : value) : value :=
   let cl := class_of s g v in
   match fuel, canonical (values_in cl) with
   | S m, Some c =>
       match the_head (values_in cl), shape_of L c with
-      | Some (h, _), HeadOver _ ps => rebuild L h (map (settled_in m s g) ps)
+      | Some (h, _), HeadOver _ ps =>
+          if existsb (fun u => existsb (value_eqb u) cl) above then c
+          else rebuild L h (map (settled_in m s g (v :: above)) ps)
       | _, _ => c
       end
   | _, Some c => c
   | _, None => match least_by (value_before L) cl with Some u => u | None => v end
   end.
 (* [v] read through [g]'s classes: each hole in it, and [v] itself,
-   settled. *)
+   settled. Each class on a way down holds a value of the universe, and
+   no two of them are one, so the fuel is never what ends the walk. *)
 Definition value_settled (s : state) g (v : value) : value :=
-  settled_in (S (length (universe s [v]))) s g v.
+  settled_in (S (length (universe s [v]))) s g [] v.
 (* The value [x] is settled at in [g]; none where its class holds no
    value. *)
 Definition settled_value (s : state) g (x : hole) : option value :=
@@ -1863,7 +1880,7 @@ Definition fault_now (s : state) : option fault :=
       match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))
                               || (hole_eqb (snd a) (snd b) && earlier (fst a) (fst b)))
                   (filter (fun e => Nat.ltb 1 (length (heads_of s (fst e) (snd e))) && negb (settling (fst e) (snd e))) readers) with
-      | Some (g, x) => match as_set head_before (map fst (heads_of s g x)) with h :: k :: _ => Some (TwoHeads x h k) | _ => None end
+      | Some (g, x) => match as_set head_parts_before (heads_of s g x) with h :: k :: _ => Some (TwoHeads x h k) | _ => None end
       | None => None
       end
   end.
