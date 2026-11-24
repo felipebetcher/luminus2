@@ -37,20 +37,20 @@ because another track landed first: merge again and push again.
 
 ## A lemma another track owns
 
-If it is not proved yet, take it as a premise of your proof, prove the
-rest, and land; or prove it yourself, if that is quicker. When its owner
-lands it, put it in place of the premise. A track never waits for a
-lemma.
-
-A proof is judged by what it proves, not by how. Two proofs of one
-thing, or a lemma proved twice, cost nothing the Rust will see, and they
-are cleaned once the set is proved. The engine is different: `Engine.v`
-is what the Rust copies, so a cause there gets one mechanism (below).
+Look it up first (`sh lemmas.sh`). If it is not proved yet, don't wait
+for its owner: prove it yourself. A lemma proved twice costs nothing the
+Rust will see, and the duplicates are cleaned once the set is proved.
+The engine is different: `Engine.v` is what the Rust copies, so a cause
+there gets one mechanism (below).
 
 ## A statement that is false
 
 First show it on the search: a state it reaches, or a check that fails.
-A counterexample only on a state no run reaches is a premise missing.
+The search runs one language, so a state it cannot reach may still be
+reached by another language that keeps the laws. Only a counterexample
+on a state no run of any lawful language reaches is a premise missing;
+where such a language reaches it, the engine is wrong, and a program of
+that kind goes into the search.
 
 - **A premise missing, which holds on every state the search reaches.**
   Add the premise's check to the search, in the track's own
