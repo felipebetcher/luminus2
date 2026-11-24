@@ -172,6 +172,8 @@ pub(crate) struct Unifying<'w, 'b> {
     prunings: &'w Interned<Pruning>,
     /// What each hole is, as its maker said (`holes.rs`).
     described: &'w Interned<crate::holes::Hole>,
+    /// What each value was written as in a walk (`Renamings`).
+    renamings: &'w Renamings,
     /// Whether a hole may be solved by a pair read under a refinement its
     /// scope lacks: only in the last stage (`Unification::Taught`).
     taught: bool,
@@ -210,6 +212,8 @@ pub(crate) struct Inversion<'w> {
     around: u32,
     /// The hole solved.
     solved: Cell,
+    /// The walk of the renamer this inversion writes in (`Renamings`).
+    walk: Walk,
 }
 
 /// A sort at a `max` or some steps above a level, or at a level read
@@ -219,6 +223,42 @@ const SORT: &str = "a sort at a level no site writes";
 /// A member of the block in work read under a mention, or a mention read
 /// where a mention on the way writes no site.
 const MENTION: &str = "a mention under a mention that writes no site";
+
+/// What each value was written as in one walk of the renamer, by the
+/// walk, the value and how many binders inside the solution it was met
+/// under. A value is renamed as it stands, and where that fails, opened
+/// and renamed again: the opened value holds the values it held, so
+/// without this each level of a value renames all below it twice, 2^k
+/// renamings for k levels. In a walk the inversion and the reader are one,
+/// so what a value is written as is a function of the key, and the memory
+/// changes no answer.
+#[derive(Default)]
+pub(crate) struct Renamings {
+    written: luminus_structures::Filled<RenamingKey, luminus_structures::Handle<Renamed>>,
+    /// What each was written as, which `written` names.
+    results: luminus_structures::Arena<Renamed>,
+    /// One for each walk begun: its handle names the walk.
+    walks: luminus_structures::Arena<()>,
+}
+
+/// A walk of the renamer: one inversion, read by one reader.
+type Walk = luminus_structures::Handle<()>;
+
+/// A value met in a walk: the walk, the value and the binders inside the
+/// solution it stands under.
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+struct RenamingKey {
+    walk: Walk,
+    value: Value,
+    inner: u32,
+}
+
+impl Renamings {
+    /// A walk begun, named new.
+    fn walk(&self) -> Walk {
+        self.walks.push(())
+    }
+}
 
 /// Why a value was not renamed.
 #[derive(Clone, Copy, Debug)]
@@ -281,6 +321,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             binders: values.len() as u32,
             around,
             solved,
+            walk: self.renamings.walk(),
         })
     }
 
@@ -364,6 +405,31 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// only where nothing unfolding drops it.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
+        let key = RenamingKey {
+            walk: inversion.walk,
+            value,
+            inner,
+        };
+        if let Some(renamed) = self.renamings.written.get(&key) {
+            return Ok(*self.renamings.results.get(renamed));
+        }
+        let renamed = self.renamed_once(value, inversion, inner).await?;
+        // A run taken up twice, as a trial copies it, computes it twice.
+        if self.renamings.written.get(&key).is_none() {
+            let kept = self.renamings.results.push(renamed);
+            self.renamings.written.fill(key, kept);
+        }
+        Ok(renamed)
+    }
+
+    /// `renamed`, computed.
+    #[waits]
+    fn renamed_once(
+        self,
+        value: Value,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Renamed, Wrong> {
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
         if !matches!(
             written,
@@ -972,6 +1038,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
         reader: Reader::of(checker, under).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        renamings: &world.renamings,
         taught: false,
         absence: Some(absence),
     };
@@ -1201,6 +1268,7 @@ pub(crate) fn unification<'w, 'b>(
         reader: Reader::of(checker, pair).in_run(region().await),
         prunings: &world.prunings,
         described: &world.described,
+        renamings: &world.renamings,
         taught,
         absence: Some(absence),
     };
@@ -1773,11 +1841,13 @@ mod tests {
         let values = store(world).values(scope);
         let prunings = Interned::new();
         let described = Interned::new();
+        let renamings = crate::rename::Renamings::default();
         for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                renamings: &renamings,
                 taught: false,
                 absence: None,
             };
@@ -1987,11 +2057,13 @@ mod tests {
         let reader = reader(&world, (known, four, 4));
         let prunings = Interned::new();
         let described = Interned::new();
+        let renamings = crate::rename::Renamings::default();
         let pruned = for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
                 prunings: &prunings,
                 described: &described,
+                renamings: &renamings,
                 taught: false,
                 absence: None,
             };

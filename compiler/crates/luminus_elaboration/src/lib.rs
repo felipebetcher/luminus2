@@ -78,6 +78,9 @@ pub struct Elaborating<'b> {
     locals: Interned<Box<[holes::Local]>>,
     /// What each prune keeps (`rename.rs`).
     prunings: Interned<rename::Pruning>,
+    /// What each value was written as in a walk of the renamer, and how
+    /// many walks were begun (`rename.rs`, `Renamings`).
+    renamings: rename::Renamings,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(luminus_checker::Solved, luminus_checker::Solved)>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
@@ -143,6 +146,7 @@ impl<'b> Elaborating<'b> {
             verdicts: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),
+            renamings: rename::Renamings::default(),
             equations: Interned::new(),
             elaborations: Interned::new(),
             defaults: Interned::new(),
