@@ -16,7 +16,11 @@
      task: they replace it, edit groups by keeping each layer and adding
      to it (`keeps_layers`), fail a group where two decisions meet, and
      tell through the meeting (`meeting_grows`). A decision at Root that
-     meets another faults, which `grows` leaves out. *)
+     meets another faults, which `grows` leaves out.
+   - A decision steps where its hole is made on its group's chain; on more
+     information, where nothing on the less's chain has failed
+     (`chain_unfailed`), the hole is made there too
+     (`made_around_rises`). *)
 From Stdlib Require Import List Bool PeanoNat.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.Ends fixpoint.lemmas.Reads
   fixpoint.lemmas.Covering fixpoint.lemmas.WellFormed fixpoint.lemmas.Equate fixpoint.Meeting.
@@ -661,5 +665,27 @@ Proof.
   apply Ends. pose proof (make_parts_kept_apart j _ (group_of t) x h n C1) as (D2 & C2).
   unfold tell. split; [now apply equated_names_apart|].
   apply meeting_grows_holds; [exact Hl|exact D2|intros E; discriminate E|exact C2].
+Qed.
+(* ------------------------------------------------------------ a decision rises *)
+
+(* A hole the less information makes on the chain of the task's group,
+   the more makes there too. *)
+Lemma made_around_rises I J t y : covers_outside_failed L I J -> chain_unfailed I J t ->
+  wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) ->
+  made_around (with_tasks (state_of I) [t]) (group_of t) y = true -> made_around (with_tasks (state_of J) [t]) (group_of t) y = true.
+Proof.
+  intros Hcov Hun WI WJ H. set (SI := with_tasks (state_of I) [t]) in *. set (SJ := with_tasks (state_of J) [t]) in *.
+  unfold made_around in H. apply existsb_exists in H as (h & Hh & Hm). apply existsb_exists in Hm as (y' & Hy' & E).
+  pose proof (made_from_items I [t] h y' Hy') as Hi.
+  destruct (Hcov _ Hi ltac:(discriminate)
+              ltac:(intros g' z Eg Hz; injection Eg as <-; apply (unfailed I J t Hun);
+                    rewrite (chain_groups (state_of I) SI h eq_refl) in Hz; exact (chains_nest_holds L SI _ h z WI Hh Hz)))
+    as [(g' & Eg & Hg')|Hin].
+  - cbn in Eg; injection Eg as <-. rewrite (unfailed I J t Hun h Hh) in Hg'. discriminate.
+  - cbn -[made_around] in Hin. pose proof (chains_rise_holds L I J t Hcov Hun WI WJ h Hh) as HhJ.
+    unfold made_around in Hin |- *. rewrite <- (chain_groups SJ (state_of J) h eq_refl) in Hin.
+    apply existsb_exists in Hin as (z & Hz & Ez). apply existsb_exists. exists z.
+    split; [exact (chains_nest_holds L SJ _ h z WJ HhJ Hz)|]. rewrite <- (hole_eqb_true _ _ E) in Ez.
+    exact Ez.
 Qed.
 End Heads.

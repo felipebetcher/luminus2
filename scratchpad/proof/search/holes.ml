@@ -734,6 +734,14 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (61, fixed (at_least 5 (atom 1) (tell_fact 6 (atom 2) (retn 0))))], Refuses;
   "EX2. block 0's rule refuses with the value 0, its own refusal and not the engine's, and meets no conflict: refused by the rule",
   [ (10, fixed (try_ (refuse 0)))], Refuses;
+  "EX3. block 0's rule gives the engine's refusal itself: refused",
+  [ (10, fixed (Ret TakenBack))], Refuses;
+  "EX4. block 0's question asks itself, with no assumption: refused",
+  [ (10, fixed (Ask (datum 10 [], fun r -> Ret r)))], Refuses;
+  "EX5. block 0 makes ?x, then attempts ?x = Nat and ?x = Bool in a frame and answers what the frame comes to: refused",
+  [ (10, fixed (made 0 [] (fun x -> Attempt (tell x nat (tell x bool (retn 0)), fun r -> Ret r))))], Refuses;
+  "EX6. block 0's try tells fact 5, told once, 1 and 2, then reads fact 8 whole and tells fact 5 = 3: refused",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (whole_value 8 (fun _ -> tell_fact 5 (atom 3) (retn 0)))))))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
@@ -1397,11 +1405,25 @@ let decisions_stay settled_stays own_settled_stays decision_stays s next =
                           Printf.printf "  decided there:\n"; depends mine; Printf.printf "  decided after:\n"; depends (step_ends language d2)))
               next) s.groups
 
+(* Layer 1: a task returns to a group's body only where the group has no
+   outcome yet, or has failed (`body_unanswered`, ../fixpoint/Ret.v): the
+   premise of `grows_ret_given`. *)
+let body_unanswered = tally "body_unanswered"
+let bodies_unanswered s =
+  List.iter (fun t -> match t.stack with
+      | MainOf g :: _ ->
+          (match find_group s g with
+           | Some h -> note body_unanswered (match h.main with None | Some Failed -> true | Some (Answered _) -> false)
+                         (fun () -> Printf.printf "  a task returns to the body of %s:\n" (ints g); show_state s)
+           | None -> ())
+      | _ -> ()) s.tasks
+
 (* The states one program reaches, kept where PAIRS is set. *)
 let reached_states : state list ref = ref []
 let checks_of_a_state s next =
   if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
   heads_parts s;
+  bodies_unanswered s;
   if s.faulted = None then begin
     note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
         show_state s;
