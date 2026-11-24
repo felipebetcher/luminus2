@@ -195,7 +195,10 @@ program has run, running and again explaining, it checks
 program reaches that keeps what the decision read. On every state,
 running and explaining, it checks three invariants a barrier's locality
 rests on: no task in Root, no group of another block inside a group's
-frame, and no group of a block that has left. `explains_only_refusals`
+frame, and no group of a block that has left. On every barrier's
+decision of a running state with no fault, it checks the barrier's case
+of `alike_steps_alike`: the state with every list reversed decides the
+same. `explains_only_refusals`
 is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
@@ -209,8 +212,10 @@ statement with no check fails the run (`UNCHECKED`), so a statement goes
 to a track only once a machine has failed to break it.
 
 **Breaking a check.** `BREAK=name` breaks the check of that name on
-purpose, to show it runs and can fail: for `decision_reads_kept` the
-second decision loses a task inside the barrier, and for each invariant
+purpose, to show it runs and can fail. For `decision_reads_kept` the
+second decision loses a task inside the barrier, and so does the
+reversed decision for `alike_steps_alike (every list reversed) the
+barrier's step`; for each invariant
 the state checked gets a task in Root, a group of block 99 inside a
 block's group, or a verdict for a block that holds a group.
 
@@ -230,13 +235,13 @@ expected and alike in every order, every state reaches one end and every
 state is well formed: 66,900 states, and 47,749 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
-`alike_steps_alike` holds on A5 and A7 and breaks on E2
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
-the step of `Ret` that accepts an equation
-(`../fixpoint/findings/alike_steps_alike_ret-tell.md`), as do TH1, WT3
-and AS5; and on TB1 at the barrier's step
-(`../fixpoint/findings/alike_steps_alike-aside-classes.md`). Each case's
-count is in the table of what the set rests on in `../NECESSARY.md`. `one_head_parts_one` holds with its three
+`alike_steps_alike` holds on A5, A7 and TH1, and on E2 at every kind of
+step but a group's own, which breaks 48 of 486 pairs
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`). On WT3 its
+`Ret` case breaks 324 of 18,213, where the search's language breaks
+`equation_law` (`../fixpoint/findings/equation_law-search.md`). The pair
+check compares only states that agree on what `alike` compares exactly,
+and reads the graph the search walked, so E2 takes about 25 seconds. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining

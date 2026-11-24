@@ -208,3 +208,11 @@ A revision removes the entries it resolves.
     trial's frame reaches the frame as it reaches any group: the frame
     takes it in, and keeps it whether or not the trial is kept.
     `frame_untouched` reads the trial's own steps (`trials_step`).
+27. **An equation task held by the classes it joins** (E2). `alike`
+    held an equation task by its two classes being one, so a state whose
+    attempt runs its own equation was alike one where only the frame
+    runs it; accepting writes into the attempt's layer, where the other
+    state writes only around. An equation task is held by a task of its
+    group joining the same two classes (`holds_task_here`, which `alike`
+    reads); `covered` still holds a run that accepted by what it joined
+    (`holds_task`).

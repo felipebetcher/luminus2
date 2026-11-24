@@ -135,8 +135,8 @@ a step of the first.
 | the same, of `Bound` | the same | lemma | `... Bound`, 270 |
 | the same, of `FinalValue` | the same | lemma | `... FinalValue`, 270 |
 | `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma, false: an attempt keeps in one state and must first run an equation of its own in the other (`alike_steps_alike-kept-marks.md`) | `... a group's own step`, 949,547, 2,712 broken (E2) |
-| `alike_steps_alike_barrier_step`: the barrier's step | the same | lemma, false: a copy a trial set aside compared in order (`alike_steps_alike-aside-classes.md`) | `... the barrier's step`, 151, 8 broken (TB1) |
 | `alike_steps_alike_fault`: the fault | the same | lemma | `... the fault`, 9,360 |
+| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 530; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it
@@ -220,10 +220,11 @@ state the search reaches, which is where its engine findings came from.
   the other, running. The search merges states by `alike`, so its
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
-  reached states (`PAIRS=1`) it breaks at a step of `Ret` (E2, TH1,
-  WT3), at a group's own step (E2), at the barrier's step (TB1) and
-  beside `TwoHeads` (AS5); each case's count is a row of "What the set
-  rests on". It is proved from its cases, of two
+  reached states (`PAIRS=1`) it holds on A5, A7 and TH1, and on E2 at
+  every kind of step but a group's own
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`); on WT3 a step of
+  `Ret` breaks it, where the search's language breaks `equation_law`
+  (`fixpoint/findings/equation_law-search.md`). It is proved from its cases, of two
   states each reached (`alike_steps_alike_from_cases`,
   `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
   own step, the barrier's step and the fault.
