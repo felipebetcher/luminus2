@@ -208,6 +208,36 @@ An entry gives:
   statement of its own over runs that are not explaining, beside
   `wf_steps`. `start_kept_from_grows` takes `wf_steps`.
 
+### `propagation_ends_alike` (EngineStatements.v), `fixed_point_alike`: inside a failed group
+
+- Counterexample: argued, from two computed runs; the proof does not
+  build yet. The block's try posts two actions of stage 0: one tells a
+  fact `1` then `2` (a clash, which fails the try), the other tries an
+  attempt. If the attempt steps first, its frame is a group inside the
+  try when the try fails; if the tells step first, the attempt never
+  steps. Both runs rest, fault free, with no head, and one holds four
+  groups and the other three, so they are not alike.
+- Cause: 4. `covered_by_run` lets a resting run cover what lies inside a
+  group it failed, but `alike` reads groups, tasks and waiters as they
+  are, inside a failed group too.
+- Fix proposed: `alike` reads a failed group as the top: what is inside
+  a group failed in both (its groups, tasks, waiters and choices) is not
+  compared, as `covered` already reads it.
+
+### `frontier_from_rises` (Assembly.v): what completeness places by the run
+
+- Counterexample: none; the proof route is blocked.
+- Cause: 4, and new. `rises` asks every item of the information covered
+  by the more, but `completeness` gives a resting state only
+  `covered_by_run`: a task the run passed, or an item of a group inside
+  one failed at rest, is not covered by it. Passed tasks can be dropped
+  (a step reads none but its own), but items inside a failed group
+  cannot without knowing the step does not read them.
+- Fix proposed: `rises` asks covering of the items the step reads, its
+  group's chain and what is not inside a failed group; or a lemma that
+  a step's enabledness reads only its chain and the verdicts, which
+  `takes_tell`'s scan of every group inside the frame now breaks.
+
 ### `covered_refl` (fixpoint/Information.v): an older entry of a fact
 
 - Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
