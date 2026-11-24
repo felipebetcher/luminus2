@@ -1529,7 +1529,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
         "luminus_rules/src/driving.rs",
         &["FUEL"],
-        "a bound: the waiting calls the run of one rule begins; past it the rule refuses",
+        "a bound: the fuel of the run of one rule, by default; past it the rule refuses",
+    ),
+    (
+        "luminus_checker/src/waiting.rs",
+        &["FUEL"],
+        "a bound: the steps of evaluation the run of one of the checker's rules does; past it \
+         the rule refuses",
+    ),
+    (
+        "luminus_elaboration/src/lib.rs",
+        &["FUEL"],
+        "the checker's bound, which the runs of the core's rules take",
     ),
     (
         "luminus_rules/src/driving.rs",
