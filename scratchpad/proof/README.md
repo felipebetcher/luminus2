@@ -141,11 +141,11 @@ runs, and named where a theorem uses it.
 
 | Statement | Hard | Guards | Search today | Choice |
 |---|---|---|---|---|
-| `reads_are_thresholds` | moderate: four reads, each over a lemma that `held` and `class_head` only rise | the base of every order theorem | alike machines step alike, on every state | prove |
-| `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | prove |
-| `frozen_stays` | easy: `fault_now` checks it after every step | what a barrier froze is what every order holds | the seven programs read whole | prove |
+| `reads_are_thresholds` | moderate: four reads, each over a lemma that `held` and `class_head` only rise | the base of every order theorem | alike machines step alike, on every state | **proved** (EngineLayer1.v) |
+| `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
+| `frozen_stays` | easy: `fault_now` checks every freeze | what a barrier froze is what every order holds | the seven programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
-| `propagation_diamond` | hard: the cases of two tasks (rules/DiamondTasks.v) | determinism of propagation | local confluence on every pair it reaches | prove, porting DiamondTasks.v |
+| `propagation_diamond` | false as stated: three tells of one hole whose class has no one head post different equation tasks in two orders (a class meets through the canonical member it holds at the time), so two steps meet again only once those tasks have run | determinism of propagation | every state of every program reaches one end (`holes.sh`) | open: restate as joinability, see "Layer 1" below |
 | `propagation_ends_alike` | easy from the diamond and ending (Newman) | the same | | prove |
 
 **Layer 2: barriers.**

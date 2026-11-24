@@ -110,7 +110,7 @@ Definition finitely_many (s0 : state) : Prop :=
    comes back. *)
 Definition grows (s s2 : state) : Prop :=
   (forall g, find_group s g <> None -> chain s g = chain s2 g) /\
-  (forall g x, conflicting_in s2 g x = conflicting_in s g x) /\
+  (forall g x, conflicting_in s g x = false /\ conflicting_in s2 g x = false) /\
   (forall b, gone s b = true -> gone s2 b = true) /\
   (forall t f w, seen L s t f = Some w ->
      exists w2, seen L s2 t f = Some w2 /\ join L f (holds w) (holds w2) = Some (holds w2)) /\
@@ -118,21 +118,26 @@ Definition grows (s s2 : state) : Prop :=
   (forall g x w, decision_of L s g x = Some w -> decision_of L s2 g x = Some w).
 
 (* Every read a rule can make by threshold answers what stays true as the
-   store grows: the same program to go on with, or the run faults. *)
+   store grows: the same program to go on with; but a read of a head
+   where the class has come to hold a second head, which the language
+   took as one with the first (`TwoHeads`). *)
 Definition reads_are_thresholds : Prop :=
-  forall s s2 t p from, laws L -> mode_of s = Running -> grows s s2 -> read L s t = Some (p, from) ->
-    (exists from2, read L s2 t = Some (p, from2)) \/ fault_now L s2 <> None.
+  forall s s2 t p from, laws L -> grows s s2 -> read L s t = Some (p, from) ->
+    (exists from2, read L s2 t = Some (p, from2)) \/
+    (exists x k, program t = HeadOf x k /\ 1 < length (heads_of L s2 (group_of t) x)).
 
 (* The reads of an absence are a barrier's alone: no task steps on them. *)
 Definition barrier_reads_wait_for_a_barrier : Prop :=
   forall s i t, (exists x k, program t = SettledValue x k) \/ (exists f k, program t = WholeValue f k) ->
     step_task L s i t = None.
 
-(* What a barrier froze stays what its group holds, or the run faults. *)
+(* Wherever a group holds a freeze that its view no longer reads, the
+   state holds a fault: no step goes on past a frozen value moved. That a
+   group keeps what it froze, but where a trial around it fails, is the
+   barriers' (layer 2). *)
 Definition frozen_stays : Prop :=
-  forall s s' g h x v, laws L -> reached s -> runs s s' ->
-    find_group s g = Some h -> In (x, v) (frozen h) -> find_group s' g <> None ->
-    frozen_now L s' g x = Some v \/ ~ fault_free s'.
+  forall s h x v, In h (groups s) -> In (x, v) (frozen h) ->
+    frozen_now L s (gid h) x <> Some v -> fault_now L s <> None.
 
 (* A step is taken alike from alike states. *)
 Definition alike_steps_alike : Prop :=
