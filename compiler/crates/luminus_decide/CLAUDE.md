@@ -2,10 +2,9 @@
 
 The search that decides a hole. It takes a problem and gives a
 certificate that refutes it, or a counterexample. It reads no term and
-is trusted for nothing: the kernel reads the goal and its hypotheses
+is trusted for nothing: the checker reads the goal and its hypotheses
 into the problem and checks the certificate (`luminus_terms`,
-`arithmetic.rs`; `luminus_kernel`, `reading.rs`; `luminus_checker`,
-`certificate.rs`).
+`arithmetic.rs`; `luminus_checker`, `reading.rs` and `certificate.rs`).
 
 - `simplex`: the general simplex of Dutertre and de Moura over the
   rationals with an infinitesimal, so a strict bound is a bound. Its
@@ -21,7 +20,7 @@ into the problem and checks the certificate (`luminus_terms`,
 - `search`: the branches above it, a loop over a stack. It splits
   lazily on a difference or a guard that the values break, and writes
   the certificate in preorder as it goes. Then `cut` drops the steps
-  the kernel does not read (`luminus_kernel`, `reach`), which it would
+  the checker does not read (`luminus_checker`, `reach`), which it would
   refuse, and numbers again the facts and the products kept.
 - `products`: where the values found give a product another value than
   that of its factors, the facts of products, read off the problem, are
@@ -62,6 +61,6 @@ its row (`simplex.rs`, `Tableau::operations`):
 is refuted, bounded or not, and every other has its point found.
 
 It depends on `luminus_terms`, `luminus_structures` and
-`luminus_kernel`, whose check of a certificate says which steps it
+`luminus_checker`, whose check of a certificate says which steps it
 reads, so a certificate is cut by the one rule that checks it. The closure's
 tests replay each step of an explanation against its nodes.
