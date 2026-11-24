@@ -208,13 +208,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 }
 
 /// Who told an equation: the questions open in the task that told it,
-/// where one did, and where it was told, a task's place or, for what a
-/// kept space joins into the space around, the kept space's name.
+/// where one did.
 #[derive(Clone, Copy)]
 pub(crate) struct Teller {
     pub open: Option<crate::Open>,
-    pub place: crate::Place,
 }
+
+/// The question of a pair where the language declares no equation: no rule
+/// answers it, so it refuses.
+struct NoEquation;
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The equation `hole = value` told in `space` (Machine.v `equated`),
@@ -234,7 +236,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 // no two live holes were made at one place.
                 let a_deeper = if made_a == made_b {
                     let at = |space: SpaceId, hole| self.space(space).made_as[&hole].at;
-                    self.names.earlier(at(made_b, b), at(made_a, a))
+                    self.earlier(at(made_b, b), at(made_a, a))
                 } else {
                     self.within(made_a, made_b)
                 };
@@ -412,40 +414,54 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Some(block) => self.names.open(crate::Open::NONE, block, None),
             None => crate::Open::NONE,
         };
+        // A language that declares no equation has its pair asked of no
+        // rule, on a view that holds the two, which refuses: each value is
+        // a head of its own.
         let equation = self.rules.equating(first, second, self.world);
-        // The equation stands at a place of its own under its teller's,
-        // the `equations_made`th, and runs as an action's run one step
-        // below it, which names the holes made in it.
-        self.equations_made += 1;
-        let at = self.names.equation_place(teller.place, self.equations_made);
+        let key = match equation {
+            Some(asked) => self.names.key(asked, None),
+            None => {
+                let pair = self.names.scope_of(&[crate::names::Binding {
+                    kind: first,
+                    value: Some(second),
+                    known: None,
+                }]);
+                let asked = luminus_rules::Asked {
+                    question: std::any::TypeId::of::<NoEquation>(),
+                    value: luminus_rules::Value::id(()),
+                };
+                self.names.key(asked, pair)
+            }
+        };
+        let posted = Fact::Posted(key);
+        if self.innermost_holder(space, posted).is_some() {
+            return;
+        }
+        if self.equations.insert(key, (first, second)).is_none() {
+            self.equated_by.entry(first).or_default().push(key);
+            self.equated_by.entry(second).or_default().push(key);
+        }
+        self.note_settled_written();
+        self.space_mut(space)
+            .layer
+            .set(posted, luminus_rules::Value::id(()));
+        self.holders.entry(posted).or_default().push(space);
+        // The equation runs as an action's run, which names the holes made
+        // in it, where its value is placed, under the name of the space it
+        // is posted in, whichever tell made it (Machine.v `equating`).
+        let base = self.names.run_place(self.space(space).name, key);
         let context = Context {
             scope: None,
             forces: None,
             open,
-            place: self.names.enter(at),
+            place: self.names.enter(base),
             stage: luminus_rules::Stage::PROPAGATION,
-            run: equation.map(|equation| crate::Run {
-                action: self.names.key(equation, None),
-                outside: self.names.depth_of_place(at),
+            run: Some(crate::Run {
+                action: key,
+                outside: self.names.depth_of_place(base),
             }),
         };
         let bottom = Bottom::Equation { first, second };
-        if let Some(equation) = equation {
-            let key = self.names.key(equation, None);
-            let posted = Fact::Posted(key);
-            if self.innermost_holder(space, posted).is_some() {
-                return;
-            }
-            if self.equations.insert(key, (first, second)).is_none() {
-                self.equated_by.entry(first).or_default().push(key);
-                self.equated_by.entry(second).or_default().push(key);
-            }
-            self.note_settled_written();
-            self.space_mut(space)
-                .layer
-                .set(posted, luminus_rules::Value::id(()));
-            self.holders.entry(posted).or_default().push(space);
-        }
         let mut task = Task::asking(luminus_rules::Verb::Leave, bottom, context, space);
         let started = equation.and_then(|question| {
             let declared = self.rules.declared(question)?;
@@ -750,10 +766,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.cycle_in(around).is_none().then_some((space, cycle))
                 })
                 .reduce(|least, other| {
-                    if self
-                        .names
-                        .earlier(self.space(other.0).name, self.space(least.0).name)
-                    {
+                    if self.earlier(self.space(other.0).name, self.space(least.0).name) {
                         other
                     } else {
                         least

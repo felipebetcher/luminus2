@@ -34,6 +34,8 @@
 
 use std::any::TypeId;
 use std::cmp::Ordering;
+
+use crate::declared::ActionOnView;
 use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
@@ -522,6 +524,15 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn order_of_values(
         &self,
         pair: (ValueId, ValueId),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering;
+    /// The order of runs the language's equation gives
+    /// (`Equation::order_of_runs`); every two runs are `Equal` where it
+    /// declares none.
+    fn order_of_runs(
+        &self,
+        pair: (ActionOnView<'_>, ActionOnView<'_>),
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering;
@@ -1300,6 +1311,14 @@ impl<'w> Rules<'w, Kept> for Nothing {
     ) -> Ordering {
         Ordering::Equal
     }
+    fn order_of_runs(
+        &self,
+        _: (ActionOnView<'_>, ActionOnView<'_>),
+        _: &'w Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        Ordering::Equal
+    }
 }
 
 impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
@@ -1355,6 +1374,14 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     fn order_of_values(
         &self,
         _: (ValueId, ValueId),
+        _: &'w W,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        Ordering::Equal
+    }
+    fn order_of_runs(
+        &self,
+        _: (ActionOnView<'_>, ActionOnView<'_>),
         _: &'w W,
         _: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering {
@@ -1507,6 +1534,9 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 ///     fn order(_: ValueId, _: ValueId, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
 ///         std::cmp::Ordering::Equal
 ///     }
+///     fn order_of_runs(_: ActionOnView<'_>, _: ActionOnView<'_>, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
+///         std::cmp::Ordering::Equal
+///     }
 /// }
 /// struct Whole(Kept);
 /// impl AsRef<Kept> for Whole { fn as_ref(&self) -> &Kept { &self.0 } }
@@ -1590,6 +1620,12 @@ trait EquationEntry<'w, W>: 'w {
     fn order(
         &self,
         pair: (ValueId, ValueId),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering;
+    fn order_of_runs(
+        &self,
+        pair: (ActionOnView<'_>, ActionOnView<'_>),
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering;
@@ -1757,6 +1793,14 @@ impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
     ) -> Ordering {
         E::order(first, second, world, described)
     }
+    fn order_of_runs(
+        &self,
+        (first, second): (ActionOnView<'_>, ActionOnView<'_>),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        E::order_of_runs(first, second, world, described)
+    }
 }
 
 /// An entry over the world `Part`, listed in a language over `Whole`, which
@@ -1863,6 +1907,14 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering {
         self.entry.order(pair, world.as_ref(), described)
+    }
+    fn order_of_runs(
+        &self,
+        pair: (ActionOnView<'_>, ActionOnView<'_>),
+        world: &'w Whole,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        self.entry.order_of_runs(pair, world.as_ref(), described)
     }
 }
 
@@ -2081,6 +2133,16 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     ) -> Ordering {
         self.equation.as_ref().map_or(Ordering::Equal, |equation| {
             equation.order(pair, world, described)
+        })
+    }
+    fn order_of_runs(
+        &self,
+        pair: (ActionOnView<'_>, ActionOnView<'_>),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        self.equation.as_ref().map_or(Ordering::Equal, |equation| {
+            equation.order_of_runs(pair, world, described)
         })
     }
 

@@ -171,8 +171,9 @@
         a round of it: the trial opens where the task is, and takes what
         is there;
      2. where its body answered `Refused d`, it gives it;
-     3. a trial whose body answered is kept, and a round whose answer
-        moved starts again;
+     3. a trial whose body answered is kept, one that holds to the end of
+        its frame only once no choice is left inside it, and a round
+        whose answer moved starts again;
      4. a group whose body answered, with nothing blocked, open or left
         to choose inside it, is kept.
      The rest are a barrier's (`barrier_step`): a block's try, or its
@@ -245,7 +246,11 @@
      gives them back as they were. A trial whose body waits goes on
      with the frame's next item, inside it. Kept, where its body answered
      and it is stable, what is in it goes back to the frame as it is,
-     blocked tasks and items included. Failed, it is dropped and the
+     blocked tasks and items included. A trial its opener says holds to
+     the end of its frame (`to_end`, the candidates a rule tries in order)
+     is kept only once no choice is left inside it: until then its barrier
+     takes the choices inside it, so a later one that finds no answer
+     fails it, and its opener tries the next candidate. Failed, it is dropped and the
      frame gets back what was set aside: the frame is as it was. Nothing
      of the frame runs beside a trial, so no work is done twice but a
      failed trial's.
@@ -313,7 +318,9 @@ Record task := Task {
 (* A round: a question that asks itself, [x] what it assumes of itself,
    and the task its rule starts as. *)
 (* A block's group holds its work, the question [q] asked of it. *)
-Inductive gkind := Root | Block (q : nat) | Try (block : nat) | Frame | Trial | Round (q key x : nat) (start : task).
+(* A trial holds to the end of its frame ([whole]) where its opener says
+   so: it is kept only once no choice is left inside it. *)
+Inductive gkind := Root | Block (q : nat) | Try (block : nat) | Frame | Trial (whole : bool) | Round (q key x : nat) (start : task).
 
 (* What is posted in a group: an action, by the key of its question on
    its view and the answer its check requires, or the equation of two values the machine posts where they
@@ -415,6 +422,10 @@ Variable before : nat -> nat -> bool.
    none the start of another's. A run stands there, under the name of the
    group it is posted in, whoever posted it. *)
 Variable run_at : nat -> list nat.
+(* Whether a trial the rule of question [q] opens holds to the end of its
+   frame: the language says so of the candidates it tries in order, where
+   a later choice left with no answer tries the next. *)
+Variable to_end : nat -> bool.
 
 (* The one refusal a failed or stuck group gives. *)
 Definition taken_back := conflicted.
@@ -445,7 +456,7 @@ Definition strictly (m : machine) (g a : list nat) : bool := within m g a && neg
 (* The frame a tell is judged by: the nearest group that is neither a
    trial nor a round; and the groups from [g] out to it. *)
 (* A trial and a round are seen through: their work is their frame's. *)
-Definition through (m : machine) g := match kind_of m g with Trial | Round _ _ _ _ => true | _ => false end.
+Definition through (m : machine) g := match kind_of m g with Trial _ | Round _ _ _ _ => true | _ => false end.
 (* A block's group, or Root: outside every attempt of a block. *)
 Definition is_block (m : machine) g := match kind_of m g with Block _ | Root => true | _ => false end.
 Definition frame_of (m : machine) g := hd g (filter (fun h => negb (through m h)) (chain m g)).
@@ -1231,7 +1242,7 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
   let m1 := replace m i [] in
   (* a trial takes what is inside its frame, and sets it aside *)
   let m2 := match kd with
-            | Trial =>
+            | Trial _ =>
                 let x := strictly m1 in
                 let ins y := within m1 y g in
                 let s := Saved (filter (fun u => ins (group_of u)) (tasks m1))
@@ -1243,7 +1254,7 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
                 Machine (tasks m3) (groups m3) (awaiting m3) (items m3) (Aside n s :: aside m3) (verdicts m3) (said m3) (steps m3)
             | _ => m1
             end in
-  let at_ := match kd with Trial => 0 :: n | _ => n end in
+  let at_ := match kd with Trial _ => 0 :: n | _ => n end in
   Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) (run_of t) :: tasks m2)
           (Group n g kd [] [] None [] [] [] :: groups m2)
           ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t) (run_of t)) :: awaiting m2)
@@ -1610,7 +1621,12 @@ Definition reads_open (m : machine) g (t : task) : bool :=
 (* A barrier: a block's try, or its group where it has none; or a trial,
    which holds its frame's work under what its opener chose, and decides
    for it until it ends, so nothing of the frame is decided beside it. *)
-Definition is_barrier (m : machine) g := match kind_of m g with Try _ | Block _ | Trial => true | _ => false end.
+Definition is_barrier (m : machine) g := match kind_of m g with Try _ | Block _ | Trial _ => true | _ => false end.
+
+(* Whether the trial [t] opens holds to the end of its frame: the
+   language says so of the question whose rule [t] runs. *)
+Definition holds_to_end (t : task) : bool :=
+  match open_of t with (k, _) :: _ => to_end (fst (Cantor.of_nat k)) | [] => false end.
 
 (* The step a stable group takes of its own, which reads only its own
    work: open the trial a task of its attempt waits to open, its own or
@@ -1629,13 +1645,16 @@ Definition own_step (m : machine) g : option machine :=
       match least_at (fun t => same_path (attempt_of m (group_of t)) g && opener t) before_opener (tasks m) with
       | Some i =>
           match nth_error (tasks m) i with
-          | Some t => match prog_of t with Attempt body k => Some (attempted m i t body k Trial) | _ => None end
+          | Some t => match prog_of t with Attempt body k => Some (attempted m i t body k (Trial (holds_to_end t))) | _ => None end
           | None => None
           end
       | None =>
           match main h, kind h with
           | Some (Refused d), _ => Some (ended m g (Some (Gave d)) (Refused d))
-          | Some (Ok v), Trial => Some (keep m g v)
+          (* a trial that holds to the end of its frame is kept only once no
+             choice is left inside it: a later choice that finds no answer
+             fails it, and its opener tries the next candidate *)
+          | Some (Ok v), Trial whole => if whole && choices then None else Some (keep m g v)
           | Some (Ok v), Round q key x start =>
               match join_of (declare q) x v with
               | Some y => Some (again m g q key x y start)

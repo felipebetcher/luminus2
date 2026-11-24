@@ -179,7 +179,7 @@ fn constructor_written(
 /// action of the last stage, which requires it in a trial. Interned in the
 /// world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct DefaultTerm(Handle<(Scope, Term, Term)>);
+pub struct DefaultTerm(pub(crate) Handle<(Scope, Term, Term)>);
 
 impl Value for DefaultTerm {
     fn id(self) -> ValueId {

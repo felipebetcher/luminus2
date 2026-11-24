@@ -90,7 +90,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let in_order = matches!(kind, SpaceKind::Attempt) && self.opened_in_order(space);
         let logged_under = in_order.then(|| self.block_around(space)).flatten();
         // A trial's frame gets back what the trial took from it.
-        if matches!(kind, SpaceKind::Trial) {
+        if matches!(kind, SpaceKind::Trial { .. }) {
             self.fail_trial(space);
         } else {
             self.clear(space);
@@ -273,16 +273,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             if let crate::Fact::Made(hole) = fact
                 && self.binding_seen(around, hole).is_none()
             {
-                let teller = crate::holes::Teller {
-                    open: None,
-                    place: self.space(space).name,
-                };
+                let teller = crate::holes::Teller { open: None };
                 self.bound_in(around, hole, told, Some(space), teller);
             }
         }
         self.uncount_script(space);
-        let posters = std::mem::take(&mut self.space_mut(space).posters);
-        self.space_mut(around).posters.extend(posters);
         let made = std::mem::take(&mut self.space_mut(space).made);
         let made_as = std::mem::take(&mut self.space_mut(space).made_as);
         for cell in &made {
@@ -342,7 +337,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.recount_scripts_within(inner);
         }
         // A kept trial's copies go to the trial around it.
-        if matches!(committed.kind, SpaceKind::Trial) {
+        if matches!(committed.kind, SpaceKind::Trial { .. }) {
             self.keep_trail(space);
         }
         self.wake_answering();

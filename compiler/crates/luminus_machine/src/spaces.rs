@@ -56,8 +56,12 @@ pub enum SpaceKind {
     /// An attempt's space.
     Attempt,
     /// A trial: an attempt a task of a later stage makes, which takes what
-    /// is in its frame and sets it aside.
-    Trial,
+    /// is in its frame and sets it aside. One that holds to the end of its
+    /// frame (`whole`), as its opener's action says (`Action::holds_to_end`),
+    /// is kept only once no choice is left inside it.
+    Trial {
+        whole: bool,
+    },
     /// A question that assumes something of itself, run in a space of its
     /// own: started again from what it answered, until that moves nothing.
     Round {
@@ -236,13 +240,9 @@ pub struct Space {
     pub waiter: Option<TaskId>,
     /// When it was made: a space made later at the same handle is another.
     pub born: u64,
-    /// The requirements of a later stage made in it, least first, until
-    /// a barrier chooses them.
+    /// The requirements of a later stage made in it, until a barrier
+    /// chooses them.
     pub choices: std::collections::BinaryHeap<std::cmp::Reverse<crate::task::ChoiceKey>>,
-    /// Each run a task in it posted, where the poster stood (Machine.v
-    /// `posters`): joined into the space around where it is kept, gone
-    /// where it is dropped.
-    pub posters: Vec<Poster>,
     /// How many tasks inside it are active: they can step, or wait on a
     /// fact something outside its frame can still tell. It is stable where
     /// none is.
@@ -283,7 +283,6 @@ impl Space {
             born: 0,
             active: 0,
             choices: std::collections::BinaryHeap::new(),
-            posters: Vec::new(),
             frozen: Vec::new(),
             whole_readers: luminus_structures::Set::new(),
             script: Vec::new(),
@@ -312,7 +311,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The nearest spaces of each kind around a space of `kind` made in
     /// `around`.
     fn nearest_inside(&self, around: SpaceId, kind: SpaceKind) -> Nearest {
-        let through = matches!(kind, SpaceKind::Trial | SpaceKind::Round { .. });
+        let through = matches!(kind, SpaceKind::Trial { .. } | SpaceKind::Round { .. });
         let round = matches!(kind, SpaceKind::Round { .. });
         Nearest {
             frame: through.then(|| self.frame_of(around)),
@@ -361,7 +360,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 changed.trial = Some(between);
             }
             let deeper = (nearest.attempt == Some(attempt))
-                || (nearest.trial == trial && !matches!(self.space(inner).kind, SpaceKind::Trial));
+                || (nearest.trial == trial
+                    && !matches!(self.space(inner).kind, SpaceKind::Trial { .. }));
             self.space_mut(inner).nearest = changed;
             if deeper {
                 pending.extend(self.children_of(inner));
@@ -513,7 +513,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn through(&self, id: SpaceId) -> bool {
         matches!(
             self.space(id).kind,
-            SpaceKind::Trial | SpaceKind::Round { .. }
+            SpaceKind::Trial { .. } | SpaceKind::Round { .. }
         )
     }
 
@@ -545,7 +545,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The innermost trial at or around `id`.
     pub(crate) fn trial_around(&self, id: SpaceId) -> Option<SpaceId> {
         match self.space(id).kind {
-            SpaceKind::Trial => Some(id),
+            SpaceKind::Trial { .. } => Some(id),
             _ => self.space(id).nearest.trial,
         }
     }
@@ -584,7 +584,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn trial_around_by_walk(&self, id: SpaceId) -> Option<SpaceId> {
         self.chain(id)
             .into_iter()
-            .find(|space| matches!(self.space(*space).kind, SpaceKind::Trial))
+            .find(|space| matches!(self.space(*space).kind, SpaceKind::Trial { .. }))
     }
 
     /// The spaces a tell in `id` is judged against, by the walk: from `id`
@@ -1003,15 +1003,4 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Fact::Made(_) | Fact::Unmade(_) | Fact::Posted(_) => false,
         }
     }
-}
-
-/// A run an action's poster posted, and where the poster stood: its steps
-/// outermost first, inside the run it stood in where it stood in one,
-/// with that run's name. Where a run stands follows which of its posters
-/// ran it first; the least place of its posters does not.
-#[derive(Clone, Debug)]
-pub struct Poster {
-    pub run: crate::Key,
-    pub inside: Vec<u32>,
-    pub outer: Option<crate::Key>,
 }

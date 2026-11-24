@@ -135,13 +135,38 @@ let rec content v =
         | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
         | None -> Printf.sprintf "(raw %d)" v)
 let before a b = String.compare (content a) (content b) < 0
+(* A run's value as text, as the corpus writes it, but a hole, written
+   `?`: the run of an action, by its question, the view it is asked on and
+   the answer its check requires; or the equation of two values, the two
+   in the order of their text. A language that orders holes by what they
+   stand for reads them so; the search's language says nothing of a hole,
+   so every hole reads alike. *)
+let rec value_text v =
+  if v >= Codes.term_base then
+    (match Codes.parts v with
+     | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ value_text a) args))
+     | None -> "?")
+  else if v >= Codes.offset then "?" else string_of_int v
+let option_text c = if c = 0 then "0" else if c - 1 < Codes.offset then string_of_int c else "(s " ^ value_text (c - 1) ^ ")"
+let rec path_text item n =
+  if n = 0 then "0" else let (q, rest) = Codes.of_nat (n - 1) in Printf.sprintf "(s (p %s %s))" (item q) (path_text item rest)
+let binding_text b =
+  let (kind, known) = Codes.of_nat b in let (value, known) = Codes.of_nat known in
+  Printf.sprintf "(p %s (p %s %s))" (value_text kind) (option_text value) (option_text known)
+let run_text r =
+  match Codes.of_nat r with
+  | (0, x) -> let (key, answer) = Codes.of_nat x in let (q, view) = Codes.of_nat key in
+      Printf.sprintf "(p 0 (p (p %d %s) %s))" q (path_text binding_text view) (value_text answer)
+  | (_, x) -> let (a, b) = Codes.of_nat x in let a = value_text a and b = value_text b in
+      Printf.sprintf "(p 1 (p %s %s))" (min a b) (max a b)
 (* The place of the run of an action or an equation (Machine.v, `run_at`):
-   its value's text, a step for each character, innermost first. A run's
-   text is a pair's, its parentheses closed, so none starts another's. Its
-   steps are [run_step] and above, where no step of the text reaches, so
-   the place is apart from the text's. *)
+   its text, a step for each character, then, innermost, the run's code,
+   which tells apart two runs whose texts differ only in their holes. A
+   run's text is a pair's, its parentheses closed, so none starts
+   another's. Its steps are [run_step] and above, where no step of the
+   text reaches, so the place is apart from the text's. *)
 let run_step = 256
-let run_at r = let c = content r in List.rev (List.init (String.length c) (fun i -> run_step + Char.code c.[i]))
+let run_at r = let c = run_text r in r :: List.rev (List.init (String.length c) (fun i -> run_step + Char.code c.[i]))
 
 (* The cells a value mentions: a cell's name, or those of a term's
    arguments. *)
@@ -274,3 +299,8 @@ and two' a depth m q =
       List.concat_map (fun ok -> List.map (fun no -> q ok no) (programs a (depth + 1) j)) (programs a (depth + 1) i)) splits
 
 let up_to a n = List.concat (List.init n (fun i -> programs a 0 (i + 1)))
+
+(* Whether a trial the rule of question [q] opens holds to the end of its
+   frame (Machine.v, `to_end`): 52 and 53, the candidates of a hypothesis
+   tried in order. *)
+let to_end q = q = 52 || q = 53

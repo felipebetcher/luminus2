@@ -311,9 +311,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.task(*one).context.place,
                 self.task(*other).context.place,
             );
-            if self.names.earlier(one, other) {
+            if self.earlier(one, other) {
                 std::cmp::Ordering::Less
-            } else if self.names.earlier(other, one) {
+            } else if self.earlier(other, one) {
                 std::cmp::Ordering::Greater
             } else {
                 std::cmp::Ordering::Equal
@@ -393,7 +393,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn is_barrier(&self, space: SpaceId) -> bool {
         matches!(
             self.space(space).kind,
-            SpaceKind::Try(_) | SpaceKind::Block(_) | SpaceKind::Trial
+            SpaceKind::Try(_) | SpaceKind::Block(_) | SpaceKind::Trial { .. }
         )
     }
 
@@ -409,7 +409,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let (answer, kind) = (self.space(space).answer, self.space(space).kind);
         match (answer, kind) {
             (Some(Err(refusal)), _) => Some(Own::Give(refusal)),
-            (Some(Ok(value)), SpaceKind::Trial) => Some(Own::Keep(value)),
+            // A trial that holds to the end of its frame is kept only once no
+            // choice is left inside it: a later choice that finds no answer
+            // fails it, and its opener tries the next candidate.
+            (Some(Ok(value)), SpaceKind::Trial { whole }) => {
+                (!whole || !self.has_choices(space)).then_some(Own::Keep(value))
+            }
             (Some(Ok(value)), SpaceKind::Round { .. }) => Some(Own::Again(value)),
             (Some(Ok(value)), _) => {
                 let blocked = self
@@ -476,40 +481,35 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             })
             .reduce(|least, other| {
                 let (a, b) = (self.task(other), self.task(least));
-                let earlier = self.names.earlier(a.context.place, b.context.place)
+                let earlier = self.earlier(a.context.place, b.context.place)
                     || (self.names.same_place(a.context.place, b.context.place)
-                        && self
-                            .names
-                            .earlier(self.space(a.space).name, self.space(b.space).name));
+                        && self.earlier(self.space(a.space).name, self.space(b.space).name));
                 if earlier { other } else { least }
             })
     }
 
     /// The barrier chooses its least choice: the least stage, then the
     /// earliest place in the text, of every space inside it, a choice made
-    /// in an action's run at its place in the run under the least place
-    /// of the run's posters (Machine.v `item_place`). False where it has
-    /// none.
+    /// in an action's run standing where the run's value is placed (Machine.v
+    /// `before_item`). False where it has none. Time: O(the choices inside
+    /// it), each compared at its place.
     fn choose(&mut self, space: SpaceId) -> bool {
-        let depth = self
-            .subtree(space)
-            .into_iter()
-            .flat_map(|holder| self.space(holder).choices.iter())
-            .map(|std::cmp::Reverse(key)| key.place.len())
-            .max()
-            .unwrap_or(0);
-        let runs = self.run_places(space, depth);
         let mut least: Option<(crate::task::ChoiceKey, SpaceId)> = None;
         for holder in self.subtree(space) {
             for std::cmp::Reverse(key) in self.space(holder).choices.iter() {
-                let task = self.choices.get(&key.number).expect("the task of a choice");
-                let standing = crate::task::ChoiceKey {
-                    stage: key.stage,
-                    place: self.place_at(&runs, task.context),
-                    number: key.number,
-                };
-                if least.as_ref().is_none_or(|(first, _)| standing < *first) {
-                    least = Some((standing, holder));
+                let earlier = least.as_ref().is_none_or(|(first, _)| {
+                    let place = |key: &crate::task::ChoiceKey| {
+                        self.choices
+                            .get(&key.number)
+                            .expect("the task of a choice")
+                            .context
+                            .place
+                    };
+                    key.stage < first.stage
+                        || (key.stage == first.stage && self.earlier(place(key), place(first)))
+                });
+                if earlier {
+                    least = Some((*key, holder));
                 }
             }
         }
@@ -530,85 +530,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         true
     }
 
-    /// A task of `space` at `context` posted the run `run`: where it
-    /// stood is kept with the space, inside the run it stood in where it
-    /// stood in one (Machine.v `poster`).
-    pub(crate) fn record_poster(&mut self, id: TaskId, space: SpaceId, run: crate::Key) {
-        let context = self.task(id).context;
-        let mut steps = self.names.steps(context.place);
-        let outer = context.run.map(|inside_of| {
-            steps.truncate(steps.len() - inside_of.outside as usize);
-            inside_of.action
-        });
-        steps.reverse();
-        self.space_mut(space).posters.push(crate::spaces::Poster {
-            run,
-            inside: steps,
-            outer,
-        });
-    }
-
-    /// Where each run stands at the barrier `barrier`, its steps outermost
-    /// first, read up to `depth` runs deep (Machine.v `run_place`, whose
-    /// fuel is the depth): level by level, each run at the least place of
-    /// the tasks inside the barrier that posted it, a poster that stood in
-    /// a run read under where that run stood a level before.
-    fn run_places(
-        &self,
-        barrier: SpaceId,
-        depth: usize,
-    ) -> Vec<luminus_structures::Map<crate::Key, Vec<u32>>> {
-        let posters: Vec<crate::spaces::Poster> = self
-            .subtree(barrier)
-            .into_iter()
-            .flat_map(|inner| self.space(inner).posters.iter().cloned())
-            .collect();
-        let mut levels = vec![luminus_structures::Map::new()];
-        for _ in 0..depth {
-            let before: &luminus_structures::Map<crate::Key, Vec<u32>> =
-                levels.last().expect("a level");
-            let mut level: luminus_structures::Map<crate::Key, Vec<u32>> =
-                luminus_structures::Map::new();
-            for poster in &posters {
-                let place = match poster.outer {
-                    None => poster.inside.clone(),
-                    Some(outer) => match before.get(&outer) {
-                        Some(around) => around.iter().chain(&poster.inside).copied().collect(),
-                        None => continue,
-                    },
-                };
-                if level.get(&poster.run).is_none_or(|least| place < *least) {
-                    level.insert(poster.run, place);
-                }
-            }
-            levels.push(level);
-        }
-        levels
-    }
-
-    /// Where a task at `context` stands at a barrier whose runs stand at
-    /// `runs`, its steps outermost first: in a run, its place inside the
-    /// run under where the run stands, read as many runs deep as its place
-    /// has steps (Machine.v `item_place`).
-    fn place_at(
-        &self,
-        runs: &[luminus_structures::Map<crate::Key, Vec<u32>>],
-        context: Context,
-    ) -> Vec<u32> {
-        let mut steps = self.names.steps(context.place);
-        if let Some(run) = context.run {
-            let depth = steps.len().min(runs.len() - 1);
-            if let Some(place) = runs[depth].get(&run.action) {
-                let mut place = place.clone();
-                steps.truncate(steps.len() - run.outside as usize);
-                place.extend(steps.into_iter().rev());
-                return place;
-            }
-        }
-        steps.reverse();
-        steps
-    }
-
     /// Whether a choice is left inside `space`.
     pub(crate) fn has_choices(&self, space: SpaceId) -> bool {
         self.subtree(space)
@@ -620,16 +541,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn add_choice(&mut self, space: SpaceId, stage: Stage, task: Task) {
         self.choices_made += 1;
         let number = self.choices_made;
-        let mut place = self.names.steps(task.context.place);
-        place.reverse();
         self.choices.insert(number, task);
         self.space_mut(space)
             .choices
-            .push(std::cmp::Reverse(crate::task::ChoiceKey {
-                stage,
-                place,
-                number,
-            }));
+            .push(std::cmp::Reverse(crate::task::ChoiceKey { stage, number }));
     }
 
     /// Refuses the stuck space earliest in the text inside `space`, logging
@@ -640,10 +555,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .iter()
             .copied()
             .reduce(|least, other| {
-                if self
-                    .names
-                    .earlier(self.space(other).name, self.space(least).name)
-                {
+                if self.earlier(self.space(other).name, self.space(least).name) {
                     other
                 } else {
                     least
@@ -667,7 +579,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let frame_choices = self.space(frame).choices.clone();
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
-        let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial);
+        // It holds to the end of its frame where the action whose rule
+        // opens it says so (Machine.v `holds_to_end`).
+        let whole = self
+            .names
+            .innermost(context.open)
+            .and_then(|key| self.rules.declared(self.names.key_name(key).question))
+            .is_some_and(|declared| declared.holds_to_end);
+        let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial { whole });
         if let State::Perform(luminus_rules::Verb::Open(_, order)) = self.task(opener).state {
             self.opened_in(trial, order);
         }

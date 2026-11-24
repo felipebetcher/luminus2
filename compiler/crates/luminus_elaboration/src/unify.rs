@@ -124,6 +124,15 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
             crate::order::Ordered { world, described },
         )
     }
+    /// The order of runs (`runs.rs`).
+    fn order_of_runs(
+        first: luminus_rules::ActionOnView<'_>,
+        second: luminus_rules::ActionOnView<'_>,
+        world: &Elaborating<'b>,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        crate::runs::runs(first, second, crate::order::Ordered { world, described })
+    }
 }
 
 #[waits]
@@ -150,7 +159,7 @@ pub(crate) fn unify<'w, 'b>(
 /// of the last stage, which solves it so in a trial, given up where the
 /// hole was decided otherwise (`Unification::Taught`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Taught(Unify);
+pub struct Taught(pub(crate) Unify);
 
 impl RuleValue for Taught {
     fn id(self) -> ValueId {

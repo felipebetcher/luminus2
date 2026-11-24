@@ -96,7 +96,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
 /// it fills the hole; the checker only reads the classes the rule reads
 /// (`luminus_checker::kind_read`). Interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FindKind(Handle<(Scope, Term, Cell)>);
+pub struct FindKind(pub(crate) Handle<(Scope, Term, Cell)>);
 
 impl Value for FindKind {
     fn id(self) -> ValueId {

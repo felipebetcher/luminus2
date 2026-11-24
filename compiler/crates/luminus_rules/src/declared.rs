@@ -135,6 +135,14 @@ pub trait Action: Value {
     fn stage(self) -> Stage {
         Stage::PROPAGATION
     }
+    /// Whether a trial its function opens holds to the end of its frame:
+    /// kept only once no choice is left inside it, so a later choice that
+    /// finds no answer fails it and the function tries its next candidate.
+    /// A hypothesis's candidates are tried so (`language/syntax.md`, a
+    /// proposition left out).
+    fn holds_to_end(self) -> bool {
+        false
+    }
 }
 
 /// An action that reads a hole as it is (`as_it_is`), an absence where no
@@ -180,6 +188,7 @@ impl<Q: Question> Declares for Q {
             stage: Stage::PROPAGATION,
             assumption: self.assumption().map(Value::id),
             action: false,
+            holds_to_end: false,
         }
     }
     fn join(self, first: Q::Answer, second: Q::Answer) -> Option<Q::Answer> {
@@ -201,6 +210,7 @@ impl<A: Action> Declares for Performed<A> {
             stage: self.0.stage(),
             assumption: None,
             action: true,
+            holds_to_end: self.0.holds_to_end(),
         }
     }
     fn join(self, (): (), (): ()) -> Option<()> {
@@ -223,6 +233,9 @@ pub struct Declared {
     /// Whether it is an action: posted, run once in a space, kept by no
     /// memory.
     pub action: bool,
+    /// Whether a trial its function opens holds to the end of its frame
+    /// (`Action::holds_to_end`); a question's never does.
+    pub holds_to_end: bool,
 }
 
 /// What the store of holes reads of a value (Machine.v, `shape`): the
@@ -242,6 +255,23 @@ pub enum Shape {
 /// posted, and a refusal fails the attempt that space is in. A language
 /// that declares none reads every value as a head of its own, so two
 /// values that are not one conflict.
+/// A run as the language orders it: the action, and the view it is posted
+/// on, each variable it names with its kind, its value and what is known
+/// of it.
+#[derive(Clone, Copy, Debug)]
+pub struct ActionOnView<'a> {
+    pub action: crate::verbs::Asked,
+    pub view: &'a [ViewBinding],
+}
+
+/// A variable of a view: its kind, its value and what is known of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ViewBinding {
+    pub kind: crate::ValueId,
+    pub value: Option<crate::ValueId>,
+    pub known: Option<crate::ValueId>,
+}
+
 pub trait Equation<W: ?Sized>: Action {
     /// The action `first = second`, the two in the language's order
     /// (`order`), so the pair met either way is one action. It names no
@@ -264,6 +294,21 @@ pub trait Equation<W: ?Sized>: Action {
     fn order(
         first: crate::ValueId,
         second: crate::ValueId,
+        world: &W,
+        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+    ) -> std::cmp::Ordering;
+    /// The language's order of runs, by what each holds and never by when
+    /// it was made, the place in the source first: of two runs of actions,
+    /// or of equations (`equating`), each on the view it is posted on. A
+    /// run stands at the place its value is given, whoever posted it, and
+    /// this order places it among the others: which choice is taken first,
+    /// which stuck space is refused first, and which task an attempt in the
+    /// order of the source takes. It is total: two runs it finds `Equal` are
+    /// written alike once their holes are read through, a hole read as
+    /// `order` reads it.
+    fn order_of_runs(
+        first: ActionOnView<'_>,
+        second: ActionOnView<'_>,
         world: &W,
         described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
     ) -> std::cmp::Ordering;

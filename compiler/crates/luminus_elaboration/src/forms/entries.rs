@@ -560,7 +560,7 @@ fn bare<'s>(statement: Statement<'s>, value: Node) -> Option<&'s str> {
 /// and the arguments of the call up to the hole of the binder, its last,
 /// interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Defaulted(Handle<(Scope, CalleeBinders, Box<[Term]>)>);
+pub struct Defaulted(pub(crate) Handle<(Scope, CalleeBinders, Box<[Term]>)>);
 
 impl Value for Defaulted {
     fn id(self) -> ValueId {
