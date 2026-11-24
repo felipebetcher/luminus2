@@ -45,13 +45,16 @@ a clean commit of `origin/explore/one-store`, as above with no filter,
 is kept there too.
 
 The library runs in a process of its own, and one folder of tests/ to a
-process, each process under a cap on its memory and its time. A folder
+process, each on one thread, four at once, and under a cap on its memory
+and its time. A folder
 whose process passes either runs again one program to a process, and a
 program that passes it alone is reported stopped, with no line. The cost
 of a process is the kernel's count of the instructions it ran and the
 highest memory it held, both nearly the same in every run whatever else
 the machine runs; its time changes with the machine's load, and is only
-the bound. `--compare` gives the cost of each process both runs ran
+the bound. A process runs on one thread so that its peak is the same in
+every run: on two, the peak is of whichever blocks the threads happen to
+hold at once, and the library's moved from 176 to 292 MB between runs. `--compare` gives the cost of each process both runs ran
 alike, where it moved.
 
 A definition is a statement, by its file and where it begins; one seen
@@ -185,7 +188,7 @@ def run(root, binary, filter_, asked, cap, seconds):
     process runs."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
-    environment = dict(os.environ, LUMINUS_THREADS="2")
+    environment = dict(os.environ, LUMINUS_THREADS="1")
     try:
         with tempfile.TemporaryFile(mode="w+") as errors:
             process = subprocess.Popen(
@@ -544,8 +547,8 @@ def compare_costs(base, tip):
     """The cost of each process both runs ran alike: its instructions and
     its peak at the base and at the tip, where the instructions moved by
     more than 1% or the peak by more than 5%, and the total of them all.
-    Two runs of one commit differ by about 0.1% in instructions and 2% in
-    peak: two threads allocate in either order. A run of a part with
+    Two runs of one commit differ by about 0.01% in instructions and 0.5%
+    in peak. A run of a part with
     `--definition` keeps no cost: its processes ran other blocks than the
     base's."""
     common = sorted(set(base) & set(tip))
@@ -659,7 +662,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cap", type=float, default=4, help="memory of one process, in GB")
     parser.add_argument("--seconds", type=int, default=600, help="time of one process")
-    parser.add_argument("--jobs", type=int, default=2, help="processes at once")
+    parser.add_argument("--jobs", type=int, default=4, help="processes at once")
     parser.add_argument("--seeds", default="7,1013",
                         help="the seeds of the orders drawn, apart by commas")
     parser.add_argument("--definition", help="measure only the blocks with a statement of this name")
