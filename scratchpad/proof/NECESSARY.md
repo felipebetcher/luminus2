@@ -90,9 +90,11 @@ state the search reaches, which is where its engine findings came from.
 **The set:**
 - `barrier_stays` (`necessary/Barrier.v`). A barrier's decision reads an
   absence, so no step beside it may undo it. Its failure changes
-  `stable_in`, the rule for when an absence may be read. It holds on 36
-  checks, X1, X6 and X10 among them: a barrier freezes a class while
-  another block tells the same values and leaves.
+  `stable_in`, the rule for when an absence may be read. Running, it
+  holds on 43 checks, X1, X6 and X10 among them: a barrier freezes a
+  class while another block tells the same values and leaves.
+  Explaining, it fails on X11, where a decision rests on another block's
+  conflict (`fixpoint/findings/barrier_stays-barrier.md`).
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
   stays so until a target it waits on changes. This is the Rust's index
   of readers. The model tries every task at every step, so no other
@@ -141,8 +143,9 @@ on 2,688 checks.
 ## Layer 4, the explanation
 
 **The set** (`necessary/Explanation.v`):
-- `explains_every_refusal`: a refused run explains with a root. It holds
-  on 29 checks.
+- `explains_every_refusal`: a refused run explains with a root. The
+  search breaks it on EX1 and EX2
+  (`fixpoint/findings/explains_every_refusal-explanation.md`).
 - `explains_only_refusals`: a run that answers explains with no root,
   where each block that opens its try answers what the try comes to
   (`blocks_give_their_try`): a block that catches its try's refusal

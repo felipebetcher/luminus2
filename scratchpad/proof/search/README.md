@@ -62,7 +62,11 @@ first step answers what the try comes to (`try_`). The programs:
   neither;
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
-  place.
+  place;
+- EX1, EX2: refused runs whose explanation can end with no root
+  (`../fixpoint/findings/explains_every_refusal-explanation.md`): in EX1
+  two conflicts each rest on the other, and EX2's rule refuses with the
+  value of the engine's own refusal.
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -125,11 +129,17 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, `waits_on_is_enough` and `frame_untouched`. It runs each named
+step, `waits_on_is_enough` and `frame_untouched`; on every state, running
+and explaining, `one_head_parts_one` of every group's view, on a class
+that met no conflict. With `PAIRS` set, it checks `alike_steps_alike` as
+stated too: each two states one program reaches that `alike_b` takes as
+alike, each step of one against the steps of the other; it costs a
+comparison per pair, so run it on one program. It runs each named
 program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
-compared by `alike_b`, the boolean of `alike`). The explaining run as a
+compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
+counterpart for a group's own step. The explaining run as a
 whole is not compared across orders: past a conflict, a read answers in
 one order and waits for ever in another, and only its roots are the same
 (`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
@@ -141,11 +151,20 @@ failure. The drawn programs run without these checks.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 62,711 states, and 44,190 pairs of steps checked to
+state is well formed: 62,885 states, and 44,291 pairs of steps checked to
 meet again. Every statement of `../necessary/` holds on everything it
-runs on; the one that does not, a group's own step coming undone beside
-another step (M6, M6b, M6c, 11: 18 of 2,206), is no statement of the set,
-and those programs end alike. 600 more random programs
+runs on but four. `explains_every_refusal`: EX1 and EX2 break it.
+`roots_order_free`: EX1 and X11 break it. `barrier_stays`: X11 breaks it
+explaining, where a decision rests on another block's conflict
+(`../fixpoint/findings/barrier_stays-barrier.md`). `frame_untouched`: C1L breaks it, the
+frame's reader of `?a`, moved into the trial, reading `?a`'s head there,
+where `make_parts` makes the part in the frame group, which made `?a`
+(`../fixpoint/findings/frame_untouched-classes.md`). `one_head_parts_one`
+holds on every check; without the premise that the class met no
+conflict, D2L breaks it explaining
+(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
+the set that does not hold, a group's own step coming undone beside
+another step (M6, M6b, M6c, 11: 18 of 2,222), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and

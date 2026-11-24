@@ -271,6 +271,56 @@ Definition keeps_but_groups (s r : state) : Prop :=
   tasks r = tasks s /\ awaiting r = awaiting s /\ choices r = choices s /\ aside r = aside s /\
   verdicts r = verdicts s /\ faulted r = faulted s /\ mode_of r = mode_of s.
 
+(* An edit of a group changes the groups alone, by the groups. *)
+Lemma edit_group_reads_groups s1 s2 g f : groups s1 = groups s2 ->
+  groups (edit_group s1 g f) = groups (edit_group s2 g f) /\
+  conflicts (edit_group s1 g f) = conflicts s1 /\ keeps_but_groups s1 (edit_group s1 g f).
+Proof.
+  intros H. unfold edit_group, find_group, set_group, with_groups. rewrite H.
+  destruct (find _ (groups s2)); cbn; [|rewrite H]; repeat split.
+Qed.
+
+(* A conflict met edits one group, chosen by the groups and the mode. *)
+Lemma met_conflict_reads_groups s1 s2 g c on :
+  groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+  groups (met_conflict s1 g c on) = groups (met_conflict s2 g c on) /\
+  conflicts (met_conflict s1 g c on) = conflicts s1 /\ keeps_but_groups s1 (met_conflict s1 g c on).
+Proof.
+  intros H Hm.
+  assert (A : attempt_of s1 g = attempt_of s2 g)
+    by (unfold attempt_of, is_round, kind_at, find_group; rewrite (chain_groups _ _ _ H), H; reflexivity).
+  assert (E : explained s1 g = explained s2 g) by (unfold explained, kind_at, find_group; rewrite A, Hm, H; reflexivity).
+  unfold met_conflict; rewrite A, E.
+  destruct (explained s2 g); apply edit_group_reads_groups, H.
+Qed.
+
+(* The end of a step edits groups alone, each chosen by the groups and the
+   mode. *)
+Lemma refuted_reads_groups n s1 s2 :
+  groups s1 = groups s2 -> conflicts s1 = conflicts s2 -> mode_of s1 = mode_of s2 ->
+  groups (refuted L n s1) = groups (refuted L n s2) /\ conflicts (refuted L n s1) = conflicts (refuted L n s2) /\
+  keeps_but_groups s1 (refuted L n s1).
+Proof.
+  revert s1 s2; induction n as [|n IH]; intros s1 s2 H Hc Hm.
+  - cbn; repeat split; assumption.
+  - cbn [refuted].
+    assert (F : filter (fun g => match refutation L s1 g with Some _ => true | None => false end) (map gid (groups s1))
+              = filter (fun g => match refutation L s2 g with Some _ => true | None => false end) (map gid (groups s2)))
+      by (rewrite H; apply filter_ext'; intros; now rewrite (refutation_groups _ _ _ H)).
+    rewrite F.
+    destruct (least earlier (filter _ (map gid (groups s2)))) as [g|]; [|repeat split; assumption].
+    rewrite (refutation_groups _ _ _ H).
+    destruct (refutation L s2 g) as [[x v]|]; [|repeat split; assumption].
+    unfold kept_sources; rewrite Hm.
+    set (c := Conflict Cycle _).
+    destruct (met_conflict_reads_groups s1 s2 g c (Some (OfValue (of_hole L x))) H Hm) as (G & C & K).
+    destruct (met_conflict_reads_groups s2 s1 g c (Some (OfValue (of_hole L x))) (eq_sym H) (eq_sym Hm)) as (_ & C2 & K2).
+    destruct (IH _ _ G ltac:(congruence) ltac:(destruct K as (? & ? & ? & ? & ? & ? & ?), K2 as (? & ? & ? & ? & ? & ? & ?); congruence))
+      as (G' & C' & K').
+    split; [exact G'|split; [exact C'|]].
+    destruct K as (? & ? & ? & ? & ? & ? & ?), K' as (? & ? & ? & ? & ? & ? & ?); repeat split; congruence.
+Qed.
+
 End Reads.
 
 (* ------------------------------------------------------------ the end of a step keeps what is covered *)
