@@ -116,6 +116,18 @@ An entry gives:
   view's decisions of a hole agree: every by-rule equality of the store
   that names the hole names the same value.
 
+### `covered_refl` (fixpoint/Information.v): an older entry of a fact
+
+- Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root keeps two entries of
+  one fact, the first not above the second: the second is an item, and
+  `held` reads the first alone.
+- Cause: 1. `told_in` puts the join in front, so a run keeps every older
+  entry below the first, but `wf` does not say so; of two values of a
+  lawful join, one is not below the other.
+- Fix proposed: a layer keeps one entry per fact (`fact_tell_in` replaces
+  it), and `wf` says so; or `wf` says every entry is below the first.
+
 ### `decision_of` (Engine.v): a decision whose value is a decided hole
 
 - Counterexample: none proved; argued. A rule decides `y := x`, `x` a

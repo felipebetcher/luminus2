@@ -12,7 +12,13 @@
    - `covered_transitive`: [s1] holds [x = y1] at Root, so the view of
      group [1] reads it. [s2] adds [x = y2] in [1]'s own layer. [s2]
      covers every item of [s1], since Root's view still reads [x = y1],
-     but [1]'s view now reads [x = y2]. *)
+     but [1]'s view now reads [x = y2].
+
+   `covered_refl` fails a second way. A layer's items are every entry it
+   keeps of a fact, but `held` reads the first entry alone, and nothing
+   asks an older entry to be below it. Of two values of a lawful join,
+   one is not below the other, so Root keeping the other first leaves its
+   older entry uncovered. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information.
 Import ListNotations.
@@ -110,3 +116,41 @@ Proof.
     injection D as D. apply (hole_apart Hl second_value first_value); [discriminate|exact D].
 Qed.
 End TwoDecisions.
+
+Section OlderEntry.
+Variable L : language.
+
+Definition fact_zero := Fact 0.
+Definition keeping (newer older : value) :=
+  State [] [Group [] [] Root None [(fact_zero, Told newer []); (fact_zero, Told older [])] [] [] [] None [] [] [] [] []]
+        [] [] [] [] [] None Running.
+
+(* Two values of which the second is not below the first: if [1] is
+   below [0], [0] is not below [1], the join being commutative. *)
+Lemma one_not_below : laws L ->
+  exists newer older, join L fact_zero (holds (Told older [])) (holds (Told newer [])) <> Some newer.
+Proof.
+  intros [(_ & _ & _ & _ & _ & Hc & _) _].
+  destruct (join L fact_zero (Value 1) (Value 0)) as [[n]|] eqn:E.
+  - destruct n as [|n].
+    + exists (Value 1), (Value 0). cbn [holds]. rewrite Hc, E. congruence.
+    + exists (Value 0), (Value 1). cbn [holds]. rewrite E. congruence.
+  - exists (Value 0), (Value 1). cbn [holds]. rewrite E. discriminate.
+Qed.
+
+Theorem covered_refl_fails_where_a_layer_keeps_an_older_value : laws L -> ~ covered_refl L.
+Proof.
+  intros Hl H. destruct (one_not_below Hl) as (newer & older & N).
+  assert (W : wf L (keeping newer older)) by reflexivity.
+  assert (C : clash_free L (keeping newer older)).
+  { intros g f _. exists newer. intros x v Hx A.
+    unfold layer_facts in A. destruct (find_group _ x) as [h|] eqn:F; [|discriminate].
+    apply find_some in F. destruct F as [[<-|[]] _]. cbn in A.
+    destruct (fact_eqb f fact_zero); [|discriminate A].
+    injection A as <-. apply (proj1 (proj2 (proj2 (proj2 (proj2 (proj1 Hl)))))). }
+  destruct (H (keeping newer older) (IFact [] fact_zero (Told older [])) Hl W C) as [(g & G & F)|(w & Hw & J)].
+  - cbn; tauto.
+  - injection G as <-. discriminate F.
+  - cbn in Hw. injection Hw as <-. exact (N J).
+Qed.
+End OlderEntry.
