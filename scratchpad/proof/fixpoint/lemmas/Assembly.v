@@ -1,9 +1,10 @@
 (* What the assembly of the fixed point rests on, of the engine itself: a
    run of propagation is a `path`, a state no task steps in is `at_rest`,
-   and a task's place in the list is its index. With them,
+   a task's place in the list is its index, and no step of a task changes
+   the mode. With them,
    `ends_from_the_fixed_point` of Information.v, which is frozen. *)
 From Stdlib Require Import List Arith Lia Relations.
-From Proof Require Import Engine EngineStatements fixpoint.Information.
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
 
 (* ------------------------------------------------------------ indices *)
@@ -74,6 +75,131 @@ Proof.
   exfalso. apply (Hno (step_ends L s1)). eapply task_step_propagates; eassumption.
 Qed.
 End Runs.
+
+(* ------------------------------------------------------------ the mode *)
+
+Section Mode.
+Variable L : language.
+
+Lemma mode_edit_group s g f : mode_of (edit_group s g f) = mode_of s.
+Proof. unfold edit_group; destruct (find_group s g); reflexivity. Qed.
+
+Lemma mode_met_conflict s g c on : mode_of (met_conflict s g c on) = mode_of s.
+Proof.
+  unfold met_conflict; destruct (mode_of s) eqn:M; [now rewrite mode_edit_group|].
+  destruct (in_trial s g); [now rewrite mode_edit_group|].
+  destruct on; [rewrite mode_edit_group|]; exact M.
+Qed.
+
+Lemma mode_equate n s g by0 kept br a b : mode_of (equate L n s g by0 kept br a b) = mode_of s.
+Proof.
+  destruct (proj1 (meeting_alike L n) s s g by0 kept br a b eq_refl) as (_ & added & _ & A & _).
+  apply A.
+Qed.
+
+Lemma mode_fold {A} (F : state -> A -> state) l s :
+  (forall s' x, mode_of (F s' x) = mode_of s') -> mode_of (fold_left F l s) = mode_of s.
+Proof. intros HF; revert s; induction l as [|x l IH]; intros s; [reflexivity|]. cbn; now rewrite IH, HF. Qed.
+
+Lemma mode_made_in s g x : mode_of (made_in s g x) = mode_of s.
+Proof. apply mode_edit_group. Qed.
+
+Lemma mode_make_parts s g x h n : mode_of (make_parts s g x h n) = mode_of s.
+Proof. unfold make_parts; apply mode_fold; intros; apply mode_fold; intros; apply mode_made_in. Qed.
+
+Lemma mode_told_in s g f v s' : told_in L s g f v = Some s' -> mode_of s' = mode_of s.
+Proof.
+  unfold told_in, fact_tell_in. intros H.
+  repeat match goal with
+         | H : (if ?c then _ else _) = _ |- _ => destruct c
+         | H : match ?c with _ => _ end = _ |- _ => destruct c
+         end; try discriminate; injection H as <-; try destruct (value_eqb _ _); try reflexivity; apply mode_edit_group.
+Qed.
+
+Lemma mode_decide s g from x v : mode_of (decide L s g from x v) = mode_of s.
+Proof.
+  unfold decide; destruct (decision_of L s g (decided_hole x)); [destruct (value_eqb _ _); reflexivity|].
+  apply mode_equate.
+Qed.
+
+Lemma mode_kept_equation s u g e : mode_of (kept_equation L s u g e) = mode_of s.
+Proof.
+  unfold kept_equation; destruct (by_rule e); [|apply mode_equate].
+  destruct (holes_of L [one e]) as [|x xs]; [reflexivity|].
+  destruct (decision_of L s u x); [|apply mode_equate].
+  destruct x as [b [w|w]|]; try reflexivity. destruct (value_eqb _ _); reflexivity.
+Qed.
+
+Lemma mode_join_into s u g s1 : join_into L s u g = inl s1 -> mode_of s1 = mode_of s.
+Proof.
+  unfold join_into. intros H.
+  match type of H with context [fold_right ?F (inl s) ?l] =>
+    assert (Hf : forall s2, fold_right F (inl s) l = inl s2 -> mode_of s2 = mode_of s) end.
+  { generalize (rev (fold_left (fun acc e => if existsb (fun x => fact_eqb (fst x) (fst e)) acc then acc else acc ++ [e])
+                               (layer_facts s g) [])).
+    intros l; induction l as [|[f v] l IH]; intros s2 E; cbn in E; [now injection E as <-|].
+    destruct (fold_right _ (inl s) l) as [s3|]; [|discriminate].
+    destruct (told_in L s3 u f v) eqn:T; [|discriminate]. injection E as <-.
+    rewrite (mode_told_in _ _ _ _ _ T). now apply IH. }
+  destruct (fold_right _ (inl s) _) as [s2|]; [|discriminate]. injection H as <-.
+  rewrite mode_fold by (intros; apply mode_kept_equation). unfold kept_marks; rewrite mode_edit_group. now apply Hf.
+Qed.
+
+Lemma mode_resume s g r at_ : mode_of (resume s g r at_) = mode_of s.
+Proof. unfold resume; destruct (find _ _) as [[[? ?] ?]|]; reflexivity. Qed.
+
+Lemma mode_keep s g v : mode_of (keep L s g v) = mode_of s.
+Proof.
+  unfold keep. destruct (join_into L s (up_of s g) g) as [s1|[f w]] eqn:J; [|apply mode_met_conflict].
+  rewrite mode_resume; cbn. rewrite mode_fold by (intros; apply mode_made_in). rewrite mode_edit_group.
+  now apply (mode_join_into _ _ _ _ J).
+Qed.
+
+Lemma mode_back_to s i t r : mode_of (back_to L s i t r) = mode_of s.
+Proof.
+  unfold back_to, tell.
+  destruct (stack t) as [|[] rest]; try reflexivity;
+    repeat match goal with |- context [match ?c with _ => _ end] => destruct c end;
+    first [reflexivity | rewrite mode_met_conflict; reflexivity | rewrite mode_equate; reflexivity
+          | rewrite mode_keep; reflexivity].
+Qed.
+
+Lemma mode_enter_rule s i t q k : mode_of (enter_rule L s i t q k) = mode_of s.
+Proof.
+  unfold enter_rule; destruct (assoc question_eqb (asked t) q) as [[?|]|]; try reflexivity.
+  destruct (assumption L q); reflexivity.
+Qed.
+
+Lemma some_eq {A} (a b : A) : Some a = Some b -> a = b.
+Proof. intros H; injection H; trivial. Qed.
+
+(* Destructs what the outermost match of [H] reads. *)
+Local Ltac split_on H := match type of H with (match ?c with _ => _ end) = _ => destruct c eqn:? end.
+
+(* No step of a task changes the mode. Each [Some] is taken apart by
+   `some_eq`: `injection` reduces the state the step built. *)
+Lemma mode_step_task s i t s' : step_task L s i t = Some s' -> mode_of s' = mode_of s.
+Proof.
+  unfold step_task; intros H. cbn zeta in H.
+  repeat split_on H; try (match type of H with None = _ => discriminate H end); apply some_eq in H; subst s';
+    first [ rewrite mode_equate; reflexivity
+          | rewrite mode_decide; reflexivity
+          | unfold tell; rewrite mode_equate, mode_make_parts, mode_edit_group; reflexivity
+          | rewrite mode_met_conflict; reflexivity
+          | rewrite mode_edit_group; reflexivity
+          | apply mode_back_to | apply mode_enter_rule | apply mode_made_in
+          | unfold posting; apply mode_edit_group
+          | match goal with T : told_in _ _ _ _ _ = Some _ |- _ => apply (mode_told_in _ _ _ _ _ T) end
+          | reflexivity ].
+Qed.
+
+(* Nor does the end of a step. *)
+Lemma mode_step_ends s : mode_of (step_ends L s) = mode_of s.
+Proof.
+  unfold step_ends. destruct (refuted_reads_groups L (S (length (groups s))) s s eq_refl eq_refl eq_refl)
+    as (_ & _ & K). apply K.
+Qed.
+End Mode.
 
 (* ------------------------------------------------------------ the end *)
 

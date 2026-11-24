@@ -1,8 +1,8 @@
 (* The parts assembled: the four statements of every verb give them for
    every step (proved here), and soundness, completeness and the frontier
    give the end of propagation (stated, each for a session). *)
-From Stdlib Require Import List.
-From Proof Require Import Engine EngineStatements fixpoint.Information
+From Stdlib Require Import List Relations.
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Assembly
   fixpoint.Ret fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.HeadOf fixpoint.Bound
   fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt
   fixpoint.AtBarrier.
@@ -84,6 +84,21 @@ Qed.
    the state holds. *)
 Definition soundness_from_local : Prop :=
   forall s0, local L (fun _ => True) -> soundness L s0.
+Theorem soundness_from_local_holds : soundness_from_local.
+Proof.
+  intros s0 Hloc s Hl Hm Hp.
+  assert (Inv : mode_of s = Running /\ forall i, In i (items_of s) -> derivable L s0 i).
+  { apply clos_rt_rtn1 in Hp. induction Hp as [|y z Hyz _ [Hmy IH]].
+    - split; [exact Hm|]. intros i Hi. now apply from_start.
+    - destruct (propagation_step_task L y z Hyz) as (_ & i & t & s1 & Hn & Hs & ->).
+      split; [now rewrite mode_step_ends, (mode_step_task L _ _ _ _ Hs)|].
+      intros j Hj.
+      destruct (Hloc y i t s1 Hl Hmy Hn I Hs) as (s'' & Hs'' & Hin).
+      destruct (Hin j Hj) as [Hy|Hy]; [now apply IH|].
+      apply (by_step L s0 (items_of y) t s'' j IH); [|exact Hs''|now right].
+      unfold items_of. apply in_or_app; right. apply in_or_app; left. apply in_map. eapply nth_error_In; eassumption. }
+  apply Inv.
+Qed.
 
 (* What the start holds, a run keeps. *)
 Definition start_kept_from_grows : Prop :=
