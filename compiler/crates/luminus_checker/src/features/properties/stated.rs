@@ -102,9 +102,10 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
             return Err(refuse(Wrong::ProofNotShown));
         }
     }
+    // A definition whose body is not written yet is a definition.
     let (external, mark) = match declaration {
         Declaration::External { mark, .. } => (true, mark),
-        Declaration::Definition { .. } => (false, None),
+        Declaration::Definition { .. } | Declaration::Declared { .. } => (false, None),
         _ => return Ok(()),
     };
     if let Some(mark) = mark {
