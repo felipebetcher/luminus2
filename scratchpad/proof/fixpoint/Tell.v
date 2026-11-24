@@ -3,7 +3,7 @@
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.Meeting fixpoint.lemmas.Foundations fixpoint.lemmas.Equate
-  fixpoint.lemmas.Reads.
+  fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
 Import ListNotations.
 
 Section Tell.
@@ -105,5 +105,21 @@ Proof.
     - injection H1 as <-. now rewrite faulted_ends in Hf. }
   destruct (stack t) as [|[] rest]; try exact (Other Hs).
   injection Hs as <-. apply Hends; [exact Hl|exact D|]. now apply (covered_replace L s i t).
+Qed.
+
+(* A tell waits only until every hole it names is made around its group,
+   which more information holds too (`made_around_rises`). *)
+Theorem rises_tell_given_holds : rises_given L is_tell.
+Proof.
+  intros I J t s' Hl (x & v & k & Hp) Hcov Hf Hun WI WJ _ _ Hs.
+  unfold step_task in Hs |- *.
+  rewrite (failed_at_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl), Hf.
+  destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
+  destruct (stack t) as [|[] rest]; try (eexists; reflexivity);
+    (destruct (holes_in L (S (depth L v)) v) as [hs|]; [|eexists; reflexivity]);
+    (destruct (forallb (made_around (with_tasks (state_of I) [t]) (group_of t)) (x :: hs)) eqn:E; [|discriminate]);
+    (replace (forallb (made_around (with_tasks (state_of J) [t]) (group_of t)) (x :: hs)) with true; [eexists; reflexivity|]);
+    symmetry; apply forallb_forall; intros y Hy; rewrite forallb_forall in E;
+    exact (made_around_rises L I J t y Hcov Hun WI WJ (E y Hy)).
 Qed.
 End Tell.
