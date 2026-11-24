@@ -528,14 +528,14 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering;
     /// The order of runs the language's equation gives
-    /// (`Equation::order_of_runs`); every two runs are `Equal` where it
-    /// declares none.
+    /// (`Equation::order_of_runs`); none where it declares none, and every
+    /// two runs stand at one place.
     fn order_of_runs(
         &self,
         pair: (ActionOnView<'_>, ActionOnView<'_>),
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering;
+    ) -> Option<Ordering>;
 
     /// The listing as a `Language`, to which a rule, a fact or the equation
     /// is added.
@@ -1316,8 +1316,8 @@ impl<'w> Rules<'w, Kept> for Nothing {
         _: (ActionOnView<'_>, ActionOnView<'_>),
         _: &'w Kept,
         _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        Ordering::Equal
+    ) -> Option<Ordering> {
+        None
     }
 }
 
@@ -1384,8 +1384,8 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
         _: (ActionOnView<'_>, ActionOnView<'_>),
         _: &'w W,
         _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        Ordering::Equal
+    ) -> Option<Ordering> {
+        None
     }
 }
 
@@ -2140,10 +2140,10 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         pair: (ActionOnView<'_>, ActionOnView<'_>),
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        self.equation.as_ref().map_or(Ordering::Equal, |equation| {
-            equation.order_of_runs(pair, world, described)
-        })
+    ) -> Option<Ordering> {
+        self.equation
+            .as_ref()
+            .map(|equation| equation.order_of_runs(pair, world, described))
     }
 
     fn listed(self) -> Language<'w, W, K> {

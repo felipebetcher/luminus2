@@ -2088,6 +2088,29 @@ R4). What is left of it:
      was made at, read off its node or off the hole it decides; then its
      kind; then what it holds, by the order of solutions. A pair to unify
      is read by the holes at its heads, its member and its comparison.
+   - *Total, and where it is not yet.* Two distinct runs the order finds
+     equal stand at one place, and which goes first, which hole is bound
+     to which, which choice and which stuck space a barrier takes, then
+     follow the order of the steps. The machine notes the first two runs
+     a language's order of runs finds equal, and its audit refuses them
+     (`Machine::order_of_runs`); a language that declares no equation
+     declares no order of runs (`Rules::order_of_runs` gives none), and
+     every run of it stands at one place. Counted over the measure at
+     f7c93ed4, the core's order answered equal for two distinct runs
+     380,894 times: 302,579 between `Decide` and `FromHypothesis`, two
+     kinds `runs.rs` did not list, which fell to the one kind that
+     compares every pair equal; 17,644 between two pairs to unify; 2,590
+     between two equations. Every kind of action the core posts is now a
+     kind of `Run`, placed at the hole it decides and ordered by it; one
+     not listed stops the run at its first comparison outside the tests,
+     where it compared equal to every other before. Two pairs to unify are
+     read by the holes at their heads, their member and their comparison:
+     what else a `Unify` holds, its two values and the clock, refinements,
+     context and depth they are read under, only the checker reads
+     (`luminus_checker`, `ReadUnder`), so the order that makes it total is
+     the checker's: a content order of the pair a `Unify` asks of, which
+     `pairs` ends on. Two equations are read by `order.rs`'s `solutions`,
+     which reads a solution's term and not the scope it is written at.
    - *What it keeps of the order of the text:* choices, faults and stuck
      spaces stand in the order of the nodes their runs are about. A rule
      that walks several nodes in one run (a body's statements, a call's
