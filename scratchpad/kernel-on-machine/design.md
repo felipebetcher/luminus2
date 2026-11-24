@@ -1443,6 +1443,72 @@ first mechanism of 8.4, `forms/entries.rs`).
   it knows filled, kept in the order cells were numbered. It is placed
   at the one whose node comes first in the source.
 
+**The second mechanism whole** (`explore/forms-roles`). At f296585e the
+measure counts apart about 290 definitions under reasons of this
+mechanism. Read against the code, by what each needs first:
+- **A list at the `List`** (`List`, 79): `[a, b]` read at a `List(T)`,
+  most of them the lists of cells `Valid` and `Kept` read
+  (`tests/memory/valid.lus`). A list at an `Array` is the smaller part.
+- **`[e; n]`** (`Array`, 18): the call `replicate(count = n, item = e)`
+  at the `List`, the array of one item repeated at an `Array`.
+- **An operator at a word or a float** (62): the member is the role of
+  the operation at the system of the head (`fixed_integer_sum`,
+  `float_sum`), whose result is a tuple, the value and its equation.
+  Where code runs the call is bound in front of its statement, which is
+  the sixth mechanism; where nothing runs it stands in place, its first
+  field.
+- **A number at a `Part` or a `Rational`** (40): `part_fraction` or
+  `rational_fraction` at the number and `1`, LUS2039 for a part not
+  above zero.
+- **Two numbers of two systems** (33): a proposition over numbers whose
+  operands meet by a view (`language/values.md`, Propositions over
+  numbers): a word read by `natural` or `integer`, a `Natural` beside an
+  `Integer` by `.NonNegative`. Every one is a comparison where a sort is
+  expected (`i < n` of a `u64` and a `Natural`).
+- **A number whose fit is decided** (22): at a word of an open sign or
+  width, or one it does not fit, `convert(x = n).to` with the fit two
+  holes left out, decided as any decided hole, LUS2015 where one fails.
+- **A float** (`Float` 17, a number at a float 2): `from_bits(bits).x`
+  at the precision unification reads off the type expected, and
+  `float_literal` at a precision that is a key.
+- **Not of this mechanism**: `Type` (15) is a `type { .. }` written
+  inside an expression (`tests/inductive/unbound.lus`), a declaration
+  nothing binds; a string (5) and `[a, b]` at an `Array` where nothing
+  runs are written by where they stand, which only the count of uses
+  reads today, as the sixth mechanism's move does.
+
+The mechanism, one for every form above:
+- **One read of the head.** The form makes the holes of its parts first,
+  each with a type hole of its own, so that what it knows is posted
+  before it waits. Then it reads the type hole's value at its weak head
+  through the checker, one question that says what the head plays
+  (`played_at`): a number of a system (the `Natural`, the `Integer`, a
+  word of a closed or an open sign and width, a `Part`, a `Rational`, a
+  float), the `List`, the `Array`, an address, a sort, or nothing. It
+  waits while the head is a hole, and reads nothing as it stands. The
+  readers each form had (`number_type_at`, `compared_at`, `is_sort_at`)
+  are this one read.
+- **The member by role.** Each form maps what the head plays to a role
+  (`language/library.md`, Roles) and writes the member that plays it in
+  the run (`role_written`), applied to its parts by the one loop that
+  writes a call's entries (`entries.rs`). A binder the role's member
+  declares `= _` (the item type of `replicate`, the sign and width of
+  `convert`, the precision of `from_bits`) is left out and found as any
+  binder left out: unification reads it off the type expected, so the
+  form writes no type it read. An operation at a number of the checker
+  is the field of the instance the table gives (`table.rs`).
+- **What it writes for the checker.** A term the checker already reads:
+  a number node, a `List` node of the type hole's mention over the item
+  holes, a call, a projection of a call. The checker checks it as it
+  checks any such term; the form decides nothing the checker decides.
+  Where the head plays nothing the form reads, it writes the term of the
+  form as written and the checker refuses it, so a fault is the
+  checker's (a list at a `Natural` is LUS2001 there).
+- **Where nothing tells the type**, a form whose language gives a default
+  (a number, an operator of arithmetic, a comparison) posts it as an
+  item of the last stage (`DefaultTerm`), decided at a barrier. A list
+  and a float have none: their hole stays open, LUS2002.
+
 **Found writing a path** (`explore/core-paths`, the third mechanism of 8.4,
 `forms/calls.rs`).
 - **What the postfixes are.** Logged over the programs the core reached:
