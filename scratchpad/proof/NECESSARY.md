@@ -118,6 +118,7 @@ run of `search/holes.sh`.
 | `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
+| `alike_steps_alike_barrier` (`necessary/AlikeBarrier.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | the proof of `alike_steps_alike`, whose case of a barrier's decision it is (`alike_steps_alike_barrier_of_all`) | lemma, of the size of the old machine's diamond proofs | `alike_steps_alike_barrier (every list reversed)`, 521; with `PAIRS=1`, `alike_steps_alike_barrier (pairs of states reached)`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
 
 A statement with no proof yet adds the premises of its proof when it
 lands: `sound_ret`, `grows_ret` and `grows_head_of` (the re-prove list of
@@ -202,7 +203,9 @@ state the search reaches, which is where its engine findings came from.
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
   reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`).
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`). Its case of a
+  barrier's decision is `alike_steps_alike_barrier`, which rests on the
+  search ("What the set rests on", above).
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart

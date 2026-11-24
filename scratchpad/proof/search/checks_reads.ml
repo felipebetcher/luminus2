@@ -66,10 +66,55 @@ let invariants s =
   note left_holds_no_group (List.for_all (fun (b, _) ->
       not (List.exists (fun h -> block_of_kind h.kind_of_group = Some b) s3.groups)) s3.verdicts) (fun () -> show_state s3)
 
+(* `alike_steps_alike_barrier` (../necessary/AlikeBarrier.v): a barrier's
+   decision, where it is a step of a running state (no fault holds), the
+   state alike to it decides alike. On every
+   barrier's decision, the state with every list reversed decides the
+   same, up to what a fingerprint reads as one; broken on purpose, the
+   reversed decision loses a task inside the barrier. With PAIRS set, at
+   the end of each run, each barrier's decision on a running state
+   against every running state of the program `alike_b` takes as alike to
+   it, both ways: some state that one runs to is alike to the decision's
+   end. *)
+let barrier_reversed = tally "alike_steps_alike_barrier (every list reversed)"
+let barrier_pairs = tally "alike_steps_alike_barrier (pairs of states reached)"
+let print_of s = fingerprint (without_equations (normal_aside s))
+let barrier_reversed_check s g mine =
+  let r = reversed s in
+  let theirs = if ready_barrier language r g then Option.map (step_ends language) (decision r g) else None in
+  let theirs = if not (breaking "alike_steps_alike_barrier") then theirs else Option.map (fun st ->
+      match List.partition (fun t -> within st t.group_of g) st.tasks with
+      | _ :: kept, rest -> { st with tasks = kept @ rest }
+      | [], _ -> { st with groups = List.filter (fun h -> h.gid <> g) st.groups }) theirs in
+  note barrier_reversed (match theirs with Some t -> print_of t = print_of mine | None -> false) (fun () ->
+      Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s;
+      match theirs with Some t -> Printf.printf "  reversed, decides:\n"; show_state t | None -> Printf.printf "  reversed, decides nothing\n")
+let check_barrier_pairs () =
+  let both a b = alike_b language same a b && alike_b language same b a in
+  let key s = ms (List.sort compare (List.filter_map (fun h ->
+      if failed_above s h.gid then None else Some (h.gid, ms h.kind_of_group)) s.groups), List.sort compare s.verdicts) in
+  let states = List.filter (fun s -> s.faulted = None && s.mode_of = Running) !program_states in
+  let reach s =
+    let seen = Hashtbl.create 64 in
+    let rec go acc = function
+      | [] -> acc
+      | x :: rest -> let k = fingerprint x in
+          if Hashtbl.mem seen k then go acc rest else (Hashtbl.add seen k (); go (x :: acc) (steps language x @ rest)) in
+    go [] [ s ] in
+  List.iter (fun (s1, g, mine) -> if s1.mode_of = Running && fault_now language s1 = None then
+      let k = key s1 and p1 = fingerprint s1 in
+      List.iter (fun s2 ->
+          if s2 != s1 && key s2 = k && fingerprint s2 <> p1 && both s1 s2 then
+            note barrier_pairs (List.exists (both mine) (reach s2)) (fun () ->
+                Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s1; Printf.printf "  alike to it:\n"; show_state s2;
+                Printf.printf "  its decision, which nothing the second runs to is alike to:\n"; show_state mine)) states) !barriers
+
 let () =
-  add_barrier_check (fun s g mine -> barriers := (s, g, mine) :: !barriers);
+  add_barrier_check (fun s g mine -> barriers := (s, g, mine) :: !barriers;
+                                     if s.mode_of = Running && fault_now language s = None then barrier_reversed_check s g mine);
   add_state_check (fun s _ -> invariants s; program_states := s :: !program_states);
   add_explaining_check (fun s -> invariants s; program_states := s :: !program_states);
   add_run_end_check (fun () ->
       measured "decision_reads_kept" check_decisions_read;
+      if Sys.getenv_opt "PAIRS" <> None then measured "alike_steps_alike_barrier (pairs of states reached)" check_barrier_pairs;
       barriers := []; program_states := [])

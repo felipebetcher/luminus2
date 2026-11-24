@@ -180,7 +180,11 @@ program has run, running and again explaining, it checks
 program reaches that keeps what the decision read. On every state,
 running and explaining, it checks three invariants a barrier's locality
 rests on: no task in Root, no group of another block inside a group's
-frame, and no group of a block that has left. `explains_only_refusals`
+frame, and no group of a block that has left. On every barrier's
+decision of a running state with no fault, it checks
+`alike_steps_alike_barrier`: the state with every list reversed decides
+the same; with `PAIRS` set, every state of the program alike to it runs
+to a state alike to the decision's end. `explains_only_refusals`
 is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
@@ -194,8 +198,9 @@ statement with no check fails the run (`UNCHECKED`), so a statement goes
 to a track only once a machine has failed to break it.
 
 **Breaking a check.** `BREAK=name` breaks the check of that name on
-purpose, to show it runs and can fail: for `decision_reads_kept` the
-second decision loses a task inside the barrier, and for each invariant
+purpose, to show it runs and can fail. For `decision_reads_kept` the
+second decision loses a task inside the barrier, and so does the
+reversed decision for `alike_steps_alike_barrier`; for each invariant
 the state checked gets a task in Root, a group of block 99 inside a
 block's group, or a verdict for a block that holds a group.
 
