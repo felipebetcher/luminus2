@@ -12,4 +12,6 @@ Definition closed_bound (s0 : state) : Prop := closed L s0 is_bound.
 Definition rises_bound : Prop := rises L is_bound.
 Theorem grows_bound_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_bound.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; right. Qed.
+Theorem sound_bound_holds : sound_bound.
+Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now right; right. Qed.
 End Bound.

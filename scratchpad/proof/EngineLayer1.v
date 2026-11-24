@@ -71,3 +71,26 @@ Proof.
     injection Hread as <- <-.
     exists [ReadOf (OfValue (of_hole L (decided_hole x)))]. unfold read. rewrite Hp, (proj2 (Hconf _ _)), (Hdec _ _ _ Hd). reflexivity.
 Qed.
+
+(* [least] of a list that holds something answers something. *)
+Lemma least_some {A} (lt : A -> A -> bool) l x : In x l -> least lt l <> None.
+Proof.
+  unfold least. intros Hx.
+  assert (Hkeep : forall l acc, acc <> None ->
+            fold_left (fun acc x => match acc with Some y => if lt x y then Some x else acc | None => Some x end) l acc <> None).
+  { induction l0 as [|a l0 IH]; intros acc Hacc; simpl; [assumption|].
+    apply IH. destruct acc as [y|]; [destruct (lt a y)|]; discriminate. }
+  destruct l as [|a l]; [destruct Hx|]. simpl. apply Hkeep. discriminate.
+Qed.
+
+(* A freeze its group no longer reads is a fault the state holds. *)
+Theorem frozen_stays_holds L : EngineStatements.frozen_stays L.
+Proof.
+  intros s h x v Hh Hx Hmoved. unfold fault_now.
+  match goal with |- context [least ?lt ?l] =>
+    assert (Hin : In (gid h, x) l); [|destruct (least lt l) eqn:E; [destruct p; discriminate|exfalso; exact (least_some lt l _ Hin E)]] end.
+  apply in_flat_map. exists h. split; [assumption|].
+  apply in_flat_map. exists (x, v). split; [assumption|].
+  destruct (frozen_now L s (gid h) x) as [w|] eqn:Hw; [|now left].
+  rewrite value_eqb_false by (intros ->; now apply Hmoved). now left.
+Qed.

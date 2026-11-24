@@ -12,4 +12,6 @@ Definition closed_ask (s0 : state) : Prop := closed L s0 is_ask.
 Definition rises_ask : Prop := rises L is_ask.
 Theorem rises_ask_holds : rises_ask.
 Proof. apply rises_of_unread. intros s i t (q & k & Hp) Hf. taken Hp Hf. Qed.
+Theorem sound_ask_holds : sound_ask.
+Proof. apply local_of_alike, ask_alike. Qed.
 End Ask.
