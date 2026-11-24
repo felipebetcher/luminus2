@@ -189,7 +189,7 @@ how soundness, completeness and the frontier give the end.
 | `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
-| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | all three open, in the set; `meeting_grows` over what is covered; without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state; for `meeting_reads_groups`, one mode (`meeting_reads_groups_given`) | **proved** (fixpoint/lemmas/Equate.v: the meeting only grows each group, and adds no decision but the one it tells); without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, `meeting_reads_groups_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other six open (C1) |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), which `wf` now holds the means of: Root a group and its own parent | `rises_attempt` **proved**; the other fifteen open, in the set but the `closed_*` |
 | `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
@@ -288,13 +288,10 @@ their own, keeps its name.
 conflicts through the store), `read` (it names what it read), `decision_of`
 and `fault_now`. The proofs that followed the old steps were removed, not
 admitted; each track re-proves those of its row of `TRACKS.md`:
-- tell: `meeting_reads_groups_holds` (Meeting.v), over `meeting_alike`
-  (equate keeps everything but the groups and the tasks);
 - heads: `sound_attempt`, over `local_of_alike` (fixpoint/lemmas/Reads.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
-Lemmas left with no user are kept for that work: `fold_alike`
-(fixpoint/lemmas/Foundations.v), `some_eq` and
+Lemmas left with no user are kept for that work: `some_eq` and
 `split_on` (fixpoint/lemmas/Assembly.v).
 
 **Layer 2: barriers.**
