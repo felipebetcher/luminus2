@@ -20,7 +20,7 @@ Lemma tell_within : steps_within L is_tell.
 Proof.
   intros s i t s' A Hm Ht (x & v & k & Hp) HA TA Hs.
   pose proof HA as (G & W & C & X & V & K & M).
-  unfold step_task in Hs |- *. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   assert (Ma : forall y, made_around A (group_of t) y = made_around s (group_of t) y).
   { intros y. unfold made_around. rewrite (chain_groups A s _ (eq_sym G)).
@@ -87,7 +87,7 @@ Theorem grows_tell_holds : ends_grow L -> wf_clash_free L -> grows_tell.
 Proof.
   intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
   pose proof (wf_names_apart L s Hwf) as D.
-  unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Other : match holes_in L (S (depth L v)) v with
                   | Some hs => if forallb (made_around s (group_of t)) (x :: hs)
                                then let about := match origin_of t with Equating _ _ x' => x' | _ => None end in
@@ -112,7 +112,7 @@ Qed.
 Theorem rises_tell_given_holds : rises_given L is_tell.
 Proof.
   intros I J t s' Hl (x & v & k & Hp) Hcov Hf Hun WI WJ _ _ Hs.
-  unfold step_task in Hs |- *.
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|].
   rewrite (failed_at_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl), Hf.
   destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   destruct (stack t) as [|[] rest]; try (eexists; reflexivity);
