@@ -1397,11 +1397,25 @@ let decisions_stay settled_stays own_settled_stays decision_stays s next =
                           Printf.printf "  decided there:\n"; depends mine; Printf.printf "  decided after:\n"; depends (step_ends language d2)))
               next) s.groups
 
+(* Layer 1: a task returns to a group's body only where the group has no
+   outcome yet, or has failed (`body_unanswered`, ../fixpoint/Ret.v): the
+   premise of `grows_ret_given`. *)
+let body_unanswered = tally "body_unanswered"
+let bodies_unanswered s =
+  List.iter (fun t -> match t.stack with
+      | MainOf g :: _ ->
+          (match find_group s g with
+           | Some h -> note body_unanswered (match h.main with None | Some Failed -> true | Some (Answered _) -> false)
+                         (fun () -> Printf.printf "  a task returns to the body of %s:\n" (ints g); show_state s)
+           | None -> ())
+      | _ -> ()) s.tasks
+
 (* The states one program reaches, kept where PAIRS is set. *)
 let reached_states : state list ref = ref []
 let checks_of_a_state s next =
   if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
   heads_parts s;
+  bodies_unanswered s;
   if s.faulted = None then begin
     note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
         show_state s;

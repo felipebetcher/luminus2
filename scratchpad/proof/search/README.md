@@ -100,6 +100,7 @@ the run's `s0`. What each reads:
 | `wf_reached`, `wf_clash_free`, `wf_items`, `covered_refl` | every state | |
 | `wf_steps` | every step | |
 | `local`, `grows`, per verb | every step of a task | |
+| `body_unanswered`, the premise `grows_ret_given` takes (`../fixpoint/Ret.v`) | every state, of each task whose top frame is a group's body (`holes.ml`) | |
 | `ends_grow` | every step of a task before its end, of the items it covers | other states before an end |
 | `ends_read_groups` (proved) | the step that first reached each state, against the state of its groups and conflicts alone | the other steps |
 | `meeting_grows`, `meeting_joins`, `meeting_reads_groups` (proved) | every state, the meeting each Tell or Decide task names, in the task's group, from no source and no kept group, at the depth `equated` gives | other depths, tellers and kept groups; meetings no task names |
