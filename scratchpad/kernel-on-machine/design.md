@@ -2501,7 +2501,14 @@ search catch it.
         mention, read through where its member freezes (`roles.rs`); every
         read through is the settled one (`block.rs`, `settled_through`);
         the trial of what a branch taught waits on a hole's lead and reads
-        no form (`unify.rs`). The measure is unchanged by it.
+        no form (`unify.rs`). The whole measure against 8635ea9f: 0
+        differences between orders, and seven definitions that write a
+        number at a type that is no number (`Content(T)`, in
+        `tokens/building.lus`, `memory/fields.lus`, `memory/reads.lus`,
+        `constants/key_at_erased_call.lus`) refused at the number, where
+        reading the told type through had waited for ever on a hole the
+        type does not need, counted apart; the library 0.2% more
+        instructions.
       - *Two readers outside the checker take a lead's form, each by its
         name.* `Lead::decided`: the term a hole's rule writes, where its
         rule alone tells it (`holes.rs`, `decided_solution`, for the

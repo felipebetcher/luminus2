@@ -46,7 +46,7 @@ use luminus_rules::{Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, p
 use luminus_syntax::{Expression, Level, Node, NodeKind, TokenKind};
 use luminus_terms::Term;
 
-use crate::holes::decided_solution;
+use crate::holes::{decided_solution, entry};
 
 use crate::Elaborating;
 use crate::forms::entries::{applied_to, called};
@@ -186,7 +186,10 @@ fn type_of_part<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
-    let Some(Solution::Scoped(term, scope)) = decided_solution(part, world).await else {
+    let Some(entry) = entry(part, world).await else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let Some(Solution::Scoped(term, scope)) = decided_solution((part, entry), world).await else {
         return Err(at.fault(world, Wrong::Malformed));
     };
     let asked = checker.asked_at(scope, term);

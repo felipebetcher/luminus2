@@ -560,15 +560,18 @@ pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Option<Ho
     described.map(|described| *world.described.get(described))
 }
 
-/// The solution of `cell`, a hole its rule alone decides, once told: its
-/// class holds the one value its rule tells, since no other step tells it
-/// (`Stands::decided_by_its_rule`), so what it leads with is what it is
-/// settled at, in every order. None for a hole of any other standing,
-/// whose form only its settled value gives.
+/// The solution of `cell`, described `entry`, a hole its rule alone
+/// decides, once told: its class holds the one value its rule tells, since
+/// no other step tells it (`Stands::decided_by_its_rule`), so what it leads
+/// with is what it is settled at, in every order. None for a hole of any
+/// other standing, whose form only its settled value gives.
 #[waits]
-pub(crate) fn decided_solution<'w, 'b>(cell: Cell, world: &'w Elaborating<'b>) -> Option<Solution> {
+pub(crate) fn decided_solution<'w, 'b>(
+    (cell, entry): (Cell, Hole),
+    world: &'w Elaborating<'b>,
+) -> Option<Solution> {
     let hole = cell.hole()?;
-    if !entry(cell, world).await?.stands.decided_by_its_rule() {
+    if !entry.stands.decided_by_its_rule() {
         return None;
     }
     let lead: Lead = lead(hole).await;
@@ -632,7 +635,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         }
     }
     let answered = match node_of(entry) {
-        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
+        Some(place) => written_typed((asked, read), (cell, entry, place, type_), world).await?,
         None => alone_typed(asked, (entry, type_), world).await?,
     };
     // The value of a binding: what the binding gives its name follows from
@@ -656,13 +659,13 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
 #[waits]
 fn written_typed<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
+    (cell, entry, place, type_): (Cell, Hole, SourcePlace, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
     // The term written there reads in the hole's scope, which `read` is:
     // the question's context where the hole stands in place.
-    let Some(Solution::Scoped(term, _)) = decided_solution(cell, world).await else {
+    let Some(Solution::Scoped(term, _)) = decided_solution((cell, entry), world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = read.of_term(term, Source::Written);
