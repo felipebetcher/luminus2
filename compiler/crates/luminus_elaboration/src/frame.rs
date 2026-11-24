@@ -543,4 +543,14 @@ impl Frame {
         let constructors = self.constructors.get(&former)?;
         constructors.get(&name.map(Box::from)).copied()
     }
+
+    /// The name of the one constructor of `former`, a `type` of the block,
+    /// none inside where it has no name; none where it has not exactly one.
+    pub fn only_constructor(&self, former: Member) -> Option<Option<&str>> {
+        let constructors = self.constructors.get(&former)?;
+        match constructors.len() {
+            1 => constructors.keys().next().map(|name| name.as_deref()),
+            _ => None,
+        }
+    }
 }

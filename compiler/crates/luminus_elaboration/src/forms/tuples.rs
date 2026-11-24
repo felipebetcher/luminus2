@@ -43,7 +43,7 @@ use luminus_syntax::{Expression, Node};
 use luminus_terms::{Binder, Bound, Class, Default, Term};
 
 use crate::Elaborating;
-use crate::forms::entries::{EntryHole, Naming, One, arguments, entry_holes};
+use crate::forms::entries::{EntryHole, Leaving, Naming, One, arguments, entry_holes};
 use crate::forms::mentions::Named;
 use crate::forms::{At, at, binders, node_kinds, written};
 use crate::holes::{Elaborate, Reading};
@@ -114,7 +114,8 @@ pub(crate) fn tuple<'w, 'b>(
     let fields = match tuple_expected(asked, expected, checker).await? {
         TupleExpected::Tuple(binders) => {
             let filling = (binders, entries, Some(holes), 0);
-            arguments((at, acting), filling, (Naming::Built, One::Field), world).await?
+            let naming = (Naming::Built, One::Field, Leaving::Found);
+            arguments((at, acting), filling, naming, world).await?
         }
         TupleExpected::Row => {
             let wrong = Wrong::Unwritten("a tuple of the record a proof of an equality stands for");

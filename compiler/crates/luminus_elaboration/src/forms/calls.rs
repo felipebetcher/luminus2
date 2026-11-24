@@ -47,7 +47,9 @@ use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, require
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Declaration, Member, Read as _, Target, Term};
 
-use crate::forms::entries::{Called, Callee, One, applied, built, called, callee_of_kind};
+use crate::forms::entries::{
+    Called, Callee, Leaving, One, applied, built, called, callee_of_kind, leaving,
+};
 use crate::forms::mentions::Named;
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
@@ -358,10 +360,11 @@ fn call_written<'w, 'b>(
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
     let kind = luminus_checker::kind_of(asked, type_.kind, checker).await?;
+    let leaving = leaving(at, called, world).await?;
     applied(
         (at, acting),
         (called, entries, 0),
-        (callee_of_kind(kind), One::ByPlace),
+        (callee_of_kind(kind), One::ByPlace, leaving),
         world,
     )
     .await
@@ -395,33 +398,55 @@ fn before_step<'w, 'b>(
         let value = value_at(asked, term, checker).await?;
         return Ok((term, Before::Type(value)));
     }
-    let Some(callee) = callee_type(asked, type_, checker).await? else {
+    // Nothing is packed before a dot (`language/syntax.md`, A constructor
+    // with its type).
+    let found = Leaving::Found;
+    let Some(type_term) = former_applied((at, acting), (term, found), world).await? else {
         return Ok((term, Before::Value));
     };
-    let value = value_at(asked, term, checker).await?;
-    let former = type_former(asked, value, checker).await?;
-    if !former.is_some_and(|former| is_former(former, world)) {
-        return Ok((term, Before::Value));
-    }
-    let called = Called {
-        term,
-        type_: Some(callee),
-    };
-    let entries = Array::new();
-    let type_term = applied(
-        (at, acting),
-        (called, entries, 0),
-        (Callee::Erased, One::ByPlace),
-        world,
-    )
-    .await?;
     let asked = checker.asked_at(at.scope, type_term);
     let value = value_at(asked, type_term, checker).await?;
     Ok((type_term, Before::Type(value)))
 }
 
+/// `term`, written at the scope of `at`, where it is the former of a
+/// `type` not applied: its type at every parameter left out, the call of
+/// it with no entry, which leaves them as `leaving` says
+/// (`language/syntax.md`, Some value of a type). None for any other term.
+#[waits]
+pub(crate) fn former_applied<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (term, leaving): (Term, Leaving),
+    world: &'w Elaborating<'b>,
+) -> Result<Option<Term>, Refusal> {
+    let checker = &world.world;
+    let asked = checker.asked_at(at.scope, term);
+    let value = value_at(asked, term, checker).await?;
+    let former = type_former(asked, value, checker).await?;
+    if !former.is_some_and(|former| is_former(former, world)) {
+        return Ok(None);
+    }
+    let typed = ask(checker.infer(asked)).await?;
+    let Some(callee) = callee_type(asked, checker.type_found(typed), checker).await? else {
+        return Ok(None);
+    };
+    let called = Called {
+        term,
+        type_: Some(callee),
+    };
+    let entries = Array::new();
+    let applied = applied(
+        (at, acting),
+        (called, entries, 0),
+        (Callee::Erased, One::ByPlace, leaving),
+        world,
+    )
+    .await?;
+    Ok(Some(applied))
+}
+
 /// Whether `global` is the former of a `type`.
-fn is_former(global: luminus_checker::Global, world: &Elaborating<'_>) -> bool {
+pub(crate) fn is_former(global: luminus_checker::Global, world: &Elaborating<'_>) -> bool {
     match world.world.imported_block(global.source) {
         None => matches!(
             world.syntax.frame.members[global.member.index()].kind,
@@ -504,7 +529,8 @@ fn constructed<'w, 'b>(
             Wrong::Unwritten("a constructor with no type expected"),
         ));
     };
-    constructor_applied((at, acting), (name, entries), expected, world).await
+    let text = name.map(|name| at.statement.token_text(name));
+    constructor_applied((at, acting), (text, entries), expected, world).await
 }
 
 /// The constructor named `name`, or with no name, of the type `type_`
@@ -518,7 +544,8 @@ fn with_type<'w, 'b>(
     (written, type_): (Term, Value),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let term = constructor_applied((at, acting), (name, entries), type_, world).await?;
+    let text = name.map(|name| at.statement.token_text(name));
+    let term = constructor_applied((at, acting), (text, entries), type_, world).await?;
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, term);
     let typed = ask(checker.infer(asked)).await?;
@@ -537,9 +564,9 @@ fn with_type<'w, 'b>(
 /// head of `type_`, applied over its binders: its `type`'s parameters left
 /// out, then its fields, which `entries` fill.
 #[waits]
-fn constructor_applied<'w, 'b>(
+pub(crate) fn constructor_applied<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (name, entries): (Option<Token>, Array<Node>),
+    (name, entries): (Option<&'b str>, Array<Node>),
     type_: Value,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
@@ -549,7 +576,7 @@ fn constructor_applied<'w, 'b>(
     applied(
         (at, acting),
         (called, entries, parameters),
-        (callee, One::Field),
+        (callee, One::Field, Leaving::Found),
         world,
     )
     .await
@@ -590,7 +617,7 @@ pub(crate) fn unnamed_constructor<'w, 'b>(
 #[waits]
 fn constructor_of<'w, 'b>(
     at: At<'b>,
-    (name, type_): (Option<Token>, Value),
+    (name, type_): (Option<&'b str>, Value),
     world: &'w Elaborating<'b>,
 ) -> Result<(Term, u32), Refusal> {
     let checker = &world.world;
@@ -599,7 +626,7 @@ fn constructor_of<'w, 'b>(
     let Some(former) = type_former(asked, type_, checker).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
     };
-    let (mention, parameters, _) = constructor_in(at, (former, name), world)?;
+    let (mention, parameters, _) = constructor_named(at, (former, name), world)?;
     Ok((mention, parameters))
 }
 
@@ -611,9 +638,37 @@ pub(crate) fn constructor_in<'b>(
     (former, name): (Global, Option<Token>),
     world: &Elaborating<'b>,
 ) -> Result<(Term, u32, Member), Refusal> {
+    let text = name.map(|name| at.statement.token_text(name));
+    constructor_named(at, (former, text), world)
+}
+
+/// The name of the one constructor of the `type` `former`, none inside
+/// where it has no name; none where it has not exactly one.
+pub(crate) fn only_constructor<'b>(
+    former: Global,
+    world: &Elaborating<'b>,
+) -> Option<Option<&'b str>> {
+    match world.world.imported_block(former.source) {
+        None => world.syntax.frame.only_constructor(former.member),
+        Some(block) => {
+            let Syntax { names, program, .. } = world.syntax;
+            match names.constructors_of(program, block, former.member) {
+                [only] => Some(only.name.as_deref()),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// The constructor named `text`, or with no name where it is none, of the
+/// `type` `former`, as `constructor_in`.
+fn constructor_named<'b>(
+    at: At<'b>,
+    (former, text): (Global, Option<&str>),
+    world: &Elaborating<'b>,
+) -> Result<(Term, u32, Member), Refusal> {
     let checker = &world.world;
     let written = checker.growing();
-    let text = name.map(|name| at.statement.token_text(name));
     match checker.imported_block(former.source) {
         None => {
             let frame = world.syntax.frame;

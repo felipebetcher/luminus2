@@ -46,7 +46,7 @@ pub(crate) struct Inner {
     pub function: Node,
     pub label: Option<Token>,
     pub binders: Array<Node>,
-    pub result: Node,
+    pub result: Option<Node>,
     pub body: Node,
     pub marked: Option<Kind>,
 }
@@ -61,15 +61,34 @@ pub(crate) fn inner<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
+    let first = world.locals(at.locals).len() as u32;
     let (binders, holes, scope, locals) =
         binders_holed((at, acting), inner.binders, (at.scope, at.locals), world).await?;
-    let (result_hole, result) = part(
-        (at, acting),
-        (inner.result, Reading::Value),
-        (scope, locals, TypeOfHole::None),
-        world,
-    )
-    .await?;
+    let (result_hole, result) = match inner.result {
+        Some(result) => {
+            part(
+                (at, acting),
+                (result, Reading::Result(first)),
+                (scope, locals, TypeOfHole::None),
+                world,
+            )
+            .await?
+        }
+        // A function with no `->` gives `Unit`: a hole of its own told it,
+        // which a join point mentions again as any result.
+        None => {
+            let unit = crate::forms::functions::unit_written(at, world)?;
+            let of = crate::holes::Stands::Node {
+                statement: at.index,
+                node: inner.function,
+                reading: Reading::Value,
+                locals,
+            };
+            let place = crate::holes::place_of(at.index, inner.function);
+            let hole = crate::holes::told(acting, (of, place), (scope, unit), world).await?;
+            (hole, At { locals, ..at }.mention(world, hole)?)
+        }
+    };
     // Where a function type is expected, a function that writes no kind
     // has the kind of that type; where none is, the language's rule finds
     // it from its signature (`language/theory.md`, Three kinds of
@@ -79,9 +98,11 @@ pub(crate) fn inner<'w, 'b>(
         true => KindOf::FunctionType,
         false => KindOf::Function,
     };
-    let kind = match inner.marked {
-        Some(kind) => Kinded::Is(kind),
-        None => Kinded::Waits(kind_hole((at, acting), of, world).await?),
+    // A function with no value, where nothing is expected of it, runs.
+    let kind = match (inner.marked, inner.result, alone) {
+        (Some(kind), _, _) => Kinded::Is(kind),
+        (None, None, true) => Kinded::Is(Kind::Runs),
+        (None, _, _) => Kinded::Waits(kind_hole((at, acting), of, world).await?),
     };
     let written = checker.growing();
     let signature = written.function_type(kind, binders.read(world), result);
@@ -382,7 +403,7 @@ fn is_whole(statement: Statement<'_>, whole: Option<Node>, node: Node) -> bool {
     false
 }
 
-/// The parts of a function with a body and a result, as `Inner` holds them.
+/// The parts of a function with a body, as `Inner` holds them.
 fn function_parts(statement: Statement<'_>, node: Node) -> Option<Inner> {
     let luminus_syntax::Expression::Function {
         name, result, body, ..
@@ -394,7 +415,7 @@ fn function_parts(statement: Statement<'_>, node: Node) -> Option<Inner> {
         function: node,
         label: name,
         binders: Array::new(),
-        result: result?,
+        result,
         body: body?,
         marked: None,
     })

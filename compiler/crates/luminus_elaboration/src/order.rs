@@ -319,6 +319,8 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells
                 key.extend([0, statement, node.word()]);
                 match reading {
                     Reading::Value => key.push(0),
+                    Reading::Result(first) => key.extend([7, first]),
+                    Reading::NoValue => key.push(8),
                     Reading::Signature => key.push(1),
                     Reading::Inferred => key.push(2),
                     Reading::Subject => key.push(3),
@@ -348,6 +350,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells
                         [0, index]
                     }
                     Left::Hole => [1, 0],
+                    Left::NoValue => [3, 0],
                     Left::Key { index, within } => {
                         cells.push(within);
                         [2, index]
