@@ -738,13 +738,8 @@ fn body_asked<'w, 'b>(
     let mut body_asked = asked(member, (body, source), clock).whole_body();
     body_asked.expected = Some(type_value);
     // The checker computes the value of a definition of a `free` type
-    // that is no function: nothing is counted in it (`uses.rs`). What the
-    // body is reads through a hole the elaborator wrote it as.
-    let form = reader
-        .form_through(source, body)
-        .await
-        .map_err(|wrong| world.member_fault(member, wrong))?;
-    let computed = match form {
+    // that is no function: nothing is counted in it (`uses.rs`).
+    let computed = match world.source(source).form(body) {
         luminus_terms::Form::Function { .. } => false,
         _ => {
             let hold = hold_of(
