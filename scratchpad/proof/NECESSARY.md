@@ -206,13 +206,31 @@ on 2,688 checks.
   answers in the run while the explanation keeps the try's conflict. A
   failure changes which conflicts the explanation keeps (`explained`).
 
-Both are proved from three lemmas over whole runs (`_given`,
-`necessary/Explanation.v`), each checked by the search:
-`explaining_keeps_a_root`, of the explaining run alone, on every
-explaining state; `quiet_explanation_is_the_run` and
-`a_conflict_explained_is_a_refusal`, which relate the explaining run to
-a run in any order, on every end. The last two rest on layer 2's
-`every_order_ends_alike`.
+Both are proved (`explains_every_refusal_given`,
+`explains_only_refusals_given`, `necessary/Explanation.v`) from three
+premises over whole runs. Each rests on the search's check of the same
+name:
+
+| Premise | Proves | Checked on | Ran | Held | Why it is a premise |
+|---|---|---|---|---|---|
+| `explaining_keeps_a_root` | `explains_every_refusal` | every explaining state | 3,034 | 3,034 | an invariant of every step, at the scale of `wf_steps`: see below |
+| `quiet_explanation_is_the_run` | `explains_every_refusal` | every explaining end that kept no conflict, against every running end | 116 | 116 | it relates the explanation to a run in any order, so it rests on layer 2's `every_order_ends_alike` and on `explanation_is_the_run` |
+| `a_conflict_explained_is_a_refusal` | `explains_only_refusals` | every explaining end that kept a conflict, against every running end | 29 | 29 | the same |
+
+`explaining_keeps_a_root` is of the explaining run alone, and that run
+takes one step at a time (`explaining_steps_one`). Its proof is an
+induction over that run, and each step must keep two things:
+- every conflict kept, carried by `cleared`, `keep`, `ended` and
+  `leave` to the group around or to `conflicts`. `kept` reads a group by
+  `find_group`, and the group around must exist, so this needs
+  `groups_apart` and `parents_held` on every explaining state: that is
+  `wf_reached`, from the open `wf_steps`;
+- that no source names a conflict (`AfterConflict`) before one is kept,
+  through every task, waiter, layer and saved frame. That is a
+  case of every step function, `equate`'s mutual fixpoint among them.
+
+What is proved there is that a conflict kept that rests on no other is a
+root (`roots_of_rooted`).
 **What the search covers.** Every named program, run explaining, on its
 one end; P2 to P6 and EX1 tell and read from places of their own.
 
