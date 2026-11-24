@@ -1395,27 +1395,48 @@ let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group wi
    explaining a group that failed, take in what is told of them and meet
    it no more. *)
 let one_head_parts_one = tally "one_head_parts_one"
+(* The view a statement reads met, in a group that has not failed: two
+   values of one head in a class that met no conflict and whose values
+   with a head have one head over one number of parts have their parts in
+   one class. *)
+let view_broken s g =
+  let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
+  List.exists (fun v ->
+      match language.shape_of v with
+      | HeadOver (k, ps) ->
+          let cl = class_of s g v in
+          not (marked s g (OfValue v))
+          && List.for_all (fun u -> match language.shape_of u with
+                                    | HeadOver (k', us) -> k' = k && List.length us = List.length ps
+                                    | _ -> true) cl
+          && List.exists (fun w -> match language.shape_of w with
+                                   | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
+                                   | _ -> false) cl
+      | _ -> false) sides
+(* Every pair of one head over as many parts posted on a group's chain
+   has its parts in one class of the group's view. *)
+let posts_broken s g =
+  List.exists (fun j ->
+      List.exists (function
+          | Equated (x, y) ->
+              (match language.shape_of x, language.shape_of y with
+               | HeadOver (k, xs), HeadOver (k', ys) when k = k' && List.length xs = List.length ys ->
+                   List.exists2 (fun p q -> not (same_class s g p q)) xs ys
+               | _ -> false)
+          | _ -> false) (posted_of s j)) (chain s g)
+(* `reached_met`, the premise of `one_head_parts_one_given_holds`
+   (../necessary/Classes.v): on every state, equation tasks running or
+   not, every view met and every post. *)
+let reached_met = tally "reached_met"
 let heads_parts s =
-  if List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks then
-    List.iter (fun h ->
-        let g = h.gid in
-        if not (failed_at s g) then
-        let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
-        let broken = List.exists (fun v ->
-            match language.shape_of v with
-            | HeadOver (k, ps) ->
-                let cl = class_of s g v in
-                not (marked s g (OfValue v))
-                && List.for_all (fun u -> match language.shape_of u with
-                                          | HeadOver (k', us) -> k' = k && List.length us = List.length ps
-                                          | _ -> true) cl
-                && List.exists (fun w -> match language.shape_of w with
-                                         | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
-                                         | _ -> false) cl
-            | _ -> false) sides in
-        note one_head_parts_one (not broken) (fun () ->
-            Printf.printf "  group %s, in:\n" (ints g); show_state s))
-      s.groups
+  let no_equation = List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks in
+  List.iter (fun h ->
+      let g = h.gid in
+      let view = not (failed_at s g) && view_broken s g in
+      if no_equation && not (failed_at s g) then
+        note one_head_parts_one (not view) (fun () -> Printf.printf "  group %s, in:\n" (ints g); show_state s);
+      note reached_met (not view && not (posts_broken s g)) (fun () -> Printf.printf "  group %s, in:\n" (ints g); show_state s))
+    s.groups
 
 (* What a barrier's decision reads, kept by a step beside it
    (`reads_kept`, ../necessary/Barrier.v): everything inside the barrier's

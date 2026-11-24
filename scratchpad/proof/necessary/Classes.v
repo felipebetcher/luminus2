@@ -1304,4 +1304,133 @@ Proof.
   - split; [exact (equate_step m HM)|split; [exact (meet_step m HO)|exact (meet_one_step m HE)]].
 Qed.
 End Reach.
+
+(* ------------------------------------------------------------ the tell *)
+
+Section Told.
+(* The language's measure: a value's parts lie below it (`value_laws`). *)
+Hypothesis Hd : forall v h ps, shape_of L v = HeadOver h ps -> forall p, In p ps -> depth L p < depth L v.
+
+Lemma below_has n v : In v (below_values L n v).
+Proof. destruct n; cbn; now left. Qed.
+
+Lemma below_parts n v : depth L v < n -> forall u h ps, In u (below_values L n v) -> shape_of L u = HeadOver h ps ->
+  incl ps (below_values L n v).
+Proof.
+  revert v; induction n as [|n IH]; intros v Dv u h ps Hu Su p Hp; [lia|].
+  cbn in Hu |- *. destruct Hu as [<- | Hu].
+  - right. rewrite Su. apply in_flat_map. exists p. split; [exact Hp|apply below_has].
+  - right. destruct (shape_of L v) as [|h' vs| |] eqn:Sv; try destruct Hu. apply in_flat_map in Hu as (p' & Hp' & Hu).
+    apply in_flat_map. exists p'. split; [exact Hp'|].
+    assert (Dp : depth L p' < n) by (pose proof (Hd v h' vs Sv p' Hp'); lia).
+    exact (IH p' Dp u h ps Hu Su p Hp).
+Qed.
+
+Lemma universe_parts s vs u h ps : In u (universe L s vs) -> shape_of L u = HeadOver h ps -> incl ps (universe L s vs).
+Proof.
+  intros Hu Su p Hp. unfold universe in *. apply in_flat_map in Hu as (x & Hx & Hu). apply in_flat_map.
+  exists x. split; [exact Hx|]. unfold subterms in *. exact (below_parts _ x (Nat.lt_succ_diag_r _) u h ps Hu Su p Hp).
+Qed.
+
+Lemma universe_has s vs v : In v vs -> In v (universe L s vs).
+Proof. intros H. unfold universe. apply in_flat_map. exists v. split; [apply in_or_app; now left|apply below_has]. Qed.
+
+Lemma store_in_universe s vs : store_in (universe L s vs) s.
+Proof.
+  intros hh e Hh He. assert (St : forall v, In v [one e; other e] -> In v (universe L s vs)).
+  { intros v Hv. unfold universe. apply in_flat_map. exists v. split; [|apply below_has]. apply in_or_app; right.
+    unfold store_values. apply in_flat_map. exists hh. split; [exact Hh|]. apply in_flat_map. now exists e. }
+  split; apply St; [now left|right; now left].
+Qed.
+
+Lemma sum_bound (f : list nat -> nat) c l : (forall k, f k <= c) -> list_sum (map f l) <= length l * c.
+Proof. intros H. induction l as [|k l IH]; cbn [map length]; [cbn; lia|]. rewrite lsum_cons, Nat.mul_succ_l. pose proof (H k). lia. Qed.
+
+Lemma classes_left_bound U s : classes_left U s <= length (groups s) * length U.
+Proof. unfold classes_left. rewrite <- (length_map gid (groups s)). apply sum_bound. intros k. apply apart_count_le. Qed.
+
+(* A tell keeps every view met: a meeting owed of [a] and [b] in [g] is
+   taken, and `meeting_depth` lets every meeting it leads to run. *)
+Theorem equated_meets s g by0 kept br a b Qv Qp : names_apart s -> nested s -> In g (map gid (groups s)) -> incl Qp Qv ->
+  met2 s ((g, a, b) :: Qv) ((g, a, b) :: Qp) -> met2 (equated L s g by0 kept br a b) Qv Qp /\
+  names_apart (equated L s g by0 kept br a b) /\ nested (equated L s g by0 kept br a b) /\
+  grown (fun _ => True) s (equated L s g by0 kept br a b).
+Proof.
+  intros D N Hg I M. set (U := universe L s [a; b]).
+  destruct (meets_all U (universe_parts s [a; b]) (meeting_depth L s a b)) as [HE _].
+  unfold equated. destruct (HE s g by0 kept br a b Qv Qp) as (G & (D' & N' & _) & _ & R).
+  - split; [exact D|split; [exact N|apply store_in_universe]].
+  - exact Hg.
+  - apply universe_has. now left.
+  - apply universe_has. right. now left.
+  - exact I.
+  - unfold meeting_depth. fold U. pose proof (classes_left_bound U s). nia.
+  - exact M.
+  - split; [exact R|split; [exact D'|split; [exact N'|exact G]]].
+Qed.
+End Told.
+
+(* ------------------------------------------------------------ the statement *)
+
+Lemma root_chain s r : find_group s [] = Some r -> up r = [] -> chain s [] = [[]].
+Proof.
+  intros Fr Ur. assert (U' : up_of s [] = []) by (unfold up_of; now rewrite Fr).
+  unfold chain. destruct (length (groups s)) as [|n]; [reflexivity|]. cbn [climb]. rewrite U'. reflexivity.
+Qed.
+
+(* A view no group names reads Root's layer alone. *)
+Lemma outside_reads_root s g r : find_group s [] = Some r -> up r = [] -> find_group s g = None ->
+  chain s g = [g; []] \/ g = [].
+Proof.
+  intros Fr Ur Fg. destruct g as [|x g]; [now right|left].
+  assert (Up : up_of s (x :: g) = []) by (unfold up_of; now rewrite Fg).
+  assert (Hn : length (groups s) <> 0).
+  { intros E. apply length_zero_iff_nil in E. unfold find_group in Fr. rewrite E in Fr. discriminate. }
+  unfold chain. destruct (length (groups s)) as [|n] eqn:En; [contradiction|].
+  cbn [climb]. rewrite Up. cbn -[climb up_of]. f_equal.
+  destruct n; [reflexivity|]. cbn [climb]. unfold up_of at 1. rewrite Fr, Ur. reflexivity.
+Qed.
+
+Lemma joined_nil_same s k x y : joined s k [] x y -> same_class s k x y = true.
+Proof.
+  apply (joined_by (fun x y => same_class s k x y = true)).
+  - intros a b [H|(j & _ & [])]. exact H.
+  - apply same_class_same.
+  - apply same_class_sym.
+  - apply same_class_trans.
+Qed.
+
+(* `one_head_parts_one_given` holds where every state a run reaches is
+   met with nothing owed, and holds Root as its own parent. *)
+Definition reached_met : Prop :=
+  forall s, laws L -> reached L s -> met s [] /\ exists r, find_group s [] = Some r /\ up r = [].
+
+Theorem one_head_parts_one_given_holds : reached_met -> one_head_parts_one_given.
+Proof.
+  intros R s g v w h ps qs i p q Hl Hr _ F Mk O C Sv Sw Hp Hq.
+  destruct (R s Hl Hr) as [M Root].
+  assert (Lq : length qs = length ps) by (apply (O w h qs); [now apply in_class_same|exact Sw]).
+  assert (View : forall k, In k (map gid (groups s)) -> failed_at s k = false -> marked s k (OfValue v) = false ->
+                   one_shape s k v h (length ps) -> same_class s k v w = true -> same_class s k p q = true).
+  { intros k Hk Fk Mk' Ok Ck. destruct (M k Hk) as [V _]. apply joined_nil_same.
+    exact (V v w h ps Fk Mk' Sv Ok Ck h ps qs Sv Sw (eq_sym Lq) i p q Hp Hq). }
+  destruct (find_group s g) as [hg|] eqn:Fg.
+  - apply find_group_some in Fg as [Hh <-]. apply View; [now apply in_map|assumption..].
+  - destruct Root as (r & Fr & Ur). destruct (outside_reads_root s g r Fr Ur Fg) as [Cg| ->]; [|congruence].
+    (* [g]'s view is Root's *)
+    pose proof (root_chain s r Fr Ur) as Ch.
+    assert (Hroot : In [] (map gid (groups s))) by (apply find_group_some in Fr as [Hr' Er]; rewrite <- Er; now apply in_map).
+    assert (St : store_at s g = store_at s []).
+    { unfold store_at. rewrite Cg, Ch. cbn. unfold layer_equations at 1. now rewrite Fg. }
+    assert (Cl : forall x, class_of s g x = class_of s [] x) by (intros x; unfold class_of; now rewrite St).
+    assert (Sc : forall x y, same_class s g x y = same_class s [] x y) by (intros x y; unfold same_class; now rewrite Cl).
+    assert (Fl : failed_at s g = failed_at s []) by (unfold failed_at; rewrite Cg, Ch; cbn; now rewrite Fg).
+    assert (En : entries_around s g = entries_around s []) by (unfold entries_around; rewrite Cg, Ch; cbn; now rewrite Fg).
+    rewrite Sc. apply View; [exact Hroot|now rewrite <- Fl| | |now rewrite <- Sc].
+    + assert (Mr : marked s g (OfValue v) = marked s [] (OfValue v)).
+      { unfold marked, marked_as. rewrite En. apply existsb_ext. intros e. f_equal. destruct (snd e) as [y|]; [|reflexivity].
+        destruct y; unfold same_subject; [now rewrite Sc|reflexivity]. }
+      now rewrite <- Mr.
+    + intros u h' us Hu Su. apply (O u h' us); [now rewrite Cl|exact Su].
+Qed.
 End Classes.
