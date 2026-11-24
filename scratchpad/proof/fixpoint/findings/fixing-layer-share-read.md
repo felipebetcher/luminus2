@@ -29,3 +29,19 @@ Covers `alike_steps_alike-kept-marks.md` (E2, a group's own step).
   by the equation's two values alone, so two copies keep two frames;
   and that a run's end does not read whether another copy of its
   equation ran.
+
+## WT3, in the same pass (`equation_law-search.md`)
+
+The law's first clause, that an equation ends alike for any members of
+its two classes, is restated for members that are values. A hole is a
+member only where the engine hands one (`meet`: a class with a value
+that waits and no head meets its least hole), and an equation with a
+hole member is that hole told the other side: it reads nothing of the
+hole. The checker's conversion keeps this as it stands: where it
+requires (`Holes::Require`), a hole at a head is given to `Unify` and
+not read; where it tests (`Holes::Wait`), it reads the hole's head and
+waits (`luminus_checker/src/convert.rs`). The law reads no absence.
+`holds_task_here` then holds an equation task with a hole member only by
+a task of its group with the same hole member. The waits track's fix
+keeps the law's `runs_to` running what the engine runs; this pass only
+narrows the clause and adds the case of a hole member.
