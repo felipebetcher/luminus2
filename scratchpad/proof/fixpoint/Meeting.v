@@ -4,7 +4,7 @@
    reads is the groups; what it adds to the tasks is the language's
    equations; and it keeps everything the state held. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information.
+From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
 
 Section Meeting.
@@ -29,4 +29,13 @@ Definition meeting_grows : Prop :=
 Definition meeting_joins : Prop :=
   forall s g by_ kept by_rule a b, laws L ->
     same_class (equate L tell_fuel s g by_ kept by_rule a b) g a b = true.
+
+Theorem meeting_reads_groups_holds : meeting_reads_groups.
+Proof.
+  intros n s1 s2 g by_ kept by_rule a b H; cbv zeta.
+  destruct (proj1 (meeting_alike L n) s1 s2 g by_ kept by_rule a b H) as [G [added [J [A1 A2]]]].
+  split; [exact G|]. exists added.
+  destruct A1 as (T1 & W & C & X & V & K & F & _), A2 as (T2 & _).
+  repeat split; assumption.
+Qed.
 End Meeting.

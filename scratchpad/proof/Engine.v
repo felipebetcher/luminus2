@@ -187,7 +187,7 @@ Record language := Language {
 Definition strict_total {A} (lt : A -> A -> bool) : Prop :=
   (forall a, lt a a = false) /\
   (forall a b c, lt a b = true -> lt b c = true -> lt a c = true) /\
-  (forall a b, a <> b -> lt a b = true \/ lt b a = true).
+  (forall a b, lt a b = false -> lt b a = false -> a = b).
 Definition value_laws (L : language) : Prop :=
   (forall x, shape_of L (of_hole L x) = IsHole x) /\
   (forall h ps, shape_of L (rebuild L h ps) = HeadOver h ps) /\

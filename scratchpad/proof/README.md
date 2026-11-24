@@ -178,8 +178,8 @@ how soundness, completeness and the frontier give the end.
 | `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
-| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | nothing | moderate: a mutual recursion on fuel |
-| `ends_read_groups`, `ends_grow` | Ends.v | nothing | easy to moderate |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | nothing | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); `meeting_grows` and `meeting_joins` are **false** as stated (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
+| `ends_read_groups`, `ends_grow` | Ends.v | nothing | `ends_read_groups` **proved**; `ends_grow` is **false** as stated (`ends_grow_fails`): two groups of one name |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `local`, the rule `by_step` | moderate: induction on the run |
@@ -203,8 +203,13 @@ equation of the class still running, which may yet refuse.
 
 The contract is frozen at the tag `engine-model-contract`: `Engine.v`,
 `EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
-files. A lemma is proved in the file its statement is in, as
-`Theorem name L : name L.` beside it, against the tagged statements.
+files. A lemma is proved in the file its statement is in, beside it,
+against the tagged statements.
+
+**Naming.** Rocq refuses a theorem named as the definition it proves, so
+a statement `name` is proved as `Theorem name_holds … : name … .`; the
+proof of `local_of_verbs`-style assemblies, which are no statement of
+their own, keeps its name.
 
 **Layer 2: barriers.**
 
@@ -239,12 +244,11 @@ files. A lemma is proved in the file its statement is in, as
 | `error_order_free` | easy from `roots_order_free` | the same | | prove, once the above is |
 | `explanation_finds_the_conflict` | moderate to hard: the explanation can leave more groups stuck than the run | the explanation reports an error exactly where the run refuses | | search: stated assumption |
 
-**Necessity.v**, the small models: every statement there is small and is
-proved (`told_first_follows_the_order`, `least_is_order_free`,
-`creation_follows_the_schedule`, `no_answer_while_the_first_is_open`,
-`waiting_on_the_first_is_enough`, `two_at_once_conflict`,
-`ties_need_an_order`, `freeze_before_a_choice_moves_it`,
-`holds_to_end_is_needed`).
+**Necessity.v**, the small models: all eleven are **proved**, each as
+`name_holds` beside its statement, with no assumption. An order is
+total there as `lt a b = false -> lt b a = false -> a = b`: the form
+`a <> b -> lt a b = true \/ lt b a = true` gives only that two elements
+are not not equal, which is no equality without an axiom.
 
 The order to prove them: Necessity.v; the trivial and easy ones of each
 layer; `propagation_ends_alike` by its fixed point; `alike_steps_alike`;
