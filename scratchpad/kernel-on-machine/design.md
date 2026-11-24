@@ -3080,9 +3080,14 @@ the run.
     would do the same, and the declaration of an `external` refuse what
     does not cross. That two declarations of one symbol agree (LUS6006)
     stays the run's.
-  - LUS4025, a field of a `type` that mentions a former of its thread:
-    at the block's end beside positivity, the walk of `NoMask` in which a
-    type variable mentions nothing (the kernel's `stored_of_its_thread`).
+  - LUS4025, a field of a `type` that mentions a former of its thread,
+    is written on `explore/checker-masks` (312a5f75): at the block's end
+    beside positivity, `Holds(OfItsThread)`, in which a type variable
+    mentions nothing. It agrees with the kernel on today's blocks, and
+    waits on the core: a former's instance of `NoMask` is read from what
+    the block states it read, which the core's block does not state (the
+    elaborator's, below), so `Pass` of `tests/judgments/no_mask.lus` would
+    be refused.
   - `passes` (LUS4024): the checker refuses the core's block, but the
     core's own attempt checks every body where nothing runs, the cycle of
     the call rule above.
