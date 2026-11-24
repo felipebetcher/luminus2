@@ -380,6 +380,12 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells
                 key.extend([7, number]);
                 *world.stands.get(of)
             }
+            // A part of an imitation, by its place among the parts, then
+            // by the told hole it was made of.
+            Stands::Imitated { of, index, .. } => {
+                cells.push(of);
+                return key.extend([8, index]);
+            }
             Stands::TypeOf(of) => {
                 key.push(5);
                 *world.stands.get(of)

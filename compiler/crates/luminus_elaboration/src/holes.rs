@@ -124,6 +124,14 @@ pub enum Stands {
         node: luminus_syntax::Node,
         mark: Option<luminus_terms::Class>,
     },
+    /// The part at `index` of the imitation of the told hole `of` at the
+    /// head `head` (`imitation.rs`): nothing of the run that imitates it,
+    /// so every run makes the one hole.
+    Imitated {
+        of: Cell,
+        head: Handle<crate::imitation::Head>,
+        index: u32,
+    },
     /// The branch of the constructor `number` of `former` in a proof by
     /// cases of the hole that stands for `of`, interned in the world, whose
     /// fields are bound from the level `fields` (`cases.rs`): a decided

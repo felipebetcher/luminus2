@@ -84,6 +84,7 @@ use std::cmp::Ordering;
 
 use crate::Elaborating;
 use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
+use crate::imitation::imitated;
 use crate::rename::{HolesRead, Prune, Step, Unification, heads_as_met, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation, the
@@ -209,7 +210,27 @@ fn unified<'w, 'b>(
     let mut told: Array<Cell> = Array::new();
     let mut filled: Array<(Cell, Solved)> = Array::new();
     let mut waited: Array<Cell> = Array::new();
+    // The told holes no imitation was written of, read through as told.
+    let mut unimitated: Array<Cell> = Array::new();
     loop {
+        // Each hole read told is imitated, and read as the run told it.
+        for index in indices(0..told.len()) {
+            let cell = told.read(checker)[index];
+            let known = filled.read(checker).iter().any(|&(held, _)| held == cell)
+                || unimitated.read(checker).contains(&cell);
+            if known {
+                continue;
+            }
+            let entry = entry_of(cell, world).await;
+            if entry.stands.decided_by_its_rule() {
+                unimitated = unimitated.with(cell, checker);
+                continue;
+            }
+            match imitated(acting, (cell, entry), world).await? {
+                Some(solved) => filled = filled.with((cell, solved), checker),
+                None => unimitated = unimitated.with(cell, checker),
+            }
+        }
         let reading = HolesRead {
             told: told.read(checker),
             filled: filled.read(checker),

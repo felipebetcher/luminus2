@@ -275,6 +275,15 @@ impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
 }
 
 impl<'w, 'b> Unifying<'w, 'b> {
+    /// The walks for the writer of an imitation (`imitation.rs`): each
+    /// hole met written as its mention, no hole read through.
+    pub(crate) fn imitating(reader: Reader<'w, 'b>, world: &'w Elaborating<'b>) -> Self {
+        Unifying {
+            reading: HolesRead::default(),
+            ..Unifying::writing(reader, world)
+        }
+    }
+
     /// The walks for a writer that waits on each hole it meets and reads
     /// it through (`HolesRead::waiting`): a stage that writes a value at a
     /// hole's scope (`decided.rs`).
@@ -1369,17 +1378,35 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if !self.reading.told(cell) {
             return Ok(None);
         }
-        if let Some(Solution::Scoped(term, _)) = self
-            .reading
-            .filled(cell)
-            .map(|solved| self.world.solution(solved))
-        {
-            let value = self
-                .evaluate(Source::Written, Instance::OWN, scope, term)
-                .await?;
-            return Ok(Some(self.eliminated(value, spine).await?));
+        // What the run told it, or what its rule bound it to: each the same
+        // in every order, where its class may hold more.
+        let told = match self.reading.filled(cell) {
+            Some(solved) => Some(solved),
+            None => {
+                let decided = self.decided(cell).await;
+                match (decided, cell.hole()) {
+                    (true, Some(hole)) => Some(luminus_rules::bound::<Solved>(hole).await),
+                    _ => None,
+                }
+            }
+        };
+        match told.map(|solved| self.world.solution(solved)) {
+            Some(Solution::Scoped(term, _)) => {
+                let value = self
+                    .evaluate(Source::Written, Instance::OWN, scope, term)
+                    .await?;
+                Ok(Some(self.eliminated(value, spine).await?))
+            }
+            Some(Solution::Hole(other)) => {
+                let value = self.store().value(Node::Waits {
+                    head: Head::Hole { cell: other, scope },
+                    spine: Spine::NONE,
+                });
+                Ok(Some(self.eliminated(value, spine).await?))
+            }
+            // A told hole no imitation was written of is read through.
+            _ => Ok(Some(self.hole_opened(cell, scope, spine).await?)),
         }
-        Ok(Some(self.hole_opened(cell, scope, spine).await?))
     }
 
     /// Whether the hole `cell` is decided by its node's form alone: never

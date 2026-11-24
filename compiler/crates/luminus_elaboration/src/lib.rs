@@ -38,6 +38,7 @@ mod forms;
 mod frame;
 mod holes;
 mod hypothesis;
+mod imitation;
 mod marks;
 mod measure;
 mod order;
@@ -86,6 +87,8 @@ pub struct Elaborating<'b> {
     locals: Interned<Box<[holes::Local]>>,
     /// What each prune keeps (`rename.rs`).
     prunings: Interned<rename::Pruning>,
+    /// The heads holes were imitated at (`imitation.rs`).
+    imitated: Interned<imitation::Head>,
     /// What each value was written as in a walk of the renamer, and how
     /// many walks were begun (`rename.rs`, `Renamings`).
     renamings: rename::Renamings,
@@ -154,6 +157,7 @@ impl<'b> Elaborating<'b> {
             verdicts: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),
+            imitated: Interned::new(),
             renamings: rename::Renamings::default(),
             equations: Interned::new(),
             elaborations: Interned::new(),

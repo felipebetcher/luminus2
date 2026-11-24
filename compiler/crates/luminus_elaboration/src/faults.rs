@@ -162,6 +162,9 @@ impl Elaborating<'_> {
                 } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
                 }
+                // A part of an imitation stands at no node: the told hole
+                // it was made of names it (`order.rs`).
+                Stands::Imitated { .. } => return (stands, None),
                 Stands::TypeOf(of)
                 | Stands::Unwritten { of, .. }
                 | Stands::PrunedFrom(of)
