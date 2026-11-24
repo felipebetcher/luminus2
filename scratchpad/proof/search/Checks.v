@@ -313,12 +313,18 @@ Definition views_alike_b (s1 s2 : state) (g : list nat) : bool :=
   forallb (fun x => option_same value_eqb (decision_of L s1 g x) (decision_of L s2 g x)) decided &&
   forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x)) made_holes.
 
+(* `kept_aside_alike` and `waiter_alike`. *)
+Definition kept_aside_alike_b (h k : group) : bool :=
+  group_alike_b h k && same_list (equations h) (equations k) && same_list (made h) (made k) &&
+  same_list (posted h) (posted k) && same_list (met_here h) (met_here k).
+Definition waiter_alike_b (e f : waiter) : bool := same (fst e) (fst f) && task_alike_b (snd e) (snd f).
 (* `aside_alike`, by the trials set aside one in another, every one of
    them. *)
 Fixpoint aside_alike_b (a b : set_aside) {struct a} : bool :=
   match a, b with
   | Aside x (Saved ts gs ws cs xs), Aside y (Saved ts' gs' ws' cs' xs') =>
-      same_path x y && matched same ts ts' && matched same gs gs' && matched same ws ws' && matched same cs cs' &&
+      same_path x y && matched task_alike_b ts ts' && matched kept_aside_alike_b gs gs' && matched waiter_alike_b ws ws' &&
+      matched same cs cs' &&
       matched aside_alike_b xs xs'
   end.
 (* Each conflict of [a] alike one of [b]: what met, and its sources as a

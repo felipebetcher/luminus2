@@ -208,3 +208,18 @@ A revision removes the entries it resolves.
     trial's frame reaches the frame as it reaches any group: the frame
     takes it in, and keeps it whether or not the trial is kept.
     `frame_untouched` reads the trial's own steps (`trials_step`).
+27. **A copy set aside compared in its lists' order** (TB1). `alike`
+    read the state's groups and tasks with their lists as sets, and what
+    a trial set aside with every list in the order told, and a trial
+    copies a group as it stands, so the order a layer was told in reached
+    the comparison. `alike` reads a copy as it reads the state's own
+    (`saved_alike`: `task_alike`, `kept_aside_alike`, `waiter_alike`).
+28. **A copy given back missed what was told around it** (FB1). What is
+    told around an open trial's frame reaches the frame and the groups the
+    trial holds, and a trial given back restored the copy it set aside,
+    which nothing told had reached: a group of it held two values of one
+    head with their parts apart. A group given back is told its own layer
+    again, facts and equations, as a kept layer is told into the group
+    around (`given_back`), so it meets what was told around it. No
+    program before told around an open trial's frame into a class that a
+    group inside the frame held more of.

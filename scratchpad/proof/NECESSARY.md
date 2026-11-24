@@ -117,6 +117,7 @@ run of `search/holes.sh`.
 | `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 173,552 |
 | `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
+| `reached_met` (`necessary/Classes.v`): every view of every state a run reaches is met, its values of one head having their parts in one class, where the view has not failed and the class met no conflict and holds one head over one number of parts; and every pair a meeting posted has its parts in one class | `one_head_parts_one_given_holds` | reached: its case for the tell is proved (`equated_meets`); that every other step keeps it rests on the search | `reached_met`, 88,920: every state, running and explaining, equation tasks running or not |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
 | `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 530; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
@@ -217,7 +218,7 @@ state the search reaches, which is where its engine findings came from.
   over one number of parts). It is proved from `reached_met`, open: every
   view of every state a run reaches is met, its values of one head having
   their parts in one class, and so is every pair a meeting posted. It
-  holds on 86,759 checks, every state of the search, equation tasks
+  holds on 88,920 checks, every state of the search, equation tasks
   running or not. Its case for the tell, `equated_meets`, is proved: the
   meeting keeps every view met, and `meeting_depth` lets every meeting it
   leads to run. What is left is that every other step keeps it.

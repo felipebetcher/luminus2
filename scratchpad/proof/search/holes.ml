@@ -684,6 +684,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
        attempt (check 60 hs (attempt (tell a (lst x) (check 50 hs (retn 0))) ret (fun _ -> retn 1))) ret (fun _ -> retn 2)))));
     (50, on (fun _ _ h -> head h ret));
     (60, on (fun a _ _ -> whole_value 8 (fun _ -> tell a (lst nat) (retn 0))))], Answers 2;
+  "FB1. FU2 with a class: the outer frame tells ?b = wrap(List(List(Nat))); an attempt inside the inner frame holds List(List(?r)) for ?b and waits; choice 50's trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?b = List(List(?q)) in the outer frame; the trial, stuck, is given back",
+  [ (10, fixed (try_ (giving 3 [] (fun hs -> let b = List.hd hs in
+       attempt (tell b (wrap (lst (lst nat))) (check 60 hs (attempt (check 50 hs (or_99 (holes 600 [] 1 (fun rs -> tell b (lst (lst (List.hd rs))) never))))
+                                                   ret (fun _ -> retn 1)))) ret (fun _ -> retn 2)))));
+    (50, on (fun _ _ h -> head h ret));
+    (60, on (fun b q _ -> whole_value 8 (fun _ -> tell b (lst (lst q)) (retn 0))))], Answers 2;
   "C1n. a default that tells with no attempt of its own: the engine's trial gives it up where it does not fit, Nat beside",
   [ (10, fixed (giving 1 [ 20; 50 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a nat)); (50, eq (fun a _ _ -> tell a bool))], Answers 3;
@@ -1398,12 +1404,18 @@ let reversed s =
            groups = List.rev_map (fun g -> { g with facts = List.rev g.facts; equations = List.rev g.equations; made = List.rev g.made;
                                                     posted = List.rev g.posted; frozen = List.rev g.frozen; heads_read = List.rev g.heads_read;
                                                     met_here = List.rev g.met_here; kept_makers = List.rev g.kept_makers }) s.groups }
-(* What a trial set aside, its lists read as multisets, as `fingerprint`
-   reads the state's own: `alike` compares set-aside copies as they are,
-   so this check reads them so to find a step that reads an order. *)
+(* What a trial set aside, read as `alike` reads it (`saved_alike`): its
+   lists as multisets, and in each group and task its own lists too. *)
+let sort_ms l = List.sort (fun a b -> compare (ms a) (ms b)) l
+let normal_group g =
+  { g with facts = sort_ms g.facts; equations = sort_ms g.equations; made = sort_ms g.made; posted = sort_ms g.posted;
+           frozen = sort_ms g.frozen; heads_read = sort_ms g.heads_read; met_here = sort_ms g.met_here;
+           kept_makers = sort_ms g.kept_makers }
+let normal_task t = { t with depends = sort_ms t.depends }
 let rec normal_saved (Saved (ts, gs, ws, cs, xs)) =
-  let sort l = List.sort (fun a b -> compare (ms a) (ms b)) l in
-  Saved (sort ts, sort gs, sort ws, sort cs, sort (List.map (fun (Aside (n, w)) -> Aside (n, normal_saved w)) xs))
+  Saved (sort_ms (List.map normal_task ts), sort_ms (List.map normal_group gs),
+         sort_ms (List.map (fun ((a, k), t) -> ((a, k), normal_task t)) ws), sort_ms cs,
+         sort_ms (List.map (fun (Aside (n, w)) -> Aside (n, normal_saved w)) xs))
 let normal_aside s = { s with aside = List.map (fun (Aside (n, w)) -> Aside (n, normal_saved w)) s.aside }
 (* An equation task is read by the two classes it joins (`holds_task`),
    which the fingerprint, reading tasks as bytes, does not: a step whose

@@ -465,10 +465,20 @@ Proof.
   rewrite !andb_true_iff, !same_path_eq, !same_spec. tauto.
 Qed.
 
+Lemma kept_aside_alike_b_iff h k : kept_aside_alike_b (@same) h k = true <-> kept_aside_alike h k.
+Proof. unfold kept_aside_alike_b, kept_aside_alike. rewrite !andb_true_iff, group_alike_b_iff, !same_list_iff. tauto. Qed.
+
+Lemma waiter_alike_b_iff e f : waiter_alike_b (@same) e f = true <-> waiter_alike e f.
+Proof. unfold waiter_alike_b, waiter_alike. rewrite andb_true_iff, same_spec, task_alike_b_iff. tauto. Qed.
+
 Lemma aside_alike_b_iff : forall a b, aside_alike_b (@same) a b = true <-> aside_alike a b.
 Proof.
   fix IH 1. intros [x [ts gs ws cs xs]] [y [ts' gs' ws' cs' xs']]. cbn [aside_alike_b].
-  rewrite !andb_true_iff, same_path_eq, !matched_same_iff, (matched_iff _ aside_alike).
+  rewrite !andb_true_iff, same_path_eq, !matched_same_iff.
+  rewrite (matched_iff _ task_alike) by (apply forall_all; intros; apply task_alike_b_iff).
+  rewrite (matched_iff _ kept_aside_alike) by (apply forall_all; intros; apply kept_aside_alike_b_iff).
+  rewrite (matched_iff _ waiter_alike) by (apply forall_all; intros; apply waiter_alike_b_iff).
+  rewrite (matched_iff _ aside_alike).
   2: exact ((fix go (l : list set_aside) : Forall (fun u => forall v, aside_alike_b (@same) u v = true <-> aside_alike u v) l :=
                match l with [] => Forall_nil _ | u :: l' => Forall_cons _ (IH u) (go l') end) xs).
   split.

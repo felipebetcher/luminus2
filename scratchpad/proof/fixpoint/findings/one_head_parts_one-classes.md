@@ -53,5 +53,5 @@ three premises in `g`'s view: `g` has not failed (`failed_at s g =
 false`); the class met no conflict (`marked s g (OfValue v) = false`);
 and every value of the class with a head has `v`'s head and as many
 parts. With them the statement holds on every state of the search,
-running and explaining: 66,169 checks. `one_head_parts_one_given`
+running and explaining: 67,618 checks. `one_head_parts_one_given`
 (`necessary/Classes.v`) states it so.

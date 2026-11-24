@@ -104,11 +104,21 @@ Definition group_alike_top (h k : group) : Prop :=
   | Some Failed => gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ main h = main k
   | _ => group_alike h k
   end.
-(* What a trial set aside, its lists read as multisets, as the state's
-   own are. *)
+(* A group set aside, as a trial gives it back: what `group_alike` reads,
+   with its layer's equations, holes made, posts and conflicts kept, each
+   as a set. *)
+Definition kept_aside_alike (h k : group) : Prop :=
+  group_alike h k /\ same_set (equations h) (equations k) /\ same_set (made h) (made k) /\
+  same_set (posted h) (posted k) /\ same_set (met_here h) (met_here k).
+(* A waiter set aside: its group and continuation, and its task alike. *)
+Definition waiter_alike (e f : waiter) : Prop := fst e = fst f /\ task_alike (snd e) (snd f).
+(* What a trial set aside, read as the state's own is: its lists as
+   multisets, each task, waiter and group alike, so the order a layer was
+   told in is nowhere in it. *)
 Inductive saved_alike : saved -> saved -> Prop :=
   | saved_alike_lists ts gs ws cs xs ts' gs' ws' cs' xs' :
-      Permutation ts ts' -> Permutation gs gs' -> Permutation ws ws' -> Permutation cs cs' ->
+      alike_lists task_alike ts ts' -> alike_lists kept_aside_alike gs gs' -> alike_lists waiter_alike ws ws' ->
+      Permutation cs cs' ->
       (exists ys, Permutation xs' ys /\ Forall2 aside_alike xs ys) ->
       saved_alike (Saved ts gs ws cs xs) (Saved ts' gs' ws' cs' xs')
 with aside_alike : set_aside -> set_aside -> Prop :=

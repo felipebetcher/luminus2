@@ -87,6 +87,16 @@ first step answers what the try comes to (`try_`). The programs:
   store around does not entail;
 - C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
   two decisions of one hole over parts, in the block and in an attempt;
+- TB1, TB2: a trial given back while its block, or the try around it,
+  posted an action that tells; the barrier opens the trial only once the
+  action has told, so its copy holds every meeting. TB1 sets aside a
+  group whose layer holds four equations (`../fixpoint/FINDINGS.md`,
+  cause 27);
+- FB1: FU2 with a class: while choice 50's trial waits, the try's barrier
+  freezes fact 8, and an action woken by it tells into a frame around the
+  trial's a value an attempt inside the trial's frame holds a head of;
+  the trial, stuck, is given back, and the copy meets what was told
+  (cause 28);
 - HM1: a value `wrap(v)`, which no head takes apart and which the
   language's equation computes to `v`, stands for conversion with
   computation; a class's values in a frame are `wrap(List(List(Nat)))`,
@@ -224,7 +234,7 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 66,900 states, and 47,749 pairs of steps checked to
+state is well formed: 67,352 states, and 48,071 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
@@ -239,7 +249,7 @@ premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
 (`../fixpoint/findings/one_head_parts_one-classes.md`). `reached_met`,
-its premise in `../necessary/Classes.v`, holds on every state: 86,759
+its premise in `../necessary/Classes.v`, holds on every state: 88,920
 checks. The one outside
 the set that does not hold, a group's own step coming undone beside
 another step, ends alike. 600 more random programs (`SEED=11
