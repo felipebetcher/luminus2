@@ -234,3 +234,25 @@ A revision removes the entries it resolves.
     around (`given_back`), so it meets what was told around it. No
     program before told around an open trial's frame into a class that a
     group inside the frame held more of.
+30. **The law of an equation stopped where the engine went on** (WQ1,
+    WQ2). A read at a barrier inside an equation's run (a fact read
+    whole, a settled value, the head of a class no head takes apart) is
+    answered by a freeze, and the run goes on; `runs_to` ended there
+    `Waiting`, so no clause bound what the run did after. An equation
+    that read such a head and then took two values as one by their
+    numbers was lawful, and its program ended two ways. `runs_to` reads
+    such a read by what the view froze (`frozen_on`), with the answer the
+    engine's `answered` gives (`barrier_answer`), and the `rises` clause
+    keeps what is frozen; the clause that one class does not refuse then
+    rules that equation out. "Not proved", which a barrier answers with
+    no record, is not given to an equation's run, which waits there
+    (`reads_open`). A freeze goes into the innermost group on the run's
+    line, the one a rejection fails, so it goes with a rejected run.
+31. **A fault read a failed group** (TH4). `TwoHeads` waits while an
+    equation of the class runs, and read every task for one, a task of a
+    failed group too, which runs no more and which `alike` does not
+    compare: two alike states, one with an equation left in a failed
+    attempt, faulted in one and not the other. An equation in a failed
+    group holds no fault back (`fault_now`), as a read in one reads
+    nothing. The search's pair check now asks of every two alike states
+    that they hold the same fault.

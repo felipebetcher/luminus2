@@ -1020,10 +1020,24 @@ Fixpoint equate (n : nat) (s : state) g (by0 : teller) (kept_from : option (list
   (* what a class that met a conflict of the equation takes in, it meets
      no more (`absorbed`) *)
   let absorbed h := marked_as s h is_unequal (OfValue a) || marked_as s h is_unequal (OfValue b) in
-  (* explaining, a tell the view holds already is kept for where it comes
-     from *)
+  (* a tell the view holds already: where [g]'s own layer joins the two
+     already, nothing, but that explaining keeps it for where it comes
+     from; else it is kept in [g]'s layer and meets the classes as that
+     layer joins them. So which groups run an equation follows what each
+     told, never which told first: a group runs what its own layer
+     joins, as it runs what its own layer posts *)
   if one_already && negb by_rule then
-    match mode_of s with Running => s | Explaining => add_equation s g (Equality a b (told_from by_) false) end else
+    let own := layer_equations s g in
+    if existsb (value_eqb b) (class_in own a) then
+      match mode_of s with Running => s | Explaining => add_equation s g (Equality a b (told_from by_) false) end
+    else
+      let s1 := add_equation s g (Equality a b (told_from by_) false) in
+      match n with
+      (* a meeting cut short goes to the language's equation, as below *)
+      | 0 => equation_task s1 g by_ a b
+      | S m => if absorbed g then s1 else meet m s1 g by_ (class_in own a) (class_in own b)
+      end
+  else
   match n with
   | 0 => equation_task s g by_ a b
   | S m =>
@@ -1562,13 +1576,37 @@ Definition read (s : state) (t : task) : option (prog * list source) :=
    ends comes to nothing. A run of it as a task reads the same, by
    threshold, and tells the same. *)
 Inductive equation_end := Accepts | Rejects | Waiting.
+(* What a barrier's freeze of [x] at [v] gives a read waiting on it: the
+   program it goes on with. A fact read whole reads [v], a settled value
+   reads [v] settled, a head of a class no head takes apart reads [v]. *)
+Definition barrier_answer (p : prog) (x : target) (v : value) : option prog :=
+  match p, x with
+  | WholeValue f k, OnFact f' => if fact_eqb f f' then Some (k v) else None
+  | SettledValue z k, OnHole z' => if hole_eqb z z' then Some (k (Some v)) else None
+  | HeadOf z k, OnHole z' => if hole_eqb z z' then Some (k v) else None
+  | _, _ => None
+  end.
+Definition barrier_target (p : prog) : option target :=
+  match p with WholeValue f _ => Some (OnFact f) | SettledValue z _ | HeadOf z _ => Some (OnHole z) | _ => None end.
+(* What [g]'s view froze of [x]: the innermost freeze of it on the chain. *)
+Fixpoint first_frozen (s : state) (ys : list (list nat)) (x : target) : option value :=
+  match ys with
+  | [] => None
+  | y :: rest => match match find_group s y with Some h => assoc target_eqb (frozen h) x | None => None end with
+                 | Some v => Some v
+                 | None => first_frozen s rest x
+                 end
+  end.
+Definition frozen_on (s : state) g (x : target) : option value := first_frozen s (chain s g) x.
 (* The run of an equation, as the engine steps it: each read through
    `read`, each question's rule run under it and returned from, with the
    questions open above (`asked`) and what each returns to (`above`);
    what it tells, makes and decides is recorded, a fact and a post go on;
-   it waits where a read waits, where a fact told of its own block is not
-   held yet (`fact_told`), at a read at a barrier, and where a verb would
-   open a task or a group (`opens_outside`). *)
+   a read at a barrier reads what the view froze, as the barrier answers
+   it (`barrier_answer`); it waits where a read waits and nothing is
+   frozen, where a fact told of its own block is not held yet
+   (`fact_told`), and where a verb would open a task or a group
+   (`opens_outside`). *)
 Inductive runs_to (s : state) g (b : block) :
   list (question * option value) -> list ((result -> prog) * list (question * option value)) ->
   prog -> list (value * value) -> list hole -> equation_end -> list (value * value) -> list hole -> Prop :=
@@ -1580,8 +1618,14 @@ Inductive runs_to (s : state) g (b : block) :
   | run_read asked above p p' from told made e t' m' :
       is_read p = true -> read s (Task p [] asked g [] b (Own b) []) = Some (p', from) ->
       runs_to s g b asked above p' told made e t' m' -> runs_to s g b asked above p told made e t' m'
+  | run_frozen asked above p x v p' told made e t' m' :
+      read s (Task p [] asked g [] b (Own b) []) = None -> barrier_target p = Some x -> frozen_on s g x = Some v ->
+      barrier_answer p x v = Some p' ->
+      runs_to s g b asked above p' told made e t' m' -> runs_to s g b asked above p told made e t' m'
   | run_read_waits asked above p told made :
-      is_read p = true -> read s (Task p [] asked g [] b (Own b) []) = None ->
+      (is_read p || match barrier_target p with Some _ => true | None => false end) = true ->
+      read s (Task p [] asked g [] b (Own b) []) = None ->
+      match barrier_target p with Some x => frozen_on s g x = None | None => True end ->
       runs_to s g b asked above p told made Waiting (rev told) (rev made)
   | run_tell asked above x v k told made e t' m' :
       runs_to s g b asked above k ((of_hole L x, v) :: told) made e t' m' -> runs_to s g b asked above (Tell x v k) told made e t' m'
@@ -1613,10 +1657,7 @@ Inductive runs_to (s : state) g (b : block) :
       runs_to s g b ((q, None) :: asked) ((k, asked) :: above) (rule L q) told made e t' m' ->
       runs_to s g b asked above (Ask q k) told made e t' m'
   | run_opens asked above p told made :
-      opens_outside asked p = true -> runs_to s g b asked above p told made Waiting (rev told) (rev made)
-  | run_at_barrier asked above p told made :
-      match p with SettledValue _ _ | WholeValue _ _ => True | _ => False end ->
-      runs_to s g b asked above p told made Waiting (rev told) (rev made).
+      opens_outside asked p = true -> runs_to s g b asked above p told made Waiting (rev told) (rev made).
 (* The equation of [a] and [b] in [g]'s view ends at [e], having told
    [told] and made [made]. *)
 Definition equation_ends (s : state) g (a b : value) (e : equation_end) (told : list (value * value)) (made : list hole) : Prop :=
@@ -1628,10 +1669,18 @@ Definition as_equalities (l : list (value * value)) : list equality := map (fun 
    classes it joins, that agrees with taking apart and only rises as the
    view grows. So an equation task is read by the two classes it joins:
    which members a meeting handed it no read sees. *)
+(* A value that is no hole. *)
+Definition is_value (v : value) : bool := match shape_of L v with IsHole _ => false | _ => true end.
 Definition equation_law : Prop :=
   forall s g a b,
-    (* the same end for any members of the two classes, either way round *)
+    (* the same end for any members of the two classes that are values,
+       either way round. A hole is a member only where the engine hands
+       one (`meet`: a class with a value that waits and no head meets its
+       least hole), and an equation with a hole member is that hole told
+       the other side: it reads nothing of the hole, so whether the
+       hole's class holds a value, an absence, is nowhere in it *)
     (forall a' b' e, same_class s g a a' = true -> same_class s g b b' = true ->
+       forallb is_value [a; b; a'; b'] = true ->
        ends_at s g a b e <-> ends_at s g b' a' e) /\
     (* what an accepted equation tells joins what the two classes alone
        decide: the closure it leaves is the same, but the holes it made *)
@@ -1645,9 +1694,11 @@ Definition equation_law : Prop :=
     (* agrees with taking apart *)
     (forall h ps qs, shape_of L a = HeadOver h ps -> shape_of L b = HeadOver h qs -> length ps = length qs ->
        (ends_at s g a b Accepts <-> forall p q, In (p, q) (combine ps qs) -> ends_at s g p q Accepts)) /\
-    (* rises: an end once reached goes_on as the view grows, where no class
-       of the view grown holds two heads (a read of a head waits there) *)
+    (* rises: an end once reached goes_on as the view grows and keeps what
+       it froze, where no class of the view grown holds two heads (a read
+       of a head waits there) *)
     (forall s2 e, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
+       (forall x v, frozen_on s g x = Some v -> frozen_on s2 g x = Some v) ->
        (forall x, length (heads_of s2 g x) <= 1) ->
        e <> Waiting -> ends_at s g a b e -> ends_at s2 g a b e) /\
     (* an equation of two values of one class does not refuse *)
@@ -1932,12 +1983,7 @@ Definition frozen_now (s : state) y (x : target) : option value :=
 Definition answered (s : state) y (x : target) (v : value) (t : task) : task :=
   let after := after_conflicts s y in
   if negb (within s (group_of t) y) then t else
-  match program t, x with
-  | WholeValue f k, OnFact f' => if fact_eqb f f' then reading s t (k v) after else t
-  | SettledValue z k, OnHole z' => if hole_eqb z z' then reading s t (k (Some v)) after else t
-  | HeadOf z k, OnHole z' => if hole_eqb z z' then reading s t (k v) after else t
-  | _, _ => t
-  end.
+  match barrier_answer (program t) x v with Some p => reading s t p after | None => t end.
 (* [y] freezes [x] at what it holds, and every reader inside [y] reads it. *)
 Definition freeze (s : state) (e : list nat * target) : state :=
   let '(y, x) := e in
@@ -1948,10 +1994,12 @@ Definition freeze (s : state) (e : list nat * target) : state :=
   | _, _ => s
   end.
 
-(* A settled read of a hole that leads to no value: "not proved". *)
+(* A settled read of a hole that leads to no value: "not proved". An
+   equation's run is not answered so: the answer leaves no record its law
+   could read (`runs_to`), and the run waits there. *)
 Definition reads_open (s : state) g (t : task) : bool :=
   match program t with
-  | SettledValue x _ => existsb (fun y => within s y g && negb (is_round s y) && made_around s y x
+  | SettledValue x _ => negb (in_equation (stack t)) && existsb (fun y => within s y g && negb (is_round s y) && made_around s y x
                                          && match settled_value s y x with Some _ => false | None => true end)
                                 (chain s (group_of t))
   | _ => false
@@ -2054,9 +2102,11 @@ Definition fault_now (s : state) : option fault :=
                        (flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
                         flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s)) in
       (* two heads the language took as one: none of the class's equations
-         still runs, which may yet refuse *)
+         still runs, which may yet refuse; one in a failed group runs no
+         more *)
       let settling g x := let members := class_of s g (of_hole L x) in
-                          existsb (fun t => match stack t with
+                          existsb (fun t => negb (failed_at s (group_of t)) &&
+                                            match stack t with
                                             | EquationOf a b _ _ :: _ => existsb (value_eqb a) members || existsb (value_eqb b) members
                                             | _ => false end) (tasks s) in
       match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))

@@ -28,7 +28,7 @@ open Engine
 (* ------------------------------------------------------------ values *)
 
 (* A value is a number for a term: an atom (a head with no parts; the
-   small ones are numbers too), a head over parts, a hole, and seven that
+   small ones are numbers too), a head over parts, a hole, and nine that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
    whose equation goes through a hole it makes; [loop(k)], which the
@@ -38,8 +38,10 @@ open Engine
    as one with a head over parts; [checked(k)], whose equation requires
    a question, which would open a check outside its run; and [asking(k)],
    whose equation asks a question, tells fact 5 and posts action 60, then
-   takes two of one parity as one. *)
-type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int | Asking of int
+   takes two of one parity as one; [whole(k,?h)], whose equation reads
+   ?h's head, which a barrier answers where ?h's class holds no head;
+   and [settled(?h)], whose equation reads ?h settled. *)
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int | Asking of int | Whole of int * int | Settled of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
 let intern t = match Hashtbl.find_opt terms t with
@@ -58,6 +60,8 @@ let thr xs = intern (Thr xs)
 let loop k = intern (Loop k)
 let checked k = intern (Checked k)
 let asking k = intern (Asking k)
+let whole k h = intern (Whole (k, h))
+let settled_of h = intern (Settled h)
 let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
@@ -82,6 +86,8 @@ let rec content v = match term v with
   | Loop k -> "(loop " ^ string_of_int k ^ ")"
   | Checked k -> "(checked " ^ string_of_int k ^ ")"
   | Asking k -> "(asking " ^ string_of_int k ^ ")"
+  | Whole (k, h) -> "(whole " ^ string_of_int k ^ " " ^ content h ^ ")"
+  | Settled h -> "(settled " ^ content h ^ ")"
   | Sel y -> "(sel " ^ content y ^ ")"
   | Wrap x -> "(wrap " ^ content x ^ ")"
 and datum_text w = let (c, args) = undatum w in
@@ -95,7 +101,7 @@ and hole_text = function
 
 let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
-  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ | Asking _ -> Other | Sel _ -> Waits
+  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ | Asking _ | Whole _ | Settled _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
@@ -142,6 +148,8 @@ let equation a b =
             MakeHole (datum 900 [ a; b ], fun n -> go (List.map (fun x -> (x, hv n)) (xs @ ys) @ rest))
         | Node (h, xs), Node (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
         | Checked _, Checked _ -> Require (datum 71 [], atom 0, go rest)
+        | Whole (_, h), Whole (_, _) -> HeadOf (as_hole h, fun _ -> go rest)
+        | Settled h, Settled _ -> SettledValue (as_hole h, fun _ -> go rest)
         | Asking n, Asking m ->
             Ask (datum 72 [], fun _ -> TellFact (5, atom 3, Post (datum 60 [], if (n + m) mod 2 = 0 then go rest else Ret (Refused (atom 1)))))
         | Loop _, Node (24, [ y ]) -> go ((a, y) :: rest)
@@ -541,6 +549,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "TH1. ?a told the atoms 20 and 21, one number, two heads, read by head: the fault TwoHeads",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Faults;
+  "TH4. ?x told 20 and 21 and read by head; beside it an attempt tells ?z = 20 and ?z = 21, whose equation is left in the attempt where a conflict of Nat and Bool fails it: the fault TwoHeads in every order",
+  [ (10, fixed (giving 1 [ 20; 27 ] (fun _ -> or_99 (holes 802 [] 2 (fun zs ->
+       checks [ 23 ] zs (tell (List.nth zs 1) nat (tell (List.nth zs 1) bool (retn 0))))))));
+    (20, on (fun a _ _ -> tell a (atom 20) (tell a (atom 21) (retn 0))));
+    (27, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (23, on (fun z _ _ -> tell z (atom 20) (tell z (atom 21) (retn 0))))], Faults;
   "TH2. the same, read by no rule: no fault, the block answers",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun _ -> retn 1)));
     (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Answers 1;
@@ -558,6 +572,14 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (try_ (made 0 [] (fun x -> attempt (tell x (asking 1) (tell x (asking 2) (retn 0)))
        (fun _ -> retn 1) (fun _ -> tell_fact 5 (atom 4) (retn 2))))));
     (72, fixed (retn 0)); (60, fixed (tell_fact 7 (atom 1) (retn 0)))], Answers 2;
+  "WQ1. ?a, ?b, ?c told whole(1,?h), whole(2,?h), whole(3,?h) and made one, ?h told next(3): each equation reads the head of ?h, which a barrier answers, then takes the two as one: 0",
+  [ (10, fixed (giving 4 [ 20; 21; 22; 24; 23 ] (fun _ -> retn 0)));
+    (20, four (fun a _ _ h -> tell a (whole 1 h) (retn 0))); (21, four (fun _ b _ h -> tell b (whole 2 h) (retn 0)));
+    (22, four (fun _ _ c h -> tell c (whole 3 h) (retn 0))); (24, four (fun _ _ _ h -> tell h (next (atom 3)) (retn 0)));
+    (23, four (fun a b c _ -> tell a b (tell b c (retn 0))))], Answers 0;
+  "WQ2. ?a told settled(?b) and settled(?c): the equation reads ?b settled, which nothing tells; a barrier says \"not proved\" to no equation's run, which waits there: refused as stuck",
+  [ (10, fixed (giving 3 [ 20; 21 ] (fun _ -> retn 0)));
+    (20, eq (fun a b _ -> tell a (settled_of b))); (21, eq (fun a _ c -> tell a (settled_of c)))], Refuses;
   "LP1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
   [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
     (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
@@ -1770,6 +1792,10 @@ let () = checks_of_a_state_hook := checks_of_a_state
    loses its first task, which no run of the other state loses. *)
 let alike_pairs = tally "alike_steps_alike (pairs of states reached)"
 let alike_case kind = "alike_steps_alike (pairs of states reached) " ^ kind
+(* Two alike states a run reaches hold the same fault, or none
+   (`alike_faults_alike`, `../necessary/AlikeAssembly.v`): what the tell
+   track's cases take as `fault_free s2`, and the fault's case. *)
+let alike_faults = tally "alike states fault alike (pairs of states reached)"
 let check_alike_pairs () =
   let both a b = alike_b language same a b && alike_b language same b a in
   (* what `alike` compares exactly: of each group outside a failed one,
@@ -1845,9 +1871,16 @@ let check_alike_pairs () =
         | [] | [ _ ] -> ()
         | ks ->
             let stepped = List.map (fun k -> let (s, _, _) = Hashtbl.find graph k in (k, s, steps_of s)) ks in
+            let faults = List.map (fun (k, s, _) -> (k, fault_now language s)) stepped in
             List.iter (fun (k2, s2, _) ->
                 let later = reach k2 in
                 List.iter (fun (k1, s1, ends) ->
+                    if k1 <> k2 then
+                      note alike_faults (List.assoc k1 faults = List.assoc k2 faults) (fun () ->
+                          Printf.printf "  reached, %s:\n" (match List.assoc k1 faults with Some f -> fault_text f | None -> "no fault");
+                          show_state s1;
+                          Printf.printf "  reached, alike, %s:\n" (match List.assoc k2 faults with Some f -> fault_text f | None -> "no fault");
+                          show_state s2);
                     if k1 <> k2 then begin
                       let missed = List.filter (fun (_, c', _) -> not (Hashtbl.mem later c')) ends in
                       (* a pair said to break is compared itself first *)

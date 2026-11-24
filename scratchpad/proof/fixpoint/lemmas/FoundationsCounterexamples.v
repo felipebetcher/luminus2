@@ -78,11 +78,15 @@ Proof.
   { intros s g by_ a b H; unfold equation_task; destruct (oriented L a b);
       destruct (_ || _); [exact H|]. cbn; now apply Ed. }
   induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
-  - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [destruct (mode_of s); [exact H|now apply Ed]|]. now apply Eq.
+  - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [|now apply Eq].
+    destruct (existsb _ _); [destruct (mode_of s); [exact H|now apply Ed]|]. apply Eq, Ed, H.
   - intros s g by_ c1 c2 H; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2)); first [now apply Eq | exact H].
   - intros; cbn [meet_one]; now apply Eq.
-  - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [destruct (mode_of s); [exact H|now apply Ed]|].
+  - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _).
+    { destruct (existsb _ _); [destruct (mode_of s); [exact H|now apply Ed]|].
+      assert (H2 : groups (add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) false)) = []) by now apply Ed.
+      destruct (_ || _); [exact H2|]. apply IHm; exact H2. }
     assert (H1 : groups (add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) br)) = []) by now apply Ed.
     unfold outside_in; rewrite H1; cbn [fold_left flat_map filter seq length app]. destruct (_ || _); [exact H1|]. now apply IHm.
   - intros s g by_ c1 c2 H; cbn [meet].
