@@ -368,6 +368,7 @@ impl Value for Gathered {
 
 impl luminus_rules::Fact for Gathered {
     type Holds = Code;
+    type Read = luminus_rules::ReadWhole;
 }
 
 impl<W: ?Sized> luminus_rules::Union<W> for Gathered {

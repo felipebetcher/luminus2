@@ -685,7 +685,8 @@ fn carried_by<'w, 'b>(
         let Some(type_) = checker.type_of(asked.context(), depth - 1 - level) else {
             return Err(at.fault(world, Wrong::Malformed));
         };
-        let hold = luminus_checker::held_where_it_runs(asked, type_, checker).await?;
+        let runs = (type_, luminus_checker::Standing::Runs);
+        let hold = luminus_checker::held_at(asked, runs, checker).await?;
         if matches!(
             hold,
             luminus_checker::Hold::Linear | luminus_checker::Hold::Tracked

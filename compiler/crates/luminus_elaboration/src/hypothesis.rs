@@ -28,7 +28,7 @@
 //! for each candidate tried, the check of one term.
 
 use luminus_checker::{
-    Global, Node, Reader, Scope, Solution, Value as CheckerValue, Wrong, value_at,
+    Fielded, Global, Node, Reader, Scope, Solution, Value as CheckerValue, Wrong, fielded, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, attempt, fill, indices,
@@ -150,13 +150,14 @@ pub(crate) fn in_scope<'w, 'b>(
             if reader.is_proposition(type_).await.map_err(fault)? {
                 found = found.with((term, type_), world);
             }
+            // A record is a `type` of one constructor and no index, met once
+            // on a path; which fields it has is the checker's (`fielded`).
             let head = reader.weak_head(type_).await.map_err(fault)?;
-            let (former, count) = match reader.store().node(head) {
+            let former = match reader.store().node(head) {
                 Node::Rigid {
                     global, arguments, ..
                 } => {
-                    let &[constructor] = checker.source(global.source).constructors(global.member)
-                    else {
+                    let &[_] = checker.source(global.source).constructors(global.member) else {
                         continue;
                     };
                     let declared = reader.declaration(global).await.map_err(fault)?;
@@ -168,19 +169,17 @@ pub(crate) fn in_scope<'w, 'b>(
                     {
                         continue;
                     }
-                    let constructor = Global {
-                        source: global.source,
-                        member: constructor,
-                    };
-                    let Some(count) = reader.record_fields(constructor).await.map_err(fault)?
-                    else {
-                        continue;
-                    };
-                    (Some(global), count)
+                    Some(global)
                 }
-                Node::TupleType(closure) => (None, reader.binders(closure)),
+                Node::TupleType(_) => None,
                 _ => continue,
             };
+            let asked = checker.asked_at(hole.scope, term);
+            let value = value_at(asked, term, checker).await?;
+            let Fielded::Fields(fields) = fielded(asked, (value, type_), checker).await? else {
+                continue;
+            };
+            let count = fields.names(checker).count();
             let path = match former {
                 Some(former) => path.with(former, world),
                 None => path,

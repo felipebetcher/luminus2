@@ -23,8 +23,9 @@ What a feature is written against, and all it sees of the engine:
   shape is, the value of a hole, and the order of values by what they
   hold, which decides the value a hole is settled at: a language declares
   one with `equation`)
-  and `Fact` (what it holds, and where it is read
-  whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
+  and `Fact` (what it holds, and how it is read, in its type: as it is
+  told, `ReadAsTold`, or whole, `ReadWhole`, from the value it starts
+  from). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins, when it is final and whether it holds a hole, given the
   language's shared state: a fact's value may be a handle to what is
   interned there by its content.
@@ -37,8 +38,14 @@ What a feature is written against, and all it sees of the engine:
   (which of several holes lead to a value now, read in one step, for the
   unifier alone, which tells only what every later filling keeps), `hole` (made with what its maker
   says it is, its description, which `description` reads, and which
-  lives and dies with the hole), `at_least`, `final_value`,
-  `settled_value` (the value a hole is settled at, the same in every
+  lives and dies with the hole), `at_least`, `final_value` and
+  `whole_value` (the reads of a block's fact, named by `owned` as a
+  `BlockFact` typed by its kind: a threshold, the final value of a fact
+  read as it is told, and the value of a fact read whole, which reads
+  that nothing more is told, so it takes what acts), `lead` (the value that leads a hole's class, the
+  first told, which follows the order: read only as a type the language
+  declares a lead, `Leads`, which gives no form, so no term is written
+  from it), `settled_value` (the value a hole is settled at, the same in every
   order, or none where nothing is left to give it one: it takes what
   acts; it, `as_they_are` and `any_filled` name a `Hole`, a cell that is
   one, so none waits on a name), `every_value` (runs a body once for
@@ -51,8 +58,8 @@ What a feature is written against, and all it sees of the engine:
   `Question::order`), and `Tells`, the capability to tell one kind of
   fact. `hole`, `fill` and `attempt` take what acts, `Acting`, which the
   engine makes only for the function of an action (`perform`) and the
-  try of a block's question: a question's function, given none, cannot
-  act, and the verbs that act hold it, so `handed` builds none of them.
+  try of a block's question, which it hands the try's body: a question's
+  function, given none, cannot act, and the verbs that act hold it, so `handed` builds none of them.
   `Acting::raw`, behind the feature `raw`, is for the machine's tests,
   whose raw rules act as `Machine.v` lets any task. `under` and `attempt` take a call and bracket it
   with the engine's verbs, in a frame of their own.

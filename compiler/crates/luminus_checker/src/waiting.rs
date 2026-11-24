@@ -40,7 +40,7 @@ use std::cell::RefCell;
 
 use luminus_rules::{
     Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive,
-    final_value, waits,
+    final_value, lead, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept};
 
@@ -150,6 +150,13 @@ impl World<'_> {
 /// waits, so another run on the thread works on the top of `READS`.
 impl luminus_rules::Runs for World<'_> {
     type State = Computing;
+    /// Each step of evaluation spends one: a node evaluated, a head
+    /// opened, besides the work a rule says it does; how a rule is cut
+    /// into calls spends nothing.
+    const SPENDS: luminus_rules::Spends = luminus_rules::Spends::Work;
+    /// About twice the most a run spends that ends within it over the
+    /// measure (2.3 million, one block; every other under 71,000).
+    const FUEL: u64 = 1 << 22;
 
     fn kept(&self) -> &Kept {
         &self.kept
@@ -200,12 +207,12 @@ std::thread_local! {
 }
 
 std::thread_local! {
-    /// The most waiting calls the run of one rule began on this thread
+    /// The most fuel the run of one rule spent on this thread
     /// since the measure last read it: no rule reads it.
     static MOST_SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// The most waiting calls the run of one rule began since the last call,
+/// The most fuel the run of one rule spent since the last call,
 /// for the measure (`measure.rs`).
 pub(crate) fn most_fuel_spent() -> u64 {
     MOST_SPENT.with(|most| most.replace(0))
@@ -353,19 +360,12 @@ pub(crate) fn answer_of<'w, 'b>(
         // What a hole was told, at the end of its bindings
         // (`holes.rs`, `Solution`).
         Wanted::Hole(cell) => {
-            final_value::<crate::holes::Solved>(luminus_rules::FactRef::Made(cell))
-                .await
-                .id()
+            let hole = cell.hole().ok_or(Refusal::Reason(Reason::NoEntry))?;
+            lead::<crate::holes::Lead>(hole).await.id()
         }
         Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
-        Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))
-            .await
-            .id(),
-        Wanted::Actions => {
-            final_value::<crate::features::actions::StatedActs>(world.actions_stated_fact())
-                .await
-                .id()
-        }
+        Wanted::Member(fact) => final_value(world.member_fact(fact)).await.id(),
+        Wanted::Actions => final_value(world.actions_stated_fact()).await.id(),
         // What the renamer wrote is kept where it writes it, and is never
         // asked.
         Wanted::Renaming(_) => return Err(Refusal::Reason(Reason::NoEntry)),
@@ -395,7 +395,10 @@ where
     let gave = match drive(
         &kept,
         carried,
-        <World<'_> as luminus_rules::Runs>::FUEL,
+        luminus_rules::Fuel {
+            left: <World<'_> as luminus_rules::Runs>::FUEL,
+            spends: <World<'_> as luminus_rules::Runs>::SPENDS,
+        },
         begin,
     ) {
         Driven::Done(result, _, _) => result.ok(),

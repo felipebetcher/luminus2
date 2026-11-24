@@ -53,6 +53,18 @@ impl Value for u64 {
     }
 }
 
+/// What a hole's class is read as at its lead (`lead`): the value told
+/// first, which follows the order of the steps. A language declares it of
+/// a type of its own whose form no reader of the language's rules sees,
+/// only what reads it at its weak head, so a lead decides no term written
+/// and no branch.
+pub trait Leads: Value {}
+
+/// A raw language, as the machine's tests write one after Machine.v, reads
+/// a hole's lead as its word.
+#[cfg(feature = "raw")]
+impl Leads for u32 {}
+
 /// A value whose word is 32 bits: a half of a pair. Its type says so
 /// once, here, and is a `Value` by it; a value of a wider word, a `Cell`,
 /// a `u64` or a pair, is no half, so a pair of it does not compile.
@@ -234,8 +246,8 @@ pub enum Reason {
     LaterStage = 5,
     /// An answer its question does not admit.
     NotAdmitted = 6,
-    /// The run of its rule began more waiting calls than its fuel: a
-    /// limit, which only refuses.
+    /// The run of its rule spent past its fuel: a limit, which only
+    /// refuses.
     Spent = 7,
 }
 

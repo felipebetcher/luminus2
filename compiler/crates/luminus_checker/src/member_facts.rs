@@ -23,9 +23,7 @@
 //!
 //! Time: O(1) for each read, besides the wait.
 
-use luminus_rules::{
-    Fact, FactRef, Join, Once, Refusal, Value, ValueId, final_value, owned, waits,
-};
+use luminus_rules::{Fact, Join, Once, Refusal, Value, ValueId, final_value, owned, waits};
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member};
 
@@ -118,7 +116,7 @@ pub(crate) enum Reading {
 
 impl World<'_> {
     /// The fact `fact` of the block in work.
-    pub(crate) fn member_fact(&self, fact: MemberFact) -> FactRef {
+    pub(crate) fn member_fact(&self, fact: MemberFact) -> luminus_rules::BlockFact<MemberFact> {
         owned(ElaborateBlock(self.order), fact)
     }
 

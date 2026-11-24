@@ -16,9 +16,8 @@
 //!   it. The question of the value's hole has the elaborator write it
 //!   (`Give`) once the checker has answered: the value, or the variable
 //!   itself where the binding gives a new value, by the rule of the
-//!   binding (`luminus_checker::binding_gives`). A value checked at two
-//!   standings gives one answer, as the rule reads only what the value
-//!   runs; two that differed would be a conflict at the binding.
+//!   binding (`luminus_checker::binding_gives`), which reads only what the
+//!   value runs.
 //! - **A hole that stands for a node** is made by `made`, which posts
 //!   `Elaborate` of it: so its node is read once, by the function of its
 //!   form (`forms`), which writes one layer and fills the hole with it.
@@ -30,9 +29,9 @@
 //!     the variables of its scope in order; anywhere else is a fault of
 //!     the elaborator. The question waits until the node's `Elaborate`
 //!     fills the hole, and asks the checker's question of the term written
-//!     there, as it was asked: where the term stands, whether it is its
-//!     member's whole body and what it uses are properties of where it is
-//!     asked, which the question carries and the hole does not. A refusal
+//!     there, as it was asked: whether the term is its member's whole body
+//!     and what it uses are properties of where it is asked, which the
+//!     question carries and the hole does not. A refusal
 //!     is placed at the node. Where no type is asked, the type found is
 //!     required to fit the hole's type: a hole only ever inferred, as a
 //!     callee, is pruned as any other, and a prune reads its type.
@@ -41,22 +40,28 @@
 //!     wait on its value, which unification may need its type to find.
 //!     What the source leaves out is a binder a call leaves out or a `_`
 //!     written where a value goes, which the language finds alike
-//!     (`Stands::LeftOut`). It is refused where it is held at a class that
-//!     runs, as the checker holds a value of its type where it is asked
-//!     (`held_where_asked`): a written binder that runs is never left out,
-//!     nor is a value of the program written `_` (LUS2021), and a token is
-//!     found by the search for tokens.
+//!     (`Stands::LeftOut`).
+//! - **The count of a hole** (`Count` of its mention) is asked where the
+//!   hole stands, once its typing holds. A hole that stands for a node is
+//!   counted through the term written there, at the same standing, and a
+//!   refusal is placed at the node, as is each use the count answers that
+//!   no hole inside it placed: a fault found around it, as a path used
+//!   twice where its scope closes, names the node of the use. What the source leaves out is refused
+//!   where it is held at a class that runs, as the checker holds a value
+//!   of its type where it stands (`held_at`): a written binder that runs
+//!   is never left out, nor is a value of the program written `_`
+//!   (LUS2021), and a token is found by the search for tokens.
 //!
 //! Time: O(the scope of the hole) for each question, besides what the
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Comparison, EntriesWrong, Hold, Infer, Scope, Solution, Source, Standing, Typed,
-    Wrong, held_where_asked, typed_alone, value_at,
+    Asked, Check, Comparison, Count, CountAsked, EntriesWrong, Hold, Infer, Lead, Scope, Solution,
+    Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Cell, FactRef, Refusal, Value as RuleValue, ValueId, ask, description, fill,
-    final_value, hole, post, require, waits,
+    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, description, fill, hole, lead,
+    post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
@@ -569,6 +574,24 @@ pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Hole {
     *world.described.get(described)
 }
 
+/// The solution of `cell`, described `entry`, a hole its rule alone
+/// decides, once told: its class holds the one value its rule tells, since
+/// no other step tells it (`Stands::decided_by_its_rule`), so what it leads
+/// with is what it is settled at, in every order. None for a hole of any
+/// other standing, whose form only its settled value gives.
+#[waits]
+pub(crate) fn decided_solution<'w, 'b>(
+    (cell, entry): (Cell, Hole),
+    world: &'w Elaborating<'b>,
+) -> Option<Solution> {
+    let hole = cell.hole()?;
+    if !entry.stands.decided_by_its_rule() {
+        return None;
+    }
+    let lead: Lead = lead(hole).await;
+    Some(lead.decided(&world.world))
+}
+
 #[waits]
 pub(crate) fn infer_hole<'w, 'b>(
     question: Infer,
@@ -592,6 +615,57 @@ pub(crate) fn check_hole<'w, 'b>(
 #[waits]
 fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed, Refusal> {
     let checker = &world.world;
+    let Read {
+        cell,
+        entry,
+        read,
+        type_,
+    } = hole_read(asked, world).await?;
+    if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
+        let fits = (asked.context(), type_, expected, Comparison::Fits);
+        require(checker.converts(asked, fits), &[], ()).await;
+        // What the source leaves out, asked for at a type, is decided where
+        // its type is a goal (`decided.rs`), else takes a hypothesis where it
+        // is a proposition (`hypothesis.rs`).
+        if let Stands::LeftOut { .. } | Stands::Case { .. } = entry.stands {
+            post(crate::decided::Decide(cell)).await;
+            post(crate::hypothesis::FromHypothesis(cell)).await;
+        }
+    }
+    let answered = match node_of(entry) {
+        Some(place) => written_typed((asked, read), (cell, entry, place, type_), world).await?,
+        None => alone_typed(asked, (entry, type_), world).await?,
+    };
+    // The value of a binding: what the binding gives its name follows from
+    // its answer, by the language's rule, and the elaborator writes it.
+    if let Some(gives) = entry.gives
+        && let Hole {
+            stands: Stands::Binding { mark, .. },
+            ..
+        } = crate::holes::entry(gives, world).await
+    {
+        let given = luminus_checker::binding_gives(checker, answered, mark);
+        let giving = (gives, cell, given, asked.member());
+        post(Give(world.givings.intern(giving))).await;
+    }
+    Ok(answered)
+}
+
+/// The hole a question of a term that is a hole asks of, as the hole's
+/// question reads it: the hole, its description, the question it reads a
+/// node's term with, and the value of its type where it has one.
+#[derive(Clone, Copy)]
+struct Read {
+    cell: Cell,
+    entry: Hole,
+    read: Asked,
+    type_: Option<luminus_checker::Value>,
+}
+
+/// How `asked`, a question of a term that is a hole, reads the hole.
+#[waits]
+fn hole_read<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Read, Refusal> {
+    let checker = &world.world;
     let Some((cell, entry, type_term, placed)) = mention(asked, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
@@ -614,49 +688,63 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         }
         None => None,
     };
-    if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
-        let fits = (asked.context(), type_, expected, Comparison::Fits);
-        require(checker.converts(asked, fits), &[], ()).await;
-        // What the source leaves out, asked for at a type, is decided where
-        // its type is a goal (`decided.rs`), else takes a hypothesis where it
-        // is a proposition (`hypothesis.rs`).
-        if let Stands::LeftOut { .. } | Stands::Case { .. } = entry.stands {
-            post(crate::decided::Decide(cell)).await;
-            post(crate::hypothesis::FromHypothesis(cell)).await;
-        }
-    }
-    let answered = match node_of(entry) {
-        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
-        None => alone_typed(asked, (entry, type_), world).await?,
-    };
-    // The value of a binding: what the binding gives its name follows from
-    // its answer, by the language's rule, and the elaborator writes it.
-    if let Some(gives) = entry.gives
-        && let Hole {
-            stands: Stands::Binding { mark, .. },
-            ..
-        } = crate::holes::entry(gives, world).await
-    {
-        let given = luminus_checker::binding_gives(checker, answered, mark);
-        let giving = (gives, cell, given, asked.member());
-        post(Give(world.givings.intern(giving))).await;
-    }
-    Ok(answered)
+    Ok(Read {
+        cell,
+        entry,
+        read,
+        type_,
+    })
 }
 
-/// What `asked` of the hole `cell`, which stands for the node at `place`,
-/// of the type `type_`, answers: what the term written there answers,
-/// asked as `asked` is.
+/// What the count of uses asks of a term that is a hole (`Count`): of a
+/// hole that stands for a node, the count of the term written there, at
+/// the same standing, whose fault is placed at the node, and each use in
+/// it placed there too, for a fault the count finds around it; any other hole
+/// uses nothing, and what the source leaves out is held where nothing
+/// runs (`left_out_held`).
 #[waits]
-fn written_typed<'w, 'b>(
-    (asked, read): (Asked, Asked),
-    (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
+pub(crate) fn count_hole<'w, 'b>(
+    question: Count,
     world: &'w Elaborating<'b>,
-) -> Result<Typed, Refusal> {
+) -> Result<Uses, Refusal> {
     let checker = &world.world;
-    // The term written there reads in the hole's scope, which `read` is:
-    // the question's context where the hole stands in place.
-    let Solution::Scoped(term, _) = checker.solution(final_value(FactRef::Made(cell)).await) else {
+    let CountAsked {
+        typing,
+        typed,
+        standing,
+    } = checker.count_asked(question);
+    if standing == Standing::Erased {
+        return Ok(Uses::default());
+    }
+    let asked = checker.typing_asked(typing);
+    let Read {
+        cell,
+        entry,
+        read,
+        type_,
+    } = hole_read(asked, world).await?;
+    let Some(place) = node_of(entry) else {
+        left_out_held(asked, (entry, typed, standing), world).await?;
+        return Ok(Uses::default());
+    };
+    let written = written_question((asked, read), (cell, entry, type_), world).await?;
+    // The hole's typing answered what the term written there answers.
+    let uses = ask(checker.count(written, typed, standing))
+        .await
+        .map_err(|refused| checker.placed_at_node(refused, place))?;
+    Ok(checker.placed_uses(uses, place))
+}
+
+/// The question of the term written for the hole `cell`, of the type
+/// `type_`, asked as `asked` is, read as `read` says: in the hole's scope.
+#[waits]
+fn written_question<'w, 'b>(
+    (asked, read): (Asked, Asked),
+    (cell, entry, type_): (Cell, Hole, Option<luminus_checker::Value>),
+    world: &'w Elaborating<'b>,
+) -> Result<TypingQuestion, Refusal> {
+    let checker = &world.world;
+    let Some(Solution::Scoped(term, _)) = decided_solution((cell, entry), world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = read.of_term(term, Source::Written);
@@ -668,10 +756,25 @@ fn written_typed<'w, 'b>(
         (None, Form::Tuple { .. } | Form::Function { .. }) => type_,
         (expected, _) => expected,
     };
-    let answered = match expected {
-        Some(expected) => ask(checker.check(at.expecting(Some(expected)))).await,
-        None => ask(checker.infer(at)).await,
-    };
+    Ok(match expected {
+        Some(expected) => checker.check(at.expecting(Some(expected))).into(),
+        None => checker.infer(at).into(),
+    })
+}
+
+/// What `asked` of the hole `cell`, which stands for the node at `place`,
+/// of the type `type_`, answers: what the term written there answers,
+/// asked as `asked` is.
+#[waits]
+fn written_typed<'w, 'b>(
+    (asked, read): (Asked, Asked),
+    (cell, entry, place, type_): (Cell, Hole, SourcePlace, Option<luminus_checker::Value>),
+    world: &'w Elaborating<'b>,
+) -> Result<Typed, Refusal> {
+    let checker = &world.world;
+    let written = written_question((asked, read), (cell, entry, type_), world).await?;
+    let expected = checker.typing_asked(written).expected();
+    let answered = luminus_checker::typed(written).await;
     let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;
     // Where no type is asked, the type found fits the hole's type, which a
     // prune of the hole reads.
@@ -719,34 +822,47 @@ fn alone_typed<'w, 'b>(
             value_at(asked.of_term(sort, Source::Written), sort, checker).await?
         }
     };
-    // What is left out is held where nothing runs: a written binder that
-    // runs is never left out, nor is a value of the program written `_`;
-    // and a token left out is found by the search for tokens alone.
-    if let Stands::LeftOut {
+    typed_alone(asked, type_, checker).await
+}
+
+/// What is left out, described `entry`, whose typing answered `typed`, is held where
+/// nothing runs, its count asked where it stands at `standing`, where
+/// something is counted: a written binder that runs is never left out,
+/// nor is a value of the program written `_`; and a token left out is
+/// found by the search for tokens alone.
+#[waits]
+fn left_out_held<'w, 'b>(
+    asked: Asked,
+    (entry, typed, standing): (Hole, Typed, Standing),
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let Stands::LeftOut {
         statement,
         node,
         left,
     } = entry.stands
-    {
-        let hold = match asked.standing() {
-            Standing::Erased => Hold::Ghost,
-            Standing::Runs | Standing::Tracked => held_where_asked(asked, type_, checker).await?,
-        };
-        let wrong = match (hold, left) {
-            (Hold::Ghost, _) => None,
-            (_, Left::Key { .. }) => None,
-            (Hold::Free | Hold::Linear, Left::Binder { .. }) => {
-                Some(Wrong::Entries(EntriesWrong::Count))
-            }
-            (Hold::Free | Hold::Linear, Left::Hole) => Some(Wrong::HoleWhereItRuns),
-            (Hold::Tracked, _) => Some(Wrong::Unwritten("a token left out")),
-        };
-        if let Some(wrong) = wrong {
-            let place = place_of(statement, node);
-            return Err(checker.node_fault(asked.member(), place, wrong));
+    else {
+        return Ok(());
+    };
+    let type_ = checker.type_found(typed);
+    let hold = held_at(asked, (type_, standing), checker).await?;
+    let wrong = match (hold, left) {
+        (Hold::Ghost, _) => None,
+        (_, Left::Key { .. }) => None,
+        (Hold::Free | Hold::Linear, Left::Binder { .. }) => {
+            Some(Wrong::Entries(EntriesWrong::Count))
         }
+        (Hold::Free | Hold::Linear, Left::Hole) => Some(Wrong::HoleWhereItRuns),
+        (Hold::Tracked, _) => Some(Wrong::Unwritten("a token left out")),
+    };
+    match wrong {
+        Some(wrong) => {
+            let place = place_of(statement, node);
+            Err(checker.node_fault(asked.member(), place, wrong))
+        }
+        None => Ok(()),
     }
-    typed_alone(asked, type_, checker).await
 }
 
 /// What the hole `asked`'s term mentions is, the mention of its type hole

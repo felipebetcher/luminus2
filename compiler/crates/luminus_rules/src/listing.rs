@@ -44,13 +44,13 @@ use luminus_structures::{Id, Map, Slots};
 
 use crate::declared::{
     Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, OrderOfRuns, Performed,
-    Question, ReadsAbsence, Shape, Union, Unowned, ViewBinding,
+    Question, ReadAsTold, ReadWhole, ReadsAbsence, Shape, Union, Unowned, ViewBinding,
 };
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
 use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
 use crate::values::{Answer, Cell, Refusal, Value, ValueId};
-use crate::verbs::{Absence, Acting, Asked, Asking, Reply, Rule, Uses, Verb};
+use crate::verbs::{Absence, Acting, Asked, Asking, FactRef, Reply, Rule, Uses, Verb};
 use luminus_structures::Kept;
 
 /// What a rule did when resumed.
@@ -167,8 +167,9 @@ pub struct ByFact<Q, B, Fa: Fact> {
     yes: fn(Fa::Holds) -> bool,
 }
 
-/// A guard on the final answer of the fact `fact` names, by the test `yes`.
-pub fn by_fact<Q, B: Question, Fa: Fact>(
+/// A guard on the final answer of the fact `fact` names, by the test `yes`:
+/// a fact read as it is told, as a guard does not act.
+pub fn by_fact<Q, B: Question, Fa: Fact<Read = ReadAsTold>>(
     fact: fn(Q) -> (B, Fa),
     yes: fn(Fa::Holds) -> bool,
 ) -> ByFact<Q, B, Fa> {
@@ -190,7 +191,7 @@ impl<Q: 'static, B: Question, Fa: Fact> Guard<Q> for ByFact<Q, B, Fa> {
     fn start(&self, question: Q) -> Reading<Fa::Holds> {
         let (block, form) = (self.fact)(question);
         Reading {
-            verb: Verb::Ask(Asking::Final(owned(block, form))),
+            verb: Verb::Ask(Asking::Final(FactRef::Owned(owned(block, form).owned()))),
             sent: false,
             yes: self.yes,
         }
@@ -568,7 +569,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn block<
         Q: Question<Owner = Unowned>,
         C: Listed<'w, Q::Answer> + Frame,
-        F: Fn(Q, &'w W) -> C + Clone + 'w,
+        F: Fn(Q, Acting, &'w W) -> C + Clone + 'w,
     >(
         self,
         body: F,
@@ -794,26 +795,29 @@ impl<'w, A: Action, W: 'w, C, F: Fn(A, Absence, &'w W) -> C> Fn<(Performed<A>, &
 }
 
 /// The rule of a block's question as a rule calls it: its body `F`, run in
-/// the block's try. A type of its own for the reason `Performs` is.
+/// the block's try with what acts there, which reads the block's facts
+/// read whole (`whole_value`). A type of its own for the reason `Performs`
+/// is.
 #[derive(Clone, Copy)]
 pub struct Tries<F>(F);
 
-impl<'w, Q: Question, W: 'w, C, F: Fn(Q, &'w W) -> C> FnOnce<(Q, &'w W)> for Tries<F> {
+impl<'w, Q: Question, W: 'w, C, F: Fn(Q, Acting, &'w W) -> C> FnOnce<(Q, &'w W)> for Tries<F> {
     type Output = Attempt<C, Q::Answer>;
     extern "rust-call" fn call_once(self, (question, world): (Q, &'w W)) -> Self::Output {
-        attempt_in(Acting::given(), question.order(), (self.0)(question, world))
+        self.call((question, world))
     }
 }
 
-impl<'w, Q: Question, W: 'w, C, F: Fn(Q, &'w W) -> C> FnMut<(Q, &'w W)> for Tries<F> {
+impl<'w, Q: Question, W: 'w, C, F: Fn(Q, Acting, &'w W) -> C> FnMut<(Q, &'w W)> for Tries<F> {
     extern "rust-call" fn call_mut(&mut self, (question, world): (Q, &'w W)) -> Self::Output {
-        attempt_in(Acting::given(), question.order(), (self.0)(question, world))
+        self.call((question, world))
     }
 }
 
-impl<'w, Q: Question, W: 'w, C, F: Fn(Q, &'w W) -> C> Fn<(Q, &'w W)> for Tries<F> {
+impl<'w, Q: Question, W: 'w, C, F: Fn(Q, Acting, &'w W) -> C> Fn<(Q, &'w W)> for Tries<F> {
     extern "rust-call" fn call(&self, (question, world): (Q, &'w W)) -> Self::Output {
-        attempt_in(Acting::given(), question.order(), (self.0)(question, world))
+        let acting = Acting::given();
+        attempt_in(acting, question.order(), (self.0)(question, acting, world))
     }
 }
 
@@ -1036,7 +1040,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     pub fn block<
         Q: Question<Owner = Ft>,
         C: Listed<'w, Q::Answer> + Frame,
-        F: Fn(Q, &'w W) -> C + Clone + 'w,
+        F: Fn(Q, Acting, &'w W) -> C + Clone + 'w,
     >(
         self,
         body: F,
@@ -1450,12 +1454,6 @@ fn taken_out<'w, Q: Declares, S>(
         RunFrame::Out,
     )
 }
-
-/// A fact read as it is told: its join may refuse (`Join`).
-pub struct ReadAsTold;
-
-/// A fact read whole: its join is a union, which gives a value (`Union`).
-pub struct ReadWhole;
 
 /// How a fact of kind `F` is read, as a listing lists it: what the engine
 /// asks of its values.

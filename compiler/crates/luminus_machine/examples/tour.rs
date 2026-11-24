@@ -186,7 +186,7 @@ impl Question for Program {
 /// block's facts are told: computes the sum and keeps it as the fact
 /// `Total`.
 #[waits]
-fn program(program: Program, _: &Shared) -> Result<u32, Refusal> {
+fn program(program: Program, _: luminus_rules::Acting, _: &Shared) -> Result<u32, Refusal> {
     let total = ask(SumOfDoubles(program.0, program.1)).await?;
     luminus_rules::tells::<Total>()
         .tell(program, Total, total)

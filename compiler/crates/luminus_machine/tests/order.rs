@@ -99,7 +99,7 @@ impl Question for Block {
 /// Two requirements, each a conflict: the first written is at the
 /// earlier place.
 #[waits]
-fn requires_two(question: Block, _: &Kept) -> Result<u32, Refusal> {
+fn requires_two(question: Block, _: luminus_rules::Acting, _: &Kept) -> Result<u32, Refusal> {
     if question.after {
         require(RefusesAfter(1), &[], 0).await;
     } else {
@@ -223,7 +223,7 @@ fn two_conflicts(_: &Kept) -> Result<u32, Refusal> {
 }
 
 #[waits]
-fn tries<'w>(question: Tries, world: &'w Kept) -> Result<u32, Refusal> {
+fn tries<'w>(question: Tries, _: luminus_rules::Acting, world: &'w Kept) -> Result<u32, Refusal> {
     let order = match question.in_order {
         true => Order::Source,
         false => Order::Any,
@@ -314,7 +314,7 @@ fn two_conflicts_saying(_: &Saying) -> Result<u32, Refusal> {
 /// The block answers what its attempt was refused with: the number of a
 /// refusal of the program, or 100 and the engine's reason.
 #[waits]
-fn says<'w>(question: Tries, world: &'w Saying) -> Result<u32, Refusal> {
+fn says<'w>(question: Tries, _: luminus_rules::Acting, world: &'w Saying) -> Result<u32, Refusal> {
     let order = match question.in_order {
         true => Order::Source,
         false => Order::Any,
@@ -425,7 +425,7 @@ a_number!(RefusesOnceStood);
 
 #[waits]
 fn refuses_once_stood(question: RefusesOnceStood, _: &Kept) -> Result<u32, Refusal> {
-    let _ = final_value::<bool>(owned(Waits, Stood)).await;
+    let _ = final_value(owned(Waits, Stood)).await;
     Err(luminus_rules::refusal(u64::from(question.0)))
 }
 
@@ -493,7 +493,7 @@ fn second_member<'w>(acting: Acting, world: &'w Kept) -> Result<(), Refusal> {
 }
 
 #[waits]
-fn waits<'w>(_: Waits, _: &'w Kept) -> Result<u32, Refusal> {
+fn waits<'w>(_: Waits, _: luminus_rules::Acting, _: &'w Kept) -> Result<u32, Refusal> {
     post(Member(false)).await;
     post(Member(true)).await;
     Ok(0)

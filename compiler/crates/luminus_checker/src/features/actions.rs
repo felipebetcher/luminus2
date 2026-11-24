@@ -80,8 +80,8 @@
 //! type. Space: one value for each answer.
 
 use luminus_rules::{
-    Array, Chain, Fact, FactRef, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask,
-    final_value, indices, owned, region, tells, waits,
+    Array, Chain, Fact, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask, indices,
+    owned, region, tells, waits, whole_value,
 };
 use luminus_structures::{Handle, InternedSet};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
@@ -96,7 +96,7 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::{Here, read_type};
 use crate::values::{Elimination, Global, Head, Node, Source, Value};
 use crate::waiting::Wanted;
-use crate::world::{Asked, Bound, Context, Standing, Typed, Wrong};
+use crate::world::{Asked, Bound, Context, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
 /// every rank, or a mention of an action of the block in work at a rank.
@@ -211,11 +211,21 @@ pub(crate) struct Acts {
     /// What the name the last part binds holds and how it is bound,
     /// and whether that part runs a call that is no term.
     bound: (Option<Reason>, Bound, bool),
+    /// Whether the call told last runs a function that runs, and is no
+    /// term.
+    no_term: bool,
 }
 
 impl Acts {
     fn add(&mut self, acting: Acting, world: &World<'_>) {
         self.acting = self.acting.join(acting, world);
+    }
+
+    /// Whether the call told last runs a function that runs, and is no
+    /// term: nothing runs where it is tracked (LUS4021), which its count
+    /// reads (`answers.rs`, `Step::NoTerm`).
+    pub(crate) fn called_no_term(&self) -> bool {
+        self.no_term
     }
 
     /// What a branch of the rule starts from: nothing.
@@ -350,7 +360,7 @@ pub(crate) fn event<'w, 'b>(
                 builds: call.builds != Builds::Nothing,
             };
             let given = acts.given.read(world);
-            let values = call.values.read(world);
+            let values = world.store.list(call.values);
             let given = Array::of(
                 given.iter().enumerate().map(|(position, &given)| Given {
                     value: values.get(position).copied().or(given.value),
@@ -360,16 +370,13 @@ pub(crate) fn event<'w, 'b>(
             );
             acts.given = Array::new();
             let calling = called(asked, (callee, given), world).await?;
+            acts.no_term = calling.no_term;
             acts.add(acts.callee, world);
             acts.add(calling.own, world);
             for &acting in calling.arguments.read(world) {
                 acts.add(acting, world);
             }
         }
-        Event::Branches {
-            branches: Some(branches),
-            ..
-        } => acts.add(branches.read(world).acting.acting, world),
         Event::Moves => acts.add(
             Acting {
                 new_value: true,
@@ -377,7 +384,9 @@ pub(crate) fn event<'w, 'b>(
             },
             world,
         ),
-        Event::Branches { branches: None, .. }
+        // What the branches run was taken where they met
+        // (`answers::branches`).
+        Event::Branches { .. }
         | Event::Binds(_)
         | Event::Fields(_)
         | Event::Through(_)
@@ -641,6 +650,8 @@ pub(crate) struct Given {
 struct Calling {
     arguments: Array<Acting>,
     own: Acting,
+    /// Whether the call runs a function that runs, and is no term.
+    no_term: bool,
 }
 
 /// Rule 6 at a call of `callee` given `arguments`.
@@ -679,13 +690,11 @@ fn called<'w, 'b>(
                     .map_err(|wrong| here.refuse(wrong))?,
             };
         }
-        // Nothing runs in a tracked function: a call there of a function
-        // that runs is a term, or LUS4021 (`language/theory.md`, rule 6
-        // of Rules).
-        if asked.standing == Standing::Tracked && kind == Kind::Runs && !term {
-            return Err(here.refuse(Wrong::NoTermWhereNothingRuns));
-        }
     }
+    // Nothing runs in a tracked function: a call there of a function that
+    // runs is a term, or LUS4021 (`language/theory.md`, rule 6 of Rules),
+    // which its count reads.
+    let no_term = !callee.builds && kind == Kind::Runs && !term;
     // A binder the type calls through, and a key, is given what may stand
     // in a type.
     let through = match (callee.builds, kind) {
@@ -770,6 +779,7 @@ fn called<'w, 'b>(
     Ok(Calling {
         arguments: placed,
         own,
+        no_term,
     })
 }
 
@@ -1053,6 +1063,7 @@ impl RuleValue for ActionsToldSet {
 
 impl Fact for ActionsTold {
     type Holds = ActionsToldSet;
+    type Read = luminus_rules::ReadWhole;
 }
 
 impl<'b> Union<World<'b>> for ActionsTold {
@@ -1126,7 +1137,7 @@ impl World<'_> {
     }
 
     /// The fact of the elaborator's block that states its actions.
-    pub(crate) fn actions_stated_fact(&self) -> FactRef {
+    pub(crate) fn actions_stated_fact(&self) -> luminus_rules::BlockFact<ActionsStated> {
         owned(ElaborateBlock(self.order), ActionsStated)
     }
 
@@ -1149,8 +1160,8 @@ impl World<'_> {
 }
 
 /// What the members' attempts told of actions, read whole by the
-/// elaborator's try once every attempt has ended.
+/// elaborator's try, with what acts there, once every attempt has ended.
 #[waits]
-pub fn actions_told<'w, 'b>(world: &'w World<'b>) -> ActionsToldSet {
-    final_value(owned(ElaborateBlock(world.order), ActionsTold)).await
+pub fn actions_told<'w, 'b>(acting: luminus_rules::Acting, world: &'w World<'b>) -> ActionsToldSet {
+    whole_value(acting, owned(ElaborateBlock(world.order), ActionsTold)).await
 }

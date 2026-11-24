@@ -246,8 +246,9 @@ impl<'run> Region<'run> {
         self.freeze(&[first, second].concat())
     }
 
-    /// `steps` of the run's fuel spent on work that is no waiting call
-    /// (a product of large numbers): past the fuel, the run is spent, and
+    /// `steps` of the run's fuel spent on work (a node evaluated, a head
+    /// opened, a product of large numbers): past the fuel, the run is
+    /// spent, and
     /// its driver ends it at its next waiting call or where it ends,
     /// whatever it does with the error.
     ///
@@ -259,13 +260,13 @@ impl<'run> Region<'run> {
         // SAFETY: no other borrow of the stacks is alive: this runs no
         // frame.
         let stacks = unsafe { &mut *super::stacks_of(self.thread).as_ptr() };
-        match stacks.fuel.checked_sub(steps) {
+        match stacks.fuel.left.checked_sub(steps) {
             Some(left) => {
-                stacks.fuel = left;
+                stacks.fuel.left = left;
                 Ok(())
             }
             None => {
-                stacks.fuel = 0;
+                stacks.fuel.left = 0;
                 stacks.spent = true;
                 Err(Spent)
             }

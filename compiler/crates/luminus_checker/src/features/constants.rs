@@ -103,18 +103,16 @@ impl World<'_> {
 #[waits]
 pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Result<(), Refusal> {
     let asked = world.asked(question.0);
-    let asked = Asked {
-        standing: Standing::Runs,
-        ..asked
-    };
     let region = region().await;
     let here = Here::new(world, asked).in_run(region);
-    let typed = match asked.expected {
-        Some(_) => ask(world.check(asked)).await?,
-        None => ask(world.infer(asked)).await?,
+    let typing = match asked.expected {
+        Some(_) => world.check(asked).into(),
+        None => world.infer(asked).into(),
     };
+    let typed = crate::features::answers::typed(typing).await?;
+    let uses = ask(world.count(typing, typed, Standing::Runs)).await?;
     let depth = world.depth(asked.context);
-    let variables = Array::of(world.answer(typed).uses.variables(world), world);
+    let variables = Array::of(uses.variables(world), world);
     for at in indices(0..variables.len()) {
         let (level, site) = variables.read(world)[at];
         if level >= depth {
@@ -138,13 +136,7 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
         )
         .await?;
         if hold != Hold::Ghost {
-            return Err(world.fault(
-                Asked {
-                    term: site,
-                    ..asked
-                },
-                Wrong::NotClosed,
-            ));
+            return Err(world.site_fault(asked, site, Wrong::NotClosed));
         }
     }
     Ok(())

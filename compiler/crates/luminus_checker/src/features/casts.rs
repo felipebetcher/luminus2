@@ -46,8 +46,9 @@ pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     for at in indices(0..2) {
         let side = [from, to][at];
         let typed = {
-            let answered = ask(world.infer(here.erased(side, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.part(side, context, None));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let side_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -60,8 +61,9 @@ pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let sides = [sides.read(world)[0], sides.read(world)[1]];
     // A proof has to end.
     let typed = {
-        let answered = ask(world.infer(here.erased(proof, context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(proof, context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -69,8 +71,9 @@ pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     proves(here, context, proved, both).await?;
     // A cast is the value it casts.
     let typed = {
-        let answered = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
-        parts.part(answered)
+        let part_question = world.check(here.part(value, context, Some(sides[0])));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let parts = place(asked, (parts, typed, Stands::Value), world).await?;
     answer(asked, (parts, sides[1]), world).await
@@ -93,8 +96,9 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
     let reader = here.reader();
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.erased(family, context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(family, context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let family_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -105,12 +109,12 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
     for at in indices(0..2) {
         let side = [left, right][at];
         let typed = {
-            let answered = ask(world.check(Asked {
+            let part_question = world.check(Asked {
                 expected: Some(binder),
-                ..here.erased(side, context)
-            }))
-            .await?;
-            parts.part(answered)
+                ..here.part(side, context, None)
+            });
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         let value = here
@@ -126,8 +130,9 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
         .map_err(|wrong| here.refuse(wrong))?;
     // What `ap` gives is a proof, which has to end.
     let typed = {
-        let answered = ask(world.infer(here.erased(proof, context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(proof, context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;

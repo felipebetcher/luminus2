@@ -46,6 +46,7 @@ mod runs;
 mod stated;
 mod table;
 mod unify;
+mod views;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
@@ -200,6 +201,8 @@ impl AsRef<Kept> for Elaborating<'_> {
 /// run carries.
 impl<'b> Runs for Elaborating<'b> {
     type State = <World<'b> as Runs>::State;
+    const SPENDS: luminus_rules::Spends = <World<'b> as Runs>::SPENDS;
+    const FUEL: u64 = <World<'b> as Runs>::FUEL;
 
     fn kept(&self) -> &Kept {
         self.world.kept()
@@ -246,6 +249,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
             typing
                 .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
+                .answer_for::<UnknownForm, _, _, _>(holes::count_hole)
                 .answer(forms::functions::kind_at)
         })
         .feature::<Conversion, _>(|conversion| conversion.perform_reading_absence(unify::unify))

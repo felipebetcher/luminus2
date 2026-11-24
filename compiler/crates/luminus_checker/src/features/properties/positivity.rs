@@ -208,7 +208,6 @@ impl ConstructorRead {
             expected: None,
             member,
             clock: self.clock,
-            standing: crate::world::Standing::Erased,
             whole: None,
         }
     }

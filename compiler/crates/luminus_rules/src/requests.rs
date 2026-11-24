@@ -13,7 +13,7 @@ use std::pin::Pin;
 
 use crate::runs::{Frame, Mark, Pushed, Run, Start, Waitable, begin, taken};
 
-use crate::declared::{Fact, Question};
+use crate::declared::{Fact, Question, ReadAsTold, ReadWhole};
 use crate::values::{Answer, Cell, Reason, Refusal, Value};
 use crate::verbs::{
     Acting, Asked, Asking, FactRef, Order, Owned, Reply, ScopeChange, Told, Uses, Verb,
@@ -182,14 +182,44 @@ pub fn post_on<A: crate::declared::Action>(action: A, uses: &[u32]) -> Once<()> 
 /// impl Fact for Seen { type Holds = bool; }
 /// let _ = owned(Size, Seen);
 /// ```
-pub fn owned<F: Fact, B: Question>(block: B, form: F) -> FactRef {
+pub fn owned<F: Fact, B: Question>(block: B, form: F) -> BlockFact<F> {
     const {
         assert!(
             B::BLOCK,
             "a block's fact is named by a block's question, whose one rule is its try"
         )
     };
-    FactRef::Owned(owned_fact(block, form))
+    BlockFact {
+        owned: owned_fact(block, form),
+        fact: PhantomData,
+    }
+}
+
+/// A block's fact, typed by its kind: what it holds and how it is read
+/// are in the type, so a read of it is the read its law allows.
+pub struct BlockFact<F> {
+    owned: Owned,
+    fact: PhantomData<fn() -> F>,
+}
+
+impl<F> Clone for BlockFact<F> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<F> Copy for BlockFact<F> {}
+
+impl<F> BlockFact<F> {
+    /// The fact as the engine names it.
+    pub(crate) fn owned(self) -> Owned {
+        self.owned
+    }
+}
+
+impl<F> std::fmt::Debug for BlockFact<F> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.owned.fmt(formatter)
+    }
 }
 
 /// A block's fact, by the block and its form, as a tell names it.
@@ -201,16 +231,64 @@ fn owned_fact<F: Fact, B: Question>(block: B, form: F) -> Owned {
     }
 }
 
-/// Goes on once the fact holds at least `value`.
-pub fn at_least<V: Value>(fact: FactRef, value: V) -> Once<()> {
-    once(Verb::Ask(Asking::AtLeast(fact, value.id())), |_| ())
+/// Goes on once the block's fact holds at least `value`: a threshold,
+/// which what is told after never moves, so anyone reads it.
+pub fn at_least<F: Fact>(fact: BlockFact<F>, value: F::Holds) -> Once<()> {
+    once(
+        Verb::Ask(Asking::AtLeast(FactRef::Owned(fact.owned), value.id())),
+        |_| (),
+    )
 }
 
-/// The fact's final answer, once it has one.
-pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
-    once(Verb::Ask(Asking::Final(fact)), |reply| {
+/// The final value of a block's fact read as it is told, once it has
+/// one. A fact read whole is read by `whole_value`, and a hole by what its
+/// reader is: `lead`, `settled_value`, `every_value`.
+///
+/// ```compile_fail,E0271
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Seen;
+/// impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
+/// impl Fact for Seen { type Holds = bool; type Read = ReadWhole; }
+/// fn read(fact: BlockFact<Seen>) -> Once<bool> { final_value(fact) }
+/// ```
+pub fn final_value<F: Fact<Read = ReadAsTold>>(fact: BlockFact<F>) -> Once<F::Holds> {
+    final_of(fact.owned)
+}
+
+/// The value of a block's fact read whole: what was told of it in the
+/// space that owns it, once that space has settled with no choice left.
+/// It reads that nothing more is told, an absence, so only what acts reads
+/// it, with what the engine handed it (`Acting`).
+pub fn whole_value<F: Fact<Read = ReadWhole>>(_: Acting, fact: BlockFact<F>) -> Once<F::Holds> {
+    final_of(fact.owned)
+}
+
+/// The final read of a block's fact.
+fn final_of<V: Value>(fact: Owned) -> Once<V> {
+    once(Verb::Ask(Asking::Final(FactRef::Owned(fact))), |reply| {
         V::of(answer(reply).expect("a fact's final answer is no refusal"))
     })
+}
+
+/// The value that leads `hole`'s class, once it has one: the first told,
+/// so which one follows the order of the steps, and two values of a
+/// class convert with one weak head and need not have one form. A
+/// language reads it only as a type it declares a lead (`Leads`), which
+/// gives no form, so no term is written from it; a term's form comes
+/// from the value the hole is settled at (`settled_value`).
+///
+/// ```compile_fail,E0277
+/// # use luminus_rules::*;
+/// fn read(hole: Hole) -> Once<bool> {
+///     lead::<bool>(hole)
+/// }
+/// ```
+pub fn lead<V: crate::Leads>(hole: crate::Hole) -> Once<V> {
+    once(
+        Verb::Ask(Asking::Final(FactRef::Made(hole.cell()))),
+        |reply| V::of(answer(reply).expect("a hole's lead is no refusal")),
+    )
 }
 
 /// The value `hole` is settled at (`Asking::Settled`): what a term is
@@ -465,7 +543,7 @@ where
 /// first value or the latest (LVish, POPL 2014, §3.1, Example 5); a run
 /// for each tells, for all of them together, the same in every order,
 /// where what it tells for each is entailed by the value it is given. It
-/// waits until the class holds a value, as `final_value` of the hole
+/// waits until the class holds a value, as `lead` of the hole
 /// waits for its head; then the engine keeps the run as it is, takes up
 /// a copy of it at each value, as a run of its own posted where the
 /// value joins, and the call goes on at once with no value. A copy is

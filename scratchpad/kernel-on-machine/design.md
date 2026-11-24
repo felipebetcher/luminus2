@@ -367,7 +367,8 @@ checker's bridge (`waited`, `driven`) goes.
 | `require(question, answer)` | anywhere | a restriction: another answer is a conflict |
 | `post(action)` | anywhere | posts it in the space: it runs once there, a value posted here or in a space around running no more; in place where it can, apart where it waits; a refusal is a conflict |
 | `Tells<F>::tell` | anywhere | tells a fact |
-| `final_value`, `at_least` | anywhere | the two reads of a fact or a hole |
+| `final_value`, `at_least` | anywhere | the two reads of a block's fact |
+| `lead(hole)` | anywhere | the value that leads the hole's class, the first told, as a type a language declares a lead (`Leads`), which gives no form |
 | `any_filled(&[Cell])` | anywhere | goes on once one of the holes is filled; which one first follows the order, so it says none |
 | `description(cell)` | anywhere | what its maker said the hole is, read off its name |
 | `symbol()` | anywhere | a name, one for each question |
@@ -1368,7 +1369,8 @@ first mechanism of 8.4, `forms/entries.rs`).
 - **A solution is no question's subject.** A number stated the type its
   type hole was told, which held a mention of another node's hole renamed
   deeper, and the checker asked a question of it out of place. It states
-  the told type with every hole read through (`read_through`).
+  its type as the mention of its own type hole, which the member's attempt
+  reads through where it freezes (`settled_through`).
 - **A hole told two values that convert keeps the first, and freezing
   writes it** (35 of the measure's 43 differences between orders, each a
   definition in one drawn order). `.Reflexivity` against
@@ -2515,41 +2517,162 @@ search catch it.
 
 13. **What a rule can read of the order, and the type that forbids it.**
     Most severe first.
-    - **A hole read as told.** `final_value` of a hole gives the value
-      at the root of its bindings, the first told. The core writes terms
-      from it: the number's type (`forms/roles.rs`), `operators.rs`,
-      `holes.rs`, `unify.rs` (`type_told`, `pruned`), `block.rs`
-      (`reading_through`), the checker's `holes.rs`. Two values that
-      convert have one weak head, not one form. *Frozen terms.* *Type:*
-      a hole's `final_value` gives a value read only at its weak head;
-      its form comes from `settled_value`.
+    - **A hole read as told.** *Frozen terms.* The value that leads a
+      hole's class is the one told first, and two values of a class
+      convert: they have one weak head and need not have one form. Built:
+      - *The type.* `final_value` and `at_least` read a block's fact alone
+        (`Owned`). A hole is read by what its reader is: `settled_value`,
+        `every_value`, or `lead`, which gives the lead only as a type the
+        language declares a lead (`Leads`). The checker's `Lead` gives the
+        rules no form: its solution is read by the checker's reader, at
+        the weak head (`Reader::hole_opened`, `kind_opened`). A term's
+        form comes from the solution a hole is settled at, from what a
+        rule fills itself, and from the values the engine hands an
+        equation or a read of every value. A `final_value` of a hole, or
+        a `lead` read as a solution, does not compile, but by a value
+        forged from a word (below).
+      - *What it moved.* The number writes its type as its type hole's
+        mention, read through where its member freezes (`roles.rs`); every
+        read through is the settled one (`block.rs`, `settled_through`);
+        the trial of what a branch taught waits on a hole's lead and reads
+        no form (`unify.rs`). The whole measure against 8635ea9f: 0
+        differences between orders, and seven definitions that write a
+        number at a type that is no number (`Content(T)`, in
+        `tokens/building.lus`, `memory/fields.lus`, `memory/reads.lus`,
+        `constants/key_at_erased_call.lus`) refused at the number, where
+        reading the told type through had waited for ever on a hole the
+        type does not need, counted apart; the library 0.2% more
+        instructions.
+      - *Two readers outside the checker take a lead's form, each by its
+        name.* `Lead::decided`: the term a hole's rule writes, where its
+        rule alone tells it (`holes.rs`, `decided_solution`, for the
+        question of a node's hole and an operator's part); its class holds
+        that one value, so the lead is what it is settled at. That holds
+        by the unifier, which never solves, prunes or binds such a hole
+        (`Stands::decided_by_its_rule`, read in four places of `unify.rs`
+        and `rename.rs`). A type would hold it only where the engine knew
+        which holes their maker decides and refused a second value in
+        their class: a change of Machine.v, not made. `Lead::told_first`:
+        the unifier's copy (the type of a solved hole with a spine,
+        `type_told`, and of a pruned hole, `pruned`), and the tests that
+        run in one order.
+      - *Three readers inside the checker take a lead's form:*
+        `holes_told` waits on the holes the lead reaches; `form_through`
+        reads the form of a part (termination, below: the form of a term
+        still being written); `named` reads the variables a value names
+        through its holes (`world.rs`). Each follows the value told first.
+      - *What the type does not reach: a value read through a lead.* The
+        reader opens a told hole to its lead's value, which is right at
+        the weak head; a walk that then writes the value it opened writes
+        the lead's form. The renamer does so where it goes on through a
+        told hole (`rename.rs`, `opened_hole`): the copy, at the level of
+        values. A value carries no mark of the holes it was read through,
+        so no type forbids it yet (the next two entries).
+      - *What the unifier's copy needs to come out.* The class read as
+        built (`every_value`, a copy of the run for each value) reads the
+        value each copy is handed, in place of `told_first` and
+        `opened_hole`, and no reader of a term now reads a class's first
+        value: every term frozen reads the settled one. What is left is
+        what a copy tells: a solution written from the value it was handed
+        joins the told hole's class to each other class it reaches, one
+        value for each value of the class, each another form of one value,
+        and their readers run again for each (the library at 1.9 GB). The
+        structure that tells nothing of a form goes on through a told hole
+        by its weak head alone, which every value of its class shares:
+        the hole is told its head over new holes of its scope, one for
+        each part (Huet's imitation, entailed here, as the hole is told: a
+        step every later filling keeps); the engine's equation of that
+        value with each value the class holds takes each apart into the
+        new holes (`Equate`, once for each pair, as now); and the pair goes
+        on as it stands, the told hole read as its head, so another hole
+        is solved by a mention of a new hole, never by a copy. Each new
+        hole is settled at the least of the parts its equations hold, the
+        same in every order. Its cost is a hole for each part of a head
+        gone on through, where a copy of the run for each value costs the
+        rest of the run again. A head that is a variable or a stuck
+        elimination is imitated the same way; one that cannot be written
+        with new holes for its parts (a `match`, a closure read folded)
+        waits, as a form not written does now.
+      - *What imitation rests on.* In the library the unifier goes on
+        through a told hole about 390,000 times, read by read: to a
+        variable with eliminations about 175,000, a stuck call 83,000, a
+        rigid application with arguments 60,000, a head with no part
+        (a variable, a call or a rigid value with nothing applied) 78,000,
+        and sorts, function types, tuple types and numbers the rest. A
+        head with no part is the whole value, the same in every order, so
+        it needs no new hole. Every other is read by many runs of `Unify`:
+        an imitation each run makes for itself fills the hole with a value
+        of its own, new holes and all, so the class grows by one value for
+        each run that goes through it, as it grew by one for each copy of
+        `every_value`. The imitation of a hole is one, whoever makes it,
+        only where its parts are named by what their maker says they are:
+        part `i` of the hole `h` at its head, the same hole in every run
+        (Machine.v `hole_of`). It waits on that naming.
     - **`identical` and `==` on a value not read through.**
       `Identity` is given to every `Eq + Hash`, and `#[derive(Identity)]`
       writes `PartialEq`, so `Sides`, `Expected`, `Node` and `TypedNode`
       have `==`; `Infer` and `Check` join their answers by handle. A "no"
       changes the outcome in `equality.rs` (a cast written),
       `properties/mod.rs`, `properties/stated.rs`, `world.rs`
-      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.* *Type:* a
-      value has no identity; a value read at its weak head (made by
-      `weak_head` or `settled_value`) has it, and the derive writes no
-      `==`.
+      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.*
     - **A node of a value not read through.** `Store::node` is public,
       with about 256 uses, and `Head::Hole` is matched in about 26: a
-      branch on a hole sees whether it was read yet. *Verdict.* *Type:*
-      `node` only on a value read at its weak head.
-    - **A fact read whole read with no `Acting`.** The settled read and
-      the read of a hole as it is take `Acting`; `final_value` of a fact
-      read whole, a total too, does not, since a `FactRef` does not say
-      whether its fact is told or read whole. *Type:* a reference to a
-      fact typed by its law.
-    - **The bound follows the memory.** A run's fuel counts the calls it
-      begins (`runs.rs`, `FUEL` in `driving.rs`), and the checker's memos
-      (`evaluations`, `heads` in `evaluate.rs`, `Filled::get`) skip calls
-      another rule paid for. Near the bound a run is `Spent` in one order
-      and passes in another; `layout.rs` and `number_values.rs` turn
-      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* *Type:* a
-      memo's entry keeps the cost of what it stands for, and a hit spends
-      it; `Filled` shows no reader whether it was filled.
+      branch on a hole sees whether it was read yet. *Verdict.* A reader
+      that asks for a weak head says so only in its words:
+      `Reader::number_type` reads "a type at its weak head", and the rule
+      of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *The type of these two.* A value read at its weak head is not
+      enough to have identity or a node read whole: its head is the same
+      in every order, but its arguments are parts of the term evaluated,
+      and where a hole was read through, that term is the lead's, the
+      value told first. Two values of one class have one weak head and
+      need not have one form, so two weak heads read through a hole may
+      differ as they stand and be one. What is the same in every order is
+      the head alone: which global, constructor, variable, sort, and how
+      many arguments. The type: a weak head gives its head kind, which a
+      rule may compare and branch on, and its arguments as values, which
+      have no identity and are compared by conversion; a value outside
+      the store has no identity and no node; the memos keep identity for
+      their keys, through a key only a map compares, since a memo may
+      save work and never change an answer. The derive then writes
+      `Identity` alone, and the stores (`Interned`, `Filled`, `Map`) key
+      by it, not by `Eq + Hash`: in the checker alone that is 126 places
+      that do not compile, first the stores, which the old kernel shares
+      (its types keep `Eq + Hash`, which gives them identity). Not built.
+    - **A fact read whole read with no `Acting`.** Built. How a fact is
+      read is in its type (`Fact::Read`: `ReadAsTold`, or `ReadWhole`),
+      and `Join` and `Union` each require theirs, so a fact is listed one
+      way. `owned` names a block's fact typed by its kind (`BlockFact<F>`):
+      `final_value` reads one read as it is told, `whole_value` one read
+      whole, with what acts, `at_least` either. A block's try is handed
+      what acts there, and the three whole reads of the rules (the levels
+      in the checker's try and the core's, the actions told in the
+      core's) take it. A guard reads a fact as it is told.
+    - **The bound follows the memory.** *Verdict, near the bound.*
+      - *The fuel counts work, not calls.* Built. A world says what its
+        runs' fuel counts (`Runs::SPENDS`): the checker and the core count
+        work alone (`Spends::Work`), a node evaluated and a head opened, one
+        each, besides what a rule says it does (`Region::spend`), so how a
+        rule is cut into calls moves nothing (`call_opened` written as two
+        waiting calls ran `length([0; 100000])` out of fuel). The kernel of
+        today counts each call besides (`Spends::Calls`, the default), as
+        its evaluator says no work of its own. The bound is 2^22 steps,
+        about twice the most a run spends that ends within it over the
+        measure: 2.3 million, one block, every other under 71,000. The
+        measure: 0 differences between orders, no row moved;
+        `equality/deep_rows.lus` (`differ`), which today refuses and the
+        core runs to the bound, costs about twice what it did, the
+        `equality` process 2.1 times.
+      - *A memo's hit.* Still free, so a run that reads what another kept
+        spends less than one that computes it, and near the bound one
+        order passes where another is spent (`evaluations`, `heads` in
+        `evaluate.rs`). A hit that spends what its entry cost is the same
+        in every order, but counts shared work once for each way to it: in
+        `literals/computed.lus` (`masked`) one hit came to 7.6 × 10^11.
+        What is the same in every order and linear is a run that pays each
+        distinct computation it reads once: an entry keeps its own work and
+        the entries it read, a run the entries it has paid, and a hit walks
+        what it has not paid. Not built.
     - **A value forged from a word.** `ValueId(word)` is public, `u64::of`
       reads any value's word, `Cell::new` and `Cell::index` are public
       (`Cell::of` of a word in the checker's `values.rs` and the core's
@@ -2588,7 +2711,10 @@ search catch it.
       (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
       `ask_on`, `Uses`) serve the kernel of today alone; they go with it
       at step 8.5. Until then the structure test holds that only
-      `luminus_kernel` calls them, so nothing new comes to rest on them.
+      `luminus_kernel` calls them, so nothing new comes to rest on them
+      (`only_the_old_kernel_calls_the_verbs_of_scope`): no other file
+      takes one from `luminus_rules` or writes its verb by hand, but the
+      engine's and the crate that declares them. Built.
 
 #### D. The memory
 
@@ -2841,11 +2967,8 @@ the source leaves out at a type.
   paths. A record is a `type` of one constructor and no index, applied
   to its parameters: a projection reads its fields, where the fields of
   any other `type` need a `match`. Each record is met once on a path, so
-  one that holds itself ends. How many fields it has is read off its
-  type (`record_fields`, the binders of a tuple type); `fielded` reads
-  what a value written in the source has, and refuses on a variable
-  whose type computes to a record under a refinement (`0 < a` where the
-  branch says `a` is `.Successor(a1)`).
+  one that holds itself ends. Which fields it has is the checker's
+  (`fielded`), as for the field step.
 - **Each is a trial** that holds to the end of its frame
   (`holds_to_end`): the checker checks the candidate at the hole's type,
   which unifies the holes the type holds, and the hole is told it. A
@@ -2943,6 +3066,24 @@ hole that write a proof term, not a certificate.
   its value the binder after the scope. A mention of the hole's type hole
   under another renaming is no node the hole questions read (a type hole
   of a hole left out has no node to place a sort at).
+- **What is left of the 85** (31, at 9c88fa47): the default branch's
+  exclusions (6, `forms/matches.rs` above); a value its own part
+  (`Conflict::Cycle`, 3); a `match` stuck on a value that is no variable,
+  taken over by a new one (3); the rules of computation in force
+  (`rules.on`, 4); numbers split only after the bounds of each atom and a
+  `type` with indices (4); a contradiction at a judgment (2); `depth`
+  facts of a function hypothesis (2); `NoSize` (2); an argument whose
+  type a later one reads (cast positions, 1); and 4 not read yet.
+- **Found: a contradiction at a goal of a judgment costs where it is
+  asked of every such goal.** Running the closure at a judgment's goal
+  and the arithmetic at `Empty` decides `at_judgment` and
+  `constructors_at_judgment`, but the closure then reads `IsChain(c)`'s
+  values through a record that holds itself (`tests/elaboration/eta.lus`,
+  `of_chain`, refused as stopped), and three goals of `library/bytes.lus`
+  and `logical.lus` pass the bound of steps. The closure must not open a
+  value of a record that reaches itself by its fields, as the row of
+  `Equal` does not (`equality.rs`); and what each search costs at a goal
+  it does not decide wants measuring before it is asked of every goal.
 - **A constructor of no argument is a head**, not a leaf, so the closure
   reads `.Red` and `.Green` as disjoint.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
@@ -2962,6 +3103,14 @@ hole that write a proof term, not a certificate.
   a pure function of the names, so the set read is the same in every
   order; it is read whole once every rule has ended
   (`Filled::entries_once_ended`), as a fact is read whole at the end.
+    - What a view says (`views.rs`): where the arithmetic does not decide
+    a goal, each atom that is the number of a value through the view the
+    table holds at its type's former is stated in its range, and each
+    equation, difference and negated difference in scope of two values
+    of a type with a view of their numbers, each a lemma of the prelude
+    over the view written with its proof (`Hypothesis::Given`), its type
+    read off the lemma's at the values. A view's former is a `type` or a
+    declared former applied (`FixedInteger` is declared).
   - The rules of computation in force are not stated yet (`rules.on`):
     `tests/computation/conditional.lus` and `lists.lus` wait on them.
   - `layout` is not stated yet: read, it refuses a binder with no layout
@@ -3116,16 +3265,14 @@ with the argument written here, as for when the stages run.
 
 ### The count over a typing
 
-**The cause.** A question of a term (`Check`, `Infer`) carries where the
-term stands (`Asked::standing`), and its answer carries both its typing
-(the type, what it reaches, what it runs) and its count (`Uses`). Where a
-part stands is read off its binder's type: a binder held `ghost` by the
-class of its type makes the argument erased. In the core that type may be
-told only by the part's own typing (`made`: `T` is the type of the tuple
-given for it). So a rule that must say where a part stands before it asks
-the part waits on what only the part tells: the call rule has met it three
-times. And the count runs where the term is read, so a fault of the count
-is placed at a term the core shares between nodes (Faults).
+**The cause.** Where a part stands is read off its binder's type: a
+binder held `ghost` by the class of its type makes the argument erased.
+In the core that type may be told only by the part's own typing (`made`:
+`T` is the type of the tuple given for it). So a question of typing that
+carries where its term stands has its rule say where a part stands before
+it asks the part, and wait on what only the part tells: the call rule met
+it three times. And a count run where the term is read places its fault
+at a term the core shares between nodes (Faults).
 
 **What others do.**
 - Quantitative type theory (Atkey, *Syntax and Semantics of Quantitative
@@ -3156,30 +3303,52 @@ is placed at a term the core shares between nodes (Faults).
   tell, and the count is a replay of it, so no form has a second
   implementation.
 
-**The shape.** The typing of a term is the question it is today with no
-standing: its answer is the type, what it reaches (`termination`) and
-what it runs (`actions`), which read where a part stands by the rule
-(`Stands`) and never by the question's standing, and the log of what the
-rule placed and told (`answers.rs`: each `place`, `event`, `absorb` and
-branch), each placed part by its typing. The count is a question of a
-typing and a standing, `Runs` or `Tracked` (`Erased` counts nothing): it
-replays the log with the analysis of uses as it is (`uses.rs`), asks the
-count of each part at the standing the part has there, which the replay
-reads off the parent's standing and how the part stands (an argument's
-binder held `ghost` makes it erased), and answers the uses. What reads a
-standing today moves to the replay: how a binder holds, the keys a call
-computes where code runs, a call of an action in a tracked function, a
-`_` held where code runs (the core's question of a hole), what ends a
-path. A member asks the typing of its body, then its count at the
-standing its rule gives. The count of a hole the core wrote is asked
-through the hole, so a fault it finds is placed at the hole's node.
+**The shape.** The typing of a term (`Check`, `Infer`) reads no standing:
+its answer is the type, what it reaches (`termination`), what it runs
+(`actions`), the variables it mentions outside a type (`Mentions`), each
+read where a part stands by the rule (`Stands`), and the log of what the
+rule placed and told (`answers.rs`, `Log`), each part by the question
+that typed it and its answer. The count (`Count`) is a question of a
+typing, its answer and a standing, `Runs` or `Tracked`; at `Erased` it is
+nothing and is not replayed. It replays the log with the analysis of uses
+(`uses.rs`): the standing of each part is read off the rule's and where
+the part stands (`part_standing`), and the part's count is asked there.
+What the rules read of the standing is the replay's: how a binder holds
+(`closing`), what a binder chosen at compile time may not hold, what ends
+a path, the keys and the arguments the checker computes, a call that is no
+term in a tracked function (`Step::NoTerm`), and a `_` held where code
+runs, which is the core's count of a hole (`luminus_elaboration`,
+`holes.rs`, `count_hole`). A member types its body, then reads where it
+stands through the hole it was written as, then asks its count; the
+block's end counts each body it types. The count of a hole the core wrote
+is asked through the hole, so a fault it finds is placed at the hole's
+node, the innermost first.
+- **Mentions are the typing's.** What a term mentions changes with no
+  standing, so it is an analysis of the typing, and a function written
+  inside another is judged objective (LUS4028) where it is typed. Then
+  nothing at `Erased` reads a count, and parts erased are never counted.
+- **The log is interned, each event and placement by its shape.** A
+  value that holds a `Kept` array has no equality and cannot be an
+  answer, so a rule's log is frozen where it answers. A step is then 28
+  bytes, where an event inline made it 72 and the library's peak went from
+  235 to 289 MB.
+- **A count names the typing's answer.** Whoever asks a count holds the
+  answer of the typing it counts, so the count does not ask the typing
+  again: asking it again cost 8.5% of the engine's steps.
+- **A function's binders are told after its body is placed**, so they
+  are held where the body stands.
+- **A branch on a subject the checker does not compute marks its context
+  wherever it stands**: only a key's argument computed where code runs
+  reads the mark (`decided_since`).
+- `properties/canonical.rs` reads the standing of a property's question
+  (`properties::Standing`), no standing of a term, and holds no part of
+  this.
 
-**Cost.** Typing: once for each term, context and type asked, where today
-it is once for each standing too. Count: once for each typing and
-standing, O(the steps of its log) beside what `uses.rs` states, and the
-parts' counts asked once each by the engine. Space: a log of O(the parts
-placed and the events told) for each typing, interned, in place of the
-uses node, which the count keeps instead.
+**Cost.** Typing: once for each term, context and type asked. Count: once
+for each typing and standing where something is counted, O(the steps of
+its log) beside what `uses.rs` states, each part's count asked once by the
+engine. Space: a log of O(the parts placed and the events told) for each
+typing, interned, beside the uses node of each count.
 
 **Pieces, each landed whole.**
 1. The log and its replay inside the question as it is: each answer's
@@ -3189,33 +3358,48 @@ uses node, which the count keeps instead.
    `answer` replays it, a loop whose waiting logs stand in the run's
    region; the measure is unchanged, instructions 1.000.
 2. The standing leaves the typing: the count is its own question, and the
-   call asks its arguments with no standing. Shown by `made` and `shows`
-   standing, no differences between orders, and the peak of
-   `tests/memory/layouts.lus` within its bound. What it takes:
-   - The answer of a typing keeps its log and its question in place of
-     its uses (`TypedNode`), and a step that places a part names the
-     part's typing and how the part's standing follows from the rule's:
-     erased, the rule's, or held at a binder (erased where the binder
-     holds it `ghost`, tracked inside a tracked function).
-   - The count, a question of a typing and a standing, replays the log,
-     asking the count of each part at its standing, and answers the uses.
-     A member asks the typing of its body, then its count.
-   - What reads a standing in a rule of typing today moves to the replay:
-     `functions.rs` (how an argument and a binder are held, the keys a
-     call computes where code runs), `tuples.rs` (an erased field),
-     `sequences.rs` (how a binding holds, what ends a path),
-     `taking_apart.rs` (the events gated on `uncounted`), `matches.rs`
-     (a path not decided, read where code runs), `block.rs` (a body
-     computed), `actions.rs` (a call of an action in a tracked function),
-     `properties/canonical.rs`, and in the core `holes.rs` (a `_` held
-     where code runs), which becomes the core's count of a hole.
-   - `uses.rs` reads the uses of a part from its count, not its typing
-     (`flows`, `flowing_path`, `place`), and `constants.rs` reads the
-     variables a computed part names from its count where code runs.
-3. 37d26891 again, and what it unblocks where it is the checker's:
-   `unified`, `passes`, the two `runs`.
+   call asks its arguments with no standing. Done (0a6d226b, 09a6b7cc): the
+   rows and the differences between orders
+   as they were, instructions 0.996 of the base and every peak at or
+   below it (the library's 233 MB, the base's 270).
+3. Where a body stands read through its hole once it is typed, and what a
+   definition's declared type bears out asked of one whose body is not
+   written yet (`stated.rs`). Done (92049e35): `made` and `shows` stand, `passes`
+   and `unified` are refused, `missing` and `asked` are measured, no
+   difference between orders. What is left of them is the elaborator's:
+   - `unified` (`tests/elaboration/call_errors.lus`): the core writes
+     `a = _` as the binder asked for at the call, as the language reads
+     it ("`_` in the place of a binder asks the checker for it ... as `= _`
+     would"), and refuses a binder that runs left out (LUS2008) at the
+     call; the test marks LUS2021 at the `_`. The language decides which.
+   - `passes` is refused at the node of the signature the core infers,
+     the whole definition, where today places LUS4024 at its body.
+   - The two `runs` (`numbers_errors.lus`, `propositions_errors.lus`): a
+     literal's default is posted by the question of its hole, which reads
+     no standing now; the language's rule of where a literal nothing types
+     is a `Natural` is the elaborator's to write where the literal's hole
+     is counted.
+   - `in_binding` (`tests/tokens/meetings.lus`), counted apart before,
+     is now refused by the count: the core writes no meeting at the end of
+     a block, through which today's token leaves it.
 4. The core's faults placed at their nodes, through the count of a hole.
-5. `fielded` (gap 3).
+   Done (bea90a28): a site of the count is a term or a node
+   (`uses.rs`, `Site`), and the count of a hole places the sites of the
+   term written there at its node (`placed_uses`), so a fault found where
+   a scope closes names the node of the use: twelve definitions of
+   `usage/` refused where today refuses them, none moved worse. Left:
+   - A fault at a binder (a path never used, LUS4001) is placed at the
+     node of the rule that binds it; today places it where its rule says
+     (the result's type of a function, the name of a binding), which the
+     core's binders do not name.
+   - A fault of the typing about a mention (LUS4028) names the variable's
+     term, placed at the function's node: the typing of a hole answers
+     the typing of the term written there, so no hole places a mention.
+5. `fielded`: a constructor of no binder builds a record of no field
+   (`constructor_binders`), where `fielded` refused it as malformed; the
+   rule of a statement that opens a value reads that in place of a case of
+   its own, and the hypotheses in scope count a record's fields through
+   `fielded`. No row moved, no difference between orders.
 
 ### What today refuses and the core stands on
 

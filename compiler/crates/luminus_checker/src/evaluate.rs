@@ -31,14 +31,17 @@
 //! another attempt told another term, or a kind a round assumed another
 //! way, is an answer that differs.
 //!
+//! Each node evaluated and each head opened spends one of the run's fuel
+//! (`luminus_rules::Runs::FUEL`), a value kept nothing.
+//!
 //! Time: O(the steps of the computation), each bounded by the fuel of the
-//! run (`luminus_rules::Runs::FUEL`), and expected O(1) for each closure
+//! run, and expected O(1) for each closure
 //! or value kept. Space:
 //! the values made, in the store, and one entry for each kept; the frames
 //! of the calls in progress, on the run's stacks, and what they froze, in
 //! the run's region.
 
-use luminus_rules::{Chain, InRun, Region, waits};
+use luminus_rules::{Chain, InRun, Region, Spent, waits};
 use luminus_terms::{Declaration, Ends, Form, Kinded, Known, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -252,6 +255,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     #[waits]
     fn evaluate_form(self, closure: Closure) -> Result<Value, Wrong> {
+        self.region.spend(1).map_err(|Spent| Wrong::Bound)?;
         let Closure {
             source,
             instance,
@@ -1044,6 +1048,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Node::Waits { head, spine } = store.node(value) else {
             return Ok(None);
         };
+        self.region.spend(1).map_err(|Spent| Wrong::Bound)?;
         let opened = match head {
             Head::Variable(level) => match store.refined(self.refinements, level) {
                 Some(solution) => {

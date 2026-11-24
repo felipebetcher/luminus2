@@ -323,7 +323,7 @@ fn one<'w>(question: One, acting: Acting, world: &'w Kept) -> Result<(), Refusal
 /// The writer's block, in its try: its comparisons and its ranks are
 /// choices, made once its body has answered.
 #[waits]
-fn block(question: Block, _: &Kept) -> Result<bool, Refusal> {
+fn block(question: Block, _: luminus_rules::Acting, _: &Kept) -> Result<bool, Refusal> {
     for at in indices(0..question.comparisons()) {
         post(One {
             block: question,
@@ -429,7 +429,7 @@ fn settle<'w>(question: Settle, _: Acting, world: &'w Kept) -> Result<(), Refusa
     let block = question.0;
     let mut joined = Array::new();
     for at in indices(0..block.comparisons()) {
-        let held = final_value::<bool>(owned(block, Joined(at))).await;
+        let held = final_value(owned(block, Joined(at))).await;
         joined = joined.with(held, world);
     }
     let least = LeastRanks::new(block.facts(joined.read(world)), block.levels);

@@ -8,9 +8,9 @@ use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, Wrong, va
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Cell, Fact, FactRef, Feature, Join, Order, Question, Refusal, Rules,
-    Value as RuleValue, ValueId, asked, attempt, fill, final_value, owned, post, require,
-    settled_value, tells, waits,
+    Acting, Action, Cell, Fact, Feature, Join, Order, Question, Refusal, Rules, Value as RuleValue,
+    ValueId, asked, attempt, fill, final_value, lead, owned, post, require, settled_value, tells,
+    waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -203,7 +203,11 @@ impl<W> Join<W> for Ended {
 /// The try of a scenario: it posts the scenario played, and answers once
 /// it ended.
 #[waits]
-fn scenario_try<'w, 'b>(question: Scenario, _: &'w Elaborating<'b>) -> Result<u32, Refusal> {
+fn scenario_try<'w, 'b>(
+    question: Scenario,
+    _: luminus_rules::Acting,
+    _: &'w Elaborating<'b>,
+) -> Result<u32, Refusal> {
     post(Played(question)).await;
     Ok(final_value(owned(question, Ended)).await)
 }
@@ -302,11 +306,12 @@ fn same<'w, 'b>(
     Ok(())
 }
 
-/// What `hole` is told, at the end of its bindings.
+/// What `hole` is told first, at the end of its bindings: a test runs in
+/// one order.
 #[waits]
 fn told<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Solution, Refusal> {
-    let solved: Solved = final_value(FactRef::Made(hole)).await;
-    Ok(world.world().solution(solved))
+    let lead: luminus_checker::Lead = lead(hole.hole().expect("a hole")).await;
+    Ok(lead.told_first(world.world()))
 }
 
 /// The hole `hole`'s solution `(?d[x0], x0)` names.

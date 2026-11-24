@@ -7,14 +7,14 @@
 //! Time: that of taking the scrutinee apart, beside the parts.
 
 use crate::values::Value;
-use luminus_rules::{Array, Boxed, Feature, Refusal, ask, region, require, waits};
+use luminus_rules::{Array, Feature, Refusal, ask, region, require, waits};
 use luminus_terms::Form;
 use luminus_terms::Term;
 
 use crate::World;
 use crate::compile_time::decided;
 use crate::convert::Comparison;
-use crate::features::answers::{Event, Parts, Stands, answer, event, place};
+use crate::features::answers::{self, Parts, Stands, answer, place};
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{
     Motive, constructor_branches, default_branch, motive_at, respected, states_equation,
@@ -23,7 +23,7 @@ use crate::features::taking_apart::{
 use crate::features::{Here, evaluated, weak_head};
 use crate::questions::{Check, Infer};
 use crate::values::Node;
-use crate::world::{Asked, Standing, Typed, Wrong};
+use crate::world::{Asked, Typed, Wrong};
 
 pub struct Matches;
 impl Feature for Matches {}
@@ -47,8 +47,9 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     // are the fields the branch binds (`uses.rs`).
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.part(scrutinee, asked.context, None))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(scrutinee, asked.context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let scrutinee_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
@@ -67,8 +68,9 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let motive = motive.body;
     let motive_context = world.bind(asked.context, scrutinee_type, None);
     let motive_typed = {
-        let answered = ask(world.infer(here.erased(motive, motive_context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(motive, motive_context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let motive_type = motive_typed.type_(world);
     parts = place(asked, (parts, motive_typed, Stands::Erased), world).await?;
@@ -80,8 +82,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     else {
         return Err(here.refuse(Wrong::NotAType));
     };
-    let runs = asked.standing == Standing::Runs;
-    let (scrutinee_value, undecided) = scrutinee_read(here, scrutinee, runs)
+    let (scrutinee_value, undecided) = scrutinee_read(here, scrutinee)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     // A branch on a subject the checker does not compute is a path it
@@ -140,12 +141,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         });
     }
     // A `match` with no branch never ends.
-    let met = Event::Branches {
-        branches: branched.map(|branched| Boxed::new(branched, world)),
-        taken,
-        rest: false,
-    };
-    parts = event(asked, (parts, met), world).await?;
+    parts = answers::branches(asked, (parts, branched, taken, false), world).await?;
     // A class of a quotient read where data is asked owes that related
     // values give one value; a proof owes nothing.
     match (taken.quotient, respects) {
@@ -158,8 +154,9 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
             }
             let (context, equation) = respected(here, taken, motive).await?;
             let typed = {
-                let answered = ask(world.infer(here.erased(form.body, context))).await?;
-                parts.part(answered)
+                let part_question = world.infer(here.part(form.body, context, None));
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             let stated = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -214,13 +211,9 @@ pub(crate) fn check_match<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
 /// match that `runs` takes it apart where the checker does not compute
 /// it.
 #[waits]
-fn scrutinee_read<'w, 'b>(
-    here: Here<'w, 'b>,
-    scrutinee: Term,
-    runs: bool,
-) -> Result<(Value, bool), Wrong> {
+fn scrutinee_read<'w, 'b>(here: Here<'w, 'b>, scrutinee: Term) -> Result<(Value, bool), Wrong> {
     let value = here.evaluate(here.asked.context, scrutinee).await?;
-    Ok((value, runs && !decided(here.reader(), value).await?))
+    Ok((value, !decided(here.reader(), value).await?))
 }
 
 /// Whether the motive at `scrutinee_value` is a proposition.

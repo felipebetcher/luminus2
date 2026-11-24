@@ -42,7 +42,7 @@ use crate::waiting::caught;
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
 /// The `type` applied that a scrutinee is of.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct TakenApart {
     former: Global,
     instance: Instance,
@@ -170,28 +170,26 @@ pub(crate) fn constructor_branches<'w, 'b>(
         let at = entered.at;
         let expected = motive_at(here, motive, at).await?;
         let typed = {
-            let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-            parts.part(answered)
+            let part_question = world.check(here.part(form.body, context, Some(expected)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         parts = place(asked, (parts, typed, Stands::Value), world).await?;
         // The scrutinee is taken apart, once, where a branch of a
-        // constructor is taken; where nothing is counted, a branch only
-        // mentions.
-        if !here.uncounted() {
-            let fields = entered.fields as u32;
-            parts = event(asked, (parts, Event::Through(Some((start, fields)))), world).await?;
-            let bound = Fields {
-                constructor: taken.constructor(world, number),
-                parameters: taken.parameters,
-                start,
-                count: entered.fields,
-                context,
-                holding: Holding::Taken,
-                fresh: true,
-                reached: fits,
-            };
-            parts = event(asked, (parts, Event::Fields(bound)), world).await?;
-        }
+        // constructor is taken.
+        let fields = entered.fields as u32;
+        parts = event(asked, (parts, Event::Through(Some((start, fields)))), world).await?;
+        let bound = Fields {
+            constructor: taken.constructor(world, number),
+            parameters: taken.parameters,
+            start,
+            count: entered.fields,
+            context,
+            holding: Holding::Taken,
+            fresh: true,
+            reached: fits,
+        };
+        parts = event(asked, (parts, Event::Fields(bound)), world).await?;
         parts = event(asked, (parts, Event::Close), world).await?;
         joined = Some(match joined {
             Some(joined) => joined.join(world, parts),
@@ -219,8 +217,9 @@ pub(crate) fn hypotheses<'w, 'b>(
         let equation = entered.equations.read(world)[position];
         let type_term = stated.get(position);
         let typed = {
-            let answered = ask(world.infer(here.erased(type_term, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.part(type_term, context, None));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -302,8 +301,9 @@ pub(crate) fn default_branch<'w, 'b>(
         let number = own.read(world)[position];
         let type_term = form.hypotheses.get(position);
         let typed = {
-            let answered = ask(world.infer(here.erased(type_term, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.part(type_term, context, None));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -321,24 +321,23 @@ pub(crate) fn default_branch<'w, 'b>(
     }
     let expected = motive_at(here, motive, scrutinee_value).await?;
     let typed = {
-        let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-        parts.part(answered)
+        let part_question = world.check(here.part(form.body, context, Some(expected)));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     parts = place(asked, (parts, typed, Stands::Value), world).await?;
-    if !here.uncounted() {
-        parts = event(asked, (parts, Event::Through(None)), world).await?;
-        let bound = Fields {
-            constructor: None,
-            parameters: 0,
-            start: world.depth(asked.context),
-            count: 0,
-            context,
-            holding: Holding::Ghost,
-            fresh: true,
-            reached: true,
-        };
-        parts = event(asked, (parts, Event::Fields(bound)), world).await?;
-    }
+    parts = event(asked, (parts, Event::Through(None)), world).await?;
+    let bound = Fields {
+        constructor: None,
+        parameters: 0,
+        start: world.depth(asked.context),
+        count: 0,
+        context,
+        holding: Holding::Ghost,
+        fresh: true,
+        reached: true,
+    };
+    parts = event(asked, (parts, Event::Fields(bound)), world).await?;
     event(asked, (parts, Event::Close), world).await
 }
 
@@ -1129,7 +1128,7 @@ pub(crate) fn record_binders<'w, 'b>(
     former: Global,
     instance: Instance,
     arguments: ValueList,
-) -> Result<(Closure, Vec<Value>), Refusal> {
+) -> Result<(Option<Closure>, Vec<Value>), Refusal> {
     let world = here.world;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
@@ -1150,14 +1149,15 @@ pub(crate) fn record_binders<'w, 'b>(
 }
 
 /// The binders of a constructor read under `instance`, and the
-/// parameters of its type among `arguments`, which start with them.
+/// parameters of its type among `arguments`, which start with them: those
+/// of its function type, or none, where its type is no function type.
 #[waits]
 pub(crate) fn constructor_binders<'w, 'b, 'a>(
     here: Here<'w, 'b>,
     constructor: Global,
     instance: Instance,
     arguments: &'a [Value],
-) -> Result<(Closure, Vec<Value>), Refusal> {
+) -> Result<(Option<Closure>, Vec<Value>), Refusal> {
     let world = here.world;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
@@ -1178,8 +1178,8 @@ pub(crate) fn constructor_binders<'w, 'b, 'a>(
         .await
         .map_err(refuse)?;
     match world.store.node(declared) {
-        Node::FunctionType { closure, .. } => Ok((closure, parameters.to_vec())),
-        _ => Err(refuse(Wrong::Malformed)),
+        Node::FunctionType { closure, .. } => Ok((Some(closure), parameters.to_vec())),
+        _ => Ok((None, parameters.to_vec())),
     }
 }
 

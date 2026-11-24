@@ -4,6 +4,7 @@
 mod arguments;
 mod check;
 mod command;
+mod heap;
 mod order;
 mod parallel;
 mod sources;
@@ -12,5 +13,6 @@ pub use check::{
     Base, Measure, NotChecked, Report, check, check_syntax, check_with, check_within, dump_core,
 };
 pub use command::run;
+pub use heap::{Heap, Stretch};
 pub use parallel::{available_threads, in_order, in_parallel};
 pub use sources::{ReadError, Sources};
