@@ -543,6 +543,10 @@ fn value(results: &[Code], named: &ValueName) -> Code {
             .parts()
             .and_then(|(_, parts)| parts.get(*at as usize).copied())
             .unwrap_or(Code::number(0)),
+        ValueName::Arg(index, at) => latest(results, *index)
+            .parts()
+            .and_then(|(_, parts)| parts.get(*at as usize).copied())
+            .unwrap_or(Code::number(0)),
     }
 }
 

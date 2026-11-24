@@ -6,6 +6,7 @@ open Engine
 (* A value: a literal, or the result of an ask so far (0 the latest). *)
 type value = Lit of int | Var of int | Term of int * value list   (* a head over arguments *)
   | Part of int * int   (* argument j of the term whose code result i holds, as `Coded` reads a cell; 0 where it has none *)
+  | Arg of int * int    (* argument j of the term result i is; 0 where it is none *)
 (* A fact: owned by a block (its index) with a number, or a cell held
    (a result of an ask, a cell's name). *)
 type fact_e = Own of int * int | Cell of int | Coded of int   (* Coded: a cell read from a scope's value *)
@@ -79,6 +80,8 @@ let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
   | Term (h, args) -> Codes.make h (List.map (value env) args)
   | Part (i, j) -> (match Codes.parts ((try List.nth env i with _ -> 0) - 1) with
+      | Some (_, a) -> (try List.nth a j with _ -> 0) | None -> 0)
+  | Arg (i, j) -> (match Codes.parts (try List.nth env i with _ -> 0) with
       | Some (_, a) -> (try List.nth a j with _ -> 0) | None -> 0)
 (* A value as the holes' store reads it: a term, a hole, or an atom. *)
 let shape_of v =
@@ -271,6 +274,7 @@ let rec pv = function
   | Lit n -> string_of_int n | Var i -> "x" ^ string_of_int i
   | Term (h, args) -> Printf.sprintf "t%d(%s)" h (String.concat "," (List.map pv args))
   | Part (i, j) -> Printf.sprintf "x%d.%d" i j
+  | Arg (i, j) -> Printf.sprintf "x%d[%d]" i j
 let pf = function Own (b, n) -> Printf.sprintf "own%d.%d" b n | Cell i -> "cell x" ^ string_of_int i | Coded i -> "cell (x" ^ string_of_int i ^ " - 1)"
   | Named v -> "cell " ^ pv v
 let pq = function

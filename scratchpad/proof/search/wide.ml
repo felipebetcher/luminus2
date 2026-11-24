@@ -892,6 +892,7 @@ let rec sv = function
   | Lit n -> Printf.sprintf "(lit %d)" n | Var i -> Printf.sprintf "(var %d)" i
   | Term (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ sv a) args))
   | Part (i, j) -> Printf.sprintf "(part %d %d)" i j
+  | Arg (i, j) -> Printf.sprintf "(arg %d %d)" i j
 let sf = function Own (b, n) -> Printf.sprintf "(own %d %d)" b n | Cell i -> Printf.sprintf "(cell %d)" i | Coded i -> Printf.sprintf "(coded %d)" i
   | Named v -> Printf.sprintf "(named %s)" (sv v)
 let sq = function
@@ -1577,6 +1578,23 @@ type holes_expect = Answers of int | Refuses | Differs | Faults
   (* [Classes (h, n)]: the answer [h], and the largest class Root holds
      at the end holds [n] values *)
   | Classes of int * int
+(* Argument [j] of the term [x] holds. *)
+let part (x : named) j : named = fun d -> match x d with Var k -> Arg (k, j) | _ -> Lit 0
+(* The parts of an imitation of [x] at the rigid head [h] of [arity]
+   arguments: holes named by (x, h, i), the same in every run. *)
+let rec parts_of x h arity i k =
+  if i = arity then k [] else made 0 [ x; lit h; lit i ] (fun p -> parts_of x h arity (i + 1) (fun ps -> k (p :: ps)))
+(* The imitation of [x]: every value of its class read, and one of a
+   rigid head, List or Pair, tells [x] that head over its named parts. *)
+let imitate x =
+  each_value x (fun v ->
+      same v (lst (part v 0)) (parts_of x list_ 1 0 (fun ps -> tell x (t list_ ps) (retn 0)))
+        (same v (t pair [ part v 0; part v 1 ]) (parts_of x pair 2 0 (fun ps -> tell x (t pair ps) (retn 0))) (retn 0)))
+    (retn 0)
+(* A step that goes on through [x], told: its head read, and its parts
+   named as its imitation names them; none where the head is not rigid. *)
+let gone_through x (k : named list -> built) =
+  head x (fun h -> same h (lit list_) (parts_of x list_ 1 0 k) (same h (lit pair) (parts_of x pair 2 0 k) (retn 0)))
 let holes_programs : (string * (int * built) list * holes_expect) list =
   let eq f = on (fun a b c -> f a b c (retn 0)) in
   let nat = lit nat and bool = lit bool in
@@ -1698,6 +1716,37 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (20, on (fun a _ _ -> head a (fun _ -> holes 1 (fun ps -> tell a (lst (List.nth ps 0)) (retn 0)))));
       (21, on (fun a _ _ -> head a (fun _ -> holes 1 (fun ps -> tell a (lst (List.nth ps 0)) (retn 0)))));
       (22, eq (fun a _ _ -> tell a (lst nat))) ], Classes (list_, 3);
+    (* The imitation of a told hole (design.md, C.13): an action of each
+       hole reads every value of its class, and a value of a rigid head,
+       List or Pair, tells the hole that head over parts named (?h, head,
+       i); a step that goes on through ?h reads its head and solves
+       another hole by the part it names, never by a copy. *)
+    "IMa. ?h = List(Nat), imitated: the part (?h, List, 0) is Nat",
+    [ (10, giving 1 [ 20; 60 ] (fun hs -> made 0 [ List.nth hs 0; lit list_; lit 0 ] (fun p -> settled_at p (fun r -> same r nat (retn 1) (retn 2)))));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
+    "IMc. ?h = List(Nat), imitated; a step reads ?h once told and tells ?d its part: ?d is Nat",
+    [ (10, giving 2 [ 20; 22; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> gone_through a (fun parts -> tell b (List.nth parts 0) (retn 0))));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
+    "IMd. ?h, which nothing tells, imitated beside a block that never reads it: the read of every value of its class waits for one, and the block's group is refused as stuck",
+    [ (10, giving 1 [ 60 ] (fun _ -> retn 1));
+      (60, on (fun a _ _ -> imitate a)) ], Refuses;
+    "IM1x. ?d is ?h's part where a step reads ?h told, and ?h = List(?d) where it reads it open; ?h = List(Nat) beside, ?h not imitated: where the step reads ?h told, ?d is a part nothing tells, so the ending follows the order (imitated, every order ends alike: IM1)",
+    [ (10, giving 2 [ 20; 22 ] (fun hs -> settled_or (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2)) (retn 3)));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> as_it_is a (fun _ -> gone_through a (fun parts -> tell b (List.nth parts 0) (retn 0))) (tell a (lst b) (retn 0)))) ], Differs;
+    "IM2. ?h told next(3) and 4, one number and no rigid head: nothing is imitated, ?h settled at next(3)",
+    [ (10, giving 1 [ 20; 21; 60 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
+      (21, eq (fun a _ _ -> tell a (lit 4)));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
+    "IM4. ?h = Pair(Nat, Bool), imitated; a step reads ?h once told and tells ?d its second part: ?d is Bool in every order",
+    [ (10, giving 2 [ 20; 22; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r bool (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (t pair [ nat; bool ])));
+      (22, on (fun a b _ -> gone_through a (fun parts -> match parts with [ _; q ] -> tell b q (retn 0) | _ -> retn 0)));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
     "S1. a hole told next(3) and 4, one number, is settled at the least of the two by their texts, next(3)",
     [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
@@ -2092,6 +2141,31 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     [ (10, giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
       (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));
       (51, on (fun a _ _ -> attempt (tell a nat (tell a bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 99;
+  ]
+
+(* The imitation's programs too large for the quick check's share: a
+   class of two values (IMb, IM3), and a step whose path follows the
+   order (IM1, whose four pairs that do not meet are its read of ?h as it
+   is, as R4's are). [./run.sh wide imitation] runs them. *)
+let imitation_programs : (string * (int * built) list * holes_expect) list =
+  let eq f = on (fun a b c -> f a b c (retn 0)) in
+  let nat = lit nat in
+  [
+    "IMb. ?h = List(?d) and List(Nat), imitated: ?d is Nat",
+    [ (10, giving 2 [ 20; 22; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> tell a (lst b) (retn 0)));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
+    "IM1. ?d is ?h's part where a step reads ?h told, and ?h = List(?d) where it reads it open; ?h = List(Nat) beside, ?h imitated: ?d is Nat in every order",
+    [ (10, giving 2 [ 20; 22; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> as_it_is a (fun _ -> gone_through a (fun parts -> tell b (List.nth parts 0) (retn 0))) (tell a (lst b) (retn 0))));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
+    "IM3. ?h told List(next(3)) and List(4): one imitation, its part (?h, List, 0) one with both numbers, settled at next(3) in every order",
+    [ (10, giving 1 [ 20; 21; 60 ] (fun hs -> made 0 [ List.nth hs 0; lit list_; lit 0 ] (fun p -> settled_at p (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2)))));
+      (20, eq (fun a _ _ -> tell a (lst (t next [ lit 3 ]))));
+      (21, eq (fun a _ _ -> tell a (lst (lit 4))));
+      (60, on (fun a _ _ -> imitate a)) ], Answers 1;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
@@ -2577,7 +2651,7 @@ let shares = [
   ("named programs", 8_000, 22_000);
   ("witnesses in their own language", 300, 200);
   ("facts read whole", 2_000, 5_000);
-  ("holes as a store of equations", 162_000, 1_076_000);
+  ("holes as a store of equations", 171_000, 1_131_000);
   ("holes, random", 40_000, 400_000);
   ("holes nested, random", 60_000, 1_200_000);
   ("holes described, nested, random", 23_000, 700_000);
@@ -2765,6 +2839,8 @@ let () =
   end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
+  else if Array.length Sys.argv > 1 && Sys.argv.(1) = "imitation" then begin
+    checking := true; List.iter check_holes imitation_programs; report_holes () end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "random" then begin
     checking := true;
     let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 200 in

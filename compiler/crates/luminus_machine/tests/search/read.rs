@@ -135,6 +135,8 @@ pub enum Value {
     Latest(u32),
     Term(u32, Vec<Value>),
     Part(u32, u32),
+    /// An argument of the term a latest ask gave itself (lang.ml `Arg`).
+    Arg(u32, u32),
 }
 
 /// A fact a program names (lang.ml `fact_e`).
@@ -358,6 +360,7 @@ fn value_of(expression: &Expression) -> Result<Value, String> {
             arguments.iter().map(value_of).collect::<Result<_, _>>()?,
         )),
         ("part", [i, j]) => Ok(Value::Part(i.number()?, j.number()?)),
+        ("arg", [i, j]) => Ok(Value::Arg(i.number()?, j.number()?)),
         _ => Err(format!("not a value: `{expression}`")),
     }
 }
@@ -494,6 +497,7 @@ fn value_expression(value: &Value) -> Expression {
                 .collect(),
         ),
         Value::Part(i, j) => Expression::List(vec![word("part"), number(*i), number(*j)]),
+        Value::Arg(i, j) => Expression::List(vec![word("arg"), number(*i), number(*j)]),
     }
 }
 
