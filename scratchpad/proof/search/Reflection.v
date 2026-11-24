@@ -72,6 +72,62 @@ Qed.
 Lemma forall_all {A} (P : A -> Prop) l : (forall x, P x) -> Forall P l.
 Proof. intros H. induction l; constructor; auto. Qed.
 
+Lemma decided_by {A} (eqb : A -> A -> bool) : (forall a b, eqb a b = true <-> a = b) -> forall a b : A, {a = b} + {a <> b}.
+Proof.
+  intros H a b. destruct (eqb a b) eqn:E; [left; now apply H|right; intros F; apply H in F; congruence].
+Qed.
+Definition value_dec := decided_by value_eqb value_eqb_eq.
+Definition hole_dec := decided_by hole_eqb hole_eqb_eq.
+Definition action_dec := decided_by action_eqb action_eqb_eq.
+Definition fact_dec := decided_by fact_eqb fact_eqb_eq.
+
+Lemma option_rel_eq {A} (a b : option A) : option_rel eq a b <-> a = b.
+Proof. destruct a, b; cbn; split; congruence || easy. Qed.
+
+(* A check of each member but those [p] excuses. *)
+Lemma forallb_unless {A} (p q : A -> bool) (Q : A -> Prop) l :
+  (forall x, q x = true <-> Q x) -> forallb (fun x => p x || q x) l = true <-> forall x, In x l -> p x = false -> Q x.
+Proof.
+  intros H. rewrite forallb_forall. split; intros K x Hx.
+  - intros P. apply H. specialize (K x Hx). now rewrite P in K.
+  - destruct (p x) eqn:P; [reflexivity|]. apply H, K; auto.
+Qed.
+
+Lemma same_values_iff a b : same_values a b = true <-> forall w, In w a <-> In w b.
+Proof.
+  unfold same_values. rewrite andb_true_iff, !forallb_forall. setoid_rewrite existsb_exists.
+  split.
+  - intros [H1 H2] w. split; intros Hw; [destruct (H1 w Hw) as (u & Hu & E)|destruct (H2 w Hw) as (u & Hu & E)];
+      apply value_eqb_eq in E; now subst.
+  - intros H. split; intros w Hw; exists w; (split; [now apply H|apply value_eqb_refl]).
+Qed.
+
+(* ------------------------------------------------------------ what a store does not name *)
+
+(* A value no equation names is its own class. *)
+Lemma class_in_unnamed l v : (forall e, In e l -> one e <> v /\ other e <> v) -> class_in l v = [v].
+Proof.
+  intros H. unfold class_in. cbn [equal_through length map].
+  replace (flat_map _ _) with (@nil value); [reflexivity|].
+  induction l as [|e l IH]; [reflexivity|]. cbn [map flat_map].
+  destruct (H e (or_introl eq_refl)) as [N1 N2]. cbn [existsb].
+  rewrite (value_eqb_false _ _ N1), (value_eqb_false _ _ N2). cbn. apply IH. intros e' He'. apply H. now right.
+Qed.
+
+Lemma unnamed_of_values (l : list equality) v :
+  ~ In v (flat_map (fun e => [one e; other e]) l) -> forall e, In e l -> one e <> v /\ other e <> v.
+Proof.
+  intros N e He. split; intros E; apply N, in_flat_map; exists e; split; [exact He|left; exact E|exact He|right; left; exact E].
+Qed.
+
+Lemma sources_unnamed L s g v :
+  (forall e, In e (store_at s g) -> one e <> v /\ other e <> v) -> subject_sources L s g (OfValue v) = [].
+Proof.
+  unfold subject_sources, class_of. generalize (store_at s g) as l. intros l H. rewrite (class_in_unnamed _ _ H).
+  induction l as [|e l IH]; [reflexivity|]. cbn [filter existsb].
+  rewrite (value_eqb_false _ _ (proj1 (H e (or_introl eq_refl)))). apply IH. intros e' He'. apply H. now right.
+Qed.
+
 Section Reflection.
 Variable L : language.
 Variable same : forall {A : Type}, A -> A -> bool.
@@ -122,6 +178,222 @@ Proof.
                 match stack t with ActionOf a :: _ => posted_above s (group_of t) a = true | _ => False end)
       by (destruct (stack t) as [|[] ?]; easy).
     rewrite M. split; (intros [(u & Hu & H)|H]; [left; exists u; split; [exact Hu|now apply task_alike_b_iff]|now right]).
+Qed.
+
+(* ------------------------------------------------------------ alike *)
+
+Lemma told_alike_b_iff a b : told_alike_b (@same) a b = true <-> told_alike a b.
+Proof. unfold told_alike_b, told_alike. rewrite andb_true_iff, value_eqb_eq, same_list_iff. tauto. Qed.
+
+(* A fact neither group holds is held by neither. *)
+Lemma facts_alike_iff (h k : list (fact * told)) :
+  forallb (fun f => option_same (told_alike_b (@same)) (assoc fact_eqb h f) (assoc fact_eqb k f)) (map fst (h ++ k)) = true <->
+  forall f, option_rel told_alike (assoc fact_eqb h f) (assoc fact_eqb k f).
+Proof.
+  rewrite forallb_forall. split.
+  - intros H f. destruct (in_dec fact_dec f (map fst (h ++ k))) as [Hin|N].
+    + apply (option_same_iff _ _ _ _ told_alike_b_iff), H, Hin.
+    + rewrite map_app in N. rewrite !assoc_absent; [exact I| |]; intros Hin; apply N, in_or_app; auto.
+  - intros H f _. apply (option_same_iff _ _ _ _ told_alike_b_iff), H.
+Qed.
+
+Lemma group_alike_b_iff h k : group_alike_b (@same) h k = true <-> group_alike h k.
+Proof.
+  unfold group_alike_b, group_alike. rewrite !andb_true_iff, !same_path_eq, !same_spec, facts_alike_iff, !same_list_iff.
+  tauto.
+Qed.
+
+Lemma group_alike_top_b_iff h k : group_alike_top_b (@same) h k = true <-> group_alike_top h k.
+Proof.
+  unfold group_alike_top_b, group_alike_top. destruct (main h) as [[r|]|]; try apply group_alike_b_iff.
+  rewrite !andb_true_iff, !same_path_eq, !same_spec. tauto.
+Qed.
+
+Lemma aside_alike_b_iff : forall a b, aside_alike_b (@same) a b = true <-> aside_alike a b.
+Proof.
+  fix IH 1. intros [x [ts gs ws cs xs]] [y [ts' gs' ws' cs' xs']]. cbn [aside_alike_b].
+  rewrite !andb_true_iff, same_path_eq, !matched_same_iff, (matched_iff _ aside_alike).
+  2: exact ((fix go (l : list set_aside) : Forall (fun u => forall v, aside_alike_b (@same) u v = true <-> aside_alike u v) l :=
+               match l with [] => Forall_nil _ | u :: l' => Forall_cons _ (IH u) (go l') end) xs).
+  split.
+  - intros (((((-> & P1) & P2) & P3) & P4) & H). constructor. now constructor.
+  - intros H. inversion H as [n w w' Hs]; subst. inversion Hs; subst. tauto.
+Qed.
+
+Lemma conflicts_alike_b_iff a b : conflicts_alike_b (@same) a b = true <->
+  (forall c, In c a -> exists d, In d b /\ what_of c = what_of d /\ same_set (from_of c) (from_of d)).
+Proof.
+  unfold conflicts_alike_b. rewrite forallb_forall. split; intros H c Hc.
+  - apply H, existsb_exists in Hc as (d & Hd & E). apply andb_true_iff in E as [E1 E2].
+    exists d. split; [exact Hd|]. split; [now apply same_true|now apply same_list_iff].
+  - apply existsb_exists. destruct (H c Hc) as (d & Hd & E1 & E2). exists d. split; [exact Hd|].
+    apply andb_true_iff. split; [now apply same_spec|now apply same_list_iff].
+Qed.
+
+(* ------------------------------------------------------------ views_alike *)
+
+Lemma in_kept_here s g e :
+  In e (kept_here s g) <-> match find_group s g with Some h => In e (met_here h) | None => False end.
+Proof. unfold kept_here. destruct (find_group s g); reflexivity. Qed.
+
+Lemma subjects_match s g (x y : option subject) :
+  match x, y with Some a, Some b => same_subject s g a b | None, None => true | _, _ => false end = true <->
+  match x, y with Some a, Some b => same_subject s g a b = true | None, None => True | _, _ => False end.
+Proof. destruct x, y; split; easy. Qed.
+
+Lemma kept_in_b_iff s g w x src : kept_in_b (@same) s g w x src = true <-> kept_in s g w x src.
+Proof.
+  unfold kept_in_b, kept_in. rewrite existsb_exists. split.
+  - intros ([[w' from] y] & Hin & E). cbn in E. rewrite !andb_true_iff in E. destruct E as [[E1 E2] E3].
+    apply same_true in E1; subst w'. exists from, y. split; [now apply in_kept_here|]. split; [now apply subjects_match|].
+    destruct src; [now apply member_iff|exact I].
+  - intros (from & y & Hin & E2 & E3). exists (Conflict w from, y). split; [now apply in_kept_here|]. cbn.
+    rewrite !andb_true_iff. split; [split; [apply same_refl|now apply subjects_match]|]. destruct src; [now apply member_iff|reflexivity].
+Qed.
+
+Lemma same_subject_refl s g x : same_subject s g x x = true.
+Proof. destruct x; cbn; [apply same_class_same|now apply fact_eqb_eq]. Qed.
+
+Lemma same_subject_trans s g a b c :
+  same_subject s g a b = true -> same_subject s g b c = true -> same_subject s g a c = true.
+Proof. destruct a, b, c; cbn; try discriminate; [apply same_class_trans|rewrite !fact_eqb_eq; congruence]. Qed.
+
+Lemma same_subject_classes s1 s2 g a b :
+  (forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)) -> same_subject s1 g a b = same_subject s2 g a b.
+Proof. intros C. destruct a, b; unfold same_subject; try reflexivity. apply eq_iff_eq_true. rewrite !in_class_same. apply C. Qed.
+
+Lemma kept_alike_b_sound s1 s2 g :
+  (forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)) -> kept_alike_b (@same) s1 s2 g = true ->
+  forall w x src, kept_in s1 g w x src -> kept_in s2 g w x src.
+Proof.
+  intros C K w x src (from & y & Hin & Hx & Hsrc). unfold kept_alike_b in K. rewrite forallb_forall in K.
+  specialize (K (Conflict w from, y) (proj2 (in_kept_here _ _ _) Hin)). cbn in K. apply andb_true_iff in K as [K0 K1].
+  assert (K2 : kept_in s2 g w y src).
+  { apply kept_in_b_iff. destruct src as [u|]; [|exact K0]. rewrite forallb_forall in K1. now apply K1. }
+  destruct K2 as (from' & y' & Hin' & Hy & Hsrc'). exists from', y'. split; [exact Hin'|]. split; [|exact Hsrc'].
+  destruct x as [a|], y as [b|], y' as [b'|]; try contradiction; try exact I.
+  rewrite (same_subject_classes s1 s2) in Hx by exact C. exact (same_subject_trans _ _ _ _ _ Hx Hy).
+Qed.
+
+Lemma kept_alike_b_complete s1 s2 g :
+  (forall w x src, kept_in s1 g w x src -> kept_in s2 g w x src) -> kept_alike_b (@same) s1 s2 g = true.
+Proof.
+  intros K. unfold kept_alike_b. apply forallb_forall. intros [[w from] y] Hin. cbn. apply andb_true_iff.
+  assert (Own : match y, y with Some a, Some b => same_subject s1 g a b = true | None, None => True | _, _ => False end)
+    by (destruct y; [apply same_subject_refl|exact I]).
+  apply in_kept_here in Hin. split.
+  - apply kept_in_b_iff, K. now exists from, y.
+  - apply forallb_forall. intros u Hu. apply kept_in_b_iff, K. now exists from, y.
+Qed.
+
+Lemma decisions_undecided s g x :
+  (forall e, In e (store_at s g) -> by_rule e = true -> forall v, decided_side L e <> Some (x, v)) ->
+  decision_of L s g x = None.
+Proof.
+  intros H. unfold decision_of. destruct (find _ _) as [h|] eqn:F; [|reflexivity].
+  apply find_some in F as [Hh Hf]. exfalso.
+  destruct (flat_map _ (layer_equations s h)) as [|w rest] eqn:D; [discriminate|].
+  assert (Hw : In w (flat_map (fun e => match decision_in L x e with Some w => [w] | None => [] end) (layer_equations s h)))
+    by (rewrite D; now left).
+  apply in_flat_map in Hw as (e & He & Hw). unfold decision_in in Hw.
+  destruct (by_rule e) eqn:R; [|contradiction]. destruct (decided_side L e) as [[y v]|] eqn:S; [|contradiction].
+  destruct (hole_eqb x y) eqn:E; [|contradiction]. apply hole_eqb_eq in E; subst y.
+  refine (H e _ R v S). unfold store_at. apply in_flat_map. now exists h.
+Qed.
+
+Lemma views_alike_b_iff s1 s2 g : views_alike_b L (@same) s1 s2 g = true <-> views_alike L s1 s2 g.
+Proof.
+  unfold views_alike_b, views_alike. cbv zeta. rewrite !andb_true_iff.
+  set (vs := flat_map (fun e => [one e; other e]) (store_at s1 g ++ store_at s2 g)).
+  assert (U : forall v, ~ In v vs -> forall s, In s [s1; s2] -> forall e, In e (store_at s g) -> one e <> v /\ other e <> v).
+  { intros v N s Hs. apply unnamed_of_values. intros Hv. apply N. unfold vs. rewrite flat_map_app. apply in_or_app.
+    destruct Hs as [<-|[<-|[]]]; auto. }
+  (* the classes *)
+  assert (Classes : forallb (fun v => same_values (class_of s1 g v) (class_of s2 g v)) vs = true <->
+                    forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)).
+  { rewrite forallb_forall. split.
+    - intros H v. destruct (in_dec value_dec v vs) as [Hv|N]; [now apply same_values_iff, H|].
+      unfold class_of. rewrite !class_in_unnamed by (apply (U v N); cbn; auto). reflexivity.
+    - intros H v _. now apply same_values_iff. }
+  (* where each class comes from *)
+  assert (Sources : forallb (fun v => same_list (@same) (subject_sources L s1 g (OfValue v)) (subject_sources L s2 g (OfValue v))) vs = true <->
+                    forall v src, In src (subject_sources L s1 g (OfValue v)) <-> In src (subject_sources L s2 g (OfValue v))).
+  { rewrite forallb_forall. split.
+    - intros H v src. destruct (in_dec value_dec v vs) as [Hv|N].
+      + destruct (proj1 (same_list_iff _ _) (H v Hv)) as [H1 H2]. split; [apply H1|apply H2].
+      + rewrite !sources_unnamed by (apply (U v N); cbn; auto). reflexivity.
+    - intros H v _. apply same_list_iff. split; intros src; apply H. }
+  (* the decisions *)
+  set (decided := flat_map (fun e => match decided_side L e with Some (x, _) => [x] | None => [] end)
+                           (filter by_rule (store_at s1 g ++ store_at s2 g))).
+  assert (Decisions : forallb (fun x => option_same value_eqb (decision_of L s1 g x) (decision_of L s2 g x)) decided = true <->
+                      forall x, decision_of L s1 g x = decision_of L s2 g x).
+  { rewrite forallb_forall. split.
+    - intros H x. destruct (in_dec hole_dec x decided) as [Hx|N].
+      + apply option_rel_eq, (option_same_iff _ _ _ _ value_eqb_eq), H, Hx.
+      + assert (D : forall s, In s [s1; s2] -> decision_of L s g x = None).
+        { intros s Hs. apply decisions_undecided. intros e He R v S. apply N. unfold decided.
+          apply in_flat_map. exists e. split; [apply filter_In; split; [|exact R]|now rewrite S; left].
+          apply in_or_app. destruct Hs as [<-|[<-|[]]]; auto. }
+        rewrite !D; cbn; auto.
+    - intros H x _. apply (option_same_iff _ _ _ _ value_eqb_eq), option_rel_eq, H. }
+  (* the holes made *)
+  assert (Made : forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x))
+                         (flat_map (made_of s1) (chain s1 g) ++ flat_map (made_of s2) (chain s2 g)) = true <->
+                 forall x, made_around s1 g x = made_around s2 g x).
+  { rewrite forallb_forall. split.
+    - intros H x. destruct (in_dec hole_dec x (flat_map (made_of s1) (chain s1 g) ++ flat_map (made_of s2) (chain s2 g)))
+        as [Hx|N]; [now apply eqb_true_iff, H|].
+      assert (D : forall s, In s [s1; s2] -> made_around s g x = false).
+      { intros s Hs. unfold made_around. apply not_true_iff_false. intros M.
+        apply existsb_exists in M as (h & Hh & M). apply existsb_exists in M as (y & Hy & E).
+        apply hole_eqb_eq in E; subst y. apply N, in_or_app.
+        destruct Hs as [<-|[<-|[]]]; [left|right]; apply in_flat_map; now exists h. }
+      rewrite !D; cbn; auto.
+    - intros H x _. apply eqb_true_iff, H. }
+  (* the actions posted *)
+  set (acts := flat_map (fun a => match a with Performed x => [x] | Equated _ _ => [] end)
+                        (flat_map (posted_of s1) (chain s1 g) ++ flat_map (posted_of s2) (chain s2 g))).
+  assert (Posted : forallb (fun a => Bool.eqb (posted_around s1 g (Performed a)) (posted_around s2 g (Performed a))) acts = true <->
+                   forall a, posted_around s1 g (Performed a) = posted_around s2 g (Performed a)).
+  { rewrite forallb_forall. split.
+    - intros H a. destruct (in_dec action_dec a acts) as [Ha|N]; [now apply eqb_true_iff, H|].
+      assert (D : forall s, In s [s1; s2] -> posted_around s g (Performed a) = false).
+      { intros s Hs. unfold posted_around. apply not_true_iff_false. intros M.
+        apply existsb_exists in M as (h & Hh & M). apply existsb_exists in M as (b & Hb & E).
+        apply act_eqb_eq in E; subst b. apply N. unfold acts. apply in_flat_map. exists (Performed a).
+        split; [|now left]. apply in_or_app.
+        destruct Hs as [<-|[<-|[]]]; [left|right]; apply in_flat_map; now exists h. }
+      rewrite !D; cbn; auto.
+    - intros H a _. apply eqb_true_iff, H. }
+  rewrite Classes, Sources, Decisions, Made, Posted. split.
+  - intros ((((((C & S) & K1) & K2) & D) & M) & P).
+    refine (conj C (conj S (conj _ (conj D (conj M P))))). intros w x src. split.
+    + now apply (kept_alike_b_sound s1 s2).
+    + apply (kept_alike_b_sound s2 s1); [|exact K2]. intros v u. now rewrite C.
+  - intros (C & S & K & D & M & P).
+    refine (conj (conj (conj (conj (conj (conj C S) _) _) D) M) P); apply kept_alike_b_complete; intros w x src; apply K.
+Qed.
+
+(* Two states are alike as `alike` reads them. *)
+Theorem alike_b_iff s1 s2 : alike_b L (@same) s1 s2 = true <-> alike L s1 s2.
+Proof.
+  unfold alike_b, alike. rewrite !andb_true_iff.
+  rewrite (forallb_unless (fun h => failed_at s1 (gid h)) (fun h => views_alike_b L (@same) s1 s2 (gid h))
+             (fun h => views_alike L s1 s2 (gid h))) by (intros; apply views_alike_b_iff).
+  rewrite (forallb_unless (fun t => failed_at s1 (group_of t)) (holds_task_b (@same) s2) (holds_task s2))
+    by (intros; apply holds_task_b_iff).
+  rewrite (forallb_unless (fun t => failed_at s2 (group_of t)) (holds_task_b (@same) s1) (holds_task s1))
+    by (intros; apply holds_task_b_iff).
+  rewrite (matched_iff _ group_alike_top) by (apply forall_all; intros; apply group_alike_top_b_iff).
+  rewrite (matched_iff _ aside_alike) by (apply forall_all; intros; apply aside_alike_b_iff).
+  rewrite !same_list_iff, matched_same_iff, !conflicts_alike_b_iff, !same_spec.
+  assert (Back : (forall d, In d (conflicts s2) -> exists c, In c (conflicts s1) /\ what_of d = what_of c /\
+                                                             same_set (from_of d) (from_of c)) <->
+                 (forall d, In d (conflicts s2) -> exists c, In c (conflicts s1) /\ what_of c = what_of d /\
+                                                             same_set (from_of c) (from_of d))).
+  { split; intros H d Hd; destruct (H d Hd) as (c & Hc & E & [S1 S2]); exists c; repeat split; auto. }
+  rewrite Back. tauto.
 Qed.
 
 End Reflection.
