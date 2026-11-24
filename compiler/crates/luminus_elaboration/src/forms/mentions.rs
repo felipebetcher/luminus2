@@ -21,7 +21,7 @@ use luminus_terms::{SourcePlace, Target};
 
 use crate::Elaborating;
 use crate::forms::{At, at, node_kinds, written};
-use crate::holes::Elaborate;
+use crate::holes::{Elaborate, Local};
 
 pub struct Mentions;
 impl Feature for Mentions {}
@@ -68,12 +68,19 @@ impl<'b> Elaborating<'b> {
     /// in work its statement names; what the names of the file give it.
     pub(crate) fn named(&self, at: At<'b>, text: &str) -> Result<Named<'b>, Refusal> {
         let source = at.statement;
-        if let Some(level) = self
-            .locals(at.locals)
-            .iter()
-            .rposition(|name| name.is_some_and(|name| source.token_text(name) == text))
-        {
+        if let Some(level) = self.locals(at.locals).iter().rposition(|local| {
+            local
+                .name()
+                .is_some_and(|name| source.token_text(name) == text)
+        }) {
             return Ok(Named::Variable(level as u32));
+        }
+        // The label of the function that is its definition's whole value
+        // names the member, as `self` does.
+        if whole_label(source) == Some(text)
+            && let Some(member) = self.syntax.frame.named(at.index)
+        {
+            return Ok(Named::Own(member));
         }
         let frame = self.syntax.frame;
         let own = frame.members.iter().position(|laid| {
@@ -116,6 +123,53 @@ impl<'b> Elaborating<'b> {
     }
 }
 
+impl<'b> Elaborating<'b> {
+    /// What `self` written at the node of `at` names: the innermost
+    /// function around it, the join point of a function inside a body,
+    /// which its scope binds, or the member its statement defines.
+    pub(crate) fn self_written(&self, at: At<'b>) -> Result<luminus_terms::Term, Refusal> {
+        let source = at.statement;
+        let locals = self.locals(at.locals);
+        let joined = locals.iter().rposition(|local| {
+            matches!(local, Local::Join { node, .. }
+                if source.kind(*node) == luminus_syntax::NodeKind::Function)
+        });
+        let written = self.world.growing();
+        if let Some(level) = joined {
+            let depth = locals.len() as u32;
+            return written
+                .variable(depth, depth - 1 - level as u32)
+                .map_err(|_| at.fault(self, Wrong::Malformed));
+        }
+        let member = self
+            .syntax
+            .frame
+            .named(at.index)
+            .ok_or_else(|| at.fault(self, Wrong::Malformed))?;
+        Ok(written.mention_at(Target::Own(member), None))
+    }
+}
+
+/// The label of the function that is the whole value of the definition a
+/// statement writes, under its marks.
+fn whole_label(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
+    let luminus_syntax::StatementForm::Definition { value, .. } =
+        statement.statement(statement.root())
+    else {
+        return None;
+    };
+    let mut node = value;
+    loop {
+        match statement.expression(node) {
+            luminus_syntax::Expression::Marked { operand, .. } => node = operand,
+            luminus_syntax::Expression::Function {
+                name: Some(name), ..
+            } => return Some(statement.token_text(name)),
+            _ => return None,
+        }
+    }
+}
+
 /// The name a statement defines.
 fn named_as(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
     match statement.statement(statement.root()) {
@@ -132,12 +186,7 @@ pub(crate) fn self_value<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let at = at(action, world).await?;
-    let member = world
-        .syntax
-        .frame
-        .named(at.index)
-        .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
-    let term = world.world.growing().mention_at(Target::Own(member), None);
+    let term = world.self_written(at)?;
     written(at, term, acting, world).await
 }
 

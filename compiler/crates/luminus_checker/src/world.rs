@@ -838,6 +838,13 @@ impl Asked {
     pub(crate) fn is_whole_body(&self) -> bool {
         self.whole_is() == Some(WholeIs::Body)
     }
+    /// The same question, read in `context`, a context `self`'s extends by
+    /// variables after it: where a term of that context is mentioned under
+    /// binders it does not see, so its question is its own context's, and
+    /// the answer holds in the context that extends it.
+    pub fn within(self, context: Context) -> Asked {
+        Asked { context, ..self }
+    }
     /// The same question, checked against `expected` or inferred.
     pub fn expecting(self, expected: Option<Value>) -> Asked {
         Asked { expected, ..self }
@@ -1017,6 +1024,9 @@ pub enum Wrong {
     /// A form of the source the elaborator has no rule for yet, by the
     /// name of its node.
     Unwritten(&'static str),
+    /// The sides of an or-pattern, or the paths a row is reached on, bind
+    /// other names (LUS2056).
+    NamesDisagree,
     /// The entries of a call or a constructor, read against the binders
     /// of the callee's type (`language/syntax.md`, Application).
     Entries(EntriesWrong),

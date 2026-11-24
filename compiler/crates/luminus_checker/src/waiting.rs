@@ -64,6 +64,11 @@ pub(crate) enum Wanted {
     /// Which members of the elaborator's block are actions, as its try
     /// states them (`features/actions.rs`).
     Actions,
+    /// What the elaborator's renamer wrote of a value in a walk
+    /// (`Renaming`): kept in the run's state as a reply is, so a copy of a
+    /// paused run keeps what it found, and what another copy found after
+    /// it is not read.
+    Renaming(Renaming),
 }
 
 /// The answers a kept value read, in the order it read them, each once.
@@ -82,7 +87,7 @@ fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
 }
 
 /// What a run carries (`luminus_rules::Run::state`): the replies it
-/// received, where a refusal of a property is placed, the question it
+/// received, and what the elaborator's renamer wrote in its walks, where a refusal of a property is placed, the question it
 /// waits for, where its reads start in `READS`, and, while it waits, the
 /// reads it made since it was taken up. It is saved with the run where it
 /// waits.
@@ -108,6 +113,39 @@ impl Computing {
             reads: reads_now(),
             saved: Array::new(),
         }
+    }
+}
+
+/// A value met in a walk of the elaborator's renamer (`luminus_elaboration`,
+/// `rename.rs`): the handle of what names it there, the walk, the value
+/// and the binders inside the solution it stands under, which the
+/// elaborator interns.
+pub type Renaming = ValueId;
+
+impl World<'_> {
+    /// What the run in work wrote of `key`, where it wrote it.
+    pub fn renaming_kept(
+        &self,
+        region: luminus_rules::Region<'_>,
+        key: Renaming,
+    ) -> Option<ValueId> {
+        region.state(|computing: &mut Computing| {
+            computing.replies.get(&Wanted::Renaming(key), &self.kept)
+        })
+    }
+
+    /// That the run in work wrote `renamed` of `key`.
+    pub fn renaming_keep(
+        &self,
+        region: luminus_rules::Region<'_>,
+        key: Renaming,
+        renamed: ValueId,
+    ) {
+        region.state(|computing: &mut Computing| {
+            computing.replies = computing
+                .replies
+                .insert(Wanted::Renaming(key), renamed, self);
+        });
     }
 }
 
@@ -315,6 +353,9 @@ pub(crate) fn answer_of<'w, 'b>(
                 .await
                 .id()
         }
+        // What the renamer wrote is kept where it writes it, and is never
+        // asked.
+        Wanted::Renaming(_) => return Err(Refusal::Reason(Reason::NoEntry)),
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

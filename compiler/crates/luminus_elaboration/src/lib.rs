@@ -71,12 +71,19 @@ pub struct Elaborating<'b> {
     /// The parameters of lambdas that are patterns, each with the level of
     /// its binder (`Reading::Patterned`).
     patterned: Interned<Box<[(u32, luminus_syntax::Node)]>>,
+    /// The loops whose bodies are read, and the names each writes
+    /// (`Reading::End`, `forms/joins.rs`).
+    loopings: Interned<holes::Looping>,
+    written: Interned<Box<[luminus_syntax::Token]>>,
     /// What the members' verdicts hold (`block.rs`).
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
-    locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
+    locals: Interned<Box<[holes::Local]>>,
     /// What each prune keeps (`rename.rs`).
     prunings: Interned<rename::Pruning>,
+    /// What each value was written as in a walk of the renamer, and how
+    /// many walks were begun (`rename.rs`, `Renamings`).
+    renamings: rename::Renamings,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(luminus_checker::Solved, luminus_checker::Solved)>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
@@ -137,9 +144,12 @@ impl<'b> Elaborating<'b> {
             described: Interned::new(),
             stands: Interned::new(),
             patterned: Interned::new(),
+            loopings: Interned::new(),
+            written: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),
+            renamings: rename::Renamings::default(),
             equations: Interned::new(),
             elaborations: Interned::new(),
             defaults: Interned::new(),

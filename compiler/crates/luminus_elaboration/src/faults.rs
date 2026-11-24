@@ -40,7 +40,7 @@ use crate::holes::{Elaborate, Left, Stands};
 /// the stages after unification that would find it are not written.
 fn left_open(left: Left) -> &'static str {
     match left {
-        Left::Binder(_) => "a binder left out that unification leaves open",
+        Left::Binder(_) | Left::Key(_) => "a binder left out that unification leaves open",
         Left::Hole => "a `_` that unification leaves open",
     }
 }

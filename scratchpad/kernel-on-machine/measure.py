@@ -30,9 +30,11 @@ measured.
 better row and which to a worse, the differences between orders of each,
 and each definition that stood or was the same at the base and does
 worse at the tip. The tip is `--tip FILE`, a file `--keep` wrote, or
-else a run now, with the filters given; the base is `--base FILE`, or
-else the run of the tip of `origin/explore/one-store` as the repository
-has it (fetch first). That run is kept in a cache outside git,
+else a run now, with the filters given. The base is `--base FILE`, or
+`--base COMMIT`, or else the run of the last commit of
+`origin/explore/one-store` that the worktree's head holds: what the
+branch merged, however `one-store` moved since. That run is kept in a
+cache outside git,
 `$XDG_CACHE_HOME/luminus/measure/`, by default `~/.cache/luminus/measure/`,
 one file for each commit, named by its SHA and by a digest of this
 script and the seeds: a commit or a change of this script makes a new
@@ -551,17 +553,16 @@ def keeps(seeds):
     return cached(head, seeds)
 
 
-def base_run(seeds, asked, cap, seconds, jobs):
-    """The whole run of the tip of `BASE`: read from the cache, or measured
-    once in the cache's worktree, under a lock, and kept."""
-    commit = git("rev-parse", BASE)
+def base_run(commit, seeds, asked, cap, seconds, jobs):
+    """The whole run of `commit`: read from the cache, or measured once in
+    the cache's worktree, under a lock, and kept."""
     path = cached(commit, seeds)
     os.makedirs(CACHE, exist_ok=True)
     with open(os.path.join(CACHE, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not os.path.exists(path):
             worktree = os.path.join(CACHE, "worktree")
-            print(f"measuring {BASE} at {commit[:12]} in {worktree}", file=sys.stderr, flush=True)
+            print(f"measuring {commit[:12]} in {worktree}", file=sys.stderr, flush=True)
             if not os.path.isdir(worktree):
                 git("worktree", "add", "--detach", worktree, commit)
             else:
@@ -569,7 +570,7 @@ def base_run(seeds, asked, cap, seconds, jobs):
             run = measure(worktree, every_filter(worktree), asked, cap, seconds, jobs)
             write(path + ".writing", run, False)
             os.replace(path + ".writing", path)
-    print(f"base: {BASE} at {commit[:12]}, {path}", file=sys.stderr, flush=True)
+    print(f"base: {commit[:12]}, {path}", file=sys.stderr, flush=True)
     return read(path)[0]
 
 
@@ -584,7 +585,7 @@ def main():
     parser.add_argument("--keep", help="write the lines of the measure to this file")
     parser.add_argument("--compare", action="store_true",
                         help="compare the tip with the base, definition by definition")
-    parser.add_argument("--base", help="with --compare: the base, a file --keep wrote")
+    parser.add_argument("--base", help="with --compare: the base, a file --keep wrote or a commit")
     parser.add_argument("--tip", help="with --compare: the tip, a file --keep wrote")
     parser.add_argument("filters", nargs="*")
     arguments = parser.parse_args()
@@ -610,10 +611,12 @@ def main():
     if not arguments.compare:
         tabulate(tip, seeds)
         return
-    if arguments.base:
+    if arguments.base and os.path.isfile(arguments.base):
         base = read(arguments.base)[0]
     else:
-        base = base_run(seeds, asked[:1], cap, arguments.seconds, arguments.jobs)
+        commit = git("rev-parse", "--verify", f"{arguments.base}^{{commit}}") if arguments.base \
+            else git("merge-base", "HEAD", BASE)
+        base = base_run(commit, seeds, asked[:1], cap, arguments.seconds, arguments.jobs)
     compare(base, tip, partial)
 
 
