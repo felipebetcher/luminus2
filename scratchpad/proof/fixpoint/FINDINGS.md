@@ -256,3 +256,23 @@ An entry gives:
     group fails follows the order of the tells. Fix: `cycle_in` takes the
     first cyclic side whose class holds a hole, and a search cut short in
     a class with no hole refuses as well (a limit only refuses).
+
+### `closed_<verb>` (each verb's file): a task the run passed, by its step
+
+- Counterexample: none; a statement `closed` needs is missing.
+- Cause: new. `closed` takes a task of the information that a run held
+  and its end does not (`covered_by_run`, a point passed). The step of
+  that task on the information adds a task and items, which the end must
+  cover. They are what the task's own step added in the run, but only
+  where the task left the run by its own step. `run_covers` covers the
+  items a run's states held, not how a task left.
+- Fix proposed: a statement beside `run_covers`, say `left_by_its_step`:
+  a task a state of a run holds and its end does not stepped at some
+  state of the run, outside a group failed at the end. It holds where a
+  propagation step takes a task away only by stepping it: `keep` moves a
+  group's tasks only where a block's frame stands over another frame,
+  which no run reaches (the entry of `sound_ret` above), and a fault ends
+  the run. With it, the verbs whose step reads nothing of the state
+  (`MakeHole`, `MakeDecided`, `Require`) are closed from `run_covers`
+  and `ends_covered`; the reads also need the read on the information to
+  answer as it did in the run, which `rises` gives.
