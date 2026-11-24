@@ -8,10 +8,16 @@
    - `beside_keeps_reads`: a step beside a ready barrier keeps what its
      decision reads: everything inside the barrier's frame, each with its
      chain; the groups around the frame; Root but the facts of a block
-     that left by the step; the mode; and the blocks that have left. This
-     is a property of the states a run reaches: nothing outside a ready
-     barrier writes a layer on its chain but a leaving block, and that
-     block writes only its own facts into Root.
+     that left by the step; the mode; and the blocks that have left. It
+     is proved (`beside_keeps_reads_given`) from two lemmas over the
+     barrier's block, a group's chain below Root (`apart`):
+     - `block_still_beside_barrier`: nothing of the barrier's block steps
+       beside it. A property of the runs: the block was stable when the
+       barrier's trial opened, and nothing it waits on is written but
+       inside the trial.
+     - `another_block_keeps_reads`: a step of another block keeps what
+       the decision reads. A block writes its own groups, and Root only
+       with its own facts as it leaves.
    - `decision_reads_kept`: a ready barrier on a state that keeps what its
      decision read decides alike inside it. This is the decision's
      locality: it reads its frame, its chain, and the facts of its own
@@ -19,7 +25,8 @@
 
    The search checks `reads_kept` on every step beside a barrier's
    decision, running and explaining (`beside_keeps_reads`,
-   search/holes.ml). *)
+   search/holes.ml), and `block_still_beside_barrier` at every barrier's
+   decision, running (search/checks_barrier.ml). *)
 From Stdlib Require Import List Bool Relations.
 From Proof Require Import Engine EngineStatements fixpoint.lemmas.Assembly fixpoint.lemmas.Covering necessary.Barrier.
 Import ListNotations.
@@ -51,6 +58,24 @@ Definition beside (s s2 : state) (g : list nat) : Prop :=
   (exists h x, In h (groups s) /\ within s (gid h) g = false /\ within s g (gid h) = false /\
                group_decision L s (gid h) = Some x /\ s2 = step_ends L x).
 
+(* No group but Root is on both [x]'s chain and [g]'s: [x] is of another
+   block than [g]. *)
+Definition apart (s : state) x g : bool := forallb (fun y => same_path y [] || negb (within s g y)) (chain s x).
+
+Definition block_still_beside_barrier : Prop :=
+  forall s g d, laws L -> reached L s -> barrier_decision L s g = Some d ->
+    (forall i t, nth_error (tasks s) i = Some t -> within s (group_of t) g = false -> apart s (group_of t) g = false ->
+       step_task L s i t = None) /\
+    (forall h, In h (groups s) -> within s (gid h) g = false -> within s g (gid h) = false -> apart s (gid h) g = false ->
+       group_decision L s (gid h) = None).
+
+Definition another_block_keeps_reads : Prop :=
+  forall s s2 g d, laws L -> reached L s -> barrier_decision L s g = Some d ->
+    ((exists i t x, nth_error (tasks s) i = Some t /\ apart s (group_of t) g = true /\
+                    step_task L s i t = Some x /\ s2 = step_ends L x) \/
+     (exists h x, In h (groups s) /\ apart s (gid h) g = true /\ group_decision L s (gid h) = Some x /\ s2 = step_ends L x)) ->
+    fault_free L s2 -> find_group s2 g <> None -> failed_at s2 g = false -> reads_kept s s2 g.
+
 Definition beside_keeps_reads : Prop :=
   forall s s2 g d, laws L -> reached L s -> barrier_decision L s g = Some d -> beside s s2 g ->
     fault_free L s2 -> find_group s2 g <> None -> failed_at s2 g = false -> reads_kept s s2 g.
@@ -67,7 +92,7 @@ Lemma ready_of_decision s g d :
 Proof. unfold barrier_decision. now destruct (ready_barrier L s g). Qed.
 
 Lemma failed_steps_not s i t : failed_at s (group_of t) = true -> step_task L s i t = None.
-Proof. intros H. unfold step_task. now rewrite H. Qed.
+Proof. intros H. unfold step_task. destruct (waits_for_ever t); [reflexivity|]. now rewrite H. Qed.
 
 (* A ready barrier is a group of the state. *)
 Lemma ready_found s g : ready_barrier L s g = true -> exists hg, In hg (groups s) /\ gid hg = g.
@@ -186,6 +211,23 @@ Proof.
       destruct (same_path g (gid h)) eqn:E2.
       { apply same_path_eq in E2. rewrite E2, same_path_refl in Esame. discriminate. }
       cbn in Hall. now rewrite andb_true_r in Hall.
+Qed.
+
+(* ------------------------------------------------------------ a step beside is another block's *)
+
+Theorem beside_keeps_reads_given :
+  block_still_beside_barrier -> another_block_keeps_reads -> beside_keeps_reads.
+Proof.
+  intros Hstill Hother s s2 g d Hlaws Hreached Hd Hbeside Hfree Hfound Hunfailed.
+  destruct (Hstill s g d Hlaws Hreached Hd) as [Htasks Hgroups].
+  apply (Hother s s2 g d Hlaws Hreached Hd); [|assumption..].
+  destruct Hbeside as [(i & t & x & Hi & Hw & Hx & ->)|(h & x & Hh & Hin & Har & Hx & ->)].
+  - left. exists i, t, x. repeat split; try assumption.
+    destruct (apart s (group_of t) g) eqn:Ha; [reflexivity|].
+    now rewrite (Htasks i t Hi Hw Ha) in Hx.
+  - right. exists h, x. repeat split; try assumption.
+    destruct (apart s (gid h) g) eqn:Ha; [reflexivity|].
+    now rewrite (Hgroups h Hh Hin Har Ha) in Hx.
 Qed.
 
 (* ------------------------------------------------------------ the statement *)

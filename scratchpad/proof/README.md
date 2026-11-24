@@ -186,13 +186,13 @@ how soundness, completeness and the frontier give the end.
 | Statement | File | Rests on | Hard |
 |---|---|---|---|
 | `sound_<verb>`: what a step reads is the state's items (`local`) | each verb's file | `ends_read_groups`; through `equate`, `meeting_reads_groups` | easy for the reads, `MakeHole`, `MakeDecided`, `Require`, `Post`; moderate for `Tell`, `HeadOf`, `Decide`, `Ret` (an equation's acceptance tells), `Ask` (a round), `Attempt` |
-| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
+| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `wf_clash_free`; that a well-formed running state covers what it holds (`covered_running`, fixpoint/lemmas/KeepsNone.v: `covered_refl_given` where a run that is not explaining keeps no conflict, which `well_formed` holds and every step keeps, `steps_keep_none`); `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state; for `meeting_reads_groups`, one mode (`meeting_reads_groups_given`) | **proved** (fixpoint/lemmas/Equate.v: the meeting only grows each group, and adds no decision but the one it tells); without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, `meeting_reads_groups_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | `steps_within` (fixpoint/lemmas/Reads.v): a step alike on the state and on its items, but the tasks it may drop; `meeting_grows`; for `grows_ret`, a body that returns once (`grows_ret_given`); for `rises_tell`, `chain_unfailed` (`rises_given`) | `rises_ret`, `sound_tell`, `sound_ret`, `grows_tell` **proved**; `grows_ret` and `rises_tell` **proved** given their premises |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), **proved**, the second where nothing on the less's chain of the task's group has failed in the more (`chain_unfailed`, fixpoint/findings/rises_at_least-reads.md) | `rises_attempt` **proved**; `rises_head_of` and `rises_tell_fact` **proved** given `chain_unfailed`; each other's state is in its file, the `closed_*` outside the set |
-| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
+| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | **proved**; `ends_grow` by each conflict met being an edit that keeps what is covered (`covered_met_conflict`, fixpoint/lemmas/Edits.v) |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | open: an induction on the run, over `mode_along` (fixpoint/lemmas/Assembly.v, to re-prove) |
@@ -201,7 +201,7 @@ how soundness, completeness and the frontier give the end.
 | `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
 | `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks each held by the other as `holds_task` reads them) |
 | `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest`, `wf_reached` | **proved** (fixpoint/lemmas/Assembly.v) |
-| `wf_start`, `wf_steps`, `wf_reached`, `wf_items`, `wf_clash_free` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` and `wf_items` **proved** (fixpoint/lemmas/WellFormed.v); `wf_steps` large: every step keeps each part, `names_owned` making the names it takes free; `wf_reached` easy from the two; `wf_clash_free` easy from `views_bounded` and the join's laws |
+| `wf_start`, `wf_steps`, `wf_reached`, `wf_items`, `wf_clash_free` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` and `wf_items` **proved** (fixpoint/lemmas/WellFormed.v); `wf_steps` large: every step keeps each part, `names_owned` making the names it takes free; `wf_reached` easy from the two; `wf_clash_free` **proved** (fixpoint/lemmas/Bounded.v), from `views_bounded` and the join's laws |
 | `run_covers`, `left_by_its_step`, `names_are_points` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive`; for the second, that a propagation step takes a task away only by stepping it; for the third, that a step's continuation reads only by threshold | moderate |
 | `covered_refl`, `covered_transitive` (track D) | Information.v | the laws, `wf` of each state (Root, decisions that name a hole and agree, one entry of a fact), no clash in the state covering (`clash_free`) | moderate |
 | `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle, no round has failed; a running state | moderate |
@@ -282,14 +282,18 @@ a statement `name` is proved as `Theorem name_holds … : name … .`; the
 proof of `local_of_verbs`-style assemblies, which are no statement of
 their own, keeps its name.
 
-**What revision 6 left to re-prove.** Revision 6 changed `equate`
-(a class that met a conflict takes in what is told of it), `met_conflict`
-(a conflict is kept in the block's work), `cleared` (it reads those
-conflicts through the store), `read` (it names what it read), `decision_of`
-and `fault_now`. The proofs that followed the old steps were removed, not
-admitted; each track re-proves those of its row of `TRACKS.md`:
+**What revisions 6 and 7 left to re-prove.** They changed `equate` (a
+class that met a conflict takes in what is told of it), `met_conflict`
+(a conflict is kept in the block's work, resting on those met before),
+`cleared`, `read` (it names what it read), `decision_of`, `fault_now`,
+`steps` (the explanation takes one order), `make_parts`, the posts (a
+group runs what its own layer posts) and an equation's run (it keeps
+what it would write in its frame until it accepts). The proofs that
+followed the old steps were removed, not admitted; each track re-proves
+those of its row of `TRACKS.md`:
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
-  `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
+  `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
+  `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
 Lemmas left with no user are kept for that work: `some_eq` and
 `split_on` (fixpoint/lemmas/Assembly.v).
 
@@ -304,7 +308,7 @@ Lemmas left with no user are kept for that work: `some_eq` and
 | `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
 | `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
 | `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every program of `holes.sh` | prove |
-| `reads_see_the_closure` | moderate: `canonical` and `least_by` read a list only as a set; `class_head` takes a head's number of parts from the first value of it, and `value_settled` a fuel from every group's values | what a read sees is the closure's | every program ends with one state; the premises on every view of every state | false for every language that keeps its laws (fixpoint/findings/reads_see_the_closure-waits.md); **proved** where the class holds each head at one number of parts and the walk down from the hole ends (necessary/Closure.v) |
+| `reads_see_the_closure` | moderate: `heads_in`, `canonical` and `least_by` read a list only as a set; a walk down never goes into a class above it, so its fuel is never reached | what a read sees is the closure's | every program ends with one state; TH3 and L1 | **proved** (necessary/Closure.v) |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
 | `two_heads_end_alike` (fixpoint/lemmas/Assembly.v) | moderate once the fixed point holds: two heads are a fact of the closure, the same both ways; the barrier refuses what is stuck, which reads the groups alone | the case `propagation_ends_alike` leaves out: two heads at rest are met in every order and end in the same refusal | the programs of `holes.sh` that rest with two heads | prove, as the step of `every_order_ends_alike`'s induction at a rest with two heads |

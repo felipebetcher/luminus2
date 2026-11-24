@@ -13,14 +13,14 @@ Definition sound_bound : Prop := local L is_bound.
 Definition grows_bound : Prop := grows L is_bound.
 Definition closed_bound (s0 : state) : Prop := closed L s0 is_bound.
 Definition rises_bound : Prop := rises L is_bound.
-Theorem grows_bound_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_bound.
+Theorem grows_bound_holds : ends_grow L -> wf_clash_free L -> grows_bound.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; right. Qed.
 Theorem sound_bound_holds : sound_bound.
 Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now right; right. Qed.
 Theorem rises_bound_given_holds : rises_given L is_bound.
 Proof.
   intros I J t s' Hl (x & k & Hp) Hcov Hf Hun WI WJ Hq _ Hs.
-  unfold step_task in Hs |- *. rewrite (failed_SJ I J t Hun).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
   unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ L J t Hq).
   match type of Hs with context [conflicting_in ?a ?b ?c] => destruct (conflicting_in a b c); [discriminate Hs|] end.

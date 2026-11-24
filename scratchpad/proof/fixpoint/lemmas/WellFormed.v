@@ -1,8 +1,9 @@
 (* What keeps a state well formed (`wf`, fixpoint/Information.v): the
    information of a well-formed state is well formed (`wf_items`), and the
    start is (`wf_start`). `well_formed` reads a state's groups, tasks,
-   waiters and choices and nothing else (`well_formed_parts`), so a step
-   that leaves those four as they were leaves it as it was. *)
+   waiters, choices, what is set aside and its mode, and nothing else
+   (`well_formed_parts`), so a step that leaves those as they were
+   leaves it as it was. *)
 From Stdlib Require Import List Bool PeanoNat Lia.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
@@ -69,20 +70,22 @@ End Parts.
 
 Lemma well_formed_parts s1 s2 :
   groups s1 = groups s2 -> tasks s1 = tasks s2 -> awaiting s1 = awaiting s2 -> choices s1 = choices s2 ->
+  aside s1 = aside s2 -> mode_of s1 = mode_of s2 ->
   well_formed L s1 = well_formed L s2.
 Proof.
-  intros Hg Ht Ha Hc. unfold well_formed.
+  intros Hg Ht Ha Hc Hx Hm. unfold well_formed.
   rewrite (root_without_cycle_groups _ _ Hg), (refuted_failed_groups _ _ Hg), (chains_reach_root_groups _ _ Hg),
     (decisions_agree_groups _ _ Hg), (views_bounded_groups _ _ Hg).
   unfold groups_apart, ends_after_main, opened_fresh, parents_held, tasks_in_groups, tasks_apart, waiters_apart,
-    choices_apart, root_held, rounds_standing, facts_apart, decisions_name_holes, names_owned, holders.
-  now rewrite Hg, Ht, Ha, Hc.
+    choices_apart, root_held, rounds_standing, facts_apart, decisions_name_holes, names_owned, holders, running_keeps_none.
+  now rewrite Hg, Ht, Ha, Hc, Hx, Hm.
 Qed.
 
 Lemma wf_parts s1 s2 :
   groups s1 = groups s2 -> tasks s1 = tasks s2 -> awaiting s1 = awaiting s2 -> choices s1 = choices s2 ->
+  aside s1 = aside s2 -> mode_of s1 = mode_of s2 ->
   wf L s1 -> wf L s2.
-Proof. intros Hg Ht Ha Hc. unfold wf. now rewrite (well_formed_parts s1 s2 Hg Ht Ha Hc). Qed.
+Proof. intros Hg Ht Ha Hc Hx Hm. unfold wf. now rewrite (well_formed_parts s1 s2 Hg Ht Ha Hc Hx Hm). Qed.
 
 (* ------------------------------------------------------------ the information of a state *)
 
@@ -241,6 +244,13 @@ Proof.
   rewrite items_of_no_group by no_group_part. rewrite !flat_map_app, !flat_map_map'. segments. reflexivity.
 Qed.
 
+Lemma aside_of_items s : aside (state_of (items_of s)) = aside s.
+Proof.
+  transitivity (flat_map (fun i => match i with IAside e => [e] | _ => [] end) (items_of s)).
+  { unfold state_of. simpl. apply flat_map_ext_in. intros [] _; reflexivity. }
+  rewrite items_of_no_group by no_group_part. rewrite !flat_map_app, !flat_map_map'. segments. reflexivity.
+Qed.
+
 Lemma holders_apart_app_r l1 l2 : holders_apart (l1 ++ l2) = true -> holders_apart l2 = true.
 Proof. induction l1 as [|x l1 IH]; simpl; [easy|]. intros H; apply andb_prop in H as [_ H]; now apply IH. Qed.
 
@@ -260,7 +270,7 @@ Proof.
     [ exact (wf_groups_apart L s Hwf) | exact (wf_ends_after_main L s Hwf) | exact (wf_parents_held L s Hwf)
     | exact (wf_waiters_apart L s Hwf) | exact (wf_choices_apart L s Hwf) | reflexivity
     | exact (wf_root_held L s Hwf) | exact (wf_rounds_standing L s Hwf) | exact (wf_facts_apart L s Hwf)
-    | exact (wf_decisions_name_holes L s Hwf)
+    | exact (wf_decisions_name_holes L s Hwf) | exact (wf_running_keeps_none L s Hwf)
     | rewrite (decisions_agree_groups (with_tasks s [t]) s eq_refl); exact (wf_decisions_agree L s Hwf)
     | rewrite (views_bounded_groups (with_tasks s [t]) s eq_refl); exact (wf_views_bounded L s Hwf)
     | pose proof (wf_names_owned L s Hwf) as H; unfold names_owned, holders in *; cbn [tasks awaiting with_tasks map app];
@@ -280,11 +290,13 @@ Qed.
 
 Theorem wf_items_holds : wf_items L.
 Proof.
-  intros s t Hwf Ht.
-  apply (wf_parts (with_tasks s [t])); [| reflexivity | | | now apply wf_one_task].
+  intros s t Hwf Hm Ht.
+  apply (wf_parts (with_tasks s [t])); [| reflexivity | | | | | now apply wf_one_task].
   - exact (eq_sym (groups_of_items s (wf_names_apart L s Hwf) (wf_ends_after_main L s Hwf))).
   - exact (eq_sym (awaiting_of_items s)).
   - exact (eq_sym (choices_of_items s)).
+  - exact (eq_sym (aside_of_items s)).
+  - exact Hm.
 Qed.
 
 (* ------------------------------------------------------------ the start *)
@@ -449,6 +461,9 @@ Proof.
       destruct (assoc fact_eqb (layer_facts st []) f); reflexivity.
   - unfold names_owned, holders. simpl. rewrite app_nil_r, map_map. simpl.
     rewrite <- (map_map fst (fun k => [[0; k]])). now apply block_points_apart.
+  - unfold running_keeps_none. destruct (mode_of st); [|reflexivity]. rewrite andb_true_r.
+    apply forallb_forall. intros h Hh. simpl in Hh. apply in_app_or in Hh as [Hh|[<-|[]]]; [|reflexivity].
+    apply in_map_iff in Hh as (e & <- & _). reflexivity.
 Qed.
 
 End WellFormed.

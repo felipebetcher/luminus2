@@ -39,7 +39,13 @@ A revision removes the entries it resolves.
    partway has told what one not begun has not. Its tells wait in its
    frame until it accepts (`equation_task`, Engine.v), and a task whose
    two classes are one is held (`holds_task`): `equation_law` says an
-   equation of two values of one class does not refuse.
+   equation of two values of one class does not refuse. An equation's
+   run steps only the verbs its law reads (`equation_verb`, which
+   `runs_to` reads too) and waits for ever at any other
+   (`waits_for_ever`), where the barrier refuses its group as stuck: a
+   rule's run, a check or a post it would start stands outside its
+   frame, where a state that holds the equation by its classes holds
+   nothing (the search's EQ1).
 4. **The fixed point holds items no run holds.** A step on information
    that leaves out that a group failed opens groups inside it that a run
    which fails it first never opens. A run that rests covers an item
@@ -95,7 +101,12 @@ A revision removes the entries it resolves.
     the store (`universe`); a meeting it would cut short goes to the
     language's equation, and a value the measure does not bound is the
     fault `Unmeasured`. The equation's run, which no measure bounds, is a
-    relation (`runs_to`), and its law speaks of where it ends.
+    relation (`runs_to`), and its law speaks of where it ends. No answer
+    reads a fuel: settling a value goes into a class only where no class
+    above it on the way down is that class (`settled_in`), so the walk
+    ends on the classes it reads, and the fuel, counted on the state, is
+    never what ends it (the search's L1, a class with no hole that
+    reaches itself).
 11. **Names that collide or stay.** Names are points (`advance`): every
     step of a task advances its name; a task or a waiter owns its point,
     the later points of its line and every name below them, and no two
@@ -122,7 +133,10 @@ A revision removes the entries it resolves.
     a class holds, which side closes a cycle, which of two values met:
     each was read in the order told. A fault names the least by
     structure (`fault_now`), and a conflict names no value
-    (`met`).
+    (`met`). A head is kept with its number of parts, a head at another
+    number being another head (`heads_in`), so a class's heads are a set
+    and none is read from the value of it told first (the search's
+    TH3).
 17. **Explaining, a read before a conflict and a wait after it.** Past a
     conflict, which conflicts a run meets depends on whether a read came
     before one or after it (WT3, EX1): a read answers in one order and
@@ -165,3 +179,23 @@ A revision removes the entries it resolves.
     (`holds_more`). The search's language had no value that no head
     takes apart and that its equation takes as one with a head; `wrap`
     stands for conversion with computation.
+24. **A script counted what the store around entails** (SC1, EX7). A
+    group's script read every equation of its layer on holes made
+    outside it with no value around as pending, even one the store
+    around holds. Then whether a frame settles followed whether it told
+    an equation before its block or after, and the explanation, which
+    keeps a held tell in the layer for where it came from, refused a
+    frame the run keeps. An equation whose sides are one around is
+    entailed (`script_of`).
+25. **A task held by what it is for, which a step read as a task.**
+    `alike` holds an action's run where the action is posted around its
+    group, and an equation task by the two classes it joins; a group's
+    own step, stability and the stuck refusal read tasks one by one
+    (A7, A5, E2). A post inside a group skipped its run where a group
+    around had posted the action first, but not the other way, so which
+    runs exist followed the order. A group runs what its own layer posts,
+    an action or an equation (`posted_here`), and `alike` compares the
+    actions each layer posted. An equation's run keeps in its frame what
+    it would write, tells, holes made and heads read, until it accepts
+    (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
+    matches its step by a run of the other state.

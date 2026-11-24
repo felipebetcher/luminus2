@@ -11,9 +11,9 @@ Definition grows_make_decided : Prop := grows L is_make_decided.
 Definition closed_make_decided (s0 : state) : Prop := closed L s0 is_make_decided.
 Definition rises_make_decided : Prop := rises L is_make_decided.
 Theorem rises_make_decided_holds : rises_make_decided.
-Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf. taken Hp Hf. Qed.
+Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf Hw. taken Hp Hf. Qed.
 Theorem sound_make_decided_holds : sound_make_decided.
 Proof. apply local_of_alike, make_decided_alike. Qed.
-Theorem grows_make_decided_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_make_decided.
+Theorem grows_make_decided_holds : ends_grow L -> wf_clash_free L -> grows_make_decided.
 Proof. apply grows_of_views. intros s i t s' Hwf Ht Hp. now apply make_decided_keeps. Qed.
 End MakeDecided.

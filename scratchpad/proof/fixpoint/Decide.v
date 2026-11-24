@@ -12,14 +12,14 @@ Definition closed_decide (s0 : state) : Prop := closed L s0 is_decide.
 Definition rises_decide : Prop := rises L is_decide.
 Theorem sound_decide_holds : sound_decide.
 Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. exact (decide_beside L s i t s' A Hp HA TA Hs). Qed.
-Theorem grows_decide_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_decide.
+Theorem grows_decide_holds : ends_grow L -> wf_clash_free L -> grows_decide.
 Proof. apply decide_grows. Qed.
 (* Given that nothing on the less's chain of the task's group has failed
    in the more (findings/rises_at_least-reads.md). *)
 Theorem rises_decide_given_holds : rises_given L is_decide.
 Proof.
   intros I J t s' Hl (x & v & k & Hp) Hcov Hf Hun WI WJ Hq _ Hs.
-  unfold step_task in Hs |- *. rewrite (failed_SJ I J t Hun).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   destruct (failed_at (with_tasks (state_of I) (t :: nil)) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   destruct (made_around (with_tasks (state_of I) (t :: nil)) (group_of t) (decided_hole x)) eqn:E; [|discriminate].
   rewrite (made_around_rises L I J t _ Hcov Hun WI WJ E). eexists; reflexivity.
