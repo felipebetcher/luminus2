@@ -11,13 +11,7 @@ Definition grows_attempt : Prop := grows L is_attempt.
 Definition closed_attempt (s0 : state) : Prop := closed L s0 is_attempt.
 Definition rises_attempt : Prop := rises L is_attempt.
 Theorem sound_attempt_holds : sound_attempt.
-Proof.
-  intros s i t s' _ Hm Hwf Ht (body & k & Hp) Hs.
-  destruct (attempt_step L s i t body k s' Hp Hs) as (Hf & Hc & ->).
-  exists (attempted L (with_tasks (state_of (items_of s)) (t :: nil)) 0 t body k). split.
-  - unfold step_task. rewrite (failed_at_groups _ s) by (cbn; now apply (groups_back L)). now rewrite Hf, Hp, Hc.
-  - apply steps_alike_ends. now apply steps_alike_attempted.
-Qed.
+Proof. apply local_of_alike, attempt_alike. Qed.
 Theorem grows_attempt_holds : ends_grow L -> grows_attempt.
 Proof.
   intros Hends s i t s' Hl _ Hwf Ht (body & k & Hp) Hs _ j Hj Hne.
