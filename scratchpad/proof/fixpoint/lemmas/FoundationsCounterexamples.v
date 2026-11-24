@@ -99,3 +99,53 @@ Proof.
   intros [ts gs ws cs xs vs ks f m] H G; cbn in G; subst gs. discriminate H.
 Qed.
 End Counterexamples.
+
+(* `ends_grow` is false with its premise: a layer holds every value told
+   of a fact, the latest first, and `covered` reads the latest alone
+   (`held`). A layer whose older value is not below its latest, its groups
+   named apart, does not cover the older value. Of two values, one is not below the other, so every language
+   that keeps its laws has such a layer. The engine never writes one:
+   `told_in` writes the join of what the layer held and what is told. *)
+Definition fact_zero := Fact 0.
+Definition falling_root (latest older : value) :=
+  Group [] [] Root None [(fact_zero, Told latest []); (fact_zero, Told older [])] [] [] [] None [] [] [] [] [].
+(* Root alone, holding [latest] of [fact_zero] above [older]. *)
+Definition falling (latest older : value) := State [] [falling_root latest older] [] [] [] [] [] None Running.
+
+Section Falling.
+Variable L : language.
+
+Lemma falling_holds_older a b : In (IFact [] fact_zero (Told b [])) (items_of (falling a b)).
+Proof. cbn; tauto. Qed.
+
+Lemma falling_ends_as_it_is a b : step_ends L (falling a b) = falling a b.
+Proof. reflexivity. Qed.
+
+Lemma falling_names_apart a b : names_apart (falling a b).
+Proof. reflexivity. Qed.
+
+Lemma falling_does_not_cover a b : join L fact_zero b a <> Some a ->
+  ~ covered L (falling a b) (IFact [] fact_zero (Told b [])).
+Proof.
+  intros N [[g [Hg Hf]]|[w [Hw J]]]; [injection Hg as <-; discriminate|].
+  cbn in Hw; injection Hw as <-. exact (N J).
+Qed.
+
+(* Of [0] and [1], one is not below the other. *)
+Lemma one_falls : laws L -> exists a b, join L fact_zero b a <> Some a.
+Proof.
+  intros [V _]. assert (Comm : forall f a b, join L f a b = join L f b a) by apply V.
+  destruct (join L fact_zero (Value 1) (Value 0)) as [u|] eqn:E.
+  - destruct (value_eqb u (Value 0)) eqn:U.
+    + exists (Value 1), (Value 0). rewrite Comm, E. intros H; injection H as ->. discriminate U.
+    + exists (Value 0), (Value 1). rewrite E. intros H; injection H as ->. discriminate U.
+  - exists (Value 0), (Value 1). rewrite E; discriminate.
+Qed.
+
+Theorem ends_grow_fails_on_a_falling_layer : laws L -> ~ ends_grow L.
+Proof.
+  intros Hl H. destruct (one_falls Hl) as (a & b & N). apply (falling_does_not_cover a b N).
+  rewrite <- falling_ends_as_it_is. exact (H _ _ Hl (falling_names_apart a b) (falling_holds_older a b)).
+Qed.
+
+End Falling.

@@ -83,10 +83,52 @@ An entry gives:
   decides it.
 - Cause: new. A point a run passed is read by a task's equality.
 - Fix proposed: read "a point the run passed" by the task's name, which
-  is decidable and unique (`tasks_apart`). It needs every step of a task
-  to advance its name, where `stays` and `reading` keep it, and a lemma
-  that two derivable tasks of one name are one task. The second is the
-  substance: a step's continuation depends only on reads by threshold.
+  is decidable and unique (`tasks_apart`). It needs two things, which the
+  search measured with a check, now gone, that across all the states of a
+  program one name and group hold one task:
+  - every step of a task advances its name. `stays`, `reading` and an
+    equation's kept tell keep it, so one name holds a task before and
+    after such a step: on contract-4, 311 of the 313 programs hold some
+    name for two tasks. With those three advancing it, 51 do, and every
+    program still ends as before.
+  - a lemma that a derivable task is fixed by its name, stated where it
+    holds. The 51 that remain are of two kinds, and neither is one the
+    fixed point reads: a read answered two ways in a region that fails or
+    faults later (`ret 3 | ret 4` in M6, D2, D3, TH1), which `covered_by_run`
+    covers by the failure and the statements exclude by `fault_free`; and
+    a name used again after a barrier, by a round started again or a
+    second candidate (9h, 9f, K1, H1b), where the fixed point runs from a
+    start to the next barrier alone. So the lemma is: from one start, in
+    one propagation, two derivable tasks of one name and group, outside a
+    group failed at rest, are one task.
+
+### `wf_steps` (fixpoint/Information.v): a step from a state no run reaches
+
+- Counterexample: `wf_steps_fails`, fixpoint/lemmas/WellFormedCounterexamples.v.
+  Two tasks of one group at the points [2;1] and [4;1] of one line: the
+  state is well formed, and the first, making a hole, goes on to [4;1].
+- Cause: new. `well_formed` is not kept by a step from every state it
+  holds of; a run never puts two tasks on one line, one ahead, but
+  nothing in `well_formed` says so.
+- Fix proposed: an invariant a step keeps, and `well_formed` read from
+  it. Each holder of a name, a task or a waiter, owns its point, the
+  later points of its line, and every name under them; no two own a name
+  in common, and no group is named in what a task owns. `wf_steps` then
+  becomes "the invariant is kept", with `wf_reached` from it; the search
+  checks the invariant on every state first.
+
+### `wf_steps`, `wf_reached` (fixpoint/Information.v): an explaining run
+
+- Counterexample: program 4 of `search/holes.sh` (a cycle, refused) run from
+  a start in `Explaining` mode (the start `check` builds, with `Running`
+  replaced): 71 of its 111 states are not well formed.
+- Cause: new. In an explaining run a conflict outside a trial is listed
+  and its group goes on (`met_conflict`), so a refuted group need not
+  have failed, and `refuted_failed` does not hold. The same run reaches
+  two ends from 28 of its states.
+- Fix proposed: `wf_steps` and `wf_reached` of a run from a start in
+  `Running` mode, which is all the fixed point reads; `wf_reached` with
+  `laws L`, which `wf_steps` takes. The explaining run is layer 4's.
 
 ### Layer 4: sources in the explanation
 
@@ -97,3 +139,90 @@ An entry gives:
 - Fix proposed: in the explaining run, a tell adds its sources to a
   fact's as a set, and a read records what it asked (its threshold), the
   same in every order.
+
+### `covered_refl`, `covered_transitive` (fixpoint/Information.v): two decisions of one hole
+
+- Counterexample: `covered_refl_fails` and `covered_transitive_fails`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root holds `x = y2` then
+  `x = y1`, both decided by rule: its item `x = y1` is not covered. And a
+  state that adds `x = y2` in an inner group's own layer covers every
+  item of one that holds `x = y1` at Root, but the inner view now reads
+  `x = y2`.
+- Cause: 5. A decided equality is covered by the decision its view reads
+  (`decision_of`, the first in the store). `wf` and `clash_free` allow two
+  decisions of one hole in a view that has not failed: `clash_free`
+  bounds a fact's values, not a hole's decisions. A run that is not
+  explaining never holds such a view (`decided_in` fails the attempt
+  around it), so the premise is missing, not the order wrong.
+- Fix proposed: `clash_free` also says that outside a failed group a
+  view's decisions of a hole agree: every by-rule equality of the store
+  that names the hole names the same value.
+
+### `covered_refl` (fixpoint/Information.v): an older entry of a fact
+
+- Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root keeps two entries of
+  one fact, the first not above the second: the second is an item, and
+  `held` reads the first alone.
+- Cause: 1. `told_in` puts the join in front, so a run keeps every older
+  entry below the first, but `wf` does not say so; of two values of a
+  lawful join, one is not below the other.
+- Fix proposed: a layer keeps one entry per fact (`fact_tell_in` replaces
+  it), and `wf` says so; or `wf` says every entry is below the first.
+
+### `decision_of` (Engine.v): a decision whose value is a decided hole
+
+- Counterexample: none proved; argued. A rule decides `y := x`, `x` a
+  decided hole not yet decided. `decision_of` reads an equality by
+  `is_side`, either side, so `x`'s view now reads `y` as `x`'s decision:
+  `Bound x` answers `y`, which no rule of `x` told, and a later
+  `Decide x := v`, `v` not `y`, meets "two decisions" and fails the
+  attempt, or faults `Twice` at Root.
+- Cause: new. `decision_of` names the hole of a decision by either side;
+  `decided_side` names it by the side its hole is on.
+- Fix proposed: `decision_of` reads a by-rule equality as a decision of
+  the hole `decided_side` gives, and of no other.
+
+### `rises_tell` (fixpoint/Tell.v): the tell's walk is cut by the store's length
+
+- Counterexample: fixpoint/lemmas/TellAndRetCounterexamples.v,
+  `rises_tell_fails`.
+- Cause: new. A limit reads the information: a tell walks its value for
+  the holes it names (`holes_in`) to a depth of
+  `S (length (store_at s g)) * 64`, and waits where the walk is cut
+  short. More information may hold the same classes by fewer equations
+  (an equality is covered by the closure), so it cuts short a value the
+  less information walks whole.
+- Fix proposed: a limit of the value alone, the same in every state:
+  `holes_in tell_fuel v` in `step_task` and `waits_on`. A value deeper
+  than the limit then waits in every state alike.
+
+### `sound_ret`, `grows_ret` (fixpoint/Ret.v): a block's frame over another frame
+
+- Counterexample: fixpoint/lemmas/TellAndRetCounterexamples.v,
+  `sound_ret_fails`, `grows_ret_fails`.
+- Cause: 1. A block's frame is the bottom of its task's stack, and no
+  frame is pushed below one, but `well_formed` does not say so.
+  `step_task` waits on a return only where a block's frame stands alone,
+  so a block's frame above another frame is a task's step that keeps the
+  block's group (`keep`). Keeping moves every other task of the group to
+  the group around: the items' state has no such task, and nothing covers
+  the task moved by the task it was.
+- Fix proposed: a return whose top frame is a block's waits, whatever is
+  below it (`BlockOf _ :: _ => None` in `step_task`): a block answers only
+  by its group's own step. It needs no part of `well_formed`.
+
+### `ends_grow` (fixpoint/Ends.v): an older entry of a fact
+
+- Counterexample: `ends_grow_fails_on_a_falling_layer`
+  (fixpoint/lemmas/FoundationsCounterexamples.v), for every language
+  that keeps its laws: the layer of the entry above ("`covered_refl`: an
+  older entry of a fact"), whose groups have distinct names and which
+  `step_ends` leaves as it is.
+- Cause: 1, as that entry.
+- Fix proposed: that entry's fix, and `ends_grow` stated over what is
+  covered, which is proved:
+  `ends_keep_covered : names_apart s -> covered L s j -> covered L (step_ends L s) j`
+  (fixpoint/lemmas/Foundations.v). A user of `ends_grow` goes from an
+  item of a state to its cover by `covered_refl`, so reflexivity is
+  stated once.
