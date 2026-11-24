@@ -128,10 +128,21 @@ let action_before a b =
   let (c, xs) = undatum a and (d, ys) = undatum b in
   c < d || (c = d && String.compare (String.concat " " (List.map content xs)) (String.concat " " (List.map content ys)) < 0)
 
+(* Facts. Fact [f] is block [f / 10]'s. By its last digit: 0 to 4 rise
+   over the atoms 0 to 9 by the greatest, final at 9; 5 to 7 are told
+   once; 8 and 9 are read whole, sets of numbers joined by the greatest,
+   from 0. *)
+let fact_join f a b =
+  let k = f mod 10 in
+  if k >= 8 then Some (max a b)
+  else if k < 5 && a <= 9 && b <= 9 then Some (max a b)
+  else if a = b then Some a else None
+let fact_final f v = let k = f mod 10 in if k < 5 then v = atom 9 else k < 8
+
 let language : language = {
   shape_of; depth; rebuild; of_hole = hv;
-  join = (fun _ a b -> if a = b then Some a else None);
-  is_final = (fun _ _ -> true); whole = (fun _ -> None); owner = (fun _ -> 0);
+  join = fact_join;
+  is_final = fact_final; whole = (fun f -> if f mod 10 >= 8 then Some (atom 0) else None); owner = (fun f -> f / 10);
   rule = rule_of;
   answer_join = (fun _ a b -> Some (max a b));
   assumption = (fun q -> let (c, _) = undatum q in if c = 25 || c = 26 || (c >= 40 && c < 50) then Some (atom 0) else None);
@@ -178,6 +189,11 @@ let giving n cs last = holes 0 [] n (fun hs -> checks cs hs (last hs))
 let asks q args k = Ask (datum q args, function Ok v -> k v | Refused _ -> refuse 0)
 let ruled q args k no = Ask (datum q args, function Ok v -> k v | Refused d -> no d)
 let round q args first again = ruled q args (fun r -> same r (atom 0) first (again r)) (fun d -> Ret (Refused d))
+(* A fact told, read at least a value, read final, read whole. *)
+let tell_fact f v k = TellFact (f, v, k)
+let at_least f v k = AtLeast (f, v, k)
+let final_value f k = FinalValue (f, k)
+let whole_value f k = WholeValue (f, k)
 (* A wait nothing ends. *)
 let never = holes 9999 [] 1 (fun zs -> head (List.hd zs) (fun _ -> retn 0))
 let arg args i = try List.nth args i with _ -> atom 0
@@ -188,7 +204,7 @@ let eq f = on (fun a b c -> f a b c (retn 0))
    it up where it does not fit. *)
 let default pick v = on (fun a b c -> attempt (tell (pick a b c) v (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0))
 
-type expect = Answers of int | AnswersV of int | Refuses | Faults
+type expect = Answers of int | AnswersV of int | Refuses | Faults | Undecided
 
 (* ------------------------------------------------------------ the programs *)
 
@@ -622,9 +638,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (22, fun args -> check 60 args (retn 0)); (23, fun args -> check 60 args (retn 0));
     (60, fun args -> check 50 args (retn 0));
     (50, default (fun a _ _ -> a) nat); (51, default (fun a _ _ -> a) bool)], Answers 3;
-  "X1. a block reads the head of ?y = next(3), which no head takes apart; a second block tells ?x = next(3) and ?x = 4 and leaves: 4",
+  "X1. a block reads the head of ?y = next(3), which no head takes apart; a second block tells ?x = next(3) and ?x = 4 and leaves: next(3)",
   [ (10, fixed (made 0 [] (fun y -> tell y (next (atom 3)) (head y ret))));
-    (11, fixed (made 1 [] (fun x -> tell x (next (atom 3)) (tell x (atom 4) (retn 0)))))], Answers 4;
+    (11, fixed (made 1 [] (fun x -> tell x (next (atom 3)) (tell x (atom 4) (retn 0)))))], AnswersV (next (atom 3));
   "H1. hypotheses tried to the end: p takes h1, q finds nothing, so p's candidate fails and p takes h2, which q fits: ?x = 2",
   [ (10, fixed (giving 1 [ 52; 53 ] (fun hs -> head (List.hd hs) ret)));
     (52, on (fun a _ _ -> attempt (tell a (atom 1) (retn 0)) (fun _ -> retn 0)
@@ -640,6 +656,80 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (50, on (fun a _ _ -> attempt (tell a (atom 1) (retn 0)) (fun _ -> retn 0)
                (fun _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))));
     (51, on (fun a _ _ -> attempt (tell a (atom 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1)))], Refuses;
+  (* Facts. A block's rule that starts with an attempt opens the block's
+     try, where its facts are told. *)
+  "F1. two rules tell fact 0 = 1 and = 2 in the block's try; the block reads it at least 2: 2",
+  [ (10, fixed (or_99 (giving 0 [ 20; 21 ] (fun _ -> at_least 0 (atom 2) (retn 2)))));
+    (20, fixed (tell_fact 0 (atom 1) (retn 0))); (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 2;
+  "F2. a rule tells fact 0 = 9, its final value; the block reads the final value: 9",
+  [ (10, fixed (or_99 (giving 0 [ 20 ] (fun _ -> final_value 0 ret))));
+    (20, fixed (tell_fact 0 (atom 9) (retn 0)))], Answers 9;
+  "F2b. fact 0 told 3, never final; the block reads its final value: stuck, the try refused, 99",
+  [ (10, fixed (or_99 (giving 0 [ 20 ] (fun _ -> final_value 0 ret))));
+    (20, fixed (tell_fact 0 (atom 3) (retn 0)))], Answers 99;
+  "F3. fact 5, told once, told 1 and 2 by two rules: a conflict of the try, 99",
+  [ (10, fixed (or_99 (giving 0 [ 20; 21 ] (fun _ -> retn 0))));
+    (20, fixed (tell_fact 5 (atom 1) (retn 0))); (21, fixed (tell_fact 5 (atom 2) (retn 0)))], Answers 99;
+  "F3b. fact 5 told 1, 2 and 3 by three rules: a conflict of the try, 99",
+  [ (10, fixed (or_99 (giving 0 [ 20; 21; 22 ] (fun _ -> retn 0))));
+    (20, fixed (tell_fact 5 (atom 1) (retn 0))); (21, fixed (tell_fact 5 (atom 2) (retn 0))); (22, fixed (tell_fact 5 (atom 3) (retn 0)))], Answers 99;
+  "F4. an attempt inside the try tells fact 0 = 2, which waits until the try holds 2; a rule tells it: 7",
+  [ (10, fixed (or_99 (giving 0 [ 20 ] (fun _ -> attempt (tell_fact 0 (atom 2) (retn 7)) ret (fun _ -> retn 8)))));
+    (20, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 7;
+  "F4b. the same, the rule tells 1: the attempt is stuck and refused, 8",
+  [ (10, fixed (or_99 (giving 0 [ 20 ] (fun _ -> attempt (tell_fact 0 (atom 2) (retn 7)) ret (fun _ -> retn 8)))));
+    (20, fixed (tell_fact 0 (atom 1) (retn 0)))], Answers 8;
+  "F5. an attempt inside the try tells fact 5 = 2 where the try told it 1: the attempt fails, 8",
+  [ (10, fixed (or_99 (giving 0 [ 20 ] (fun _ -> attempt (tell_fact 5 (atom 2) (retn 7)) ret (fun _ -> retn 8)))));
+    (20, fixed (tell_fact 5 (atom 1) (retn 0)))], Answers 8;
+  "F6. two rules add 1 and 2 to fact 8, read whole; the block reads it whole at the try's barrier: 2",
+  [ (10, fixed (or_99 (giving 0 [ 20; 21 ] (fun _ -> whole_value 8 ret))));
+    (20, fixed (tell_fact 8 (atom 1) (retn 0))); (21, fixed (tell_fact 8 (atom 2) (retn 0)))], Answers 2;
+  "F7. the reader of fact 8 whole tells it 3 once it has read it: the fault FedBack",
+  [ (10, fixed (or_99 (giving 0 [ 20 ] (fun _ -> whole_value 8 (fun v -> tell_fact 8 (atom 3) (ret v))))));
+    (20, fixed (tell_fact 8 (atom 1) (retn 0)))], Faults;
+  "F8. a choice's trial adds 4 to fact 8 before the freeze: 4",
+  [ (10, fixed (or_99 (giving 0 [ 20; 50 ] (fun _ -> whole_value 8 ret))));
+    (20, fixed (tell_fact 8 (atom 1) (retn 0)));
+    (50, fixed (attempt (tell_fact 8 (atom 4) (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)))], Answers 4;
+  "F9. block 0 tells block 1's fact 10: a conflict, 99",
+  [ (10, fixed (or_99 (tell_fact 10 (atom 1) (retn 0))))], Answers 99;
+  "F10. a rule waits on fact 0 at least 2, then tells fact 1 = 9; another tells fact 0 = 2; the block reads fact 1 final: 9",
+  [ (10, fixed (or_99 (giving 0 [ 20; 21 ] (fun _ -> final_value 1 ret))));
+    (20, fixed (at_least 0 (atom 2) (tell_fact 1 (atom 9) (retn 0)))); (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 9;
+  "F11. an attempt inside the try tells fact 5 = 1, which the try never holds: stuck, refused, 0",
+  [ (10, fixed (or_99 (attempt (tell_fact 5 (atom 1) (retn 0)) (fun _ -> retn 1) (fun _ -> retn 0))))], Answers 0;
+  (* Two blocks and three. A block reads another's fact once it has left. *)
+  "X2. block 1 tells its fact 10 = 3 and leaves; block 0 reads it at least 3: 3",
+  [ (10, fixed (or_99 (at_least 10 (atom 3) (retn 3))));
+    (11, fixed (or_99 (tell_fact 10 (atom 3) (retn 0))))], Answers 3;
+  "X3. block 0 reads block 1's fact 10 final; block 1 leaves it at 3: stuck, 99",
+  [ (10, fixed (or_99 (final_value 10 ret)));
+    (11, fixed (or_99 (tell_fact 10 (atom 3) (retn 0))))], Answers 99;
+  "X4. both blocks post one action, whose run makes a hole of its block and tells it Nat; each reads the hole's head: Nat",
+  [ (10, fixed (or_99 (check 60 [] (made 0 [] (fun e -> head e ret)))));
+    (11, fixed (or_99 (check 60 [] (made 0 [] (fun e -> head e ret)))));
+    (60, fixed (made 0 [] (fun e -> tell e nat (retn 0))))], Answers 3;
+  "X5. block 1 tells its fact 15 = List(?x), then ?x = Nat; block 0 reads the fact, and the head of its part: Nat",
+  [ (10, fixed (or_99 (final_value 15 (fun v -> match term v with
+         | Node (_, [ p ]) -> if is_hole_v p then head p ret else ret p | _ -> refuse 5))));
+    (11, fixed (or_99 (made 0 [] (fun x -> tell_fact 15 (lst x) (tell x nat (retn 0))))))], Answers 3;
+  "X6. block 0's try reads the head of ?y = next(3); block 1 tells ?x = next(3) and ?x = 4 and leaves: next(3)",
+  [ (10, fixed (or_99 (made 0 [] (fun y -> tell y (next (atom 3)) (head y ret)))));
+    (11, fixed (made 1 [] (fun x -> tell x (next (atom 3)) (tell x (atom 4) (retn 0)))))], AnswersV (next (atom 3));
+  "X7. block 2 tells fact 20 = 2; block 1 reads it at least 2 and tells fact 10 = 3; block 0 reads fact 10 at least 3: 3",
+  [ (10, fixed (or_99 (at_least 10 (atom 3) (retn 3))));
+    (11, fixed (or_99 (at_least 20 (atom 2) (tell_fact 10 (atom 3) (retn 0)))));
+    (12, fixed (or_99 (tell_fact 20 (atom 2) (retn 0))))], Answers 3;
+  "X8. blocks 0 and 1 each read the other's fact: neither leaves",
+  [ (10, fixed (or_99 (at_least 10 (atom 1) (tell_fact 0 (atom 1) (retn 0)))));
+    (11, fixed (or_99 (at_least 0 (atom 1) (tell_fact 10 (atom 1) (retn 0)))))], Undecided;
+  "X9. block 1 reads block 0's fact 0 final; block 0 tells it 9 and leaves: 0, and block 1 9",
+  [ (10, fixed (or_99 (tell_fact 0 (atom 9) (retn 0))));
+    (11, fixed (or_99 (final_value 0 ret)))], Answers 0;
+  "X10. both blocks make a hole by one description, tell it next(3), and read its head; block 1 also tells it 4: next(3), and block 1 4",
+  [ (10, fixed (or_99 (made 0 [] (fun y -> tell y (next (atom 3)) (head y ret)))));
+    (11, fixed (or_99 (made 0 [] (fun y -> tell y (next (atom 3)) (tell y (atom 4) (head y ret))))))], AnswersV (next (atom 3));
   ]
 
 (* ------------------------------------------------------------ random programs *)
@@ -722,19 +812,37 @@ let fingerprint s =
 let fault_text = function
   | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns" | Twice _ -> "Twice"
   | Unmeasured _ -> "Unmeasured"
-(* How a run ended: the block's verdict or the fault, and each hole Root
-   made settled. *)
+(* How a run ended: block 0's verdict or the fault; then each other
+   block's verdict, each hole Root made settled, and each fact Root
+   holds. *)
+let verdict_text s b = match List.assoc_opt b s.verdicts with
+  | Some (Ok v) -> "answer " ^ content v | Some (Refused _) -> "refused" | None -> "undecided"
 let ending s =
   let verdict = match s.faulted with
     | Some f -> "fault " ^ fault_text f
-    | None -> (match List.assoc_opt 0 s.verdicts with
-        | Some (Ok v) -> "answer " ^ content v | Some (Refused _) -> "refused" | None -> "undecided") in
-  let root_made = match find_group s [] with Some g -> g.made | None -> [] in
+    | None -> verdict_text s 0 in
+  let root = find_group s [] in
+  let root_made = match root with Some g -> g.made | None -> [] in
   let classes = if s.faulted <> None then [] else
       List.sort compare (List.filter_map (fun x -> match x with
           | Described _ -> Some (hole_text x ^ " = " ^ (match settled_value language s [] x with Some v -> content v | None -> "open"))
-          | Part _ -> None) root_made) in
+          | Part _ -> None) root_made)
+      @ List.filter_map (fun (b, _) -> if b = 0 then None else Some (Printf.sprintf "block %d %s" b (verdict_text s b)))
+          (List.sort compare s.verdicts)
+      @ (match root with
+         | Some g -> List.sort compare (List.map (fun (f, t) -> Printf.sprintf "fact %d = %s" f (content t.holds)) g.facts)
+         | None -> []) in
   (verdict, classes)
+(* What a block that answers leaves with, at the step it leaves: each
+   hole its group made, settled in its view. A refused block's store is
+   the top of its lattice and is not read. *)
+let left_with s b =
+  let g = [ b + 1 ] in
+  match find_group s g with
+  | None -> ""
+  | Some h -> String.concat ", " (List.sort compare (List.filter_map (fun x -> match x with
+      | Described _ -> Some (hole_text x ^ " = " ^ (match settled_value language s g x with Some v -> content v | None -> "open"))
+      | Part _ -> None) h.made))
 
 let ints l = "[" ^ String.concat ";" (List.map string_of_int l) ^ "]"
 let rec prog_text = function
@@ -782,6 +890,7 @@ let explore ?(wf = true) s0 =
   let seen : (Digest.t, Digest.t list * bool) Hashtbl.t = Hashtbl.create 1024 in
   let states : (Digest.t, state) Hashtbl.t = Hashtbl.create 1024 in
   let ends = ref [] and cut = ref false in
+  let leaves = ref [] in
   let parent : (Digest.t, Digest.t) Hashtbl.t = Hashtbl.create 1024 in
   let path_to = Sys.getenv_opt "PATHTO" and printed = ref false in
   let print_path fp =
@@ -799,6 +908,9 @@ let explore ?(wf = true) s0 =
           if !ill_formed = 1 then (Printf.printf "  ILL FORMED:\n"; show_state s; print_path fp) end;
         let next = steps language s in
         let faulty = s.faulted <> None in
+        List.iter (fun s' -> List.iter (fun (b, r) ->
+            if not (List.mem_assoc b s.verdicts) && s'.faulted = None && (match r with Ok _ -> true | Refused _ -> false) then begin
+              let e = (b, left_with s b) in if not (List.mem e !leaves) then leaves := e :: !leaves end) s'.verdicts) next;
         if wf && !checking then !checks_of_a_state_hook s next;
         if (not wf) && !checking then !checks_explaining_hook s;
         if next = [] then begin
@@ -844,7 +956,11 @@ let explore ?(wf = true) s0 =
           end
         end
       end) seen;
-  (List.rev !ends, !cut, Hashtbl.length seen, !pairs, !unmet, !finals_found)
+  (* each block leaves with one store in every order *)
+  let ends = List.rev !ends in
+  let two_stores = List.exists (fun (b, w) -> List.exists (fun (b', w') -> b = b' && w <> w') !leaves) !leaves in
+  let ends = if two_stores then ends @ List.map (fun (b, w) -> (Printf.sprintf "block %d left with %s" b w, [])) (List.rev !leaves) else ends in
+  (ends, !cut, Hashtbl.length seen, !pairs, !unmet, !finals_found)
 
 
 (* ------------------------------------------------------------ the statements of ../necessary/
@@ -1048,8 +1164,9 @@ let explain running_ends =
   end
 
 (* A program that gives the rule 11 runs a second block, whose question
-   it is; the verdict read is the first block's. *)
-let blocks_of rs = if List.mem_assoc 11 rs then [ 0; 1 ] else [ 0 ]
+   it is, and one that gives 12 a third; the verdict read is the first
+   block's. *)
+let blocks_of rs = if List.mem_assoc 12 rs then [ 0; 1; 2 ] else if List.mem_assoc 11 rs then [ 0; 1 ] else [ 0 ]
 let check (name, rs, expected) =
   rules := rs;
   blocks := blocks_of rs;
@@ -1065,7 +1182,8 @@ let check (name, rs, expected) =
     | Answers n -> v = "answer " ^ content (atom n)
     | AnswersV x -> v = "answer " ^ content x
     | Refuses -> v = "refused"
-    | Faults -> String.length v > 5 && String.sub v 0 5 = "fault" in
+    | Faults -> String.length v > 5 && String.sub v 0 5 = "fault"
+    | Undecided -> v = "undecided" in
   let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = ill_before in
   if !checking && Sys.getenv_opt "EXPLAIN" <> Some "0" && not cut then explain ends;
   if not ok then incr failures;
