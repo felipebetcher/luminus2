@@ -469,20 +469,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// in the order of the source are on it, and the count of what is
     /// active leaves out what may step.
     fn step_space_with_none_queued(&mut self) -> bool {
-        let queued: Vec<SpaceId> = self
-            .runnable
+        let queued = self.queued_spaces();
+        self.step_any_space(Some(&queued))
+    }
+
+    /// The space of each task on the queue.
+    fn queued_spaces(&self) -> Vec<SpaceId> {
+        self.runnable
             .iter()
             .filter_map(|id| Some(self.tasks.get(*id)?.space))
-            .collect();
-        self.step_any_space(Some(&queued))
+            .collect()
     }
 
     /// In the order of the source, the step of a space inside a space
     /// opened in that order, at a place before `before`, the earliest of
     /// those that may step (Machine.v's `pick`, of a group's step): a round
     /// takes up its answer there before the steps after the question.
-    /// Time: O(the spaces inside · the tasks and spaces inside each), paid
-    /// only where such a space is open.
+    /// Time: O(the spaces inside · the spaces inside each · the tasks on
+    /// the queue), paid only where such a space is open.
     fn step_space_before(&mut self, before: Place) -> bool {
         let mut earliest: Option<(SpaceId, Place)> = None;
         for (ordered, _) in self.in_order.clone() {
@@ -490,7 +494,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let name = self.space(space).name;
                 if self.names.earlier(name, before)
                     && earliest.is_none_or(|(_, first)| self.names.earlier(name, first))
-                    && self.may_step_by_scan(space)
+                    && self.may_step_beside_queue(space)
                 {
                     earliest = Some((space, name));
                 }
@@ -868,14 +872,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     ));
                 }
             }
-            for space in self.spaces.ids() {
-                if (self.space(space).active == 0) != self.stable_by_scan(space) {
-                    return Err(format!(
-                        "space {space:?} counts {} active tasks, and is stable: {}",
-                        self.space(space).active,
-                        self.stable_by_scan(space)
-                    ));
-                }
+        }
+        // What the count says beside the queue is what the scan says.
+        for space in self.spaces.ids() {
+            if self.stable_beside_queue(space) != self.stable_by_scan(space) {
+                return Err(format!(
+                    "space {space:?} counts {} active tasks beside the queue, and is stable: {}",
+                    self.space(space).active,
+                    self.stable_by_scan(space)
+                ));
             }
         }
         let mut holes = 0;
