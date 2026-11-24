@@ -3088,9 +3088,18 @@ the run.
     the block states it read, which the core's block does not state (the
     elaborator's, below), so `Pass` of `tests/judgments/no_mask.lus` would
     be refused.
-  - `passes` (LUS4024): the checker refuses the core's block, but the
-    core's own attempt checks every body where nothing runs, the cycle of
-    the call rule above.
+  - What the core's attempt never asks where code runs: every function
+    body is checked there where nothing runs (`body_asked` reads the body
+    as written, a hole, until the call rule says its arguments' fit first,
+    above). So `passes` (LUS4024), whose block the checker refuses, and
+    `unified` (LUS2021, a `_` held where code runs,
+    `tests/elaboration/call_errors.lus`) stand. The two `runs` of
+    `numbers_errors.lus` (LUS2002) are the elaborator's: where nothing
+    runs a literal nothing types is a `Natural`, and in code that runs it
+    is LUS2002 (`language/values.md`, Literals), so the default must be
+    posted by the question of the number's hole, which knows where it
+    stands, not by its form (`forms/roles.rs`, `number`); and that
+    question is asked only where nothing runs, by the same cause.
   - `left` and `twice` (`tests/usage/path_errors.lus`,
     `tests/matching/unreached.lus`): the core writes a sequence where
     today writes the projection and the call; the checker admits the
@@ -3114,6 +3123,11 @@ the run.
     value that holds tokens opened outside its module (LUS4022): the
     checker knows no module.
   - `main` (LUS2041, LUS6005): which member is `main` is the run's.
+  - A lambda that leaves out a binder that runs (LUS2008, `not_listed`):
+    the core's lambda writes a binder for each it leaves out
+    (`forms/functions.rs`). A field and a parameter of one name (LUS2037)
+    and a type that differs from its forward declaration (`b` of
+    `tests/elaboration/forward_typed.lus`) are of the frame.
   - The warnings LUS2053 and LUS2057: the core reports none yet.
 
 ## The order of the work
