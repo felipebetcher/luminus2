@@ -96,7 +96,7 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::{Here, read_type};
 use crate::values::{Elimination, Global, Head, Node, Source, Value};
 use crate::waiting::Wanted;
-use crate::world::{Asked, Bound, Context, Typed, Wrong};
+use crate::world::{Asked, Bound, Context, Standing, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
 /// every rank, or a mention of an action of the block in work at a rank.
@@ -678,6 +678,12 @@ fn called<'w, 'b>(
                     .await
                     .map_err(|wrong| here.refuse(wrong))?,
             };
+        }
+        // Nothing runs in a tracked function: a call there of a function
+        // that runs is a term, or LUS4021 (`language/theory.md`, rule 6
+        // of Rules).
+        if asked.standing == Standing::Tracked && kind == Kind::Runs && !term {
+            return Err(here.refuse(Wrong::NoTermWhereNothingRuns));
         }
     }
     // A binder the type calls through, and a key, is given what may stand
