@@ -14,13 +14,20 @@
      covers every item of [s1], since Root's view still reads [x = y1],
      but [1]'s view now reads [x = y2].
 
+   `covered_transitive` fails a second way. An equality its rule decided
+   that names no hole is covered by anything (`covered` reads `True`), but
+   it joins its two sides in the view's closure. [s1] holds such an
+   equality of two values of different heads at Root, so their equality
+   not decided by rule is covered by [s1]; [s2] holds nothing, and covers
+   every item of [s1].
+
    `covered_refl` fails a second way. A layer's items are every entry it
    keeps of a fact, but `held` reads the first entry alone, and nothing
    asks an older entry to be below it. Of two values of a lawful join,
    one is not below the other, so Root keeping the other first leaves its
    older entry uncovered. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information.
+From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information fixpoint.lemmas.Covering.
 Import ListNotations.
 
 Definition decided_x := Described (Block 0) (Decides 0).
@@ -114,6 +121,36 @@ Proof.
   - cbn [by_rule] in D. rewrite (decided_side_decision Hl) in D. cbn [by_rule decision] in D.
     rewrite (decision_first second_value [decision first_value]) in D by reflexivity.
     injection D as D. apply (hole_apart Hl second_value first_value); [discriminate|exact D].
+Qed.
+
+Definition two_heads (h : nat) := rebuild L (Head h) [].
+Definition no_hole_decision := Equality (two_heads 0) (two_heads 1) [] true.
+Definition no_hole_equality := Equality (two_heads 0) (two_heads 1) [] false.
+Definition holding_no_hole_decision := holding [root_holding [no_hole_decision]].
+Definition holding_nothing := holding [root_holding []].
+
+Theorem covered_transitive_fails_where_a_decision_names_no_hole : laws L -> ~ covered_transitive L.
+Proof.
+  intros Hl H. pose proof (proj1 (proj2 (proj1 Hl))) as H2.
+  assert (Apart : two_heads 1 <> two_heads 0).
+  { intros E. pose proof (H2 (Head 1) []) as A. unfold two_heads in E. rewrite E, H2 in A. discriminate A. }
+  assert (W1 : wf L holding_no_hole_decision).
+  { unfold wf, well_formed. cbn -[cycle_in refutation]. unfold root_without_cycle, refuted_failed, refutation.
+    cbn -[cycle_in]. unfold cycle_in. cbn. unfold two_heads. rewrite !H2. reflexivity. }
+  assert (W2 : wf L holding_nothing) by reflexivity.
+  assert (C : clash_free L holding_nothing).
+  { intros g f _. exists (Value 0). intros x v _ A. unfold layer_facts in A.
+    destruct (find_group _ x) as [h|] eqn:F; [|discriminate]. apply find_some in F as [[<-|[]] _]. discriminate. }
+  assert (B : below L holding_no_hole_decision holding_nothing).
+  { intros i Hi. cbn in Hi. destruct Hi as [<-|[<-|[]]]; right; [cbn; tauto|].
+    cbn [by_rule]. unfold decided_side, no_hole_decision, two_heads. cbn. rewrite !H2. exact I. }
+  assert (Cov : covered L holding_no_hole_decision (IEquality [] no_hole_equality)).
+  { right. cbn [by_rule]. unfold same_class, class_of. apply existsb_exists. exists (two_heads 1).
+    split; [|apply value_eqb_refl]. apply (in_class_in _ no_hole_decision). cbn. now left. }
+  destruct (H _ _ _ Hl W1 W2 C B Cov) as [(g & G & F)|D].
+  - injection G as <-. discriminate F.
+  - cbn [by_rule] in D. unfold same_class, class_of, class_in, store_at in D. cbn -[value_eqb] in D.
+    rewrite (value_eqb_false _ _ Apart) in D. discriminate D.
 Qed.
 End TwoDecisions.
 

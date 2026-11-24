@@ -158,6 +158,21 @@ An entry gives:
   view's decisions of a hole agree: every by-rule equality of the store
   that names the hole names the same value.
 
+### `covered_transitive` (fixpoint/Information.v): a decision that names no hole
+
+- Counterexample: `covered_transitive_fails_where_a_decision_names_no_hole`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root holds an equality
+  decided by rule between two values of different heads. `covered` reads
+  it as covered by anything, so a state that holds nothing covers it, but
+  it joins its two sides in the closure, so it covers their equality.
+- Cause: 5. `covered` reads a decided equality by `decided_side` only, and
+  where it names no hole reads `True`, though the equality is in the
+  closure all the same.
+- Fix proposed: where `decided_side` names no hole, `covered` reads the
+  equality by the closure, as one not decided; or `wf` says every
+  equality decided by rule names a hole (`decided_in` and `kept_equation`
+  write only such).
+
 ### `covered_refl` (fixpoint/Information.v): an older entry of a fact
 
 - Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
