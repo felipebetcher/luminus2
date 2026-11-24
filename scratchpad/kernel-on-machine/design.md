@@ -1527,7 +1527,32 @@ The mechanism, one for every form above:
     expected too, but at the fit of any node, a name or a call as much
     as a literal, so no form writes it. Definitions a form lets through
     now stop there with `Mismatch` (`Access(at, v)`, `Access(at, [1, 2,
-    3])`).
+    3])`). So does a word where a `Natural` or an `Integer` is expected
+    (`length = function (count: u64) -> Natural { count }`): its view at
+    the fit.
+  - The engine names a hole by its description under its maker, and a
+    binder a call leaves out is described by the node and the binder's
+    number. Two calls a form writes for one node, each leaving a binder
+    out at one number, then leave out one hole: `a < b` of a `u8` and a
+    `u16` read as `natural(a) < natural(b)` told the one `width` both
+    `.Bits8` and `.Bits16`. A view is written where its operand stands,
+    at the operand's node. A form that writes two calls for one node
+    would meet it again: the description of a binder left out does not
+    name its call.
+  - `convert(x = n).to` waits forever on the sign it converts to. A call
+    inferred with a proposition left out whose type mentions a key only
+    its result fixes gives no type until the key is told, and only the
+    projection's type, read after, tells it. The smallest program:
+    `makep = function (sign: constant Sign = _, width: constant Width =
+    _, n: u64, ok: range_low(sign, width) <= n) -> (value:
+    Option(FixedInteger(sign, width)), n: u64) { .. }` and `r:
+    Option(u8) = makep(n = w).value`. The number whose fit is decided is
+    written as today writes it and stops there, as "a binder left out
+    that unification leaves open".
+  - A float's bits are a number at the unsigned word of its precision,
+    `FixedInteger(.Unsigned, .Bits64)`. Today states them at the binder's
+    type, `FixedInteger(.Unsigned, width_of(.Double))`, which needs the
+    precision left out written back: the terms part there.
 - **Where nothing tells the type**, a form whose language gives a default
   (a number, an operator of arithmetic, a comparison) posts it as an
   item of the last stage (`DefaultTerm`), decided at a barrier. A list

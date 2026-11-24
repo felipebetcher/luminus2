@@ -656,7 +656,9 @@ fn viewed<'w, 'b>(
 }
 
 /// Whether two numbers are of one system, which a comparison reads at
-/// one type: two words are where they are of one sign and one width.
+/// one type: two words are where they are of one sign and one width, and
+/// two words of a sign or a width not closed are read at the first's type,
+/// which the call checks the second against.
 fn same_system(one: NumberType, other: NumberType) -> bool {
     matches!(
         (one, other),
@@ -664,6 +666,7 @@ fn same_system(one: NumberType, other: NumberType) -> bool {
             | (NumberType::Integer { .. }, NumberType::Integer { .. })
             | (NumberType::Part, NumberType::Part)
             | (NumberType::Rational, NumberType::Rational)
+            | (NumberType::Open, NumberType::Open)
     ) || matches!(
         (one, other),
         (
