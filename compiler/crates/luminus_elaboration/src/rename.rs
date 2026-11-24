@@ -1381,6 +1381,18 @@ pub enum Unification {
     Prune { prune: Prune, flexible: Cell },
 }
 
+/// What a pair says as it stands (`Unifying::shaped`).
+enum Shaped {
+    Says(Unification),
+    /// Two holes at the heads, neither made under the other: neither may
+    /// be solved as the other, as a hole made under a branch's refinement
+    /// would stand where the refinement is not. Neither is told the
+    /// other's value either, which would tell the hole told second what
+    /// the one told first was, a value that follows the order: the pair
+    /// waits until both are told, and compares them.
+    Meet([Cell; 2]),
+}
+
 /// A side whose head is a hole.
 #[derive(Clone, Copy, Debug)]
 struct Flexible {
@@ -1472,7 +1484,24 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let (mut left, mut right) = (left, right);
         let mut standing: Option<Array<Cell>> = None;
         loop {
-            let said = self.shaped((left, right), comparison).await?;
+            let said = match self.shaped((left, right), comparison).await? {
+                Shaped::Says(said) => said,
+                // Neither is told the other: the pair goes on through both
+                // at once, and before that waits on each not told.
+                Shaped::Meet(holes) => {
+                    let untold: Vec<Cell> = holes
+                        .into_iter()
+                        .filter(|&hole| !self.reading.told(hole))
+                        .collect();
+                    if !untold.is_empty() {
+                        return Ok(Step {
+                            said: Unification::Waits(Array::of(untold, self.world)),
+                            standing: standing.unwrap_or_default(),
+                        });
+                    }
+                    Unification::Waits(Array::of(holes, self.world))
+                }
+            };
             let standing_now = standing.unwrap_or_default();
             if !matches!(said, Unification::Waits(_) | Unification::Taught { .. }) {
                 return Ok(Step {
@@ -1501,15 +1530,31 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// as told. A hole at a head the run cannot solve, decided by its
     /// node's form or filled by the run, is waited on. Of two holes the one
     /// whose scope is deeper is solved, the other where its spine is no
-    /// pattern.
+    /// pattern; of two neither made under the other, neither (`Shaped`).
     #[waits]
     fn shaped(
         self,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<Unification, Wrong> {
+    ) -> Result<Shaped, Wrong> {
+        Ok(Shaped::Says(
+            match self.shaped_as(left, right, comparison).await? {
+                Ok(said) => said,
+                Err(holes) => return Ok(Shaped::Meet(holes)),
+            },
+        ))
+    }
+
+    /// `shaped`, two holes neither made under the other given apart.
+    #[waits]
+    fn shaped_as(
+        self,
+        left: Value,
+        right: Value,
+        comparison: Comparison,
+    ) -> Result<Result<Unification, [Cell; 2]>, Wrong> {
         if left.identical(&right) {
-            return Ok(Unification::Same);
+            return Ok(Ok(Unification::Same));
         }
         let store = self.store();
         let one = self.solvable(store.node(left)).await;
@@ -1534,7 +1579,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         {
             waits = waits.with(hole, self.world);
         }
-        match (one, other) {
+        let said = match (one, other) {
             (Some(one), Some(other)) if one.cell == other.cell => self.two_spines(one, other).await,
             (Some(one), Some(other)) => {
                 // A hole is solved with another only where it is made
@@ -1546,10 +1591,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 let (first, second) = match (one_under, other_under) {
                     (true, false) => ((one, right), None),
                     (false, true) => ((other, left), None),
-                    (false, false) => {
-                        let waits = Array::of([one.cell, other.cell], self.world);
-                        return Ok(Unification::Waits(waits));
-                    }
+                    (false, false) => return Ok(Err([one.cell, other.cell])),
                     (true, true) => match depth(other) > depth(one) {
                         true => ((other, left), Some((one, right))),
                         false => ((one, right), Some((other, left))),
@@ -1604,7 +1646,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     None => Unification::Rigid(left, right),
                 })
             }
-        }
+        };
+        said.map(Ok)
     }
 
     /// A side whose head is a hole the run may solve: neither decided by
