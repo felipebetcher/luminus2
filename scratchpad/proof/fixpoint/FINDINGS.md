@@ -191,6 +191,23 @@ An entry gives:
   does; a task is carried by `holds_task` where the tasks are covered
   too (`task_moves`).
 
+### `run_covers` (Information.v), `start_kept_from_grows` (Assembly.v): what a run keeps
+
+- Counterexample: none; the proof needs them. `run_covers_given` and
+  `start_kept_from_grows_given` (fixpoint/lemmas/Runs.v) prove both from
+  `grows`, `wf_steps`, and `steady_runs`: every state a run reaches from
+  the start is rooted, has no clash, and its decisions agree and name a
+  hole, and its layers' older entries are below the first.
+- Cause: new. Covering is carried step by step (`covered_moves`), which
+  needs these of every state of the run, and no statement gives them;
+  `start_kept_from_grows` does not take `wf_steps`.
+- Fix proposed: the parts that are invariants of a run go into
+  `well_formed` (Root, a hole's decisions in a view outside a failed
+  group, a decision naming a hole, older entries below the first), so
+  `wf_steps` keeps them; "no clash outside a failed group" is a
+  statement of its own over runs that are not explaining, beside
+  `wf_steps`. `start_kept_from_grows` takes `wf_steps`.
+
 ### `covered_refl` (fixpoint/Information.v): an older entry of a fact
 
 - Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
