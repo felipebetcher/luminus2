@@ -291,14 +291,6 @@ group runs what its own layer posts) and an equation's run (it keeps
 what it would write in its frame until it accepts). The proofs that
 followed the old steps were removed, not admitted; each track re-proves
 those of its row of `TRACKS.md`:
-- tell: `sound_ret_holds` (fixpoint/Ret.v), over `ret_within` and
-  `back_to_within`, which need the meeting of an accepted equation's
-  kept holes and head reads (`read_head`, `make_parts`); and
-  `grows_ret_given_holds` (Ret.v), which needs their growth too
-  (`grown_covers` is kept for it);
-- heads: `grows_head_of_holds` (fixpoint/HeadOf.v), over `head_of_grows`
-  (fixpoint/lemmas/Heads.v), whose step now branches on whether the read
-  is an equation's run;
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
   `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
