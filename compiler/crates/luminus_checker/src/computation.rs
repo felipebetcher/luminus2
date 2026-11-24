@@ -40,6 +40,7 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
+    WeakHead,
 };
 use crate::world::{Clock, Context, Wrong};
 use luminus_rules::{FrozenArray, InRun, waits};
@@ -135,22 +136,30 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolds): it would go down without taking a constructor apart, and
     /// so would the call its body makes, without end, as a function with a
     /// fuel does on a fuel that is not known. O(the list), each argument
-    /// read at its node.
-    fn goes_down_on_a_piece(self, global: Global, spine: Spine) -> bool {
+    /// read at its node, each hole at its head read through: a hole told a
+    /// piece is a piece, whenever it is read.
+    #[waits]
+    fn goes_down_on_a_piece(self, global: Global, spine: Spine) -> Result<bool, Wrong> {
         let store = self.store();
         let Some(Elimination::Apply(arguments)) = store.eliminations(spine).first().copied() else {
-            return false;
+            return Ok(false);
         };
         let arguments = store.list(arguments);
         let Some(termination) = self.world.source(global.source).termination(global.member) else {
-            return false;
+            return Ok(false);
         };
-        termination.order.iter().any(|measure| match *measure {
-            luminus_terms::Measure::Parameter(position) => arguments
-                .get(position as usize)
-                .is_some_and(|&argument| is_piece(store, argument)),
-            luminus_terms::Measure::Rank(_) => false,
-        })
+        for index in 0..termination.order.len() {
+            let luminus_terms::Measure::Parameter(position) = termination.order[index] else {
+                continue;
+            };
+            let Some(&argument) = arguments.get(position as usize) else {
+                continue;
+            };
+            if is_piece(store, self.holes_read(argument).await?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The call `value` is, at its weak head, where it calls a definition
@@ -159,7 +168,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Node::Waits {
             head: Head::Global(global, instance),
             spine,
-        } = self.store().node(value)
+        } = self.store().node_as_it_stands(value)
         else {
             return None;
         };
@@ -225,10 +234,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
         };
+        let piece = opens && unfolds && self.goes_down_on_a_piece(global, spine).await?;
         let body = match declared {
-            Some((Declaration::Definition { body, .. }, source))
-                if opens && unfolds && !self.goes_down_on_a_piece(global, spine) =>
-            {
+            Some((Declaration::Definition { body, .. }, source)) if opens && unfolds && !piece => {
                 Some((body, source))
             }
             _ => None,
@@ -263,7 +271,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let value = self.apply(function, arguments).await?;
                 let head = self.weak_head(value).await?;
                 if !matches!(store.node(head), Node::Waits { .. }) {
-                    return self.eliminate(head, rest).await.map(Some);
+                    return self.eliminate(head.value(), rest).await.map(Some);
                 }
                 Some(head)
             }
@@ -271,7 +279,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let read = match self.read_by_rule(global, arguments).await? {
             Some(read) => Some(read),
-            None => unfolded,
+            None => unfolded.map(WeakHead::value),
         };
         match read {
             Some(value) => self.eliminate(value, rest).await.map(Some),
@@ -425,7 +433,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if let Node::Waits {
                 head: Head::Global(global, _),
                 spine,
-            } = store.node(value)
+            } = store.node_as_it_stands(value)
                 && global == member
             {
                 let given = match store.eliminations(spine)[..] {
@@ -452,7 +460,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn list_parts(self, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
         let list = self.weak_head(list).await?;
         let Some((constructor, _, arguments)) =
-            self.rigid_parts(list)
+            self.rigid_parts(list.value())
                 .map(|(constructor, instance, arguments)| {
                     (constructor, instance, self.freeze(&arguments))
                 })
@@ -470,7 +478,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn is_nil(self, list: Value) -> Result<bool, Wrong> {
         let list = self.weak_head(list).await?;
-        let Some((constructor, _, _)) = self.rigid_parts(list) else {
+        let Some((constructor, _, _)) = self.rigid_parts(list.value()) else {
             return Ok(false);
         };
         Ok(self.list_constructor(constructor).await? == Some(0))
@@ -653,7 +661,7 @@ fn is_piece(store: &crate::values::Store, value: Value) -> bool {
     let Node::Waits {
         head: Head::Variable(_),
         spine,
-    } = store.node(value)
+    } = store.node_as_it_stands(value)
     else {
         return false;
     };

@@ -85,7 +85,7 @@ pub fn field_held<'w, 'b>(
     let as_field = Holds::Field { index };
     let mut held = reader.project(value, index).await.map_err(refuse)?;
     loop {
-        held = match store.node(held) {
+        held = match store.node_as_it_stands(held) {
             Node::Rigid { global, .. } => return Ok(Some(Holds::Member(global))),
             Node::Waits {
                 head: Head::Global(global, _),

@@ -487,17 +487,29 @@ impl Names {
     }
 
     /// What a name of the file stands for where the statement `before`
-    /// stands: a name a statement before it gives, or a `public` name of
-    /// a module bare in the file. O(the modules bare in it) expected.
+    /// stands: a name a statement before it gives. O(1) expected.
     #[must_use]
-    pub fn stands(&self, written: &str, before: u32) -> Option<&Stands> {
-        if let Some(named) = self.entries.get(written) {
-            return (named.statement < before).then_some(&named.stands);
-        }
+    pub fn named_before(&self, written: &str, before: u32) -> Option<&Stands> {
+        self.entries
+            .get(written)
+            .filter(|named| named.statement < before)
+            .map(|named| &named.stands)
+    }
+
+    /// What a `public` name of a module bare in the file stands for, in
+    /// the first that has it. O(the modules bare in it) expected.
+    #[must_use]
+    pub fn bare(&self, written: &str) -> Option<&Stands> {
         self.header
             .bare
             .iter()
             .find_map(|module| module.field(written).1)
+    }
+
+    /// The name errors print the module of the file by.
+    #[must_use]
+    pub fn module_name(&self) -> &str {
+        &self.header.name
     }
 
     /// Adds the names a block gives. A name the file has already keeps
@@ -879,7 +891,8 @@ impl Module {
 
     /// What a name stands for to another module, and whether it may be
     /// read there. O(1) expected.
-    pub(crate) fn field(&self, name: &str) -> (Found, Option<&Stands>) {
+    #[must_use]
+    pub fn field(&self, name: &str) -> (Found, Option<&Stands>) {
         match self.names.entries.get(name) {
             Some(named) if named.public => (Found::Public, Some(&named.stands)),
             Some(_) => (Found::Private, None),
@@ -888,7 +901,7 @@ impl Module {
     }
 
     /// The `public` names, for the names close to one that is none.
-    pub(crate) fn fields(&self) -> impl Iterator<Item = &str> {
+    pub fn fields(&self) -> impl Iterator<Item = &str> {
         self.names
             .entries
             .iter()
@@ -987,15 +1000,18 @@ impl Program {
         self.shapes.get(&block)
     }
 
-    pub(crate) fn is_root(&self, name: &str) -> bool {
+    #[must_use]
+    pub fn is_root(&self, name: &str) -> bool {
         self.roots.contains(name)
     }
 
-    pub(crate) fn reached(&self, path: &str) -> Option<Reached> {
+    #[must_use]
+    pub fn reached(&self, path: &str) -> Option<Reached> {
         self.paths.get(path).copied()
     }
 
-    pub(crate) fn module(&self, file: u32) -> Option<&Stands> {
+    #[must_use]
+    pub fn module(&self, file: u32) -> Option<&Stands> {
         self.modules.get(&file)
     }
 

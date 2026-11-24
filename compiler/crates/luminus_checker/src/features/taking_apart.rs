@@ -458,7 +458,7 @@ fn declared_closure_in<'w, 'b, 'a>(
             declaration.type_(),
         )
         .await?;
-    Ok(match reader.world.store.node(declared) {
+    Ok(match reader.world.store.node_as_it_stands(declared) {
         Node::FunctionType { closure, .. } => Some(closure),
         _ => None,
     })
@@ -1177,7 +1177,7 @@ pub(crate) fn constructor_binders<'w, 'b, 'a>(
         .evaluate(source, instance, Environment::EMPTY, declaration.type_())
         .await
         .map_err(refuse)?;
-    match world.store.node(declared) {
+    match world.store.node_as_it_stands(declared) {
         Node::FunctionType { closure, .. } => Ok((Some(closure), parameters.to_vec())),
         _ => Ok((None, parameters.to_vec())),
     }

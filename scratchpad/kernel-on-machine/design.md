@@ -2640,6 +2640,28 @@ search catch it.
       that asks for a weak head says so only in its words:
       `Reader::number_type` reads "a type at its weak head", and the rule
       of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *Built of the node.* What a value is is read at its weak head: the
+      reader alone makes a `WeakHead` (`Reader::weak_head`), a hole at its
+      head read through, and `Store::node` reads one; a read of a value as
+      written says so (`Store::node_as_it_stands`). Of 189 such reads, 100
+      took a weak head their function or its caller had just read, 49
+      write or wait, 27 handle holes by design (conversion that requires,
+      the unifier's `HolesRead`), and 9 decided by a hole they had not
+      read. Seven of those now read the holes at their head through, no
+      definition opened: an operation (`operation_of`), a number
+      (`is_number`), a value's type and whether it is a proof (`type_of`),
+      what a value names (`names_variable`), whether a call goes down on a
+      piece (`goes_down_on_a_piece`), and the canonical walk's visitors
+      that answer whether they met something. Four library definitions
+      then stand as today does (`lookup_*` in `logical.lus`); the measure
+      0.8% more instructions, no difference between orders more. One is
+      the decider's and was read through already (`called_type`). One is
+      not a local read: whether an answer's share is erased reads the
+      answer's type as it stands (`Acting::answer`), and reading it at its
+      weak head would make a typing wait on its own type hole; what is
+      erased is the count's to say where it replays the share, once the
+      type is known. Four reads are not judged yet (`applied`,
+      `variable_level`, `copied`, `declared_closure_in`).
     - *The type of these two.* A value read at its weak head is not
       enough to have identity or a node read whole: its head is the same
       in every order, but its arguments are parts of the term evaluated,
@@ -3531,6 +3553,216 @@ the run.
     and a type that differs from its forward declaration (`b` of
     `tests/elaboration/forward_typed.lus`) are of the frame.
   - The warnings LUS2053 and LUS2057: the core reports none yet.
+
+### The names
+
+What a name and a path stand for reads the syntax, the names the
+blocks before give and the modules of the run, each complete before
+the run (`language/syntax.md`, Definitions, Modules and visibility). No
+term and no hole is read, so it is resolved over the syntax, before the
+run or where a form reads the name, never in a rule that waits.
+
+**The causes**, at `one-store` 9c88fa47, the 279 definitions counted
+apart as one of the four forms of names, sorted by what stops each:
+
+- **A statement that binds a name to what a path ends in** (136): a
+  pattern on a module at the top level, `(Pointer, Access) = std.memory;`,
+  all 136 of "names from a module". It defines nothing: each name is
+  the field, a member, a module or a definition that failed. Today
+  makes no member of it (`definition.rs`, `module_pattern`); the core's
+  frame laid one, and its signature had nothing to read. So is a
+  definition whose value is nothing but a path that ends in a module, or
+  in a member of another module (`shapes = app.shapes;`, `app = shapes;`),
+  which the core read as a value.
+- **A forward declaration** (77, and the definitions of their cycles
+  that stop on it as `Recursion`, `RestsOn`, `Undeclared` or a lambda
+  with no type expected): a declaration and its definition are one
+  member (`language/theory.md`, Blocks), and the frame laid two.
+- **A path** (45): a name at the head of an operand that is a root
+  (`std.memory.Pointer`, `app.shapes.zero`; 29 of "a name nothing
+  binds") or that stands for a module (`shapes.Point`, `box.x`; the 16
+  of "a module"), its fields the steps of the path to what it ends in.
+  Today resolves the path where it is written (`resolve.rs`, `path`),
+  and the kernel is shown a mention of the member. Of these, today
+  refuses 11: a module where a value is asked (LUS1010), a name not
+  `public` (LUS1005), a field the module has not (LUS2011).
+- **A name no scope binds** (10): LUS1004, which the core counted apart
+  in place of refusing. The label of a `type` read in its parameters
+  (`labels.lus`, `Wrong`) is one.
+- **The label of a `type`** (2): `type N { Zero, Successor(predecessor:
+  N) }` binds `N` in its constructors.
+- **`decide(P)`** (9, `operators/decide.lus`): a form of the language
+  written as a call (`language/values.md`, Deciding a proposition), no
+  name; it is the form chosen by the role of the head of a type
+  (mechanism 2), counted apart by its name.
+
+**The core's rules of names** (`luminus_elaboration`):
+- `paths.rs`: what a name the block does not bind stands for (a name of
+  the file before its statement, a root, a name bare in the file), a
+  path through roots and modules to what it ends in (LUS1005, LUS1010,
+  LUS2011), and what a statement that makes no member binds (a pattern
+  on a module, LUS0005, LUS1007; a definition whose value is a path to a
+  module or to a member of another module). It reads the syntax and the
+  names alone, so it runs before the run, not in a rule that waits.
+- `frame.rs`: a statement that binds to a path lays no member, and the
+  frame keeps what it binds; a forward declaration and its definition
+  are one member, laid at the declaration, its statement the definition
+  (`Laid::declared`); a statement that gives a name the block gave
+  before is marked.
+- `block.rs`: a member declared ahead has the declaration's type as its
+  signature, and what its definition writes of its type again (a
+  definition's declared type, a `type`'s parameters) converts with it, a
+  `Mismatch` at that node (LUS2001). What `Declare` says of it is said at
+  its definition's value, as today checks the class of a declared value
+  there. A declaration with no definition is LUS1006 at its name; a name
+  given again, by the file before or the block, LUS1007 at its name.
+- `forms/mentions.rs`, `forms/calls.rs`: a name is a variable, then the
+  label of the definition's function, then the label of a `type` in its
+  constructors, then a member of the block, then the file
+  (`paths.rs`); a module or a root alone is LUS1010, a name nothing
+  binds LUS1004. An operand whose primary is a root or a module and whose
+  postfixes start with fields is a path, and its term is a mention of
+  the member it ends in.
+- The measure compares what a statement that makes no member binds with
+  today's names (`Export`): the same names, as `public`, standing for the
+  same member, module or failure.
+
+**What is left of the names**: a module or a field of one bound by a
+statement inside a body (`modules/paths`, `inside`), which is no local
+and is kept beside the scope; a mention of a name whose definition
+failed in another module (`failed_reached`, `roles`): today checks
+nothing that mentions it and says no error of its own, which the
+measure reads as standing, and the core has no fault that is no error
+of its own but `RestsOn` of a member of its block.
+
+**What the core rests on of `luminus_elaborator`.** When it is deleted
+(8.5), these move to a crate that survives, as they are, since they read
+the syntax and the modules and no term:
+- `names.rs`: `Names` (the names of a file the blocks before give:
+  `named_before`, `bare`, `module_name`; the roles, `role_played`,
+  `played`, `stated_member`; the constructors another module may write,
+  `may_write`; the table of instances, `instance_at`), `Program` (the
+  roots and paths, `is_root`, `reached`, `module`; the module of a
+  block, `home`; `member_written` for the measure), `Module` (`field`,
+  `name`), `Stands`, `Export` and `Gives`, `Failure`, `Found`,
+  `Reached`, `Header`, `Below`.
+- `roles.rs`: `Role`, `Roles`, and the reading of the roles' declarations
+  from the syntax; `operators.rs`, `of_an_operation`.
+- `blocks.rs`: the statements of a file grouped into blocks, and the
+  paths a file writes from a root (`blocks`, `written`, `exported`,
+  `reaches`), which the run reads before any file is checked.
+
+Three things in them hold the kernel's types and are written again, not
+moved: the rules of computation in force (`Names::rules`, `Stood`, read
+by LUS2051, which the checker does not write yet), the C type of an
+`external` (`ExternalSymbol::prototype`), and the parts of members of
+other blocks read (`ReadOf::part`). And `Names::add` takes today's
+`Elaborated`: at the switch the core gives what a block gives the file,
+its names (the frame's members by their statements and what each
+statement that makes no member binds), the constructors of its `type`s,
+its roles and its instances.
+
+### What unification leaves open
+
+A binder left out or a `_` that no step of the core tells is counted
+apart as "a binder left out that unification leaves open" or "a `_`
+that unification leaves open". At `one-store` 9c88fa47 these were 322
+and 110 definitions, 370 of them standing today. Each was sorted by
+what solves the hole today (a log of the phase that solved each unknown
+in today's elaborator) and by what the core's pairs did with it (a log
+of each `Unify` step). The causes, the largest first, each with the
+definitions standing today that it took out of the two rows:
+
+1. **Two calls of an `external` former waited on their holes** (123:
+   92 at the pair itself, `FixedInteger`, `Float`, `Pointer`, `At`, the
+   rest behind it). `Fixed(?s)`
+   against `Fixed(s)` went to the shortcut that compares two calls of
+   one definition as written, which tests where a side mentions a hole
+   and waits until the hole is told; nothing else told `?s`. A declared
+   former is injective (`language/theory.md`, Declared formers), and the
+   comparison of heads takes two calls apart by their arguments, giving
+   each pair met at a hole to `Unify`. The shortcut is now taken only for
+   a call that would open, of a `Definition` (`convert.rs`,
+   `written_same`).
+2. **A comparison that waited on a hole in one part held the others**
+   (23). `Pair(plus(?n, 1), .Successor(?n))`
+   against `Pair(plus(m, 1), .Successor(m))`: the first arguments are two
+   calls of one definition, whose test waits until `?n` is told, and the
+   second, which tells it, was never compared. Today's conversion goes on
+   with the other parts, as Agda postpones each blocked argument apart.
+   A comparison that requires now gives a pair that mentions a hole to
+   `Unify` whole, but the pair the rule for `Unify` compares in its own
+   task (`convert.rs`, `same`, `Comparing::own`): that rule takes it
+   apart one layer, and each part that mentions a hole is a `Unify` of
+   its own, which waits alone. With it, two numbers of one `Natural` more
+   than a value are taken apart as the constructors they stand for
+   (`successors_peeled`): `1 + ?n` against `1 + m` is `?n` against `m`,
+   where the linear reading waited on `?n`.
+3. **A comparison read the type of its second operand too** (25).
+   `take(count, xs) == replicate(count, .Uninitialized)`: the form read
+   the type of each operand to say that two numbers of two systems meet
+   by a view, and the type of `replicate(…)` is found only once its
+   arguments are checked, of which `.Uninitialized` takes its type from
+   the binder `T` the call's result type fixes against the first
+   operand's: a cycle. The second operand's type is now read only where
+   the first is a number (`forms/operators.rs`, `comparison`); elsewhere
+   the call the comparison writes checks it against the first's.
+4. **An operand with no type of its own waited on its own check** (18,
+   17 of them `0 < n` at a fixed integer, whose keys were left
+   open). `0`, checked against the binder `a: FixedInteger(sign, width)`
+   of the comparison's call, waits until the keys are told, and the call
+   checks its arguments in order, so `n`, which tells them, was never
+   checked. The language gives such an operand the type of the other
+   (`language/values.md`, Operators): its type hole is now required to
+   be that type as soon as it is found (`forms/operators.rs`,
+   `typed_as`), in the comparison and in arithmetic alike.
+
+At edc234c8 the two rows hold 120 and 109 definitions, 181 of them
+standing today. What is left, by the same two logs, the largest first:
+
+- **A hole whose scope holds a binding's value** (42). A pair solves a
+  hole `?h` with a value that mentions another hole `?m`; `?m`'s scope
+  holds, at the place of a binding `x = e;` or `p: P = _;`, that
+  binding's value, which is no variable, so `?m`'s mention cannot be
+  written and the pair waits on `?m` for good (`rename.rs`, `hole_met`,
+  `scope_kept`). The place is one `?h`'s inversion leaves out, as it holds
+  the same binding there; mapping a place that holds the value of a
+  place the inversion leaves out to that place writes the mention. In
+  four lines: `same: k == k = _; congruence(function (n) { plus(m, n) },
+  same)` sticks, and stands with no binding.
+- **The decisions of a decided hole other than arithmetic** (74). Today
+  proves the hole with a decider of its goal's head (decided equality
+  23, `Valid` 9, `Full` 9, `Filled` 4, `Plain` 4, `Objective` 1), the
+  rules the library states of a head (5), cases (5), a disjunction (4),
+  one constructor (4), arithmetic under those (5) or a contradiction (1).
+  The core's `Decide` reads only goals of decided arithmetic and leaves
+  the rest to no stage, so these show here and not as "a goal not
+  decided where the other decisions are not written".
+- **A hole the core makes where today makes none** (21): a some-type
+  (`Vector(Single)`, 9), `_` in a signature or in the result written for
+  a binding (8), and the type of a constructor whose parameters a
+  later operand fixes (4). Each is a form, read as a call that leaves
+  binders out.
+- **A pair met by `fits` waits on a hole at a covariant head** (16).
+  `?T` fits `function (x: ?A) -> ?B` waits until `?B` is told, since its
+  most general solution follows what `?B` is (`rename.rs`,
+  `widened_at`). Where `?T` is the type of a lambda, the lambda waits on
+  `?T` and `?B` on the lambda's body. The most general solution that
+  waits on nothing is a new hole for the result, required to fit `?B`.
+- **A default required in a trial** (8, `order_of_natural` and the like):
+  the default is a closure the renamer does not write (a mention under
+  an instance, a `match` whose scrutinee leaves other equations), and
+  the trial that requires it is given up with nothing said, so the
+  binder shows as left open.
+- **A stage after unification** (10): a hypothesis in scope (3), the
+  table of instances for a `_` (3), a type of one value (2), the
+  propositions that hold a hole (1), an inversion of a `match` (1).
+- **Two calls of one definition taken apart at last** (3): the language's
+  last step for two stuck calls with erased holes
+  (`language/syntax.md`, Unification), not written.
+- **The rule for `Unify` waits inside its own comparison** (7): the pair
+  is two calls of different definitions, or of one, each stuck on holes
+  of arithmetic, in the rationals and the memory model.
 
 ## The order of the work
 

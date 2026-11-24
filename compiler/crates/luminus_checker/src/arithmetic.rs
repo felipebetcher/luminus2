@@ -177,16 +177,18 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The operation a value is a call of, with the member of the system
     /// it is stated of and its operands, where it is called with every
-    /// argument.
+    /// argument: each hole at its head read through, no definition
+    /// unfolded.
     #[waits]
     pub(crate) fn operation_of(
         self,
         value: Value,
     ) -> Result<Option<(Operation, Global, Vec<Value>)>, Wrong> {
+        let value = self.holes_read(value).await?;
         let Node::Waits {
             head: Head::Global(global, instance),
             ..
-        } = self.store().node(value)
+        } = self.store().node_as_it_stands(value)
         else {
             return Ok(None);
         };
@@ -204,12 +206,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(Some((operation, system, arguments)))
     }
 
-    /// Whether a value is a number by its head as it stands: a number of
-    /// the `Natural`, a constructor of the `Integer`, or a call of an
-    /// operation that gives a number.
+    /// Whether a value is a number by its head, each hole there read
+    /// through and no definition unfolded: a number of the `Natural`, a
+    /// constructor of the `Integer`, or a call of an operation that gives a
+    /// number.
     #[waits]
     pub fn is_number(self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.store().node(value) {
+        let value = self.holes_read(value).await?;
+        Ok(match self.store().node_as_it_stands(value) {
             Node::Natural { .. } | Node::Offset { .. } => true,
             Node::Rigid { .. } => self.integer_constructor(value).await?.is_some(),
             Node::Waits { .. } => self.operation(value).await?.is_some_and(|(operation, ..)| {
@@ -225,7 +229,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     pub(crate) fn integer_constructor(self, value: Value) -> Result<Option<(u32, Value)>, Wrong> {
         let Node::Rigid {
             global, arguments, ..
-        } = self.store().node(value)
+        } = self.store().node_as_it_stands(value)
         else {
             return Ok(None);
         };
@@ -249,7 +253,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn linear_head(self, value: Value) -> Result<Read, Wrong> {
         let store = self.store();
         let one = || Rational::whole(Integer::ONE);
-        Ok(match store.node(value) {
+        Ok(match store.node_as_it_stands(value) {
             Node::Natural { magnitude, .. } => Read::Parts(
                 Rational::whole(Integer::from_natural(store.words(magnitude))),
                 Vec::new(),
@@ -321,7 +325,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 // An operation not read linearly is an atom as written,
                 // unless it computes to a number.
                 let next = if self.operation(value).await?.is_some() {
-                    let head = self.weak_head(value).await?;
+                    let head = self.weak_head(value).await?.value();
                     (!head.identical(&value)
                         && !matches!(self.linear_head(head).await?, Read::Atom))
                     .then_some(head)
@@ -390,7 +394,9 @@ impl<'w> Comparing<'w, '_> {
         if !reader.is_number(left).await? && !reader.is_number(right).await? {
             let left_head = reader.weak_head(left).await?;
             let right_head = reader.weak_head(right).await?;
-            if !reader.is_number(left_head).await? && !reader.is_number(right_head).await? {
+            if !reader.is_number(left_head.value()).await?
+                && !reader.is_number(right_head.value()).await?
+            {
                 return Ok(None);
             }
         }

@@ -97,7 +97,7 @@ impl World<'_> {
             reading: crate::evaluate::Reading::Opened,
         };
         let source = |source: Source| self.written_source(source);
-        match self.store.node(value) {
+        match self.store.node_as_it_stands(value) {
             Node::Sort { class, level } => {
                 format!("Type{class:?}@{}", self.written_level(level))
             }

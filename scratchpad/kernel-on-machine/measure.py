@@ -338,11 +338,13 @@ def row(said):
             else "today refuses, the core elsewhere"
     if not stands:
         return "today refuses, the core stands"
-    if admitted == "-":
+    # A statement that makes no member freezes no block in either, and
+    # its terms are the names it binds.
+    if admitted == "-" and terms == "-":
         return "both stand, the core froze no block"
     if admitted.startswith("no "):
         return "both stand, the checker refuses what the core froze"
-    if admitted != "yes":
+    if admitted not in ("yes", "-"):
         raise ValueError(f"admitted is written {admitted}: {said}")
     if terms == "-":
         return "both stand, today froze no block"

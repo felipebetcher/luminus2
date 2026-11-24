@@ -200,14 +200,14 @@ fn refuting<'w, 'b>(
     let all = reader.region.freeze(variables.read(world));
     let result = inside.result(closure, all).await.map_err(fault)?;
     let result = inside.weak_head(result).await.map_err(fault)?;
-    if !matches!(known_of(inside, result), Some((Known::Empty, _))) {
+    if !matches!(known_of(inside, result.value()), Some((Known::Empty, _))) {
         return Ok((reading, None));
     }
     let Some(equation) = last else {
         return Ok((reading, None));
     };
     let equation = inside.weak_head(equation).await.map_err(fault)?;
-    let Some((Known::Equal { .. }, [of, left, right])) = known_of(inside, equation) else {
+    let Some((Known::Equal { .. }, [of, left, right])) = known_of(inside, equation.value()) else {
         return Ok((reading, None));
     };
     if count == 1 {
@@ -419,7 +419,7 @@ pub(crate) fn proved<'w, 'b>(
         given: Array::new(),
     };
     let head = reader.weak_head(proved).await.map_err(fault)?;
-    let asks = match known_of(reader, head) {
+    let asks = match known_of(reader, head.value()) {
         Some((Known::Equal { .. }, [of, left, right])) => {
             let left = {
                 let (next, node) = read(world, (reader, member), reading, (left, of)).await?;
@@ -457,7 +457,7 @@ pub(crate) fn proved<'w, 'b>(
             }
         };
         let head = reader.weak_head(type_).await.map_err(fault)?;
-        match known_of(reader, head) {
+        match known_of(reader, head.value()) {
             Some((Known::Equal { .. }, [of, left, right])) => {
                 let left = {
                     let (next, node) = read(world, (reader, member), reading, (left, of)).await?;
@@ -669,7 +669,7 @@ pub(crate) fn called_type<'w, 'b>(
     let Node::Waits {
         head: Head::Global(global, instance),
         spine,
-    } = store.node(value)
+    } = store.node_as_it_stands(value)
     else {
         return Ok(None);
     };
@@ -712,7 +712,7 @@ fn waited_on<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Array<u32>, u32), Wrong> {
     let store = reader.store();
-    let waiting = move |value: Value| match store.node(value) {
+    let waiting = move |value: Value| match store.node_as_it_stands(value) {
         Node::Waits {
             head: Head::Variable(level),
             spine,
@@ -742,7 +742,7 @@ fn waited_on<'w, 'b>(
                 numbers = numbers.with(level, world);
                 break;
             }
-            let operation = match store.node(value) {
+            let operation = match store.node_as_it_stands(value) {
                 Node::Waits {
                     head: Head::Global(global, _),
                     ..
@@ -818,7 +818,7 @@ fn binder(type_: Term) -> Binder {
 fn known_of(reader: Reader<'_, '_>, head: Value) -> Option<(Known, [Value; 3])> {
     let Node::Rigid {
         global, arguments, ..
-    } = reader.store().node(head)
+    } = reader.store().node_as_it_stands(head)
     else {
         return None;
     };
@@ -908,11 +908,11 @@ fn read<'w, 'b>(
         let type_ = reader.weak_head(type_).await.map_err(fault)?;
         if let Some(entry) = reading
             .leaves
-            .get(&(Identified(value), Identified(type_)), world)
+            .get(&(Identified(value), Identified(type_.value())), world)
             .or_else(|| {
                 reading
                     .calls
-                    .get(&(Identified(value), Identified(type_)), world)
+                    .get(&(Identified(value), Identified(type_.value())), world)
             })
         {
             done = done.with(entry, world);
@@ -921,30 +921,31 @@ fn read<'w, 'b>(
         // A number is one to the closure, which does not open it: the
         // arithmetic reads it.
         let number = matches!(
-            reader.number_type(type_).await.map_err(fault)?,
+            reader.number_type(type_.value()).await.map_err(fault)?,
             NumberType::Natural(_) | NumberType::Integer { .. }
         );
         let value = match number {
             true => reader.holes_read(value).await.map_err(fault)?,
-            false => reader.weak_head(value).await.map_err(fault)?,
+            false => reader.weak_head(value).await.map_err(fault)?.value(),
         };
         if let Some(entry) = reading
             .leaves
-            .get(&(Identified(value), Identified(type_)), world)
+            .get(&(Identified(value), Identified(type_.value())), world)
             .or_else(|| {
                 reading
                     .calls
-                    .get(&(Identified(value), Identified(type_)), world)
+                    .get(&(Identified(value), Identified(type_.value())), world)
             })
         {
-            reading.calls =
-                reading
-                    .calls
-                    .insert((Identified(written), Identified(type_)), entry, world);
+            reading.calls = reading.calls.insert(
+                (Identified(written), Identified(type_.value())),
+                entry,
+                world,
+            );
             done = done.with(entry, world);
             continue;
         }
-        let called = match store.node(value) {
+        let called = match store.node_as_it_stands(value) {
             Node::Rigid {
                 global,
                 instance,
@@ -963,7 +964,7 @@ fn read<'w, 'b>(
         // number system.
         let called = called.filter(|&(global, _, _)| {
             let operation = matches!(reader.known(global), Some(Known::Operation { .. }));
-            !number || (matches!(store.node(value), Node::Waits { .. }) && !operation)
+            !number || (matches!(store.node_as_it_stands(value), Node::Waits { .. }) && !operation)
         });
         let applied = match called {
             Some((global, instance, arguments)) => {
@@ -985,11 +986,11 @@ fn read<'w, 'b>(
             None => None,
         };
         // A tuple at a tuple type is the tuple type's head applied.
-        let applied = match (applied, store.node(value), store.node(type_)) {
+        let applied = match (applied, store.node_as_it_stands(value), store.node(type_)) {
             (None, Node::Tuple(fields), Node::TupleType(closure)) if !number => {
                 let fields = reader.region.freeze(store.list(fields));
                 let (next, head) =
-                    tuple_head(world, (reader, member), reading, (type_, closure)).await?;
+                    tuple_head(world, (reader, member), reading, (type_.value(), closure)).await?;
                 reading = next;
                 match reading.heads.read(world)[head as usize].count as usize == fields.len() {
                     true => Some((head, Some(closure), fields)),
@@ -1005,12 +1006,12 @@ fn read<'w, 'b>(
                 && let Node::Waits {
                     head: Head::Global(global, _),
                     spine,
-                } = store.node(value)
+                } = store.node_as_it_stands(value)
                 && matches!(reader.known(global), Some(Known::Operation { .. }))
                 && let [Elimination::Apply(operands)] = store.eliminations(spine)[..]
             {
                 for &operand in store.list(operands) {
-                    reading.aside = reading.aside.with((operand, type_), world);
+                    reading.aside = reading.aside.with((operand, type_.value()), world);
                 }
             }
             let mut met: Option<u32> = None;
@@ -1026,13 +1027,13 @@ fn read<'w, 'b>(
                         level(other.value).is_some()
                             && level(other.value) == level(value)
                             && reader
-                                .compare(depth, other.type_, type_, Comparison::Same)
+                                .compare(depth, other.type_, type_.value(), Comparison::Same)
                                 .await
                                 .map_err(fault)?
                     }
                     false => {
                         reader
-                            .compare(depth, other.type_, type_, Comparison::Same)
+                            .compare(depth, other.type_, type_.value(), Comparison::Same)
                             .await
                             .map_err(fault)?
                             && reader
@@ -1049,8 +1050,12 @@ fn read<'w, 'b>(
             if let Some(leaf) = met {
                 reading.leaves = reading
                     .leaves
-                    .insert((Identified(value), Identified(type_)), leaf, world)
-                    .insert((Identified(written), Identified(type_)), leaf, world);
+                    .insert((Identified(value), Identified(type_.value())), leaf, world)
+                    .insert(
+                        (Identified(written), Identified(type_.value())),
+                        leaf,
+                        world,
+                    );
                 done = done.with(leaf, world);
                 continue;
             }
@@ -1059,7 +1064,7 @@ fn read<'w, 'b>(
             reading.entries = reading.entries.with(
                 Entry {
                     value,
-                    type_,
+                    type_: type_.value(),
                     written,
                     written_type,
                     called: None,
@@ -1069,15 +1074,19 @@ fn read<'w, 'b>(
             );
             reading.leaves = reading
                 .leaves
-                .insert((Identified(value), Identified(type_)), entry, world)
-                .insert((Identified(written), Identified(type_)), entry, world);
+                .insert((Identified(value), Identified(type_.value())), entry, world)
+                .insert(
+                    (Identified(written), Identified(type_.value())),
+                    entry,
+                    world,
+                );
             done = done.with(entry, world);
             continue;
         };
         stack = stack.with(
             (
                 (written, written_type),
-                (value, type_),
+                (value, type_.value()),
                 Some((head, arguments.len() as u32, number)),
             ),
             world,

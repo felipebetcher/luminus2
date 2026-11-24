@@ -1168,8 +1168,9 @@ fn has_shape<'w, 'b, 'a>(
             .await?;
         let mut inside = reader;
         let mut variables: &[Value] = &[];
-        if let Node::FunctionType { closure, .. } =
-            reader.store().node(reader.weak_head(type_).await?)
+        if let Node::FunctionType { closure, .. } = reader
+            .store()
+            .node_as_it_stands(reader.weak_head(type_).await?.value())
         {
             let (under, bound) = reader
                 .under_binders(closure)
@@ -1197,10 +1198,10 @@ fn matches<'w, 'b, 'a>(
     pattern: &'a Pattern,
 ) -> Result<bool, Wrong> {
     let store = reader.store();
-    let value = reader.weak_head(value).await?;
+    let value = reader.weak_head(value).await?.value();
     Ok(match pattern {
         Pattern::Any => true,
-        Pattern::Sort(sorted) => match store.node(value) {
+        Pattern::Sort(sorted) => match store.node_as_it_stands(value) {
             Node::Sort { class, .. } => match sorted {
                 Sorted::Any => true,
                 Sorted::Bare => class.is_none(),
@@ -1267,7 +1268,7 @@ fn matches<'w, 'b, 'a>(
             runs,
             result,
         } => {
-            let Node::FunctionType { kind, closure } = store.node(value) else {
+            let Node::FunctionType { kind, closure } = store.node_as_it_stands(value) else {
                 return Ok(false);
             };
             let kind = reader.kind(kind).await?;
@@ -1295,7 +1296,7 @@ fn matches<'w, 'b, 'a>(
             matches(inside, companions, itself, returned, result).await?
         }
         Pattern::OneBinder { count, of, result } => {
-            let Node::FunctionType { closure, .. } = store.node(value) else {
+            let Node::FunctionType { closure, .. } = store.node_as_it_stands(value) else {
                 return Ok(false);
             };
             if reader.binders(closure) != *count {
@@ -1321,7 +1322,7 @@ fn matches<'w, 'b, 'a>(
             matches(inside, companions, itself, at, result).await?
         }
         Pattern::Tuple { last, more } => {
-            let Node::TupleType(closure) = store.node(value) else {
+            let Node::TupleType(closure) = store.node_as_it_stands(value) else {
                 return Ok(false);
             };
             let count = reader.binders(closure);
@@ -1345,7 +1346,7 @@ fn matches<'w, 'b, 'a>(
             true
         }
         Pattern::Applied(level, given) => {
-            let arguments = match store.node(value) {
+            let arguments = match store.node_as_it_stands(value) {
                 Node::Waits {
                     head: Head::Variable(head),
                     spine,
@@ -1369,7 +1370,8 @@ fn matches<'w, 'b, 'a>(
         } => {
             let of = companions[usize::from(*companion)];
             let declared = reader.declared_type(of, Instance::OWN).await?;
-            let Node::FunctionType { closure, .. } = store.node(reader.weak_head(declared).await?)
+            let Node::FunctionType { closure, .. } =
+                store.node_as_it_stands(reader.weak_head(declared).await?.value())
             else {
                 return Ok(false);
             };
@@ -1384,14 +1386,14 @@ fn matches<'w, 'b, 'a>(
             let of = companions[usize::from(*companion)];
             let declared = reader.declared_type(of, Instance::OWN).await?;
             // A former of no binder is given no argument.
-            let theirs = match store.node(reader.weak_head(declared).await?) {
+            let theirs = match store.node_as_it_stands(reader.weak_head(declared).await?.value()) {
                 Node::FunctionType { closure, .. } if reader.binders(closure) > 0 => Some(closure),
                 _ => None,
             };
             let Some(theirs) = theirs else {
                 return matches(reader, companions, itself, value, result).await;
             };
-            let Node::FunctionType { closure: ours, .. } = store.node(value) else {
+            let Node::FunctionType { closure: ours, .. } = store.node_as_it_stands(value) else {
                 return Ok(false);
             };
             let count = reader.binders(theirs);

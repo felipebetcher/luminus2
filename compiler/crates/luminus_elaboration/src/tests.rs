@@ -549,6 +549,7 @@ fn framed(block: luminus_terms::Block) -> Frame {
         .members()
         .map(|member| Laid {
             statement: member.index() as u32,
+            declared: None,
             kind: Laying::Definition,
         })
         .collect();

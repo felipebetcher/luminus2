@@ -48,11 +48,14 @@ impl<'w> Reader<'w, '_> {
     }
 
     /// The type of a value, where it is known with no type inferred: a
-    /// value that waits, a member applied, a proof.
+    /// value that waits, a member applied, a proof; each hole at its head
+    /// read through, no definition unfolded, so a hole told a proof is
+    /// read as the proof.
     #[waits]
     pub(crate) fn type_of(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let value = self.holes_read(value).await?;
         let store = self.store();
-        let (head, spine) = match store.node(value) {
+        let (head, spine) = match store.node_as_it_stands(value) {
             Node::Waits { head, spine } => (head, spine),
             Node::Proof { proposition } => return Ok(Some(proposition)),
             Node::Rigid {
@@ -127,7 +130,7 @@ impl<'w> Reader<'w, '_> {
         }
         let reader = self;
         let type_ = reader.read_type(type_).await?;
-        match self.store().node(type_) {
+        match self.store().node_as_it_stands(type_) {
             Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len() => {
                 self.result(closure, arguments).await.map(Some)
             }
@@ -143,7 +146,7 @@ impl<'w> Reader<'w, '_> {
         let reader = self;
         let type_ = reader.read_type(type_).await?;
         let mut before: &[Value] = &[];
-        let closure = match store.node(type_) {
+        let closure = match store.node_as_it_stands(type_) {
             Node::TupleType(closure) => closure,
             Node::Rigid {
                 global,
@@ -164,7 +167,7 @@ impl<'w> Reader<'w, '_> {
                     member: constructor,
                 };
                 let declared = self.declared_type(constructor, instance).await?;
-                let Node::FunctionType { closure, .. } = store.node(declared) else {
+                let Node::FunctionType { closure, .. } = store.node_as_it_stands(declared) else {
                     return Ok(None);
                 };
                 let arguments = store.list(arguments);
@@ -194,7 +197,7 @@ impl<'w> Reader<'w, '_> {
         // A call that waits has the sort its head's declared type ends in,
         // as it does at each step it is opened.
         let mut type_ = type_;
-        while let Node::Waits { .. } = store.node(type_) {
+        while let Node::Waits { .. } = store.node_as_it_stands(type_) {
             if self.sort_is_proposition(type_).await? {
                 return Ok(true);
             }
@@ -203,7 +206,7 @@ impl<'w> Reader<'w, '_> {
                 None => return Ok(false),
             }
         }
-        match store.node(type_) {
+        match store.node_as_it_stands(type_) {
             Node::Sort { .. } | Node::Function { .. } | Node::Tuple(_) => Ok(false),
             Node::FunctionType { closure, .. } => {
                 let (inside, variables) = self.under_each_binder(closure).await?;
@@ -330,7 +333,7 @@ impl<'w> Reader<'w, '_> {
         };
         let type_ = self.weak_head(type_).await?;
         let Some((former, instance, arguments)) = self
-            .rigid_parts(type_)
+            .rigid_parts(type_.value())
             .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)))
         else {
             return Ok(None);
@@ -372,7 +375,7 @@ impl<'w> Reader<'w, '_> {
     #[waits]
     pub(crate) fn is_proof(self, value: Value) -> Result<bool, Wrong> {
         let store = self.store();
-        match store.node(value) {
+        match store.node_as_it_stands(value) {
             Node::Proof { .. } | Node::Ap { .. } => Ok(true),
             Node::Rigid { global, .. } => Ok(self.gives_proof(global)),
             Node::Waits { head, spine } => {
@@ -408,7 +411,7 @@ impl<'w> Reader<'w, '_> {
             let result = reader.result(closure, variables).await?;
             type_ = reader.weak_head(result).await?;
         }
-        Ok((reader, type_))
+        Ok((reader, type_.value()))
     }
 
     /// Whether a member is stated to give a proof at any arguments.

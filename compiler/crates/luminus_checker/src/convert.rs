@@ -29,7 +29,13 @@
 //! side no further than a hole at its head; where it meets one, it needs
 //! the two sides to compare as it compares there (`Need::Unify`), which
 //! the rule that asked requires as `Unify`, and goes on: it solves
-//! nothing itself. A
+//! nothing itself. So does it with a pair that mentions a hole anywhere,
+//! but the pair the rule for `Unify` compares in its own task: a part of
+//! the pair may wait on a hole's value, and a wait inside the comparison
+//! would hold every other part of it, which may be what tells the hole.
+//! The rule for `Unify` takes the pair apart one layer, and each part
+//! that mentions a hole is a `Unify` of its own, as Agda postpones each
+//! argument of a rigid pair that blocks apart from the others. A
 //! comparison that tests (`Holes::Wait`) reads the hole's head and waits
 //! until the hole is told (`holes.rs`). Two calls are compared as
 //! written by a test where either mentions a hole: a value written with
@@ -78,7 +84,7 @@ use crate::holes::Holes;
 use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, FunctionKind, Global, Head, Instance, Level, Node, ReadUnder, Sides,
-    Spine, Statement, StatementClosure, Value,
+    Spine, Statement, StatementClosure, Value, WeakHead,
 };
 use crate::waiting::{Wanted, caught};
 use crate::world::Wrong;
@@ -193,6 +199,9 @@ pub(crate) struct Comparing<'w, 'b> {
     pub(crate) reader: Reader<'w, 'b>,
     levels: Levels,
     holes: Holes,
+    /// The pair the rule for `Unify` compares in its own task, where it
+    /// is that rule's comparison (`same`).
+    own: Option<(Value, Value)>,
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -232,6 +241,16 @@ impl<'w, 'b> Comparing<'w, 'b> {
             reader,
             levels,
             holes,
+            own: None,
+        }
+    }
+
+    /// This comparison, as the rule for `Unify` makes it of the pair
+    /// `own`, which it compares in its own task.
+    pub(crate) fn of_own(self, own: (Value, Value)) -> Self {
+        Comparing {
+            own: Some(own),
+            ..self
         }
     }
 
@@ -272,6 +291,19 @@ impl<'w, 'b> Comparing<'w, 'b> {
             if at_hole(reader, left) || at_hole(reader, right) {
                 let unify = Need::Unify(reader.under(Sides(left, right)), comparison, self.levels);
                 return Ok(Some(needs.with(unify, &reader.world.kept)));
+            }
+            // A pair that mentions a hole is given to `Unify` as a pair of
+            // its own, but the pair that rule compares in its own task
+            // (`own`): a part of it may read a hole's value, and a wait
+            // there would hold every other part, which may be what tells
+            // the hole.
+            let world = reader.world;
+            let own = self
+                .own
+                .is_some_and(|(one, other)| one.identical(&left) && other.identical(&right));
+            if !own && (world.mentions_hole(left) || world.mentions_hole(right)) {
+                let unify = Need::Unify(reader.under(Sides(left, right)), comparison, self.levels);
+                return Ok(Some(needs.with(unify, &world.kept)));
             }
             let written = comparing
                 .stage(
@@ -433,30 +465,33 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let reader = self.reader;
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
-        let (one, other) = (reader.as_equality(left), reader.as_equality(right));
+        let (one, other) = (
+            reader.as_equality(left.value()),
+            reader.as_equality(right.value()),
+        );
         if one.is_none() && other.is_none() {
             return Ok(None);
         }
         if rows
             .iter()
-            .any(|(one, other)| one.identical(&left) && other.identical(&right))
+            .any(|(one, other)| one.identical(&left.value()) && other.identical(&right.value()))
         {
             return Ok(Some(needs));
         }
         // What a side stands for: a side that is no equality, or whose
         // row does not open, as it is.
         let left_row = match one {
-            Some(equality) => reader.row(equality).await?.unwrap_or(left),
-            None => left,
+            Some(equality) => reader.row(equality).await?.unwrap_or(left.value()),
+            None => left.value(),
         };
         let right_row = match other {
-            Some(equality) => reader.row(equality).await?.unwrap_or(right),
-            None => right,
+            Some(equality) => reader.row(equality).await?.unwrap_or(right.value()),
+            None => right.value(),
         };
-        if left_row.identical(&left) && right_row.identical(&right) {
+        if left_row.identical(&left.value()) && right_row.identical(&right.value()) {
             return Ok(None);
         }
-        let inside = self.with(rows, (left, right));
+        let inside = self.with(rows, (left.value(), right.value()));
         self.same(
             needs,
             inside,
@@ -536,11 +571,25 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 head: Head::Global(right_global, right_instance),
                 spine: right_spine,
             },
-        ) = (store.node(left), store.node(right))
+        ) = (
+            store.node_as_it_stands(left),
+            store.node_as_it_stands(right),
+        )
         else {
             return Ok(None);
         };
         if left_global != right_global {
+            return Ok(None);
+        }
+        // A call that never opens, of an `external`, is compared by its
+        // arguments where heads are compared, which gives a pair met at a
+        // hole to `Unify`: a declared former is injective
+        // (`language/theory.md`, Declared formers). The shortcut is for a
+        // call that would open, and would wait on such a hole.
+        if !matches!(
+            self.reader.declaration_whole(left_global).await?,
+            Some((Declaration::Definition { .. }, _))
+        ) {
             return Ok(None);
         }
         // The shortcut never decides a hole (`holes.rs`): where a side
@@ -645,35 +694,41 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let written = (left, right);
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
-        if left.identical(&right) {
+        if left.value().identical(&right.value()) {
             return Ok(Some(needs));
         }
         // A call held shut is opened one step against a value of another
         // head that is no number (`computation.rs`, `held_shut`).
-        if let Some(held) = reader.held_definition(left)
-            && let Some(opened) = self.held_step(held, (right, written.1)).await?
+        if let Some(held) = reader.held_definition(left.value())
+            && let Some(opened) = self.held_step(held, (right.value(), written.1)).await?
         {
             return self
-                .same(needs, rows, depth, (opened, right), comparison)
+                .same(needs, rows, depth, (opened, right.value()), comparison)
                 .await;
         }
-        if let Some(held) = reader.held_definition(right)
-            && let Some(opened) = self.held_step(held, (left, written.0)).await?
+        if let Some(held) = reader.held_definition(right.value())
+            && let Some(opened) = self.held_step(held, (left.value(), written.0)).await?
         {
             return self
-                .same(needs, rows, depth, (left, opened), comparison)
+                .same(needs, rows, depth, (left.value(), opened), comparison)
                 .await;
         }
         // An array fits the list of its cells (`language/memory.md`,
         // Arrays).
         if comparison == Comparison::Fits
-            && let Some((array, instance, [held, _])) = reader.array_parts(left).await?
-            && reader.array_parts(right).await?.is_none()
+            && let Some((array, instance, [held, _])) = reader.array_parts(left.value()).await?
+            && reader.array_parts(right.value()).await?.is_none()
             && let Some(cells) = reader.cells_type(array, instance, held).await?
         {
             return self
-                .same(needs, rows, depth, (cells, right), Comparison::Same)
+                .same(needs, rows, depth, (cells, right.value()), Comparison::Same)
                 .await;
+        }
+        if let Some(peeled) = self.successors_peeled(left, right) {
+            return match peeled {
+                Some(pair) => self.same(needs, rows, depth, pair, comparison).await,
+                None => Ok(None),
+            };
         }
         let store = reader.store();
         match (store.node(left), store.node(right)) {
@@ -742,12 +797,26 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 Ok(same.map(|(needs, _, _)| needs))
             }
             (Node::Function { closure, .. }, _) => {
-                self.eta(needs, rows, depth, closure, (left, right), false)
-                    .await
+                self.eta(
+                    needs,
+                    rows,
+                    depth,
+                    closure,
+                    (left.value(), right.value()),
+                    false,
+                )
+                .await
             }
             (_, Node::Function { closure, .. }) => {
-                self.eta(needs, rows, depth, closure, (right, left), true)
-                    .await
+                self.eta(
+                    needs,
+                    rows,
+                    depth,
+                    closure,
+                    (right.value(), left.value()),
+                    true,
+                )
+                .await
             }
             (Node::Tuple(left_fields), Node::Tuple(right_fields)) => {
                 self.all_same(
@@ -760,11 +829,11 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 .await
             }
             (Node::Tuple(fields), Node::Waits { .. }) => {
-                self.tuple_eta(needs, rows, depth, store.list(fields), right)
+                self.tuple_eta(needs, rows, depth, store.list(fields), right.value())
                     .await
             }
             (Node::Waits { .. }, Node::Tuple(fields)) => {
-                self.tuple_eta(needs, rows, depth, store.list(fields), left)
+                self.tuple_eta(needs, rows, depth, store.list(fields), left.value())
                     .await
             }
             (
@@ -773,8 +842,15 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 },
                 Node::Waits { .. },
             ) => {
-                self.record_eta(needs, rows, depth, global, store.list(arguments), right)
-                    .await
+                self.record_eta(
+                    needs,
+                    rows,
+                    depth,
+                    global,
+                    store.list(arguments),
+                    right.value(),
+                )
+                .await
             }
             (
                 Node::Waits { .. },
@@ -782,8 +858,15 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     global, arguments, ..
                 },
             ) => {
-                self.record_eta(needs, rows, depth, global, store.list(arguments), left)
-                    .await
+                self.record_eta(
+                    needs,
+                    rows,
+                    depth,
+                    global,
+                    store.list(arguments),
+                    left.value(),
+                )
+                .await
             }
             (
                 Node::Word {
@@ -845,7 +928,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     (store.list(left_arguments), store.list(right_arguments));
                 // An equality is at every level (`language/theory.md`,
                 // Universes): two are one at any levels.
-                if reader.as_equality(left).is_some() {
+                if reader.as_equality(left.value()).is_some() {
                     let aside = Comparing {
                         levels: Levels::Aside,
                         ..self
@@ -944,6 +1027,43 @@ impl<'w, 'b> Comparing<'w, 'b> {
         }
     }
 
+    /// Two numbers of one `Natural`, one at least more than a value, as
+    /// the constructors they stand for (`number_values.rs`, `rigid_parts`):
+    /// `.Successor` is injective, so the closed part they share is dropped
+    /// from both at once, and the two are compared by what is left; none
+    /// where one is `.Zero` and the other is not. Not for a pair of other
+    /// values. O(the words of the two closed parts).
+    fn successors_peeled(self, left: WeakHead, right: WeakHead) -> Option<Option<(Value, Value)>> {
+        let reader = self.reader;
+        let store = reader.store();
+        let parts = |head: WeakHead| match store.node(head) {
+            Node::Natural { natural, magnitude } => Some((natural, magnitude, None)),
+            Node::Offset { natural, by, rest } => Some((natural, by, Some(rest))),
+            _ => None,
+        };
+        let ((natural, left_by, left_rest), (other, right_by, right_rest)) =
+            (parts(left)?, parts(right)?);
+        if natural != other || (left_rest.is_none() && right_rest.is_none()) {
+            return None;
+        }
+        let (left_by, right_by) = (store.words(left_by), store.words(right_by));
+        let shared = match luminus_structures::natural::compare(left_by, right_by) {
+            std::cmp::Ordering::Greater => right_by,
+            _ => left_by,
+        };
+        if shared.is_empty() {
+            return Some(None);
+        }
+        let less = |by: &[u32], rest: Option<Value>| {
+            let by = luminus_structures::natural::difference(by, shared).unwrap_or_default();
+            match rest {
+                Some(rest) => reader.more(natural, &by, rest),
+                None => reader.natural_number(natural, &by),
+            }
+        };
+        Some(Some((less(left_by, left_rest), less(right_by, right_rest))))
+    }
+
     /// The call `held` of a held definition at a weak head, opened one
     /// step where `other`, at its weak head, is a value of another
     /// head, and no number as it is written (`written`): two calls of one
@@ -959,7 +1079,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let reader = self.reader;
         let same_head = matches!(
-            reader.store().node(other),
+            reader.store().node_as_it_stands(other),
             Node::Waits { head: Head::Global(other_global, _), .. } if other_global == global
         );
         // A held call at a weak head is held shut: one on closed arguments
@@ -1707,7 +1827,7 @@ fn branches_read(
 /// Whether `value` waits on a hole at its head.
 fn at_hole(reader: Reader<'_, '_>, value: Value) -> bool {
     matches!(
-        reader.store().node(value),
+        reader.store().node_as_it_stands(value),
         Node::Waits {
             head: Head::Hole { .. } | Head::KindHole { .. },
             ..

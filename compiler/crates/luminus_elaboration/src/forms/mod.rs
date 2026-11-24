@@ -27,6 +27,7 @@ use crate::holes::{
     Elaborate, Hole, KindOf, Left, Local, Locals, Reading, Stands, TypeOfHole, entry, made,
 };
 use crate::marks::marking;
+use crate::paths::{Misnamed, Spot};
 
 pub(crate) mod calls;
 pub(crate) mod entries;
@@ -227,6 +228,15 @@ impl At<'_> {
         let checker = &world.world;
         let place = crate::holes::place_of(self.index, node);
         checker.node_fault(checker.scope_member(self.scope), place, wrong)
+    }
+
+    /// A fault of names, at its token or its node of this node's
+    /// statement (`paths.rs`).
+    pub(crate) fn misnamed(self, world: &Elaborating<'_>, misnamed: Misnamed) -> Refusal {
+        match misnamed.at {
+            Spot::Token(token) => self.fault_at_token(world, token, misnamed.wrong),
+            Spot::Node(node) => self.fault_at(world, node, misnamed.wrong),
+        }
     }
 
     /// A fault of `token`, a token of this node's statement.

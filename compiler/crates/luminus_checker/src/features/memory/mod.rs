@@ -192,7 +192,7 @@ pub(crate) fn cell_stands<'w, 'b>(
 }
 
 fn world_node<R: Copy>(here: Here<'_, '_, R>, value: Value) -> Node {
-    here.world.store.node(value)
+    here.world.store.node_as_it_stands(value)
 }
 
 /// An array where code runs.
@@ -232,7 +232,7 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let _reader = here.reader();
     let type_stated = stated[0];
     let (array, held, length) = array_stated(here, type_stated, (repeated, items_count)).await?;
-    match world.store.node(length) {
+    match world.store.node_as_it_stands(length) {
         Node::Natural { magnitude, .. } => {
             let count = luminus_structures::natural::from_word(items.len() as u64);
             if !repeated && world.store.words(magnitude) != count.as_slice() {
@@ -282,7 +282,7 @@ fn array_stated<'w, 'b>(
     let refuse = move |wrong| here.refuse(wrong);
     let array = here.weak_head(type_stated).await.map_err(refuse)?;
     let (_, _, [held, length]) = reader
-        .array_parts(array)
+        .array_parts(array.value())
         .await
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Malformed))?;
@@ -290,7 +290,7 @@ fn array_stated<'w, 'b>(
         return Err(refuse(Wrong::Malformed));
     }
     let length = here.weak_head(length).await.map_err(refuse)?;
-    Ok((array, held, length))
+    Ok((array.value(), held, length.value()))
 }
 
 /// A list of cells seen as an array.
@@ -331,7 +331,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let Node::Waits {
         head: Head::Global(global, _),
         spine: Spine::NONE,
-    } = world.store.node(known)
+    } = world.store.node_as_it_stands(known)
     else {
         return Err(refuse(Wrong::Malformed));
     };
@@ -382,7 +382,7 @@ fn cells_proved<'w, 'b>(
         .read_type(statement_type)
         .await
         .map_err(refuse)?;
-    let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
+    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(statement_type) else {
         return Err(refuse(Wrong::Malformed));
     };
     if reader.binders(closure) != 3 {
@@ -399,7 +399,9 @@ fn cells_proved<'w, 'b>(
 fn statement_known<'w, 'b>(here: Here<'w, 'b>, statement: Term) -> Result<Value, Wrong> {
     let asked = here.asked;
     let known = here.evaluate(asked.context, statement).await?;
-    here.weak_head(known).await
+    here.weak_head(known)
+        .await
+        .map(crate::values::WeakHead::value)
 }
 
 /// The array type `type_`, of type `type_type` checked to be a type, at
@@ -416,11 +418,11 @@ fn sized_stated<'w, 'b>(
     let array = here.evaluate(asked.context, type_).await.map_err(refuse)?;
     let array = here.weak_head(array).await.map_err(refuse)?;
     let (_, _, [held, count]) = reader
-        .array_parts(array)
+        .array_parts(array.value())
         .await
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Malformed))?;
-    Ok((array, held, count))
+    Ok((array.value(), held, count))
 }
 
 /// The type of a call of the member stated `outer` (`language/memory.md`,

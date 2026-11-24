@@ -62,7 +62,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub(crate) fn table_former(self, type_: Value) -> Result<Option<KnownFormer>, Wrong> {
         let type_ = self.weak_head(type_).await?;
-        let Some((global, instance, arguments)) = self.applied(type_) else {
+        let Some((global, instance, arguments)) = self.applied(type_.value()) else {
             return Ok(None);
         };
         Ok(match self.known(global) {
@@ -160,7 +160,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let cells = self.evaluate(source, instance, environment, cells).await?;
         let cells = self.weak_head(cells).await?;
         let Some((list, list_instance, list_arguments)) = self
-            .rigid_parts(cells)
+            .rigid_parts(cells.value())
             .map(|(list, instance, arguments)| (list, instance, self.freeze(&arguments)))
         else {
             return Err(Wrong::Malformed);
@@ -170,7 +170,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => return Err(Wrong::Malformed),
         };
         let Some((content_former, content_instance, held)) = self
-            .rigid_parts(content)
+            .rigid_parts(content.value())
             .map(|(former, instance, held)| (former, instance, self.freeze(&held)))
         else {
             return Err(Wrong::Malformed);
@@ -303,7 +303,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Option<(Reader<'w, 'b>, usize, Vec<FrameBinder>)>, Wrong> {
         let cell = self.weak_head(cell).await?;
         let unaligned = self
-            .table_former(cell)
+            .table_former(cell.value())
             .await?
             .and_then(|former| match former {
                 (
@@ -414,7 +414,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     None => None,
                 };
                 if reader
-                    .record_closure_at(inner, inner_value)
+                    .record_closure_at(inner.value(), inner_value)
                     .await?
                     .is_some()
                 {
@@ -429,7 +429,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         }
         let Some((closure, mut values)) = reader
-            .record_closure_at(record, record_value)
+            .record_closure_at(record.value(), record_value)
             .await?
             .map(|(closure, values)| (closure, FrozenArray::of(self, &values)))
         else {
@@ -503,7 +503,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Option<Value>,
     ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
         let store = self.store();
-        Ok(match store.node(record) {
+        Ok(match store.node_as_it_stands(record) {
             Node::TupleType(closure) => Some((closure, Vec::new())),
             Node::Rigid {
                 global,
@@ -523,7 +523,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     },
                     (_, Some(value)) => {
                         let value = self.weak_head(value).await?;
-                        let Some((constructor, ..)) = self.rigid_parts(value) else {
+                        let Some((constructor, ..)) = self.rigid_parts(value.value()) else {
                             return Ok(None);
                         };
                         match self.declaration(constructor).await? {
@@ -537,7 +537,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     _ => return Ok(None),
                 };
                 let declared = self.declared_type(constructor, instance).await?;
-                let Node::FunctionType { closure, .. } = store.node(declared) else {
+                let Node::FunctionType { closure, .. } = store.node_as_it_stands(declared) else {
                     return Ok(None);
                 };
                 let arguments = store.list(arguments);
@@ -562,7 +562,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// Whether `value`, with definitions folded, names the variable at
-    /// `level`: nothing is opened.
+    /// `level`: no definition is opened, and a hole is read as what it was
+    /// told, waited on until then, so what a value names does not follow
+    /// whether its holes were read yet.
     #[waits]
     pub(crate) fn names_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
         self.names_variable_at(value, level).await
@@ -570,11 +572,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     #[waits]
     fn names_variable_at(self, value: Value, level: u32) -> Result<bool, Wrong> {
+        let value = self.holes_read(value).await?;
         let store = self.store();
         let parts = {
             let mut parts: Vec<Value> = Vec::new();
             let mut closures: Vec<Closure> = Vec::new();
-            match store.node(value) {
+            match store.node_as_it_stands(value) {
                 Node::Sort { .. } | Node::Natural { .. } | Node::Family(_) => {}
                 Node::FunctionType { closure, .. }
                 | Node::Function { closure, .. }
@@ -666,7 +669,7 @@ pub(crate) fn mentioned_before<'w, 'b>(
             let Node::Waits {
                 head: Head::Variable(level),
                 ..
-            } = reader.store().node(binders[before].variable)
+            } = reader.store().node_as_it_stands(binders[before].variable)
             else {
                 return Err(Wrong::Malformed);
             };

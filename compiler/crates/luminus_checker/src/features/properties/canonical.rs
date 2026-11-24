@@ -215,9 +215,18 @@ impl<'w, 'b> Walk<'w, 'b> {
         value: Value,
         visitor: Visitor<'w>,
     ) -> Result<(Value, Visitor<'w>), Wrong> {
+        // A visitor that answers whether it met something reads a hole as
+        // what it was told, waited on until then; one that writes the
+        // value again keeps the hole and its scope.
+        let value = match visitor {
+            Visitor::Above { .. } | Visitor::Names { .. } | Visitor::Declared { .. } => {
+                self.reader.holes_read(value).await?
+            }
+            Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => value,
+        };
         let store = self.store();
         let mut visitor = visitor;
-        let node = match store.node(value) {
+        let node = match store.node_as_it_stands(value) {
             Node::Sort { .. } | Node::Natural { .. } => return Ok((value, visitor)),
             Node::FunctionType { kind, closure } => {
                 let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
@@ -548,7 +557,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             global,
             instance,
             arguments,
-        } = store.node(node)
+        } = store.node_as_it_stands(node)
         else {
             return Err(Wrong::Malformed);
         };
