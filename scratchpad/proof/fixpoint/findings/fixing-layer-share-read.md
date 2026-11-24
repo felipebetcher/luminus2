@@ -1,9 +1,8 @@
-# Fixing: a step reads a layer's own share where `alike` reads the view
+# Fixing: whether a group runs its own equation follows the order
 
 Session: the one that fixed A7 (`fix/engine-model-defects`), taking this
 over from the order track, which now leaves E2 to it.
 
-Covers `alike_steps_alike-kept-marks.md`: keeping a group marks the holes
-its own layer made (`kept_marks`), where `alike` reads the holes made by
-the view. It also covers the cost of the search's pair check on E2, which
-runs past a minute.
+Covers `alike_steps_alike-kept-marks.md` (E2, a group's own step). Its
+fix decides where an equation's run lives, which the waits track's change
+to an equation's frame decides too: the two are made as one mechanism.

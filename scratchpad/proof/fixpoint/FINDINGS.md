@@ -199,3 +199,11 @@ A revision removes the entries it resolves.
     it would write, tells, holes made and heads read, until it accepts
     (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
     matches its step by a run of the other state.
+26. **An equation task held by the classes it joins** (E2). `alike`
+    held an equation task by its two classes being one, so a state whose
+    attempt runs its own equation was alike one where only the frame
+    runs it; accepting writes into the attempt's layer, where the other
+    state writes only around. An equation task is held by a task of its
+    group joining the same two classes (`holds_task_here`, which `alike`
+    reads); `covered` still holds a run that accepted by what it joined
+    (`holds_task`).

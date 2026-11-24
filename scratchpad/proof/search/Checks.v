@@ -149,18 +149,23 @@ Definition task_alike_b (t u : task) : bool :=
   same_path (group_of t) (group_of u) && same_path (name t) (name u) && block_eqb (works_for t) (works_for u) &&
   same (origin_of t) (origin_of u) && same_list (depends t) (depends u).
 
-(* `holds_task`. *)
-Definition holds_task_b (s : state) (t : task) : bool :=
+(* `holds_task_here`. *)
+Definition holds_task_here_b (s : state) (t : task) : bool :=
   match joined_by t with
   | Some (a, b) =>
       let g := group_of t in
-      same_class s g a b ||
       existsb (fun t' => match joined_by t' with
                          | Some (a', b') => same_path (group_of t') g &&
                              ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a'))
                          | None => false
                          end) (tasks s)
   | None => existsb (task_alike_b t) (tasks s)
+  end.
+(* `holds_task`. *)
+Definition holds_task_b (s : state) (t : task) : bool :=
+  match joined_by t with
+  | Some (a, b) => same_class s (group_of t) a b || holds_task_here_b s t
+  | None => holds_task_here_b s t
   end.
 
 (* `covered`; [covered_b s] reads the items of [s] once. *)
@@ -328,8 +333,8 @@ Definition conflicts_alike_b (a b : list conflict) : bool :=
 (* `alike`. *)
 Definition alike_b (s1 s2 : state) : bool :=
   forallb (fun h => failed_at s1 (gid h) || views_alike_b s1 s2 (gid h)) (groups s1) &&
-  forallb (fun t => failed_at s1 (group_of t) || holds_task_b s2 t) (tasks s1) &&
-  forallb (fun t => failed_at s2 (group_of t) || holds_task_b s1 t) (tasks s2) &&
+  forallb (fun t => failed_at s1 (group_of t) || holds_task_here_b s2 t) (tasks s1) &&
+  forallb (fun t => failed_at s2 (group_of t) || holds_task_here_b s1 t) (tasks s2) &&
   matched group_alike_top_b (filter (fun h => negb (failed_above s1 (gid h))) (groups s1))
                             (filter (fun h => negb (failed_above s2 (gid h))) (groups s2)) &&
   same_list (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))

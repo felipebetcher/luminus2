@@ -293,7 +293,7 @@ Qed.
 
 Lemma holds_task_grown ok s r t : grown ok s r -> holds_task s t -> holds_task r t.
 Proof.
-  intros Hg H. pose proof Hg as (G & T & _). unfold holds_task in *.
+  intros Hg H. pose proof Hg as (G & T & _). unfold holds_task, holds_task_here in *.
   destruct (joined_by t) as [[a b]|].
   - destruct H as [H|(t' & a' & b' & Ht' & J & Eg & E)]; [left; now apply (same_class_grown ok s r G)|right].
     exists t', a', b'. split; [now apply T|]. split; [exact J|]. split; [exact Eg|].

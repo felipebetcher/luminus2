@@ -219,14 +219,13 @@ meet again. Every statement of the set holds on everything it runs on
 but `frame_untouched` and `alike_steps_alike`, which FU2 breaks
 (`../fixpoint/findings/frame_untouched-explanation.md`).
 Each statement has a check (the gate). With `PAIRS` set,
-`alike_steps_alike` holds on A5 and A7 and breaks on E2
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
-the step of `Ret` that accepts an equation
-(`../fixpoint/findings/alike_steps_alike_ret-tell.md`). The pair check
-compares only states that agree on what `alike` compares exactly, and
-reads the graph the search walked, so E2 takes about 35 seconds. On the E
-programs its `Tell` case holds on 71,280 pairs, and its `Ret` case breaks
-864 of 87,286. `one_head_parts_one` holds with its three
+`alike_steps_alike` holds on A5, A7 and TH1, and on E2 at every kind of
+step but a group's own, which breaks 48 of 486 pairs
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`). On WT3 its
+`Ret` case breaks 324 of 18,213, where the search's language breaks
+`equation_law` (`../fixpoint/findings/equation_law-search.md`). The pair
+check compares only states that agree on what `alike` compares exactly,
+and reads the graph the search walked, so E2 takes about 25 seconds. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
