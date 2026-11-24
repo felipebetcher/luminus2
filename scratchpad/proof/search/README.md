@@ -68,7 +68,15 @@ first step answers what the try comes to (`try_`). The programs:
   itself, and is no refusal of the engine's. EX3's rule writes the
   engine's refusal, EX4's question asks itself, and EX5 answers what a
   failed frame came to: each block meets `GivenUp`. EX6 tells a fact
-  that met a conflict again, after a read that rests on that conflict.
+  that met a conflict again, after a read that rests on that conflict;
+- C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
+  two decisions of one hole over parts, in the block and in an attempt;
+- HM1: a value `wrap(v)`, which no head takes apart and which the
+  language's equation computes to `v`, stands for conversion with
+  computation; a class's values in a frame are `wrap(List(List(Nat)))`,
+  named twice on the frame's line, and an attempt inside holds
+  `List(List(?r))` in the class
+  (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`).
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -135,8 +143,9 @@ up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, with `beside_keeps_reads` on each step beside a barrier's decision,
 `waits_on_is_enough` and its premise `takes_tell_stays`,
 `frame_untouched`; on every state, running
-and explaining, `one_head_parts_one` of every group's view, on a class
-that met no conflict. With `PAIRS` set, it checks `alike_steps_alike` as
+and explaining, `one_head_parts_one` of every group's view that has not
+failed, on a class that met no conflict and whose values with a head
+have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
 alike, each step of one against the steps of the other; it costs a
 comparison per pair, so run it on one program. It runs each named
@@ -159,17 +168,22 @@ Every named program but A7
 the 200 random ones, ends as expected and alike in every order, every
 state reaches one end and every state is well formed: 63,524 states,
 and 44,828 pairs of steps checked to meet again. Every statement of
-`../necessary/` holds on everything it runs on. `one_head_parts_one`
-holds with the premise that the class met no conflict; without it, D2L
-breaks it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one
+`../necessary/` holds on everything it runs on but `one_head_parts_one`,
+checked with its three premises (the view has not failed, the class met
+no conflict, its values with a head have one head over one number of
+parts; `../fixpoint/findings/one_head_parts_one-classes.md`, where D2L
+and D2La break it without them): HM1 breaks it, a tell missing a group
+inside that holds more of a class, and with it `propagation_ends_alike`
+and `completeness` (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`). The one
 outside the set that does not hold, a group's own step coming undone
 beside another step (M6, M6b, M6c, 11: 18 of 2,320 running, 3 of 123
 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
-drawn programs and 600 more drawn (`SEED=11 DRAWS=600`): a table at the
+drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on A7,
+where `propagation_ends_alike` breaks, and on HM1, where it and
+`completeness` break: a table at the
 end of each run gives, per statement and per verb, how often it ran, how
 often its premises held, how often it held. `covered` reads a hole made
 and an action posted by the view, and `alike` compares views, not
