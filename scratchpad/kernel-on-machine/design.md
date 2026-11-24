@@ -3060,9 +3060,9 @@ is placed at a term the core shares between nodes (Faults).
 
 **What others do.**
 - Quantitative type theory (Atkey, *Syntax and Semantics of Quantitative
-  Type Theory*, LICS 2018, <https://bentnib.org/quantitative-type-theory.pdf>;
+  Type Theory*, LICS 2018, <https://doi.org/10.1145/3209108.3209189>;
   McBride, *I Got Plenty o' Nuttin'*, 2016,
-  <https://personal.cis.strath.ac.uk/conor.mcbride/PlentyO-CR.pdf>): the
+  <https://doi.org/10.1007/978-3-319-30936-1_12>): the
   judgement is indexed by a usage σ in {0, 1}; at 0 it is the typing, with
   no resource read, and a term typed at 1 is typed at 0 with its context
   scaled by 0. Taken: the typing is the judgement that reads no usage, and
