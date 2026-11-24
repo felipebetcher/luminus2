@@ -131,15 +131,6 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
             crate::order::Ordered { world, described },
         )
     }
-    /// The order of runs (`runs.rs`).
-    fn order_of_runs(
-        first: luminus_rules::ActionOnView<'_>,
-        second: luminus_rules::ActionOnView<'_>,
-        world: &Elaborating<'b>,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        crate::runs::runs(first, second, crate::order::Ordered { world, described })
-    }
 }
 
 #[waits]

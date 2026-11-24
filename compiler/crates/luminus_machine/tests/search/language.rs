@@ -16,7 +16,7 @@ use std::pin::Pin;
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
     Acting, Answer, Array, Asked, Asking, Cell, FactRef, Half, Kept, NothingIn, Refusal, Reply,
-    Rules, ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb,
+    Rules, ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb, ViewBinding,
 };
 use luminus_structures::{Id, Interner};
 
@@ -1060,18 +1060,6 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     ) -> std::cmp::Ordering {
         content(Code::of(first)).cmp(&content(Code::of(second)))
     }
-    /// The order of the runs' texts (`lang.ml`, `run_text`): a kind
-    /// posted, by its question, its view and the answer its check requires,
-    /// or the equation of two values, the two in the order of their text;
-    /// a hole's text being one for every hole.
-    fn order_of_runs(
-        first: luminus_rules::ActionOnView<'_>,
-        second: luminus_rules::ActionOnView<'_>,
-        _: &W,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> std::cmp::Ordering {
-        run_text(first).cmp(&run_text(second))
-    }
     /// A term, a hole, or an atom of its own (`lang.ml`, `shape_of`).
     fn shape(value: ValueId, _: &W, parts: &mut Vec<ValueId>) -> Shape {
         let code = Code::of(value);
@@ -1123,44 +1111,82 @@ fn number_of(code: Code) -> Option<u64> {
     }
 }
 
-/// A run as text (`lang.ml`, `run_text`).
-fn run_text(run: luminus_rules::ActionOnView<'_>) -> String {
-    if run.action.question == TypeId::of::<luminus_rules::Performed<Posted>>() {
-        let posted = Posted::of(run.action.value);
-        let option = |value: Option<ValueId>| match value.map(|value| content(Code::of(value))) {
-            None => "0".to_string(),
-            Some(text) => match text.parse::<u64>() {
-                Ok(number) => (number + 1).to_string(),
-                Err(_) => format!("(s {text})"),
-            },
-        };
-        let view = run
-            .view
-            .iter()
-            .rev()
-            .fold("0".to_string(), |rest, binding| {
-                format!(
-                    "(s (p (p {} (p {} {})) {rest}))",
-                    content(Code::of(binding.kind)),
-                    option(binding.value),
-                    option(binding.known)
-                )
-            });
-        format!(
-            "(p 0 (p (p {} {view}) {}))",
-            posted.kind,
-            content(posted.required)
-        )
-    } else {
-        let Equate(first, second) = Equate::of(run.action.value);
-        let (first, second) = (content(first), content(second));
-        let (first, second) = if first <= second {
-            (first, second)
-        } else {
-            (second, first)
-        };
-        format!("(p 1 (p {first} {second}))")
+/// The order of the runs' texts (`lang.ml`, `run_text`): a kind posted,
+/// by its question, its view and the answer its check requires, then the
+/// equation of two values, the two in the order of their text; a hole's
+/// text being one for every hole. A run names no place in the source,
+/// and the kinds are listed in that order (`language`).
+impl luminus_rules::OrderOfRuns<Kept> for Posted {
+    fn place(
+        self,
+        _: &[ViewBinding],
+        _: &Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        None
     }
+    fn order(
+        (first, first_view): (Self, &[ViewBinding]),
+        (second, second_view): (Self, &[ViewBinding]),
+        _: &Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        posted_text(first, first_view).cmp(&posted_text(second, second_view))
+    }
+}
+
+impl luminus_rules::OrderOfRuns<Kept> for Equate {
+    fn place(
+        self,
+        _: &[ViewBinding],
+        _: &Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        None
+    }
+    fn order(
+        (first, _): (Self, &[ViewBinding]),
+        (second, _): (Self, &[ViewBinding]),
+        _: &Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        equation_text(first).cmp(&equation_text(second))
+    }
+}
+
+/// A kind posted as text (`lang.ml`, `run_text`).
+fn posted_text(posted: Posted, view: &[ViewBinding]) -> String {
+    let option = |value: Option<ValueId>| match value.map(|value| content(Code::of(value))) {
+        None => "0".to_string(),
+        Some(text) => match text.parse::<u64>() {
+            Ok(number) => (number + 1).to_string(),
+            Err(_) => format!("(s {text})"),
+        },
+    };
+    let view = view.iter().rev().fold("0".to_string(), |rest, binding| {
+        format!(
+            "(s (p (p {} (p {} {})) {rest}))",
+            content(Code::of(binding.kind)),
+            option(binding.value),
+            option(binding.known)
+        )
+    });
+    format!(
+        "(p 0 (p (p {} {view}) {}))",
+        posted.kind,
+        content(posted.required)
+    )
+}
+
+/// An equation as text (`lang.ml`, `run_text`).
+fn equation_text(Equate(first, second): Equate) -> String {
+    let (first, second) = (content(first), content(second));
+    let (first, second) = if first <= second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    format!("(p 1 (p {first} {second}))")
 }
 
 /// A value as text, as the corpus writes it (`lang.ml`, `content`), but a

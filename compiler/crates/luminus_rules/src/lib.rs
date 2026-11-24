@@ -31,8 +31,8 @@ mod values;
 mod verbs;
 
 pub use declared::{
-    Action, ActionOnView, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed,
-    Question, ReadsAbsence, Shape, Stage, Union, Unowned, ViewBinding,
+    Action, ActionOnView, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law,
+    OrderOfRuns, Performed, Question, ReadsAbsence, Shape, Stage, Union, Unowned, ViewBinding,
 };
 pub use driving::{Met, RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};

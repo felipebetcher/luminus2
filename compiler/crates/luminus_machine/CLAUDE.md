@@ -167,8 +167,10 @@ it is, and says where it replaces a scan of the machine by a structure
 - A run of an action or of an equation stands at a place of its own: the
   step that is the run, under the name of the space it is posted in
   (`Names::run_place`, Machine.v `run_at`), given once, as the run starts,
-  whoever posted it. Two runs are ordered by the language's order of runs
-  (`Equation::order_of_runs`), a step of the text before a run's: that
+  whoever posted it. Two runs are ordered by the order each kind of
+  action states (`luminus_rules::OrderOfRuns`), a step of the text before
+  a run's; two the order finds equal are noted, and the audit refuses
+  them: that
   orders which choice a barrier takes, which stuck space it refuses first,
   and which task an attempt in the order of the source takes. So a
   choice's place, and every task's, is read off the task, and no place is

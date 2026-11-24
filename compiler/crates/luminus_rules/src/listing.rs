@@ -43,8 +43,8 @@ use std::pin::Pin;
 use luminus_structures::{Id, Map, Slots};
 
 use crate::declared::{
-    Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed, Question,
-    ReadsAbsence, Shape, Union, Unowned,
+    Action, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, OrderOfRuns, Performed,
+    Question, ReadsAbsence, Shape, Union, Unowned, ViewBinding,
 };
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
@@ -527,9 +527,10 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering;
-    /// The order of runs the language's equation gives
-    /// (`Equation::order_of_runs`); none where it declares none, and every
-    /// two runs stand at one place.
+    /// The order of runs each kind of action performed states
+    /// (`OrderOfRuns`): the place in the source, then the kind, by where
+    /// it was first listed, then what the two hold; none where either is
+    /// of no kind performed.
     fn order_of_runs(
         &self,
         pair: (ActionOnView<'_>, ActionOnView<'_>),
@@ -621,7 +622,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The language with a function that performs an action no feature
     /// owns, for any subject.
     fn perform<
-        A: Action<Owner = Unowned>,
+        A: Action<Owner = Unowned> + OrderOfRuns<W>,
         C: Listed<'w, ()>,
         F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
     >(
@@ -633,13 +634,14 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     {
         self.listed()
             .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded)
+            .ordering::<A>()
     }
 
     /// The language with a function that performs an action no feature
     /// owns and that reads an absence (`ReadsAbsence`): it is handed an
     /// `Absence`, the one thing that reads a hole as it is.
     fn perform_reading_absence<
-        A: ReadsAbsence<Owner = Unowned>,
+        A: ReadsAbsence<Owner = Unowned> + OrderOfRuns<W>,
         C: Listed<'w, ()>,
         F: Fn(A, Absence, &'w W) -> C + Clone + 'w,
     >(
@@ -651,13 +653,14 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     {
         self.listed()
             .with_rule::<Performed<A>, Any, _, _, C>(PerformsReading(function), Unguarded)
+            .ordering::<A>()
     }
 
     /// The language with a function that performs an action for subjects
     /// of the kind `K`, which no feature owns.
     fn perform_for<
         K: Kind<Owner = Unowned>,
-        A: Action,
+        A: Action + OrderOfRuns<W>,
         C: Listed<'w, ()>,
         F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
     >(
@@ -669,6 +672,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     {
         self.listed()
             .with_rule::<Performed<A>, Of<K>, _, _, C>(Performs(function), Unguarded)
+            .ordering::<A>()
     }
 
     /// The language with one more kind of fact, which no feature owns,
@@ -1140,7 +1144,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// A function that performs one of the feature's actions, for any
     /// subject.
     pub fn perform<
-        A: Action<Owner = Ft>,
+        A: Action<Owner = Ft> + OrderOfRuns<W>,
         C: Listed<'w, ()>,
         F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
     >(
@@ -1150,7 +1154,8 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
         Within::of(
             self.rules
                 .listed()
-                .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded),
+                .with_rule::<Performed<A>, Any, _, _, C>(Performs(function), Unguarded)
+                .ordering::<A>(),
         )
     }
 
@@ -1158,7 +1163,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// absence (`ReadsAbsence`): it is handed an `Absence`, the one thing
     /// that reads a hole as it is.
     pub fn perform_reading_absence<
-        A: ReadsAbsence<Owner = Ft>,
+        A: ReadsAbsence<Owner = Ft> + OrderOfRuns<W>,
         C: Listed<'w, ()>,
         F: Fn(A, Absence, &'w W) -> C + Clone + 'w,
     >(
@@ -1168,7 +1173,8 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
         Within::of(
             self.rules
                 .listed()
-                .with_rule::<Performed<A>, Any, _, _, C>(PerformsReading(function), Unguarded),
+                .with_rule::<Performed<A>, Any, _, _, C>(PerformsReading(function), Unguarded)
+                .ordering::<A>(),
         )
     }
 
@@ -1176,7 +1182,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// feature's kinds.
     pub fn perform_for<
         K: Kind<Owner = Ft>,
-        A: Action,
+        A: Action + OrderOfRuns<W>,
         C: Listed<'w, ()>,
         F: Fn(A, Acting, &'w W) -> C + Clone + 'w,
     >(
@@ -1186,7 +1192,8 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
         Within::of(
             self.rules
                 .listed()
-                .with_rule::<Performed<A>, Of<K>, _, _, C>(Performs(function), Unguarded),
+                .with_rule::<Performed<A>, Of<K>, _, _, C>(Performs(function), Unguarded)
+                .ordering::<A>(),
         )
     }
 
@@ -1498,7 +1505,39 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 /// question's type. Its type carries its keys, `K`.
 ///
 /// Refused when the language is compiled: two rules of one key under
-/// `Override` (`once`), and a second equation.
+/// `Override` (`once`), a second equation, and an action whose runs have
+/// no order (`OrderOfRuns`): every kind of action states how its runs are
+/// placed among the others, so none falls to one place with another.
+///
+/// ```
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Tick;
+/// impl Value for Tick { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Tick { Tick } }
+/// impl Action for Tick {}
+/// #[waits]
+/// fn tick(_: Tick, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
+/// impl OrderOfRuns<Kept> for Tick {
+///     fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> Option<ValueId>) -> Option<u64> { None }
+///     fn order(_: (Tick, &[ViewBinding]), _: (Tick, &[ViewBinding]), _: &Kept, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
+///         std::cmp::Ordering::Equal
+///     }
+/// }
+/// let _ = Nothing.perform(tick);
+/// ```
+///
+/// ```compile_fail,E0277
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Tick;
+/// impl Value for Tick { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Tick { Tick } }
+/// impl Action for Tick {}
+/// #[waits]
+/// fn tick(_: Tick, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
+/// let _ = Nothing.perform(tick);
+/// ```
 ///
 /// ```compile_fail,E0080
 /// #![feature(coroutines, coroutine_clone, coroutine_trait)]
@@ -1534,9 +1573,6 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 ///     fn order(_: ValueId, _: ValueId, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
 ///         std::cmp::Ordering::Equal
 ///     }
-///     fn order_of_runs(_: ActionOnView<'_>, _: ActionOnView<'_>, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
-///         std::cmp::Ordering::Equal
-///     }
 /// }
 /// struct Whole(Kept);
 /// impl AsRef<Kept> for Whole { fn as_ref(&self) -> &Kept { &self.0 } }
@@ -1556,6 +1592,10 @@ pub struct Language<'w, W, K> {
     /// The place of each kind of fact.
     of_fact: Map<TypeId, u32>,
     equation: Option<Box<dyn EquationEntry<'w, W> + 'w>>,
+    /// The order of the runs of each kind of action performed, by the
+    /// `Performed` it is asked as, with where the kind was first listed
+    /// among the kinds.
+    runs: Map<TypeId, (u32, Box<dyn RunsEntry<'w, W> + 'w>)>,
     keys: PhantomData<fn() -> K>,
 }
 
@@ -1623,12 +1663,77 @@ trait EquationEntry<'w, W>: 'w {
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering;
-    fn order_of_runs(
+}
+
+/// How the runs of one kind of action are ordered (`OrderOfRuns`), as the
+/// listing reads it: each run by the value of its action.
+trait RunsEntry<'w, W>: 'w {
+    fn place(
         &self,
-        pair: (ActionOnView<'_>, ActionOnView<'_>),
+        action: ValueId,
+        view: &[ViewBinding],
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64>;
+    fn order(
+        &self,
+        first: (ValueId, &[ViewBinding]),
+        second: (ValueId, &[ViewBinding]),
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Ordering;
+}
+
+/// The order of the runs of the action `A`.
+struct RunsOf<A>(PhantomData<fn() -> A>);
+
+impl<'w, W: 'w, A: OrderOfRuns<W>> RunsEntry<'w, W> for RunsOf<A> {
+    fn place(
+        &self,
+        action: ValueId,
+        view: &[ViewBinding],
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        A::of(action).place(view, world, described)
+    }
+    fn order(
+        &self,
+        (first, first_view): (ValueId, &[ViewBinding]),
+        (second, second_view): (ValueId, &[ViewBinding]),
+        world: &'w W,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        A::order(
+            (A::of(first), first_view),
+            (A::of(second), second_view),
+            world,
+            described,
+        )
+    }
+}
+
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RunsEntry<'w, Whole>
+    for Lifted<Box<dyn RunsEntry<'w, Part> + 'w>, Part, Whole>
+{
+    fn place(
+        &self,
+        action: ValueId,
+        view: &[ViewBinding],
+        world: &'w Whole,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        self.entry.place(action, view, world.as_ref(), described)
+    }
+    fn order(
+        &self,
+        first: (ValueId, &[ViewBinding]),
+        second: (ValueId, &[ViewBinding]),
+        world: &'w Whole,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Ordering {
+        self.entry.order(first, second, world.as_ref(), described)
+    }
 }
 
 /// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
@@ -1793,14 +1898,6 @@ impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
     ) -> Ordering {
         E::order(first, second, world, described)
     }
-    fn order_of_runs(
-        &self,
-        (first, second): (ActionOnView<'_>, ActionOnView<'_>),
-        world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        E::order_of_runs(first, second, world, described)
-    }
 }
 
 /// An entry over the world `Part`, listed in a language over `Whole`, which
@@ -1908,14 +2005,6 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
     ) -> Ordering {
         self.entry.order(pair, world.as_ref(), described)
     }
-    fn order_of_runs(
-        &self,
-        pair: (ActionOnView<'_>, ActionOnView<'_>),
-        world: &'w Whole,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        self.entry.order_of_runs(pair, world.as_ref(), described)
-    }
 }
 
 impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
@@ -1928,6 +2017,7 @@ impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
             facts: Vec::new(),
             of_fact: Map::default(),
             equation: None,
+            runs: Map::new(),
             keys: PhantomData,
         }
     }
@@ -1942,8 +2032,22 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             facts: self.facts,
             of_fact: self.of_fact,
             equation: self.equation,
+            runs: self.runs,
             keys: PhantomData,
         }
+    }
+
+    /// The language with the order of the runs of the action `A`, where it
+    /// is the first function of `A` listed: the kind stands after every
+    /// kind listed before it.
+    fn ordering<A: OrderOfRuns<W>>(mut self) -> Self {
+        let kind = TypeId::of::<Performed<A>>();
+        if !self.runs.contains_key(&kind) {
+            let at = self.runs.len() as u32;
+            self.runs
+                .insert(kind, (at, Box::new(RunsOf::<A>(PhantomData))));
+        }
+        self
     }
 
     /// The language with a rule of `Q` for the pattern `P`, guarded by
@@ -2009,6 +2113,11 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         }
         if let Some(entry) = self.equation {
             lifted.equation = Some(Box::new(Lifted::<_, W, Whole>::of(entry)));
+        }
+        for (kind, (at, entry)) in self.runs {
+            let entry: Box<dyn RunsEntry<'w, Whole> + 'w> =
+                Box::new(Lifted::<_, W, Whole>::of(entry));
+            lifted.runs.insert(kind, (at, entry));
         }
         lifted
     }
@@ -2141,9 +2250,26 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         world: &'w W,
         described: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> Option<Ordering> {
-        self.equation
-            .as_ref()
-            .map(|equation| equation.order_of_runs(pair, world, described))
+        let (first, second) = pair;
+        let (first_at, first_runs) = self.runs.get(&first.action.question)?;
+        let (second_at, second_runs) = self.runs.get(&second.action.question)?;
+        let place = |runs: &dyn RunsEntry<'w, W>, run: ActionOnView<'_>| {
+            runs.place(run.action.value, run.view, world, described)
+        };
+        let places = match (place(&**first_runs, first), place(&**second_runs, second)) {
+            (Some(one), Some(other)) => one.cmp(&other),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        };
+        Some(places.then(first_at.cmp(second_at)).then_with(|| {
+            first_runs.order(
+                (first.action.value, first.view),
+                (second.action.value, second.view),
+                world,
+                described,
+            )
+        }))
     }
 
     fn listed(self) -> Language<'w, W, K> {

@@ -1,23 +1,20 @@
-//! The order of runs (`Equation::order_of_runs`): where the run of an
+//! The order of runs (`luminus_rules::OrderOfRuns`): where the run of an
 //! action stands among the others, by what the action holds and never by
 //! who posted it (`scratchpad/kernel-on-machine/design.md`, entry 5). It
 //! orders which choice a barrier takes first, which stuck space it
 //! refuses first, and which task a member run again in the order of the
-//! source takes next.
+//! source takes next. Each kind of action the core performs states it
+//! here, and the listing takes no kind that does not.
 //!
 //! - **The place in the source first**: the node an action stands for or
 //!   was made at, read off its node (`Elaborate`, an item of the table)
 //!   or off the hole it decides (`Give`, a kind found, a default, a goal
-//!   decided, a hypothesis taken), each
-//!   hole by what its maker said it is; a pair to unify, or an equation,
-//!   at the first in the source of the holes at its heads. An action that
-//!   names no node (a member, the block's end, a pair of no hole) comes
-//!   after every one that does.
-//! - **Then the kind of action**, in the order of `Run`. Every action
-//!   the core posts is a kind of `Run`: one it does not list would
-//!   compare equal to every other unlisted one, and where it ran would
-//!   follow the order of the steps, so outside the tests an action of no
-//!   listed kind stops the run at its first comparison.
+//!   decided, a hypothesis taken), each hole by what its maker said it
+//!   is; a pair to unify, or an equation, at the first in the source of
+//!   the holes at its heads. An action that names no node (a member, the
+//!   block's end, a pair of no hole) comes after every one that does.
+//! - **Then the kind of action**, by where the language first lists it
+//!   (`lib.rs`, `forms/mod.rs`).
 //! - **Then what it holds**, each value by the order of solutions
 //!   (`order.rs`): a hole by what its maker said it is, a term from its
 //!   root, a solution by its kind first.
@@ -30,14 +27,14 @@
 //! Time: O(the terms the two hold, compared from their roots), each hole
 //! O(how many holes it was made through).
 
-use std::any::TypeId;
 use std::cmp::Ordering;
 
 use luminus_checker::Unify;
-use luminus_rules::{ActionOnView, Cell, Performed, Value as RuleValue};
+use luminus_rules::{Cell, OrderOfRuns, Value as _, ValueId, ViewBinding};
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
 
+use crate::Elaborating;
 use crate::block::{ElaborateMember, EndBlock};
 use crate::decided::Decide;
 use crate::forms::entries::Defaulted;
@@ -49,140 +46,179 @@ use crate::order::{Ordered, holes, solutions, terms};
 use crate::table::FromTable;
 use crate::unify::{Equate, Taught};
 
-/// A run, by the kind of its action, in the order kinds are ranked.
-#[derive(Clone, Copy)]
-enum Run {
-    Member(ElaborateMember),
-    Elaborate(Elaborate),
-    Give(Give),
-    FindKind(FindKind),
-    Table(FromTable),
-    Defaulted(Defaulted),
-    DefaultTerm(DefaultTerm),
-    Equate(Equate),
-    Unify(Unify),
-    Taught(Taught),
-    End(EndBlock),
-    Decide(Decide),
-    Hypothesis(FromHypothesis),
-    /// A test's action (`tests.rs`).
-    Other,
-}
-
-impl Run {
-    fn of(run: ActionOnView<'_>) -> Run {
-        let (kind, value) = (run.action.question, run.action.value);
-        let is = |listed: TypeId| kind == listed;
-        if is(TypeId::of::<Performed<ElaborateMember>>()) {
-            Run::Member(ElaborateMember::of(value))
-        } else if is(TypeId::of::<Performed<Elaborate>>()) {
-            Run::Elaborate(Elaborate::of(value))
-        } else if is(TypeId::of::<Performed<Give>>()) {
-            Run::Give(Give::of(value))
-        } else if is(TypeId::of::<Performed<FindKind>>()) {
-            Run::FindKind(FindKind::of(value))
-        } else if is(TypeId::of::<Performed<FromTable>>()) {
-            Run::Table(FromTable::of(value))
-        } else if is(TypeId::of::<Performed<Defaulted>>()) {
-            Run::Defaulted(Defaulted::of(value))
-        } else if is(TypeId::of::<Performed<DefaultTerm>>()) {
-            Run::DefaultTerm(DefaultTerm::of(value))
-        } else if is(TypeId::of::<Performed<Decide>>()) {
-            Run::Decide(Decide::of(value))
-        } else if is(TypeId::of::<Performed<FromHypothesis>>()) {
-            Run::Hypothesis(FromHypothesis::of(value))
-        } else if is(TypeId::of::<Performed<Equate>>()) {
-            Run::Equate(Equate::of(value))
-        } else if is(TypeId::of::<Performed<Unify>>()) {
-            Run::Unify(Unify::of(value))
-        } else if is(TypeId::of::<Performed<Taught>>()) {
-            Run::Taught(Taught::of(value))
-        } else if is(TypeId::of::<Performed<EndBlock>>()) {
-            Run::End(EndBlock::of(value))
-        } else if cfg!(test) {
-            Run::Other
-        } else {
-            unreachable!(
-                "every action the core posts is a kind of `Run`, ranked in the order of runs"
-            )
+/// The order of the runs of `$kind`: the place its run stands at, read
+/// off `$run`, and two of its runs, `$first` and `$second`, by what they
+/// hold, each read with `$ordered`.
+macro_rules! runs_of {
+    ($kind:ty, |$run:ident, $at:ident| $place:expr,
+     |$first:pat_param, $second:pat_param, $ordered:ident| $order:expr) => {
+        impl<'b> OrderOfRuns<Elaborating<'b>> for $kind {
+            fn place(
+                self,
+                _: &[ViewBinding],
+                world: &Elaborating<'b>,
+                described: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Option<u64> {
+                let ($run, $at) = (self, Ordered { world, described });
+                $place.map(number)
+            }
+            fn order(
+                (first, _): (Self, &[ViewBinding]),
+                (second, _): (Self, &[ViewBinding]),
+                world: &Elaborating<'b>,
+                described: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Ordering {
+                let ($first, $second, $ordered) = (first, second, Ordered { world, described });
+                $order
+            }
         }
-    }
-
-    fn rank(self) -> u8 {
-        match self {
-            Run::Member(_) => 0,
-            Run::Elaborate(_) => 1,
-            Run::Give(_) => 2,
-            Run::FindKind(_) => 3,
-            Run::Table(_) => 4,
-            Run::Defaulted(_) => 5,
-            Run::DefaultTerm(_) => 6,
-            Run::Equate(_) => 7,
-            Run::Unify(_) => 8,
-            Run::Taught(_) => 9,
-            Run::End(_) => 10,
-            Run::Decide(_) => 11,
-            Run::Hypothesis(_) => 12,
-            Run::Other => 13,
-        }
-    }
-}
-
-/// The order of two runs.
-pub(crate) fn runs(
-    first: ActionOnView<'_>,
-    second: ActionOnView<'_>,
-    ordered: Ordered<'_, '_>,
-) -> Ordering {
-    let (one, other) = (Run::of(first), Run::of(second));
-    let at = |run| {
-        source(run, ordered).map_or((u32::MAX, u32::MAX), |place| (place.statement, place.node))
     };
-    at(one)
-        .cmp(&at(other))
-        .then(one.rank().cmp(&other.rank()))
-        .then_with(|| held(one, other, ordered))
 }
 
-/// The node in the source a run stands for or was made at.
-fn source(run: Run, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
-    let world = ordered.world;
-    match run {
-        Run::Elaborate(action) => Some(world.elaborated_place(action)),
-        Run::Give(action) => hole_place(world.givings.get(action.0).0, ordered),
-        Run::FindKind(action) => hole_place(world.kinds.get(action.0).2, ordered),
-        Run::Table(action) => {
-            let (_, (statement, node, _), _) = world.table_items.get(action.0);
-            Some(crate::holes::place_of(*statement, *node))
-        }
-        Run::Defaulted(action) => {
-            let (_, _, arguments) = world.defaults.get(action.0);
-            term_place(*arguments.last()?, ordered)
-        }
-        Run::DefaultTerm(action) => term_place(world.term_defaults.get(action.0).1, ordered),
-        Run::Decide(Decide(hole)) | Run::Hypothesis(FromHypothesis(hole)) => {
-            hole_place(hole, ordered)
-        }
-        Run::Unify(pair) | Run::Taught(Taught(pair)) => {
-            first_place(crate::rename::heads_as_met(pair, world), ordered)
-        }
-        Run::Equate(action) => {
-            let (first, second) = *world.equations.get(action.0);
-            let hole = |side: luminus_checker::Solved| match world.world.solution(side) {
-                luminus_checker::Solution::Hole(hole) => Some(hole),
-                luminus_checker::Solution::Scoped(term, _) => {
-                    match world.world.growing().form(term) {
-                        Form::Unknown { unknown, .. } => Some(unknown),
-                        _ => None,
-                    }
-                }
-                luminus_checker::Solution::Kind(_) => None,
-            };
-            first_place([hole(first), hole(second)], ordered)
-        }
-        Run::Member(_) | Run::End(_) | Run::Other => None,
-    }
+/// A place in the source as a number in the order of the text.
+fn number(place: SourcePlace) -> u64 {
+    u64::from(place.statement) << 32 | u64::from(place.node)
 }
+
+/// The terms of two lists, the shorter first, then each pair in turn.
+fn all_terms(a: &[Term], b: &[Term], ordered: Ordered<'_, '_>) -> Ordering {
+    a.len().cmp(&b.len()).then_with(|| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| terms(*x, *y, ordered))
+            .find(|order| order.is_ne())
+            .unwrap_or(Ordering::Equal)
+    })
+}
+
+runs_of!(
+    ElaborateMember,
+    |_run, _at| None::<SourcePlace>,
+    |a, b, _o| a.member.index().cmp(&b.member.index())
+);
+
+runs_of!(
+    Elaborate,
+    |run, at| Some(at.world.elaborated_place(run)),
+    |a, b, o| {
+        let (x, _, xm) = *o.world.elaborations.get(a.written);
+        let (y, _, ym) = *o.world.elaborations.get(b.written);
+        xm.index().cmp(&ym.index()).then_with(|| holes(x, y, o))
+    }
+);
+
+runs_of!(
+    Give,
+    |run, at| hole_place(at.world.givings.get(run.0).0, at),
+    |a, b, o| {
+        let (xb, xv, xg, xm) = *o.world.givings.get(a.0);
+        let (yb, yv, yg, ym) = *o.world.givings.get(b.0);
+        holes(xb, yb, o)
+            .then_with(|| holes(xv, yv, o))
+            .then((xg as u8).cmp(&(yg as u8)))
+            .then(xm.index().cmp(&ym.index()))
+    }
+);
+
+runs_of!(
+    FindKind,
+    |run, at| hole_place(at.world.kinds.get(run.0).2, at),
+    |a, b, o| {
+        let (_, xt, xh) = *o.world.kinds.get(a.0);
+        let (_, yt, yh) = *o.world.kinds.get(b.0);
+        holes(xh, yh, o).then_with(|| terms(xt, yt, o))
+    }
+);
+
+runs_of!(
+    FromTable,
+    |run, at| {
+        let (_, (statement, node, _), _) = at.world.table_items.get(run.0);
+        Some(crate::holes::place_of(*statement, *node))
+    },
+    |a, b, o| {
+        let (_, (xs, xn, _), xa) = o.world.table_items.get(a.0);
+        let (_, (ys, yn, _), ya) = o.world.table_items.get(b.0);
+        (xs, xn.word())
+            .cmp(&(ys, yn.word()))
+            .then_with(|| all_terms(xa, ya, o))
+    }
+);
+
+runs_of!(
+    Defaulted,
+    |run, at| {
+        let (_, _, arguments) = at.world.defaults.get(run.0);
+        term_place(*arguments.last()?, at)
+    },
+    |a, b, o| all_terms(
+        &o.world.defaults.get(a.0).2,
+        &o.world.defaults.get(b.0).2,
+        o
+    )
+);
+
+runs_of!(
+    DefaultTerm,
+    |run, at| term_place(at.world.term_defaults.get(run.0).1, at),
+    |a, b, o| {
+        let (_, xt, xd) = *o.world.term_defaults.get(a.0);
+        let (_, yt, yd) = *o.world.term_defaults.get(b.0);
+        terms(xt, yt, o).then_with(|| terms(xd, yd, o))
+    }
+);
+
+runs_of!(Decide, |run, at| hole_place(run.0, at), |a, b, o| holes(
+    a.0, b.0, o
+));
+
+runs_of!(
+    FromHypothesis,
+    |run, at| hole_place(run.0, at),
+    |a, b, o| holes(a.0, b.0, o)
+);
+
+runs_of!(
+    Equate,
+    |run, at| {
+        let (first, second) = *at.world.equations.get(run.0);
+        let hole = |side: luminus_checker::Solved| match at.world.world.solution(side) {
+            luminus_checker::Solution::Hole(hole) => Some(hole),
+            luminus_checker::Solution::Scoped(term, _) => {
+                match at.world.world.growing().form(term) {
+                    Form::Unknown { unknown, .. } => Some(unknown),
+                    _ => None,
+                }
+            }
+            luminus_checker::Solution::Kind(_) => None,
+        };
+        first_place([hole(first), hole(second)], at)
+    },
+    |a, b, o| {
+        let (x1, x2) = *o.world.equations.get(a.0);
+        let (y1, y2) = *o.world.equations.get(b.0);
+        solutions(x1, y1, o).then_with(|| solutions(x2, y2, o))
+    }
+);
+
+runs_of!(
+    Unify,
+    |run, at| first_place(crate::rename::heads_as_met(run, at.world), at),
+    |a, b, o| pairs(a, b, o)
+);
+
+runs_of!(
+    Taught,
+    |run, at| first_place(crate::rename::heads_as_met(run.0, at.world), at),
+    |a, b, o| pairs(a.0, b.0, o)
+);
+
+runs_of!(EndBlock, |_run, _at| None::<SourcePlace>, |a, b, o| o
+    .world
+    .ends
+    .get(a.0)
+    .2
+    .cmp(&o.world.ends.get(b.0).2));
 
 /// Of the nodes `holes` stand for or were made at, the first in the source.
 fn first_place(holes: [Option<Cell>; 2], ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
@@ -205,72 +241,6 @@ fn term_place(term: Term, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
     match ordered.world.world.growing().form(term) {
         Form::Unknown { unknown, .. } => hole_place(unknown, ordered),
         _ => None,
-    }
-}
-
-/// Two runs of one kind, by what they hold.
-fn held(one: Run, other: Run, ordered: Ordered<'_, '_>) -> Ordering {
-    let world = ordered.world;
-    let all_terms = |a: &[Term], b: &[Term]| {
-        a.len().cmp(&b.len()).then_with(|| {
-            a.iter()
-                .zip(b)
-                .map(|(x, y)| terms(*x, *y, ordered))
-                .find(|order| order.is_ne())
-                .unwrap_or(Ordering::Equal)
-        })
-    };
-    match (one, other) {
-        (Run::Member(a), Run::Member(b)) => a.member.index().cmp(&b.member.index()),
-        (Run::Elaborate(a), Run::Elaborate(b)) => {
-            let (x, _, xm) = *world.elaborations.get(a.written);
-            let (y, _, ym) = *world.elaborations.get(b.written);
-            xm.index()
-                .cmp(&ym.index())
-                .then_with(|| holes(x, y, ordered))
-        }
-        (Run::Give(a), Run::Give(b)) => {
-            let (xb, xv, xg, xm) = *world.givings.get(a.0);
-            let (yb, yv, yg, ym) = *world.givings.get(b.0);
-            holes(xb, yb, ordered)
-                .then_with(|| holes(xv, yv, ordered))
-                .then((xg as u8).cmp(&(yg as u8)))
-                .then(xm.index().cmp(&ym.index()))
-        }
-        (Run::FindKind(a), Run::FindKind(b)) => {
-            let (_, xt, xh) = *world.kinds.get(a.0);
-            let (_, yt, yh) = *world.kinds.get(b.0);
-            holes(xh, yh, ordered).then_with(|| terms(xt, yt, ordered))
-        }
-        (Run::Table(a), Run::Table(b)) => {
-            let (_, (xs, xn, _), xa) = world.table_items.get(a.0);
-            let (_, (ys, yn, _), ya) = world.table_items.get(b.0);
-            (xs, xn.word())
-                .cmp(&(ys, yn.word()))
-                .then_with(|| all_terms(xa, ya))
-        }
-        (Run::Defaulted(a), Run::Defaulted(b)) => {
-            all_terms(&world.defaults.get(a.0).2, &world.defaults.get(b.0).2)
-        }
-        (Run::DefaultTerm(a), Run::DefaultTerm(b)) => {
-            let (_, xt, xd) = *world.term_defaults.get(a.0);
-            let (_, yt, yd) = *world.term_defaults.get(b.0);
-            terms(xt, yt, ordered).then_with(|| terms(xd, yd, ordered))
-        }
-        (Run::Decide(Decide(a)), Run::Decide(Decide(b)))
-        | (Run::Hypothesis(FromHypothesis(a)), Run::Hypothesis(FromHypothesis(b))) => {
-            holes(a, b, ordered)
-        }
-        (Run::Equate(a), Run::Equate(b)) => {
-            let (x1, x2) = *world.equations.get(a.0);
-            let (y1, y2) = *world.equations.get(b.0);
-            solutions(x1, y1, ordered).then_with(|| solutions(x2, y2, ordered))
-        }
-        (Run::Unify(a), Run::Unify(b)) | (Run::Taught(Taught(a)), Run::Taught(Taught(b))) => {
-            pairs(a, b, ordered)
-        }
-        (Run::End(a), Run::End(b)) => world.ends.get(a.0).2.cmp(&world.ends.get(b.0).2),
-        _ => Ordering::Equal,
     }
 }
 
