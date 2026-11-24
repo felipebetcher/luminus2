@@ -1020,10 +1020,23 @@ Fixpoint equate (n : nat) (s : state) g (by0 : teller) (kept_from : option (list
   (* what a class that met a conflict of the equation takes in, it meets
      no more (`absorbed`) *)
   let absorbed h := marked_as s h is_unequal (OfValue a) || marked_as s h is_unequal (OfValue b) in
-  (* explaining, a tell the view holds already is kept for where it comes
-     from *)
+  (* a tell the view holds already: where [g]'s own layer joins the two
+     already, nothing, but that explaining keeps it for where it comes
+     from; else it is kept in [g]'s layer and meets the classes as that
+     layer joins them. So which groups run an equation follows what each
+     told, never which told first: a group runs what its own layer
+     joins, as it runs what its own layer posts *)
   if one_already && negb by_rule then
-    match mode_of s with Running => s | Explaining => add_equation s g (Equality a b (told_from by_) false) end else
+    let own := layer_equations s g in
+    if existsb (value_eqb b) (class_in own a) then
+      match mode_of s with Running => s | Explaining => add_equation s g (Equality a b (told_from by_) false) end
+    else
+      let s1 := add_equation s g (Equality a b (told_from by_) false) in
+      match n with
+      | 0 => s1
+      | S m => if absorbed g then s1 else meet m s1 g by_ (class_in own a) (class_in own b)
+      end
+  else
   match n with
   | 0 => equation_task s g by_ a b
   | S m =>
