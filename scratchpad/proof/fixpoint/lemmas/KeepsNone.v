@@ -353,7 +353,20 @@ Proof.
 Qed.
 
 Lemma calm_made_by s i t x p : calm s -> calm (made_by s i t x p).
-Proof. intros C. unfold made_by. destruct (stack t) as [|[] rest]; try exact C; now apply calm_replace, calm_made_in. Qed.
+Proof. intros C. unfold made_by, kept_step. destruct (keeping _ _); [exact C|now apply calm_replace, calm_made_in]. Qed.
+
+Lemma calm_fact_told s g from mine f v s1 : calm s -> fact_told L s g from mine f v = Some s1 -> calm s1.
+Proof.
+  intros C E. unfold fact_told in E. cbv zeta in E. destruct (takes_tell L s g f).
+  - destruct (told_in L s g f _) as [s2|] eqn:T; take E; [exact (calm_told_in _ _ _ _ _ C T)|now apply calm_clashed].
+  - destruct (negb mine); [take E; now apply calm_met_conflict|].
+    destruct (held L s g f) as [w|]; [|discriminate].
+    destruct (join L f _ v) as [u|]; [|take E; now apply calm_met_conflict].
+    destruct (value_eqb u _); [take E; exact C|discriminate].
+Qed.
+
+Lemma calm_post_in s g a b deps : calm s -> calm (post_in L s g a b deps).
+Proof. intros C. unfold post_in. destruct (posted_here _ _ _); [exact C|]. destruct (Nat.eqb _ _); exact (calm_posting s g _ C). Qed.
 
 Lemma calm_given_up s g from r : calm s -> calm (given_up s g from r).
 Proof. intros C. unfold given_up. destruct r; try exact C. destruct (explained s g); [now apply calm_met_conflict|exact C]. Qed.
@@ -365,7 +378,10 @@ Proof.
     apply calm_set_group; [exact C|]. exact (proj1 (proj2 C) h (proj1 (find_group_some s g h E))).
   - destruct (agrees L q a r); [exact C|now apply calm_met_conflict].
   - destruct r; [|destruct about; [now apply calm_fault|now apply calm_met_conflict]..].
-    apply calm_fold; [intros s' e C'; destruct e; [now apply calm_equated|now apply calm_made_in|now apply calm_read_head]|].
+    apply calm_fold; [intros s' e C'; destruct e;
+      [now apply calm_equated|now apply calm_made_in|now apply calm_read_head
+      |destruct (fact_told L s' _ _ _ _ _) eqn:T; [exact (calm_fact_told _ _ _ _ _ _ _ C' T)|exact C']
+      |now apply calm_post_in|unfold decide; now apply calm_decided_in]|].
     now apply calm_tell.
   - now apply calm_leave, calm_given_up.
 Qed.
@@ -374,7 +390,7 @@ Qed.
 
 Lemma calm_step_task s i t s' : calm s -> step_task L s i t = Some s' -> calm s'.
 Proof.
-  intros C E. unfold step_task in E. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  intros C E. unfold step_task in E. destruct (waits_for_ever _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   destruct (program t) eqn:P; cbn zeta in E.
   - destruct (stack t) as [|[] rest]; try (take E; now apply calm_back_to); try discriminate.
     destruct (same_path _ _); [take E; now apply calm_back_to|discriminate].
@@ -383,24 +399,18 @@ Proof.
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - destruct (read L s t) as [[p0 from0]|], (class_head L s (group_of t) x) as [[h n]|]; try discriminate.
-    destruct (stack t) as [|[] rest]; take E; first [exact C|now apply calm_read_head].
+    destruct (keeping _ _); take E; first [exact C|now apply calm_read_head].
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - take E. now apply calm_made_by.
   - take E. now apply calm_made_by.
-  - destruct (stack t) as [|[] rest];
-      try (take E; exact C);
-      (destruct (holes_in L _ v) as [hs|]; [|take E; now apply calm_fault]);
+  - destruct (keeping _ _); [take E; exact C|].
+    (destruct (holes_in L _ v) as [hs|]; [|take E; now apply calm_fault]);
       (destruct (forallb _ _); [|discriminate]); take E; now apply calm_equated.
-  - destruct (takes_tell L s (group_of t) f).
-    + destruct (told_in L s (group_of t) f _) as [s1|] eqn:T; take E;
-        [exact (calm_told_in _ _ _ _ _ C T)|now apply calm_clashed].
-    + destruct (negb _); [take E; now apply calm_met_conflict|].
-      destruct (held L s (group_of t) f) as [w|]; [|discriminate].
-      destruct (join L f _ v) as [u|]; [|take E; now apply calm_met_conflict].
-      destruct (value_eqb u _); [take E; exact C|discriminate].
-  - destruct (made_around _ _ _); [take E; now apply calm_decided_in|discriminate].
-  - destruct (posted_here _ _ _); [take E; exact C|].
-    destruct (Nat.eqb _ _); take E; now apply calm_posting.
+  - destruct (fact_told L s _ _ _ _ _) as [s1|] eqn:T; [|discriminate].
+    destruct (keeping _ _); take E; [exact C|exact (calm_fact_told _ _ _ _ _ _ _ C T)].
+  - destruct (keeping _ _); [take E; exact C|].
+    destruct (made_around _ _ _); [take E; now apply calm_decided_in|discriminate].
+  - destruct (keeping _ _); take E; [exact C|now apply calm_post_in].
   - destruct (choosing L t); [discriminate|]. take E. now apply calm_attempted.
   - discriminate.
   - discriminate.

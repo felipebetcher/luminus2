@@ -284,8 +284,11 @@ Inductive origin := Own (b : block) | Performing (a : action) | Equating (a b : 
 
 (* What an equation's run would write, kept in its frame until it
    accepts: a tell, a hole made, a hole's head read (with the head and
-   its number of parts, which make its imitation). *)
-Inductive kept_write := KeptTell (a b : value) | KeptMade (x : hole) | KeptRead (x : hole) (h : head) (n : nat).
+   its number of parts, which make its imitation), a fact told, an action
+   posted, a decision. *)
+Inductive kept_write :=
+  | KeptTell (a b : value) | KeptMade (x : hole) | KeptRead (x : hole) (h : head) (n : nat)
+  | KeptFact (f : fact) (v : value) | KeptPost (a : action) | KeptDecide (x : decided) (v : value).
 
 (* What a task returns to. *)
 Inductive frame :=
@@ -1139,74 +1142,6 @@ Definition kept_marks (s : state) u g : state :=
   edit_group s u (fun h => Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h)
                                  (main h) (ends h) (frozen h) (heads_read h) (met_here h) (marks ++ kept_makers h)).
 
-(* What the language's equation of [a] and [b] comes to against [g]'s view
-   as it stands, where its run comes to an end: accepted, refused, or
-   waiting at a read the view does not answer; with the equalities it told
-   and the holes it made on the way, in the order told. A run that never
-   ends comes to nothing. A run of it as a task reads the same, by
-   threshold, and tells the same. *)
-Inductive equation_end := Accepts | Rejects | Waiting.
-(* The verbs an equation's run steps: those its law reads. At any other
-   it waits for ever, here and in the engine (`waits_for_ever`): what such
-   a verb writes, a rule's run, a check or a post, would stand outside
-   the run's frame, where no state that holds the equation by its two
-   classes holds it. *)
-Definition equation_verb (p : prog) : bool :=
-  match p with Ret _ | HeadOf _ _ | Tell _ _ _ | MakeHole _ _ => true | _ => false end.
-Inductive runs_to (s : state) g (b : block) :
-  prog -> list (value * value) -> list hole -> equation_end -> list (value * value) -> list hole -> Prop :=
-  | run_accepts r told made : runs_to s g b (Ret (Ok r)) told made Accepts (rev told) (rev made)
-  | run_rejects d told made : runs_to s g b (Ret (Refused d)) told made Rejects (rev told) (rev made)
-  | run_taken_back told made : runs_to s g b (Ret TakenBack) told made Rejects (rev told) (rev made)
-  | run_head x k h m told made e t' m' :
-      class_head s g x = Some (h, m) -> runs_to s g b (k (imitation x h m)) told made e t' m' ->
-      runs_to s g b (HeadOf x k) told made e t' m'
-  | run_head_waits x k told made :
-      class_head s g x = None -> runs_to s g b (HeadOf x k) told made Waiting (rev told) (rev made)
-  | run_tell x v k told made e t' m' :
-      runs_to s g b k ((of_hole L x, v) :: told) made e t' m' -> runs_to s g b (Tell x v k) told made e t' m'
-  | run_make w k told made e t' m' :
-      runs_to s g b (k (Described b (Opened w))) told (Described b (Opened w) :: made) e t' m' ->
-      runs_to s g b (MakeHole w k) told made e t' m'
-  | run_other p told made :
-      equation_verb p = false ->
-      runs_to s g b p told made Waiting (rev told) (rev made).
-(* The equation of [a] and [b] in [g]'s view ends at [e], having told
-   [told] and made [made]. *)
-Definition equation_ends (s : state) g (a b : value) (e : equation_end) (told : list (value * value)) (made : list hole) : Prop :=
-  runs_to s g (block_around s g) (equation L a b) [] [] e told made.
-Definition ends_at (s : state) g (a b : value) (e : equation_end) : Prop := exists t m, equation_ends s g a b e t m.
-Definition as_equalities (l : list (value * value)) : list equality := map (fun p => Equality (fst p) (snd p) [] false) l.
-
-(* The law of the language's equation: an equivalence, read by the two
-   classes it joins, that agrees with taking apart and only rises as the
-   view grows. So an equation task is read by the two classes it joins:
-   which members a meeting handed it no read sees. *)
-Definition equation_law : Prop :=
-  forall s g a b,
-    (* the same end for any members of the two classes, either way round *)
-    (forall a' b' e, same_class s g a a' = true -> same_class s g b b' = true ->
-       ends_at s g a b e <-> ends_at s g b' a' e) /\
-    (* what an accepted equation tells joins what the two classes alone
-       decide: the closure it leaves is the same, but the holes it made *)
-    (forall a' b' t1 m1 t2 m2, same_class s g a a' = true -> same_class s g b b' = true ->
-       equation_ends s g a b Accepts t1 m1 -> equation_ends s g a' b' Accepts t2 m2 ->
-       forall v w, negb (existsb (fun x => value_eqb (of_hole L x) v || value_eqb (of_hole L x) w) (m1 ++ m2)) = true ->
-         (In w (class_in (as_equalities ((a, b) :: t1) ++ store_at s g) v) <->
-          In w (class_in (as_equalities ((a', b') :: t2) ++ store_at s g) v))) /\
-    (* transitive *)
-    (forall c, ends_at s g a b Accepts -> ends_at s g b c Accepts -> ends_at s g a c Accepts) /\
-    (* agrees with taking apart *)
-    (forall h ps qs, shape_of L a = HeadOver h ps -> shape_of L b = HeadOver h qs -> length ps = length qs ->
-       (ends_at s g a b Accepts <-> forall p q, In (p, q) (combine ps qs) -> ends_at s g p q Accepts)) /\
-    (* rises: an end once reached goes_on as the view grows, where no class
-       of the view grown holds two heads (a read of a head waits there) *)
-    (forall s2 e, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
-       (forall x, length (heads_of s2 g x) <= 1) ->
-       e <> Waiting -> ends_at s g a b e -> ends_at s2 g a b e) /\
-    (* an equation of two values of one class does not refuse *)
-    (same_class s g a b = true -> ~ ends_at s g a b Rejects).
-
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store
    around holds no value for. An equation the store around holds
@@ -1411,14 +1346,62 @@ Definition read_head (s : state) g (from : list source) (x : hole) (h : head) (n
   let s1 := edit_group s g (fun k => with_heads_read k (x :: heads_read k)) in
   let i0 := imitation x h n in
   if same_class s g (of_hole L x) i0 then s1 else tell (make_parts s1 g x h n) g from (of_hole L x) i0.
+(* The frames of an equation's run with [w] kept in its frame: the
+   innermost `EquationOf`, under the frames of the questions the run asks,
+   so that a rule asked from the run keeps what it writes there too. None
+   where the frames are of no equation's run. *)
+Fixpoint keeping (st : list frame) (w : kept_write) : option (list frame) :=
+  match st with
+  | Back k op nm :: rest => option_map (cons (Back k op nm)) (keeping rest w)
+  | EquationOf a b about kept :: rest => Some (EquationOf a b about (kept ++ [w]) :: rest)
+  | _ => None
+  end.
+Fixpoint in_equation (st : list frame) : bool :=
+  match st with
+  | Back _ _ _ :: rest => in_equation rest
+  | EquationOf _ _ _ _ :: _ => true
+  | _ => false
+  end.
+(* [t] at [i] goes on with [p], its frames [st]. *)
+Definition kept_step (s : state) (i : nat) (t : task) (st : list frame) (p : prog) : state :=
+  replace s i [Task p st (asked t) (group_of t) (advance (name t)) (works_for t) (origin_of t) (depends t)].
+
+(* A fact told in [g], by a run of block [mine] or not: taken where the
+   tell is taken (`takes_tell`); another block's fact told where it is not
+   taken is a conflict; the block's own fact in an attempt inside its try
+   is asked, and None where the view does not hold it at least [v] yet,
+   which waits. *)
+Definition fact_told (s : state) g (from : list source) (mine : bool) (f : fact) (v : value) : option state :=
+  let c := Conflict (Clash f) (from ++ kept_sources s [ReadOf (OfFact f)]) in
+  if takes_tell s g f then
+    match told_in s g f (Told v from) with
+    | Some s1 => Some s1
+    | None => Some (clashed s g f from)
+    end
+  else if negb mine then Some (met_conflict s g c (Some (OfFact f)))
+  else
+    match held s g f with
+    | Some w => match join L f (holds w) v with
+                | None => Some (met_conflict s g c (Some (OfFact f)))
+                | Some u => if value_eqb u (holds w) then Some s else None
+                end
+    | None => None
+    end.
+(* An action posted in [g] by a run of [b]: run once in each group, at
+   stage 0 by a task of its own, at a later stage left as a choice. *)
+Definition post_in (s : state) g (a : action) (b : block) (deps : list source) : state :=
+  if posted_here s g (Performed a) then s
+  else let s1 := posting s g (Performed a) in
+       if Nat.eqb (stage L a) 0
+       then with_tasks s1 (Task (perform L a) [ActionOf a] [] g (0 :: word_of_action a :: 1 :: g) b (Performing a) deps :: tasks s1)
+       else with_choices s1 ((g, a) :: choices s1).
+
 (* [t] at [i] makes [x] and goes on with [p]: in its group, or kept in its
    frame where it is an equation's run. *)
 Definition made_by (s : state) (i : nat) (t : task) (x : hole) (p : prog) : state :=
-  match stack t with
-  | EquationOf a b about kept :: rest =>
-      replace s i [Task p (EquationOf a b about (kept ++ [KeptMade x]) :: rest) (asked t) (group_of t) (advance (name t))
-                        (works_for t) (origin_of t) (depends t)]
-  | _ => replace (made_in s (group_of t) x) i [goes_on t p]
+  match keeping (stack t) (KeptMade x) with
+  | Some st => kept_step s i t st p
+  | None => replace (made_in s (group_of t) x) i [goes_on t p]
   end.
 
 (* A task returns [r] to its top frame. *)
@@ -1446,6 +1429,12 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
                                          | KeptTell x y => equated s' g (Teller (sources_of s t) about) None false x y
                                          | KeptMade x => made_in s' g x
                                          | KeptRead x h n => read_head s' g (sources_of s t) x h n
+                                         | KeptFact f v => match fact_told s' g (sources_of s t) (block_eqb (owner L f) (works_for t)) f v with
+                                                           | Some s'' => s''
+                                                           | None => s'
+                                                           end
+                                         | KeptPost a => post_in s' g a (works_for t) (depends t)
+                                         | KeptDecide x v => decide s' g (sources_of s t) x v
                                          end)
                              kept (tell (replace s i []) g (sources_of s t) a b)
       | _, Some x => with_fault (replace s i []) (OneHoleTwoUnknowns x)
@@ -1495,10 +1484,20 @@ Definition attempted (s : state) (i : nat) (t : task) (body : prog) (k : result 
 (* A task of a choice's run: its attempts are trials. *)
 Definition choosing (t : task) : bool :=
   match origin_of t with Performing a => Nat.ltb 0 (stage L a) | _ => false end.
-(* A task of an equation's run at a verb its law does not read: it waits
-   for ever, and its group is stuck. *)
-Definition waits_for_ever (t : task) : bool :=
-  match stack t with EquationOf _ _ _ _ :: _ => negb (equation_verb (program t)) | _ => false end.
+(* Where a verb would open a task or a group: a check, an attempt, a
+   question that assumes something of itself. In an equation's run that
+   would stand outside its frame, so the run waits there for ever, and its
+   group is stuck. *)
+Definition opens_outside (asked : list (question * option value)) (p : prog) : bool :=
+  match p with
+  | Require _ _ _ | Attempt _ _ => true
+  | Ask q _ => match assoc question_eqb asked q, assumption L q with None, Some _ => true | _, _ => false end
+  | _ => false
+  end.
+Definition waits_for_ever (t : task) : bool := in_equation (stack t) && opens_outside (asked t) (program t).
+(* A read by threshold, or of a head. *)
+Definition is_read (p : prog) : bool :=
+  match p with AtLeast _ _ _ | FinalValue _ _ | Bound _ _ | HeadOf _ _ => true | _ => false end.
 Definition opener (t : task) : bool :=
   match program t with Attempt _ _ => choosing t | _ => false end.
 
@@ -1556,6 +1555,104 @@ Definition read (s : state) (t : task) : option (prog * list source) :=
   end.
 
 (* One step of a task; None where it waits. *)
+(* What the language's equation of [a] and [b] comes to against [g]'s view
+   as it stands, where its run comes to an end: accepted, refused, or
+   waiting at a read the view does not answer; with the equalities it told
+   and the holes it made on the way, in the order told. A run that never
+   ends comes to nothing. A run of it as a task reads the same, by
+   threshold, and tells the same. *)
+Inductive equation_end := Accepts | Rejects | Waiting.
+(* The run of an equation, as the engine steps it: each read through
+   `read`, each question's rule run under it and returned from, with the
+   questions open above (`asked`) and what each returns to (`above`);
+   what it tells, makes and decides is recorded, a fact and a post go on;
+   it waits where a read waits, where a fact told of its own block is not
+   held yet (`fact_told`), at a read at a barrier, and where a verb would
+   open a task or a group (`opens_outside`). *)
+Inductive runs_to (s : state) g (b : block) :
+  list (question * option value) -> list ((result -> prog) * list (question * option value)) ->
+  prog -> list (value * value) -> list hole -> equation_end -> list (value * value) -> list hole -> Prop :=
+  | run_accepts asked r told made : runs_to s g b asked [] (Ret (Ok r)) told made Accepts (rev told) (rev made)
+  | run_rejects asked d told made : runs_to s g b asked [] (Ret (Refused d)) told made Rejects (rev told) (rev made)
+  | run_taken_back asked told made : runs_to s g b asked [] (Ret TakenBack) told made Rejects (rev told) (rev made)
+  | run_returns asked k op above r told made e t' m' :
+      runs_to s g b op above (k r) told made e t' m' -> runs_to s g b asked ((k, op) :: above) (Ret r) told made e t' m'
+  | run_read asked above p p' from told made e t' m' :
+      is_read p = true -> read s (Task p [] asked g [] b (Own b) []) = Some (p', from) ->
+      runs_to s g b asked above p' told made e t' m' -> runs_to s g b asked above p told made e t' m'
+  | run_read_waits asked above p told made :
+      is_read p = true -> read s (Task p [] asked g [] b (Own b) []) = None ->
+      runs_to s g b asked above p told made Waiting (rev told) (rev made)
+  | run_tell asked above x v k told made e t' m' :
+      runs_to s g b asked above k ((of_hole L x, v) :: told) made e t' m' -> runs_to s g b asked above (Tell x v k) told made e t' m'
+  | run_make asked above w k told made e t' m' :
+      runs_to s g b asked above (k (Described b (Opened w))) told (Described b (Opened w) :: made) e t' m' ->
+      runs_to s g b asked above (MakeHole w k) told made e t' m'
+  | run_make_decided asked above w k told made e t' m' :
+      runs_to s g b asked above (k (DecidedHole b w)) told (decided_hole (DecidedHole b w) :: made) e t' m' ->
+      runs_to s g b asked above (MakeDecided w k) told made e t' m'
+  | run_decide asked above x v k told made e t' m' :
+      runs_to s g b asked above k ((of_hole L (decided_hole x), v) :: told) made e t' m' ->
+      runs_to s g b asked above (Decide x v k) told made e t' m'
+  | run_fact asked above f v k s1 told made e t' m' :
+      fact_told s g [] (block_eqb (owner L f) b) f v = Some s1 ->
+      runs_to s g b asked above k told made e t' m' -> runs_to s g b asked above (TellFact f v k) told made e t' m'
+  | run_fact_waits asked above f v k told made :
+      fact_told s g [] (block_eqb (owner L f) b) f v = None ->
+      runs_to s g b asked above (TellFact f v k) told made Waiting (rev told) (rev made)
+  | run_post asked above a k told made e t' m' :
+      runs_to s g b asked above k told made e t' m' -> runs_to s g b asked above (Post a k) told made e t' m'
+  | run_answered asked above q k a told made e t' m' :
+      assoc question_eqb asked q = Some (Some a) ->
+      runs_to s g b asked above (k (Ok a)) told made e t' m' -> runs_to s g b asked above (Ask q k) told made e t' m'
+  | run_open_above asked above q k told made e t' m' :
+      assoc question_eqb asked q = Some None ->
+      runs_to s g b asked above (k TakenBack) told made e t' m' -> runs_to s g b asked above (Ask q k) told made e t' m'
+  | run_ask asked above q k told made e t' m' :
+      assoc question_eqb asked q = None -> assumption L q = None ->
+      runs_to s g b ((q, None) :: asked) ((k, asked) :: above) (rule L q) told made e t' m' ->
+      runs_to s g b asked above (Ask q k) told made e t' m'
+  | run_opens asked above p told made :
+      opens_outside asked p = true -> runs_to s g b asked above p told made Waiting (rev told) (rev made)
+  | run_at_barrier asked above p told made :
+      match p with SettledValue _ _ | WholeValue _ _ => True | _ => False end ->
+      runs_to s g b asked above p told made Waiting (rev told) (rev made).
+(* The equation of [a] and [b] in [g]'s view ends at [e], having told
+   [told] and made [made]. *)
+Definition equation_ends (s : state) g (a b : value) (e : equation_end) (told : list (value * value)) (made : list hole) : Prop :=
+  runs_to s g (block_around s g) [] [] (equation L a b) [] [] e told made.
+Definition ends_at (s : state) g (a b : value) (e : equation_end) : Prop := exists t m, equation_ends s g a b e t m.
+Definition as_equalities (l : list (value * value)) : list equality := map (fun p => Equality (fst p) (snd p) [] false) l.
+
+(* The law of the language's equation: an equivalence, read by the two
+   classes it joins, that agrees with taking apart and only rises as the
+   view grows. So an equation task is read by the two classes it joins:
+   which members a meeting handed it no read sees. *)
+Definition equation_law : Prop :=
+  forall s g a b,
+    (* the same end for any members of the two classes, either way round *)
+    (forall a' b' e, same_class s g a a' = true -> same_class s g b b' = true ->
+       ends_at s g a b e <-> ends_at s g b' a' e) /\
+    (* what an accepted equation tells joins what the two classes alone
+       decide: the closure it leaves is the same, but the holes it made *)
+    (forall a' b' t1 m1 t2 m2, same_class s g a a' = true -> same_class s g b b' = true ->
+       equation_ends s g a b Accepts t1 m1 -> equation_ends s g a' b' Accepts t2 m2 ->
+       forall v w, negb (existsb (fun x => value_eqb (of_hole L x) v || value_eqb (of_hole L x) w) (m1 ++ m2)) = true ->
+         (In w (class_in (as_equalities ((a, b) :: t1) ++ store_at s g) v) <->
+          In w (class_in (as_equalities ((a', b') :: t2) ++ store_at s g) v))) /\
+    (* transitive *)
+    (forall c, ends_at s g a b Accepts -> ends_at s g b c Accepts -> ends_at s g a c Accepts) /\
+    (* agrees with taking apart *)
+    (forall h ps qs, shape_of L a = HeadOver h ps -> shape_of L b = HeadOver h qs -> length ps = length qs ->
+       (ends_at s g a b Accepts <-> forall p q, In (p, q) (combine ps qs) -> ends_at s g p q Accepts)) /\
+    (* rises: an end once reached goes_on as the view grows, where no class
+       of the view grown holds two heads (a read of a head waits there) *)
+    (forall s2 e, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
+       (forall x, length (heads_of s2 g x) <= 1) ->
+       e <> Waiting -> ends_at s g a b e -> ends_at s2 g a b e) /\
+    (* an equation of two values of one class does not refuse *)
+    (same_class s g a b = true -> ~ ends_at s g a b Rejects).
+
 Definition step_task (s : state) (i : nat) (t : task) : option state :=
   let g := group_of t in
   if waits_for_ever t then None else
@@ -1579,11 +1676,10 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | HeadOf x _ =>
       match read s t, class_head s g x with
       | Some (p, from), Some (h, n) =>
-          match stack t with
-          | EquationOf a b about kept :: rest =>
-              Some (replace s i [Task p (EquationOf a b about (kept ++ [KeptRead x h n]) :: rest) (asked t) g (advance (name t))
-                                      (works_for t) (origin_of t) (kept_sources s from ++ depends t)])
-          | _ => Some (read_head (replace s i [reading s t p from]) g (kept_sources s from) x h n)
+          match keeping (stack t) (KeptRead x h n) with
+          | Some st => Some (replace s i [Task p st (asked t) g (advance (name t))
+                                              (works_for t) (origin_of t) (kept_sources s from ++ depends t)])
+          | None => Some (read_head (replace s i [reading s t p from]) g (kept_sources s from) x h n)
           end
       | _, _ => None
       end
@@ -1592,12 +1688,10 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | MakeDecided w k =>
       let x := DecidedHole (works_for t) w in Some (made_by s i t (decided_hole x) (k x))
   | Tell x v k =>
-      match stack t with
-      (* an equation's run keeps what it tells until it accepts *)
-      | EquationOf a b about kept :: rest =>
-          Some (replace s i [Task k (EquationOf a b about (kept ++ [KeptTell (of_hole L x) v]) :: rest) (asked t) g (advance (name t))
-                                  (works_for t) (origin_of t) (depends t)])
-      | _ =>
+      (* an equation's run keeps what it writes until it accepts *)
+      match keeping (stack t) (KeptTell (of_hole L x) v) with
+      | Some st => Some (kept_step s i t st k)
+      | None =>
       (* a tell that names a hole made nowhere around waits until it is *)
       match holes_in (S (depth L v)) v with
       | None => Some (with_fault s (Unmeasured v))
@@ -1609,30 +1703,23 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
       end
       end
   | TellFact f v k =>
-      let c := Conflict (Clash f) (sources_of s t ++ kept_sources s [ReadOf (OfFact f)]) in
-      if takes_tell s g f then
-        match told_in s g f (Told v (sources_of s t)) with
-        | Some s1 => Some (replace s1 i [goes_on t k])
-        | None => Some (clashed (replace s i [goes_on t k]) g f (sources_of s t))
-        end
-      else if negb (block_eqb (owner L f) (works_for t)) then Some (met_conflict (replace s i [goes_on t k]) g c (Some (OfFact f)))
-      else
-        (* the block's own fact in an attempt inside its try is asked *)
-        match held s g f with
-        | Some w => match join L f (holds w) v with
-                    | None => Some (met_conflict (replace s i [goes_on t k]) g c (Some (OfFact f)))
-                    | Some u => if value_eqb u (holds w) then Some (replace s i [goes_on t k]) else None
-                    end
-        | None => None
-        end
+      match fact_told s g (sources_of s t) (block_eqb (owner L f) (works_for t)) f v with
+      | None => None
+      | Some s1 => match keeping (stack t) (KeptFact f v) with
+                   | Some st => Some (kept_step s i t st k)
+                   | None => Some (replace s1 i [goes_on t k])
+                   end
+      end
   | Decide x v k =>
-      if made_around s g (decided_hole x) then Some (decide (replace s i [goes_on t k]) g (sources_of s t) x v) else None
+      match keeping (stack t) (KeptDecide x v) with
+      | Some st => Some (kept_step s i t st k)
+      | None => if made_around s g (decided_hole x) then Some (decide (replace s i [goes_on t k]) g (sources_of s t) x v) else None
+      end
   | Post a k =>
-      if posted_here s g (Performed a) then Some (replace s i [goes_on t k])
-      else let s1 := posting s g (Performed a) in
-           if Nat.eqb (stage L a) 0
-           then Some (replace s1 i [goes_on t k; Task (perform L a) [ActionOf a] [] g (0 :: word_of_action a :: 1 :: g) (works_for t) (Performing a) (depends t)])
-           else Some (with_choices (replace s1 i [goes_on t k]) ((g, a) :: choices s1))
+      match keeping (stack t) (KeptPost a) with
+      | Some st => Some (kept_step s i t st k)
+      | None => Some (post_in (replace s i [goes_on t k]) g a (works_for t) (depends t))
+      end
   (* an attempt in a choice's run is a trial, opened by its attempt's
      group once it is settled (`own_step`) *)
   | Attempt body k => if choosing t then None else Some (attempted s i t body k)

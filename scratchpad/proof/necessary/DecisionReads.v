@@ -206,21 +206,23 @@ Theorem step_reads_its_view s s2 i i2 t : wf L s -> wf L s2 -> view_same s s2 t 
   (step_task L s i t = None <-> step_task L s2 i2 t = None).
 Proof.
   intros W W2 V. pose proof (view_failed s s2 t W W2 V _ (chain_has _ _)) as F.
-  unfold step_task. destruct (waits_for_ever t); [tauto|]. rewrite F. destruct (failed_at s (group_of t)); [tauto|].
+  unfold step_task. destruct (waits_for_ever L t); [tauto|]. rewrite F. destruct (failed_at s (group_of t)); [tauto|].
   rewrite (view_read s s2 t W W2 V).
-  Ltac both := repeat match goal with |- context [match ?x with _ => _ end] => destruct x end; try tauto; split; discriminate.
+  Ltac both := repeat (match goal with |- context [match ?x with _ => _ end] =>
+                        lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x end end; cbv iota beta);
+                try tauto; split; intros E; discriminate E.
   destruct (program t) eqn:P; cbv zeta; try (split; discriminate); try (split; reflexivity).
   - (* Ret *) both.
   - (* the reads *) both.
   - both.
   - (* HeadOf *) rewrite (view_class_head s s2 t W W2 V). both.
   - both.
-  - (* Tell *) destruct (stack t) as [|[] ]; try solve [both];
+  - (* Tell *) destruct (keeping (stack t) _); [split; discriminate|];
       (destruct (holes_in L (S (depth L v)) v) as [hs|]; [|split; discriminate]);
       rewrite (forallb_ext_in _ _ _ (fun y _ => view_made_around s s2 t W W2 V y)); both.
-  - (* TellFact *) rewrite (view_takes_tell s s2 t f W W2 V).
+  - (* TellFact *) unfold fact_told. cbv zeta. rewrite (view_takes_tell s s2 t f W W2 V).
     destruct (takes_tell L s (group_of t) f); [both|].
-    destruct (block_eqb (owner L f) (works_for t)) eqn:B; cbn [negb]; [|split; discriminate].
+    destruct (block_eqb (owner L f) (works_for t)) eqn:B; cbn [negb]; [|both].
     rewrite (view_held s s2 t W W2 V f) by (unfold visible; now rewrite B). both.
   - (* Decide *) rewrite (view_made_around s s2 t W W2 V). both.
   - (* Post *) both.

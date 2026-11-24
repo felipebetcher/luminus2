@@ -28,16 +28,18 @@ open Engine
 (* ------------------------------------------------------------ values *)
 
 (* A value is a number for a term: an atom (a head with no parts; the
-   small ones are numbers too), a head over parts, a hole, and six that
+   small ones are numbers too), a head over parts, a hole, and seven that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
    whose equation goes through a hole it makes; [loop(k)], which the
    equation takes as one with 24(loop(k)), a stream with no hole in it;
    [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, else Bool;
    [wrap(v)], which computes to [v], so the language's equation takes it
-   as one with a head over parts; and [checked(k)], whose equation
-   requires a question, a verb its law does not read. *)
-type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int
+   as one with a head over parts; [checked(k)], whose equation requires
+   a question, which would open a check outside its run; and [asking(k)],
+   whose equation asks a question, tells fact 5 and posts action 60, then
+   takes two of one parity as one. *)
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int | Asking of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
 let intern t = match Hashtbl.find_opt terms t with
@@ -55,6 +57,7 @@ let next x = intern (Next x)
 let thr xs = intern (Thr xs)
 let loop k = intern (Loop k)
 let checked k = intern (Checked k)
+let asking k = intern (Asking k)
 let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
@@ -78,6 +81,7 @@ let rec content v = match term v with
   | Thr xs -> "(thr" ^ String.concat "" (List.map (fun p -> " " ^ content p) xs) ^ ")"
   | Loop k -> "(loop " ^ string_of_int k ^ ")"
   | Checked k -> "(checked " ^ string_of_int k ^ ")"
+  | Asking k -> "(asking " ^ string_of_int k ^ ")"
   | Sel y -> "(sel " ^ content y ^ ")"
   | Wrap x -> "(wrap " ^ content x ^ ")"
 and datum_text w = let (c, args) = undatum w in
@@ -91,7 +95,7 @@ and hole_text = function
 
 let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
-  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ -> Other | Sel _ -> Waits
+  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ | Asking _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
@@ -138,6 +142,8 @@ let equation a b =
             MakeHole (datum 900 [ a; b ], fun n -> go (List.map (fun x -> (x, hv n)) (xs @ ys) @ rest))
         | Node (h, xs), Node (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
         | Checked _, Checked _ -> Require (datum 71 [], atom 0, go rest)
+        | Asking n, Asking m ->
+            Ask (datum 72 [], fun _ -> TellFact (5, atom 3, Post (datum 60 [], if (n + m) mod 2 = 0 then go rest else Ret (Refused (atom 1)))))
         | Loop _, Node (24, [ y ]) -> go ((a, y) :: rest)
         | Node (24, [ y ]), Loop _ -> go ((b, y) :: rest)
         | _ -> Ret (Refused (atom 1))) in
@@ -544,6 +550,14 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "EQ1. ?x told checked(1) and checked(2), whose equation requires question 71: a verb its law does not read, where the equation waits for ever: refused as stuck",
   [ (10, fixed (made 0 [] (fun x -> tell x (checked 1) (tell x (checked 2) (retn 0)))));
     (71, fixed (retn 0))], Refuses;
+  "EQ2. ?x told asking(1) and asking(3): the equation asks question 72, tells fact 5 = 3 and posts action 60, which tells fact 7, and accepts: 3",
+  [ (10, fixed (try_ (made 0 [] (fun x -> tell x (asking 1) (tell x (asking 3)
+       (final_value 5 (fun v -> final_value 7 (fun _ -> ret v))))))));
+    (72, fixed (retn 0)); (60, fixed (tell_fact 7 (atom 1) (retn 0)))], AnswersV (atom 3);
+  "EQ3. the same with asking(1) and asking(2), in an attempt: the equation rejects, and what its run told and posted goes with it; fact 5 told 4 after: 2",
+  [ (10, fixed (try_ (made 0 [] (fun x -> attempt (tell x (asking 1) (tell x (asking 2) (retn 0)))
+       (fun _ -> retn 1) (fun _ -> tell_fact 5 (atom 4) (retn 2))))));
+    (72, fixed (retn 0)); (60, fixed (tell_fact 7 (atom 1) (retn 0)))], Answers 2;
   "LP1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
   [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
     (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
