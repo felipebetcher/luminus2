@@ -129,7 +129,8 @@ step, `waits_on_is_enough` and `frame_untouched`. It runs each named
 program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
-compared by `alike_b`, the boolean of `alike`). The explaining run as a
+compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
+counterpart for a group's own step. The explaining run as a
 whole is not compared across orders: past a conflict, a read answers in
 one order and waits for ever in another, and only its roots are the same
 (`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
@@ -143,9 +144,11 @@ Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
 state is well formed: 62,711 states, and 44,190 pairs of steps checked to
 meet again. Every statement of `../necessary/` holds on everything it
-runs on; the one that does not, a group's own step coming undone beside
-another step (M6, M6b, M6c, 11: 18 of 2,206), is no statement of the set,
-and those programs end alike. 600 more random programs
+runs on but X11 explaining, where `barrier_stays` and `roots_order_free`
+fail (`../fixpoint/findings/barrier_stays-barrier.md`); the one that does
+not, a group's own step coming undone beside another step (M6, M6b,
+M6c, 11: 18 of 2,222), is no statement of the set, and those programs
+end alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
