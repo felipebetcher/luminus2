@@ -146,6 +146,23 @@ pub trait Frame: Copy + Shareable {}
 
 impl<T: Copy + Shareable> Frame for T {}
 
+/// The body of a `#[waits]` function, which `begin` asks to be `Copy`
+/// twice: as a `Frame`, where rustc names the local kept across an
+/// `.await` that is not `Copy`, and as this trait, whose error says what
+/// to write in its place. It is a coroutine's alone, so rustc suggests
+/// no borrow of the body.
+#[diagnostic::on_unimplemented(
+    message = "a `#[waits]` function keeps across an `.await` only what is `Copy`: a trial copies its run",
+    label = "this function keeps across an `.await` a local that is not `Copy`: the error above names it",
+    note = "keep what grows across waits in the world's `Kept` (an `Array`, a `Dictionary`, a `Boxed`), or frozen in the run's region",
+    note = "a loop whose body waits goes over `indices`",
+    note = "a closure kept across an `.await` is `move`"
+)]
+pub trait KeptAcrossWaits<Resume> {}
+
+#[diagnostic::do_not_recommend]
+impl<C: Coroutine<Resume> + Copy, Resume> KeptAcrossWaits<Resume> for C {}
+
 /// What a call holds of its run, passed to every call by the macro, in
 /// a binding no writer can name: the address of the stacks and the state of its thread. It is
 /// neither `Send` nor `Sync`, and a paused run is taken up on its thread,
@@ -669,7 +686,11 @@ impl<'run, 'frame, C: Coroutine<Reply, Yield = Verb> + Unpin> Coroutine<Run<'run
 pub fn begin<'run, 'frame, M, C>(run: Run<'run, 'frame>, mark: Mark, make: M) -> Start<C::Return>
 where
     M: FnOnce() -> C,
-    C: Coroutine<Run<'run, 'frame>, Yield = Pushed> + Frame + Unpin + 'frame,
+    C: Coroutine<Run<'run, 'frame>, Yield = Pushed>
+        + Frame
+        + KeptAcrossWaits<Run<'run, 'frame>>
+        + Unpin
+        + 'frame,
 {
     let place = run.stacks();
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
