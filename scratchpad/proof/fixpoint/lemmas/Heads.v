@@ -1,8 +1,17 @@
 (* What the verbs `HeadOf`, `Decide`, `TellFact` and `Attempt` are proved
-   from. A step of `Attempt` replaces its task and adds a group, a task
-   and a waiter, so it keeps what the state held where the end of a step
-   does (`ends_grow`); it is taken wherever its group has not failed and
-   its run is no choice's, so it rises with any information. *)
+   from.
+   - Each step reads the groups alone, so it steps alike in a state and in
+     the information the state holds, beside the task alone (`beside`):
+     the two ends hold the same groups, and every task the first holds is
+     one the state held or the second holds. A decision at Root that meets
+     another faults, and then neither keeps a task. With the end of a
+     step (`ends_read_groups`), that is `local` (`local_of_beside`).
+   - An attempt replaces its task and adds a group, a task and a waiter, so
+     it keeps what the state held where the end of a step does
+     (`ends_grow`); it is taken wherever its group has not failed and its
+     run is no choice's, so it rises with any information.
+   - A decision steps where its hole is made on its group's chain; on more
+     information the hole is made there too (`made_around_rises`). *)
 From Stdlib Require Import List Bool PeanoNat.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.Ends fixpoint.lemmas.Reads
   fixpoint.lemmas.Covering.
