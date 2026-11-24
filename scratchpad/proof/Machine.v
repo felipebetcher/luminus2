@@ -1843,10 +1843,20 @@ Definition taken_in (m : machine) g : machine :=
             (flat_map (posted_of m) (chain m g)) m.
 (* Every group's reads taken up, the groups outermost first, so a value
    joined around a read is taken up in the outermost group whose view
-   holds both, and runs no more inside it. *)
+   holds both, and runs no more inside it. Only a group inside one that
+   posted a read can take one up. *)
+Definition reads_posted (m : machine) g : bool :=
+  existsb (fun a => match a with Handles _ _ _ => true | _ => false end) (posted_of m g).
 Definition taken_up (m : machine) : machine :=
-  fold_left (fun m' d => fold_left taken_in (filter (fun g => Nat.eqb (length (chain m' g)) d) (map gid (groups m'))) m')
-            (seq 0 (S (length (groups m)))) m.
+  let readers := filter (reads_posted m) (map gid (groups m)) in
+  match readers with
+  | [] => m
+  | _ =>
+      let reading := filter (fun g => existsb (within m g) readers) (map gid (groups m)) in
+      let depth g := length (chain m g) in
+      fold_left (fun m' d => fold_left taken_in (filter (fun g => Nat.eqb (depth g) d) reading) m')
+                (seq 0 (S (length (groups m)))) m
+  end.
 Definition step_ends (m : machine) := taken_up (refuted (all_groups m) m).
 
 (* A fact a group froze that it no longer sees at the value it froze, or

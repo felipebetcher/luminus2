@@ -204,12 +204,12 @@ let exact = Sys.getenv_opt "FINGERPRINT" = Some "exact"
 let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
   if exact && not alike then Digest.string (s (m.tasks, m.groups, m.awaiting, m.items, m.aside, m.verdicts, if log then m.said else [])) else
-  let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
+  let sorted f l = List.sort String.compare (List.map (fun x -> s (f x)) l) in
   let made_eqs l = List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l in
   let layer l = latest (List.filter (fun (f, _) -> match fact_of_code f with Owned _ -> true | Made _ -> false) l)
                 @ (if alike then List.sort compare (made_eqs l) else made_eqs l) in
   (* a read posted holds its reader's continuation: sorted by its bytes *)
-  let acts l = List.sort (fun a b -> compare (s a) (s b)) l in
+  let acts l = List.sort (fun a b -> String.compare (s a) (s b)) l in
   let group g = { g with layer = layer g.layer; made = List.sort compare g.made; posted = acts g.posted } in
   if alike then
     (* each group's store read by its meaning: the bindings of its chain
@@ -226,6 +226,7 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
                     sorted Fun.id m.aside, List.sort compare m.verdicts,
                     if log then sorted Fun.id m.said else []))
+
 
 (* `settled_stays` (rules/Independence.v): a step of a task outside a
    settled group, or of a group neither inside it nor around it, leaves
@@ -339,11 +340,16 @@ let classify l sys (m : machine) =
    they do meet, up to 12. *)
 let farther = Array.make 14 0
 let faulted_pairs = ref 0
-let check_confluence l sys m es =
+(* [kids] are the machines [m] steps to, each with what the search found
+   of it where it visited it: its fingerprint alike and those of the
+   machines it steps to, each machine fingerprinted and stepped once. *)
+let check_confluence l sys m kids =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
   let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
-  let reach m' = fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
-  let reached = List.map reach es in
+  let reach (m', found) = match found with
+    | Some (a, nexts) -> a :: nexts
+    | None -> fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
+  let reached = List.map reach kids and es = List.map fst kids in
   (* every machine within [k] steps of [m'], by fingerprint alike;
      machines are told apart as they are, since two alike machines may
      take different steps *)
@@ -974,26 +980,35 @@ and explore_with l name sys blocks order start =
   dumped := [];
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
   let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false and classes = Hashtbl.create 256 in
+  (* of each machine visited, its fingerprint alike and those of the
+     machines it steps to: what the check of local confluence reads *)
+  let found = Hashtbl.create 256 in
   (* each machine's endings, verdicts and facts, the log left out *)
-  let rec go m depth =
+  let rec go ?k m depth =
     if depth > 2000 || Hashtbl.length seen >= !cap then (cut := true; [])
     else begin
-      let k = fingerprint m in
+      let k = match k with Some k -> k | None -> fingerprint m in
       match Hashtbl.find_opt seen k with
       | Some e -> e
       | None ->
         Hashtbl.add seen k [];
         check_invariants ~l name m;
         let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
+        let a = fingerprint ~log:false ~alike:true m in
+        let kids = List.map (fun m' -> (fingerprint m', m')) next in
         let reached = match next with
           | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                   let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped;
                   [ { e with waited = []; clashes = [] } ]
-          | es ->
-              if !checking then begin check_confluence l sys m es; check_settled l sys m end;
-              List.sort_uniq compare (List.concat_map (fun m' -> go m' (depth + 1)) es) in
+          | _ ->
+              let reached = List.sort_uniq compare (List.concat_map (fun (k', m') -> go ~k:k' m' (depth + 1)) kids) in
+              if !checking then begin
+                check_confluence l sys m (List.map (fun (k', m') -> (m', Hashtbl.find_opt found k')) kids);
+                check_settled l sys m end;
+              reached in
+        Hashtbl.replace found k (a, List.map (fun (k', m') -> match Hashtbl.find_opt found k' with
+            | Some (a', _) -> a' | None -> fingerprint ~log:false ~alike:true m') kids);
         Hashtbl.replace seen k reached;
-        let a = fingerprint ~log:false ~alike:true m in
         (match Hashtbl.find_opt classes a with
          | None -> Hashtbl.add classes a (reached, m)
          | Some (before, m1) ->
@@ -2419,7 +2434,12 @@ let firsts () =
   List.filter_map Fun.id [ c3.first; cf.first; ch.first; cc.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !alike_steps; f !stays; !first_diff ]
 
 (* One part of the quick check: what it ran, what failed, how long. *)
+(* A part of the quick check; with PART, only the parts whose name starts
+   with it run. *)
 let part name (run : unit -> int) =
+  match Sys.getenv_opt "PART" with
+  | Some p when not (String.length name >= String.length p && String.sub name 0 (String.length p) = p) -> ()
+  | _ ->
   let t0 = Unix.gettimeofday () and before = failures () and s0 = !states and (p0, _, _) = !confluence in
   let systems = run () in
   let after = failures () in
