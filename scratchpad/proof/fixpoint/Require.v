@@ -10,7 +10,7 @@ Definition sound_require : Prop := local L is_require.
 Definition grows_require : Prop := grows L is_require.
 Definition closed_require (s0 : state) : Prop := closed L s0 is_require.
 Definition rises_require : Prop := rises L is_require.
-Theorem grows_require_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_require.
+Theorem grows_require_holds : ends_grow L -> wf_clash_free L -> grows_require.
 Proof.
   apply grows_of_replace. intros s i t s' (q & a & k & Hp) Hs.
   unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|].
