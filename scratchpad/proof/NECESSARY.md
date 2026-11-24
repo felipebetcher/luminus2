@@ -118,6 +118,9 @@ run of `search/holes.sh`.
 | `decision_reads_kept` (`necessary/BarrierStays.v`) | `barrier_stays_given` | lemma: the locality of a barrier's decision (`necessary/DecisionReads.v` proves what it rests on) | its conclusion on every step beside a barrier's decision, where `beside_keeps_reads` gives its premise: `barrier_stays: still ready`, 50, and `barrier_stays and own steps: the same decision`, 2,361; explaining 27 and 155 |
 | `reached_structured` (`necessary/TakesTell.v`): no two groups share a name, every parent is a group, every chain ends at Root, Root is a group and its own parent, every task is in a group | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `reached_structured`, 25,841 |
 | `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 173,552 |
+| `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
+| `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
+| `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
 
 A statement with no proof yet adds the premises of its proof when it
 lands: `sound_ret`, `grows_ret` and `grows_head_of` (the re-prove list of
@@ -245,23 +248,16 @@ on 2,688 checks.
 
 Both are proved (`explains_every_refusal_given`,
 `explains_only_refusals_given`, `necessary/Explanation.v`) from three
-premises over whole runs. Each rests on the search's check of the same
-name:
-
-| Premise | Proves | Checked on | Ran | Held | Why it is a premise |
-|---|---|---|---|---|---|
-| `explaining_keeps_a_root` | `explains_every_refusal` | every explaining state | 3,034 | 3,034 | an invariant of every step, at the scale of `wf_steps`: see below |
-| `quiet_explanation_is_the_run` | `explains_every_refusal` | every explaining end that kept no conflict, against every running end | 116 | 116 | it relates the explanation to a run in any order, so it rests on layer 2's `every_order_ends_alike` and on `explanation_is_the_run` |
-| `a_conflict_explained_is_a_refusal` | `explains_only_refusals` | every explaining end that kept a conflict, against every running end | 29 | 29 | the same |
+premises over whole runs, in the table of what the set rests on, above.
 
 `explaining_keeps_a_root` is of the explaining run alone, and that run
 takes one step at a time (`explaining_steps_one`). Its proof is an
 induction over that run, and each step must keep two things:
 - every conflict kept, carried by `cleared`, `keep`, `ended` and
   `leave` to the group around or to `conflicts`. `kept` reads a group by
-  `find_group`, and the group around must exist, so this needs
-  `groups_apart` and `parents_held` on every explaining state: that is
-  `wf_reached`, from the open `wf_steps`;
+  `find_group`, and the group around must exist, so this needs on every
+  explaining state what `reached_structured` says, itself a premise
+  resting on the search;
 - that no source names a conflict (`AfterConflict`) before one is kept,
   through every task, waiter, layer and saved frame. That is a
   case of every step function, `equate`'s mutual fixpoint among them.
