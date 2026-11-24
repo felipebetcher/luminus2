@@ -1057,6 +1057,35 @@ impl Value for RequiresRefusal {
 
 impl luminus_rules::Action for RequiresRefusal {}
 
+/// The runs of each kind of action by the word of their value: the
+/// language makes its actions' values the same in every order.
+macro_rules! ordered_by_word {
+    ($($kind:ty),*) => {
+        $(
+            impl luminus_rules::OrderOfRuns<Kept> for $kind {
+                fn place(
+                    self,
+                    _: &[luminus_rules::ViewBinding],
+                    _: &Kept,
+                    _: &dyn Fn(Cell) -> Option<ValueId>,
+                ) -> Option<u64> {
+                    None
+                }
+                fn order(
+                    (first, _): (Self, &[luminus_rules::ViewBinding]),
+                    (second, _): (Self, &[luminus_rules::ViewBinding]),
+                    _: &Kept,
+                    _: &dyn Fn(Cell) -> Option<ValueId>,
+                ) -> std::cmp::Ordering {
+                    u64::of(first.id()).cmp(&u64::of(second.id()))
+                }
+            }
+        )*
+    };
+}
+
+ordered_by_word!(FirstTry, SecondTry, FillFive, RequiresRefusal);
+
 #[waits]
 fn requires_refusal(action: RequiresRefusal, _: Acting, _: &Kept) -> Result<(), Refusal> {
     require(RefusesWith(action.0), &[], 1).await;

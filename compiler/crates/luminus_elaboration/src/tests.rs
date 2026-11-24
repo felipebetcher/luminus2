@@ -151,6 +151,26 @@ impl RuleValue for Played {
 
 impl Action for Played {}
 
+/// Two scenarios played by their word: a test plays each once.
+impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
+    fn place(
+        self,
+        _: &[luminus_rules::ViewBinding],
+        _: &Elaborating<'b>,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        None
+    }
+    fn order(
+        (first, _): (Self, &[luminus_rules::ViewBinding]),
+        (second, _): (Self, &[luminus_rules::ViewBinding]),
+        _: &Elaborating<'b>,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        u64::of(first.id()).cmp(&u64::of(second.id()))
+    }
+}
+
 /// That the scenario played ended: a block's fact, told once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 struct Ended;

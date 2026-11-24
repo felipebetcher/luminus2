@@ -348,6 +348,47 @@ impl Value for Settle {
     }
 }
 
+/// A choice of whether comparison `at` makes its calls one stands at the
+/// comparison's place in the block's program, two of one place by their
+/// block; the block's ranks are settled after every choice.
+impl luminus_rules::OrderOfRuns<Kept> for One {
+    fn place(
+        self,
+        _: &[luminus_rules::ViewBinding],
+        _: &Kept,
+        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        Some(u64::from(self.at))
+    }
+    fn order(
+        (first, _): (Self, &[luminus_rules::ViewBinding]),
+        (second, _): (Self, &[luminus_rules::ViewBinding]),
+        _: &Kept,
+        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        u64::of(first.block.id()).cmp(&u64::of(second.block.id()))
+    }
+}
+
+impl luminus_rules::OrderOfRuns<Kept> for Settle {
+    fn place(
+        self,
+        _: &[luminus_rules::ViewBinding],
+        _: &Kept,
+        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        None
+    }
+    fn order(
+        (first, _): (Self, &[luminus_rules::ViewBinding]),
+        (second, _): (Self, &[luminus_rules::ViewBinding]),
+        _: &Kept,
+        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        u64::of(first.0.id()).cmp(&u64::of(second.0.id()))
+    }
+}
+
 impl Action for Settle {
     fn stage(self) -> Stage {
         Stage(2)

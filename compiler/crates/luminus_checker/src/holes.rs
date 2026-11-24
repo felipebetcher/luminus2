@@ -596,6 +596,35 @@ mod tests {
 
     impl Action for Played {}
 
+    /// The runs of each kind of action the tests perform by the word of
+    /// their value: a test makes them the same in every order.
+    macro_rules! ordered_by_word {
+        ($($kind:ty),*) => {
+            $(
+                impl luminus_rules::OrderOfRuns<World<'_>> for $kind {
+                    fn place(
+                        self,
+                        _: &[luminus_rules::ViewBinding],
+                        _: &World<'_>,
+                        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+                    ) -> Option<u64> {
+                        None
+                    }
+                    fn order(
+                        (first, _): (Self, &[luminus_rules::ViewBinding]),
+                        (second, _): (Self, &[luminus_rules::ViewBinding]),
+                        _: &World<'_>,
+                        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+                    ) -> std::cmp::Ordering {
+                        u64::of(first.id()).cmp(&u64::of(second.id()))
+                    }
+                }
+            )*
+        };
+    }
+
+    ordered_by_word!(Played, crate::Unify);
+
     /// What the scenario played found: a block's fact, told once.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
     struct Said;

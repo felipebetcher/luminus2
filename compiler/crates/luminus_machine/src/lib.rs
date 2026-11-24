@@ -999,8 +999,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The language's order of two runs, each on the view it is posted on,
     /// a hole read by what its maker said it is. Where it finds two runs
     /// equal, the first two are noted, and the audit refuses them: a place
-    /// of a run then follows the order of the steps. A language that
-    /// declares no order of runs stands every run at one place.
+    /// of a run then follows the order of the steps. A run of no kind the
+    /// language performs, the pair of a language with no equation, stands
+    /// at one place with every other.
     fn order_of_runs(&self, one: Key, other: Key) -> std::cmp::Ordering {
         if one == other {
             return std::cmp::Ordering::Equal;
@@ -1015,7 +1016,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         order.unwrap_or(std::cmp::Ordering::Equal)
     }
 
-    /// The order of runs the language gives, where it declares one.
+    /// The order of runs the language gives, where it performs both kinds.
     fn language_order_of_runs(&self, one: Key, other: Key) -> Option<std::cmp::Ordering> {
         let view = |key: Key| -> Vec<luminus_rules::ViewBinding> {
             self.key_view(key)
