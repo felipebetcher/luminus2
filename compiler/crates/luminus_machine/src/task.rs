@@ -359,6 +359,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     let fact = self.fact_seen(fact.fact());
                     self.tell_waits(id, fact, value).map(Wait::Fact)
                 }
+                // A read of a decided hole's binding waits until its rule
+                // binds it; one of any other hole steps, to its fault.
+                Verb::Ask(Asking::Bound(hole))
+                    if self.decided(hole.cell())
+                        && self.binding_seen(task.space, hole.cell()).is_none() =>
+                {
+                    Some(Wait::Fact(Fact::Made(hole.cell())))
+                }
                 // A settled read is answered by the space that settles the
                 // hole (`freezing.rs`).
                 Verb::Ask(Asking::Settled(_, hole)) => {
@@ -1253,6 +1261,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     .expect("a final read steps where the fact is held");
                 self.note(id, Event::Final(fact, held));
                 self.stays(id, Reply::Answer(Ok(held)));
+            }
+            Asking::Bound(hole) => {
+                let space = self.task(id).space;
+                let hole = hole.cell();
+                let Some(bound) = self
+                    .binding_seen(space, hole)
+                    .filter(|_| self.decided(hole))
+                else {
+                    if self.fault.is_none() {
+                        self.fault = Some(crate::Fault::NotDecided {
+                            hole,
+                            read_in: self.space(space).name,
+                        });
+                    }
+                    return;
+                };
+                self.note(id, Event::Bound(hole, bound));
+                self.stays(id, Reply::Answer(Ok(bound)));
             }
             Asking::Ruled(question, uses) => {
                 let stage = self

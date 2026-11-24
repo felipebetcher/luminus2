@@ -56,12 +56,12 @@
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Comparison, Count, CountAsked, EntriesWrong, Hold, Infer, Lead, Scope, Solution,
-    Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone, value_at,
+    Asked, Check, Comparison, Count, CountAsked, EntriesWrong, Hold, Infer, Scope, Solution,
+    Solved, Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, decide, description, hole,
-    lead, post, require, waits,
+    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, bound, decide, description,
+    hole, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
@@ -575,10 +575,11 @@ pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Hole {
 }
 
 /// The solution of `cell`, described `entry`, a hole its rule alone
-/// decides, once told: its class holds the one value its rule tells, since
-/// no other step tells it (`Stands::decided_by_its_rule`), so what it leads
-/// with is what it is settled at, in every order. None for a hole of any
-/// other standing, whose form only its settled value gives.
+/// decides (`Stands::decided_by_its_rule`), once its rule has bound it:
+/// that binding, the term its rule wrote, the same in every order, where
+/// its class may hold more (a term that mentions another hole binds it to
+/// that hole's class). None for a hole of any other standing, whose form
+/// only its settled value gives.
 #[waits]
 pub(crate) fn decided_solution<'w, 'b>(
     (cell, entry): (Cell, Hole),
@@ -588,8 +589,8 @@ pub(crate) fn decided_solution<'w, 'b>(
     if !entry.stands.decided_by_its_rule() {
         return None;
     }
-    let lead: Lead = lead(hole).await;
-    Some(lead.decided(&world.world))
+    let solved: Solved = bound(hole).await;
+    Some(world.world.solution(solved))
 }
 
 #[waits]

@@ -59,7 +59,7 @@
 //! event once.
 
 use luminus_rules::Runs;
-use luminus_rules::{Answer, Asked, Rules, ValueId};
+use luminus_rules::{Answer, Asked, Cell, Rules, ValueId};
 use luminus_structures::{Column, Id, Slots, Table};
 
 use crate::SpaceId;
@@ -75,6 +75,8 @@ enum Noted {
     AtLeast(Fact, ValueId),
     /// A fact read final, with its value.
     Final(Fact, ValueId),
+    /// What a hole its maker decides was read bound to.
+    Bound(Cell, ValueId),
     /// A context in force read, with what it found.
     Force(u32, Option<ValueId>),
     /// A question asked, with what the questions open said of its key.
@@ -135,6 +137,7 @@ pub struct Record {
 pub enum Event {
     AtLeast(Fact, ValueId),
     Final(Fact, ValueId),
+    Bound(Cell, ValueId),
     Force(u32, Option<ValueId>),
     Open(Key, Option<Option<ValueId>>),
     Tell(Fact, ValueId),
@@ -300,6 +303,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         match event {
             Event::AtLeast(fact, value) => recording.noted.push(Noted::AtLeast(fact, value)),
             Event::Final(fact, value) => recording.noted.push(Noted::Final(fact, value)),
+            Event::Bound(hole, value) => recording.noted.push(Noted::Bound(hole, value)),
             Event::Force(slot, value) => recording.noted.push(Noted::Force(slot, value)),
             Event::Open(key, assumed) => recording.noted.push(Noted::Open(key, assumed)),
             Event::Tell(fact, value) => recording.noted.push(Noted::Tell(fact, value)),
@@ -517,6 +521,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.memory.events(record.noted).all(|noted| match noted {
             Noted::AtLeast(fact, value) => self.at_least_seen(id, fact, value),
             Noted::Final(fact, value) => self.final_seen(id, fact) == Some(value),
+            Noted::Bound(hole, value) => self.binding_seen(task.space, hole) == Some(value),
             Noted::Force(slot, value) => {
                 self.names.in_force(context.forces, slot).flatten() == value
             }
