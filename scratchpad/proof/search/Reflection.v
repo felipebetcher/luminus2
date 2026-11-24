@@ -213,7 +213,7 @@ Proof.
   tauto.
 Qed.
 
-Lemma holds_task_here_b_iff s t : holds_task_here_b (@same) s t = true <-> holds_task_here s t.
+Lemma holds_task_here_b_iff s t : holds_task_here_b L (@same) s t = true <-> holds_task_here L s t.
 Proof.
   unfold holds_task_here_b, holds_task_here. cbv zeta. destruct (joined_by t) as [[a b]|].
   - rewrite existsb_exists. split.
@@ -225,7 +225,7 @@ Proof.
   - rewrite existsb_exists. split; (intros (u & Hu & H); exists u; split; [exact Hu|now apply task_alike_b_iff]).
 Qed.
 
-Theorem holds_task_b_iff s t : holds_task_b (@same) s t = true <-> holds_task s t.
+Theorem holds_task_b_iff s t : holds_task_b L (@same) s t = true <-> holds_task L s t.
 Proof.
   unfold holds_task_b, holds_task. destruct (joined_by t) as [[a b]|].
   - rewrite orb_true_iff. now rewrite holds_task_here_b_iff.
@@ -639,9 +639,9 @@ Proof.
   unfold alike_b, alike. rewrite !andb_true_iff.
   rewrite (forallb_unless (fun h => failed_at s1 (gid h)) (fun h => views_alike_b L (@same) s1 s2 (gid h))
              (fun h => views_alike L s1 s2 (gid h))) by (intros; apply views_alike_b_iff).
-  rewrite (forallb_unless (fun t => failed_at s1 (group_of t)) (holds_task_here_b (@same) s2) (holds_task_here s2))
+  rewrite (forallb_unless (fun t => failed_at s1 (group_of t)) (holds_task_here_b L (@same) s2) (holds_task_here L s2))
     by (intros; apply holds_task_here_b_iff).
-  rewrite (forallb_unless (fun t => failed_at s2 (group_of t)) (holds_task_here_b (@same) s1) (holds_task_here s1))
+  rewrite (forallb_unless (fun t => failed_at s2 (group_of t)) (holds_task_here_b L (@same) s1) (holds_task_here L s1))
     by (intros; apply holds_task_here_b_iff).
   rewrite (matched_iff _ group_alike_top) by (apply forall_all; intros; apply group_alike_top_b_iff).
   rewrite (matched_iff _ aside_alike) by (apply forall_all; intros; apply aside_alike_b_iff).

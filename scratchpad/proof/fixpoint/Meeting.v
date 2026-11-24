@@ -90,7 +90,12 @@ Proof.
   generalize (3 * S (length (universe L s [a; b])) * S (length (groups s))); intros m.
   destruct (same_class s g a b && negb br) eqn:E.
   - cbn [equate]. rewrite E. apply andb_prop in E as [E _].
-    destruct (mode_of s); [exact E|exact (added_joins s g _ F)].
+    destruct (existsb _ _); [destruct (mode_of s); [exact E|exact (added_joins s g _ F)]|].
+    destruct (_ || _); [exact (added_joins s g _ F)|].
+    assert (D1 : names_apart (add_equation s g (Equality a b (told_from (meeting L s g by_ a b)) false)))
+      by (apply names_apart_edit; [reflexivity|exact D]).
+    apply (same_class_grown not_rule _ _ (proj1 ((proj1 (proj2 (meeting_grown L m))) _ g _ _ _ D1))).
+    exact (added_joins s g _ F).
   - pose proof (equate_added L m (proj1 (proj2 (meeting_grown L m))) s g by_ kept br a b E D) as Gr.
     apply (same_class_grown not_rule _ _ (proj1 Gr)). exact (added_joins s g _ F).
 Qed.

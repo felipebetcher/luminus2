@@ -126,12 +126,15 @@ Lemma calm_meeting n :
 Proof.
   induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
   - intros s g by0 kept br a b C; cbn [equate].
-    destruct (_ && _); [destruct (mode_of s); [exact C|now apply calm_add_equation]|now apply calm_equation_task].
+    destruct (_ && _); [|now apply calm_equation_task].
+    destruct (existsb _ _); [destruct (mode_of s); [exact C|now apply calm_add_equation]|now apply calm_add_equation].
   - intros s g by_ c1 c2 C; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2)); first [now apply calm_equation_task|exact C].
   - intros; cbn [meet_one]; now apply calm_equation_task.
   - intros s g by0 kept br a b C; cbn [equate].
-    destruct (_ && _); [destruct (mode_of s); [exact C|now apply calm_add_equation]|].
+    destruct (_ && _).
+    { destruct (existsb _ _); [destruct (mode_of s); [exact C|now apply calm_add_equation]|].
+      destruct (_ || _); [now apply calm_add_equation|apply IHm, calm_add_equation, C]. }
     apply calm_fold; [intros s' h C'; destruct (_ && _ && _ && _); [now apply IHm|exact C']|].
     destruct (_ || _); [now apply calm_add_equation|apply IHm, calm_add_equation, C].
   - intros s g by_ c1 c2 C; cbn [meet].

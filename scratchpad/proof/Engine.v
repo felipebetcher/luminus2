@@ -1033,7 +1033,8 @@ Fixpoint equate (n : nat) (s : state) g (by0 : teller) (kept_from : option (list
     else
       let s1 := add_equation s g (Equality a b (told_from by_) false) in
       match n with
-      | 0 => s1
+      (* a meeting cut short goes to the language's equation, as below *)
+      | 0 => equation_task s1 g by_ a b
       | S m => if absorbed g then s1 else meet m s1 g by_ (class_in own a) (class_in own b)
       end
   else
@@ -1641,10 +1642,18 @@ Definition as_equalities (l : list (value * value)) : list equality := map (fun 
    classes it joins, that agrees with taking apart and only rises as the
    view grows. So an equation task is read by the two classes it joins:
    which members a meeting handed it no read sees. *)
+(* A value that is no hole. *)
+Definition is_value (v : value) : bool := match shape_of L v with IsHole _ => false | _ => true end.
 Definition equation_law : Prop :=
   forall s g a b,
-    (* the same end for any members of the two classes, either way round *)
+    (* the same end for any members of the two classes that are values,
+       either way round. A hole is a member only where the engine hands
+       one (`meet`: a class with a value that waits and no head meets its
+       least hole), and an equation with a hole member is that hole told
+       the other side: it reads nothing of the hole, so whether the
+       hole's class holds a value, an absence, is nowhere in it *)
     (forall a' b' e, same_class s g a a' = true -> same_class s g b b' = true ->
+       forallb is_value [a; b; a'; b'] = true ->
        ends_at s g a b e <-> ends_at s g b' a' e) /\
     (* what an accepted equation tells joins what the two classes alone
        decide: the closure it leaves is the same, but the holes it made *)

@@ -81,18 +81,23 @@ Definition views_alike (s1 s2 : state) (g : list nat) : Prop :=
 Definition joined_by (t : task) : option (value * value) :=
   match stack t with EquationOf a b _ _ :: _ => Some (a, b) | _ => None end.
 
+(* Two members of an equation one as the law reads them
+   (`equation_law`): two values by their class, a hole only as itself, an
+   equation with a hole member being that hole told the other side. *)
+Definition same_member (s : state) g (a a' : value) : bool :=
+  if is_value L a && is_value L a' then same_class s g a a' else value_eqb a a'.
 (* Whether [s] holds the task [t] now: an equation task by a task of its
-   group joining the same two classes, either way round, whichever members
-   a meeting handed each, which no read sees; any other task as a task
-   alike. `alike` reads a task so: an equation's run writes into its own
-   group's layer when it accepts, so a state that holds its two classes
-   one by other means holds other work. *)
+   group joining the same two members, either way round, whichever values
+   of a class a meeting handed each, which no read sees; any other task as
+   a task alike. `alike` reads a task so: an equation's run writes into its
+   own group's layer when it accepts, so a state that holds its two
+   classes one by other means holds other work. *)
 Definition holds_task_here (s : state) (t : task) : Prop :=
   match joined_by t with
   | Some (a, b) =>
       let g := group_of t in
       exists t' a' b', In t' (tasks s) /\ joined_by t' = Some (a', b') /\ group_of t' = g /\
-        ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a')) = true
+        ((same_member s g a a' && same_member s g b b') || (same_member s g a b' && same_member s g b a')) = true
   | None => exists u, In u (tasks s) /\ task_alike t u
   end.
 (* Whether [s] holds the task [t], or more: held now, or an equation task

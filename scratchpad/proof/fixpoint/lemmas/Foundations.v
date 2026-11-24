@@ -73,6 +73,9 @@ Proof. intros H; unfold class_of; now rewrite (store_at_groups _ _ _ H). Qed.
 Lemma same_class_groups s1 s2 g a b : groups s1 = groups s2 -> same_class s1 g a b = same_class s2 g a b.
 Proof. intros H; unfold same_class; now rewrite (class_of_groups _ _ _ _ H). Qed.
 
+Lemma layer_equations_groups s1 s2 g : groups s1 = groups s2 -> layer_equations s1 g = layer_equations s2 g.
+Proof. intros H; unfold layer_equations, find_group; now rewrite H. Qed.
+
 Lemma holds_more_groups s1 s2 h c v : groups s1 = groups s2 -> holds_more L s1 h c v = holds_more L s2 h c v.
 Proof. intros H; unfold holds_more; now rewrite (class_of_groups _ _ _ _ H). Qed.
 
@@ -268,9 +271,10 @@ Lemma meeting_alike n :
 Proof.
   induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
   - intros s1 s2 g by0 kept br a b H Hm; cbn [equate].
-    rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm.
-    destruct (_ && _); [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
-    now apply equation_task_alike.
+    rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm, (layer_equations_groups _ _ _ H).
+    destruct (_ && _); [|now apply equation_task_alike].
+    destruct (existsb _ _); [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
+    now apply edit_group_alike.
   - intros s1 s2 g by_ c1 c2 H _; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2));
       first [now apply equation_task_alike | now apply alike_meeting_refl].
@@ -278,8 +282,16 @@ Proof.
   - intros s1 s2 g by0 kept br a b H Hm; cbn [equate].
     rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm.
     set (by_ := meeting L s2 g by0 a b).
-    destruct (same_class s2 g a b && negb br) eqn:E;
-      [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
+    rewrite (layer_equations_groups _ _ _ H).
+    destruct (same_class s2 g a b && negb br) eqn:E.
+    { destruct (existsb (value_eqb b) (class_in (layer_equations s2 g) a));
+        [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
+      pose proof (edit_group_alike s1 s2 g (fun h => with_equations h (Equality a b (told_from by_) false :: equations h)) H) as Hadd.
+      fold (add_equation s1 g (Equality a b (told_from by_) false)) (add_equation s2 g (Equality a b (told_from by_) false)) in Hadd.
+      rewrite !(marked_as_groups _ _ _ _ _ H).
+      destruct (_ || _); [exact Hadd|].
+      eapply alike_meeting_trans; [exact Hadd|]. apply IHm; [apply Hadd|].
+      destruct (alike_meeting_mode _ _ _ _ Hadd) as [M1 M2]; congruence. }
     set (e := Equality a b (told_from by_) br).
     pose proof (edit_group_alike s1 s2 g (fun h => with_equations h (e :: equations h)) H) as Hadd.
     fold (add_equation s1 g e) (add_equation s2 g e) in Hadd.
@@ -442,6 +454,9 @@ Qed.
 Lemma same_class_kept s s' g a b : layers_kept s s' -> same_class s' g a b = same_class s g a b.
 Proof. intros K; unfold same_class, class_of; now rewrite (store_at_kept _ _ _ K). Qed.
 
+Lemma same_member_kept s s' g a b : layers_kept s s' -> same_member L s' g a b = same_member L s g a b.
+Proof. intros K; unfold same_member; now rewrite (same_class_kept s s' _ _ _ K). Qed.
+
 Lemma decision_of_kept s s' g x : layers_kept s s' -> decision_of L s' g x = decision_of L s g x.
 Proof.
   intros K; unfold decision_of; rewrite (chain_kept _ _ _ K).
@@ -537,6 +552,11 @@ Proof.
   apply through_keeps. now left.
 Qed.
 
+Lemma same_member_same s g a : same_member L s g a a = true.
+Proof.
+  unfold same_member. destruct (is_value L a); cbn; [apply same_class_same|apply value_eqb_refl].
+Qed.
+
 Lemma held_with_tasks s ts g f : held L (with_tasks s ts) g f = held L s g f.
 Proof. unfold held. now rewrite (chain_groups (with_tasks s ts) s g eq_refl). Qed.
 
@@ -571,10 +591,10 @@ Proof.
 Qed.
 
 (* A task a state holds, it holds. *)
-Lemma holds_task_in s u : In u (tasks s) -> holds_task s u.
+Lemma holds_task_in s u : In u (tasks s) -> holds_task L s u.
 Proof.
   intros Hu. unfold holds_task, holds_task_here. destruct (joined_by u) as [[a b]|] eqn:J.
-  - right. exists u, a, b. split; [exact Hu|]. split; [exact J|]. split; [reflexivity|]. now rewrite !same_class_same.
+  - right. exists u, a, b. split; [exact Hu|]. split; [exact J|]. split; [reflexivity|]. now rewrite !same_member_same.
   - exists u. split; [exact Hu|]. repeat split; intros x Hx; exact Hx.
 Qed.
 
