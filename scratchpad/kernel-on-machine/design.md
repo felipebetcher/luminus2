@@ -3698,6 +3698,53 @@ definitions standing today that it took out of the two rows:
    be that type as soon as it is found (`forms/operators.rs`,
    `typed_as`), in the comparison and in arithmetic alike.
 
+At edc234c8 the two rows hold 120 and 109 definitions, 181 of them
+standing today. What is left, by the same two logs, the largest first:
+
+- **A hole whose scope holds a binding's value** (42). A pair solves a
+  hole `?h` with a value that mentions another hole `?m`; `?m`'s scope
+  holds, at the place of a binding `x = e;` or `p: P = _;`, that
+  binding's value, which is no variable, so `?m`'s mention cannot be
+  written and the pair waits on `?m` for good (`rename.rs`, `hole_met`,
+  `scope_kept`). The place is one `?h`'s inversion leaves out, as it holds
+  the same binding there; mapping a place that holds the value of a
+  place the inversion leaves out to that place writes the mention. In
+  four lines: `same: k == k = _; congruence(function (n) { plus(m, n) },
+  same)` sticks, and stands with no binding.
+- **The decisions of a decided hole other than arithmetic** (74). Today
+  proves the hole with a decider of its goal's head (decided equality
+  23, `Valid` 9, `Full` 9, `Filled` 4, `Plain` 4, `Objective` 1), the
+  rules the library states of a head (5), cases (5), a disjunction (4),
+  one constructor (4), arithmetic under those (5) or a contradiction (1).
+  The core's `Decide` reads only goals of decided arithmetic and leaves
+  the rest to no stage, so these show here and not as "a goal not
+  decided where the other decisions are not written".
+- **A hole the core makes where today makes none** (21): a some-type
+  (`Vector(Single)`, 9), `_` in a signature or in the result written for
+  a binding (8), and the type of a constructor whose parameters a
+  later operand fixes (4). Each is a form, read as a call that leaves
+  binders out.
+- **A pair met by `fits` waits on a hole at a covariant head** (16).
+  `?T` fits `function (x: ?A) -> ?B` waits until `?B` is told, since its
+  most general solution follows what `?B` is (`rename.rs`,
+  `widened_at`). Where `?T` is the type of a lambda, the lambda waits on
+  `?T` and `?B` on the lambda's body. The most general solution that
+  waits on nothing is a new hole for the result, required to fit `?B`.
+- **A default required in a trial** (8, `order_of_natural` and the like):
+  the default is a closure the renamer does not write (a mention under
+  an instance, a `match` whose scrutinee leaves other equations), and
+  the trial that requires it is given up with nothing said, so the
+  binder shows as left open.
+- **A stage after unification** (10): a hypothesis in scope (3), the
+  table of instances for a `_` (3), a type of one value (2), the
+  propositions that hold a hole (1), an inversion of a `match` (1).
+- **Two calls of one definition taken apart at last** (3): the language's
+  last step for two stuck calls with erased holes
+  (`language/syntax.md`, Unification), not written.
+- **The rule for `Unify` waits inside its own comparison** (7): the pair
+  is two calls of different definitions, or of one, each stuck on holes
+  of arithmetic, in the rationals and the memory model.
+
 ## The order of the work
 
 Each step is judged by the blocks it lets the checker read, against the
