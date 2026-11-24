@@ -215,9 +215,12 @@ Definition covered_by_run_b (run : list state) (gk : list item) (s : state) : it
 
 (* ------------------------------------------------------------ what a state may be assumed *)
 
-(* The names a statement over every group reads: each group's, and a name
-   of no group, whose chain is Root's. *)
-Definition names_read (s : state) : list (list nat) := [] :: map gid (groups s).
+(* The names a statement over every name reads: [], each group's, and
+   one name of no group, longer than any group's. Every other name of no
+   group reads what that one reads: its chain is itself, which holds
+   nothing, then the same names. *)
+Definition name_of_none (s : state) : list nat := repeat 0 (S (list_max (map (@length nat) (map gid (groups s))))).
+Definition names_read (s : state) : list (list nat) := [] :: name_of_none s :: map gid (groups s).
 
 (* `clash_free`: the values a view's layers hold of a fact have an upper
    bound. The bound tried is their join (`view_join`), and each of them,
@@ -233,15 +236,15 @@ Definition clash_free_b (s : state) : bool :=
       (flat_map (fun x => map fst (layer_facts s x)) (chain s g)))
     (names_read s).
 
-(* No conflict mark a read can see: a group keeps none of a fact, nor of a
-   class that holds a hole, which its own chain reads. *)
+(* No conflict mark a read can see: no view keeps one of a fact, nor of a
+   class that holds a hole, by that view's classes. *)
 Definition unmarked_b (s : state) : bool :=
-  forallb (fun h => forallb (fun e => match snd e with
+  forallb (fun g => forallb (fun e => match snd e with
                                       | Some (OfFact _) => false
                                       | Some (OfValue v) => negb (existsb (fun u => match shape_of L u with IsHole _ => true | _ => false end)
-                                                                          (class_of s (gid h) v))
+                                                                          (class_of s g v))
                                       | None => true
-                                      end) (met_here h)) (groups s).
+                                      end) (entries_around s g)) (names_read s).
 Definition quiet_b (s : state) : bool := unmarked_b s && clash_free_b s.
 
 (* `one_head_each`: a class of a hole no equality names holds no value. *)
@@ -304,18 +307,14 @@ Definition views_alike_b (s1 s2 : state) (g : list nat) : bool :=
   forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x)) made_holes &&
   forallb (fun a => Bool.eqb (posted_around s1 g (Performed a)) (posted_around s2 g (Performed a))) acts.
 
-(* `aside_alike`, down [n] trials set aside one in another; past them, the
-   same. *)
-Fixpoint aside_alike_b (n : nat) (a b : set_aside) : bool :=
-  match n with
-  | 0 => same a b
-  | S m => match a, b with
-           | Aside x (Saved ts gs ws cs xs), Aside y (Saved ts' gs' ws' cs' xs') =>
-               same_path x y && matched same ts ts' && matched same gs gs' && matched same ws ws' && matched same cs cs' &&
-               matched (aside_alike_b m) xs xs'
-           end
+(* `aside_alike`, by the trials set aside one in another, every one of
+   them. *)
+Fixpoint aside_alike_b (a b : set_aside) {struct a} : bool :=
+  match a, b with
+  | Aside x (Saved ts gs ws cs xs), Aside y (Saved ts' gs' ws' cs' xs') =>
+      same_path x y && matched same ts ts' && matched same gs gs' && matched same ws ws' && matched same cs cs' &&
+      matched aside_alike_b xs xs'
   end.
-Definition aside_depth : nat := 8.
 (* Each conflict of [a] alike one of [b]: what met, and its sources as a
    set. *)
 Definition conflicts_alike_b (a b : list conflict) : bool :=
@@ -330,7 +329,7 @@ Definition alike_b (s1 s2 : state) : bool :=
   same_list (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
             (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) &&
   same_list (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) &&
-  matched (aside_alike_b aside_depth) (aside s1) (aside s2) && matched same (verdicts s1) (verdicts s2) &&
+  matched aside_alike_b (aside s1) (aside s2) && matched same (verdicts s1) (verdicts s2) &&
   conflicts_alike_b (conflicts s1) (conflicts s2) && conflicts_alike_b (conflicts s2) (conflicts s1) &&
   same (faulted s1) (faulted s2) && same (mode_of s1) (mode_of s2).
 
