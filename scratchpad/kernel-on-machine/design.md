@@ -2935,11 +2935,8 @@ the source leaves out at a type.
   paths. A record is a `type` of one constructor and no index, applied
   to its parameters: a projection reads its fields, where the fields of
   any other `type` need a `match`. Each record is met once on a path, so
-  one that holds itself ends. How many fields it has is read off its
-  type (`record_fields`, the binders of a tuple type); `fielded` reads
-  what a value written in the source has, and refuses on a variable
-  whose type computes to a record under a refinement (`0 < a` where the
-  branch says `a` is `.Successor(a1)`).
+  one that holds itself ends. Which fields it has is the checker's
+  (`fielded`), as for the field step.
 - **Each is a trial** that holds to the end of its frame
   (`holds_to_end`): the checker checks the candidate at the hole's type,
   which unifies the holes the type holds, and the hole is told it. A
@@ -3354,7 +3351,23 @@ typing, interned, beside the uses node of each count.
      is now refused by the count: the core writes no meeting at the end of
      a block, through which today's token leaves it.
 4. The core's faults placed at their nodes, through the count of a hole.
-5. `fielded` (gap 3).
+   Done (bea90a28): a site of the count is a term or a node
+   (`uses.rs`, `Site`), and the count of a hole places the sites of the
+   term written there at its node (`placed_uses`), so a fault found where
+   a scope closes names the node of the use: twelve definitions of
+   `usage/` refused where today refuses them, none moved worse. Left:
+   - A fault at a binder (a path never used, LUS4001) is placed at the
+     node of the rule that binds it; today places it where its rule says
+     (the result's type of a function, the name of a binding), which the
+     core's binders do not name.
+   - A fault of the typing about a mention (LUS4028) names the variable's
+     term, placed at the function's node: the typing of a hole answers
+     the typing of the term written there, so no hole places a mention.
+5. `fielded`: a constructor of no binder builds a record of no field
+   (`constructor_binders`), where `fielded` refused it as malformed; the
+   rule of a statement that opens a value reads that in place of a case of
+   its own, and the hypotheses in scope count a record's fields through
+   `fielded`. No row moved, no difference between orders.
 
 ### What today refuses and the core stands on
 
