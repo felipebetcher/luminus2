@@ -74,10 +74,12 @@ nothing.
   `.dereference`, `.pointer`) waits on the search for tokens and is
   counted apart.
 - **A form chosen by the role of the head of a type** (`forms/roles.rs`)
-  reads that head with `Final` through the checker's reading of what it
-  is to the form (`number_type_at`, `compared_at`, `is_sort_at`), and
-  writes the member that plays the role there: a number. Where nothing
-  tells the type, its default is an action of the last stage
+  makes the holes of its parts, then reads that head with `Final`
+  through the checker's one reading of what it plays (`played_at`), and
+  writes the member that plays the role there: a number, a fraction, a
+  list, `[e; n]`. A binder of that member the form does not give is left
+  out, found by unification from the type expected. Where nothing tells
+  the type of a number, its default is an action of the last stage
   (`DefaultTerm`).
 - **An operator and a comparison** (`forms/operators.rs`) read the head of
   the type of their operands the same way, and write the member the field

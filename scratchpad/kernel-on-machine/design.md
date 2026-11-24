@@ -788,7 +788,7 @@ spine is flexible.
       `DefaultTerm`, took the definitions today stands and the core
       refuses from 213 to 311, the stuck ones from 23 to 126. A reader
       of a type hole's head (a form that reads the type expected,
-      `is_sort_at`) waits on the sort's hole until the last stage, though
+      `played_at`) waits on the sort's hole until the last stage, though
       its head is known: a sort.
     - **What it needs: an open class in the checker's values**, as a kind
       waits in `Head::KindHole`: a sort whose class waits on a hole of
@@ -1504,6 +1504,30 @@ The mechanism, one for every form above:
   Where the head plays nothing the form reads, it writes the term of the
   form as written and the checker refuses it, so a fault is the
   checker's (a list at a `Natural` is LUS2001 there).
+- **Found bringing it in.**
+  - A list's value is made of `Prepend` read at the instance of the
+    mention of its former `List`. The checker wrote a mention back only
+    at a site that names the same member, so a solution holding such a
+    list was counted apart ("a mention under a mention that writes no
+    site", 46 definitions). A block's members share its levels and the
+    evaluation of a mention at a site reads only the site, so the fix
+    writes any member of the block there
+    (`explore/forms-roles-sites`). It does not land yet: it lets three
+    definitions of the library (`decide_integer_equal`,
+    `decide_order_of_natural`, `decide_less_or_equal` of
+    `rationals.lus`) reach a hole settled at one of two values that
+    convert, which differs between orders. The class a hole settles in
+    holds only the equations posted, and `Unify` that reads through a
+    hole already told compares its value and posts no equation of the
+    hole: the class holds one value in one order and the other in
+    another.
+  - A `T` where a `Content(T)` is expected is its `.Initialized`, and a
+    `List(T)` where a `List(Content(T))` is, `contents(items)`
+    (`language/memory.md`): a reading by the role of the head of the type
+    expected too, but at the fit of any node, a name or a call as much
+    as a literal, so no form writes it. Definitions a form lets through
+    now stop there with `Mismatch` (`Access(at, v)`, `Access(at, [1, 2,
+    3])`).
 - **Where nothing tells the type**, a form whose language gives a default
   (a number, an operator of arithmetic, a comparison) posts it as an
   item of the last stage (`DefaultTerm`), decided at a barrier. A list
