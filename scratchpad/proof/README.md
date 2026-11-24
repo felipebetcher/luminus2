@@ -1,113 +1,271 @@
 # The least engine that meets the criteria
 
-The engine is two files. `Design.v` gives its surface: one store,
-question -> answer, and rules the engine runs without looking inside,
-with the verbs, questions, puts and declarations a rule's author writes
-against, and a relational semantics of running them. `Machine.v` is the
-engine as it runs, and the reference an implementation follows: where
-its verdict differs from `Design.v`'s relations, its header says where
-and why, and it is the design. The other files prove what the design
-does, and that it is the least design that meets the criteria below,
-with Rocq 9.2 in the opam switch `luminus-model` and only its standard
-library. `Assumptions.v` prints what each theorem rests on.
+The engine is one model, `Engine.v`. Its `steps : state -> list state`
+gives every state the engine may step to; "s steps to s'" is
+`In s' (steps s)`. The theorems are stated over it, the search runs it
+by extraction, and the Rust follows it. It is written to the design of
+`../kernel-on-machine/engine-interface.md`, from `Machine.v`'s
+machine.
 
-The theorems of this directory are over `Design.v`'s relations; which
-of them hold of the machine as they stand, which are restated for it,
-and which go, is "The root's theorems over the machine" below. The
-order theorems over the machine are in `rules/` ("The machine" below).
-Files in the directories below that are not about the machine stand on
-the design as it was at `aae3a179` until they are ported.
+- `Engine.v`: the model. The rule's verbs (`prog`), what a language
+  gives (`language`) and promises (`laws`), the state, and `steps`.
+- `EngineStatements.v`: what the model must be proved to do, by layer,
+  each a `Definition … : Prop`. None is proved and none is admitted;
+  each becomes `Theorem name : name.` once it is.
+- `Necessity.v`: what breaks where a part is taken out, over small
+  models of their own, stated the same way.
+- The small models that stand as they are: `Monotone.v`, `Wakes.v`,
+  `Joins.v`, `Waiting.v`, `Laws.v`, `Declares.v`, `Parts.v`,
+  `Records.v`, `Cutoff.v`, `Persist.v`, `Lower.v`, `DCost.v`,
+  `Canonical.v`, and `terms/`, `disk/`.
+- `Design.v`, `Machine.v` and every file over them go once `Engine.v`
+  proves what they did ("The files that go", below).
 
-`Model.v` is not the design. It is kept because `rules/` imports it.
+All with Rocq 9.2 in the opam switch `luminus-model` and its standard
+library. The three new files build in under a second together; the model
+extracts to OCaml as it stands.
 
-## The design in three sentences
+## The engine in three sentences
 
-- Work propagates without choosing: a rule reads only what is final or
-  what only grows, a read that cannot answer yet waits, and a tell stands
-  only on a fact made inside the innermost frame.
-- A choice is made only where nothing else can move, in an order the
-  text fixes: the least stage, then the earliest place.
-- A block's facts leave when its try is kept, and do not change after.
+- Propagation needs no order: a rule only tells, and reads only by a
+  threshold that stays true as the store grows, or waits in place.
+- A decision reads an absence, and is taken only at a barrier, one at a
+  time: the least choice (stage, place, then the order by structure)
+  opens its trial; else what is read whole is frozen; else the least
+  settled read of an open hole answers "not proved"; else the stuck
+  groups at the least place are refused, at once.
+- A failed definition runs again in an explanation, which keeps every
+  conflict with its sources; the error is a root at the least place.
 
-## The design in numbers
+## The engine in numbers
 
 | What | Count |
 |---|---|
-| verbs (`prog`, besides `Ret`) | 5: `Ask`, `Tell`, `Check`, `Put`, `Attempt`; `Tell` and `Check` give their rule no result |
-| questions (`question`) | 9 |
-| of which readings | 7: `AtLeast`, `Final`, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`; the four of the scope read the rule's own view |
-| of which not readings | 2: `Ruled q uses` (a rule answers it, on the view of the variables it names), `NewCell kind` (makes a hole or a name) |
-| puts (`put`) | 4: `Bind`, `Define`, `Refine`, `Context` |
-| what a question declares (`declared`) | 5: `law_of`, `join_of`, `passes`, `assumed`, `stage` |
-| what a fact declares | 2: its join (`improve`) and its final answers (`final`) |
-| what the terms give the engine | 1: the cells a value mentions (`cells_of`) |
-| kinds of fact | 2: `Owned` by a block, or `Made`, a hole's filling; a name tells nothing |
-| outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`, `Conflict` with what was refused, the value and the place), which no rule sees; an attempt sees a conflict as one fixed refusal |
-| the engine's reasons for refusing | 6 |
-| parts of the state (`state`) | 7: facts, the place, scope, contexts in force, questions open, checks kept, the mark where the innermost frame began |
-| what a kept check holds (`pending`) | 8: its question, the variables it names, the answer told, the fact it waits on (none where it is ready to be chosen), its scope, its contexts, the questions open, its place |
+| verbs (`prog`) | 16 with `Ret`: tell 3 (`Tell`, `TellFact`, `Decide`); read by threshold 4 (`AtLeast`, `FinalValue`, `HeadOf`, `Bound`) and `Ask`; `Require`, `Post`, `Attempt`, `MakeHole`, `MakeDecided`; at a barrier 2 (`SettledValue`, `WholeValue`) |
+| what a language gives (`language`) | 18: `shape_of`, `rebuild`, `of_hole`; each fact's `join`, `is_final`, `whole`, `owner`; each question's `rule`, `answer_join`, `assumption`, and `block_question`; each action's `perform`, `stage`, `place_of_action`, `holds_to_end`; `equation`; the orders by structure `value_before`, `action_before` |
+| shapes of a value | 4: a hole, a head over parts, `Other`, `Waits` |
+| kinds of hole | 2: a hole a maker describes (open or decided, by type), a part of an imitation |
+| kinds of group | 6: Root, a block's work, its try, an attempt, a choice's trial, a round |
+| parts of the state | 9: tasks, groups, attempts waiting, choices not taken, what trials set aside, verdicts, conflicts (the explanation's), a fault, the mode |
+| faults of the rules | 3: `FedBack`, `TwoHeads`, `Twice` |
 
 ## Each part, and how far it is forced
+
+The criteria are the root's (`../../README.md`, `../../CLAUDE.md`) and
+four the redesign is held to:
+- **determinism by the interface**: the same verdict and the same
+  frozen terms in every order, because a rule can write nothing else,
+  not by convention;
+- **a simple interface** for whoever writes a language;
+- **runtime performance first**;
+- **one model**: what is proved is what runs.
 
 The status says how far a part is forced:
 - **over every design**: every system that meets the criterion has it;
 - **relative**: forced relative to the grain of an operation and the
-  capabilities rules are written against (see "How far least holds");
-- **cost only**: written from the rest, and kept because it costs less;
+  capabilities rules are written against ("How far least holds");
+- **cost only**: written from the rest, kept because it costs less;
 - **not forced**: no criterion needs it.
 
-Theorems marked "abstract" are proved over a small model of their own,
-not over `Design.v`. They state what any system must do, so they hold of
-the design too.
+A part is minimal where taking it out breaks a criterion: the theorem
+column names what breaks, and the statement it rests on. A name in
+`EngineStatements.v` or `Necessity.v` is stated, not proved; "argued"
+means no statement yet. Theorems marked "abstract" are over a small
+model of their own; they state what any system must do, so they hold of
+the engine too.
 
-| Part | Criterion | Status | Theorem (file) |
-|---|---|---|---|
-| the verbs, readings and puts serve every behaviour of a rule | every case can be written | relative | `every_behaviour_is_a_program` (DHeadline), `every_keeping_change_is_made` (DNet) |
-| a run changes the store only by improving facts and making cells | no invalid state | relative | `runs_keep` (DNet), `grows` (DCore) |
-| the six parts of the state | every case can be written | over every design | `state_is_forced`, `readings_separate_store` (DForced) |
-| the readings decide everything | coverage | over every design | `readings_decide` (DCoverage) |
-| each reading, the tell and `NewCell` | every case can be written | relative | `needed_look`, `needed_tell`, `needed_new_cell` (DNeeded) |
-| a cell is named by the questions open where it was made and its place among the innermost rule's cells; a kept check runs again in the questions open when it was kept | the same store in every order of waking and on every thread, with no renaming; two askers share no hole | over every design | `identity_is_what_made_it`, `woken_cells_are_named_by_their_maker`, `top_level_cells_alias`, `counting_is_not_schedule_free` (conduct/); `threads_name_cells_alike` (catalogue/); `cell_name`, `maker`, `at_open` in Design.v |
-| hole and name are one kind of cell; what may be filled is a fact told when the cell is made | a refusal is not overturned; no endless wait | over every design | `one_cell_cannot`, `told_at_making_can` (terms/Own.v) |
-| what a run throws away has settled: a refused attempt or question, and a round run again, keep no check that still waits; otherwise the outcome is that wait | no refusal is taken over a check given `Ok 0` while it waited | over every design | `run_attempt_unsettled`, `asked_ruled_unsettled`, `rounds_unsettled` in Design.v; `attempt_settles_its_own` (catalogue/) |
-| `AtLeast` beside `Final` | a fact that improves is read before it is final | relative | `at_least_is_needed`, `at_least_sees_it`, `only_final_gives_values` (DExact) |
-| each put | what is put holds for an extent | relative | `each_put_is_the_one` (DNeeded), `puts_exact` (DPuts), `extent` (DCore) |
-| a failed try is taken back | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) |
-| a fact's join has the one law "a then b = b then a" | order of telling changes nothing | over every design (abstract) | `order_free_iff`, `told_twice_iff` (Joins) |
-| a fact is read only as "at least v" or by its final answer; a wait no rule sees | checks are monotone by construction | relative (abstract) | `need_is_monotone`, `seeing_absence_breaks_it`, `at_least_is_monotone`, `now_breaks_it` (Monotone) |
-| "is the fact told yet?" is no reading | the same | not a part: a "no" is not final; `Ruled`, answered once, does a thing once | `seeing_absence_breaks_it` (Monotone) |
-| each kept check: its question, its fact, that it has not run | wait in place of doing again | over every design (abstract) | `waiting_is_forced`, `waiting_is_in_place` (Waiting) |
-| a check runs again as the fact it read improves | order of telling changes nothing | relative (abstract) | `woken_once_depends_on_order`, `monotone_check_order_free` (Waiting) |
-| waking in any order, also where attempts hold checks back | order of waking changes nothing | relative (checks monotone; abstract) | `every_order_ends_alike`, `held_back_ends_alike`, `the_end_is_least` (Wakes) |
-| that waking ends | a run ends | assumption on each fact's join | `every_order_ends` (Wakes) |
-| refusals met in waking join by union | the refusal reported is the same in every order | relative | `worse` in Design.v, with `every_order_ends_alike` |
-| an attempt sets aside the checks kept before it, and settles before it is kept | an attempt answers for its own work: no refusal of its checks reaches another block | relative | `run_attempt_unsettled` in Design.v; `attempt_settles_its_own` (catalogue/) |
-| `assumed`, and rounds until nothing changes | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) |
-| law `One`: the most precise rule | a narrower rule decides, in no order | relative (abstract) | `one_is_order_free`, `one_never_ambiguous`, `every_cannot_override` (Laws) |
-| law `Every`: a veto as a check; contributions checked with the unit, then asked and joined | features add to one question | relative (abstract) | `every_is_order_free`, `one_refuses_contributions` (Laws); rules/Listing.v `outcomes_order_free` |
-| `passes`: a check of every answer, by the question | an extension cannot break what a question promises | relative (abstract) | `answered_holds`, `answered_is_forced` (Declares) |
-| `otherwise` | none | **not forced**: a rule that names anything, or the join's unit | `otherwise_is_a_rule` (Declares) |
-| per part handed back: its question and its puts | a rider reads what typing asked, with no second copy | over every design (abstract) | `every_part_is_handed`, `question_is_forced`, `puts_are_forced` (Parts) |
-| per part: its answer, its entry, its scope | none | not kept: derived, and a whole scope is wrong under reuse | `answer_is_derived`, `scope_is_derived`, `absolute_scope_is_wrong` (Parts) |
-| what was told while an answer was found | a rider reads what was told | over every design (abstract) | `told_is_forced` (Parts) |
-| a bound no rule receives | a limit only refuses | relative | `budget_only_refuses`, `caught_bound_changes_an_answer` (DBounds) |
-| the record: what each read found, by value | an answer given again is the one computed, and every answer that can be is | over every design (abstract) | `record_is_forced` (Records), `handle_is_not_a_read` (Persist), `reuse_is_sound` (DReuse) |
-| the record: for each question asked, its key and what it gave (answer, tells, cells) | early cutoff | over every design (abstract) | `cutoff_is_forced`, `absorbing_implies_cutoff`, `cutoff_reuses_more`, `chain_space` (Cutoff); `answer_and_change_suffice`, `answer_alone_is_not_enough` (DEffects) |
-| the key: kind, canonical form, types of the variables used | the same shape is found wherever it stands, in any run | over every design (abstract) | `key_is_forced`, `run_numbering_is_excluded` (Persist); `found_wherever_it_stands`, `translated_back`, `positions_miss_it` (Canonical) |
-| which records are kept | cost | a policy: changes no answer | `keeping_is_a_policy` (Persist) |
-| a tell writes one entry; taking back costs what was written | cost | relative | `tell_writes_one`, `undo_takes_back_what_was_written` (DWork) |
-| a question asked again is answered once, by its record: what it read as it was, what it told untold or already told that value | a made-once thing is made once, and `run` keeps no memory | proved over the design for a rule that asks questions whose rules meet the same conditions: no check kept, no hole made, no read of what the run tells, and a guard that reads nothing the run tells; argued for checks kept and settled within the run, and for holes | `answered_once`, `answered_once_asking` (DOnce); `memory_asks_again` (DReuse) |
-| a check reads each item once; the key reads each variable used; cutoff finds each inner answer once | cost | over every design (lower bound) | `check_reads_every_item` (Lower); `key_reads_every_used_variable`, `cutoff_finds_every_inner_answer` (DCost) |
-| `Depth` | every case can be written | relative: a question does not know where it stands, so no chain of questions can count its asker's variables, and a program is a finite tree | argued (the chain that counted by absolute levels is gone with them) |
-| `Attempt` | a language that searches can back out of a conflict | relative: the one place a conflict is seen; a question passes it through | `run_attempt_conflict` in Design.v; the case of two alternatives over a block's hole (#1038, catalogue) |
-| nothing about one feature | nothing is about one feature | no part: a feature is new questions and rules | `every_behaviour_is_a_program` (DHeadline) |
+| Part | Criterion | Status | What breaks without it (file) | Cost (file) |
+|---|---|---|---|---|
+| the verbs serve every behaviour of a rule | every case can be written | relative | `every_behaviour_is_a_program` (DHeadline), `needed_look`, `needed_tell` (DNeeded): to restate over `steps` | |
+| a read answers or waits in place; none sees an absence outside a barrier | determinism by the interface | over every design (abstract) | `seeing_absence_breaks_it`, `now_breaks_it` (Monotone); over the engine `reads_are_thresholds`, `barrier_reads_wait_for_a_barrier` | |
+| `AtLeast` beside `FinalValue` | a fact that improves is read before it is final | relative | `at_least_is_needed`, `only_final_gives_values` (DExact): to restate | |
+| `HeadOf` answers the hole's own imitation at its class's head | determinism by the interface | over every design (abstract): a read of a value told first follows the order | `told_first_follows_the_order` (Necessity); over the engine `head_is_the_imitation` | one lookup of the class's root and the imitation, which `HeadOf` makes once per hole and head |
+| the tell imitates: a hole told a head is bound to its imitation, and the value taken apart against it in the same step | a class settles at one value in every order; runtime performance | relative: settling reads a class through its imitation; cost: one equation per value | `every_head_is_imitated`, `settled_through_the_imitation` (EngineStatements); `through_the_imitation_closes_like_pairs` (Necessity) | `one_equation_per_value_is_least` (Necessity): n values take n equations through the imitation, n(n-1)/2 as pairs |
+| a hole named by its block and its description; a part by (hole, head, index) | the same names in every order; makers meet at one hole | over every design for the first; cost only for the description against naming by run | `identity_is_what_made_it` (conduct); the description: 1,861 solutions to 387 (`design.md`, entry 5) | |
+| a decided hole is a type (`decided`), bound only by `Decide`, read only by `Bound` | determinism by the interface | relative | argued: a read of an undecided hole's binding cannot be written; `Twice` is left for a second decision (the search's D1 to D8) | |
+| four shapes; only `HeadOver` is taken apart | every case can be written: conversion with computation stays the language's | relative | argued (`engine-interface.md` §2): taking apart a call stuck on a variable chooses an equality no conversion chose; a value that waits, read as it stands, follows the order | 1.8% of the reads by head wait for a barrier, where a wider `Other` makes it 9% |
+| one head to a class; `TwoHeads` ends the run | determinism by the interface | over every design (abstract) | `told_first_follows_the_order` (Necessity): with two heads, which one a read sees follows the order | |
+| a fact's lattice: a join in no order | the order of telling changes nothing | over every design (abstract) | `order_free_iff`, `told_twice_iff` (Joins) | |
+| a fact read whole, frozen at a barrier; `FedBack` | a set many rules add to is read once complete | relative | `frozen_stays` (EngineStatements); `freeze_before_a_choice_moves_it` (Necessity) | |
+| an order only among choices: stage, place, then structure | determinism by the interface | over every design (abstract) | `ties_need_an_order`, `least_is_order_free`, `creation_follows_the_schedule` (Necessity) | about one node walked per tie (`engine-interface.md` §4) |
+| one decision per barrier | every program the theory allows; determinism | over every design (abstract) | `two_at_once_conflict` (Necessity): two defaults of one hole taken at once refuse a program every order of one at a time answers | one barrier per choice and per freeze |
+| the barrier's order: choice, then freeze, then "not proved", then stuck | determinism | relative | `freeze_before_a_choice_moves_it` (Necessity); "not proved" after the freeze: argued (the readers a freeze lets go on may fill the hole) | |
+| the stuck groups at the least place refused at once | determinism | not forced against one at a time in a total order of groups; kept because it needs no such order | argued | |
+| a choice's trial, opened by the engine, holding its frame | a language that searches can back out; the frame's work is not done twice | relative | `trial_holds_its_frame`, `trial_given_back_or_kept`, `trial_ends_alike` (EngineStatements); `undo_restores` (DCore) | `restoring_writes_every_change` (Lower) |
+| a trial held to the end of its frame (`holds_to_end`) | every program: a candidate whose later choice fails gives way to the next | relative | `holds_to_end_is_needed` (Necessity); `holds_to_end_kept_last` (EngineStatements) | |
+| `Attempt` | a language that searches can back out of a conflict | relative | `run_attempt_conflict` (Design.v): to restate | |
+| a round for a question that assumes something of itself | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) | |
+| a task waits in place: it is its continuation | wait in place of doing again | over every design (abstract) | `waiting_is_forced`, `waiting_is_in_place` (Waiting) | |
+| tasks run in any order, with no order of runs | determinism; runtime performance (no sorted list of tasks) | relative (abstract) | `every_order_ends_alike`, `held_back_ends_alike` (Wakes); over the engine `propagation_diamond`, `propagation_ends_alike` | today a comparison of places at each task written, gone |
+| an action posted runs once in its group and in each inside | an action does its work once | relative | argued; the search's A1 to A5, E2 | |
+| a conflict fails its attempt, which takes back what it did | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) | |
+| the error from an explanation: the roots at the least place | determinism: the error is the program's, not the order's | over every design (abstract) | `told_first_follows_the_order` (Necessity): the first conflict a run meets follows the order; `blame_follows_the_order` (boundary); over the engine `roots_order_free`, `error_order_free`, `explanation_finds_the_conflict` | only a definition that fails pays: 4 bytes per binding and fact value |
+| a limit only refuses: the tell's depth (`tell_fuel`), `run`'s fuel | a limit only refuses | relative | `budget_only_refuses` (DBounds): to restate over `run` | |
+| the language's laws, checked by the net | determinism | assumption | `laws` in Engine.v ("What is assumed") | twice the joins, in the net only |
+| one `steps`: the relation, the evaluator, the reference | one model | a structure | the statements are over `steps`; the search extracts it | |
+| the record of an answer, the key, cutoff, the index of readers | an answer given again is the one computed; early cutoff | over every design (abstract) | `record_is_forced` (Records), `cutoff_is_forced`, `cutoff_reuses_more` (Cutoff), `key_is_forced` (Persist), `found_wherever_it_stands` (Canonical) | `check_reads_every_item` (Lower), `key_reads_every_used_variable`, `cutoff_finds_every_inner_answer` (DCost) |
+| which records are kept | cost | a policy | `keeping_is_a_policy` (Persist) | |
 
-What is out, and why:
-- overwriting or forgetting what was told, forgetting a cell, leaving in
-  force what was put: no run does it (`runs_keep`);
-- choosing at random, or going on from what is not final: a rule is a
-  deterministic function of what it was given, and it is given only what
-  is final.
+### The parts the redesign takes out
+
+| Part | Door (`engine-interface.md`) | What breaks with it, or why it is not forced (file) |
+|---|---|---|
+| `Leads`, `lead`: a hole read through the value told first | 1 | `told_first_follows_the_order` (Necessity) |
+| reading absence in the unifier: `ReadsAbsence`, `Absence`, `as_they_are` | 2 | `seeing_absence_breaks_it` (Monotone) |
+| `OrderOfRuns`, an order written by hand for every run | 3 | not forced: propagation reaches one state in every order (`propagation_ends_alike`), so only choices need an order (`ties_need_an_order`); and a hand order that leaves a field out was a measured cause of order bugs |
+| a number of creation read as an order | 4 | `creation_follows_the_schedule` (Necessity) |
+| a join told which value came first (`Join::join(old, new)`) | 5 | `order_free_iff` (Joins): a join ends alike in every order exactly where "a then b = b then a" |
+| a node read as it stands, branching on "a hole here" | 6 | `now_breaks_it` (Monotone) |
+| `stable`, `peek`, `any_filled`, and the fault `AnsweredBlocked` | 2 | not forced: a body that answers only from what it peeked told answers nothing while the first hole it found open is open (`no_answer_while_the_first_is_open`), so a read that waits in place on that hole answers alike at every store (`waiting_on_the_first_is_enough`, Necessity). `HeadOf` is that read: no bracket, no re-run, and an answer after an open peek cannot be written |
+| `Each`, every value of a class | | not forced: no user (`every_value` has none); it reads each value as told |
+| the roles of a question's code (`role_of`: `AnyFilled`, `Settled`, `AsItIs`, `Makes`, `Decides`) | | not forced: a verb for each, typed, where the code was read by a role |
+| the puts, the views, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`, `Ruled q uses` | | not forced: no user in any crate (`engine-interface.md`, open question 1) |
+| `NewCell`: holes named by place, and names | | not forced: holes are named by description; a name is the world's handle |
+| law `Every`: contributions and vetoes | | not forced: `Contribution` has no user |
+| `passes` (`Question::admits`) | | not forced: no question overrides it |
+| `otherwise` | | not forced: a rule that names anything (`otherwise_is_a_rule`, Declares) |
+| a task of a later stage opening its own trial | | not forced: the engine opens a choice's trial |
+| the log a block's try met, `said` | | not forced: no step reads it; the error comes from the explanation |
+| an equation's sides in the order of their words | 4 | the imitation first, else the order by structure: `told_first_follows_the_order`, `least_is_order_free` (Necessity) |
+
+## The statements, by layer, and which to prove
+
+Each is weighed by how hard it is, what it guards, and what the search
+already shows. "Prove" means a Rocq proof over `steps`; "search" means
+it stays a stated assumption, checked by the search on every program it
+runs, and named where a theorem uses it.
+
+**Layer 1: propagation.**
+
+| Statement | Hard | Guards | Search today | Choice |
+|---|---|---|---|---|
+| `reads_are_thresholds` | moderate: four reads, each over a lemma that `held` and `class_head` only rise | the base of every order theorem | alike machines step alike, on every state | prove |
+| `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | prove |
+| `frozen_stays` | easy: `fault_now` checks it after every step | what a barrier froze is what every order holds | the seven programs read whole | prove |
+| `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
+| `propagation_diamond` | hard: the cases of two tasks (rules/DiamondTasks.v) | determinism of propagation | local confluence on every pair it reaches | prove, porting DiamondTasks.v |
+| `propagation_ends_alike` | easy from the diamond and ending (Newman) | the same | | prove |
+
+**Layer 2: barriers.**
+
+| Statement | Hard | Guards | Search today | Choice |
+|---|---|---|---|---|
+| `decision_reads_the_stable_state` | easy from `alike_steps_alike` | a decision is a function of the stable state | | prove |
+| `decision_waits_for_no_one` | hard: the cases of a group's step against every other (rules/DiamondGroups.v) | the step of the induction over barriers | local confluence | prove, porting DiamondGroups.v |
+| `steps_diamond` | the union of the two above, and rounds (rules/DiamondRounds.v) | the same | | prove |
+| `every_order_ends_alike` | moderate from the diamond, by tiling (rules/Tiling.v, Closing.v) | the criterion itself | every program in every order | prove |
+| `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
+| `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
+| `every_head_is_imitated` | moderate: an invariant of `bound`'s four callers | settling through the imitation | every state, 735 of IMJ's 919 fail with the imitation off | prove |
+| `settled_through_the_imitation` | easy | the settled value of a class with a head | S1 to S3 | prove |
+| `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
+| `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
+
+**Layer 3: trials.**
+
+| Statement | Hard | Guards | Search today | Choice |
+|---|---|---|---|---|
+| `trial_holds_its_frame` | moderate | nothing is done twice; the trial decides for its frame | every state | prove |
+| `trial_given_back_or_kept` | moderate (`undo_restores` over the engine) | a failed try leaves nothing | every machine a set-aside trial gives back | prove |
+| `trial_ends_alike` | easy from layer 2 restricted to a trial | a search's answer is the program's | | prove |
+| `holds_to_end_kept_last` | trivial | the next candidate is tried | | prove |
+
+**Layer 4: the explanation.**
+
+| Statement | Hard | Guards | Search today | Choice |
+|---|---|---|---|---|
+| `explanation_is_the_run` | easy | the explanation explains this run | | prove |
+| `roots_order_free` | hard: what a decision after a conflict rests on, and reads that wait for ever on what met one | the error is the program's | nothing yet: `engine-interface.md` §10 asks the search first | search first, on two conflicts in two groups side by side, a conflict that rests on another, and one in a trial; then prove |
+| `error_order_free` | easy from `roots_order_free` | the same | | prove, once the above is |
+| `explanation_finds_the_conflict` | moderate to hard: the explanation can leave more groups stuck than the run | the explanation reports an error exactly where the run refuses | | search: stated assumption |
+
+**Necessity.v**, the small models: every statement there is small and is
+proved (`told_first_follows_the_order`, `least_is_order_free`,
+`creation_follows_the_schedule`, `no_answer_while_the_first_is_open`,
+`waiting_on_the_first_is_enough`, `two_at_once_conflict`,
+`ties_need_an_order`, `freeze_before_a_choice_moves_it`,
+`holds_to_end_is_needed`).
+
+The order to prove them: Necessity.v; the trivial and easy ones of each
+layer; `alike_steps_alike`; the two diamonds; `every_order_ends_alike`;
+the trials; the explanation once the search holds it.
+
+## What is assumed, and who makes it true
+
+| Assumption | Who makes it true | Where it is used |
+|---|---|---|
+| `shape_of` and `rebuild` agree: a value is the hole or the head over parts its shape says (`laws`) | the language's `Solution` | the tell, `HeadOf`, settling |
+| each fact's join idempotent, commutative, associative; nothing above a final value; a fact read whole joins from its least value and never refuses (`laws`) | the net checks the first two and the least value on the values it meets; the author promises the rest | layers 1 and 2 |
+| a question's join of answers commutative (`laws`) | the default join, or its author | rounds, `Require` |
+| the orders by structure strict and total (`laws`) | `#[derive(Identity)]`; the net checks no two data it orders are alike | the order of choices, settling a class of `Other` values |
+| each fact rises finitely often (`improves_finitely`), as `every_order_ends` assumes in Wakes.v; so does each round's answer (`rounds_rise_finitely`); a run reaches finitely many questions, actions and holes (`finitely_many`) | a feature's author; where it fails, the bound refuses | `every_order_ends` |
+| a rule is a function of what it was given | `prog` by construction: the engine sees only its verbs | every theorem over rules |
+| a rule's run reaches `SettledValue` and `WholeValue` only as an action | the Rust, by the `Acting` token; Engine.v lets any task wait on them, and a question's rule that does so is refused as stuck | layer 2 |
+
+## What Engine.v leaves out of Design.v and Machine.v, and why
+
+- **Design.v's relations** (`run` and the seven of DSimulate.v): one
+  model. A relation proved and a machine run were two models with no
+  theorem between them.
+- **The surface no crate uses** (the rows marked "no user" above): what
+  is not asked for does not exist, and every case of `steps` is a case
+  a proof pays for.
+- **Numbers as data.** Machine.v codes holes, facts, questions and
+  actions as `nat` with Cantor pairs (`hole_of`, `act_run`,
+  `part_name`). Engine.v types them (`hole`, `fact`, `action`, …), so a
+  part's name is a constructor and nothing decodes it. The search's
+  language maps its integers onto them.
+- **The roles of a question's code.** Each is a verb with its own type.
+- **Holes named by place** (`hole_of`, `NewCell`): a hole is named by
+  description, a part by its hole.
+- **`AtLeast` of a hole** (`hole_entails`, `compare_sides`): no reader;
+  a hole is read by its head.
+- **`Each`, `Handles`, `Took`, `taken_up`**: no user.
+- **The trial opener**: a choice is an action of a later stage; the
+  barrier opens its trial with the choice's run as its body.
+- **The log `said`, `steps`'s counter**: no step reads them.
+
+## What is left to write in Engine.v
+
+- `OneHoleTwoUnknowns`: a conflict that meets a hole made by two groups
+  side by side, each of which told it (the search's M6). Its fault is
+  in the design, not in Engine.v yet.
+- The search's programs run on Engine.v: `search/lang.ml` onto the typed
+  data, then every program of holes, the catalogue and the seven read
+  whole, each in every order, before any proof starts.
+- A block given as having left (`conductor`'s `answered` in Machine.v),
+  where the memory needs it.
+
+## The files that go
+
+Each goes once `Engine.v` proves what it did, by the statement named in
+the tables above:
+- `Design.v`, `Model.v`, `Machine.v`, `Observations.v`, `Assumptions.v`;
+- every `D*.v` but `DCost.v`, which is a small model and stays;
+- `rules/` and `machine/`, Machine.v's proofs and checks;
+- `search/Extract.v`, to extract `Engine.v` in its place;
+- `conduct/`, `catalogue/`, `boundary/` and `cost/` where a file
+  imports `Design.v`: each is ported to `Engine.v` or goes with it.
+
+## How far "least" holds
+
+- **Over every design.** The state, the record per answer, the key, what
+  waiting keeps, the join's law, and what a rider must be given. These
+  are minimal-realization arguments (Myhill and Nerode): two histories
+  that some later step tells apart must leave any system in two states.
+- **Relative.** The verbs, the reads and what a language gives are
+  least relative to two things:
+  - the grain of an operation: one tell or one read;
+  - the capabilities rules must have: an answer a listing dispatches to
+    the most precise rule (Laws.v), and a search that backs out.
+
+  At a coarser grain one operation could do everything. Against another
+  set of capabilities, the design would be another language.
+
+## Design.v and Machine.v, until Engine.v replaces them
+
+What follows is the record of the two old models, and of the theorems
+proved over them, which `Engine.v` is to prove again.
 
 ### Rows proved in the other parts of the proof
 
@@ -155,230 +313,7 @@ reuse and attempt proofs are instances of (`simulate`). `DCore.v` holds
 what a run does to the state (`extent`, `grows`, `undo_restores`,
 `told_stays_told`).
 
-## What is assumed, and who makes it true
-
-| Assumption | Who makes it true | Where it is used |
-|---|---|---|
-| A rule is a deterministic function of what it was given; the engine sees only its interactions | the engine, by construction | every theorem over rules |
-| A rule depends on what its guard sees only through the values (`rule_ext`) | the engine: it computes the guard and hands the rule its values | `simulate` and what rests on it |
-| Each fact's join is idempotent and commutative (`join_laws`) | the engine can check both on the values it meets | `order_free_iff`, `every_order_ends_alike`, `held_back_ends_alike` |
-| Each fact's join is associative as a partial operation (`join_laws`); with the two above it is the least upper bound of an order, and refuses only where no bound exists (`improve_least`, `conflict_stays`, DCore.v) | a feature's author | `reading_later`, `tell_later` (DPersists.v) |
-| Two answers each at least the other are one | a feature's author | `readings_separate_store` |
-| Each fact improves finitely often in a run | a feature's author; where it fails, the budget stops the run | `every_order_ends` |
-| `join_of b unit = Some b` for a question under `Every` with contributions | the question's author | the check with the unit before contributions are asked |
-| A rule's continuation depends only on what is final | the engine: no rule sees a wait or a bound, and a fact is read only by `AtLeast` or `Final`. A language that searches leaves the way it took as its question's answer (rules/Trying.v) | `need_is_monotone`, `at_least_is_monotone`, waking in any order |
-| A fact's join takes nothing above a final answer (`final_is_kept`) | the engine can check it when it joins a final answer | `final_is_frozen` |
-| A fact more than one block tells has a join that never refuses (a union); a disagreement in it is a question asked of its final value | the language's build, from what each feature declares (#1036: external symbols, shapes and admitted blocks are such) | that a conflict an attempt catches is a function of what is final |
-| Named facts are told by their owner, or are shared with a join that never refuses (`never_refuses`) | a build check, from what each feature declares (#1038, #1036) | `ends_alike` (conduct) and the order of blocks |
-| A rule sees a cell's name only by identity | the engine: a cell has no order and no number a rule can read | `kept_is_the_template` (terms) |
-| A fingerprint is exact on what it compares | the hash, with its probability, not by proof; within a run no print is needed | records judged across runs (`sound_iff_exact`, `no_print_is_exact`, disk) |
-| A version of the rules changes whenever the rules do | the build | records that cross versions (`version_as_a_look`, disk) |
-| A secret key is kept by whoever writes the store | the store's owner | only against a forger; a record is trusted for its answer (`a_wrong_answer_is_taken`, disk) |
-| The constants of cost | measured in the Rust prototype, not proved | the cost rows |
-
-**What "order-free" guarantees.** For a run whose woken checks run in any
-order, attempts holding some back included, these are the same in every
-order: the store at the end, with each cell under the same name, and
-that the run is refused. Which tell is refused is not: of two tells that
-conflict through a fact's join, the one told second is refused, and the
-order of waking decides which that is (`blame_follows_the_order`,
-boundary/). The blame is the same in every order where a tell says where
-it was made beside what it tells (a fact keyed by the value, told once):
-the refused tell then names both places (`blame_naming_both_is_order_free`).
-That is a convention of the rules, and it suffices: a tell that may
-disagree is attempted, and its attempt refuses with the place that
-stands and its own, the same in every order (`attempted_tell_names_both`,
-boundary/); the engine carries no teller's data.
-
-## What the prototype must change to be `Design.v`
-
-In the order to build them. Each group rests on the ones before it. Each
-item names the theorem that asks for it.
-
-### The engine: what it runs and what it keeps
-
-1. **Outcomes.** A rule sees a result: an answer, or a refusal that
-   carries data (what the question declares, or one of the engine's six
-   reasons). A wait, a bound and a conflict are stops: they pass through
-   `?` and every continuation, and no rule can match on them; an attempt
-   lets a bound and a wait through and sees a conflict as a refusal.
-   `Got` is split this way.
-   `caught_bound_changes_an_answer`, `budget_only_refuses` (DBounds);
-   `seeing_absence_breaks_it` (Monotone); `blame_follows_the_order`
-   (boundary).
-2. **A tell and a check give their rule no result.** A tell stands, or
-   the run stops in conflict, with the union of the data met; the same
-   for a check, which passes, is kept, or fails. The places that branch
-   on a tell's refusal today become an attempt, or a reading of a final
-   answer (#1038's audit: 2.7, 11.2, 13.2 and 6.8 rewrite so; 4.6 is a
-   search).
-   `run_tell_refused`, `run_check_refused` in Design.v.
-3. **Fact keys are typed.** A fact is `Named n` (a feature's) or `Made n`
-   (a cell, named with its block). A tell of a cell made under another
-   block is a conflict, so a block's run changes no other block's cells.
-   `blocks_keep_to_themselves` (DBlocks).
-4. **Questions name their variables.** An ask names the asker's variables
-   its question uses, in order of first use; the rule runs on exactly
-   those (its view) and reads its scope by position in it. A question is
-   its key: its kind and form and the whole binding of each variable of
-   its view. Questions open, cycles and cells' paths go by the key; the
-   asker's scope is given back when the question is answered.
-   `found_wherever_it_stands`, `key_of_injective` (DKey).
-5. **One kind of fact.** Each fact has its own join and its final
-   answers. Sealing is telling a final answer; a cell is a fact whose
-   every answer is final; the join takes nothing above a final answer.
-   `order_free_iff`, `told_twice_iff` (Joins); `final_is_frozen`
-   (conduct).
-6. **Reading a fact.** Only "at least v", waiting until it is, or its
-   final answer. Its value now is not a reading, and neither is "told
-   yet?". A guard, read while a rule is chosen, sees only final facts.
-   `at_least_is_needed`, `only_final_gives_values` (DExact);
-   `at_least_is_monotone`, `now_breaks_it` (Monotone).
-7. **Waiting in place.** A rule that needs an absent fact stops. A check
-   that waits is kept with its question, the answer told, the fact it
-   waits on, and the scope, contexts and questions open where it was
-   told, and runs again there when the fact is told or improves.
-   `waiting_is_forced`, `waiting_is_in_place`,
-   `woken_once_depends_on_order` (Waiting); `woken_cells_are_named_by_their_maker`
-   (conduct).
-8. **Waking.** Woken checks run in any order; where several refuse, the
-   tell is refused with the union of their data.
-   `every_order_ends_alike` (Wakes); `worse` in Design.v.
-9. **Attempts.** An attempt sets aside the checks kept before it, so a
-   tell inside wakes only its own. It settles: where a check it kept
-   still waits, it stops with that wait. A kept attempt wakes the checks
-   set aside as it ends.
-   An attempt is the one place a conflict of its body is seen: as a
-   refusal, with the attempt taken back. A check kept outside it that
-   refuses as it ends is a conflict of the work around it: the attempt
-   is kept, and the attempt around it sees the conflict.
-   `attempt_settles_its_own` (catalogue); `held_back_ends_alike`
-   (Wakes); `run_attempt_conflict` in Design.v.
-10. **What is thrown away settles.** A refused attempt, a refused question
-   and a round run again keep no check that still waits; otherwise the
-   outcome is that check's wait. An answered question may leave checks
-   kept.
-   `run_attempt_unsettled` in Design.v.
-11. **Cells.** A rule makes a hole (`NewCell Hole`) or a name (`NewCell
-   Name`). A name is named by the questions open above it and its step in
-   the innermost rule: one per question, the same at every ask. A hole is
-   named by its whole place, the steps of the rules above it: fresh at
-   every ask. A step is a cell made or a question asked. `Cell` has no
-   `Ord` and no number open to rules.
-   `asked_twice_names_alike_holes_apart` (DKey);
-   `identity_is_what_made_it`, `top_level_cells_alias` (conduct);
-   `threads_name_cells_alike` (catalogue); `kept_is_the_template`
-   (terms).
-12. **The verdict.** A run reports `Answered` only where it keeps no check;
-   otherwise `Undecided` with the facts its kept checks wait on.
-   `settled_verdict` in Design.v; `done_iff_grounded`,
-   `stuck_has_stuck_need` (conduct).
-
-### What a rule's author writes
-
-13. **`otherwise` goes.** The question's author writes it as a rule that
-    names anything.
-    `otherwise_is_a_rule` (Declares).
-14. **Postponing is a tell.** The places that match on a wait today
-    (`argument`, an `attempt` with a fallback after a wait) tell a
-    computed question instead, kept until what it waits on is told.
-    `waiting_is_in_place` (Waiting); `need_is_monotone` (Monotone).
-15. **Refusals carry data.** Rules branch on what a refusal carries, never
-    on a stop.
-    `caught_bound_changes_an_answer` (DBounds).
-16. **`Every`.** A veto runs as a check of a question its feature owns,
-    decided when it runs, never kept. Contributions are first checked
-    with the join's unit as the answer told, then asked and joined: a
-    refusal over a wait over the joined answers.
-    `every_is_order_free`, `one_refuses_contributions` (Laws);
-    `outcomes_order_free` (rules/Listing.v);
-    `restriction_only_refuses_design` (rules).
-    In the prototype (#1035, at 55052c1a) no veto at `Valid` waits today,
-    but by the order of `typing::admit`, not by the engine: `Valid` is a
-    question like any other. Two places rest on convention:
-    `levels::statements` takes a wait for "states nothing" (a rule seeing
-    a wait, which item 1 removes), and `classes::class_by_head` would wait
-    forever on a cell that is not a block. A veto may read finished
-    records and facts of blocks already admitted, and refuses where
-    something is missing.
-17. **Whoever searches leaves the way it took** as the answer of its
-    question. The kernel follows that answer and checks it.
-    `followed_order_free` (rules/Trying.v).
-18. **Terms.** A mention of a cell carries a term for each variable of its
-    scope. Whether a cell may be filled (a hole) or never (a name) is a
-    fact told when it is made. Sites, blocks and defined cells are names,
-    not data. `Value` equality is not open to rules. A step is taken only
-    where asked.
-    `contextual_commutes`, `one_cell_cannot`, `told_at_making_can`,
-    `made_eagerly_never_answers` (terms).
-
-### What is checked when a language is built
-
-19. **One precision per pattern** for each subject a `One` question
-    dispatches on.
-    `one_never_ambiguous` (Laws).
-20. **A feature's rules name only its own kinds and tell only its own
-    facts.**
-    `extension_keeps_answers` (Laws); `untold_stays_untold` (catalogue).
-21. **Each kind's `map` is derived** from one number of variables per
-    part, in place of piece, under and list.
-    `slots_are_forced`, `used_is_forced` (terms).
-22. **A question under `Every` with contributions has a join whose unit
-    changes nothing** (`join_of b unit = Some b`), and a veto's question
-    is owned by its feature.
-    the check with the unit in item 13; `restriction_only_refuses_design`
-    (rules).
-
-23. **A fact more than one block tells has a join that never refuses**
-   (a union). A disagreement in it is a question asked of its final
-   value, as LUS6006 is for external symbols (#1036). The join's laws:
-   idempotent and commutative, checked by the engine on the values it
-   meets; associative, promised by the author.
-   `join_laws`, `conflict_stays` (DCore).
-
-### What the engine keeps across answers
-
-24. **The record of an answer** keeps what each read found, by value,
-    never by a run's handle, and for each question it asked, that
-    question's key and what it gave (answer, tells, cells). A part hands
-    back its question and its puts; `parts` and `FactsTold` are two
-    readings of that record. A kept answer's open cells are a template's
-    parameters.
-    `cutoff_is_forced`, `cutoff_reuses_more` (Cutoff);
-    `handle_is_not_a_read` (Persist); `answer_and_change_suffice`
-    (DEffects); `question_is_forced`, `puts_are_forced`,
-    `absolute_scope_is_wrong`, `told_is_forced` (Parts);
-    `askers_share_no_hole` (terms).
-25. **The key** of a question is its kind (a name), its canonical form,
-    and the types of the variables it uses, numbered in order of use,
-    with the answer translated back.
-    `key_is_forced` (Persist); `found_wherever_it_stands`,
-    `positions_miss_it` (Canonical); `canonical_renamed` (terms).
-26. **The index of readers.** For each look, the answers whose record
-    holds it, kept across runs and written as the records are.
-    `judging_reads_every_entry`, `index_finds_exactly_the_redone`
-    (conduct).
-
-## How far "least" holds
-
-- **Over every design.** The state, the record per answer, the key, what
-  waiting keeps, the join's law, and what a rider must be given. These
-  are minimal-realization arguments (Myhill and Nerode): two histories
-  that some later step tells apart must leave any system in two states.
-- **Relative.** The verbs, readings, puts, laws and declarations are
-  least relative to two things:
-  - the grain of an operation: one edit or one look; an edit for an
-    extent is one bracket;
-  - the capabilities rules must have: override and contribution for the
-    laws, extension for `passes`.
-
-  At a coarser grain one operation could do everything. Against another
-  set of capabilities, the design would be another language.
-- **Two laws.** Relative to the two behaviours rules need, override and
-  contribution. A third order-free law, such as "the most precise rules,
-  joined", is needed by no criterion.
-
-## The machine: the design run in any order
+### The machine: the design run in any order
 
 `Machine.v` runs the design's surface (the verbs, questions, puts and
 declarations of `Design.v`) with nothing run again: a task that cannot
@@ -511,7 +446,7 @@ what is left.
 | two tasks never make one hole, and none makes a hole made already: two runs of one question at once, on any threads, make and fill holes apart | `holes_made_once` (rules/HolesMadeOnce.v), from `places_fresh` | the invariants of a reached machine (`reached_full`) |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back; the freeze and the fault are proved (`gstep_freeze`, `step_fault`) |
 
-## Not proved
+### Not proved
 
 - **The late write in every order or none.** It does not hold: a write
   that moves a frozen fact beside a conflict that drops the writer
@@ -574,7 +509,7 @@ what is left.
 - **Restriction and relaxation over the settled verdict.** Proved over
   the design before settling (845efcf1), not over `settled_verdict`.
 
-## The root's theorems over the machine
+### The root's theorems over the machine
 
 What each theorem printed by `Assumptions.v` becomes where `Machine.v`
 runs the design. Nothing is ported yet. Kinds:
@@ -666,7 +601,7 @@ Why it is sound:
   is met as it would be by running it.
 - Dropping a group ends every record read through it.
 
-## The design and the Rust code
+### The design and the Rust code
 
 | Rust (`engine.rs`, `derived.rs`) | Design.v |
 |---|---|
