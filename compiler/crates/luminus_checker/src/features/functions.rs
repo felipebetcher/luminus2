@@ -269,7 +269,7 @@ pub fn kind_read<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<KindRead,
     if let Node::Sort { .. } = world.store.node(result) {
         return Ok(KindRead::ResultIsAType);
     }
-    let class = world.property(Property::Class, result, context, clock);
+    let class = world.property(Property::Class, result.value(), context, clock);
     let class = TypeClass::of_word(ask(class).await?.0);
     Ok(KindRead::Classes {
         binder_used_once,
@@ -377,7 +377,7 @@ pub(crate) fn check_function<'w, 'b>(
     let Node::FunctionType {
         kind: expected_function_kind,
         closure,
-    } = world.store.node(expected_head)
+    } = world.store.node_as_it_stands(expected_head)
     else {
         return Err(here.refuse(Wrong::Mismatch {
             found: None,
@@ -415,7 +415,7 @@ pub(crate) fn check_function<'w, 'b>(
             let Node::Waits {
                 head: Head::KindHole { closure, .. },
                 ..
-            } = world.store.node(waits)
+            } = world.store.node_as_it_stands(waits)
             else {
                 return Err(here.refuse(Wrong::Malformed));
             };
@@ -560,7 +560,7 @@ fn of_join(world: &World<'_>, asked: Asked) -> bool {
     let Node::Waits {
         head: Head::Join(statement),
         spine: Spine::NONE,
-    } = store.node(value)
+    } = store.node_as_it_stands(value)
     else {
         return false;
     };
@@ -614,7 +614,7 @@ pub(crate) fn infer_application<'w, 'b>(
         _ => None,
     };
     let function_type = read_type(asked, function_type, world).await?;
-    let Node::FunctionType { kind, closure } = world.store.node(function_type) else {
+    let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(function_type) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let reader = here.reader();
@@ -736,7 +736,7 @@ fn application_result<'w, 'b>(
     let Ok(function_type) = read_type(asked, world.type_found(typed), world).await else {
         return Ok(None);
     };
-    let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
+    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(function_type) else {
         return Ok(None);
     };
     let reader = here.reader();

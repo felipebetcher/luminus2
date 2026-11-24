@@ -217,7 +217,7 @@ impl<'w, 'b> Walk<'w, 'b> {
     ) -> Result<(Value, Visitor<'w>), Wrong> {
         let store = self.store();
         let mut visitor = visitor;
-        let node = match store.node(value) {
+        let node = match store.node_as_it_stands(value) {
             Node::Sort { .. } | Node::Natural { .. } => return Ok((value, visitor)),
             Node::FunctionType { kind, closure } => {
                 let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
@@ -548,7 +548,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             global,
             instance,
             arguments,
-        } = store.node(node)
+        } = store.node_as_it_stands(node)
         else {
             return Err(Wrong::Malformed);
         };

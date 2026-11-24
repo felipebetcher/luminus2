@@ -192,7 +192,7 @@ pub fn binder_slot<'w, 'b>(
     };
     let head = crate::features::weak_head(at, type_, world).await?;
     let Some(argument) = reader
-        .applied(head)
+        .applied(head.value())
         .and_then(|(_, _, arguments)| arguments.first().copied())
     else {
         return Ok(None);
@@ -215,7 +215,7 @@ pub fn number_type_at<'w, 'b>(
     let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let head = crate::features::weak_head(at, type_, world).await?;
     here.reader()
-        .number_type(head)
+        .number_type(head.value())
         .await
         .map_err(|wrong| here.refuse(wrong))
 }
@@ -246,12 +246,12 @@ pub fn compared_at<'w, 'b>(
     let head = crate::features::weak_head(at, type_, world).await?;
     let reader = here.reader();
     let number = reader
-        .number_type(head)
+        .number_type(head.value())
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     Ok(match number {
         NumberType::Float => Compared::Float,
-        NumberType::Other => match reader.applied(head) {
+        NumberType::Other => match reader.applied(head.value()) {
             Some((global, ..))
                 if matches!(
                     reader.known(global),
@@ -300,7 +300,7 @@ pub fn callee_type<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Option<CalleeType>, Refusal> {
     let read = crate::features::read_type(at, type_, world).await?;
-    Ok(match world.store.node(read) {
+    Ok(match world.store.node_as_it_stands(read) {
         Node::FunctionType { kind, .. } => Some(CalleeType { kind, value: read }),
         _ => None,
     })
@@ -352,7 +352,7 @@ pub fn builds_erased<'w, 'b>(
         Property,
         class::{Answer, TypeClass},
     };
-    let (built, context) = match world.store.node(callee.value) {
+    let (built, context) = match world.store.node_as_it_stands(callee.value) {
         Node::FunctionType { closure, .. } => {
             let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
             let reader = here.reader();
@@ -399,7 +399,7 @@ impl CalleeBinders {
 
     /// What the binders are read under.
     pub(crate) fn closure(self, world: &World<'_>) -> crate::values::Closure {
-        match world.store.node(self.value) {
+        match world.store.node_as_it_stands(self.value) {
             Node::FunctionType { closure, .. } | Node::TupleType(closure) => closure,
             _ => unreachable!("a callee's binders are of a function type or a tuple type"),
         }

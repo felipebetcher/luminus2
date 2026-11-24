@@ -162,5 +162,7 @@ fn stated_type<'w, 'b>(
 fn type_stated<'w, 'b>(here: Here<'w, 'b>, type_type: Value, stated: Term) -> Result<Value, Wrong> {
     here.sort_level(type_type).await?;
     let type_ = here.evaluate(here.asked.context, stated).await?;
-    here.weak_head(type_).await
+    here.weak_head(type_)
+        .await
+        .map(crate::values::WeakHead::value)
 }

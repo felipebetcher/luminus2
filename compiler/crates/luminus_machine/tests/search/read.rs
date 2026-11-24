@@ -173,6 +173,9 @@ pub enum Question {
     AsItIs(Value),
     /// Every value of a hole's class (lang.ml `QEach`).
     Each(Value),
+    /// The hole a description names: its code, from `MADE`, and the
+    /// values (lang.ml `QMade`).
+    Made(u32, Vec<Value>),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -392,6 +395,10 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
         ("settled", [value]) => Ok(Question::Settled(value_of(value)?)),
         ("as-it-is", [value]) => Ok(Question::AsItIs(value_of(value)?)),
         ("each", [value]) => Ok(Question::Each(value_of(value)?)),
+        ("made", [kind, values @ ..]) => Ok(Question::Made(
+            kind.number()?,
+            values.iter().map(value_of).collect::<Result<_, _>>()?,
+        )),
         _ => Err(format!("not a question: `{expression}`")),
     }
 }
@@ -529,6 +536,12 @@ fn question_expression(question: &Question) -> Expression {
             Expression::List(vec![word("as-it-is"), value_expression(value)])
         }
         Question::Each(value) => Expression::List(vec![word("each"), value_expression(value)]),
+        Question::Made(kind, values) => Expression::List(
+            [word("made"), number(*kind)]
+                .into_iter()
+                .chain(values.iter().map(value_expression))
+                .collect(),
+        ),
     }
 }
 

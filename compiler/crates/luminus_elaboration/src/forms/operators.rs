@@ -195,9 +195,7 @@ fn type_of_part<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
-    let Some(entry) = entry(part, world).await else {
-        return Err(at.fault(world, Wrong::Malformed));
-    };
+    let entry = entry(part, world).await;
     let Some(Solution::Scoped(term, scope)) = decided_solution((part, entry), world).await else {
         return Err(at.fault(world, Wrong::Malformed));
     };
@@ -223,7 +221,7 @@ fn typed_as<'w, 'b>(
     let checker = &world.world;
     for index in luminus_rules::indices(0..untyped.read(world).len()) {
         let cell = untyped.read(world)[index];
-        let Some(type_hole) = entry(cell, world).await.and_then(|entry| entry.type_) else {
+        let Some(type_hole) = entry(cell, world).await.type_ else {
             continue;
         };
         let mention = at.mention(world, type_hole)?;

@@ -115,15 +115,20 @@ let run_a sys blocks order start : ending option =
 
 (* Each hole Root holds at the end, with its class: the values the
    equations posted there hold equal to the one it leads to, each as
-   told, or that it leads to none. *)
+   told, or that it leads to none, with the holes that lead to the same
+   hole as it. Which of those is bound to which follows the order the
+   groups made them in, and is no part of what the store means. *)
 let hole_classes (m : machine) =
   let s = Engine.store_at m [] and eqs = Engine.equations_of m [] in
+  let holes = List.sort_uniq compare (Engine.made_of m []) in
+  let root x = match Engine.resolve shape_of s (Of_hole x) with At_hole c -> Some c | At_term _ -> None in
   List.map (fun x ->
       let values = match Engine.resolve shape_of s (Of_hole x) with
-        | At_hole c -> [ "open ?" ^ content c ]
+        | At_hole c -> [ "open " ^ String.concat " " (List.sort compare (List.filter_map (fun y ->
+              if root y = Some c then Some ("?" ^ content y) else None) holes)) ]
         | At_term (w, _, _) -> List.sort_uniq compare (List.map content (Engine.equal_through (List.length eqs + 1) eqs [ w ])) in
       content x ^ " = {" ^ String.concat ", " values ^ "}")
-    (List.sort_uniq compare (Engine.made_of m []))
+    holes
 let ending_of blocks (m : machine) =
   let block_of_key k = List.find_opt (fun b -> block_key b = k) blocks in
   let log f = List.sort compare (List.filter_map (fun (k, w) -> match block_of_key k, f w with
@@ -168,6 +173,7 @@ let meaning (m : machine) g =
   let rec tells (t : task0) place acc = function
     | Ret (Ok _) -> Some acc | Tell (Made x, v, k) -> tells t place ((x, v) :: acc) k
     | Ask (NewCell Hole, k) -> tells t (Engine.advance place) acc (k (Ok (Engine.hole_of { t with place_of = place })))
+    | Ask (Ruled (q, us), k) when Lang.role_of q = Makes -> tells t (Engine.advance place) acc (k (Ok (Engine.described t q us)))
     | _ -> None in
   let pending = List.filter_map (fun (t : task0) -> if equating t && List.mem t.group_of chain then Some (tells t t.place_of [] t.prog_of) else None) m.tasks in
   if List.mem None pending then None else
@@ -552,20 +558,20 @@ let broken_why = Hashtbl.create 16
    not of it. It stands in a live group, and makes holes of its own run
    and tells, until it answers. *)
 let rec only_tells = function Ret _ -> true | Tell (Made _, _, k) -> only_tells k
-  | Ask (NewCell Hole, k) -> only_tells (k (Ok 0)) | _ -> false
+  | Ask (NewCell Hole, k) -> only_tells (k (Ok 0))
+  | Ask (Ruled (q, _), k) when Lang.role_of q = Makes -> only_tells (k (Ok 0)) | _ -> false
 let rec checks_of ?l (m : machine) =
   let equations_tell = List.for_all (fun (t : task0) -> not (equating t) ||
       (only_tells t.prog_of && List.exists (fun h -> h.gid = t.group_of) m.groups)) m.tasks in
   let m = { m with tasks = List.filter (fun t -> not (equating t)) m.tasks } in
   let ids = List.map (fun g -> g.gid) m.groups in
-  let holes = List.concat_map (fun g -> g.made) m.groups in
   let open_tries = List.filter_map (fun g -> match g.kind with Try b -> Some b | _ -> None) m.groups in
   let blocks = List.filter_map (fun g -> match g.kind with Block q -> Some q | _ -> None) m.groups in
   let left_ = List.map (fun (q, _) -> key_of q []) m.verdicts in
   let distinct l = List.length (List.sort_uniq compare l) = List.length l in
-  (* no two holes a group sees share a name: the groups of its line made
-     each name once *)
-  let made_once = List.for_all (fun g -> distinct (List.concat_map (fun h -> Engine.made_of m h) (Engine.chain m g.gid))) m.groups in
+  (* a group lists each hole it made once; a hole stands in every group
+     that made it *)
+  let made_once = List.for_all (fun g -> distinct g.made) m.groups in
   let find g = List.find_opt (fun h -> h.gid = g) m.groups in
   let is_group g = find g <> None in
   let up_of g = match find g with Some h -> h.up | None -> [] in
@@ -694,13 +700,13 @@ let rec checks_of ?l (m : machine) =
       | None -> true) in
   (* right under Root only blocks (rules/Invariants.v, only_blocks_under_root) *)
   let under_root = List.for_all (fun h -> h.gid = [] || h.up <> [] || (match h.kind with Block _ -> true | _ -> false)) m.groups in
-  (* a round's layer, of a fact made inside the round, stands on a maker
-     on the layer's way out inside the round (rules/Invariants.v,
-     inner_makers_on_way) *)
+  (* a round's layer, of a block's fact made inside the round, stands on
+     a maker on the layer's way out inside the round (rules/Invariants.v,
+     inner_makers_on_way); a hole stands in every group that made it *)
   let inner_makers = List.for_all (fun h ->
       match Engine.round_around m h.gid with
       | None -> true
-      | Some r -> List.for_all (fun (f, _) -> not (Engine.made_inside0 m r f) ||
+      | Some r -> List.for_all (fun (f, _) -> not (owned_fact f) || not (Engine.made_inside0 m r f) ||
                     List.exists (fun x -> Engine.within m x r && (match find x with Some y -> makes y f | None -> false))
                       (Engine.chain m h.gid)) h.layer) m.groups in
   let all_tasks = m.tasks @ List.map snd m.awaiting @ List.map snd m.items in
@@ -833,13 +839,13 @@ let rec checks_of ?l (m : machine) =
     ("owned facts in their try", owned_in_try); ("Root's cells its own", root_cells_home);
     ("layers home", layers_home); ("equations around", equations_around); ("layers agree", layers_agree);
     ("consistent", consistent); ("reads join", reads_join);
-    ("names once", distinct ids); ("holes one maker", distinct holes);
+    ("names once", distinct ids);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));
     ("tree", tree); ("waiters", waiters_ok); ("in groups", in_groups); ("trials set aside once", aside_once); ("set aside only for live trials", aside_live);
     ("every trial set aside", trial_aside); ("nothing set aside waits for its trial", aside_fresh);
     ("trial holds frame", frame_ok); ("openers at distinct places", distinct openers); ("items at distinct places", distinct item_places);
     ("one try, one group per block", distinct open_tries && distinct blocks); ("an equation's task only makes holes and tells", equations_tell);
-    ("a hole made once on each line", made_once) ] in
+    ("a group makes a hole once", made_once) ] in
   (* what a trial set aside gives back is sound too (rules/Preserved.v, sound) *)
   let restored = List.concat_map (fun (Aside (x, _)) ->
       List.map (fun (k, v) -> ("restored: " ^ k, v)) (checks_of ?l (Engine.ended m x None (Refused Engine.taken_back)))) m.aside in
@@ -897,6 +903,7 @@ let sq = function
   | QSettled x -> Printf.sprintf "(settled %s)" (sv x)
   | QAsItIs x -> Printf.sprintf "(as-it-is %s)" (sv x)
   | QEach x -> Printf.sprintf "(each %s)" (sv x)
+  | QMade (k, xs) -> Printf.sprintf "(made %d%s)" k (String.concat "" (List.map (fun x -> " " ^ sv x) xs))
 let rec sp = function
   | PRet (Some v) -> Printf.sprintf "(ok %d)" v | PRet None -> "refused" | PRefuse d -> Printf.sprintf "(refuse %d)" d
   | PAsk (q, a, b) -> Printf.sprintf "(ask %s %s %s)" (sq q) (sp a) (sp b)
@@ -1532,6 +1539,9 @@ let as_it_is (x : named) (filled : named -> built) (open_ : built) : built =
 let each_value (x : named) (body : named -> built) (after : built) : built =
   ask (fun d -> QEach (x d)) body (fun _ -> after)
 let rec holes n k = if n = 0 then k [] else ask (fun _ -> QHole) (fun h -> holes (n - 1) (fun hs -> k (h :: hs))) refuse_of
+(* The hole description [k] of [xs] names (Machine.v, `Makes`). *)
+let made k (xs : named list) (body : named -> built) : built =
+  ask (fun d -> QMade (k, List.map (fun x -> x d) xs)) body refuse_of
 (* The [n] holes given in slot 0 of the scope: the parts of the term there. *)
 let given n (k : named list -> built) : built = fun d ->
   PAsk (QValue, k (List.init n (fun j d' -> Part (d' - 1 - d, j))) (d + 1), PRefuseOf (Var 0))
@@ -1610,6 +1620,33 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
          let a = List.nth hs 0 and x = List.nth hs 1 in
          attempt (tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0))) (fun _ -> head x ret) (fun _ -> retn 99)));
       (24, on (fun a x _ -> tell a (t through [ x; nat ]) (tell a (t through [ nat; x ]) (retn 0)))) ], Answers 3;
+    "M1. two rules make the hole one description names, the element of ?a: one tells ?a = List(?e), the other ?e = Nat",
+    [ (10, giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.nth hs 0 ] (fun e -> head e ret)));
+      (20, on (fun a _ _ -> made 0 [ a ] (fun e -> tell a (lst e) (retn 0))));
+      (21, on (fun a _ _ -> made 0 [ a ] (fun e -> tell e nat (retn 0)))) ], Answers 3;
+    "M2. a trial makes the hole its frame made, by the same description, and decides it",
+    [ (10, giving 1 [ 30 ] (fun hs -> made 0 [ List.nth hs 0 ] (fun e -> head e ret)));
+      (30, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 3;
+    "M3. a trial that made the hole and told it Bool is refused by a check of the frame; the next makes it again and tells Nat",
+    [ (10, giving 1 [ 24; 30 ] (fun hs -> made 0 [ List.nth hs 0 ] (fun e -> head e ret)));
+      (24, on (fun a _ _ -> made 0 [ a ] (fun e -> head e (fun h -> same h nat (retn 0) (refuse 3)))));
+      (30, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0)
+                 (fun _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0)))) ], Answers 3;
+    "M4. an attempt makes the hole and tells it Nat while a check of its frame made it and waits on its head",
+    [ (10, giving 1 [ 24 ] (fun hs -> let a = List.nth hs 0 in
+         attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> made 0 [ a ] (fun e -> head e ret)) (fun _ -> retn 99)));
+      (24, on (fun a _ _ -> made 0 [ a ] (fun e -> head e (fun _ -> retn 0)))) ], Answers 3;
+    "M5. two attempts beside each other make the hole and tell it Nat",
+    [ (10, giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.nth hs 0 ] (fun e -> head e ret)));
+      (20, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)));
+      (21, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1))) ], Answers 3;
+    "M6. two attempts beside each other make the hole and tell it Nat and Bool: a description that leaves out what tells two holes apart",
+    [ (10, giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.nth hs 0 ] (fun e -> head e ret)));
+      (20, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)));
+      (21, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1))) ], Differs;
+    "M7. two descriptions of one value make two holes: ?e = Nat and ?f = Bool",
+    [ (10, giving 1 [ 20 ] (fun hs -> made 1 [ List.nth hs 0 ] (fun f -> head f ret)));
+      (20, on (fun a _ _ -> made 0 [ a ] (fun e -> made 1 [ a ] (fun f -> tell e nat (tell f bool (retn 0)))))) ], Answers 4;
     "S1. a hole told next(3) and 4, one number, is settled at the least of the two by their texts, next(3)",
     [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
@@ -2141,9 +2178,9 @@ and check_holes_opt (name, rules, expected) =
   by_codes := false;
   (* a program expected to end two ways has pairs that do not meet, and
      machines alike that end apart: they are what it shows, no failure *)
-  let confluence_before = !confluence and alike_before = !alike_steps in
+  let confluence_before = !confluence and alike_before = !alike_steps and stays_before = !stays in
   let ends, was_cut, n = explore_with (lang sys) (lazy name) sys [0] [0] [] in
-  if expected = Some Differs then (confluence := confluence_before; alike_steps := alike_before);
+  if expected = Some Differs then (confluence := confluence_before; alike_steps := alike_before; stays := stays_before);
   dump_system sys was_cut;
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
@@ -2181,16 +2218,27 @@ let random_holes_part seed count =
    shrunk to its smallest program. *)
 type wrap = In_attempt | In_round of (int * spec) list option
 type level = { fresh : int; producers : (int * spec) list list; trial : level option;
-               inner : (wrap * level) option; read : int }
+               inner : (wrap * level) option; read : int;
+               (* the holes whose element the level makes, by the
+                  description 0 of the hole, and tells the hole the List
+                  of: a tell every maker of the element makes alike; and
+                  whether the level reads the element of the hole it
+                  reads *)
+               elements : int list; read_element : bool }
 let rec show_level l =
   let eqs e = String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ show_spec x) e) in
-  Printf.sprintf "{%d new%s%s; %s}" l.fresh
+  Printf.sprintf "{%d new%s%s%s; %s%s}" l.fresh
+    (String.concat "" (List.map (fun i -> Printf.sprintf " | element of %s" (show_spec (Hole_ i))) l.elements))
     (String.concat "" (List.map (fun e -> " | " ^ eqs e) l.producers))
     (match l.trial with Some t -> " | trial " ^ show_level t | None -> "")
     (match l.inner with
      | None -> "read " ^ show_spec (Hole_ l.read)
      | Some (In_attempt, i) -> "attempt " ^ show_level i
      | Some (In_round again, i) -> "round " ^ show_level i ^ (match again with Some e -> " then " ^ eqs e | None -> ""))
+    (if l.read_element && l.inner = None then "'s element" else "")
+(* Whether a level makes the elements of holes by their description
+   (the family "holes described, nested"); the other families draw none. *)
+let elements_drawn = ref false
 let rec random_level st seen depth =
   let fresh = if seen = 0 then 1 + Random.State.int st 2 else Random.State.int st 2 in
   let n = seen + fresh in
@@ -2201,7 +2249,10 @@ let rec random_level st seen depth =
       | 0 -> Some (In_attempt, random_level st n (depth - 1))
       | 1 -> Some (In_round (if Random.State.bool st then Some (eqs ()) else None), random_level st n (depth - 1))
       | _ -> None else None in
-  { fresh; producers; trial; inner; read = Random.State.int st n }
+  let read = Random.State.int st n in
+  let elements = if !elements_drawn then List.init (Random.State.int st 3) (fun _ -> Random.State.int st n) else [] in
+  let read_element = !elements_drawn && Random.State.bool st in
+  { fresh; producers; trial; inner; read; elements; read_element }
 (* The rules of a level, numbered: producers from 60, trials' questions
    (stage 1) from 50, rounds (asking themselves) from 40 (`declare`). *)
 type numbered = { lvl : level; prods : int list; trial_q : (int * numbered) option; inner_q : (wrap * int * numbered) option }
@@ -2219,10 +2270,13 @@ let rec number (p, t, r) l =
 let rec nest_prog hs len n =
   holes n.lvl.fresh (fun ls -> let hs' = hs @ ls in
     let checks = n.prods @ (match n.trial_q with Some (q, _) -> [ q ] | None -> []) in
+    let element i k = made 0 [ List.nth hs' i ] k in
     let body = match n.inner_q with
+      | None when n.lvl.read_element -> element n.lvl.read (fun e -> head e ret)
       | None -> head (List.nth hs' n.lvl.read) ret
       | Some (In_attempt, _, i) -> attempt (nest_prog hs' (len + 1) i) ret (fun _ -> retn 99)
       | Some (In_round _, q, _) -> ruled_at q len ret (fun _ -> retn 98) in
+    let body = List.fold_right (fun i k -> element i (fun e -> tell (List.nth hs' i) (lst e) k)) n.lvl.elements body in
     define_or (t holds hs') (List.fold_right (fun q k -> check_at q len k) checks body) ret refuse_of)
 (* [seen]: how many holes the levels around made *)
 let rec nest_rules seen n =
@@ -2246,7 +2300,7 @@ let nest_program top =
 let rec smaller l =
   let drop i xs = List.filteri (fun j _ -> j <> i) xs in
   let ok l' = let rec seen_ok n l = let n = n + l.fresh in
-                l.read < n && List.for_all (List.for_all (fun (i, x) -> let rec ok_s = function
+                l.read < n && List.for_all (fun i -> i < n) l.elements && List.for_all (List.for_all (fun (i, x) -> let rec ok_s = function
                   | Hole_ j -> j < n | Atom _ -> true | List_ a -> ok_s a | Pair_ (a, b) -> ok_s a && ok_s b in i < n && ok_s x)) l.producers
                 && (match l.trial with Some t -> seen_ok n t | None -> true)
                 && (match l.inner with Some (_, i) -> seen_ok n i | None -> true) in seen_ok 0 l' in
@@ -2260,6 +2314,8 @@ let rec smaller l =
                         :: (match w with In_round (Some _) -> [ { l with inner = Some (In_round None, i) } ] | _ -> [])
                         @ List.map (fun i' -> { l with inner = Some (w, i') }) (smaller i)
        | None -> [])
+    @ List.mapi (fun i _ -> { l with elements = drop i l.elements }) l.elements
+    @ (if l.read_element then [ { l with read_element = false } ] else [])
     @ (if l.fresh > 0 then [ { l with fresh = l.fresh - 1 } ] else []))
 let nest_failures () = let (_, f, _) = !confluence and (_, a, _) = !alike_steps and (_, b, _) = !broken in c3.fails + c5.fails + f + a + b
 let check_nest l = let (name, rules, _) = nest_program l in
@@ -2461,9 +2517,10 @@ let shares = [
   ("named programs", 8_000, 22_000);
   ("witnesses in their own language", 300, 200);
   ("facts read whole", 2_000, 5_000);
-  ("holes as a store of equations", 150_000, 1_000_000);
+  ("holes as a store of equations", 151_000, 1_000_000);
   ("holes, random", 40_000, 400_000);
   ("holes nested, random", 60_000, 1_200_000);
+  ("holes described, nested, random", 23_000, 700_000);
   ("holes read by every value, random", 36_000, 400_000);
   ("holes settled beside defaults, random", 6_000, 17_000);
   ("family verbs", 38_000, 0);
@@ -2614,6 +2671,8 @@ let quick () =
   part "holes as a store of equations" (fun () -> List.iter check_holes holes_programs; List.length holes_programs);
   part "holes, random" (fun () -> random_holes_part 7 60);
   part "holes nested, random" (fun () -> random_nest_part 11 60);
+  part "holes described, nested, random" (fun () ->
+      elements_drawn := true; let n = random_nest_part 13 20 in elements_drawn := false; n);
   part "holes read by every value, random" (fun () ->
       let st = Random.State.make [| 3 |] and saved = !cap and cuts = !cut in
       cap := 5_000;

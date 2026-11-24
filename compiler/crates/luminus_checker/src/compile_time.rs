@@ -125,7 +125,7 @@ pub(crate) fn decided<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<bo
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
-    let names = reader.freeze(&world.named(value).await?);
+    let names = reader.freeze(&world.named(value.value()).await?);
     Ok(!names.is_empty()
         && world
             .all_closed(reader.region, reader.clock, reader.context, names)
@@ -168,7 +168,7 @@ pub(crate) fn value_form<'w, 'b>(
                     None => None,
                 };
                 let marks = match read {
-                    Some(read) => match store.node(read) {
+                    Some(read) => match store.node_as_it_stands(read) {
                         Node::TupleType(closure) => world.binder_marks(closure),
                         _ => Vec::new(),
                     },
@@ -249,7 +249,7 @@ pub(crate) fn value_form<'w, 'b>(
                 }
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
-                let names = reader.freeze(&world.named(value).await?);
+                let names = reader.freeze(&world.named(value.value()).await?);
                 let constants = !names.is_empty()
                     && world
                         .all_closed(reader.region, reader.clock, context, names)
@@ -308,7 +308,9 @@ fn value_form_call<'w, 'b>(
                         .evaluate(source, instance, Environment::EMPTY, declaration.type_())
                         .await?;
                     matches!(
-                        world.store.node(reader.weak_head(type_).await?),
+                        world
+                            .store
+                            .node_as_it_stands(reader.weak_head(type_).await?.value()),
                         Node::FunctionType { .. }
                     ) && chosen_type(reader, type_).await?
                 }

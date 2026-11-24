@@ -249,7 +249,7 @@ impl Acts {
     /// (rule 1 of Rules), so what it mentions gives no reason to be an
     /// action and is no variable of the program.
     pub(crate) fn answer(self, world: &World<'_>, type_: Value) -> Acting {
-        match world.store.node(type_) {
+        match world.store.node_as_it_stands(type_) {
             Node::Sort { .. } => self.acting.erased(),
             _ => self.acting,
         }
@@ -665,7 +665,7 @@ fn called<'w, 'b>(
     let context = asked.context;
     let depth = world.depth(context);
     let head = read_type(asked, callee.type_, world).await?;
-    let Node::FunctionType { kind, closure } = world.store.node(head) else {
+    let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(head) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let kind = here

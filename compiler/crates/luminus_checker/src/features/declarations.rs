@@ -78,12 +78,12 @@ impl Telescope {
             Node::FunctionType { kind, closure } => Telescope {
                 closure: Some((reader.kind(kind).await?, closure)),
                 binders: reader.binders(closure),
-                whole,
+                whole: whole.value(),
             },
             _ => Telescope {
                 closure: None,
                 binders: 0,
-                whole,
+                whole: whole.value(),
             },
         })
     }
@@ -332,7 +332,10 @@ fn constructor_result<'w, 'b>(
     variables: Array<Value>,
 ) -> Result<Value, Wrong> {
     let result = own.result(reader, variables.read(reader.world)).await?;
-    reader.weak_head(result).await
+    reader
+        .weak_head(result)
+        .await
+        .map(crate::values::WeakHead::value)
 }
 
 /// That the declared type `type_` of an `external` has the shape its
@@ -411,10 +414,10 @@ fn depth_binder<'w, 'b>(reader: Reader<'w, 'b>, binder: Value) -> Result<bool, W
             .is_some_and(|(head, ..)| reader.known(head) == Some(Known::Natural))
     };
     let binder = reader.weak_head(binder).await?;
-    if natural(binder) {
+    if natural(binder.value()) {
         return Ok(true);
     }
-    let (former, instance, arguments) = match reader.applied(binder) {
+    let (former, instance, arguments) = match reader.applied(binder.value()) {
         Some((former, instance, arguments)) => (former, instance, reader.freeze(&arguments)),
         None => return Ok(false),
     };
@@ -446,7 +449,7 @@ fn depth_binder<'w, 'b>(reader: Reader<'w, 'b>, binder: Value) -> Result<bool, W
         return Ok(false);
     };
     let field = reader.weak_head(field).await?;
-    Ok(natural(field))
+    Ok(natural(field.value()))
 }
 
 /// The variables of the first `count` levels.
@@ -460,7 +463,7 @@ fn variables_to(world: &World<'_>, count: usize) -> Vec<Value> {
 /// constructor, or a member declared ahead given only arguments.
 fn applied(world: &World<'_>, value: Value) -> Option<(Global, Vec<Value>)> {
     let store = &world.store;
-    match store.node(value) {
+    match store.node_as_it_stands(value) {
         Node::Rigid {
             global, arguments, ..
         } => Some((global, store.list(arguments).to_vec())),

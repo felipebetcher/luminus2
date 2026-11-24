@@ -294,9 +294,9 @@ impl<'w, 'b> Hole<'w, 'b> {
         }
         // A value written with a constructor, by its top and bottom.
         let weak = reader.weak_head(met).await?;
-        if fraction.bottom_positive && self.is_constructor(weak).await? {
-            let top = member_called(reader, fraction.top, weak).await?;
-            let bottom = member_called(reader, fraction.bottom, weak).await?;
+        if fraction.bottom_positive && self.is_constructor(weak.value()).await? {
+            let top = member_called(reader, fraction.top, weak.value()).await?;
+            let bottom = member_called(reader, fraction.bottom, weak.value()).await?;
             let top_closed = reader.own(reader.closed_number(top).await?);
             let bottom_closed = reader.closed_number(bottom).await?;
             match (top_closed, bottom_closed) {
@@ -315,7 +315,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             let (read, bottom) = self.read_number(read, bottom, Sort::Natural).await?;
             let bottom = reader.own(bottom);
             let (read, field) = self
-                .fraction_field(read, weak, fraction, (top, bottom))
+                .fraction_field(read, weak.value(), fraction, (top, bottom))
                 .await?;
             state = read;
             if let Some(field) = field {
@@ -328,7 +328,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// Whether a value at its weak head is a constructor applied.
     #[waits]
     fn is_constructor(self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.store().node(value) {
+        Ok(match self.store().node_as_it_stands(value) {
             Node::Rigid { global, .. } => matches!(
                 self.reader.declaration(global).await?,
                 Some((luminus_terms::Declaration::Constructor { .. }, _))
@@ -398,7 +398,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let declared = reader
             .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
-        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared) else {
             return Ok((state, None));
         };
         let forms = reader.own((state.form(top.clone()), state.form(bottom.clone())));
@@ -526,7 +526,9 @@ pub(crate) fn stated_law<'w, 'b>(
     let number = if signed { Sort::Integer } else { Sort::Natural };
     let of_type = reader.mention(former.0, former.1).await?;
     let type_ = reader.declared_type(law, Instance::OWN).await?;
-    let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(type_).await?)
+    let Node::FunctionType { closure, .. } = reader
+        .store()
+        .node_as_it_stands(reader.weak_head(type_).await?.value())
     else {
         return Ok(false);
     };
@@ -637,10 +639,10 @@ pub(crate) fn stated_law<'w, 'b>(
             if !crossed {
                 return Ok(false);
             }
-            let result = reader.weak_head(result).await?;
+            let result = reader.weak_head(result).await?.value();
             let Node::Rigid {
                 global, arguments, ..
-            } = reader.store().node(result)
+            } = reader.store().node_as_it_stands(result)
             else {
                 return Ok(false);
             };

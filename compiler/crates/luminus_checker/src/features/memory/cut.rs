@@ -670,7 +670,8 @@ fn piece_stands<'w, 'b>(
         } => {
             let own = reader.weak_head(type_).await.map_err(refuse)?;
             let given = reader.weak_head(stated).await.map_err(refuse)?;
-            let (mine, theirs) = match (reader.applied(own), reader.applied(given)) {
+            let (mine, theirs) = match (reader.applied(own.value()), reader.applied(given.value()))
+            {
                 (Some((own, _, mine)), Some((given, _, theirs)))
                     if own == given && mine.len() == theirs.len() =>
                 {
@@ -782,7 +783,7 @@ fn constructed<'w, 'b>(
 ) -> Result<Option<(u32, Vec<Value>)>, Wrong> {
     let value = reader.weak_head(value).await?;
     let Some((global, _, arguments)) = reader
-        .rigid_parts(value)
+        .rigid_parts(value.value())
         .map(|(global, instance, arguments)| (global, instance, reader.freeze(&arguments)))
     else {
         return Ok(None);
@@ -846,7 +847,7 @@ fn is_whole<'w, 'b>(reader: Reader<'w, 'b>, access: Value, part: Value) -> Resul
     let access = reader.weak_head(access).await?;
     let (source, environment, instance, default) = {
         let Some((former, instance, arguments)) = reader
-            .applied(access)
+            .applied(access.value())
             .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
         else {
             return Ok(false);
@@ -887,7 +888,7 @@ fn as_it_stands<'w, 'b>(reader: Reader<'w, 'b>, left: Value, right: Value) -> Re
 /// binder of its former of type `Part`; none where it has none.
 #[waits]
 fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<usize>, Wrong> {
-    let type_ = reader.weak_head(type_).await?;
+    let type_ = reader.weak_head(type_).await?.value();
     let Some((former, instance, arguments)) = reader
         .applied(type_)
         .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
@@ -895,14 +896,16 @@ fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<
         return Ok(None);
     };
     let declared = reader.declared_type(former, instance).await?;
-    let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(declared).await?)
+    let Node::FunctionType { closure, .. } = reader
+        .store()
+        .node_as_it_stands(reader.weak_head(declared).await?.value())
     else {
         return Ok(None);
     };
     let count = reader.binders(closure).min(arguments.len());
     for at in 0..count {
         let binder = reader.binder_type(closure, &arguments[..at]).await?;
-        let binder = reader.weak_head(binder).await?;
+        let binder = reader.weak_head(binder).await?.value();
         if let Some((global, _, _)) = reader.applied(binder)
             && reader.known(global) == Some(Known::Part)
         {
@@ -938,7 +941,7 @@ fn part_product<'w, 'b>(
 /// `tracked Type` none of whose binders has the sort `tracked Type`.
 #[waits]
 fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wrong> {
-    let type_ = reader.weak_head(type_).await?;
+    let type_ = reader.weak_head(type_).await?.value();
     let Some((former, instance, arguments)) = reader
         .applied(type_)
         .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
@@ -952,8 +955,8 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
         return Ok(false);
     }
     let declared = reader.declared_type(former, instance).await?;
-    let mut head = reader.weak_head(declared).await?;
-    if let Node::FunctionType { closure, .. } = reader.store().node(head) {
+    let mut head = reader.weak_head(declared).await?.value();
+    if let Node::FunctionType { closure, .. } = reader.store().node_as_it_stands(head) {
         let count = reader.binders(closure);
         let given = &arguments[..count.min(arguments.len())];
         for at in 0..given.len() {
@@ -961,7 +964,9 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
-            } = reader.store().node(reader.weak_head(binder).await?)
+            } = reader
+                .store()
+                .node_as_it_stands(reader.weak_head(binder).await?.value())
             {
                 return Ok(false);
             }
@@ -970,10 +975,10 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
             return Ok(false);
         }
         head = reader.result(closure, given).await?;
-        head = reader.weak_head(head).await?;
+        head = reader.weak_head(head).await?.value();
     }
     Ok(matches!(
-        reader.store().node(head),
+        reader.store().node_as_it_stands(head),
         Node::Sort {
             class: Some(Class::Tracked),
             ..

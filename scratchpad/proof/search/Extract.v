@@ -26,4 +26,4 @@ Extract Constant fact_of_code =>
   "(fun k -> if k mod 2 = 1 then Made (k / 2) else let (b, n) = Codes.of_nat (k / 2) in Owned (b, n))".
 
 Extraction "engine.ml" go fact_code fact_of_code at_start key_of cell_name code verdict_of Machine.run Machine.conductor
-  Machine.hole_of.
+  Machine.hole_of Machine.described.

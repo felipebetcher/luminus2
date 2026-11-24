@@ -18,7 +18,7 @@ pub(crate) fn infer_sort<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let sort = evaluated(asked, (asked.context, asked.term), world).await?;
-    let Node::Sort { level, .. } = world.store.node(sort) else {
+    let Node::Sort { level, .. } = world.store.node_as_it_stands(sort) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let store = &world.store;

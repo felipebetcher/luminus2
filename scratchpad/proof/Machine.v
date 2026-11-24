@@ -86,8 +86,26 @@
      holds the view around (`../search/`, the holes' programs A1 to A5,
      E2). Posted inside first, it runs in both groups, and the two runs
      are one: what they make is named by the action, so the hole each
-     makes at one place of the run is one hole, which stands in the
-     outermost group that made it (`made_out`).
+     makes at one place of the run is one hole, which stands in each
+     group that made it (`made_in`).
+   - A code the language reads as `Makes` makes the hole its description
+     names: the code and the values it is asked on, in the block of the
+     task that asks it (`described`). Every maker in the block that says
+     the same of a hole makes that hole, wherever and in whatever order it
+     runs, as Unison names a definition by its hash and a store of terms
+     keeps one node for each shape: two holes are two only where their
+     makers say two things of them. A hole stands in every group that made
+     it, and each decides it in its own layer, as a group decides its own
+     holes: a group need not wait for the store around to entail what it
+     tells of a hole it made, though a group around made it too, and what
+     it told meets the group around where it is kept, as every binding
+     does. So it is one whether a group around made the hole before the
+     group inside or after it was kept (the holes' programs M1 to M5). A
+     description must say all that tells two unknowns apart: two groups
+     beside each other that make one hole and tell it two values that do
+     not convert are the language's fault, and which of them fails follows
+     the order (M6), as a rule that reads a hole as it is and tells what
+     it read makes the ending follow it (`AsItIs`).
    - A code the language reads as `AnyFilled` is a read of whether any
      of the holes it names has a head: it goes on once one has, and says
      none; it waits on each.
@@ -292,8 +310,9 @@
      one value run in two groups, under two names, so every task stands
      at a place of its own.
    - A cell is named by where it was made (Design.v's `cell_name`), a
+     hole a code `Makes` makes by its description (`described`), a
      group by where its body starts, and no step does arithmetic on a
-     name: names are compared, never computed with. A hole made in the
+     name: names are compared, never computed with. A hole `NewCell` made in the
      run of an action or an equation is named by the run, by its value,
      and its place inside it (`hole_of`), not by where the run stands:
      which poster runs an action first, and which equations a group
@@ -430,9 +449,11 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
    whether any of the holes it names is filled, which says none of them;
    as the read of the value a hole is settled at, which the group that
    made it answers at a barrier with no choice left (`freeze`); as the
-   read of a hole as it is: what it leads to now, or that it is open; or
-   as the read of every value of a hole's class, past and future (`Each`). *)
-Inductive role := Question | Action | AnyFilled | Settled | AsItIs | Each.
+   read of a hole as it is: what it leads to now, or that it is open; as
+   the read of every value of a hole's class, past and future (`Each`);
+   or as the making of the hole the code and the values it names
+   describe (`Makes`). *)
+Inductive role := Question | Action | AnyFilled | Settled | AsItIs | Each | Makes.
 
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -627,18 +648,14 @@ Definition faulted (m : machine) (why : met) : machine :=
 
 Definition set_group (m : machine) (h : group) :=
   with_groups m (map (fun x => if same_path (gid x) (gid h) then h else x) (groups m)).
-(* Hole [n] made in [g]: a group inside [g] that made it, by a run of the
-   same value, gives it up, so a hole stands in one group of each line,
-   the outermost that made it. *)
-Definition made_out (m : machine) g (n : nat) : machine :=
-  let m1 := with_groups m (map (fun h => if strictly m (gid h) g
-                                         then Group (gid h) (up h) (kind h) (layer h) (filter (fun c => negb (Nat.eqb c n)) (made h))
-                                                    (main h) (ends h) (frozen h) (posted h) 
-                                         else h) (groups m)) in
-  match find_group m1 g with
-  | Some h => if existsb (Nat.eqb n) (made h) then m1
-              else set_group m1 (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h))
-  | None => m1
+(* Hole [n] made in [g]: listed there, once. A hole stands in every group
+   that made it: each decides it in its own layer, and what a group kept
+   decided meets the group around as every binding does. *)
+Definition made_in (m : machine) g (n : nat) : machine :=
+  match find_group m g with
+  | Some h => if existsb (Nat.eqb n) (made h) then m
+              else set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h) (posted h))
+  | None => m
   end.
 (* [a] posted in [g]: listed there, so it runs no more in [g] nor in a
    group inside it. *)
@@ -653,13 +670,20 @@ Definition posting (m : machine) g (a : act) : machine :=
    question open makes, whose place is outermost the run. An action runs
    once in a group and the groups inside it, and an equation is an
    action, so no two runs on a group's line make one name but runs of one
-   value, which make one hole (`made_out`); and no name follows which
+   value, which make one hole (`made_in`); and no name follows which
    poster ran the action first. *)
 Definition hole_of (t : task) : nat :=
   match run_of t with
   | None => cell_name Hole (map fst (open_of t)) (place_of t)
   | Some (r, outside) => Cantor.to_nat (1, path_code (firstn (length (place_of t) - outside) (place_of t) ++ [r]))
   end.
+(* The hole the code [q] and the values [us] describe, made by [t]:
+   named by its block and that description alone, so every maker in the
+   block that says the same of it makes it, wherever and whenever it
+   runs. Its name is a run's hole at the start of a run no action has,
+   apart from every hole `hole_of` names. *)
+Definition described (t : task) (q : nat) (us : list nat) : nat :=
+  Cantor.to_nat (1, path_code [Cantor.to_nat (4, Cantor.to_nat (block_of t, Cantor.to_nat (q, path_code us)))]).
 Definition goes_on (t : task) (p : prog) :=
   Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (advance (place_of t)) (stage_of t) (run_of t).
 (* A tell or a read makes no name, and takes no place of its own. *)
@@ -1159,7 +1183,7 @@ Definition keep (m : machine) g (v : nat) :=
                 | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (frozen h)
                                                 (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of m g) ++ posted h))
                 | None => m1 end in
-      let m2 := fold_left (fun m' n => made_out m' u n) (made_of m g) m2 in
+      let m2 := fold_left (fun m' n => made_in m' u n) (made_of m g) m2 in
       let m3 := rehomed m2 g u in
       let m4 := Machine (tasks m3) (filter (fun h => negb (same_path (gid h) g)) (groups m3)) (awaiting m3) (items m3)
                         (filter (fun e => negb (same_path (trial_of e) g)) (aside m3))
@@ -1385,6 +1409,11 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
                    end
           | _ => None
           end
+      (* the hole its description names, which [g] makes, whoever else
+         made it *)
+      | Makes =>
+          let n := described t q us in
+          Some (replace (made_in m g n) i [goes_on t (k (Ok n))])
       | _ =>
           (* a question of a later stage is not asked, but by its own check *)
           let checking := match stack t with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end in
@@ -1392,12 +1421,10 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
                 else enter_rule m i t q us k)
       end
   | Ask (NewCell kd) k =>
-      (* a hole a group on [g]'s line made, a run of the same value made:
-         it is that hole *)
+      (* a hole a run of the same value made in a group on [g]'s line is
+         that hole, which [g] makes too *)
       let n := match kd with Hole => hole_of t | Name => cell_name Name (map fst (open_of t)) (place_of t) end in
-      let m1 := match kd with
-                | Hole => if made_around m g (hole_key n) then m else made_out m g n
-                | Name => m end in
+      let m1 := match kd with Hole => made_in m g n | Name => m end in
       Some (replace m1 i [goes_on t (k (Ok n))])
   | Ask q k => Some (replace m i [stays t (k (reading t q))])
   | Tell (Made x) v k =>

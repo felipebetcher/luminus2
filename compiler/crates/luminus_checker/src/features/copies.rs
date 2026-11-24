@@ -239,7 +239,7 @@ impl Reading {
             let value = self.evaluate(here, context, arguments.get(at)).await?;
             values = here.with(values, value);
         }
-        Ok((written, callee, values.to_vec()))
+        Ok((written, callee.value(), values.to_vec()))
     }
 
     /// That the value of the call `term`, read in `context`, is of a form
@@ -264,7 +264,10 @@ impl Reading {
         term: Term,
     ) -> Result<Value, Wrong> {
         let value = self.evaluate(here, context, term).await?;
-        reader.weak_head(value).await
+        reader
+            .weak_head(value)
+            .await
+            .map(crate::values::WeakHead::value)
     }
 
     /// The type declared of a binding and the value bound, read in
@@ -398,7 +401,7 @@ fn callee_type<'w, 'b>(
 ) -> Result<Option<(Kind, Closure)>, Wrong> {
     let world = reader.world;
     let store = &world.store;
-    Ok(match (store.node(callee), named) {
+    Ok(match (store.node_as_it_stands(callee), named) {
         (_, Some((global, instance))) => {
             let declared = reader.declared_type(global, instance).await?;
             let declared = reader.weak_head(declared).await?;
@@ -560,7 +563,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     let Node::Waits {
         head: Head::Global(global, instance),
         spine,
-    } = store.node(question.0)
+    } = store.node_as_it_stands(question.0)
     else {
         return Err(world.block_fault(None, Wrong::Malformed));
     };
@@ -696,7 +699,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         .map_err(|wrong| here.refuse(wrong))?;
                     (written, callee, Array::of(values, world))
                 };
-                let named = match store.node(written) {
+                let named = match store.node_as_it_stands(written) {
                     Node::Waits {
                         head: Head::Global(global, instance),
                         spine,
@@ -859,7 +862,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 if let Node::Waits {
                     head: Head::Variable(level),
                     spine,
-                } = store.node(value)
+                } = store.node_as_it_stands(value)
                     && spine == Spine::NONE
                     && arms > 1
                     && erased.read(world).contains(&level)

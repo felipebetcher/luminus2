@@ -85,6 +85,25 @@ impl luminus_structures::Identity for Value {
     }
 }
 
+/// A value read at its weak head: what waits at its head opened, as far
+/// as the clock lets it, and a hole there read through once told, so what
+/// it is (`Store::node`) does not follow whether a hole was told when it
+/// was read. Only the reader makes one (`Reader::weak_head`).
+#[derive(Clone, Copy, Debug)]
+pub struct WeakHead(Value);
+
+impl WeakHead {
+    /// `value`, read at its weak head by the reader.
+    pub(crate) fn read(value: Value) -> WeakHead {
+        WeakHead(value)
+    }
+
+    /// The value.
+    pub fn value(self) -> Value {
+        self.0
+    }
+}
+
 /// A structure of the store, and whether it mentions a hole, which the
 /// structure determines.
 #[derive(Debug, Identity)]
@@ -631,7 +650,18 @@ impl Store {
         }))
     }
 
-    pub fn node(&self, value: Value) -> Node {
+    /// What `head`, a value read at its weak head, is: no hole stands at
+    /// its head, told or not.
+    pub fn node(&self, head: WeakHead) -> Node {
+        self.nodes.get(head.0.0).item
+    }
+
+    /// The node of `value` as it stands: a hole at its head unread, so a
+    /// value that waits on a hole reads as the hole whether it was told or
+    /// not. What a value is is read at its weak head (`WeakHead::node`);
+    /// this is for what reads a value as written, and decides nothing by a
+    /// hole it meets.
+    pub fn node_as_it_stands(&self, value: Value) -> Node {
         self.nodes.get(value.0).item
     }
 
@@ -753,7 +783,7 @@ impl Store {
     /// applied. A variable stays one, so `Some` is settled; `None` is not
     /// where `value` waits on a hole (`Reader::is_variable` reads it).
     pub fn variable_level(&self, value: Value) -> Option<u32> {
-        match self.node(value) {
+        match self.node_as_it_stands(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine: Spine::NONE,

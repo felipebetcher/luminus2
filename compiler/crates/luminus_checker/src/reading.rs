@@ -580,7 +580,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             if self.is_goal_form(value).await? {
                 return Ok((state, None));
             }
-            match self.store().node(value) {
+            match self.store().node_as_it_stands(value) {
                 Node::FunctionType { closure, .. } => {
                     let (state, types, values) = self.opened(state, closure).await?;
                     let result = self.reader.result(closure, values).await?;
@@ -630,7 +630,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         {
             return Ok(true);
         }
-        Ok(match self.store().node(value) {
+        Ok(match self.store().node_as_it_stands(value) {
             Node::Rigid { global, .. } => matches!(
                 self.reader.known(global),
                 Some(Known::Equal { .. } | Known::Empty)
@@ -650,7 +650,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 (read, Some(said)) => return Ok((read, said)),
                 (read, None) => state = read,
             }
-            match self.store().node(value) {
+            match self.store().node_as_it_stands(value) {
                 Node::Waits { .. } => match self.reader.open(value).await? {
                     Some(next) => value = next,
                     None => return Ok((state, Said::Nothing)),
@@ -665,7 +665,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     #[waits]
     fn said_at(self, state: State<'w>, value: Value) -> Result<(State<'w>, Option<Said>), Wrong> {
         let store = self.store();
-        match store.node(value) {
+        match store.node_as_it_stands(value) {
             Node::Waits { .. } => {
                 let order =
                     self.reader
@@ -727,7 +727,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     #[waits]
     fn fields(self, value: Value) -> Result<Option<(Closure, &'w [Value])>, Wrong> {
         let store = self.store();
-        let (global, instance, arguments) = match store.node(value) {
+        let (global, instance, arguments) = match store.node_as_it_stands(value) {
             Node::TupleType(closure) => return Ok(Some((closure, &[]))),
             Node::Rigid {
                 global,
@@ -766,7 +766,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 declaration.type_(),
             )
             .await?;
-        match store.node(declared) {
+        match store.node_as_it_stands(declared) {
             Node::FunctionType { closure, .. } => Ok(Some((closure, arguments))),
             _ => Ok(None),
         }
@@ -802,7 +802,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     #[waits]
     fn equation(self, state: State<'w>, value: Value) -> Result<(State<'w>, Said), Wrong> {
         let mut state = state;
-        let Node::Rigid { arguments, .. } = self.store().node(value) else {
+        let Node::Rigid { arguments, .. } = self.store().node_as_it_stands(value) else {
             return Ok((state, Said::Nothing));
         };
         let [of, left, right] = *self.store().list(arguments) else {
@@ -911,7 +911,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut value = met;
         loop {
             let store = self.store();
-            match store.node(value) {
+            match store.node_as_it_stands(value) {
                 Node::Natural { magnitude, .. } => {
                     let read = constant(Integer::from_natural(store.words(magnitude)));
                     return Ok((state, read));
@@ -1020,7 +1020,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 Bound::Part(part) => {
                     if self
                         .reader
-                        .compare(state.depth, whole, part, Comparison::Same)
+                        .compare(state.depth, whole.value(), part, Comparison::Same)
                         .await?
                     {
                         return Ok((state, None));
@@ -1082,7 +1082,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             reader.declaration(former).await?,
             Some((Declaration::Former { .. }, _))
         ) || matches!(reader.known(former), Some(Known::Quotient { .. }))
-            || reader.is_proposition(of).await?
+            || reader.is_proposition(of.value()).await?
         {
             return Ok((state, None));
         }
@@ -1102,7 +1102,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             Node::Offset { by, rest, .. } => {
                 let (state, mut read) = self
-                    .read_number(state, nodes_of(of, rest), Sort::Natural)
+                    .read_number(state, nodes_of(of.value(), rest), Sort::Natural)
                     .await?;
                 add(
                     &mut read,
@@ -1115,7 +1115,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         }
         let Some((constructor, instance, arguments)) =
             reader
-                .rigid_parts(counted)
+                .rigid_parts(counted.value())
                 .map(|(constructor, instance, arguments)| {
                     (constructor, instance, reader.freeze(&arguments))
                 })
@@ -1138,7 +1138,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         // The `nodes` of each field, added in order once all are read.
         let mut parts = FrozenArray::new();
         let declared = reader.declared_type(constructor, instance).await?;
-        if let Node::FunctionType { closure, .. } = store.node(declared) {
+        if let Node::FunctionType { closure, .. } = store.node_as_it_stands(declared) {
             for position in parameters..arguments.len() {
                 let field_type = reader.binder_type(closure, &arguments[..position]).await?;
                 let (read, part) = self
