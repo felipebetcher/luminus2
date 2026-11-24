@@ -201,7 +201,11 @@ state the search reaches, which is where its engine findings came from.
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
   reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`).
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`), at a step of
+  `Ret` and at a group's own step. It is proved from its cases, of two
+  states each reached (`alike_steps_alike_from_cases`,
+  `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
+  own step, the barrier's step and the fault.
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart
