@@ -788,7 +788,7 @@ spine is flexible.
       `DefaultTerm`, took the definitions today stands and the core
       refuses from 213 to 311, the stuck ones from 23 to 126. A reader
       of a type hole's head (a form that reads the type expected,
-      `is_sort_at`) waits on the sort's hole until the last stage, though
+      `played_at`) waits on the sort's hole until the last stage, though
       its head is known: a sort.
     - **What it needs: an open class in the checker's values**, as a kind
       waits in `Head::KindHole`: a sort whose class waits on a hole of
@@ -1443,6 +1443,96 @@ first mechanism of 8.4, `forms/entries.rs`).
   it knows filled, kept in the order cells were numbered. It is placed
   at the one whose node comes first in the source.
 
+**The second mechanism whole** (`explore/forms-roles`). At f296585e the
+measure counts apart about 290 definitions under reasons of this
+mechanism. Read against the code, by what each needs first:
+- **A list at the `List`** (`List`, 79): `[a, b]` read at a `List(T)`,
+  most of them the lists of cells `Valid` and `Kept` read
+  (`tests/memory/valid.lus`). A list at an `Array` is the smaller part.
+- **`[e; n]`** (`Array`, 18): the call `replicate(count = n, item = e)`
+  at the `List`, the array of one item repeated at an `Array`.
+- **An operator at a word or a float** (62): the member is the role of
+  the operation at the system of the head (`fixed_integer_sum`,
+  `float_sum`), whose result is a tuple, the value and its equation.
+  Where code runs the call is bound in front of its statement, which is
+  the sixth mechanism; where nothing runs it stands in place, its first
+  field.
+- **A number at a `Part` or a `Rational`** (40): `part_fraction` or
+  `rational_fraction` at the number and `1`, LUS2039 for a part not
+  above zero.
+- **Two numbers of two systems** (33): a proposition over numbers whose
+  operands meet by a view (`language/values.md`, Propositions over
+  numbers): a word read by `natural` or `integer`, a `Natural` beside an
+  `Integer` by `.NonNegative`. Every one is a comparison where a sort is
+  expected (`i < n` of a `u64` and a `Natural`).
+- **A number whose fit is decided** (22): at a word of an open sign or
+  width, or one it does not fit, `convert(x = n).to` with the fit two
+  holes left out, decided as any decided hole, LUS2015 where one fails.
+- **A float** (`Float` 17, a number at a float 2): `from_bits(bits).x`
+  at the precision unification reads off the type expected, and
+  `float_literal` at a precision that is a key.
+- **Not of this mechanism**: `Type` (15) is a `type { .. }` written
+  inside an expression (`tests/inductive/unbound.lus`), a declaration
+  nothing binds; a string (5) and `[a, b]` at an `Array` where nothing
+  runs are written by where they stand, which only the count of uses
+  reads today, as the sixth mechanism's move does.
+
+The mechanism, one for every form above:
+- **One read of the head.** The form makes the holes of its parts first,
+  each with a type hole of its own, so that what it knows is posted
+  before it waits. Then it reads the type hole's value at its weak head
+  through the checker, one question that says what the head plays
+  (`played_at`): a number of a system (the `Natural`, the `Integer`, a
+  word of a closed or an open sign and width, a `Part`, a `Rational`, a
+  float), the `List`, the `Array`, an address, a sort, or nothing. It
+  waits while the head is a hole, and reads nothing as it stands. The
+  readers each form had (`number_type_at`, `compared_at`, `is_sort_at`)
+  are this one read.
+- **The member by role.** Each form maps what the head plays to a role
+  (`language/library.md`, Roles) and writes the member that plays it in
+  the run (`role_written`), applied to its parts by the one loop that
+  writes a call's entries (`entries.rs`). A binder the role's member
+  declares `= _` (the item type of `replicate`, the sign and width of
+  `convert`, the precision of `from_bits`) is left out and found as any
+  binder left out: unification reads it off the type expected, so the
+  form writes no type it read. An operation at a number of the checker
+  is the field of the instance the table gives (`table.rs`).
+- **What it writes for the checker.** A term the checker already reads:
+  a number node, a `List` node of the type hole's mention over the item
+  holes, a call, a projection of a call. The checker checks it as it
+  checks any such term; the form decides nothing the checker decides.
+  Where the head plays nothing the form reads, it writes the term of the
+  form as written and the checker refuses it, so a fault is the
+  checker's (a list at a `Natural` is LUS2001 there).
+- **Found bringing it in.**
+  - A list's value is made of `Prepend` read at the instance of the
+    mention of its former `List`. The checker wrote a mention back only
+    at a site that names the same member, so a solution holding such a
+    list was counted apart ("a mention under a mention that writes no
+    site", 46 definitions). A block's members share its levels and the
+    evaluation of a mention at a site reads only the site, so the fix
+    writes any member of the block there
+    (`explore/forms-roles-sites`). It does not land yet: it lets three
+    definitions of the library (`decide_integer_equal`,
+    `decide_order_of_natural`, `decide_less_or_equal` of
+    `rationals.lus`) reach a hole settled at one of two values that
+    convert, which differs between orders. The class a hole settles in
+    holds only the equations posted, and `Unify` that reads through a
+    hole already told compares its value and posts no equation of the
+    hole: the class holds one value in one order and the other in
+    another.
+  - A `T` where a `Content(T)` is expected is its `.Initialized`, and a
+    `List(T)` where a `List(Content(T))` is, `contents(items)`
+    (`language/memory.md`): a reading by the role of the head of the type
+    expected too, but at the fit of any node, a name or a call as much
+    as a literal, so no form writes it. Definitions a form lets through
+    now stop there with `Mismatch` (`Access(at, v)`, `Access(at, [1, 2,
+    3])`).
+- **Where nothing tells the type**, a form whose language gives a default
+  (a number, an operator of arithmetic, a comparison) posts it as an
+  item of the last stage (`DefaultTerm`), decided at a barrier. A list
+  and a float have none: their hole stays open, LUS2002.
+
 **Found writing a path** (`explore/core-paths`, the third mechanism of 8.4,
 `forms/calls.rs`).
 - **What the postfixes are.** Logged over the programs the core reached:
@@ -1941,6 +2031,96 @@ mechanism of 8.4, `forms/joins.rs`).
     `negative_product_distributes_over_difference`, since a told hole is
     read through at the head of a side and the decided holes' walks wait
     on each hole they meet.
+
+**Found writing what the source leaves out of the entries**
+(`explore/forms-entries`, the first mechanism of 8.4, whole).
+- **The one mechanism.** What is written is placed on a list of binders
+  by place and by name (`forms/entries.rs`), and each binder it does not
+  fill is left out and found, as the language finds a binder a call leaves
+  out. Each form of the source that leaves something out is that loop
+  with fewer entries:
+  - **a block with no value** is the value of the type expected with
+    every entry left out (`language/syntax.md`, Blocks): a hole of its own
+    for the block's node (`Reading::NoValue`), which reads the weak head of
+    its type and writes the tuple of a tuple type, or the one constructor
+    of a `type` that has one, with no entry. Where nothing tells the type,
+    it is `Unit`, the default of the last stage, and at once where the
+    block is read with no type expected. At any other type the value is
+    left out (`Left::NoValue`): only a contradiction of the hypotheses
+    decides it, and left open it is counted apart, as the decision by a
+    contradiction at a type that is no proposition is not written (where
+    none holds it is LUS2012);
+  - **a function with no `->`** gives `Unit`, its body a block with no
+    value at it; where nothing is expected of it, it runs
+    (`language/syntax.md`, Functions); inside a body, its result is a hole
+    told `Unit`, which a join point mentions again as any result;
+  - **a binder given back**, a bare name in a result, is the binder of the
+    parameter of that name: its type is the parameter's type hole,
+    mentioned again under the binders after it, its mark the parameter's.
+    The result is read knowing where the function's parameters begin
+    (`Reading::Result`); a name of no parameter, or a bare name in another
+    tuple type, is LUS2036;
+  - **`_` in the place of a binder** is the `_` written there (`Left::Hole`
+    at the `_`), so where the binder runs it is LUS2021 at the `_`, by the
+    rule of every `_`; at a key it is the key left out, which the checker
+    computes;
+  - **a former where a type is written** (a node with no type hole) is its
+    type at the parameters its entries leave out: a bare former is the
+    call of it with no entry, so a parameter with a default takes it. At
+    the former of a `type` a value parameter with no default left out
+    makes a some-type (`Leaving::Packed`); a parameter declared a sort is
+    a type, found as at any call. The caller says how a binder is left
+    out, since the hypothesis a branch states is written by the same loop
+    at a node with no type hole and packs nothing.
+- **The causes, at `one-store` f296585e.** Of "a binder given back" (66):
+  26 stand as today; 19 are refused with a `Mismatch`, all but one a `T`
+  given where a `Content(T)` is asked (below); 18 wait on other forms
+  (numbers at a part, a `_` left open, a tuple pattern, `Array`, a token
+  left out). Of "a function with no value" (61): 35 stand as today, 11
+  wait on a token left out, 3 are the `Content(T)` above and 1 a `match`
+  in a binder's type, 2 are LUS1004 at today's place (a run with no
+  `Unit`), and the rest are faults of the count, of a mark or of a value
+  used once, near today's. Of "a block with no value" (37): 4 stand, 12
+  wait on a contradiction (9 that today proves, 3 LUS2012), 11 hold a
+  write that reaches past its block (below), 3 wait on a token left out.
+  Of "a binder left out that unification leaves open" (128), 11 were `_`
+  given for a binder, now "a `_` that unification leaves open", and 10
+  are some-types; the rest wait on a type's one value, decided holes, the
+  table of instances, or a lambda whose binder's type a later entry
+  tells.
+- **A write that reaches past its block was kept inside it.** A branch
+  `{ mutable n = .No; }` rebound `n` for the rest of the branch alone, so
+  the `match` around it changed nothing after it: a block with no value
+  hid this until now. `{ mutable x = 1; }; p: Equal(x, 1) = .Reflexivity`
+  is refused where today stands. A write to a local bound outside its
+  block is counted apart (`forms/functions.rs`, `reaches_past`), but in
+  the body of the function or lambda whose parameter it writes and at an
+  end of a loop, whose join point binds what the loop writes. The
+  measure said three such definitions (`pick` of `loops/runs.lus`,
+  `in_a_match`, `decided`) froze today's terms; not explained.
+- **Left open, found by it.**
+  - **`T` where a `Content(T)` is expected** is its `.Initialized`
+    (`language/memory.md`): a form chosen by the type expected
+    (mechanism 2). `Access(at, value)` with `value: ghost Pair` is a
+    `Mismatch` at `value`'s type, in 21 definitions (`Access(at, 5)` is
+    `NoNumber`).
+  - **A `match` in a binder's type**, `held: tracked match Writes(order)
+    { .Yes { Q } .No { Unit } }` with `Q: tracked Type`, is a `Mismatch`
+    with no place (`atomic.lus`, `fence`; `no_turn` of
+    `matching/written_under_refinement.lus`).
+  - `twice` (`usage/record_of_no_field.lus`) stands where today gives
+    LUS4001.
+  - **A some-type** (15) is counted apart: the tuple of the parameters
+    left out, then `self`, needs each argument written under the fields
+    before it.
+  - **A value with no `Unit`** where the `Unit` of a function with no `->`
+    is expected is the checker's `Mismatch` at the binder's type, where
+    today gives LUS2027 at the value (`usage/no_value.lus`, `valued`).
+  - **A field of one value left out**, `-> (word, unit: Unit = _)`, waits
+    on the decision of a type of one value (`elaboration/signatures.lus`,
+    `with_unit`).
+  - LUS2021's message gives the value unification finds; the core's
+    `HoleWhereItRuns` holds none.
 
 ### Nothing reads what is not known yet
 
@@ -3326,28 +3506,37 @@ conflict on a hole is reported at that node. Each member is asked in an
 attempt of its own, so one fault does not hide the faults of the members
 after it.
 
-The fault a definition reports is the first its check meets when it
-takes the definition's steps in the order of the source
-(`language/errors.md`, What a run reports).
-- **Why.** The spec gives one error per definition, and the same bytes
-  for the same source. `tests/CLAUDE.md` says no answer depends on how a
-  check runs, and the tunings test it. The first conflict the engine
-  meets follows the order it runs in, and that order moves with any
-  change to how it schedules. The engine already breaks every tie by
-  place: items, stuck groups, refuted scripts.
-- **How.** The engine runs a definition in any order. Where its attempt
-  fails, it runs it again with `pick` (`Machine.v`'s choice of the next
-  step) taking the step of the earliest place, and reports the first
-  conflict of that run. The verdict is the same in every order, so the
-  second run fails too. Only a definition that fails pays, about twice
-  its check.
-- **Not taken: collecting every conflict and sorting them**, as GHC
-  reports every insoluble constraint. After a conflict, which of two
-  conflicting restrictions stays follows the order, so the later
-  conflicts do too.
-- **Not taken: always running in the order of places.** It costs a heap
-  operation at every step, and it ties every change of the engine's
-  schedule to the messages.
+What a definition reports is read off the final state of a run, as what
+it accepts is: a conflict is a state the run reaches, not a step it
+takes first. (Built after the elaborator's forms; today the engine still
+runs a definition that fails again in the order of the source, `pick`
+taking the step of the earliest place, and reports the first conflict.)
+- **Why.** The spec gives the same bytes for the same source, and no
+  answer depends on how a check runs (`tests/CLAUDE.md`). Two tells that
+  conflict reach the conflict in every order; which of the two came
+  second follows the order. So a fault named by the step that met it
+  follows the order, and one named by the tells that conflict does not.
+- **How.** A run that fails runs again in an explanation: the same rules
+  over values annotated by their sources, where a class keeps every
+  value told to it with the tells it rests on and picks no winner, and
+  what a rule derives from a value rests on that value's sources. The
+  annotated state only grows, so it is the same in every order. The
+  definition's one error is its least conflict, the one whose sources
+  stand first in the source, written with every place that took part
+  ("`x` is `Natural` because of this, and `Bool` because of that"); what
+  rests on a conflict is that conflict's, not an error of its own. Only
+  a definition that fails pays for the explanation. `language/errors.md`
+  (What a run reports) changes with it: the error is the conflict whose
+  sources come first, where today it is the first conflict a run in the
+  order of the source meets.
+- **Sources.** GHC keeps the origin of every constraint and reports the
+  insoluble ones sorted by place ("arising from a use of"). Helium
+  (Heeren, *Top Quality Type Error Messages*, 2005) blames from the
+  type graph of every constraint in a conflict. Swift solves again in a
+  mode of diagnostics where the solve fails. Provenance semirings (Green,
+  Karvounarakis, Tannen, PODS 2007) and de Kleer's ATMS (1986) are the
+  annotated state: a derivation carries the set of assumptions it rests
+  on, and a conflict is a least such set.
 
 ## The measure
 
@@ -3748,20 +3937,26 @@ definitions standing today that it took out of the two rows:
    (`language/values.md`, Operators): its type hole is now required to
    be that type as soon as it is found (`forms/operators.rs`,
    `typed_as`), in the comparison and in arithmetic alike.
+5. **A hole whose scope holds a binding's value** (15 stand, and 22
+   refused as stuck before now get as far as a form not written). A pair
+   solves `?h` with a value that mentions `?m`, and `?m`'s scope holds, at
+   the place of a binding `x = e;` or `p: P = _;`, that binding's value,
+   which is no variable: `?m`'s mention could not be written, and the
+   pair waited on `?m` for good. `?h`'s scope binds the same binding at
+   that place, which its inversion leaves out; the mention now keeps the
+   place where the scope as it is held holds the same value there
+   (`rename.rs`, `scope_kept`, `Inversion::bound`), as Lean's
+   `checkAssignment` reads a let-variable. In four lines: `same: k == k =
+   _; congruence(function (n) { plus(m, n) }, same)` stuck, and stood
+   with no binding. A definition that stood before takes 0.8% fewer
+   steps; the library's 9.2% more instructions are the definitions that
+   go further, and its heap fell from 194 to 117 MB. No difference
+   between orders.
 
-At edc234c8 the two rows hold 120 and 109 definitions, 181 of them
-standing today. What is left, by the same two logs, the largest first:
+At edc234c8 the two rows held 120 and 109 definitions, 181 of them
+standing today, of which the fifth cause took out 42. What is left, by
+the same two logs, the largest first:
 
-- **A hole whose scope holds a binding's value** (42). A pair solves a
-  hole `?h` with a value that mentions another hole `?m`; `?m`'s scope
-  holds, at the place of a binding `x = e;` or `p: P = _;`, that
-  binding's value, which is no variable, so `?m`'s mention cannot be
-  written and the pair waits on `?m` for good (`rename.rs`, `hole_met`,
-  `scope_kept`). The place is one `?h`'s inversion leaves out, as it holds
-  the same binding there; mapping a place that holds the value of a
-  place the inversion leaves out to that place writes the mention. In
-  four lines: `same: k == k = _; congruence(function (n) { plus(m, n) },
-  same)` sticks, and stands with no binding.
 - **The decisions of a decided hole other than arithmetic** (74). Today
   proves the hole with a decider of its goal's head (decided equality
   23, `Valid` 9, `Full` 9, `Filled` 4, `Plain` 4, `Objective` 1), the
@@ -3789,12 +3984,23 @@ standing today. What is left, by the same two logs, the largest first:
 - **A stage after unification** (10): a hypothesis in scope (3), the
   table of instances for a `_` (3), a type of one value (2), the
   propositions that hold a hole (1), an inversion of a `match` (1).
-- **Two calls of one definition taken apart at last** (3): the language's
-  last step for two stuck calls with erased holes
-  (`language/syntax.md`, Unification), not written.
-- **The rule for `Unify` waits inside its own comparison** (7): the pair
-  is two calls of different definitions, or of one, each stuck on holes
-  of arithmetic, in the rationals and the memory model.
+- **Two calls of one definition taken apart at last** (7 that today
+  solves there, and 17 more whose own pair is two such calls, among 26
+  where the rule for `Unify` waits inside its own comparison): the
+  language's last step for two stuck calls with erased holes
+  (`language/syntax.md`, Unification), not written. Written as an action
+  of the last stage that takes the pair apart by its arguments in a
+  trial, posted where the rule meets two calls of one member that mention
+  a hole, it moves 10 more definitions to the same and 3 to the bound,
+  but every such pair posts one, most of them already one by then: the
+  definitions that stood take 4.5% more steps, and the library 16% more
+  instructions. It wants to run only where the pair's own test still
+  waits at the last stage, which is a read of absence at a barrier, as
+  the trial of what a branch taught makes, or a piece of the engine that
+  waits on holes and, at the last stage, does something else instead.
+- **The rule for `Unify` waits inside its own comparison, on calls of two
+  definitions** (9): each stuck on holes of arithmetic, in the rationals
+  and the memory model.
 
 ## The order of the work
 

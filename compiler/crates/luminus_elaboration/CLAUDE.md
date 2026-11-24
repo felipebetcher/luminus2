@@ -73,11 +73,24 @@ nothing.
   a type. What reads memory (a field through an address, an index,
   `.dereference`, `.pointer`) waits on the search for tokens and is
   counted apart.
+- **The entries of a call** (`forms/entries.rs`) are placed on the
+  binders of its callee, each binder they do not fill left out and found
+  as the language finds it; a constructor, a tuple and a former where a
+  type is written are the same loop. What the source leaves out is that
+  loop with fewer entries: a block with no value is the value of its type
+  with no entry, read off a hole of its own once the head of the type is
+  known, `Unit` where nothing tells it; a function with no `->` gives
+  `Unit`; a bare name in a result is the parameter of that name given
+  back; `_` for a binder is the `_` written there. A former of a `type`
+  whose entries leave out a value parameter with no default, where a type
+  is written, is a some-type, counted apart.
 - **A form chosen by the role of the head of a type** (`forms/roles.rs`)
-  reads that head with `Final` through the checker's reading of what it
-  is to the form (`number_type_at`, `compared_at`, `is_sort_at`), and
-  writes the member that plays the role there: a number. Where nothing
-  tells the type, its default is an action of the last stage
+  makes the holes of its parts, then reads that head with `Final`
+  through the checker's one reading of what it plays (`played_at`), and
+  writes the member that plays the role there: a number, a fraction, a
+  list, `[e; n]`. A binder of that member the form does not give is left
+  out, found by unification from the type expected. Where nothing tells
+  the type of a number, its default is an action of the last stage
   (`DefaultTerm`).
 - **An operator and a comparison** (`forms/operators.rs`) read the head of
   the type of their operands the same way, and write the member the field

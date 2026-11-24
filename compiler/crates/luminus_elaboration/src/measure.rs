@@ -748,24 +748,41 @@ fn compared(
 ) -> Option<String> {
     let mut pending = vec![(left, right, path.to_owned())];
     while let Some((left, right, path)) = pending.pop() {
-        let (left_head, left_parts) = head(first, left, &by_address);
-        let (right_head, right_parts) = head(second, right, &by_address);
+        let (form, left_head) = head(first, left, &by_address);
+        let (_, right_head) = head(second, right, &by_address);
+        let (left_parts, right_parts) = (parts(first, left), parts(second, right));
         if left_head != right_head || left_parts.len() != right_parts.len() {
-            let (left_head, _) = head(first, left, named);
-            let (right_head, _) = head(second, right, named);
+            let (_, left_head) = head(first, left, named);
+            let (_, right_head) = head(second, right, named);
             return Some(format!("{path}: {left_head} against {right_head}"));
         }
         // The first part is compared first: pushed last.
         for (index, (left, right)) in left_parts.into_iter().zip(right_parts).enumerate().rev() {
-            pending.push((left, right, format!("{path}.{left_head}[{index}]")));
+            pending.push((left, right, format!("{path}.{form}[{index}]")));
         }
     }
     None
 }
 
-/// What a node is, with no part, and its parts in order; an imported
-/// member as `named` writes it.
-fn head(block: &Block, term: Term, named: Named<'_>) -> (String, Vec<Term>) {
+/// The parts of a node in order, as the one table of them gives them
+/// (`Form::parts_as`).
+fn parts(block: &Block, term: Term) -> Vec<Term> {
+    let mut parts = Vec::new();
+    block
+        .form(term)
+        .parts(|branch| block.branch_form(branch), &mut |part, _| {
+            parts.push(part);
+        });
+    parts
+}
+
+/// The name of a node's form, and the node written with everything of it
+/// that is no part: its scalars, what each binder, branch and statement
+/// is, and an imported member as `named` writes it. Sites and names are
+/// left out. Every field of every form is named, so a form or a field
+/// added to the terms fails to compile here until it is written.
+fn head(block: &Block, term: Term, named: Named<'_>) -> (&'static str, String) {
+    use luminus_terms::{Binder, Binders, Branch, BranchForm, Default, Ends, SequenceStatement};
     let target = |target: Target| match target {
         Target::Own(member) => format!("own {}", member.index()),
         Target::Imported(import) => {
@@ -773,84 +790,190 @@ fn head(block: &Block, term: Term, named: Named<'_>) -> (String, Vec<Term>) {
             named(imported, member)
         }
     };
-    match block.form(term) {
-        Form::Variable(index) => (format!("Variable({index})"), Vec::new()),
-        Form::Mention(at, _) => (format!("Mention({})", target(at)), Vec::new()),
-        Form::Sort(class, _) => (format!("Sort({class:?})"), Vec::new()),
+    let binders = |binders: Binders<'_>| -> String {
+        let written: Vec<String> = (0..binders.len())
+            .map(|index| {
+                let Binder {
+                    type_: _,
+                    name: _,
+                    mark,
+                    constant,
+                    default,
+                } = binders.get(index);
+                let default = match default {
+                    Default::Written => "written",
+                    Default::Found => "found",
+                    Default::Given(_) => "given",
+                };
+                format!("{mark:?} constant {constant} default {default}")
+            })
+            .collect();
+        format!("[{}]", written.join(", "))
+    };
+    let branch = |branch: Branch| -> String {
+        let BranchForm {
+            names,
+            hypotheses,
+            body: _,
+        } = block.branch_form(branch);
+        format!("{} names, {} hypotheses", names.len(), hypotheses.len())
+    };
+    let statement = |statement: SequenceStatement<'_>| -> String {
+        match statement {
+            SequenceStatement::Bind {
+                type_: _,
+                name: _,
+                mark,
+                constant,
+                value: _,
+            } => format!("Bind({mark:?}, constant {constant})"),
+            SequenceStatement::Open { value: _, names } => format!("Open({} names)", names.len()),
+            SequenceStatement::Take {
+                value: _,
+                type_: _,
+                constructor,
+                names,
+                hypotheses,
+                others,
+                default,
+            } => {
+                let others: Vec<String> = others
+                    .iter()
+                    .map(|(number, other)| format!("{number}: {}", branch(other)))
+                    .collect();
+                format!(
+                    "Take({constructor}, {} names, {} hypotheses, others [{}], default {:?})",
+                    names.len(),
+                    hypotheses.len(),
+                    others.join("; "),
+                    default.map(branch)
+                )
+            }
+            SequenceStatement::Join {
+                type_: _,
+                name: _,
+                value: _,
+                ends,
+            } => {
+                let ends = match ends {
+                    Ends::Order(order) => format!("order {order:?}"),
+                    Ends::Unbounded => "unbounded".to_owned(),
+                    Ends::Rest(parameters) => format!("rest of {} parameters", parameters.len()),
+                };
+                format!("Join({ends})")
+            }
+        }
+    };
+    let (form, written) = match block.form(term) {
+        Form::Variable(index) => ("Variable", format!("{index}")),
+        Form::Mention(at, _) => ("Mention", target(at)),
+        Form::Sort(class, _) => ("Sort", format!("{class:?}")),
         Form::FunctionType {
             kind,
-            binders,
-            result,
-        } => {
-            let mut parts: Vec<Term> = (0..binders.len())
-                .map(|index| binders.get(index).type_)
-                .collect();
-            parts.push(result);
-            (format!("FunctionType({kind:?}, {})", binders.len()), parts)
-        }
+            binders: of,
+            result: _,
+        } => ("FunctionType", format!("{kind:?}, {}", binders(of))),
         Form::Function {
             kind,
-            binders,
-            body,
-        } => {
-            let mut parts: Vec<Term> = (0..binders.len())
-                .map(|index| binders.get(index).type_)
-                .collect();
-            parts.push(body);
-            (format!("Function({kind:?}, {})", binders.len()), parts)
-        }
+            binders: of,
+            body: _,
+        } => ("Function", format!("{kind:?}, {}", binders(of))),
         Form::Application {
-            function,
+            function: _,
             arguments,
-        } => {
-            let mut parts = vec![function];
-            parts.extend((0..arguments.len()).map(|index| arguments.get(index)));
-            (format!("Application({})", arguments.len()), parts)
-        }
+        } => ("Application", format!("{}", arguments.len())),
         Form::Match {
-            scrutinee,
+            scrutinee: _,
             motive,
             branches,
             default,
-            ..
+            respects,
         } => {
-            let mut parts = vec![scrutinee, block.branch_form(motive).body];
-            let numbers: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
-            parts.extend(
-                branches
-                    .iter()
-                    .map(|(_, branch)| block.branch_form(branch).body),
-            );
-            parts.extend(default.map(|branch| block.branch_form(branch).body));
+            let branches: Vec<String> = branches
+                .iter()
+                .map(|(number, arm)| format!("{number}: {}", branch(arm)))
+                .collect();
             (
-                format!("Match({numbers:?}, default {})", default.is_some()),
-                parts,
+                "Match",
+                format!(
+                    "motive {}, [{}], default {:?}, respects {:?}",
+                    branch(motive),
+                    branches.join("; "),
+                    default.map(branch),
+                    respects.map(branch)
+                ),
             )
         }
-        Form::TupleType { binders } => (
-            format!("TupleType({})", binders.len()),
-            (0..binders.len())
-                .map(|index| binders.get(index).type_)
-                .collect(),
-        ),
-        Form::Tuple { fields } => (
-            format!("Tuple({})", fields.len()),
-            (0..fields.len()).map(|index| fields.get(index)).collect(),
-        ),
-        Form::Projection { value, field } => (format!("Projection({field})"), vec![value]),
+        Form::Sequence {
+            statements,
+            result: _,
+        } => {
+            let written: Vec<String> = statements.iter().map(statement).collect();
+            ("Sequence", written.join("; "))
+        }
+        Form::TupleType { binders: of } => ("TupleType", binders(of)),
+        Form::Tuple { fields } => ("Tuple", format!("{}", fields.len())),
+        Form::Projection { value: _, field } => ("Projection", format!("{field}")),
+        Form::Field {
+            at: _,
+            type_: _,
+            field,
+        } => ("Field", format!("{field}")),
+        Form::Cut {
+            access: _,
+            pieces: _,
+        } => ("Cut", String::new()),
+        Form::Mend {
+            type_: _,
+            shell: _,
+            pieces,
+        } => ("Mend", format!("{}", pieces.len())),
+        Form::Cast {
+            from: _,
+            to: _,
+            proof: _,
+            value: _,
+        } => ("Cast", String::new()),
+        Form::Decided {
+            goal: _,
+            locals,
+            certificate,
+        } => ("Decided", format!("{locals}, {certificate:?}")),
+        Form::Ap {
+            family: _,
+            left: _,
+            right: _,
+            proof: _,
+        } => ("Ap", String::new()),
         Form::Number {
-            type_,
+            type_: _,
             negative,
             magnitude,
-        } => (format!("Number({negative}, {magnitude:?})"), vec![type_]),
-        other => {
-            let written = format!("{other:?}");
-            let end = written
-                .find(|c: char| !c.is_alphanumeric())
-                .unwrap_or(written.len());
-            (written[..end].to_owned(), Vec::new())
-        }
-    }
+        } => ("Number", format!("{negative}, {magnitude:?}")),
+        Form::Offset {
+            type_: _,
+            by,
+            rest: _,
+        } => ("Offset", format!("{by:?}")),
+        Form::List { type_: _, items } => ("List", format!("{}", items.len())),
+        Form::Array {
+            type_: _,
+            cells: _,
+            items,
+            repeated,
+        } => ("Array", format!("{}, repeated {repeated}", items.len())),
+        Form::Sized {
+            type_: _,
+            cells: _,
+            length: _,
+            statement: _,
+        } => ("Sized", String::new()),
+        Form::Unknown {
+            unknown,
+            renaming: _,
+        } => match unknown {},
+    };
+    (form, format!("{form}({written})"))
 }
 
 /// The list each join point of `body`, a term of `block`, that calls

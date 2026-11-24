@@ -69,7 +69,8 @@ pub(crate) fn infer_number<'w, 'b>(
             NumberType::Fixed { .. }
             | NumberType::Open
             | NumberType::Integer { .. }
-            | NumberType::Fraction
+            | NumberType::Part
+            | NumberType::Rational
             | NumberType::Float
             | NumberType::Other,
             _,

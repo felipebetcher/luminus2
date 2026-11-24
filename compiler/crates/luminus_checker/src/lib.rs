@@ -104,9 +104,8 @@ pub use crate::features::sequences::{Gives, binding_gives};
 pub use crate::features::taking_apart::{Branching, Former, branching, branchings, taken_former};
 pub use crate::features::tuples::{Fielded, Fields, TupleExpected, fielded, tuple_expected};
 pub use crate::features::typing::{
-    CalleeBinders, CalleeType, Compared, binder_slot, builds_erased, callee_default, callee_type,
-    compared_at, is_sort_at, kind_of, number_type_at, same_solutions, type_former, typed_alone,
-    value_at,
+    CalleeBinders, CalleeType, Played, binder_slot, builds_erased, callee_default, callee_type,
+    kind_of, played_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::features::uses::Uses;
 pub use crate::holes::{Holes, Lead, Scope, Solution, Solved};

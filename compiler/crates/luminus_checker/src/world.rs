@@ -1238,6 +1238,9 @@ pub enum Wrong {
     NoNumber,
     /// A number outside the range of the integer type it is written at.
     DoesNotFit,
+    /// A number not above zero written where a `Part` is expected
+    /// (`language/values.md`, Parts and rationals).
+    PartNotAboveZero,
     /// A mention the block states as a rule of computation that is no
     /// rule conversion reads: of a member of the block itself, or whose
     /// type is no function to `Computes` of a call on patterns, or that
