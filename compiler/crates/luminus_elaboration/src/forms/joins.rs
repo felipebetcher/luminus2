@@ -210,7 +210,7 @@ fn joined<'w, 'b>(
     )
     .await?;
     let function = written.function(written_inner.kind, function_binders.read(world), body);
-    let ends = ending(at, inner.function, world)?;
+    let ends = ending(at, (inner.function, count), world)?;
     // The function calls its join point with its binders.
     let malformed = || at.fault(world, Wrong::Malformed);
     let callee = written.variable(depth + 1, 0).map_err(|_| malformed())?;
@@ -289,14 +289,127 @@ fn binder_name(at: At<'_>, node: Node) -> Option<Token> {
 }
 
 /// How the join point of `node`, a function or a loop of `at`'s statement
-/// that calls itself, ends: the list its calls go down by, which the
-/// search of the recursion's lists finds; the core does not run it, and
-/// counts the join point apart.
-fn ending(at: At<'_>, _node: Node, world: &Elaborating<'_>) -> Result<JoinEnds, Refusal> {
-    Err(at.fault(
-        world,
-        Wrong::Unwritten("the list a join point goes down by"),
-    ))
+/// that calls itself, of `binders` binders, ends: the list its calls go
+/// down by, which the search of the recursion's lists finds from the calls
+/// its body makes. The core does not run it: the frame gives the lists of
+/// the join points of each statement that call themselves, in the order of
+/// the source (`Frame::join_list`), where its maker found them. A join
+/// point with none, or whose list goes down by a binder it lacks, a
+/// measure's fuel, is counted apart.
+fn ending(
+    at: At<'_>,
+    (node, binders): (Node, u32),
+    world: &Elaborating<'_>,
+) -> Result<JoinEnds, Refusal> {
+    let place = joins_before(at.statement, node);
+    let Some(list) = world.syntax.frame.join_list(at.index, place) else {
+        return Err(at.fault(
+            world,
+            Wrong::Unwritten("the list a join point goes down by"),
+        ));
+    };
+    if list.iter().any(|&position| position >= binders) {
+        return Err(at.fault(
+            world,
+            Wrong::Unwritten("a join point that goes down by a measure"),
+        ));
+    }
+    Ok(JoinEnds::Order(list.to_vec()))
+}
+
+/// How many join points that call themselves and are not `unbounded`
+/// stand before `node` in `statement`, in the order of the source: each
+/// function inside a body that calls itself, and each `loop` that calls
+/// itself. O(the nodes of the statement).
+fn joins_before(statement: Statement<'_>, node: Node) -> usize {
+    let mut count = 0;
+    let root = statement.root();
+    let whole = match statement.statement(root) {
+        luminus_syntax::StatementForm::Definition { value, .. } => Some(value),
+        _ => None,
+    };
+    let mut work = vec![root];
+    while let Some(at) = work.pop() {
+        if at == node {
+            return count;
+        }
+        let joined = match statement.kind(at) {
+            NodeKind::Function => {
+                !is_whole(statement, whole, at)
+                    && function_parts(statement, at)
+                        .is_some_and(|inner| calls_itself(statement, inner))
+            }
+            NodeKind::Loop => loop_calls_itself(statement, at),
+            _ => false,
+        };
+        count += usize::from(joined);
+        let children: Vec<Node> = statement.children(at).collect();
+        work.extend(children.into_iter().rev());
+    }
+    count
+}
+
+/// Whether the function `node` is the whole value of its definition,
+/// `whole`, under its marks: a member, no join point.
+fn is_whole(statement: Statement<'_>, whole: Option<Node>, node: Node) -> bool {
+    let mut at = whole;
+    while let Some(value) = at {
+        if value == node {
+            return true;
+        }
+        at = match statement.expression(value) {
+            luminus_syntax::Expression::Marked { operand, .. } => Some(operand),
+            _ => None,
+        };
+    }
+    false
+}
+
+/// The parts of a function with a body and a result, as `Inner` holds them.
+fn function_parts(statement: Statement<'_>, node: Node) -> Option<Inner> {
+    let luminus_syntax::Expression::Function {
+        name, result, body, ..
+    } = statement.expression(node)
+    else {
+        return None;
+    };
+    Some(Inner {
+        function: node,
+        label: name,
+        binders: Array::new(),
+        result: result?,
+        body: body?,
+        marked: None,
+    })
+}
+
+/// Whether the `loop` `node`, not `unbounded`, calls itself: its name,
+/// called, inside its body. O(the nodes of the body).
+fn loop_calls_itself(statement: Statement<'_>, node: Node) -> bool {
+    let luminus_syntax::Expression::Loop {
+        name,
+        unbounded: false,
+        body,
+        ..
+    } = statement.expression(node)
+    else {
+        return false;
+    };
+    let name = statement.token_text(name);
+    let mut work = vec![body];
+    while let Some(at) = work.pop() {
+        if let luminus_syntax::Expression::Operand { primary, postfixes } = statement.expression(at)
+            && statement.kind(primary) == NodeKind::Name
+            && statement.node_text(primary) == name
+            && postfixes.clone().next().is_some_and(|first| {
+                matches!(statement.postfix(first), luminus_syntax::Postfix::Call(_))
+            })
+        {
+            return true;
+        }
+        work.extend(statement.children(at));
+    }
+    false
 }
 
 /// Whether the body of the function `inner` calls it: names `self`
