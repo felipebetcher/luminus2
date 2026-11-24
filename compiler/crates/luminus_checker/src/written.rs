@@ -6,8 +6,9 @@
 //! A level read under an instance is written at the site of its path from
 //! the block in work, which the store names (`World::path_written`): a
 //! sort at the path of its site under the mentions of its instance, and a
-//! mention of a member of another block at the path of its own site, so
-//! the term written stands at the levels it was read at. A sort at a
+//! mention of a member of another block at the path of the site of the
+//! mention of its block it was read under, so the term written stands at
+//! the levels it was read at. A sort at a
 //! `max` or some steps above a level, a level read under a mention that
 //! writes no site, and a member of the block in work read under a mention
 //! write no term.
@@ -57,9 +58,12 @@ impl<R: Copy> Reader<'_, '_, R> {
                 let site = match self.world.instance_sites(instance) {
                     Some(sites) if !sites.is_empty() => {
                         let (site, holder) = self.world.path_written(&sites)?;
-                        let (read, member) = block_at(holder, sites[sites.len() - 1]).ok()?;
-                        let same = read.is(self.world.source(global.source).members())
-                            && member == global.member;
+                        // A site names the levels of the block of the member
+                        // it mentions, which every member of that block
+                        // shares: a constructor read at its former's mention
+                        // is written at that mention's site.
+                        let (read, _) = block_at(holder, sites[sites.len() - 1]).ok()?;
+                        let same = read.is(self.world.source(global.source).members());
                         Some(same.then_some(site)?)
                     }
                     _ => None,
