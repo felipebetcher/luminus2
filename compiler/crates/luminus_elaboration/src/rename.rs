@@ -248,6 +248,10 @@ pub(crate) struct HolesRead<'w> {
     /// writes what it read where the holes it reads are decided
     /// (`decided.rs`).
     pub(crate) waiting: bool,
+    /// The holes read at a barrier as not told (`unify.rs`, `Undecided`):
+    /// where one opens a value of a scope, the place reads as no variable
+    /// (`left_out`). Any other hole not told, the step waits on.
+    pub(crate) absent: &'w [Cell],
 }
 
 impl HolesRead<'_> {
@@ -1663,6 +1667,10 @@ pub enum Unification {
     /// the pair waits on the pruned hole and on `flexible`, the hole
     /// solved, as `Waits` does.
     Prune { prune: Prune, flexible: Cell },
+    /// As `Waits` on the second holes, but the first are holes that a
+    /// place of a scope opens to which the step would read as no variable
+    /// at a barrier (`left_out`); never handed to the rule for `Unify`.
+    Decides(Array<Cell>, Array<Cell>),
 }
 
 /// What a pair says as it stands (`Unifying::shaped`).
@@ -1752,6 +1760,9 @@ pub(crate) fn unification<'w, 'b>(
 pub struct Step {
     pub said: Unification,
     pub standing: Array<Cell>,
+    /// The holes the step waits on that it would read as no variable at a
+    /// barrier (`left_out`); empty where none.
+    pub undecided: Array<Cell>,
 }
 
 impl<'w, 'b> Unifying<'w, 'b> {
@@ -1773,8 +1784,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
     ) -> Result<Step, Wrong> {
         let (mut left, mut right) = (left, right);
         let mut standing: Option<Array<Cell>> = None;
+        let mut undecided: Array<Cell> = Array::new();
         loop {
             let said = match self.shaped((left, right), comparison).await? {
+                Shaped::Says(Unification::Decides(holes, waits)) => {
+                    for &hole in holes.read(self.world) {
+                        undecided = undecided.with(hole, self.world);
+                    }
+                    Unification::Waits(waits)
+                }
                 Shaped::Says(said) => said,
                 // Neither is told the other: the pair goes on through both
                 // at once, and before that waits on each not told.
@@ -1787,6 +1805,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                         return Ok(Step {
                             said: Unification::Waits(Array::of(untold, self.world)),
                             standing: standing.unwrap_or_default(),
+                            undecided,
                         });
                     }
                     Unification::Waits(Array::of(holes, self.world))
@@ -1803,6 +1822,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 return Ok(Step {
                     said,
                     standing: standing_now,
+                    undecided,
                 });
             }
             // Where nothing can be written, a hole its rule decides is read
@@ -1820,6 +1840,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 return Ok(Step {
                     said,
                     standing: standing_now,
+                    undecided,
                 });
             }
             if standing.is_none()
@@ -1903,7 +1924,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
                         false => ((one, right), Some((other, left))),
                     },
                 };
-                let (first, second) = match (self.pattern(first.0).await?.is_some(), second) {
+                let first_pattern = match self.pattern(first.0).await? {
+                    Ok(inversion) => inversion.is_some(),
+                    Err(undecided) => {
+                        let waits = Array::of([one.cell, other.cell], self.world);
+                        return Ok(Ok(Unification::Decides(undecided, waits)));
+                    }
+                };
+                let (first, second) = match (first_pattern, second) {
                     (false, Some(second)) => (second, Some(first)),
                     (_, second) => (first, second),
                 };
@@ -1981,12 +2009,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// The inversion of a flexible side, where it is a pattern.
     #[waits]
-    fn pattern(self, side: Flexible) -> Result<Option<Inversion<'w>>, Wrong> {
-        let left_out = self.left_out(side.cell).await?;
-        let Some((values, _)) = self.spine_values(side) else {
-            return Ok(None);
+    fn pattern(self, side: Flexible) -> Result<Result<Option<Inversion<'w>>, Array<Cell>>, Wrong> {
+        let left_out = match self.left_out(side.cell).await? {
+            Ok(left_out) => left_out,
+            Err(undecided) => return Ok(Err(undecided)),
         };
-        Ok(self.invert((&values, left_out), self.depth, side.cell))
+        let Some((values, _)) = self.spine_values(side) else {
+            return Ok(Ok(None));
+        };
+        Ok(Ok(self.invert((&values, left_out), self.depth, side.cell)))
     }
 
     /// Which places of the scope of the hole `cell` its inversion leaves
@@ -2024,7 +2055,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     #[waits]
-    pub(crate) fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
+    pub(crate) fn left_out(self, cell: Cell) -> Result<Result<&'w [bool], Array<Cell>>, Wrong> {
         let described: luminus_structures::Handle<crate::holes::Hole> =
             luminus_rules::description(cell).await;
         let scope = self.described.get(described).scope;
@@ -2032,7 +2063,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let values = self
             .region
             .freeze(&store.environment_values(self.world.scope_environment(scope)));
+        let barrier = matches!(
+            crate::unify::WAITING,
+            crate::unify::Waiting::Barrier | crate::unify::Waiting::Blocked
+        );
         let mut left_out = Array::new();
+        let mut undecided = Array::new();
         for place in luminus_rules::indices(0..values.len()) {
             let mut value = values[place];
             if let Node::Waits {
@@ -2041,11 +2077,32 @@ impl<'w, 'b> Unifying<'w, 'b> {
             } = store.node_as_it_stands(value)
             {
                 value = self.hole_opened(cell, scope, spine).await?;
+                // Each further hole the reading has told is read through;
+                // one it has not reads as no variable only at a barrier.
+                while barrier
+                    && let Node::Waits {
+                        head: Head::Hole { cell, scope },
+                        spine,
+                    } = store.node_as_it_stands(value)
+                {
+                    match self.opened_hole((cell, scope, spine)).await? {
+                        Some(opened) => value = opened,
+                        None => {
+                            if !self.reading.absent.contains(&cell) {
+                                undecided = undecided.with(cell, self.world);
+                            }
+                            break;
+                        }
+                    }
+                }
             }
             let kept = store.variable_level(value) == Some(place as u32);
             left_out = left_out.with(!kept, self.world);
         }
-        Ok(left_out.read(self.world))
+        if !undecided.is_empty() {
+            return Ok(Err(undecided));
+        }
+        Ok(Ok(left_out.read(self.world)))
     }
 
     /// The flexible side `side` solved as `value`, the holes told read
@@ -2072,7 +2129,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         {
             return Ok(Unification::Waits(Array::of([met], self.world)));
         }
-        let left_out = self.left_out(side.cell).await?;
+        let left_out = match self.left_out(side.cell).await? {
+            Ok(left_out) => left_out,
+            Err(undecided) => {
+                let waits = Array::of([side.cell], self.world);
+                return Ok(Unification::Decides(undecided, waits));
+            }
+        };
         let Some((values, scope)) = self.spine_through(side, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
         };

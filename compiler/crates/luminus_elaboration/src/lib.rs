@@ -266,6 +266,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .equation::<Equate>()
         .perform(unify::equate)
         .perform(unify::through)
+        .perform_reading_absence(unify::undecided)
         .perform_reading_absence(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)

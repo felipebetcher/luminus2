@@ -172,10 +172,30 @@ pub(crate) fn read_by_head<'w, 'b>(
     Ok(())
 }
 
-/// Whether `Unify` goes on through the holes it waits on by a `Through`
-/// for each (the prototype), or by a read of which are told now and a
-/// wait on any (`as_they_are`, `any_filled`).
-pub(crate) const THROUGH: bool = true;
+/// How `Unify` goes on through the holes a pair waits on (the
+/// prototype's forms).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Waiting {
+    /// It reads which are told now, all at one instant, and waits on any
+    /// (`as_they_are`, `any_filled`): the base.
+    AsTheyAre,
+    /// A `Through` for each hole, which carries the holes the run read
+    /// through, filled and waited on.
+    ThroughWithSets,
+    /// A `Through` for each hole, which carries the pair and the hole
+    /// alone: one for each pair and hole met (form A).
+    Through,
+    /// As `AsTheyAre`, but a step whose outcome a later tell could undo
+    /// waits, and is taken at a barrier (`Undecided`; form B).
+    Barrier,
+    /// A read through holes answers a stable head or the holes it is
+    /// blocked on; only a stable answer decides, and a pair blocked waits
+    /// on any of its holes, in place, with no barrier (form A').
+    Blocked,
+}
+
+/// The form `Unify` goes on by.
+pub(crate) const WAITING: Waiting = Waiting::Blocked;
 
 /// The rule for `Unify`: it reads which holes are told now only where it
 /// does not go on by `Through`.
@@ -186,8 +206,53 @@ pub(crate) fn unify<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let empty = (Array::new(), Array::new(), Array::new());
-    let reads = (absence.acting(), (!THROUGH).then_some(absence));
-    unified((action, false), reads, empty, world).await
+    let reads_now = matches!(
+        WAITING,
+        Waiting::AsTheyAre | Waiting::Barrier | Waiting::Blocked
+    );
+    let reads = (absence.acting(), reads_now.then_some(absence));
+    unified((action, false, false), reads, empty, world).await
+}
+
+/// A pair whose step would take an outcome a later tell could undo, one
+/// that reads a hole not told as no variable (`left_out`): the step is
+/// taken at a barrier, the least first, where nothing more is told before
+/// it, reading the holes as they are then (form B).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Undecided(pub(crate) Unify);
+
+impl RuleValue for Undecided {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Undecided {
+        Undecided(Unify::of(id))
+    }
+}
+
+/// The stage of `Undecided`: the first after propagation.
+pub(crate) const UNDECIDED: luminus_rules::Stage = luminus_rules::Stage(1);
+
+impl Action for Undecided {
+    fn stage(self) -> luminus_rules::Stage {
+        UNDECIDED
+    }
+}
+
+impl ReadsAbsence for Undecided {}
+
+/// The rule for `Undecided`: the pair read again, its outcomes taken as
+/// the holes stand at the barrier.
+#[waits]
+pub(crate) fn undecided<'w, 'b>(
+    action: Undecided,
+    absence: Absence,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    luminus_structures::prototype::count("2 runs of Undecided, at a barrier", 1);
+    let empty = (Array::new(), Array::new(), Array::new());
+    let reads = (absence.acting(), Some(absence));
+    unified((action.0, false, true), reads, empty, world).await
 }
 
 /// A pair to unify gone on through one hole it waits on, once that hole
@@ -236,7 +301,7 @@ pub(crate) fn through<'w, 'b>(
     let filled = Array::of(going.2.iter().copied(), checker);
     let waited = Array::of(going.3.iter().copied(), checker);
     unified(
-        (question, false),
+        (question, false, false),
         (acting, None),
         (told, filled, waited),
         world,
@@ -277,6 +342,12 @@ fn going_through(
     world: &Elaborating<'_>,
 ) -> Through {
     let checker = &world.world;
+    // Form A carries the pair and the hole alone.
+    let alone = WAITING == Waiting::Through;
+    let (told, filled, waited) = match alone {
+        true => (Array::new(), Array::new(), Array::new()),
+        false => (told, filled, waited),
+    };
     let mut told: Vec<Cell> = told.read(checker).to_vec();
     told.sort_by_key(|cell| cell.index());
     told.dedup();
@@ -326,7 +397,7 @@ pub(crate) fn taught<'w, 'b>(
 ) -> Result<(), Refusal> {
     let empty = (Array::new(), Array::new(), Array::new());
     let reading = unified(
-        (action.0, true),
+        (action.0, true, true),
         (absence.acting(), Some(absence)),
         empty,
         world,
@@ -340,7 +411,7 @@ pub(crate) fn taught<'w, 'b>(
 /// the store as it is, takes one step, and reads again.
 #[waits]
 fn unified<'w, 'b>(
-    (question, taught): (Unify, bool),
+    (question, taught, deciding): (Unify, bool, bool),
     (acting, absence): (Acting, Option<Absence>),
     (told, filled, waited): (Array<Cell>, Array<(Cell, Solved)>, Array<Cell>),
     world: &'w Elaborating<'b>,
@@ -349,14 +420,48 @@ fn unified<'w, 'b>(
     // What the run has read of the holes, what it filled, and what it
     // waits on in place of solving or pruning.
     let (mut told, mut filled, mut waited) = (told, filled, waited);
+    // The holes read at a barrier as not told (`Undecided`).
+    let mut absent: Array<Cell> = Array::new();
     loop {
         let reading = HolesRead {
             told: told.read(checker),
             filled: filled.read(checker),
             waited: waited.read(checker),
             waiting: false,
+            absent: absent.read(checker),
         };
-        let Step { said, standing } = unification(question, (taught, reading), world).await?;
+        let Step {
+            said,
+            standing,
+            undecided,
+        } = unification(question, (taught, reading), world).await?;
+        // A step that would read a hole not told as no variable waits on
+        // it, and is taken at a barrier where nothing told it. At the
+        // barrier, the holes are read as they are, and those not told read
+        // as no variable.
+        if !undecided.is_empty() {
+            match (deciding, absence) {
+                (true, Some(absence)) => {
+                    told = read_now((undecided, told), absence, world).await;
+                    for index in indices(0..undecided.read(checker).len()) {
+                        let hole = undecided.read(checker)[index];
+                        if !told.read(checker).contains(&hole) {
+                            absent = absent.with(hole, checker);
+                        }
+                    }
+                    continue;
+                }
+                _ => {
+                    luminus_structures::prototype::count(
+                        "2 steps blocked where today reads a place as no variable",
+                        1,
+                    );
+                    if WAITING == Waiting::Barrier {
+                        post(Undecided(question)).await;
+                    }
+                }
+            }
+        }
         // Gone on through told holes, the pair as it stands still waits on
         // those of `standing` not told: what it tells once they are is
         // what it would have told in an order that told them first.
@@ -509,6 +614,7 @@ fn unified<'w, 'b>(
                     return through_each(question, (holes, told, filled, waited), world).await;
                 }
             },
+            Unification::Decides(..) => unreachable!("a step hands no `Decides` on"),
             Unification::Conflict => {
                 return Err(conflict(question, met_at(question, world).await, world));
             }
