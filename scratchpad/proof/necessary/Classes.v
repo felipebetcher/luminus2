@@ -978,5 +978,166 @@ Proof.
   intros A. unfold classes_left. rewrite (proj1 A). apply Nat.le_antisymm; apply sum_le; intros k _; apply apart_count_mono;
     intros u v _ _ H; [rewrite (same_class_alike _ _ _ _ _ A)|rewrite (same_class_alike _ _ _ _ _ A) in H]; exact H.
 Qed.
+
+(* ------------------------------------------------------------ a meeting's step *)
+
+(* What a meeting leaves: grown, fit, no more classes, and met. *)
+Definition after (s r : state) (Qv Qp : pending) : Prop :=
+  grown (fun _ => True) s r /\ fit r /\ classes_left r <= classes_left s /\ met2 r Qv Qp.
+
+Lemma after_refl s Qv Qp : fit s -> met2 s Qv Qp -> after s s Qv Qp.
+Proof. intros F M. split; [apply grown_refl|split; [exact F|split; [lia|exact M]]]. Qed.
+
+Lemma after_trans s r t Q1 Q2 Qv Qp : after s r Q1 Q2 -> after r t Qv Qp -> after s t Qv Qp.
+Proof.
+  intros (G1 & _ & C1 & _) (G2 & F2 & C2 & M2). split; [eapply grown_trans; eassumption|split; [exact F2|split; [lia|exact M2]]].
+Qed.
+
+Lemma after_gids s r Qv Qp : after s r Qv Qp -> map gid (groups r) = map gid (groups s).
+Proof. intros (G & _). exact (gids_grown _ _ _ (proj1 G)). Qed.
+
+Lemma taken_apart_swap x y : taken_apart L x y = None -> taken_apart L y x = None.
+Proof.
+  intros T. destruct (taken_apart L y x) as [ps|] eqn:E; [|reflexivity].
+  apply taken_apart_some in E as (h & ys & xs & Sy & Sx & Hl & _).
+  rewrite (taken_apart_heads x y h xs ys Sx Sy (eq_sym Hl)) in T. discriminate.
+Qed.
+
+Lemma equation_task_after s g by_ a b Qv Qp : fit s -> taken_apart L a b = None -> met2 s Qv Qp ->
+  after s (equation_task L s g by_ a b) Qv Qp.
+Proof.
+  intros F T M. pose proof (equation_task_grown L (fun _ => True) s g by_ a b (proj1 F)) as G. revert G.
+  unfold equation_task. destruct (oriented L a b) as [x y] eqn:O.
+  assert (Txy : taken_apart L x y = None)
+    by (destruct (oriented_cases a b) as [E|E]; rewrite O in E; injection E as <- <-; [exact T|exact (taken_apart_swap _ _ T)]).
+  destruct (value_eqb x y || posted_around s g (Equated x y)); intros G; [now apply after_refl|].
+  match goal with |- after _ (with_tasks ?s1 ?ts) _ _ => set (r := with_tasks s1 ts) end.
+  assert (A : alike_layers s r) by exact (alike_trans _ _ _ (posting_alike s g _ (proj1 F)) (tasks_alike _ _)).
+  split; [exact G|split; [|split]].
+  - apply (fit_alike s r A); [apply store_in_tasks, store_in_posting, (proj2 (proj2 F))|exact F].
+  - rewrite (classes_left_alike _ _ A). lia.
+  - apply (met2_alike s r Qv Qp A); [|exact M]. intros j act Hp. destruct (posted_posting s g _ j act Hp) as [H|[-> ->]]; [now left|].
+    right. intros x0 y0 E k _ _. injection E as <- <-. now apply posted_unapart.
+Qed.
+
+Lemma incl_cons_mid {X} (x : X) l1 l2 : incl (l1 ++ x :: l2) (x :: l1 ++ l2).
+Proof.
+  intros z Hz. apply in_app_or in Hz as [Hz|[<- | Hz]]; [right; apply in_or_app; now left|now left|right; apply in_or_app; now right].
+Qed.
+
+Lemma incl_app_mono {X} (l1 l1' l2 : list X) : incl l1 l1' -> incl (l1 ++ l2) (l1' ++ l2).
+Proof. intros I z Hz. apply in_app_or in Hz as [Hz|Hz]; apply in_or_app; [left; now apply I|now right]. Qed.
+
+(* ------------------------------------------------------------ the three, by their fuel *)
+
+Definition equate_ok (n : nat) : Prop :=
+  forall s g by0 kept br a b Qv Qp, fit s -> In g (map gid (groups s)) -> In a U -> In b U -> incl Qp Qv ->
+    3 * classes_left s + 1 <= n -> met2 s ((g, a, b) :: Qv) ((g, a, b) :: Qp) ->
+    after s (equate L n s g by0 kept br a b) Qv Qp.
+
+Definition meet_ok (n : nat) : Prop :=
+  forall s g by_ c1 c2 Qv Qp, fit s -> In g (map gid (groups s)) -> incl c1 U -> incl c2 U -> incl Qp Qv ->
+    3 * classes_left s + 3 <= n -> met2 s (Qv ++ owed_meeting g c1 c2) Qp -> after s (meet L n s g by_ c1 c2) Qv Qp.
+
+Definition meet_one_ok (n : nat) : Prop :=
+  forall s g by_ x y Qv Qp, fit s -> In g (map gid (groups s)) -> In x U -> In y U -> incl Qp Qv ->
+    3 * classes_left s + 2 <= n -> met2 s (Qv ++ owed_pair g x y) Qp -> after s (meet_one L n s g by_ x y) Qv Qp.
+
+Hypothesis Uparts : forall u h ps, In u U -> shape_of L u = HeadOver h ps -> incl ps U.
+
+(* The parts of a pair taken apart, told one by one. *)
+Lemma parts_fold m (HE : equate_ok m) by_ g pairs : forall s Qv Qp, fit s -> In g (map gid (groups s)) ->
+  (forall e, In e pairs -> In (fst e) U /\ In (snd e) U) -> incl Qp Qv -> 3 * classes_left s + 1 <= m ->
+  met2 s (Qv ++ map (fun e => (g, fst e, snd e)) pairs) (Qp ++ map (fun e => (g, fst e, snd e)) pairs) ->
+  after s (fold_left (fun s' e => equate L m s' g by_ None false (fst e) (snd e)) pairs s) Qv Qp.
+Proof.
+  induction pairs as [|e rest IH]; intros s Qv Qp F Hg Pu I Fu M; cbn [fold_left].
+  - rewrite !app_nil_r in M. now apply after_refl.
+  - set (f := fun e : value * value => (g, fst e, snd e)).
+    assert (A1 : after s (equate L m s g by_ None false (fst e) (snd e)) (Qv ++ map f rest) (Qp ++ map f rest)).
+    { apply HE; try assumption; [apply (Pu e); now left|apply (Pu e); now left|now apply incl_app_mono|].
+      apply (met2_incl _ (Qv ++ map f (e :: rest)) (Qp ++ map f (e :: rest))); [apply incl_cons_mid|apply incl_cons_mid|exact M]. }
+    apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+    apply IH; [exact F1|rewrite (gids_grown _ _ _ (proj1 G1)); exact Hg|intros; apply Pu; now right|exact I|lia|exact M1].
+Qed.
+
+Lemma act_eqb_equated x y c d : act_eqb (Equated x y) (Equated c d) = true -> c = x /\ d = y.
+Proof. cbn. intros E. apply andb_prop in E as [E1 E2]. apply value_eqb_true in E1, E2. now subst. Qed.
+
+Lemma in_combine_same {X} (l : list X) p q : In (p, q) (combine l l) -> p = q.
+Proof. intros H. destruct (in_combine_nth _ _ _ _ H) as (i & H1 & H2). congruence. Qed.
+
+Lemma owed_pair_swap g x y j p q : In (j, p, q) (owed_pair g x y) -> In (j, q, p) (owed_pair g y x).
+Proof.
+  unfold owed_pair. destruct (taken_apart L x y) as [pairs|] eqn:T; [|intros []].
+  apply taken_apart_some in T as (h & xs & ys & Sx & Sy & Hl & ->).
+  rewrite (taken_apart_heads y x h ys xs Sy Sx (eq_sym Hl)). intros H. apply in_map_iff in H as ([p0 q0] & E & H).
+  cbn in E. injection E as <- <- <-. apply in_map_iff. exists (q0, p0). split; [reflexivity|].
+  destruct (in_combine_nth _ _ _ _ H) as (i & H1 & H2). exact (nth_combine _ _ _ _ _ H2 H1).
+Qed.
+
+(* Views whose owed meetings each joins already. *)
+Lemma met2_settle s Qv Qp P :
+  (forall k, In k (map gid (groups s)) -> forall j p q, In (j, p, q) P -> In j (chain s k) -> joined s k Qv p q) ->
+  met2 s (Qv ++ P) Qp -> met2 s Qv Qp.
+Proof.
+  intros H M k Hk. destruct (M k Hk) as [V Pm]. split; [|exact Pm].
+  intros v w h ps F Mk Sv O C. apply (parts_joined_by s k (Qv ++ P)); [|exact (V v w h ps F Mk Sv O C)].
+  intros x y. apply joined_by; [|apply rst_refl|apply rst_sym|apply rst_trans].
+  intros a b [E|(j & Hj & Hq)]; [now apply joined_step|]. apply in_app_or in Hq as [Hq|Hq]; [now apply (joined_owed _ _ _ j)|].
+  exact (H k Hk j a b Hq Hj).
+Qed.
+
+Lemma meet_one_step m : equate_ok m -> meet_one_ok (S m).
+Proof.
+  intros HE s g by_ x y Qv Qp F Hg Hx Hy I Fu M. cbn [meet_one].
+  destruct (oriented L x y) as [x' y'] eqn:O.
+  assert (Or : (x' = x /\ y' = y) \/ (x' = y /\ y' = x))
+    by (destruct (oriented_cases x y) as [E|E]; rewrite O in E; injection E as <- <-; [now left|now right]).
+  destruct (value_eqb x' y' || posted_around s g (Equated x' y')) eqn:E.
+  - apply after_refl; [exact F|]. apply (met2_settle s Qv Qp (owed_pair g x y)); [|exact M].
+    intros k Hk j p q Hq Hj. assert (Ej : j = g) by (unfold owed_pair in Hq; destruct (taken_apart L x y); [|destruct Hq];
+                                                     apply in_map_iff in Hq as (? & Eq & _); now injection Eq).
+    subst j. unfold owed_pair in Hq. destruct (taken_apart L x y) as [pairs|] eqn:T; [|destruct Hq].
+    apply in_map_iff in Hq as ([p0 q0] & Eq & Hq). injection Eq as -> ->. cbn in Hq.
+    apply taken_apart_some in T as (h & xs & ys & Sx & Sy & Hl & ->).
+    apply orb_true_iff in E as [E|E].
+    + apply value_eqb_true in E. subst y'. assert (x = y) by (destruct Or as [[-> ->]|[-> ->]]; reflexivity). subst y.
+      rewrite Sx in Sy. injection Sy as <-. rewrite (in_combine_same _ _ _ Hq). apply rst_refl.
+    + unfold posted_around in E. apply existsb_exists in E as (j' & Hj' & E). apply existsb_exists in E as (act & Ha & E).
+      destruct act as [?|c d]; [discriminate|]. apply act_eqb_equated in E as [-> ->].
+      destruct (M k Hk) as [_ P]. assert (Hj'k : In j' (chain s k)) by exact (proj1 (proj2 F) k g Hj j' Hj').
+      destruct (in_combine_nth _ _ _ _ Hq) as (i & Hp & Hq').
+      apply (joined_incl _ _ Qp); [exact I|].
+      destruct Or as [[-> ->]|[-> ->]].
+      * exact (P j' x y Hj'k Ha h xs ys Sx Sy Hl i p q Hp Hq').
+      * apply joined_sym. exact (P j' y x Hj'k Ha h ys xs Sy Sx (eq_sym Hl) i q p Hq' Hp).
+  - destruct (taken_apart L x' y') as [pairs|] eqn:T.
+    + set (pp := map (fun e => (g, fst e, snd e)) pairs).
+      set (s0 := posting s g (Equated x' y')).
+      assert (A0 : alike_layers s s0) by exact (posting_alike s g _ (proj1 F)).
+      assert (Own : owed_pair g x' y' = pp) by (unfold owed_pair; now rewrite T).
+      assert (M0 : met2 s (Qv ++ pp) (Qp ++ pp)).
+      { apply (met2_by s (Qv ++ owed_pair g x y) Qp); [|intros; now apply (joined_incl _ _ Qp); [apply incl_appl, incl_refl|]|exact M].
+        intros k a b. apply joined_swap. intros j a' b' H. apply in_app_or in H as [H|H]; [left; apply in_or_app; now left|].
+        rewrite <- Own. destruct Or as [[-> ->]|[-> ->]]; [left; apply in_or_app; now right|right; apply in_or_app; right; now apply owed_pair_swap]. }
+      assert (A1 : after s s0 (Qv ++ pp) (Qp ++ pp)).
+      { split; [exact (posting_grown _ s g _ (proj1 F))|split; [|split]].
+        - apply (fit_alike s s0 A0); [apply store_in_posting, (proj2 (proj2 F))|exact F].
+        - rewrite (classes_left_alike _ _ A0). lia.
+        - apply (met2_alike s s0 _ _ A0); [|exact M0]. intros j act Hp. destruct (posted_posting s g _ j act Hp) as [H|[-> ->]]; [now left|].
+          right. intros x0 y0 Ea k _ Hgk. injection Ea as <- <-. apply (posted_pair_joined _ _ _ _ _ g Hgk).
+          rewrite Own. apply incl_appr, incl_refl. }
+      apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+      apply parts_fold; [exact HE|exact F1|rewrite (gids_grown _ _ _ (proj1 G1)); exact Hg| |exact I|lia|exact M1].
+      apply taken_apart_some in T as (h & xs & ys & Sx & Sy & Hl & ->).
+      assert (Ux : In x' U) by (destruct Or as [[-> ->]|[-> ->]]; assumption).
+      assert (Uy : In y' U) by (destruct Or as [[-> ->]|[-> ->]]; assumption).
+      intros [p q] He. cbn. split; [exact (Uparts x' h xs Ux Sx p (in_combine_l _ _ _ _ He))|exact (Uparts y' h ys Uy Sy q (in_combine_r _ _ _ _ He))].
+    + apply equation_task_after; [exact F|exact T|].
+      assert (Txy : taken_apart L x y = None) by (destruct Or as [[-> ->]|[-> ->]]; [exact T|exact (taken_apart_swap _ _ T)]).
+      assert (Ep : owed_pair g x y = []) by (unfold owed_pair; now rewrite Txy).
+      rewrite Ep, app_nil_r in M. exact M.
+Qed.
 End Reach.
 End Classes.
