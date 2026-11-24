@@ -28,14 +28,15 @@ open Engine
 (* ------------------------------------------------------------ values *)
 
 (* A value is a number for a term: an atom (a head with no parts; the
-   small ones are numbers too), a head over parts, a hole, and five that
+   small ones are numbers too), a head over parts, a hole, and six that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
    whose equation goes through a hole it makes; [loop(k)], which the
    equation takes as one with 24(loop(k)), a stream with no hole in it;
    [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, else Bool;
-   and [wrap(v)], which computes to [v], so the language's equation
-   takes it as one with a head over parts. *)
+   [wrap(v)], which computes to [v], so the language's equation takes it
+   as one with a head over parts; and [checked(k)], whose equation
+   requires a question, a verb its law does not read. *)
 type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
@@ -487,9 +488,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "TH3. ?a told 23() and 23(5), which the equation takes as one: the head 23 at two numbers of parts is two heads, read by head: the fault TwoHeads",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> parts_of (List.hd hs) (fun ps -> retn (List.length ps)))));
     (20, eq (fun a _ _ -> tell a (atom 23))); (21, eq (fun a _ _ -> tell a (node 23 [ atom 5 ])))], Faults;
-  "EQ1. ?x told checked(1) and checked(2), whose equation requires question 71 at 0 before it accepts: the block answers 0",
+  "EQ1. ?x told checked(1) and checked(2), whose equation requires question 71: a verb its law does not read, where the equation waits for ever: refused as stuck",
   [ (10, fixed (made 0 [] (fun x -> tell x (checked 1) (tell x (checked 2) (retn 0)))));
-    (71, fixed (retn 0))], Answers 0;
+    (71, fixed (retn 0))], Refuses;
   "LP1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
   [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
     (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
@@ -663,6 +664,16 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "C1L. the same, the default telling List(Nat): the frame's reader, moved into the trial, takes ?a apart there: List",
   [ (10, fixed (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret)));
     (50, default (fun a _ _ -> a) (lst nat))], Answers list_;
+  "FU1. block 0 makes ?h and posts choice 51; a frame posts choice 50, whose trial waits on ?h's head; the block then opens 51 around the frame, which moves under it whole: 0",
+  [ (10, fixed (giving 1 [ 51 ] (fun hs -> attempt (check 50 hs (retn 0)) ret (fun _ -> retn 1))));
+    (50, fun args -> check 60 args (retn 0));
+    (51, fixed (retn 0));
+    (60, on (fun a _ _ -> head a ret))], Answers 0;
+  "FU2. a try makes ?a, ?x, ?h; a frame inside posts 60 and opens a frame that tells ?a = List(?x) and posts choice 50, whose trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?a = List(Nat) in the outer frame",
+  [ (10, fixed (try_ (giving 3 [] (fun hs -> let a = List.nth hs 0 and x = List.nth hs 1 in
+       attempt (check 60 hs (attempt (tell a (lst x) (check 50 hs (retn 0))) ret (fun _ -> retn 1))) ret (fun _ -> retn 2)))));
+    (50, on (fun _ _ h -> head h ret));
+    (60, on (fun a _ _ -> whole_value 8 (fun _ -> tell a (lst nat) (retn 0))))], Answers 2;
   "C1n. a default that tells with no attempt of its own: the engine's trial gives it up where it does not fit, Nat beside",
   [ (10, fixed (giving 1 [ 20; 50 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a nat)); (50, eq (fun a _ _ -> tell a bool))], Answers 3;
@@ -765,6 +776,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (20, fixed (at_least 0 (atom 2) (tell_fact 1 (atom 9) (retn 0)))); (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 9;
   "F11. an attempt inside the try tells fact 5 = 1, which the try never holds: stuck, refused, 0",
   [ (10, fixed (try_ (attempt (tell_fact 5 (atom 1) (retn 0)) (fun _ -> retn 1) (fun _ -> retn 0))))], Answers 0;
+  "F12. a rule tells fact 0 = 2 beside an attempt and a rule that each tell ?a = 1, in either order, so that two states alike hold the tell in different layers: 0",
+  [ (10, fixed (try_ (giving 1 [ 20; 21 ] (fun hs -> attempt (tell (List.hd hs) (atom 1) (retn 0)) ret (fun _ -> retn 8)))));
+    (20, on (fun a _ _ -> tell a (atom 1) (retn 0)));
+    (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 0;
   (* Sources: a run has a place where it is an action's, so these tell
      from actions, each at a place of its own. *)
   "P2. actions at two places tell fact 0 = 2; a third reads it at least 2 and tells fact 1 = 9: 9",
@@ -1432,7 +1447,7 @@ let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match
    trial is open. *)
 let frame_untouched = tally "frame_untouched"
 let frame_outside s c n =
-  (List.sort compare (List.map (fun h -> ms h) (List.filter (fun h -> within s h.gid c && not (within s h.gid n)) s.groups)),
+  (List.sort compare (List.map (fun h -> ms { h with up = [] }) (List.filter (fun h -> within s h.gid c && not (within s h.gid n)) s.groups)),
    List.sort compare (List.map task_key (List.filter (fun t -> within s t.group_of c && not (within s t.group_of n)) s.tasks)),
    List.sort compare (List.filter (fun (c', _) -> within s c' c && not (within s c' n)) s.choices))
 let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group with Trial _ -> true | _ -> false) | None -> false
@@ -1445,27 +1460,48 @@ let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group wi
    explaining a group that failed, take in what is told of them and meet
    it no more. *)
 let one_head_parts_one = tally "one_head_parts_one"
+(* The view a statement reads met, in a group that has not failed: two
+   values of one head in a class that met no conflict and whose values
+   with a head have one head over one number of parts have their parts in
+   one class. *)
+let view_broken s g =
+  let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
+  List.exists (fun v ->
+      match language.shape_of v with
+      | HeadOver (k, ps) ->
+          let cl = class_of s g v in
+          not (marked s g (OfValue v))
+          && List.for_all (fun u -> match language.shape_of u with
+                                    | HeadOver (k', us) -> k' = k && List.length us = List.length ps
+                                    | _ -> true) cl
+          && List.exists (fun w -> match language.shape_of w with
+                                   | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
+                                   | _ -> false) cl
+      | _ -> false) sides
+(* Every pair of one head over as many parts posted on a group's chain
+   has its parts in one class of the group's view. *)
+let posts_broken s g =
+  List.exists (fun j ->
+      List.exists (function
+          | Equated (x, y) ->
+              (match language.shape_of x, language.shape_of y with
+               | HeadOver (k, xs), HeadOver (k', ys) when k = k' && List.length xs = List.length ys ->
+                   List.exists2 (fun p q -> not (same_class s g p q)) xs ys
+               | _ -> false)
+          | _ -> false) (posted_of s j)) (chain s g)
+(* `reached_met`, the premise of `one_head_parts_one_given_holds`
+   (../necessary/Classes.v): on every state, equation tasks running or
+   not, every view met and every post. *)
+let reached_met = tally "reached_met"
 let heads_parts s =
-  if List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks then
-    List.iter (fun h ->
-        let g = h.gid in
-        if not (failed_at s g) then
-        let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
-        let broken = List.exists (fun v ->
-            match language.shape_of v with
-            | HeadOver (k, ps) ->
-                let cl = class_of s g v in
-                not (marked s g (OfValue v))
-                && List.for_all (fun u -> match language.shape_of u with
-                                          | HeadOver (k', us) -> k' = k && List.length us = List.length ps
-                                          | _ -> true) cl
-                && List.exists (fun w -> match language.shape_of w with
-                                         | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
-                                         | _ -> false) cl
-            | _ -> false) sides in
-        note one_head_parts_one (not broken) (fun () ->
-            Printf.printf "  group %s, in:\n" (ints g); show_state s))
-      s.groups
+  let no_equation = List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks in
+  List.iter (fun h ->
+      let g = h.gid in
+      let view = not (failed_at s g) && view_broken s g in
+      if no_equation && not (failed_at s g) then
+        note one_head_parts_one (not view) (fun () -> Printf.printf "  group %s, in:\n" (ints g); show_state s);
+      note reached_met (not view && not (posts_broken s g)) (fun () -> Printf.printf "  group %s, in:\n" (ints g); show_state s))
+    s.groups
 
 (* What a barrier's decision reads, kept by a step beside it
    (`reads_kept`, ../necessary/Barrier.v): everything inside the barrier's
@@ -1555,7 +1591,7 @@ let bodies_unanswered s =
       | _ -> ()) s.tasks
 
 (* The states one program reaches, kept where PAIRS is set. *)
-let reached_states : state list ref = ref []
+let reached_states : (state * state list) list ref = ref []
 (* The checks a track adds, each in a file of its own
    (`checks_<track>.ml`, compiled after this one and before run.ml): each
    registers a check of every state the named programs reach, running,
@@ -1564,7 +1600,7 @@ let state_checks : (state -> state list -> unit) list ref = ref []
 let add_state_check c = state_checks := !state_checks @ [ c ]
 let checks_of_a_state s next =
   List.iter (fun c -> c s next) !state_checks;
-  if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
+  if Sys.getenv_opt "PAIRS" <> None then reached_states := (s, next) :: !reached_states;
   heads_parts s;
   bodies_unanswered s;
   if s.faulted = None then begin
@@ -1630,42 +1666,92 @@ let () = checks_of_a_state_hook := checks_of_a_state
    program reaches. Each pair costs `alike_b`, so it runs with PAIRS set. *)
 let alike_pairs = tally "alike_steps_alike (pairs of states reached)"
 let check_alike_pairs () =
-  let states = List.filter (fun s -> s.faulted = None) !reached_states in
   let both a b = alike_b language same a b && alike_b language same b a in
-  let printed = ref 0 in
-  (* every state [s] runs to, itself included, once for each state: the
-     program's states are all reached already, so the walk ends on them *)
-  let reached : (Digest.t, state list) Hashtbl.t = Hashtbl.create 64 in
-  let reach s =
-    let k0 = fingerprint s in
-    match Hashtbl.find_opt reached k0 with
+  (* what `alike` compares exactly: of each group outside a failed one,
+     what `group_alike_top` reads but its facts; each task outside a
+     failed group but an equation's, with what it read as a set; the
+     groups waited for and the choices; the verdicts. Only states that
+     agree on it are compared. *)
+  let key s =
+    let uniq l = List.sort_uniq compare l in
+    let group h =
+      if failed_above s h.gid then None
+      else if h.main = Some Failed then Some (ms (h.gid, h.up, ms h.kind_of_group))
+      else Some (ms (h.gid, h.up, ms h.kind_of_group, h.opened_at, h.main, h.ends, uniq h.frozen, uniq h.heads_read,
+                     uniq (List.filter (function Performed _ -> true | Equated _ -> false) h.posted), uniq h.kept_makers)) in
+    let task t =
+      if failed_at s t.group_of || (match t.stack with EquationOf _ :: _ -> true | _ -> false) then None
+      else Some (ms (t.program, t.stack, t.asked, t.group_of, t.name, t.works_for, t.origin_of, uniq (List.map ms t.depends))) in
+    ms (List.sort compare (List.filter_map group s.groups), uniq (List.filter_map task s.tasks),
+        uniq (List.filter_map (fun ((g, _), _) -> if failed_at s g then None else Some g) s.awaiting),
+        uniq (List.filter (fun (g, _) -> not (failed_at s g)) s.choices), List.sort compare s.verdicts) in
+  (* the graph the search walked: each state by its fingerprint, with its
+     key and the fingerprints of its steps *)
+  let graph : (Digest.t, state * string * Digest.t list) Hashtbl.t = Hashtbl.create 1024 in
+  List.iter (fun (s, next) -> Hashtbl.replace graph (fingerprint s) (s, key s, List.map fingerprint next)) !reached_states;
+  let buckets : (string, Digest.t list) Hashtbl.t = Hashtbl.create 64 in
+  Hashtbl.iter (fun k (s, kk, _) -> if s.faulted = None then
+                   Hashtbl.replace buckets kk (k :: (try Hashtbl.find buckets kk with Not_found -> []))) graph;
+  (* the states [k] runs to, itself included, by key *)
+  let reach k =
+    let seen = Hashtbl.create 64 and by_key = Hashtbl.create 64 in
+    let rec go = function
+      | [] -> ()
+      | x :: rest ->
+          if Hashtbl.mem seen x then go rest else begin
+            Hashtbl.add seen x ();
+            match Hashtbl.find_opt graph x with
+            | Some (st, kk, kids) -> Hashtbl.add by_key kk st; go (kids @ rest)
+            | None -> go rest
+          end in
+    go [ k ]; by_key in
+  (* each step of [s] but a fault, with its kind (the verb of a task's
+     step, a group's own step or the barrier's) and the state it ends in,
+     once for each state *)
+  let steps_of_tasks = Hashtbl.create 1024 in
+  let task_steps k s = match Hashtbl.find_opt steps_of_tasks k with
     | Some l -> l
     | None ->
-        let seen = Hashtbl.create 64 in
-        let rec go acc = function
-          | [] -> acc
-          | x :: rest ->
-              let k = fingerprint x in
-              if Hashtbl.mem seen k then go acc rest else (Hashtbl.add seen k (); go (x :: acc) (steps language x @ rest)) in
-        let l = go [] [ s ] in Hashtbl.replace reached k0 l; l in
-  (* what `alike` keeps of a state: its groups by name and kind, outside a
-     failed one, and its verdicts; only states that agree on it are
-     compared *)
-  let key s = ms (List.sort compare (List.filter_map (fun h ->
-      if failed_above s h.gid then None else Some (h.gid, ms h.kind_of_group)) s.groups), List.sort compare s.verdicts) in
-  let buckets : (string, state list) Hashtbl.t = Hashtbl.create 64 in
-  List.iter (fun s -> let k = key s in Hashtbl.replace buckets k (s :: (try Hashtbl.find buckets k with Not_found -> []))) states;
+        let l = if fault_now language s <> None then [] else
+            List.concat (List.mapi (fun i t -> match step_task language s i t with
+                | Some s' -> let s1' = step_ends language s' in [ (verb t.program, fingerprint s1', s1') ]
+                | None -> []) s.tasks) @
+            List.filter_map (fun h -> match group_decision language s h.gid with
+                | Some s' -> let s1' = step_ends language s' in
+                    Some ((if own_step language s h.gid <> None then "a group's own step" else "the barrier's step"), fingerprint s1', s1')
+                | None -> None) s.groups in
+        Hashtbl.add steps_of_tasks k l; l in
+  let printed = ref false in
   Hashtbl.iter (fun _ bucket ->
-      List.iter (fun s1 ->
-          List.iter (fun s2 ->
-              if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
-                let later = reach s2 in
-                let unmatched = List.filter (fun s1' -> not (List.exists (both s1') later)) (steps language s1) in
+      List.iter (fun k2 ->
+          let (s2, _, _) = Hashtbl.find graph k2 in
+          let later = lazy (reach k2) in
+          (* whether [k2] runs to a state alike [s1'], once for each [s1'] *)
+          let answers = Hashtbl.create 64 in
+          let runs_to_alike k1' s1' = match Hashtbl.find_opt answers k1' with
+            | Some b -> b
+            | None -> let b = List.exists (both s1') (Hashtbl.find_all (Lazy.force later) (key s1')) in
+                      Hashtbl.add answers k1' b; b in
+          List.iter (fun k1 ->
+              let (s1, _, kids1) = Hashtbl.find graph k1 in
+              if k1 <> k2 && both s1 s2 then begin
+                let unmatched = List.filter (fun k1' ->
+                    match Hashtbl.find_opt graph k1' with
+                    | Some (s1', _, _) -> not (runs_to_alike k1' s1')
+                    | None -> false) kids1 in
+                (* the same, per kind of step: the cases it is proved by *)
+                List.iter (fun (kind, k1', s1') ->
+                    note ("alike_steps_alike (pairs of states reached) " ^ kind) (runs_to_alike k1' s1')
+                      (fun () -> Printf.printf "  reached:\n"; show_state s1;
+                                 Printf.printf "  reached, alike:\n"; show_state s2;
+                                 Printf.printf "  the step, none the second runs to alike to it:\n"; show_state s1'))
+                  (task_steps k1 s1);
                 note alike_pairs (unmatched = []) (fun () ->
-                    if !printed = 0 then begin
-                      incr printed;
+                    if not !printed then begin
+                      printed := true;
                       Printf.printf "  reached:\n"; show_state s1; Printf.printf "  reached, alike:\n"; show_state s2;
-                      List.iter (fun s1' -> Printf.printf "  a step of the first, none the second runs to alike to it:\n"; show_state s1') unmatched
+                      List.iter (fun k1' -> let (s1', _, _) = Hashtbl.find graph k1' in
+                                  Printf.printf "  a step of the first, none the second runs to alike to it:\n"; show_state s1') unmatched
                     end)
               end) bucket) bucket) buckets
 

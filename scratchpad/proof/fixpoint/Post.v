@@ -11,7 +11,7 @@ Definition grows_post : Prop := grows L is_post.
 Definition closed_post (s0 : state) : Prop := closed L s0 is_post.
 Definition rises_post : Prop := rises L is_post.
 Theorem rises_post_holds : rises_post.
-Proof. apply rises_of_unread. intros s i t (a & k & Hp) Hf. taken Hp Hf. Qed.
+Proof. apply rises_of_unread. intros s i t (a & k & Hp) Hf Hw. taken Hp Hf. Qed.
 Theorem sound_post_holds : sound_post.
 Proof. apply local_of_alike, post_alike. Qed.
 Theorem grows_post_holds : ends_grow L -> wf_clash_free L -> grows_post.

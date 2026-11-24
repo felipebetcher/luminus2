@@ -39,7 +39,13 @@ A revision removes the entries it resolves.
    partway has told what one not begun has not. Its tells wait in its
    frame until it accepts (`equation_task`, Engine.v), and a task whose
    two classes are one is held (`holds_task`): `equation_law` says an
-   equation of two values of one class does not refuse.
+   equation of two values of one class does not refuse. An equation's
+   run steps only the verbs its law reads (`equation_verb`, which
+   `runs_to` reads too) and waits for ever at any other
+   (`waits_for_ever`), where the barrier refuses its group as stuck: a
+   rule's run, a check or a post it would start stands outside its
+   frame, where a state that holds the equation by its classes holds
+   nothing (the search's EQ1).
 4. **The fixed point holds items no run holds.** A step on information
    that leaves out that a group failed opens groups inside it that a run
    which fails it first never opens. A run that rests covers an item

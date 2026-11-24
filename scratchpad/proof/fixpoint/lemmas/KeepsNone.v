@@ -351,7 +351,7 @@ Qed.
 
 Lemma calm_step_task s i t s' : calm s -> step_task L s i t = Some s' -> calm s'.
 Proof.
-  intros C E. unfold step_task in E. destruct (failed_at s (group_of t)); [discriminate|].
+  intros C E. unfold step_task in E. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   destruct (program t) eqn:P; cbn zeta in E.
   - destruct (stack t) as [|[] rest]; try (take E; now apply calm_back_to); try discriminate.
     destruct (same_path _ _); [take E; now apply calm_back_to|discriminate].

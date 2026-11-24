@@ -291,14 +291,6 @@ group runs what its own layer posts) and an equation's run (it keeps
 what it would write in its frame until it accepts). The proofs that
 followed the old steps were removed, not admitted; each track re-proves
 those of its row of `TRACKS.md`:
-- tell: `sound_ret_holds` (fixpoint/Ret.v), over `ret_within` and
-  `back_to_within`, which need the meeting of an accepted equation's
-  kept holes and head reads (`read_head`, `make_parts`); and
-  `grows_ret_given_holds` (Ret.v), which needs their growth too
-  (`grown_covers` is kept for it);
-- heads: `grows_head_of_holds` (fixpoint/HeadOf.v), over `head_of_grows`
-  (fixpoint/lemmas/Heads.v), whose step now branches on whether the read
-  is an equation's run;
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
   `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
@@ -315,7 +307,7 @@ Lemmas left with no user are kept for that work: `some_eq` and
 | `every_order_ends_alike` | moderate from the diamond, by tiling (rules/Tiling.v, Closing.v) | the criterion itself | every program in every order | prove |
 | `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
 | `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
-| `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every program of `holes.sh` | prove |
+| `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every state of `holes.sh`, with its premises (`reached_met`) | **proved** given `reached_met` (`one_head_parts_one_given_holds`, necessary/Classes.v), whose case for the tell is proved (`equated_meets`) |
 | `reads_see_the_closure` | moderate: `heads_in`, `canonical` and `least_by` read a list only as a set; a walk down never goes into a class above it, so its fuel is never reached | what a read sees is the closure's | every program ends with one state; TH3 and L1 | **proved** (necessary/Closure.v) |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |

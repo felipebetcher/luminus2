@@ -108,7 +108,7 @@ run of `search/holes.sh`.
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
 | `mode_of s = Running` | `covered_running` (`fixpoint/lemmas/KeepsNone.v`), the form `covered_refl` is proved in, over `covered_refl_given` (`fixpoint/lemmas/Covering.v`) | contract: a premise of `covered_refl`, false without it (`covered_refl-heads.md`) | `covered_refl`, 65,135, on running states |
-| `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in, its proof on the re-prove list of `README.md` | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
+| `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
 | `chain_unfailed` (`fixpoint/lemmas/Reads.v`): nothing on the less's chain of the task's group has failed in the more | `rises_given` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | contract: `rises` takes it in place of `failed_at (state_of J) (group_of t) = false` (`rises_at_least-reads.md`) | `chain_unfailed`, 127,459 |
 | `mode_of s1 = mode_of s2` | `meeting_reads_groups_given` (`fixpoint/Meeting.v`) | contract: a premise of `meeting_reads_groups` (`meeting_reads_groups-tell.md`) | none needed: it is no fact of a state, and its one use, `meeting_alike` through `same_but_tasks`, proves it |
 | `beside_keeps_reads` (`necessary/BarrierStays.v`) | `barrier_stays_given` | reached; proved (`beside_keeps_reads_given`) from `block_still_beside_barrier`, checked on 523 barrier decisions, and `another_block_keeps_reads` | `beside_keeps_reads`, 686: every step beside a barrier's decision whose state has no fault and holds the barrier unfailed, running and explaining |
@@ -118,11 +118,10 @@ run of `search/holes.sh`.
 | `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
-| `alike_steps_alike_barrier` (`necessary/AlikeBarrier.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | the proof of `alike_steps_alike`, whose case of a barrier's decision it is (`alike_steps_alike_barrier_of_all`) | lemma, of the size of the old machine's diamond proofs | `alike_steps_alike_barrier (every list reversed)`, 521; with `PAIRS=1`, `alike_steps_alike_barrier (pairs of states reached)`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
+| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 530; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
 
 A statement with no proof yet adds the premises of its proof when it
-lands: `sound_ret`, `grows_ret` and `grows_head_of` (the re-prove list of
-`README.md`); `alike_steps_alike`; `one_head_parts_one`, stated with its
+lands: `alike_steps_alike`; `one_head_parts_one`, stated with its
 premises as `one_head_parts_one_given` (`necessary/Classes.v`);
 `frame_untouched`; `explains_every_refusal` and `explains_only_refusals`.
 
@@ -203,13 +202,24 @@ state the search reaches, which is where its engine findings came from.
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
   reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`). Its case of a
-  barrier's decision is `alike_steps_alike_barrier`, which rests on the
-  search ("What the set rests on", above).
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`), at a step of
+  `Ret` and at a group's own step. It is proved from its cases, of two
+  states each reached (`alike_steps_alike_from_cases`,
+  `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
+  own step, the barrier's step and the fault.
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart
-  or what the store keeps.
+  or what the store keeps. `one_head_parts_one` takes three premises
+  (`one_head_parts_one_given`, `necessary/Classes.v`: the view has not
+  failed, the class met no conflict, its values with a head have one head
+  over one number of parts). It is proved from `reached_met`, open: every
+  view of every state a run reaches is met, its values of one head having
+  their parts in one class, and so is every pair a meeting posted. It
+  holds on 86,759 checks, every state of the search, equation tasks
+  running or not. Its case for the tell, `equated_meets`, is proved: the
+  meeting keeps every view met, and `meeting_depth` lets every meeting it
+  leads to run. What is left is that every other step keeps it.
 
 **What it cannot.** Equal closures held by different equations, which
 reversing does not reach.
@@ -233,8 +243,10 @@ reversing does not reach.
 
 **The set.** `frame_untouched` (`necessary/Trials.v`). Nothing of a
 trial's frame outside it moves while it is open. A failure changes the
-engine: the frame would have to be stopped or copied otherwise. It holds
-on 2,688 checks.
+engine: the frame would have to be stopped or copied otherwise. A group
+of the frame is read by what it holds, not by the group around it (FU1).
+FU2 breaks it: a barrier around the open trial decides, and what it wakes
+writes into the frame (`fixpoint/findings/frame_untouched-explanation.md`).
 
 **Left out.**
 - `trial_given_back_or_kept`: given `frame_untouched`, it is the restore

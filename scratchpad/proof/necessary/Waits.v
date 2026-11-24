@@ -149,7 +149,7 @@ Qed.
 Theorem waits_on_is_enough_given : takes_tell_stays -> waits_on_is_enough L.
 Proof.
   intros Hstays s s2 i t i2 Hl Hr Hi Hnone Hf Hstep Hi2 Hf2 Hchain Hun.
-  unfold step_task in *. rewrite Hf in Hnone. rewrite Hf2.
+  unfold step_task in *. destruct (waits_for_ever t); [reflexivity|]. rewrite Hf in Hnone. rewrite Hf2.
   unfold waits_on in Hun.
   destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k] eqn:Hp;
     try discriminate Hnone; try reflexivity.
