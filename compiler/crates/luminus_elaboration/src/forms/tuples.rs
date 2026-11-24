@@ -180,10 +180,7 @@ fn own_type<'w, 'b>(
         ) else {
             return Err(entry.value);
         };
-        let Some(type_hole) = crate::holes::entry(cell, world)
-            .await
-            .and_then(|hole| hole.type_)
-        else {
+        let Some(type_hole) = crate::holes::entry(cell, world).await.type_ else {
             return Err(entry.value);
         };
         let field = index as u32;

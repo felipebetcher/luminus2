@@ -476,7 +476,7 @@ fn fields_of<'w, 'b>(
     let value = reader
         .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
         .await?;
-    let Node::FunctionType { closure, .. } = world.store.node(value) else {
+    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(value) else {
         return Ok((Vec::new(), value));
     };
     let Form::FunctionType { binders, .. } = world.source(source).form(type_) else {
@@ -518,8 +518,8 @@ fn stated_sort<'w, 'b>(
         .await?;
     let mut depth = 0;
     loop {
-        sort = reader.weak_head(sort).await?;
-        match world.store.node(sort) {
+        sort = reader.weak_head(sort).await?.value();
+        match world.store.node_as_it_stands(sort) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;
                 let variables = reader

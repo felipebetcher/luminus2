@@ -433,30 +433,33 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let reader = self.reader;
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
-        let (one, other) = (reader.as_equality(left), reader.as_equality(right));
+        let (one, other) = (
+            reader.as_equality(left.value()),
+            reader.as_equality(right.value()),
+        );
         if one.is_none() && other.is_none() {
             return Ok(None);
         }
         if rows
             .iter()
-            .any(|(one, other)| one.identical(&left) && other.identical(&right))
+            .any(|(one, other)| one.identical(&left.value()) && other.identical(&right.value()))
         {
             return Ok(Some(needs));
         }
         // What a side stands for: a side that is no equality, or whose
         // row does not open, as it is.
         let left_row = match one {
-            Some(equality) => reader.row(equality).await?.unwrap_or(left),
-            None => left,
+            Some(equality) => reader.row(equality).await?.unwrap_or(left.value()),
+            None => left.value(),
         };
         let right_row = match other {
-            Some(equality) => reader.row(equality).await?.unwrap_or(right),
-            None => right,
+            Some(equality) => reader.row(equality).await?.unwrap_or(right.value()),
+            None => right.value(),
         };
-        if left_row.identical(&left) && right_row.identical(&right) {
+        if left_row.identical(&left.value()) && right_row.identical(&right.value()) {
             return Ok(None);
         }
-        let inside = self.with(rows, (left, right));
+        let inside = self.with(rows, (left.value(), right.value()));
         self.same(
             needs,
             inside,
@@ -536,7 +539,10 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 head: Head::Global(right_global, right_instance),
                 spine: right_spine,
             },
-        ) = (store.node(left), store.node(right))
+        ) = (
+            store.node_as_it_stands(left),
+            store.node_as_it_stands(right),
+        )
         else {
             return Ok(None);
         };
@@ -645,34 +651,34 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let written = (left, right);
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
-        if left.identical(&right) {
+        if left.value().identical(&right.value()) {
             return Ok(Some(needs));
         }
         // A call held shut is opened one step against a value of another
         // head that is no number (`computation.rs`, `held_shut`).
-        if let Some(held) = reader.held_definition(left)
-            && let Some(opened) = self.held_step(held, (right, written.1)).await?
+        if let Some(held) = reader.held_definition(left.value())
+            && let Some(opened) = self.held_step(held, (right.value(), written.1)).await?
         {
             return self
-                .same(needs, rows, depth, (opened, right), comparison)
+                .same(needs, rows, depth, (opened, right.value()), comparison)
                 .await;
         }
-        if let Some(held) = reader.held_definition(right)
-            && let Some(opened) = self.held_step(held, (left, written.0)).await?
+        if let Some(held) = reader.held_definition(right.value())
+            && let Some(opened) = self.held_step(held, (left.value(), written.0)).await?
         {
             return self
-                .same(needs, rows, depth, (left, opened), comparison)
+                .same(needs, rows, depth, (left.value(), opened), comparison)
                 .await;
         }
         // An array fits the list of its cells (`language/memory.md`,
         // Arrays).
         if comparison == Comparison::Fits
-            && let Some((array, instance, [held, _])) = reader.array_parts(left).await?
-            && reader.array_parts(right).await?.is_none()
+            && let Some((array, instance, [held, _])) = reader.array_parts(left.value()).await?
+            && reader.array_parts(right.value()).await?.is_none()
             && let Some(cells) = reader.cells_type(array, instance, held).await?
         {
             return self
-                .same(needs, rows, depth, (cells, right), Comparison::Same)
+                .same(needs, rows, depth, (cells, right.value()), Comparison::Same)
                 .await;
         }
         let store = reader.store();
@@ -742,12 +748,26 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 Ok(same.map(|(needs, _, _)| needs))
             }
             (Node::Function { closure, .. }, _) => {
-                self.eta(needs, rows, depth, closure, (left, right), false)
-                    .await
+                self.eta(
+                    needs,
+                    rows,
+                    depth,
+                    closure,
+                    (left.value(), right.value()),
+                    false,
+                )
+                .await
             }
             (_, Node::Function { closure, .. }) => {
-                self.eta(needs, rows, depth, closure, (right, left), true)
-                    .await
+                self.eta(
+                    needs,
+                    rows,
+                    depth,
+                    closure,
+                    (right.value(), left.value()),
+                    true,
+                )
+                .await
             }
             (Node::Tuple(left_fields), Node::Tuple(right_fields)) => {
                 self.all_same(
@@ -760,11 +780,11 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 .await
             }
             (Node::Tuple(fields), Node::Waits { .. }) => {
-                self.tuple_eta(needs, rows, depth, store.list(fields), right)
+                self.tuple_eta(needs, rows, depth, store.list(fields), right.value())
                     .await
             }
             (Node::Waits { .. }, Node::Tuple(fields)) => {
-                self.tuple_eta(needs, rows, depth, store.list(fields), left)
+                self.tuple_eta(needs, rows, depth, store.list(fields), left.value())
                     .await
             }
             (
@@ -773,8 +793,15 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 },
                 Node::Waits { .. },
             ) => {
-                self.record_eta(needs, rows, depth, global, store.list(arguments), right)
-                    .await
+                self.record_eta(
+                    needs,
+                    rows,
+                    depth,
+                    global,
+                    store.list(arguments),
+                    right.value(),
+                )
+                .await
             }
             (
                 Node::Waits { .. },
@@ -782,8 +809,15 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     global, arguments, ..
                 },
             ) => {
-                self.record_eta(needs, rows, depth, global, store.list(arguments), left)
-                    .await
+                self.record_eta(
+                    needs,
+                    rows,
+                    depth,
+                    global,
+                    store.list(arguments),
+                    left.value(),
+                )
+                .await
             }
             (
                 Node::Word {
@@ -845,7 +879,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     (store.list(left_arguments), store.list(right_arguments));
                 // An equality is at every level (`language/theory.md`,
                 // Universes): two are one at any levels.
-                if reader.as_equality(left).is_some() {
+                if reader.as_equality(left.value()).is_some() {
                     let aside = Comparing {
                         levels: Levels::Aside,
                         ..self
@@ -959,7 +993,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let reader = self.reader;
         let same_head = matches!(
-            reader.store().node(other),
+            reader.store().node_as_it_stands(other),
             Node::Waits { head: Head::Global(other_global, _), .. } if other_global == global
         );
         // A held call at a weak head is held shut: one on closed arguments
@@ -1707,7 +1741,7 @@ fn branches_read(
 /// Whether `value` waits on a hole at its head.
 fn at_hole(reader: Reader<'_, '_>, value: Value) -> bool {
     matches!(
-        reader.store().node(value),
+        reader.store().node_as_it_stands(value),
         Node::Waits {
             head: Head::Hole { .. } | Head::KindHole { .. },
             ..

@@ -268,7 +268,7 @@ pub fn fielded<'w, 'b>(
     {
         return Ok(Fielded::Address);
     }
-    let (global, instance, arguments) = match world.store.node(type_) {
+    let (global, instance, arguments) = match world.store.node_as_it_stands(type_) {
         Node::TupleType(closure) => {
             let before = Array::new();
             let closure = Some(closure);
@@ -314,7 +314,7 @@ fn constructor_of<'w, 'b>(
 /// no field and no index, whose one value a tuple of no field is.
 #[waits]
 fn no_field_record<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wrong> {
-    let Node::Rigid { global, .. } = reader.store().node(type_) else {
+    let Node::Rigid { global, .. } = reader.store().node_as_it_stands(type_) else {
         return Ok(false);
     };
     let block = reader.world.source(global.source);
@@ -351,14 +351,14 @@ pub fn tuple_expected<'w, 'b>(
 ) -> Result<TupleExpected, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let head = head_of(asked, (expected, Head::Type), world).await?;
-    if let Node::TupleType(_) = world.store.node(head) {
+    if let Node::TupleType(_) = world.store.node_as_it_stands(head) {
         return Ok(TupleExpected::Tuple(CalleeBinders::of(head)));
     }
     let weak = here
         .weak_head(expected)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(match here.reader().as_equality(weak) {
+    Ok(match here.reader().as_equality(weak.value()) {
         Some(_) => TupleExpected::Row,
         None => TupleExpected::Neither,
     })

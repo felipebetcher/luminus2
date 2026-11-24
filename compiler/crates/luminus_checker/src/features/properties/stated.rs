@@ -120,12 +120,12 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
     // function type.
     let read = ends_in(reader, type_).await;
     let (head, result) = read.map_err(refuse)?;
-    if let Node::FunctionType { kind, closure } = world.store.node(head)
+    if let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(head)
         && reader.kind(kind).await.map_err(refuse)? == Kind::Runs
     {
         passes_no_opened(at, closure, world).await?;
     }
-    if let Node::Sort { class, .. } = world.store.node(result) {
+    if let Node::Sort { class, .. } = world.store.node_as_it_stands(result) {
         return if class.is_none() && external {
             Err(refuse(Wrong::BareType))
         } else {
@@ -257,5 +257,5 @@ fn ends_in<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<(Value, Value
         let under = reader.result(closure, variables).await?;
         result = reader.weak_head(under).await?;
     }
-    Ok((head, result))
+    Ok((head.value(), result.value()))
 }

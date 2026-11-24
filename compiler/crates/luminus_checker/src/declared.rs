@@ -109,7 +109,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let result = self.weak_head(result).await?;
         match self.store().node(result) {
             Node::TupleType(fields) => self.named_by_equation(fields).await,
-            Node::Rigid { .. } => self.one_side(result).await,
+            Node::Rigid { .. } => self.one_side(result.value()).await,
             _ => Ok(None),
         }
     }
@@ -127,8 +127,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let word_type = self.binder_type(fields, &[]).await?;
         let word_type = self.weak_head(word_type).await?;
-        let NumberType::Fixed { signed, bits } = self.number_type(word_type).await? else {
-            return self.float_by_equation(fields, word_type).await;
+        let NumberType::Fixed { signed, bits } = self.number_type(word_type.value()).await? else {
+            return self.float_by_equation(fields, word_type.value()).await;
         };
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(NAMED);
@@ -169,7 +169,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return Ok(None);
             }
             store.value(Node::Word {
-                type_: word_type,
+                type_: word_type.value(),
                 negative,
                 magnitude: store.magnitude(&magnitude),
             })
@@ -199,7 +199,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         for (one, other) in [(left, right), (right, left)] {
             let one = self.weak_head(one).await?;
             let Some((constructor, arguments)) = self
-                .rigid_parts(one)
+                .rigid_parts(one.value())
                 .map(|(constructor, _, arguments)| (constructor, self.freeze(&arguments)))
             else {
                 continue;
@@ -212,7 +212,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             };
             let other = self.weak_head(other).await?;
-            if let Some((given, _, arguments)) = self.rigid_parts(other)
+            if let Some((given, _, arguments)) = self.rigid_parts(other.value())
                 && given == constructor
                 && let [field] = arguments[parameters as usize..]
             {
@@ -255,11 +255,15 @@ impl<'w, 'b> Reader<'w, 'b> {
         let declared = self
             .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
-        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?) else {
+        let Node::FunctionType { closure, .. } =
+            store.node_as_it_stands(self.weak_head(declared).await?.value())
+        else {
             return Ok(None);
         };
         let result = self.result(closure, arguments).await?;
-        let Node::TupleType(fields) = store.node(self.weak_head(result).await?) else {
+        let Node::TupleType(fields) =
+            store.node_as_it_stands(self.weak_head(result).await?.value())
+        else {
             return Ok(None);
         };
         let count = self.binders(fields);
@@ -274,7 +278,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let values = self.freeze_each((1..count).map(|_| made(&mut part)));
         let last = self.binder_type(fields, values).await?;
-        let last = self.weak_head(last).await?;
+        let last = self.weak_head(last).await?.value();
         let Some((former, former_instance, parameters)) = self
             .rigid_parts(last)
             .map(|(former, instance, parameters)| (former, instance, self.freeze(&parameters)))
@@ -288,7 +292,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(&payload_type) = parameters.last() else {
             return Ok(None);
         };
-        let payload = match store.node(self.weak_head(payload_type).await?) {
+        let payload = match store.node_as_it_stands(self.weak_head(payload_type).await?.value()) {
             Node::TupleType(inner) => {
                 let parts: Vec<Value> = (0..self.binders(inner)).map(|_| made(&mut part)).collect();
                 store.value(Node::Tuple(store.values(&parts)))
@@ -365,14 +369,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         }
         let declared = self.declared_type(from_bits, instance).await?;
-        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?) else {
+        let Node::FunctionType { closure, .. } =
+            store.node_as_it_stands(self.weak_head(declared).await?.value())
+        else {
             return Ok(None);
         };
         if self.binders(closure) != 2 {
             return Ok(None);
         }
         let word_type = self.binder_type(closure, self.freeze(&[precision])).await?;
-        let word_type = self.weak_head(word_type).await?;
+        let word_type = self.weak_head(word_type).await?.value();
         let NumberType::Fixed {
             signed: false,
             bits,
@@ -435,7 +441,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn equality(self, value: Value) -> Result<Option<[Value; 3]>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some((global, _, arguments)) = self.rigid_parts(value) else {
+        let Some((global, _, arguments)) = self.rigid_parts(value.value()) else {
             return Ok(None);
         };
         if !matches!(self.known(global), Some(Known::Equal { .. })) {
@@ -574,7 +580,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             let declared = self
                 .evaluate(source, instance, Environment::EMPTY, declaration.type_())
                 .await?;
-            let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+            let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared)
+            else {
                 return Ok(None);
             };
             if self.binders(closure) != parameters.len() + 1 {
@@ -613,14 +620,16 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn holds_closed(self, proposition: Value, wanted: bool) -> Result<bool, Wrong> {
         let store = self.store();
         let head = self.weak_head(proposition).await?;
-        let rigid = self.rigid_parts(head).map(|(global, _, arguments)| {
-            match (self.known(global), &arguments[..]) {
-                (Some(Known::Unit), []) => Ok(wanted),
-                (Some(Known::Empty), []) => Ok(!wanted),
-                (Some(Known::Equal { .. }), [_, left, right]) => Err((*left, *right)),
-                _ => Ok(false),
-            }
-        });
+        let rigid = self
+            .rigid_parts(head.value())
+            .map(
+                |(global, _, arguments)| match (self.known(global), &arguments[..]) {
+                    (Some(Known::Unit), []) => Ok(wanted),
+                    (Some(Known::Empty), []) => Ok(!wanted),
+                    (Some(Known::Equal { .. }), [_, left, right]) => Err((*left, *right)),
+                    _ => Ok(false),
+                },
+            );
         if let Some(rigid) = rigid {
             match rigid {
                 Ok(holds) => return Ok(holds),
@@ -638,7 +647,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     // Any other equality by what it stands for: two
                     // constructors that differ stand for the `Empty`.
-                    let row = match self.as_equality(head) {
+                    let row = match self.as_equality(head.value()) {
                         Some(equality) => {
                             let reader = self;
                             reader.row(equality).await?

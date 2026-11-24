@@ -1594,7 +1594,7 @@ impl World<'_> {
             if !seen.insert(Identified(value)) {
                 continue;
             }
-            match store.node(value) {
+            match store.node_as_it_stands(value) {
                 Node::FunctionType { closure, .. }
                 | Node::Function { closure, .. }
                 | Node::TupleType(closure) => in_closure(closure, 0, &mut stack)?,
@@ -1667,7 +1667,7 @@ impl World<'_> {
         while let Some(id) = at.0 {
             let node = *store.refinements.get(id);
             at = node.rest;
-            let holds = match store.node(node.value) {
+            let holds = match store.node_as_it_stands(node.value) {
                 Node::Rigid {
                     global, arguments, ..
                 } => {
@@ -1715,7 +1715,7 @@ impl World<'_> {
             return None;
         };
         let value = self.store.lookup(self.environment(context), index)?;
-        match self.store.node(value) {
+        match self.store.node_as_it_stands(value) {
             Node::Waits {
                 head: Head::Join(_),
                 spine: Spine::NONE,

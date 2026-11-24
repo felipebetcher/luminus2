@@ -170,10 +170,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.same(equation.left, equation.right).await? {
             return Ok(Step::Dropped);
         }
-        let left = self.reader.weak_head(equation.left).await?;
-        let right = self.reader.weak_head(equation.right).await?;
+        let left = self.reader.weak_head(equation.left).await?.value();
+        let right = self.reader.weak_head(equation.right).await?.value();
         let store = self.reader.store();
-        let variable = |value: Value| match store.node(value) {
+        let variable = |value: Value| match store.node_as_it_stands(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine,
@@ -252,11 +252,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     .await?,
                 ))
             }
-            _ => match (store.node(left), store.node(right)) {
+            _ => match (
+                store.node_as_it_stands(left),
+                store.node_as_it_stands(right),
+            ) {
                 (Node::Tuple(one), Node::Tuple(other)) => {
-                    let Node::TupleType(closure) =
-                        store.node(self.reader.weak_head(equation.left_type).await?)
-                    else {
+                    let Node::TupleType(closure) = store.node_as_it_stands(
+                        self.reader.weak_head(equation.left_type).await?.value(),
+                    ) else {
                         return Ok(Step::Waits);
                     };
                     Ok(Step::Split(
@@ -293,7 +296,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             .reader
             .evaluate(source, instance, crate::values::Environment::EMPTY, type_)
             .await?;
-        Ok(match self.reader.store().node(value) {
+        Ok(match self.reader.store().node_as_it_stands(value) {
             Node::FunctionType { closure, .. } => Some(closure),
             _ => None,
         })

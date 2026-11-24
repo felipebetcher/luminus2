@@ -291,7 +291,7 @@ pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Resul
         world.world.node_fault(member, place, Wrong::Malformed)
     };
     let hole = world.elaborated_hole(action);
-    let entry = entry(hole, world).await.ok_or_else(malformed)?;
+    let entry = entry(hole, world).await;
     let Stands::Node {
         statement,
         node,

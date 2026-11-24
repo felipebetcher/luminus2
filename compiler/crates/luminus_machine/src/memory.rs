@@ -84,8 +84,6 @@ enum Noted {
     /// An action posted, on the view of the variables it names: posted
     /// again where the record is taken.
     Posted(Asked, luminus_rules::Uses),
-    /// What the maker of a hole said it is, as read.
-    Described(luminus_rules::Cell, Option<ValueId>),
     /// What a run noted, frozen when it ended: every event of it, named
     /// and not copied.
     Segment(Segment),
@@ -141,7 +139,6 @@ pub enum Event {
     Open(Key, Option<Option<ValueId>>),
     Tell(Fact, ValueId),
     Posted(Asked, luminus_rules::Uses),
-    Described(luminus_rules::Cell, Option<ValueId>),
     /// Something a record does not hold: the run is not kept.
     Unkept,
 }
@@ -307,7 +304,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Event::Open(key, assumed) => recording.noted.push(Noted::Open(key, assumed)),
             Event::Tell(fact, value) => recording.noted.push(Noted::Tell(fact, value)),
             Event::Posted(action, uses) => recording.noted.push(Noted::Posted(action, uses)),
-            Event::Described(hole, read) => recording.noted.push(Noted::Described(hole, read)),
             Event::Unkept => {
                 recording.unkept = true;
                 recording.noted = Vec::new();
@@ -533,7 +529,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             },
             // Posting depends on nothing: it is done again where taken.
             Noted::Posted(..) => true,
-            Noted::Described(hole, read) => self.description_seen(task.space, hole) == read,
             Noted::Segment(_) => unreachable!("segments are opened by `events`"),
         })
     }

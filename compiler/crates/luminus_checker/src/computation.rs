@@ -40,6 +40,7 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
+    WeakHead,
 };
 use crate::world::{Clock, Context, Wrong};
 use luminus_rules::{FrozenArray, InRun, waits};
@@ -159,7 +160,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Node::Waits {
             head: Head::Global(global, instance),
             spine,
-        } = self.store().node(value)
+        } = self.store().node_as_it_stands(value)
         else {
             return None;
         };
@@ -263,7 +264,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let value = self.apply(function, arguments).await?;
                 let head = self.weak_head(value).await?;
                 if !matches!(store.node(head), Node::Waits { .. }) {
-                    return self.eliminate(head, rest).await.map(Some);
+                    return self.eliminate(head.value(), rest).await.map(Some);
                 }
                 Some(head)
             }
@@ -271,7 +272,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let read = match self.read_by_rule(global, arguments).await? {
             Some(read) => Some(read),
-            None => unfolded,
+            None => unfolded.map(WeakHead::value),
         };
         match read {
             Some(value) => self.eliminate(value, rest).await.map(Some),
@@ -425,7 +426,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if let Node::Waits {
                 head: Head::Global(global, _),
                 spine,
-            } = store.node(value)
+            } = store.node_as_it_stands(value)
                 && global == member
             {
                 let given = match store.eliminations(spine)[..] {
@@ -452,7 +453,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn list_parts(self, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
         let list = self.weak_head(list).await?;
         let Some((constructor, _, arguments)) =
-            self.rigid_parts(list)
+            self.rigid_parts(list.value())
                 .map(|(constructor, instance, arguments)| {
                     (constructor, instance, self.freeze(&arguments))
                 })
@@ -470,7 +471,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn is_nil(self, list: Value) -> Result<bool, Wrong> {
         let list = self.weak_head(list).await?;
-        let Some((constructor, _, _)) = self.rigid_parts(list) else {
+        let Some((constructor, _, _)) = self.rigid_parts(list.value()) else {
             return Ok(false);
         };
         Ok(self.list_constructor(constructor).await? == Some(0))
@@ -653,7 +654,7 @@ fn is_piece(store: &crate::values::Store, value: Value) -> bool {
     let Node::Waits {
         head: Head::Variable(_),
         spine,
-    } = store.node(value)
+    } = store.node_as_it_stands(value)
     else {
         return false;
     };

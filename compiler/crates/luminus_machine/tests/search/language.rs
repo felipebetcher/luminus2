@@ -912,7 +912,16 @@ impl Interpreter<'_> {
                         Asking::AtLeast(fact(read, fact_name), value(read, at).id()),
                         Reads::Done,
                     ),
-                    QuestionName::Hole => (Asking::NewHole(Acting::raw(), ().id()), Reads::Cell),
+                    QuestionName::Hole => (
+                        Asking::NewHoleHere(Acting::raw(), Code::number(0).id()),
+                        Reads::Cell,
+                    ),
+                    QuestionName::Made(kind, values) => {
+                        let values: Vec<Code> =
+                            values.iter().map(|named| value(read, named)).collect();
+                        let described = Code::term(u64::from(MADE + kind), &values);
+                        (Asking::NewHole(Acting::raw(), described.id()), Reads::Cell)
+                    }
                     QuestionName::Name => (Asking::NewName, Reads::Cell),
                     QuestionName::Ruled(kind) => (
                         Asking::Ruled(asked_kind(*kind, Code::number(0)), Uses::NONE),
@@ -1051,15 +1060,15 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     fn hole(hole: Cell, _: &W) -> ValueId {
         Code::of_tree(Tree::Cell(hole)).id()
     }
-    /// The order of the values' texts (`lang.ml`, `before`), a hole's text
-    /// being one for every hole: the world holds no name of a cell.
+    /// The order of the values' texts (`lang.ml`, `before`), a hole read by
+    /// its description, or as one for every hole where it says nothing.
     fn order(
         first: ValueId,
         second: ValueId,
         _: &W,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> std::cmp::Ordering {
-        content(Code::of(first)).cmp(&content(Code::of(second)))
+        content(Code::of(first), described).cmp(&content(Code::of(second), described))
     }
     /// A term, a hole, or an atom of its own (`lang.ml`, `shape_of`).
     fn shape(value: ValueId, _: &W, parts: &mut Vec<ValueId>) -> Shape {
@@ -1095,6 +1104,10 @@ pub struct Equating<'w> {
 /// makes (`lang.ml`, `through`).
 const THROUGH: u64 = 6;
 
+/// The first of the codes whose question makes the hole its description
+/// names, the code and the values it is asked on (`lang.ml`, `made`).
+pub const MADE: u32 = 74;
+
 /// The head whose value is one more than its argument's (`lang.ml`,
 /// `next`).
 const NEXT: u64 = 5;
@@ -1118,45 +1131,40 @@ fn number_of(code: Code) -> Option<u64> {
 /// text being one for every hole. A run names no place in the source,
 /// and the kinds are listed in that order (`language`).
 impl luminus_rules::OrderOfRuns<Kept> for Posted {
-    fn place(
-        self,
-        _: &[ViewBinding],
-        _: &Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Option<u64> {
+    fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> ValueId) -> Option<u64> {
         None
     }
     fn order(
         (first, first_view): (Self, &[ViewBinding]),
         (second, second_view): (Self, &[ViewBinding]),
         _: &Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> std::cmp::Ordering {
-        posted_text(first, first_view).cmp(&posted_text(second, second_view))
+        posted_text(first, first_view, described).cmp(&posted_text(second, second_view, described))
     }
 }
 
 impl luminus_rules::OrderOfRuns<Kept> for Equate {
-    fn place(
-        self,
-        _: &[ViewBinding],
-        _: &Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Option<u64> {
+    fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> ValueId) -> Option<u64> {
         None
     }
     fn order(
         (first, _): (Self, &[ViewBinding]),
         (second, _): (Self, &[ViewBinding]),
         _: &Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> std::cmp::Ordering {
-        equation_text(first).cmp(&equation_text(second))
+        equation_text(first, described).cmp(&equation_text(second, described))
     }
 }
 
 /// A kind posted as text (`lang.ml`, `run_text`).
-fn posted_text(posted: Posted, view: &[ViewBinding]) -> String {
+fn posted_text(
+    posted: Posted,
+    view: &[ViewBinding],
+    described: &dyn Fn(Cell) -> ValueId,
+) -> String {
+    let content = |code| content(code, described);
     let option = |value: Option<ValueId>| match value.map(|value| content(Code::of(value))) {
         None => "0".to_string(),
         Some(text) => match text.parse::<u64>() {
@@ -1180,8 +1188,8 @@ fn posted_text(posted: Posted, view: &[ViewBinding]) -> String {
 }
 
 /// An equation as text (`lang.ml`, `run_text`).
-fn equation_text(Equate(first, second): Equate) -> String {
-    let (first, second) = (content(first), content(second));
+fn equation_text(Equate(first, second): Equate, described: &dyn Fn(Cell) -> ValueId) -> String {
+    let (first, second) = (content(first, described), content(second, described));
     let (first, second) = if first <= second {
         (first, second)
     } else {
@@ -1190,19 +1198,29 @@ fn equation_text(Equate(first, second): Equate) -> String {
     format!("(p 1 (p {first} {second}))")
 }
 
-/// A value as text, as the corpus writes it (`lang.ml`, `content`), but a
-/// hole, written `?`.
-fn content(code: Code) -> String {
+/// A value as text, as the corpus writes it (`lang.ml`, `value_text`): a
+/// hole by its description, `(made k ...)`, or `?` where its maker said
+/// nothing of it.
+fn content(code: Code, described: &dyn Fn(Cell) -> ValueId) -> String {
     match code.tree() {
         Tree::Number(n) => n.to_string(),
-        Tree::Cell(_) => "?".to_string(),
-        Tree::After(code) => format!("(s {})", content(code)),
-        Tree::Before(code) => format!("(before {})", content(code)),
+        Tree::Cell(cell) => match Code::of(described(cell)).parts() {
+            Some((kind, values)) => {
+                let values: String = values
+                    .into_iter()
+                    .map(|value| format!(" {}", content(value, described)))
+                    .collect();
+                format!("(made {}{values})", kind - u64::from(MADE))
+            }
+            None => "?".to_string(),
+        },
+        Tree::After(code) => format!("(s {})", content(code, described)),
+        Tree::Before(code) => format!("(before {})", content(code, described)),
         Tree::Term { .. } => {
             let (head, parts) = code.parts().expect("a term has parts");
             let parts: String = parts
                 .into_iter()
-                .map(|part| format!(" {}", content(part)))
+                .map(|part| format!(" {}", content(part, described)))
                 .collect();
             format!("(term {head}{parts})")
         }
@@ -1272,7 +1290,12 @@ impl Coroutine<Reply> for Equating<'_> {
                         arguments.with(argument, this.kept)
                     });
                 this.through = Some(arguments);
-                return CoroutineState::Yielded(Verb::Ask(Asking::NewHole(Acting::raw(), ().id())));
+                // The hole of the pair, described by it (`lang.ml`, `made`).
+                let described = Code::term(u64::from(MADE), &[first, second]);
+                return CoroutineState::Yielded(Verb::Ask(Asking::NewHole(
+                    Acting::raw(),
+                    described.id(),
+                )));
             }
             for pair in firsts.into_iter().zip(seconds).rev() {
                 this.pending = this.pending.with(pair, this.kept);
@@ -1497,7 +1520,29 @@ fn cell_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
         Some(key) => list(vec![word("s"), key_tree(machine, key)]),
     };
     match machine.cell_name(cell) {
-        CellName::Hole { block, place } => {
+        // Machine.v `described`: a run's hole at the start of a run no
+        // action has, by its block and its description.
+        CellName::Described { block, description } => {
+            let (kind, values) = Code::of(description)
+                .parts()
+                .expect("the search describes a hole by a code and values");
+            let block = block.map_or(number(0), |key| key_tree(machine, key));
+            let values = values
+                .into_iter()
+                .map(|value| tree(machine, value))
+                .collect();
+            let described = list(vec![
+                word("p"),
+                number(4),
+                list(vec![
+                    word("p"),
+                    block,
+                    list(vec![word("p"), number(kind), path(values)]),
+                ]),
+            ]);
+            list(vec![word("p"), number(1), path(vec![described])])
+        }
+        CellName::Hole { block, place, .. } => {
             let steps: Vec<u64> = machine
                 .named_steps(place)
                 .into_iter()
@@ -1512,7 +1557,7 @@ fn cell_tree<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
         // Machine.v `hole_of`: a hole of the run of an action, as no
         // question open makes one, its place inside the run, the run
         // outermost.
-        CellName::Ran { action, place } => {
+        CellName::Ran { action, place, .. } => {
             let steps = machine
                 .named_steps(place)
                 .into_iter()

@@ -136,8 +136,8 @@ fn ending_level<'w, 'b>(
         .await?;
     let mut depth = 0;
     loop {
-        sort = reader.weak_head(sort).await?;
-        match store.node(sort) {
+        sort = reader.weak_head(sort).await?.value();
+        match store.node_as_it_stands(sort) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;
                 let variables =

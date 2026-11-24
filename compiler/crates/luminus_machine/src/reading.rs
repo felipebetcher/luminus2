@@ -41,7 +41,7 @@
 
 use std::any::TypeId;
 
-use luminus_rules::{Asked, Cell, CellKind, Reply, Rules, Runs, Shape, Value as _, ValueId};
+use luminus_rules::{Asked, Cell, Reply, Rules, Runs, Shape, Value as _, ValueId};
 
 use crate::holes::Lead;
 use crate::names::{Binding, Context, Place};
@@ -95,9 +95,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// around, its run kept as it is; the task goes on with no value.
     pub(crate) fn read_every_value(&mut self, id: TaskId, hole: Cell) {
         let (space, context) = (self.task(id).space, self.task(id).context);
+        // Named as Machine.v names it, by where it is made (`hole_of`).
         let name = self
             .names
-            .cell(CellKind::Hole, context.open, context.place, context.run);
+            .hole_here(context.open, context.place, context.run, ().id());
         let key = self.names.key(
             Asked {
                 question: TypeId::of::<Reading>(),

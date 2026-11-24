@@ -660,7 +660,7 @@ mod tests {
             self,
             _: &[luminus_rules::ViewBinding],
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> Option<u64> {
             None
         }
@@ -668,7 +668,7 @@ mod tests {
             (first, _): (Self, &[luminus_rules::ViewBinding]),
             (second, _): (Self, &[luminus_rules::ViewBinding]),
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> std::cmp::Ordering {
             first.0.cmp(&second.0)
         }
@@ -679,7 +679,7 @@ mod tests {
             self,
             _: &[luminus_rules::ViewBinding],
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> Option<u64> {
             None
         }
@@ -687,7 +687,7 @@ mod tests {
             (first, _): (Self, &[luminus_rules::ViewBinding]),
             (second, _): (Self, &[luminus_rules::ViewBinding]),
             world: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> std::cmp::Ordering {
             let key = |pair| {
                 (
@@ -767,7 +767,7 @@ mod tests {
         let reader = reader(world).in_run(region().await);
         let HeadOf(Valued(value)) = question;
         let head = reader.weak_head(value).await;
-        Ok(Valued(passed(head)?.expect("a weak head is read")))
+        Ok(Valued(passed(head)?.expect("a weak head is read").value()))
     }
 
     #[waits]
@@ -791,7 +791,10 @@ mod tests {
         let (left, right) = pair.subject.pair();
         for index in luminus_rules::indices(0..2) {
             let [one, other] = [[left, right][index], [left, right][1 - index]];
-            match (world.store.node(one), world.store.node(other)) {
+            match (
+                world.store.node_as_it_stands(one),
+                world.store.node_as_it_stands(other),
+            ) {
                 (
                     Node::Waits {
                         head: Head::Hole { cell, .. },
@@ -873,7 +876,7 @@ mod tests {
                 let Node::Waits {
                     head: Head::Hole { scope, .. },
                     ..
-                } = world.store.node(value)
+                } = world.store.node_as_it_stands(value)
                 else {
                     panic!("a mention of a hole waits on it");
                 };
@@ -925,7 +928,7 @@ mod tests {
                 let Node::Waits {
                     head: Head::KindHole { closure, .. },
                     ..
-                } = world.store.node(value)
+                } = world.store.node_as_it_stands(value)
                 else {
                     panic!("a function type whose kind waits waits on its hole");
                 };

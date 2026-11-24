@@ -186,9 +186,7 @@ fn type_of_part<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
-    let Some(entry) = entry(part, world).await else {
-        return Err(at.fault(world, Wrong::Malformed));
-    };
+    let entry = entry(part, world).await;
     let Some(Solution::Scoped(term, scope)) = decided_solution((part, entry), world).await else {
         return Err(at.fault(world, Wrong::Malformed));
     };

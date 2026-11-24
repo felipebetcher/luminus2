@@ -124,7 +124,7 @@ impl<'w, 'b> Here<'w, 'b> {
 
     /// The weak head of `value`.
     #[waits]
-    pub(crate) fn weak_head(self, value: Value) -> Result<Value, Wrong> {
+    pub(crate) fn weak_head(self, value: Value) -> Result<crate::values::WeakHead, Wrong> {
         self.reader().weak_head(value).await
     }
 
@@ -197,7 +197,7 @@ pub(crate) fn weak_head<'w, 'b>(
     asked: Asked,
     value: Value,
     world: &'w World<'b>,
-) -> Result<Value, Refusal> {
+) -> Result<crate::values::WeakHead, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let head = here.weak_head(value).await;
     head.map_err(|wrong| here.refuse(wrong))
@@ -255,7 +255,10 @@ pub(crate) fn head_of<'w, 'b>(
 #[waits]
 fn read_head<'w, 'b>(reader: Reader<'w, 'b>, (value, head): (Value, Head)) -> Result<Value, Wrong> {
     match head {
-        Head::Weak => reader.weak_head(value).await,
+        Head::Weak => reader
+            .weak_head(value)
+            .await
+            .map(crate::values::WeakHead::value),
         Head::Type => reader.read_type(value).await,
     }
 }

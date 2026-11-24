@@ -26,6 +26,7 @@ type question_e =
   | QSettled of value                   (* the value a hole is settled at (Machine.v, `Settled`) *)
   | QAsItIs of value                    (* what a hole leads to now, or that it is open (Machine.v, `AsItIs`) *)
   | QEach of value                      (* every value of a hole's class, each taken up as it joins (Machine.v, `Each`) *)
+  | QMade of int * value list           (* the hole description [k] of the values names (Machine.v, `Makes`) *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -57,15 +58,19 @@ let block_key i = key_of (block_kind i) []
    every code of a later stage, as only an action has one (1, 4, 30 and
    50 to 59, `declare` in wide.ml); 70 reads whether any of the holes it
    names is filled; 71 the value a hole is settled at; 72 what a hole
-   leads to now, or that it is open; 73 every value of a hole's class. *)
+   leads to now, or that it is open; 73 every value of a hole's class; 74
+   to 77 make the hole a description names, the code and the values it
+   is asked on. *)
 let any_filled = 70
 let settled = 71
 let as_it_is = 72
 let each = 73
+let made = 74
 let role_of k =
   if (k >= 50 && k < 70) || k = 1 || k = 4 || k = 30 then Action
   else if k = any_filled then AnyFilled else if k = settled then Settled
-  else if k = as_it_is then AsItIs else if k = each then Each else Question
+  else if k = as_it_is then AsItIs else if k = each then Each
+  else if k >= made && k < made + 4 then Makes else Question
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
@@ -82,8 +87,10 @@ let shape_of v =
    refuse, and two values with one head are taken apart argument by
    argument. Two values of the head [through] are taken apart through a
    hole the rule makes, as a prune makes one: every argument of either
-   is told that hole. It reads no hole: what a hole holds the engine
-   meets when the hole is told. *)
+   is told that hole, which the rule describes by the two values, so a
+   run of the same pair, anywhere in the block, makes the same hole. It
+   reads no hole: what a hole holds the engine meets when the hole is
+   told. *)
 let through = 6
 (* The head [next] computes: [next(n)] is [n + 1], so two values of it
    that are not one term may be one number, as the language's conversion
@@ -104,7 +111,7 @@ let equate a b =
     | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
     | (a, b) :: rest -> (match shape_of a, shape_of b with
         | Rigid (h, xs), Rigid (k, ys) when h = through && k = through && List.length xs = List.length ys ->
-            Ask (NewCell Hole, fun r -> match r with
+            Ask (Ruled (made, [ a; b ]), fun r -> match r with
                 | Ok n -> go (List.map (fun x -> (x, n)) (xs @ ys) @ rest)
                 | Refused _ -> Ret (Refused 1))
         | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
@@ -148,7 +155,28 @@ let rec value_text v =
     (match Codes.parts v with
      | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ value_text a) args))
      | None -> "?")
-  else if v >= Codes.offset then "?" else string_of_int v
+  else if v >= Codes.offset then
+    (match described_of v with
+     | Some (q, us) -> Printf.sprintf "(made %d%s)" q (String.concat "" (List.map (fun u -> " " ^ value_text u) us))
+     | None -> "?")
+  else string_of_int v
+(* A hole Machine.v's `described` names: its code and the values it was
+   asked on; the block is left out, as a value is read in its block. *)
+and described_of v =
+  let rec path n = if n = 0 then Some [] else match Codes.of_nat (n - 1) with
+    | (x, rest) -> Option.map (fun xs -> x :: xs) (path rest) in
+  match Codes.of_nat v with
+  | (1, p) when p > 0 ->
+      (match Codes.of_nat (p - 1) with
+       | (r, 0) -> (match Codes.of_nat r with
+           | (4, x) when x >= Codes.offset ->
+               let (_, y) = Codes.of_nat x in
+               if y < Codes.offset then None
+               else let (q, us) = Codes.of_nat y in
+                 if q >= made && q < made + 4 then Option.map (fun us -> (q - made, us)) (path us) else None
+           | _ -> None)
+       | _ -> None)
+  | _ -> None
 let option_text c = if c = 0 then "0" else if c - 1 < Codes.offset then string_of_int c else "(s " ^ value_text (c - 1) ^ ")"
 let rec path_text item n =
   if n = 0 then "0" else let (q, rest) = Codes.of_nat (n - 1) in Printf.sprintf "(s (p %s %s))" (item q) (path_text item rest)
@@ -199,6 +227,7 @@ let question env = function
   | QSettled x -> Ruled (settled, [ value env x ])
   | QAsItIs x -> Ruled (as_it_is, [ value env x ])
   | QEach x -> Ruled (each, [ value env x ])
+  | QMade (k, xs) -> Ruled (made + k, List.map (value env) xs)
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -248,6 +277,7 @@ let pq = function
   | QSettled x -> "Settled " ^ pv x
   | QAsItIs x -> "AsItIs " ^ pv x
   | QEach x -> "Each " ^ pv x
+  | QMade (k, xs) -> Printf.sprintf "Made %d [%s]" k (String.concat ", " (List.map pv xs))
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"

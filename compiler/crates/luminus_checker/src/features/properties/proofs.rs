@@ -173,34 +173,35 @@ impl<'w> Walk<'w, '_> {
     #[waits]
     fn singleton_fields(self, type_: Value) -> Result<Option<Vec<Held>>, Wrong> {
         let store = self.store();
-        let (global, instance, arguments) = match store.node(self.reader.weak_head(type_).await?) {
-            Node::Rigid {
-                global,
-                instance,
-                arguments,
-            } => (global, instance, arguments),
-            // A tuple type is one constructor, whose fields no index fixes.
-            Node::TupleType(closure) => {
-                let mut values = FrozenArray::new();
-                let mut context = self.asked.context;
-                let mut fields = FrozenArray::new();
-                for _ in 0..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type(closure, values.read()).await?;
-                    fields = fields.push(
-                        self,
-                        Held {
-                            type_,
-                            context,
-                            fixed: false,
-                        },
-                    );
-                    values = values.push(self, store.variable(self.world.depth(context)));
-                    context = self.world.bind(context, type_, None);
+        let (global, instance, arguments) =
+            match store.node_as_it_stands(self.reader.weak_head(type_).await?.value()) {
+                Node::Rigid {
+                    global,
+                    instance,
+                    arguments,
+                } => (global, instance, arguments),
+                // A tuple type is one constructor, whose fields no index fixes.
+                Node::TupleType(closure) => {
+                    let mut values = FrozenArray::new();
+                    let mut context = self.asked.context;
+                    let mut fields = FrozenArray::new();
+                    for _ in 0..self.reader.binders(closure) {
+                        let type_ = self.reader.binder_type(closure, values.read()).await?;
+                        fields = fields.push(
+                            self,
+                            Held {
+                                type_,
+                                context,
+                                fixed: false,
+                            },
+                        );
+                        values = values.push(self, store.variable(self.world.depth(context)));
+                        context = self.world.bind(context, type_, None);
+                    }
+                    return Ok(Some(fields.to_vec()));
                 }
-                return Ok(Some(fields.to_vec()));
-            }
-            _ => return Ok(None),
-        };
+                _ => return Ok(None),
+            };
         let Some((Declaration::Former { parameters, .. }, _)) =
             self.reader.declaration(global).await?
         else {
@@ -236,7 +237,7 @@ impl<'w> Walk<'w, '_> {
             context = self.world.bind(context, type_, None);
         }
         let result = self.reader.result(closure, values.read()).await?;
-        let indices = match store.node(self.reader.weak_head(result).await?) {
+        let indices = match store.node_as_it_stands(self.reader.weak_head(result).await?.value()) {
             Node::Rigid { arguments, .. } => {
                 let arguments = store.list(arguments);
                 &arguments[(parameters as usize).min(arguments.len())..]
@@ -272,7 +273,7 @@ impl<'w> Walk<'w, '_> {
         let value = self.reader.weak_head(value).await?;
         let Some((global, arguments)) = self
             .reader
-            .rigid_parts(value)
+            .rigid_parts(value.value())
             .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
         else {
             return Ok(false);

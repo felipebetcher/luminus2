@@ -78,18 +78,18 @@ pub enum Met<'a> {
     Refused(Refusal),
     /// What the language's equation refused two values with, and what the
     /// maker said of the hole they were met at that the language's order
-    /// puts first, read while the hole lives; none where nothing said.
-    Unequal(Refusal, Option<crate::ValueId>),
+    /// puts first.
+    Unequal(Refusal, crate::ValueId),
     /// A required question that answered otherwise than required.
     Unmet(crate::verbs::Asked),
     /// A group no step could move: what the maker of each hole its tasks
-    /// waited on said it is, read while the hole lives, the task at the
-    /// earliest place first; none where they waited on no hole. Which one
-    /// the refusal names is the language's to say.
+    /// waited on said it is, the task at the earliest place first; none
+    /// where they waited on no hole. Which one the refusal names is the
+    /// language's to say.
     Stuck(&'a [crate::ValueId]),
     /// A hole bound to a value that reaches it, with what its maker said it
     /// is.
-    Cycle(Option<crate::ValueId>),
+    Cycle(crate::ValueId),
     /// A tell of a fact its join refused.
     Clash,
 }
