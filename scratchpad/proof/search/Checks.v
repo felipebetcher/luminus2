@@ -46,17 +46,22 @@ Definition option_same {A} (eqb : A -> A -> bool) (a b : option A) : bool :=
 
 (* ------------------------------------------------------------ the steps *)
 
-(* `steps`, each step labelled by what took it. *)
+(* `steps`, each step labelled by what took it; explaining, the one step
+   the explanation takes, as a decision. *)
 Definition labelled_steps (s : state) : list (label * state) :=
   match faulted s with
   | Some _ => []
   | None => match fault_now L s with
             | Some f => [(ByFault, with_fault s f)]
             | None =>
-                map (fun e => let '(i, t, r) := e in (ByTask i t r, step_ends L r))
-                    (flat_map (fun e => match step_task L s (fst e) (snd e) with Some r => [(fst e, snd e, r)] | None => [] end)
-                              (indexed (tasks s))) ++
-                map (fun r => (ByDecision, step_ends L r)) (decision_steps L s)
+                match mode_of s with
+                | Running =>
+                    map (fun e => let '(i, t, r) := e in (ByTask i t r, step_ends L r))
+                        (flat_map (fun e => match step_task L s (fst e) (snd e) with Some r => [(fst e, snd e, r)] | None => [] end)
+                                  (indexed (tasks s))) ++
+                    map (fun r => (ByDecision, step_ends L r)) (decision_steps L s)
+                | Explaining => map (fun r => (ByDecision, step_ends L r)) (explaining_step L s)
+                end
             end
   end.
 
@@ -64,6 +69,7 @@ Lemma labelled_steps_are_steps s : map snd (labelled_steps s) = steps L s.
 Proof.
   unfold labelled_steps, steps, propagation_steps.
   destruct (faulted s); [reflexivity|]. destruct (fault_now L s); [reflexivity|].
+  destruct (mode_of s); [|now rewrite map_map].
   rewrite !map_app, !map_map. f_equal.
   induction (indexed (tasks s)) as [|[i t] rest IH]; [reflexivity|].
   cbn. destruct (step_task L s i t); cbn; [f_equal|]; exact IH.
@@ -340,6 +346,10 @@ Definition alike_b (s1 s2 : state) : bool :=
 Definition wf_clash_free_check (s : state) : verdict := check (wf_b s) (clash_free_b s).
 Definition covered_refl_check (s : state) : verdict :=
   check (wf_b s && clash_free_b s) (forallb (covered_b s) (items_of s)).
+(* What `covered_refl_given` adds to `covered_refl`'s premises: no group
+   keeps a conflict. *)
+Definition keeps_no_conflict_check (s : state) : verdict :=
+  check (wf_b s) (forallb (fun h => match met_here h with [] => true | _ => false end) (groups s)).
 
 (* ------------------------------------------------------------ the steps *)
 
@@ -440,9 +450,10 @@ Definition meeting_reads_groups_check (s : state) m : verdict :=
               same (awaiting r1) (awaiting s) && same (choices r1) (choices s) && same (aside r1) (aside s) &&
               same (verdicts r1) (verdicts s) && same (conflicts r1) (conflicts s) && same (faulted r1) (faulted s)).
 
-(* `rises`, of the step of each task the information [inf] holds, on it
-   and on more, [J]. *)
-Definition rises_checks (inf : information) (J : list item) : list (task * verdict) :=
+(* Of the step of each task the information [inf] holds, on it and on
+   more, [J], where `rises`'s premises hold: [concl] of the more and the
+   task. *)
+Definition rises_with (inf : information) (J : list item) (concl : state -> task -> bool) : list (task * verdict) :=
   let I := info_items inf in
   let sI := info_state inf in
   let sJ := state_of J in
@@ -459,10 +470,17 @@ Definition rises_checks (inf : information) (J : list item) : list (task * verdi
   map (fun x => let t := fst x in
                 (t, match snd x with
                     | Some _ =>
-                        check (negb (failed_at sJ (group_of t)) && info_wf inf t && wf_J t && premises)
-                              (match step_task L (with_tasks sJ [t]) 0 t with Some _ => true | None => false end)
+                        check (negb (failed_at sJ (group_of t)) && info_wf inf t && wf_J t && premises) (concl sJ t)
                     | None => PremiseFails
                     end)) (info_steps inf).
+(* `rises`: the task steps on the more. *)
+Definition rises_checks (inf : information) (J : list item) : list (task * verdict) :=
+  rises_with inf J (fun sJ t => match step_task L (with_tasks sJ [t]) 0 t with Some _ => true | None => false end).
+(* `chain_unfailed`, the premise the reads' `rises` take
+   (../fixpoint/lemmas/Reads.v): no group on the less's chain of the
+   task's group has failed in the more. *)
+Definition chain_unfailed_checks (inf : information) (J : list item) : list (task * verdict) :=
+  rises_with inf J (fun sJ t => forallb (fun x => negb (failed_at sJ x)) (chain (info_state inf) (group_of t))).
 
 (* `covered_transitive`, from [s1] to [s2], of each item [js] holds that
    [s1] covers. *)

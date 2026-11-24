@@ -179,7 +179,9 @@ let rec head_at a path k = match path with
   | [] -> head a k
   | i :: rest -> parts_of a (fun ps -> if i < List.length ps then head_at (List.nth ps i) rest k else refuse 8)
 let same a b yes no = if a = b then yes else no
-let attempt body ok no = Attempt (body, function Ok v -> ok v | Refused d -> no d)
+(* An attempt: [ok] of its answer, [no] of its refusal, the engine's
+   (`TakenBack`) as 0. *)
+let attempt body ok no = Attempt (body, function Ok v -> ok v | Refused d -> no d | TakenBack -> no (atom 0))
 let or_99 body = attempt body ret (fun _ -> retn 99)
 (* A block's try: the block's question opens it as its first step and
    answers what it comes to. *)
@@ -199,9 +201,11 @@ let settled_or a k open_ = SettledValue (as_hole a, function Some v -> k v | Non
 let check c args k = if is_action c then Post (datum c args, k) else Require (datum c args, atom 0, k)
 let checks cs args k = List.fold_right (fun c k -> check c args k) cs k
 let giving n cs last = holes 0 [] n (fun hs -> checks cs hs (last hs))
-let asks q args k = Ask (datum q args, function Ok v -> k v | Refused _ -> refuse 0)
-let ruled q args k no = Ask (datum q args, function Ok v -> k v | Refused d -> no d)
-let round q args first again = ruled q args (fun r -> same r (atom 0) first (again r)) (fun d -> Ret (Refused d))
+(* A question asked: its answer read, a refusal given on, the engine's as
+   the engine's. *)
+let asks q args k = Ask (datum q args, function Ok v -> k v | Refused _ -> refuse 0 | TakenBack -> Ret TakenBack)
+let ruled q args k no = Ask (datum q args, function Ok v -> k v | r -> no r)
+let round q args first again = ruled q args (fun r -> same r (atom 0) first (again r)) (fun r -> Ret r)
 (* A fact told, read at least a value, read final, read whole. *)
 let tell_fact f v k = TellFact (f, v, k)
 let at_least f v k = AtLeast (f, v, k)
@@ -263,6 +267,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (61, on (fun a _ _ -> tell a nat (attempt (retn 0) (fun _ -> asks 40 [] (fun _ -> retn 0)) (fun _ -> retn 0))));
     (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 1) (retn 1))));
     (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 3;
+  "A7. an action posted in an attempt, then in its frame, reads a hole only the attempt has told: the attempt waits on its run",
+  [ (10, fixed (giving 2 [ 24; 25 ] (fun hs ->
+       attempt (holes 700 [] 1 (fun zs -> tell (List.hd zs) nat (check 60 hs (retn 0)))) (fun _ -> retn 1) (fun _ -> retn 2))));
+    (24, fun args -> on (fun _ b _ -> head b (fun _ -> check 60 args (retn 0))) args);
+    (25, eq (fun _ b _ -> tell b nat));
+    (60, on (fun a _ _ -> holes 700 [] 1 (fun zs -> head (List.hd zs) (fun _ -> tell a (lst nat) (retn 0)))))], Refuses;
   "E1. two equations of one group, each through a hole it makes: thr(?x,Nat) = thr(Nat,?x) and thr(?u,Bool) = thr(Bool,?u): ?x = Nat",
   [ (10, fixed (giving 4 [ 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
     (20, four (fun a _ x _ -> tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))));
@@ -738,8 +748,16 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 6 (atom 1) (giving 0 [ 60; 61 ] (fun _ -> retn 0))))));
     (60, fixed (at_least 6 (atom 1) (tell_fact 5 (atom 2) (retn 0))));
     (61, fixed (at_least 5 (atom 1) (tell_fact 6 (atom 2) (retn 0))))], Refuses;
-  "EX2. block 0's rule refuses with the value 0, which is the engine's own refusal (taken_back), and meets no conflict: refused",
+  "EX2. block 0's rule refuses with the value 0, its own refusal and not the engine's, and meets no conflict: refused by the rule",
   [ (10, fixed (try_ (refuse 0)))], Refuses;
+  "EX3. block 0's rule gives the engine's refusal itself: refused",
+  [ (10, fixed (Ret TakenBack))], Refuses;
+  "EX4. block 0's question asks itself, with no assumption: refused",
+  [ (10, fixed (Ask (datum 10 [], fun r -> Ret r)))], Refuses;
+  "EX5. block 0 makes ?x, then attempts ?x = Nat and ?x = Bool in a frame and answers what the frame comes to: refused",
+  [ (10, fixed (made 0 [] (fun x -> Attempt (tell x nat (tell x bool (retn 0)), fun r -> Ret r))))], Refuses;
+  "EX6. block 0's try tells fact 5, told once, 1 and 2, then reads fact 8 whole and tells fact 5 = 3: refused",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (whole_value 8 (fun _ -> tell_fact 5 (atom 3) (retn 0)))))))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
@@ -785,6 +803,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "X10. both blocks make a hole by one description, tell it next(3), and read its head; block 1 also tells it 4: next(3), and block 1 4",
   [ (10, fixed (try_ (made 0 [] (fun y -> tell y (next (atom 3)) (head y ret)))));
     (11, fixed (try_ (made 0 [] (fun y -> tell y (next (atom 3)) (tell y (atom 4) (head y ret))))))], AnswersV (next (atom 3));
+  "X11. block 0 tells its fact 5 = 1 and then 2, a conflict of its try, refused; block 1's try reads ?y settled, not proved, then tells its fact 15 = 1 and then 2: refused",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (retn 0)))));
+    (11, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (tell_fact 15 (atom 1) (tell_fact 15 (atom 2) (retn 2)))))))], Refuses;
   ]
 
 (* ------------------------------------------------------------ random programs *)
@@ -873,7 +894,8 @@ let fault_text = function
    block's verdict, each hole Root made settled, and each fact Root
    holds. *)
 let verdict_text s b = match List.assoc_opt b s.verdicts with
-  | Some (Ok v) -> "answer " ^ content v | Some (Refused _) -> "refused" | None -> "undecided"
+  | Some (Ok v) -> "answer " ^ content v | Some TakenBack -> "refused" | Some (Refused d) -> "refused by the rule, " ^ content d
+  | None -> "undecided"
 let ending s =
   let verdict = match s.faulted with
     | Some f -> "fault " ^ fault_text f
@@ -903,7 +925,7 @@ let left_with s b =
 
 let ints l = "[" ^ String.concat ";" (List.map string_of_int l) ^ "]"
 let rec prog_text = function
-  | Ret (Ok v) -> "ret " ^ content v | Ret (Refused v) -> "refuse " ^ content v
+  | Ret (Ok v) -> "ret " ^ content v | Ret (Refused v) -> "refuse " ^ content v | Ret TakenBack -> "taken back"
   | Ask (q, _) -> "ask " ^ datum_text q | Require (q, _, _) -> "require " ^ datum_text q
   | AtLeast _ -> "at_least" | FinalValue _ -> "final" | HeadOf (x, _) -> "head ?" ^ hole_text x
   | Bound _ -> "bound" | MakeHole (w, _) -> "make " ^ datum_text w | MakeDecided (w, _) -> "make! " ^ datum_text w
@@ -914,7 +936,7 @@ let kind_text = function
   | Root -> "root" | OfBlock _ -> "block" | Try _ -> "try" | Frame -> "frame" | Trial a -> "trial " ^ datum_text a | Round _ -> "round"
 let show_state s =
   List.iter (fun g -> Printf.printf "    group %s up %s %s main %s binds %s made %d\n" (ints g.gid) (ints g.up) (kind_text g.kind_of_group)
-      (match g.main with Some (Answered (Ok v)) -> content v | Some (Answered (Refused _)) -> "refused" | Some Failed -> "failed" | None -> "-")
+      (match g.main with Some (Answered (Ok v)) -> content v | Some (Answered (Refused _)) -> "refused" | Some (Answered TakenBack) -> "taken back" | Some Failed -> "failed" | None -> "-")
       (String.concat ", " (List.map (fun e -> content e.one ^ "=" ^ content e.other ^ (if e.by_rule then "!" else "")) g.equations)) (List.length g.made)) s.groups;
   List.iter (fun g -> List.iter (fun x -> Printf.printf "    class of ?%s in %s: %s\n" (hole_text x) (ints g.gid)
       (String.concat ", " (List.map content (class_values language s g.gid x)))) g.made) s.groups;
@@ -924,7 +946,7 @@ let show_state s =
       (match t.stack with EquationOf (a, b, _, _) :: _ -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | _ -> "")) s.tasks;
   Printf.printf "    choices %s waiting %d aside %d verdicts %s\n"
     (String.concat ", " (List.map (fun (g, a) -> ints g ^ datum_text a) s.choices)) (List.length s.awaiting) (List.length s.aside)
-    (String.concat ", " (List.map (fun (b, r) -> string_of_int b ^ (match r with Ok v -> " ok " ^ content v | Refused _ -> " refused")) s.verdicts))
+    (String.concat ", " (List.map (fun (b, r) -> string_of_int b ^ (match r with Ok v -> " ok " ^ content v | Refused _ -> " refused" | TakenBack -> " taken back")) s.verdicts))
 let trace s0 =
   let rec go s i = Printf.printf "  state %d (%d steps)\n" i (List.length (steps language s)); show_state s;
     match steps language s with [] -> () | s' :: _ -> if i < 200 then go s' (i + 1) in
@@ -1031,6 +1053,7 @@ let check_state k s =
   record "wf_clash_free" (fun () -> wf_clash_free_check language wf s) (shown "the state" s);
   record "wf_items" (fun () -> wf_items_check wf s (info_of k s)) (shown "the state" s);
   record "covered_refl" (fun () -> covered_refl_check language same wf s) (shown "the state" s);
+  record "keeps_no_conflict" (fun () -> keeps_no_conflict_check wf s) (shown "the state" s);
   List.iter (fun m ->
       let show () = let (((g, a), b), r) = m in
         Printf.printf "  the meeting in %s of %s and %s%s\n" (ints g) (content a) (content b) (if r then ", decided" else "");
@@ -1106,6 +1129,10 @@ let check_runs (nodes : (Digest.t, node) Hashtbl.t) (kids : (Digest.t, Digest.t 
               record_verb "rises" t (fun () -> v)
                 (fun () -> task_shown t (); shown "the less" sa (); shown "the more" s ()))
             (measured "rises" (fun () -> rises_checks language same (info_of a sa) (items_of s)));
+          List.iter (fun (t, v) ->
+              record_verb "chain_unfailed" t (fun () -> v)
+                (fun () -> task_shown t (); shown "the less" sa (); shown "the more" s ()))
+            (measured "chain_unfailed" (fun () -> chain_unfailed_checks language same (info_of a sa) (items_of s)));
           match (node a).parent with
           | Some p -> let sp = (node p).st in
               record "covered_transitive" (fun () -> covered_transitive_check language same wf sa s (items_of sp))
@@ -1195,10 +1222,10 @@ let explore ?(wf = true) s0 =
         if wf && checks_wanted then List.iter (check_step fp s) next;
         let states_next = List.map snd next in
         if wf && checks_wanted && !checking then measured "(the checks of ../necessary/)" (fun () -> !checks_of_a_state_hook s states_next);
-        if (not wf) && checks_wanted && !checking then measured "(sources_commute, inside the explaining runs)" (fun () -> !checks_explaining_hook s next);
+        if (not wf) && checks_wanted && !checking then measured "(sources_commute and barrier_stays, inside the explaining runs)" (fun () -> !checks_explaining_hook s next);
         let faulty = s.faulted <> None in
         List.iter (fun s' -> List.iter (fun (b, r) ->
-            if not (List.mem_assoc b s.verdicts) && s'.faulted = None && (match r with Ok _ -> true | Refused _ -> false) then begin
+            if not (List.mem_assoc b s.verdicts) && s'.faulted = None && (match r with Ok _ -> true | _ -> false) then begin
               let e = (b, left_with s b) in if not (List.mem e !leaves) then leaves := e :: !leaves end) s'.verdicts) states_next;
         if next = [] then begin
           Hashtbl.add seen fp ([], faulty);
@@ -1317,6 +1344,30 @@ let task_in t key l = match index_of (fun u -> u == t) 0 l with
   | Some x -> Some x
   | None -> let k = Lazy.force key in index_of (fun u -> task_key u = k) 0 l
 
+(* Layer 2: the premises of `reads_see_the_closure_given`
+   (../necessary/Closure.v), where a read reads: in each view that has
+   not failed, the class of each hole its equalities name, where it met
+   no conflict, holds each head at one number of parts, and the walk
+   down the parts of its values meets no value again. *)
+let closure_premises = tally "reads_see_the_closure_given: one arity, a walk that ends"
+let parts_of_value v = match language.shape_of v with HeadOver (_, ps) -> ps | _ -> []
+let rec holes_below v = match language.shape_of v with
+  | IsHole y -> [ y ] | HeadOver (_, ps) -> List.concat_map holes_below ps | _ -> []
+let one_arity cl =
+  let heads = List.filter_map (fun u -> match language.shape_of u with HeadOver (h, ps) -> Some (h, List.length ps) | _ -> None) cl in
+  List.for_all (fun (h, n) -> List.for_all (fun (k, m) -> k <> h || m = n) heads) heads
+let walk_ends s g v =
+  let finished = Hashtbl.create 16 in
+  let rec go path v =
+    Hashtbl.mem finished v
+    || (not (List.mem v path)
+        && List.for_all (fun u -> List.for_all (go (v :: path)) (parts_of_value u)) (class_of s g v)
+        && (Hashtbl.replace finished v (); true)) in
+  go [] v
+(* `takes_tell_stays` (../necessary/Waits.v): where a tell of a block's
+   fact is taken stays while its group's chain does. *)
+let takes_tell_stays = tally "takes_tell_stays"
+
 (* Layer 3: nothing of a trial's frame outside the trial moves while the
    trial is open. *)
 let frame_untouched = tally "frame_untouched"
@@ -1355,13 +1406,10 @@ let heads_parts s =
         note one_head_parts_one (not broken) (fun () ->
             Printf.printf "  group %s, in:\n" (ints g); show_state s))
       s.groups
-let checks_of_a_state s next =
-  heads_parts s;
-  if s.faulted = None then begin
-    note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
-        show_state s;
-        let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
-        Printf.printf "  its steps:\n"; one s; Printf.printf "  reversed, its steps:\n"; one (reversed s));
+
+(* A group's decision against every other step of [s]: still ready, and
+   the same inside the group. *)
+let decisions_stay settled_stays own_settled_stays decision_stays s next =
     List.iter (fun h ->
         match decision s h.gid with
         | None -> ()
@@ -1377,8 +1425,37 @@ let checks_of_a_state s next =
                   | Some d2 ->
                       note (if own_step language s g = None then settled_stays else own_settled_stays) true (fun () -> ());
                       note decision_stays (inside_key mine g = inside_key (step_ends language d2) g) (fun () ->
-                          Printf.printf "  group %s decides in:\n" (ints g); show_state s; Printf.printf "  otherwise after:\n"; show_state s2))
-              next) s.groups;
+                          Printf.printf "  group %s decides in:\n" (ints g); show_state s; Printf.printf "  otherwise after:\n"; show_state s2;
+                          let depends st = List.iter (fun t -> if within st t.group_of g then
+                              Printf.printf "    the task at %s rests on %d sources\n" (ints t.name) (List.length t.depends)) st.tasks in
+                          Printf.printf "  decided there:\n"; depends mine; Printf.printf "  decided after:\n"; depends (step_ends language d2)))
+              next) s.groups
+
+(* Layer 1: a task returns to a group's body only where the group has no
+   outcome yet, or has failed (`body_unanswered`, ../fixpoint/Ret.v): the
+   premise of `grows_ret_given`. *)
+let body_unanswered = tally "body_unanswered"
+let bodies_unanswered s =
+  List.iter (fun t -> match t.stack with
+      | MainOf g :: _ ->
+          (match find_group s g with
+           | Some h -> note body_unanswered (match h.main with None | Some Failed -> true | Some (Answered _) -> false)
+                         (fun () -> Printf.printf "  a task returns to the body of %s:\n" (ints g); show_state s)
+           | None -> ())
+      | _ -> ()) s.tasks
+
+(* The states one program reaches, kept where PAIRS is set. *)
+let reached_states : state list ref = ref []
+let checks_of_a_state s next =
+  if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
+  heads_parts s;
+  bodies_unanswered s;
+  if s.faulted = None then begin
+    note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
+        show_state s;
+        let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
+        Printf.printf "  its steps:\n"; one s; Printf.printf "  reversed, its steps:\n"; one (reversed s));
+    decisions_stay settled_stays own_settled_stays decision_stays s next;
     List.iteri (fun i t ->
         if step_task language s i t = None && not (failed_at s t.group_of) then begin
           let k = lazy (task_key t) and g = t.group_of in
@@ -1394,6 +1471,26 @@ let checks_of_a_state s next =
             next
         end) s.tasks;
     List.iter (fun h ->
+        let g = h.gid in
+        if not (failed_at s g) then
+          let ys = List.sort_uniq compare (List.concat_map (fun e -> holes_below e.one @ holes_below e.other) (store_at s g)) in
+          List.iter (fun y ->
+              if not (conflicting_in language s g (OnHole y)) then
+                note closure_premises (one_arity (class_of s g (hv y)) && walk_ends s g (hv y)) (fun () ->
+                    Printf.printf "  group %s, hole ?%s, in:\n" (ints g) (hole_text y); show_state s))
+            ys) s.groups;
+    List.iter (fun t ->
+        match t.program with
+        | TellFact (f, _, _) ->
+            let g = t.group_of in
+            if not (failed_at s g) && not (takes_tell language s g f) then
+              List.iter (fun s2 ->
+                  if s2.faulted = None && not (failed_at s2 g) && chain s g = chain s2 g then
+                    note takes_tell_stays (not (takes_tell language s2 g f)) (fun () ->
+                        Printf.printf "  group %s, in:\n" (ints g); show_state s; Printf.printf "  takes the tell after:\n"; show_state s2))
+                next
+        | _ -> ()) s.tasks;
+    List.iter (fun h ->
         match h.kind_of_group with
         | Trial _ ->
             let n = h.gid in
@@ -1408,6 +1505,28 @@ let checks_of_a_state s next =
   end
 let () = checks_of_a_state_hook := checks_of_a_state
 
+(* Layer 2, `alike_steps_alike` as stated: two states a run reaches,
+   alike, where one has a step the other has none alike to. Every list
+   reversed is one such pair; these are the others, among the states one
+   program reaches. Each pair costs `alike_b`, so it runs with PAIRS set. *)
+let alike_pairs = tally "alike_steps_alike (pairs of states reached)"
+let check_alike_pairs () =
+  let states = List.filter (fun s -> s.faulted = None) !reached_states in
+  let both a b = alike_b language same a b && alike_b language same b a in
+  let printed = ref 0 in
+  List.iter (fun s1 ->
+      List.iter (fun s2 ->
+          if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
+            let next2 = steps language s2 in
+            let unmatched = List.filter (fun s1' -> not (List.exists (both s1') next2)) (steps language s1) in
+            note alike_pairs (unmatched = []) (fun () ->
+                if !printed = 0 then begin
+                  incr printed;
+                  Printf.printf "  reached:\n"; show_state s1; Printf.printf "  reached, alike:\n"; show_state s2;
+                  List.iter (fun s1' -> Printf.printf "  a step of the first, none of the second alike to it:\n"; show_state s1') unmatched
+                end)
+          end) states) states
+
 (* Layer 4: the explanation, on every end of the program run explaining,
    beside how it ends running. Two conflicts are alike where they met the
    same and their places are one set (`conflict_alike`). *)
@@ -1418,8 +1537,10 @@ let sources_commute = tally "sources_commute"
 let commuting s next =
   heads_parts s;
   if s.faulted = None && fault_now language s = None then begin
-    (* the explorer's own steps of the tasks, before their end *)
-    let moves = List.filter_map (function (ByTask (_, t, s'), _) -> Some (t, s') | _ -> None) next in
+    (* every task's step, before its end: the explanation takes one, and
+       the statement is of any two *)
+    ignore next;
+    let moves = List.concat (List.mapi (fun i t -> match step_task language s i t with Some s' -> [ (t, s') ] | None -> []) s.tasks) in
     let after s' t = match task_in t (lazy (task_key t)) s'.tasks with
       | Some (i, u) -> step_task language s' i u | None -> None in
     let rec pairs = function
@@ -1436,7 +1557,13 @@ let commuting s next =
           pairs rest in
     pairs moves
   end
-let () = checks_explaining_hook := commuting
+let explaining_settled_stays = tally "barrier_stays, explaining: still ready"
+let explaining_own_settled_stays = tally "a group's own step still ready, explaining"
+let explaining_decision_stays = tally "barrier_stays and own steps, explaining: the same decision"
+let () = checks_explaining_hook := (fun s next ->
+    commuting s next;
+    if s.faulted = None then
+      decisions_stay explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
 let roots_order_free = tally "roots_order_free"
 let explains_every_refusal = tally "explains_every_refusal"
 let explains_only_refusals = tally "explains_only_refusals"
@@ -1483,7 +1610,9 @@ let check (name, rs, expected) =
   if Sys.getenv_opt "TRACE" <> None then trace s0;
   let ill_before = !ill_formed in
   let words = Gc.minor_words () in
+  reached_states := [];
   let ends, cut, n, pairs, unmet, _ = explore s0 in
+  if Sys.getenv_opt "PAIRS" <> None then check_alike_pairs ();
   if Sys.getenv_opt "COST" <> None then
     Printf.printf "%8.1f Mwords %6d states  %s\n" ((Gc.minor_words () -. words) /. 1e6) n name;
   total_states := !total_states + n; total_pairs := !total_pairs + pairs;
@@ -1492,7 +1621,7 @@ let check (name, rs, expected) =
   let verdict_ok (v, _) = match expected with
     | Answers n -> v = "answer " ^ content (atom n)
     | AnswersV x -> v = "answer " ^ content x
-    | Refuses -> v = "refused"
+    | Refuses -> String.length v >= 7 && String.sub v 0 7 = "refused"
     | Faults -> String.length v > 5 && String.sub v 0 5 = "fault"
     | Undecided -> v = "undecided" in
   let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = ill_before in

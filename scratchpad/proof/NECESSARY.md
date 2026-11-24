@@ -10,7 +10,7 @@ still open at the tag `engine-model-contract-6`: who proves which is in
 | 1, propagation | 37 |
 | 2, the barrier | 5 |
 | 3, trials | 1 |
-| 4, the explanation | 3 |
+| 4, the explanation | 2 |
 
 ## The rule
 
@@ -90,9 +90,11 @@ state the search reaches, which is where its engine findings came from.
 **The set:**
 - `barrier_stays` (`necessary/Barrier.v`). A barrier's decision reads an
   absence, so no step beside it may undo it. Its failure changes
-  `stable_in`, the rule for when an absence may be read. It holds on 36
-  checks, X1, X6 and X10 among them: a barrier freezes a class while
-  another block tells the same values and leaves.
+  `stable_in`, the rule for when an absence may be read. Running, it
+  holds on 43 checks, X1, X6 and X10 among them: a barrier freezes a
+  class while another block tells the same values and leaves.
+  Explaining, it fails on X11, where a decision rests on another block's
+  conflict (`fixpoint/findings/barrier_stays-barrier.md`).
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
   stays so until a target it waits on changes. This is the Rust's index
   of readers. The model tries every task at every step, so no other
@@ -141,41 +143,35 @@ on 2,688 checks.
 ## Layer 4, the explanation
 
 **The set** (`necessary/Explanation.v`):
-- `explains_every_refusal`: a refused run explains with a root. The
-  search breaks it on EX1 and EX2
-  (`fixpoint/findings/explains_every_refusal-explanation.md`).
+- `explains_every_refusal`: a run the engine refuses (`TakenBack`)
+  explains with a root. The explanation takes one order, and a conflict
+  rests only on those met before it, so its first conflict is a root.
 - `explains_only_refusals`: a run that answers explains with no root,
   where each block that opens its try answers what the try comes to
   (`blocks_give_their_try`): a block that catches its try's refusal
   answers in the run while the explanation keeps the try's conflict. A
   failure changes which conflicts the explanation keeps (`explained`).
   It holds on 107 checks.
-- `sources_commute`: two steps in either order keep alike sources. A
-  failure changes what each binding keeps, which is the data layout of
-  every binding in the Rust: the place of the run that told it and the
-  names of what that run read, never a copy of another's sources. It
-  holds on 61,705 checks, compared by `alike`.
-
-**What the search covers.** Every named program, run explaining, on
-every end and every pair of steps; P2 to P6 tell and read from places of
-their own.
+**What the search covers.** Every named program, run explaining, on its
+one end; P2 to P6 and EX1 tell and read from places of their own.
 
 **What it cannot.** The drawn programs, explaining. More than three
 blocks.
 
 **Left out.**
-- `roots_order_free` and `error_order_free`. They are over whole runs.
-  The search checks `roots_order_free` on every end of every named
-  program explaining, 130 of them, and it holds; a proof needs layer 1's
-  fixed point restated for an explaining run, which is work for after
-  the Rust.
+- `roots_order_free` and `error_order_free`: the explanation takes one
+  order (`explaining_step`), so a program has one explaining run.
+- `sources_commute`: two steps of tasks in either order keep alike
+  sources. The explaining run takes one order, so no copy of sources can
+  follow the order, and its failing changes no step. The search still
+  checks it on every pair of task steps, explaining.
 - `explanation_is_the_run`, worded up to the sources the explanation
   keeps beside the run.
 
 ## What the set could still change in the engine
 
 Stability (`barrier_stays`), the index of readers (`waits_on_is_enough`),
-what the union-find keeps (`one_head_parts_one`), and what a binding
-keeps for the explanation (`sources_commute`). Everything left out can
+what the union-find keeps (`one_head_parts_one`), and which conflicts the
+explanation keeps (`explains_*`). Everything left out can
 change only statements, but for what the search cannot reach: values
 deeper than its programs, and more than three blocks.

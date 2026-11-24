@@ -124,10 +124,22 @@ A revision removes the entries it resolves.
     structure (`fault_now`), and a conflict names no value
     (`met`).
 17. **Explaining, a read before a conflict and a wait after it.** Past a
-    conflict the explaining run is not one run: a read of a class answers
-    before the class meets a conflict in one order and waits for ever in
-    another (WT3), and what follows differs. Its roots do not: a conflict
-    is kept on the class or fact it met, takes in what is told of it
-    after (`absorbed`), and is read through the store where the store is
-    discarded (`resolved_here`), one of each kind for each class or fact.
-    An attempt or a trial fails as it does running (`explained`).
+    conflict, which conflicts a run meets depends on whether a read came
+    before one or after it (WT3, EX1): a read answers in one order and
+    waits for ever in another, and two conflicts can each rest on the
+    other. No explanation of a run that may take any order is the same in
+    every order. The explanation takes one order, the engine's own names
+    (`explaining_step`); a conflict rests on those met before it of what
+    its run read (`met_conflict`), so the first one met is a root. Running
+    takes every order.
+18. **The explanation reads past its block.** A decision rested on every
+    conflict met so far, another block's too (X11). Every read of the
+    explanation goes through the reader's chain, which holds no other
+    block's group: a block's conflicts stay in its own groups until it
+    ends (`cleared`, `after_conflicts`), and Root holds facts alone.
+19. **The engine's refusal was a value a rule can give** (EX2). It is a
+    result of its own, `TakenBack`.
+20. **A trial wrote its frame.** A read inside an open trial made the
+    parts of a hole its frame made in the frame (C1L). A read makes parts
+    no further out than the innermost trial around it (`make_parts`);
+    kept, the trial gives them to its frame.

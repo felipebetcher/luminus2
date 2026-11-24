@@ -22,7 +22,7 @@ Definition explains_every_refusal : Prop :=
   forall bs given s e, laws L ->
     runs L (start L Running bs given) s -> at_end L s -> faulted s = None ->
     runs L (start L Explaining bs given) e -> at_end L e -> faulted e = None ->
-    (exists b, verdict_of s b = Some (Refused taken_back)) -> roots L e <> [].
+    (exists b, verdict_of s b = Some TakenBack) -> roots L e <> [].
 
 (* A block whose question opens its try as its first step answers what
    the try comes to. *)

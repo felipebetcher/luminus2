@@ -37,8 +37,8 @@ joins them. The search printed:
       another:
         group [4;12;0;1] ... binds ?0[600 0]=3, ?0[0 0]=(7 (7 ?0[600 0])), ...
 
-It breaks 16 of 2,176 checks of `one_head_parts_one`, one of
-`propagation_ends_alike` and one of `completeness`. The program ends
+On revision 7 it breaks 8 of 1,514 checks of `one_head_parts_one`, one
+of `propagation_ends_alike` and one of `completeness`. The program ends
 alike in every order, refused as stuck (99), as the attempt tells `?s`,
 which the block never entails.
 
@@ -56,9 +56,8 @@ whether `h`'s class of `v` holds a value that `c` does not:
 
     existsb (fun u => negb (existsb (value_eqb u) c)) (values_in (class_of s h v))
 
-With it the whole search keeps `one_head_parts_one`,
-`propagation_ends_alike` and `completeness` on every check, HM1
-included; nothing else it checks changes. (`sources_commute` breaks on
-HM1 with and without the fix; it is the explanation track's.) The Rust
+With it, on revision 7, the whole search keeps `one_head_parts_one` and
+`completeness` on every check and `propagation_ends_alike` on every
+check but A7's, HM1 included; nothing else it checks changes. The Rust
 keeps, for each class, the set of groups inside that hold equations on
 it, so it does not count.
