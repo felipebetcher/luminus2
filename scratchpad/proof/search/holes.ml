@@ -1670,18 +1670,47 @@ let check_alike_pairs () =
             | None -> go rest
           end in
     go [ k ]; by_key in
+  (* each step of [s] but a fault, with its kind (the verb of a task's
+     step, a group's own step or the barrier's) and the state it ends in,
+     once for each state *)
+  let steps_of_tasks = Hashtbl.create 1024 in
+  let task_steps k s = match Hashtbl.find_opt steps_of_tasks k with
+    | Some l -> l
+    | None ->
+        let l = if fault_now language s <> None then [] else
+            List.concat (List.mapi (fun i t -> match step_task language s i t with
+                | Some s' -> let s1' = step_ends language s' in [ (verb t.program, fingerprint s1', s1') ]
+                | None -> []) s.tasks) @
+            List.filter_map (fun h -> match group_decision language s h.gid with
+                | Some s' -> let s1' = step_ends language s' in
+                    Some ((if own_step language s h.gid <> None then "a group's own step" else "the barrier's step"), fingerprint s1', s1')
+                | None -> None) s.groups in
+        Hashtbl.add steps_of_tasks k l; l in
   let printed = ref false in
   Hashtbl.iter (fun _ bucket ->
       List.iter (fun k2 ->
           let (s2, _, _) = Hashtbl.find graph k2 in
           let later = lazy (reach k2) in
+          (* whether [k2] runs to a state alike [s1'], once for each [s1'] *)
+          let answers = Hashtbl.create 64 in
+          let runs_to_alike k1' s1' = match Hashtbl.find_opt answers k1' with
+            | Some b -> b
+            | None -> let b = List.exists (both s1') (Hashtbl.find_all (Lazy.force later) (key s1')) in
+                      Hashtbl.add answers k1' b; b in
           List.iter (fun k1 ->
               let (s1, _, kids1) = Hashtbl.find graph k1 in
               if k1 <> k2 && both s1 s2 then begin
                 let unmatched = List.filter (fun k1' ->
                     match Hashtbl.find_opt graph k1' with
-                    | Some (s1', kk', _) -> not (List.exists (both s1') (Hashtbl.find_all (Lazy.force later) kk'))
+                    | Some (s1', _, _) -> not (runs_to_alike k1' s1')
                     | None -> false) kids1 in
+                (* the same, per kind of step: the cases it is proved by *)
+                List.iter (fun (kind, k1', s1') ->
+                    note ("alike_steps_alike (pairs of states reached) " ^ kind) (runs_to_alike k1' s1')
+                      (fun () -> Printf.printf "  reached:\n"; show_state s1;
+                                 Printf.printf "  reached, alike:\n"; show_state s2;
+                                 Printf.printf "  the step, none the second runs to alike to it:\n"; show_state s1'))
+                  (task_steps k1 s1);
                 note alike_pairs (unmatched = []) (fun () ->
                     if not !printed then begin
                       printed := true;
