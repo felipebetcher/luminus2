@@ -116,11 +116,70 @@ pub(crate) fn decided<'w, 'b>(
     let type_term = mention(world, type_, depth).map_err(fault)?;
     let asked = checker.asked_at(hole.scope, type_term);
     let goal = value_at(asked, type_term, checker).await?;
-    if !reads_a_goal(asked, goal, checker).await? {
-        return Ok(());
-    }
-    // Every variable that stands for itself is a hypothesis at first.
     let refined = written_out(world, hole).await?;
+    let arithmetic = match reads_a_goal(asked, goal, checker).await? {
+        true => searched(world, (cell, hole, goal), refined).await?,
+        false => Searched::NotOfIt,
+    };
+    let term = match arithmetic {
+        Searched::Proved(term) => term,
+        Searched::NoTerm => return Ok(()),
+        Searched::Unproved(_) | Searched::NotOfIt => {
+            let (under, _) = checker.scope_parts(hole.scope);
+            let reader = Reader::of(checker, under).in_run(region().await);
+            let proposition = reader
+                .is_proposition(goal)
+                .await
+                .map_err(|wrong| checker.member_fault(member, wrong))?;
+            let closed = match proposition {
+                true => crate::closure::proved(world, (cell, hole), goal, refined).await?,
+                false => None,
+            };
+            match (closed, arithmetic) {
+                (Some(term), _) => term,
+                (None, Searched::Unproved(wrong)) => {
+                    return not_proved((cell, hole), wrong, acting, world).await;
+                }
+                (None, _) => return Ok(()),
+            }
+        }
+    };
+    let at = checker.asked_at(hole.scope, term).expecting(Some(goal));
+    ask(checker.check(at)).await?;
+    // Where something else decided the hole too, the trial is kept where
+    // the two are one, and given up where they part.
+    let _ = attempt(acting, told((cell, hole.scope, term), acting, world)).await;
+    Ok(())
+}
+
+/// What the search of a goal of arithmetic, or the walk of a judgment,
+/// found.
+#[derive(Clone, Copy, Debug)]
+enum Searched {
+    /// The `decided` term, applied to the locals and the hypotheses.
+    Proved(Term),
+    /// Not proved, by this wrong.
+    Unproved(Wrong),
+    /// The walks write no term of the goal.
+    NoTerm,
+    /// The goal is none of arithmetic or of a judgment.
+    NotOfIt,
+}
+
+/// The goal of the hole `cell`, of arithmetic or a judgment, searched:
+/// its `decided` term, with the hypotheses the certificate or the walk
+/// names.
+#[waits]
+fn searched<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
+    refined: Array<bool>,
+) -> Result<Searched, Refusal> {
+    let checker = &world.world;
+    let member = checker.scope_member(hole.scope);
+    let fault = move |()| checker.member_fault(member, Wrong::Malformed);
+    let depth = checker.scope_depth(hole.scope);
+    // Every variable that stands for itself is a hypothesis at first.
     let candidates = Array::of(
         (0..depth).filter(|&place| !refined.read(world)[place as usize]),
         world,
@@ -131,13 +190,13 @@ pub(crate) fn decided<'w, 'b>(
         let Some((closed, locals, kept)) =
             closed(world, (cell, hole, goal), (refined, used)).await?
         else {
-            return Ok(());
+            return Ok(Searched::NoTerm);
         };
         used = kept;
         let searched = {
             let asked = checker.asked_at(hole.scope, closed);
             let Some(read) = goal_read(asked, (closed, locals.len() as u32), checker).await? else {
-                return Ok(());
+                return Ok(Searched::NoTerm);
             };
             match read {
                 GoalRead::Arithmetic(read) => {
@@ -167,7 +226,7 @@ pub(crate) fn decided<'w, 'b>(
             // The hypotheses the certificate named alone are refuted as
             // they were with the others.
             Err(_) if !first => return Err(fault(())),
-            Err(wrong) => return not_proved((cell, hole), wrong, acting, world).await,
+            Err(wrong) => return Ok(Searched::Unproved(wrong)),
         };
         if named.len() == used.len() {
             break (closed, locals, words);
@@ -178,12 +237,7 @@ pub(crate) fn decided<'w, 'b>(
     };
     let (closed, locals, words) = found;
     let term = applied(world, (closed, depth, words.read(world)), (locals, used)).map_err(fault)?;
-    let at = checker.asked_at(hole.scope, term).expecting(Some(goal));
-    ask(checker.check(at)).await?;
-    // Where something else decided the hole too, the trial is kept where
-    // the two are one, and given up where they part.
-    let _ = attempt(acting, told((cell, hole.scope, term), acting, world)).await;
-    Ok(())
+    Ok(Searched::Proved(term))
 }
 
 /// The hole `cell` told `term`, written at `scope`.

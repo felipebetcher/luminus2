@@ -372,7 +372,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// Waits until each hole `term` reaches is told: its own, and those
     /// their solutions mention. O(the holes reached).
     #[waits]
-    fn holes_told(self, term: Term) -> Result<(), Wrong> {
+    pub(crate) fn holes_told(self, term: Term) -> Result<(), Wrong> {
         let world = self.world;
         let written = world.growing();
         let mut pending = luminus_rules::Array::of(written.unknowns(term), world);

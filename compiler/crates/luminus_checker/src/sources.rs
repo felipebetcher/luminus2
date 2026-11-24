@@ -259,6 +259,13 @@ impl<'w> SourceTerms<'w> {
         self.members.gives_proof(member)
     }
 
+    /// Whether a definition is stated to unfold only where its arguments
+    /// are closed.
+    pub(crate) fn only_when_closed(self, member: Member) -> bool {
+        use luminus_terms::Read as _;
+        self.members.only_when_closed(member)
+    }
+
     pub(crate) fn known(self, member: Member) -> Option<Known> {
         self.members.known(member)
     }

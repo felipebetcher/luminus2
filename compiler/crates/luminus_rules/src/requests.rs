@@ -456,6 +456,75 @@ where
     }
 }
 
+/// Runs `body` once for each value of `hole`'s class, past and future,
+/// given the value, each as it joins: the values the equations hold
+/// equal to the one the hole leads to (Machine.v `Each`). Which value
+/// joins first follows the order of the steps, and so would a run for the
+/// first value or the latest (LVish, POPL 2014, §3.1, Example 5); a run
+/// for each tells, for all of them together, the same in every order,
+/// where what it tells for each is entailed by the value it is given. It
+/// waits until the class holds a value, as `final_value` of the hole
+/// waits for its head; then the engine keeps the run as it is, takes up
+/// a copy of it at each value, as a run of its own posted where the
+/// value joins, and the call goes on at once with no value. A copy is
+/// dropped where `body` answers, and a refusal of it is a conflict. Only
+/// an action's function makes it, with what the engine handed it
+/// (`Acting`).
+pub fn every_value<V, F>(acting: Acting, hole: crate::Hole, body: F) -> EveryValue<F, V> {
+    EveryValue {
+        body,
+        acting,
+        hole,
+        value: PhantomData,
+    }
+}
+
+/// A read of every value of a hole's class, as `every_value` makes it.
+pub struct EveryValue<F, V> {
+    body: F,
+    acting: Acting,
+    hole: crate::Hole,
+    value: PhantomData<fn() -> V>,
+}
+
+impl<F: Copy, V> Clone for EveryValue<F, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<F: Copy, V> Copy for EveryValue<F, V> {}
+
+impl<'run, V: Value, F, B> Waitable<'run> for EveryValue<F, V>
+where
+    F: FnOnce(V) -> B + Frame + 'run,
+    B: Waitable<'run, Output = Result<(), Refusal>> + Frame + 'run,
+{
+    type Output = ();
+
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<()> {
+        let EveryValue {
+            body, acting, hole, ..
+        } = self;
+        begin(run, mark, move || {
+            #[coroutine]
+            move |run: Run<'run, '_>| match awaited!(
+                run,
+                handed(Verb::Ask(Asking::EveryValue(acting, hole)))
+            ) {
+                Reply::Read(Ok(None)) => {}
+                Reply::Read(Ok(Some(value))) => {
+                    let result = awaited!(run, body(V::of(value)));
+                    let _ = awaited!(run, handed(Verb::TakenUp(result.map(Value::id))));
+                    unreachable!("a run taken up at a value is dropped where its body answers")
+                }
+                other => {
+                    unreachable!("a read of every value is answered a value or none: {other:?}")
+                }
+            }
+        })
+    }
+}
+
 /// Runs `body` in a space of its own: a conflict in it is a refusal, and
 /// it leaves nothing. The engine keeps the run as it is when the space
 /// opens (a copy of its frames), and gives that copy the attempt's answer

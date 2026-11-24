@@ -124,6 +124,15 @@ nothing.
   the walk that is its decision. The hole is told the `decided` term the
   checker checks. A goal not refuted is refused only where the hole
   is settled at no value.
+- **Decided equality** (`closure.rs`): where the arithmetic does not
+  decide a proposition, the congruence closure of the equations and the
+  differences in scope does (`luminus_decide`, `closure.rs`), under the
+  binders of a goal of function type. Its explanation is written as a
+  term over the lemmas of the library's roles (`symmetry`,
+  `transitivity`, `congruence`, `.Reflexivity`), a projection of an
+  equation of constructors, and the `match` with no branch; the checker
+  checks it as any term. A number is a leaf, read through its holes
+  alone: the arithmetic reads numbers.
 - **A hypothesis** (`hypothesis.rs`) is an item of the sixth stage,
   posted beside a decided hole: each variable of the scope whose type is
   a proposition, then its fields of records and tuples at any depth, the

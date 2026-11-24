@@ -71,6 +71,20 @@ it is, and says where it replaces a scan of the machine by a structure
   head, and waits on each. A read of the holes so named as they are
   (`Asking::AsTheyAre`) waits on none: it says which lead to a value, all
   in the one step, as Machine.v's `AsItIs` of each in a row.
+- A read of every value of a hole's class (`Asking::EveryValue`, Machine.v
+  `Each`) waits until the class holds a value, as a final read of the
+  hole does; then it is posted in its space, as an action is, its run
+  kept as it is, and the reader goes on with no value. As each step
+  ends, each read a space's view holds is taken up at each value of the
+  class in that view, past and future: a copy of its run, given the
+  value, runs as a run of its own, posted where the read and the value
+  first meet, and ends where its body answers (`Verb::TakenUp`; a
+  refusal is a conflict). A step notes the holes it bound, the equations
+  it posted and the spaces it kept, and reads again only the reads whose
+  class reached them (`reading.rs`). Which value joins first follows the
+  order, and so does a run for the first value; a run for each tells,
+  for all of them together, the same in every order, where what each
+  tells is entailed by its value (LVish's handlers).
 - A read of the value a hole is settled at (`Asking::Settled`) waits,
   and is answered as a fact read whole is (`freezing.rs`): at a barrier
   with no choice left, by the space whose frame made the hole, with the

@@ -38,7 +38,11 @@ What a feature is written against, and all it sees of the engine:
   `settled_value` (the value a hole is settled at, the same in every
   order, or none where nothing is left to give it one: it takes what
   acts; it, `as_they_are` and `any_filled` name a `Hole`, a cell that is
-  one, so none waits on a name),
+  one, so none waits on a name), `every_value` (runs a body once for
+  each value of a hole's class, past and future, each as it joins, in a
+  copy of the run, and goes on at once: it takes what acts, and reads no
+  absence, since what each copy tells is read from a value the class
+  holds, which only grows),
   `fill`, `symbol`, `under`, `attempt` (`attempt_in` names the `Order`
   its steps are taken in; a block's question names its try's,
   `Question::order`), and `Tells`, the capability to tell one kind of

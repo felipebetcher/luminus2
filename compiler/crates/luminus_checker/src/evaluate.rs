@@ -1022,7 +1022,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `value` with each hole at its head read through, once told, and
     /// nothing else opened: no definition is unfolded.
     #[waits]
-    pub(crate) fn holes_read(self, value: Value) -> Result<Value, Wrong> {
+    pub fn holes_read(self, value: Value) -> Result<Value, Wrong> {
         let mut value = value;
         loop {
             let Node::Waits { head, spine } = self.store().node(value) else {
@@ -1053,7 +1053,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             },
             Head::Global(global, instance) => match self.computed(global, instance, spine).await? {
                 Some(computed) => Some(computed),
-                None => self.call_opened(global, instance, spine).await?,
+                None => self.call_opened(global, instance, spine, false).await?,
             },
             Head::Cast(cast) => self.cast_opened(cast, spine).await?,
             Head::Join(statement) => self.join_opened(statement, spine).await?,

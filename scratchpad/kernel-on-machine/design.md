@@ -1842,14 +1842,36 @@ mechanism of 8.4, `forms/joins.rs`).
       `computed`), which waits on the instance the table gives; the table
       reads the head of `T`, which only `item`'s check tells.
 
-    So the cause is the rule's order: a call says what it knows of each
-    argument (each argument's fit to its binder) before it reads how a
-    binder holds or computes a key. Where nothing runs it reads neither,
-    which is why the body checked there stood. The fix of `body_asked`
-    waits on that change of the checker's rule of a call. And the
-    checker's `World::named` reads a hole's whole scope where the hole is
-    told (`tests/constants/keys.lus`, `named`, `NotClosed` once bodies are
-    checked where code runs).
+    The rule cannot say an argument's fit first as the checker is built.
+    Where an argument stands (erased where its binder holds it `ghost`,
+    by its mark or by the class of its type: `language/theory.md`,
+    Counting) is part of the question that checks it (`Asked::standing`),
+    and the binder's type is told by that check: not by the argument's
+    top type alone, but by its parts (`made`: `T` is the tuple's type,
+    whose class waits on the types of its fields, told only where each
+    field is checked). Requiring the fit of each hole argument as a
+    check where nothing is counted, before the loop, let `made` and
+    `shows` stand and showed why it is not the fix: the core's rules read
+    the standing too (a `_` held where code runs is refused there, what
+    a binding gives follows its answer), so a hole checked at two
+    standings wrote terms that follow which came first (11 differences
+    between orders, in `division_of_natural` and the like), each
+    argument of a call where code runs was checked twice, and
+    `tests/memory/layouts.lus` went past 4 GB.
+    The same cycle stops reading a body through its hole: `body_asked`
+    reads where the body stands off its form before anything asks the
+    body at its type, and a body `_` is decided only where it is asked
+    at its type (`tests/judgments/objective.lus`, counted apart).
+
+    So the cause is that a term's typing is asked together with where it
+    stands. The structure that removes it is a typing that reads no
+    standing, asked first, and the count over what it typed, by where
+    each part stands: a rule then reads a binder's hold only after the
+    parts are typed, and a part is typed once. That changes every rule
+    of the checker, and it is its own piece of work; until then the
+    body is read as written. And the checker's `World::named` reads a
+    hole's whole scope where the hole is told (`tests/constants/keys.lus`,
+    `named`, `NotClosed` once bodies are checked where code runs).
   - **`rename` writes a function applied** where a stuck call of a function
     value is met: `(function (h: Natural) { match h {..} })(half(n))`,
     which the checker cannot infer, since a function is checked and never
@@ -2170,6 +2192,78 @@ R4). What is left of it:
     open read walk every space inside it (`choosing.rs`, `choose`,
     `freezing.rs`, `answer_open`), and the settled walk finds a space
     with a step by trying each stable one (E, the settled step).
+
+16. **A read of every value of a hole's class.** Built.
+    - *Design:* a rule reads a hole's class by being taken up once for
+      each value the class holds, past and future, each as it joins, in
+      no order it can observe; the reader goes on at once. This is
+      LVish's handler (Kuper et al., POPL 2014, §3.1), run for every event
+      at or below the state; their Example 5 shows that a callback run for
+      the first event, or the latest, follows the order. It is what entry
+      10 does for equations: a value meets every value of a class, not the
+      first. What a copy tells for its value is entailed by that value
+      and the rule's constraint, so the tells of all the copies together
+      are one set in every order. For the unifier (B.13) the copy of a
+      told hole's value into another hole becomes one tell for each value
+      of the class; those join the other hole's class, and its settled
+      value picks among them by the language's order, the same in every
+      order.
+    - *It reads no absence, and it acts.* A copy reads a value the class
+      holds, and the class only grows, so it needs no `Absence`. It posts
+      and its copies tell, so it takes `Acting`: only an action's function
+      makes it.
+    - *Where a copy runs, and when the read waits.* The read waits until
+      the class holds a value, as `Final` of the hole waits for its head:
+      until then what it will take up is its space's work, and the space
+      is neither stable nor kept. Then it is posted in its space, as an
+      action is, and goes with that space's layer: kept, to the space
+      around; failed, nowhere. A copy is posted in the outermost space
+      whose view holds the read and the value, so it runs once there and
+      in each space inside, as an action does. The search found both
+      rules: V5 parted between orders while a read posted at once let its
+      space be kept before the first value, whose copy then ran outside
+      the attempt in one order and blocked it inside in the other.
+    - *Machine.v:* the role `Each`; the read is posted as `Handles`, named
+      by its place, its continuation kept; `taken_up`, as every step ends,
+      posts `Took` of each read and each value of its class in the view
+      of each group, the groups outermost first, a task that runs the
+      continuation given the value at the place `run_at` gives `Took`.
+      Its refusal is a conflict (`Untaken`).
+    - *Search:* V1, `?a` told `next(3)` and `4` beside a rule that tells
+      `?b` `List` of every value of `?a`: `?b` settled at
+      `List(next(3))` in every order. V2, the rule that waits on `?a` and
+      tells `?b` `List` of the value `?a` leads to, the one told first:
+      the ending follows the order. V3 and V4, a value joined in an
+      attempt is taken up there and goes with it, or is kept with it. V5
+      and V6, the read made in an attempt. A random family of 24 programs
+      in the quick check (`holes read by every value`): producers tell
+      holes values that convert, a copier reads every value of one and
+      tells another, beside or in an attempt; every order ends alike, the
+      classes of every hole compared; 150 more drawn from seed 4 end
+      alike, with local confluence on 2,574,235 pairs. A copier that tells a hole of the class it reads a
+      larger value grows the class without end in some orders, as any
+      rule that tells larger values does; the bound refuses it.
+    - *Rust:* `luminus_rules::every_value(acting, hole, body)`, a bracket
+      as `attempt` is: the engine replies `Read(None)` to the run that
+      read, which goes on, and keeps a copy of its top frame (the frames
+      are `Copy`, as a trial copies them); each copy is resumed with
+      `Read(Some(value))`, runs `body(value)`, and ends at
+      `Verb::TakenUp` with its answer (`reading.rs`). A copy stands at
+      the place of its run under the name of its space, after every run
+      of an action or an equation there; two by the places of their
+      reads, then the language's order of values. A step notes the holes
+      it bound, the equations it posted and the spaces it kept, and reads
+      again only the reads whose class reached one of them; for each, the
+      spaces that may hold more of the class than the space around are
+      the holders of the bindings and equations the class reaches. The
+      audit holds it to Machine.v's sweep after every step of the tests.
+      The corpus holds V1, V3 to V6 and the random family, and the Rust
+      agrees in the engine's order and the drawn ones;
+      `tests/every_value.rs` runs it through `#[waits]`, 201 orders.
+    - *Cost:* a read posted, O(its frame); a step that moves a read, O(the
+      bindings and equations its class reaches, with their holders, and
+      the class in the view of each holder among them); a copy, O(its
+      frame). A step that moves no read costs nothing.
 
 #### B. The unifier's waiting and pruning
 
@@ -2522,7 +2616,7 @@ posted actions. The search checks every change meanwhile.
 #### The order to build them in
 
 Three sessions, which never touch one semantic file at once:
-1. **The barrier (A):** 5, 9, 10, 11, 12a. Machine.v and
+1. **The barrier (A):** 5, 9, 10, 11, 12a, 16. Machine.v and
    the search first in each, then the Rust and the corpus.
 2. **The unifier (B):** its pruning only of rigid arguments at once; its
    waiting once 9 has landed.
@@ -2705,6 +2799,56 @@ the source leaves out at a type.
 - `luminus_decide` cuts a certificate by the checker's `reach`, the rule
   that checks it. It named it through `luminus_kernel`, which only
   re-exported it.
+
+**Written proofs** (`explore/core-proofs`): the deciders of a decided
+hole that write a proof term, not a certificate.
+- **What waits on them**, measured at 706a39c3: 134 definitions are
+  counted apart as a goal not decided, 85 of them standing today. A log
+  of the decider of today's elaborator that proved each of their holes
+  orders the 85: the arithmetic 28 (with views and ranges 16, fraction
+  laws 11, equations of the closure 4, `depth` facts of function
+  hypotheses 2, a rule with a condition 1, some among several); `Empty`
+  or a contradiction 22, most of them the closure's; `Equal` by the
+  closure 14; cases 14; a judgment read off a type 7; none logged 3.
+- **The closure first** (`closure.rs`): it decides the `Equal` goals,
+  most contradictions and the equations the arithmetic needs from it.
+- **The proof is a term at the hole's scope**, checked by the checker's
+  rules of a call, a projection, a function and a `match`, and not a
+  certificate of steps checked by lookups: injectivity and disjointness
+  are already the rows of `Equal` at constructors, so a checker of steps
+  would state them a second time. The checker gains no rule.
+- **A number is a leaf to the closure**, read through its holes alone and
+  never to its weak head: the language reads a call of an operation of a
+  number as one number to the closure, and the arithmetic reads numbers.
+  Two are one leaf by identity or as one variable.
+- **Any other leaf is one with a leaf before it** that converts at a type
+  that converts, both at their weak heads, as the reading of the
+  arithmetic compares its atoms. A head is its member, at any instance.
+- **A value is written back as it was met**, not at its weak head: a
+  variable a refinement decides is written as the variable, which the
+  walks of `rename.rs` write where they refuse the constructor read
+  under the branch's instance ("a mention under a mention that writes no
+  site").
+- **The hypotheses are walked once**, by the walk the hypothesis stage
+  tries its candidates in (`hypothesis.rs`, `in_scope`).
+- **Found: the checker's weak head of `power_of_two(64 + x)` does not end
+  within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
+  where the reading of the arithmetic, which opens a step at a time and
+  reads a value once, reads it at once. The closure no longer asks it.
+- **Found: the block in work states nothing it reads.** The frame's
+  block has no rules (`Block::rules`), so the checker's world in the core
+  reads no fraction type, no view, no reader of the number of a fixed
+  integer and no rule of computation (`luminus_checker`, `computation.rs`,
+  `Rules::read`). Of the 85, the 23 of fraction laws, views and rules
+  wait on it.
+- **Found: the core's default branch states no exclusion.** The
+  decision tree writes the default branch with no hypothesis
+  (`forms/matches.rs`, `written_up`), where the language gives it, for
+  each constructor with a branch of its own, `function (fields,
+  Equal(e, .C(fields))) -> Empty`, which the checker checks
+  (`taking_apart.rs`, `default_branch`). The closure reads such a
+  hypothesis; the 6 programs of `tests/equality/default_branch.lus` wait
+  on the tree stating it.
 
 ### Moves
 

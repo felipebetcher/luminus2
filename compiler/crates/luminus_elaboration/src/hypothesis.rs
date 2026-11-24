@@ -96,9 +96,37 @@ pub(crate) fn from_hypothesis<'w, 'b>(
     if !reader.is_proposition(goal).await.map_err(fault)? {
         return Ok(());
     }
+    let candidates = in_scope(world, hole).await?;
+    for at in indices(0..candidates.len()) {
+        let (term, _) = candidates.read(world)[at];
+        let tried = attempt(acting, taken((cell, hole.scope, goal), term, acting, world)).await;
+        if tried.is_ok() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+/// The hypotheses in scope where `hole` stands, each written there with
+/// its type: each variable of the scope whose type is a proposition, then
+/// its fields at any depth, each a record or a tuple, the innermost
+/// variable first and the fields of one in the order of their paths, each
+/// record met once on a path. A record is a `type` of one constructor and
+/// no index, whose fields a projection reads; any other `type` is no
+/// record, whatever constructor a value of it is. O(the variables and the
+/// fields met), each field's type a question of the checker.
+#[waits]
+pub(crate) fn in_scope<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    hole: crate::holes::Hole,
+) -> Result<Array<(Term, CheckerValue)>, Refusal> {
+    let checker = &world.world;
+    let (under, member) = checker.scope_parts(hole.scope);
+    let fault = move |wrong| checker.member_fault(member, wrong);
+    let depth = checker.scope_depth(hole.scope);
+    let reader = Reader::of(checker, under).in_run(region().await);
     let types = reader.region.freeze(&checker.types_of(reader.context));
-    // Each variable, the innermost first, then its fields at any depth in
-    // the order of their paths, each record met once on the way down.
+    let mut found: Array<(Term, CheckerValue)> = Array::new();
     for at in indices(0..depth as usize) {
         let place = depth - 1 - at as u32;
         let variable = checker
@@ -112,25 +140,19 @@ pub(crate) fn from_hypothesis<'w, 'b>(
                 pending.read(world)[..pending.len() - 1].iter().copied(),
                 world,
             );
-            let asked = checker.asked_at(hole.scope, term);
             // A variable's type is the scope's; a field's, the checker's of
             // its projection.
             let type_ = match term == variable {
                 true => types[place as usize],
-                false => checker.type_found(ask(checker.infer(asked)).await?),
+                false => {
+                    let asked = checker.asked_at(hole.scope, term);
+                    checker.type_found(ask(checker.infer(asked)).await?)
+                }
             };
             if reader.is_proposition(type_).await.map_err(fault)? {
-                let tried =
-                    attempt(acting, taken((cell, hole.scope, goal), term, acting, world)).await;
-                if tried.is_ok() {
-                    return Ok(());
-                }
+                found = found.with((term, type_), world);
             }
             let head = reader.weak_head(type_).await.map_err(fault)?;
-            // A record is a `type` of one constructor and no index, whose
-            // fields a projection reads; any other `type` is no record,
-            // whatever constructor a value of it is. Each record is met once
-            // on a path.
             let (former, count) = match reader.store().node(head) {
                 Node::Rigid {
                     global, arguments, ..
@@ -172,7 +194,7 @@ pub(crate) fn from_hypothesis<'w, 'b>(
             }
         }
     }
-    Ok(())
+    Ok(found)
 }
 
 /// The hole `cell`, at `scope` and of the type `goal`, told `term`, a
