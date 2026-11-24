@@ -3037,6 +3037,24 @@ hole that write a proof term, not a certificate.
   its value the binder after the scope. A mention of the hole's type hole
   under another renaming is no node the hole questions read (a type hole
   of a hole left out has no node to place a sort at).
+- **What is left of the 85** (31, at 9c88fa47): the default branch's
+  exclusions (6, `forms/matches.rs` above); a value its own part
+  (`Conflict::Cycle`, 3); a `match` stuck on a value that is no variable,
+  taken over by a new one (3); the rules of computation in force
+  (`rules.on`, 4); numbers split only after the bounds of each atom and a
+  `type` with indices (4); a contradiction at a judgment (2); `depth`
+  facts of a function hypothesis (2); `NoSize` (2); an argument whose
+  type a later one reads (cast positions, 1); and 4 not read yet.
+- **Found: a contradiction at a goal of a judgment costs where it is
+  asked of every such goal.** Running the closure at a judgment's goal
+  and the arithmetic at `Empty` decides `at_judgment` and
+  `constructors_at_judgment`, but the closure then reads `IsChain(c)`'s
+  values through a record that holds itself (`tests/elaboration/eta.lus`,
+  `of_chain`, refused as stopped), and three goals of `library/bytes.lus`
+  and `logical.lus` pass the bound of steps. The closure must not open a
+  value of a record that reaches itself by its fields, as the row of
+  `Equal` does not (`equality.rs`); and what each search costs at a goal
+  it does not decide wants measuring before it is asked of every goal.
 - **A constructor of no argument is a head**, not a leaf, so the closure
   reads `.Red` and `.Green` as disjoint.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
