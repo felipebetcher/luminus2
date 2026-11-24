@@ -1,7 +1,7 @@
 (* The step of `Decide`: a decided hole's decision, its rule's, or a conflict with another (`decide`). Its four parts of the fixed point:
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
-From Proof Require Import Engine fixpoint.Information.
+From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
 
 Section Decide.
 Variable L : language.
@@ -10,4 +10,6 @@ Definition sound_decide : Prop := local L is_decide.
 Definition grows_decide : Prop := grows L is_decide.
 Definition closed_decide (s0 : state) : Prop := closed L s0 is_decide.
 Definition rises_decide : Prop := rises L is_decide.
+Theorem sound_decide_holds : sound_decide.
+Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. now apply (decide_beside L s i t s' A). Qed.
 End Decide.
