@@ -115,6 +115,15 @@ nothing.
   `Equal` of its role with every binder left out, which the checker
   requires to be its equation. The motive is a hole the type expected
   decides, or a branch's type where none is expected.
+- **A decided hole** (`decided.rs`) is an item of the third stage,
+  posted by the question that asks for a hole the source leaves out at a
+  type. Where the checker reads the type as a goal a `decided` term
+  proves, the elaborator writes the goal closed over the locals it reads
+  and the checker reads it (`luminus_checker::goal_read`): into a problem,
+  which `luminus_decide` searches, or, for a judgment read off a type, by
+  the walk that is its decision. The hole is told the `decided` term the
+  checker checks. A goal not refuted is refused only where the hole
+  is settled at no value.
 - **What a branch taught** (a pair compared under a refinement the scope
   of its flexible hole lacks) decides that hole only in the last stage,
   in a trial (`Taught`, `unify.rs`): the hole is decided by what holds

@@ -39,7 +39,7 @@ dependencies = [
 name = "luminus_decide"
 version = "0.0.0"
 dependencies = [
- "luminus_kernel",
+ "luminus_checker",
  "luminus_structures",
  "luminus_terms",
 ]
@@ -56,6 +56,7 @@ name = "luminus_elaboration"
 version = "0.0.0"
 dependencies = [
  "luminus_checker",
+ "luminus_decide",
  "luminus_elaborator",
  "luminus_machine",
  "luminus_rules",

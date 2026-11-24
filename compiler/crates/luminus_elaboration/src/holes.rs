@@ -597,6 +597,11 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
         let fits = (asked.context(), type_, expected, Comparison::Fits);
         require(checker.converts(asked, fits), &[], ()).await;
+        // What the source leaves out, asked for at a type, is decided where
+        // its type is a goal (`decided.rs`).
+        if let Stands::LeftOut { .. } = entry.stands {
+            post(crate::decided::Decide(cell)).await;
+        }
     }
     let answered = match node_of(entry) {
         Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,

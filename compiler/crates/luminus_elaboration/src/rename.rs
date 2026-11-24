@@ -177,10 +177,23 @@ pub(crate) struct Unifying<'w, 'b> {
     /// Whether a hole may be solved by a pair read under a refinement its
     /// scope lacks: only in the last stage (`Unification::Taught`).
     taught: bool,
-    /// What reads a hole as it is, which the engine hands the rule for
-    /// `Unify` alone; none for a unit test of the walks, which reads no
-    /// hole as told.
-    absence: Option<luminus_rules::Absence>,
+    /// How a hole met is read as told.
+    told: Told,
+}
+
+/// How the walks read whether a hole met is told.
+#[derive(Clone, Copy)]
+pub(crate) enum Told {
+    /// As it is, with the absence the engine hands the rule for `Unify`
+    /// alone.
+    AsItIs(luminus_rules::Absence),
+    /// Once it is: each hole met is waited on and read through, so what
+    /// is written mentions none. A stage that writes what it read where
+    /// the holes it reads are decided (`decided.rs`).
+    Waited,
+    /// Never: a unit test of the walks.
+    #[cfg(test)]
+    Never,
 }
 
 impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
@@ -188,6 +201,22 @@ impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
 
     fn deref(&self) -> &Reader<'w, 'b> {
         &self.reader
+    }
+}
+
+impl<'w, 'b> Unifying<'w, 'b> {
+    /// The walks for a writer that waits on each hole it meets and reads
+    /// it through (`Told::Waited`): a stage that writes a value at a hole's
+    /// scope (`decided.rs`).
+    pub(crate) fn writing(reader: Reader<'w, 'b>, world: &'w Elaborating<'b>) -> Self {
+        Unifying {
+            reader,
+            prunings: &world.prunings,
+            described: &world.described,
+            renamings: &world.renamings,
+            taught: false,
+            told: Told::Waited,
+        }
     }
 }
 
@@ -216,6 +245,16 @@ pub(crate) struct Inversion<'w> {
     walk: Walk,
 }
 
+impl Inversion<'_> {
+    /// The inversion for a value written under `binders` binders of the
+    /// solution: fewer than its own where the value names no variable
+    /// mapped past them, more where the binders after its own are ones the
+    /// value does not name.
+    pub(crate) fn under(self, binders: u32) -> Self {
+        Inversion { binders, ..self }
+    }
+}
+
 /// A sort at a `max` or some steps above a level, or at a level read
 /// under a mention that writes no site: no term of the store that grows.
 const SORT: &str = "a sort at a level no site writes";
@@ -241,7 +280,7 @@ pub(crate) struct Renamings {
     walks: luminus_structures::Arena<()>,
 }
 
-/// A walk of the renamer: one inversion, read by one reader.
+/// A walk of the renamer: one renaming, by one reader, of one inversion.
 type Walk = luminus_structures::Handle<()>;
 
 /// A value met in a walk: the walk, the value and the binders inside the
@@ -329,7 +368,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// for.
     #[waits]
     pub(crate) fn rename(self, value: Value, inversion: Inversion<'w>) -> Result<Renamed, Wrong> {
-        self.renamed(value, inversion, 0).await
+        self.renamed(value, self.walking(inversion), 0).await
     }
 
     /// `value` written under the binders of the solution `inversion` is
@@ -337,7 +376,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// most general solution of a hole met by `fits` (`widened_at`).
     #[waits]
     pub(crate) fn widened(self, value: Value, inversion: Inversion<'w>) -> Result<Renamed, Wrong> {
-        self.widened_at(value, inversion, 0).await
+        self.widened_at(value, self.walking(inversion), 0).await
+    }
+
+    /// `inversion`, in a walk begun now: a walk is one renaming, by one
+    /// reader, of one inversion under its binders.
+    fn walking(self, inversion: Inversion<'w>) -> Inversion<'w> {
+        Inversion {
+            walk: self.renamings.walk(),
+            ..inversion
+        }
     }
 
     /// `value` written `inner` binders inside the solution, at a new level
@@ -430,6 +478,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Result<Renamed, Wrong> {
+        // A walk that waits on each hole it meets writes none.
+        let value = match self.told {
+            Told::Waited => self.through_told(value).await?,
+            Told::AsItIs(_) => value,
+            #[cfg(test)]
+            Told::Never => value,
+        };
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
         if !matches!(
             written,
@@ -951,17 +1006,26 @@ impl<'w, 'b> Unifying<'w, 'b> {
         holes
     }
 
-    /// Whether the hole `cell` is told now: the one read of a hole as it
-    /// is (`luminus_rules::as_it_is`), which only the rule for `Unify` is
-    /// handed. Read outside it, by a unit test of the walks, no hole is
-    /// told.
+    /// Whether the hole `cell` is told: now, by the one read of a hole as
+    /// it is (`luminus_rules::as_it_is`), which only the rule for `Unify`
+    /// is handed; or once it is, where the walks wait for it, whose read of
+    /// it then waits until it is told. By a unit test of the walks, no hole
+    /// is told.
     #[waits]
     fn is_told(self, cell: Cell) -> bool {
-        let (Some(absence), Some(hole)) = (self.absence, cell.hole()) else {
+        let Some(hole) = cell.hole() else {
             return false;
         };
-        let told: Option<luminus_checker::Solved> = luminus_rules::as_it_is(absence, hole).await;
-        told.is_some()
+        match self.told {
+            Told::AsItIs(absence) => {
+                let told: Option<luminus_checker::Solved> =
+                    luminus_rules::as_it_is(absence, hole).await;
+                told.is_some()
+            }
+            Told::Waited => true,
+            #[cfg(test)]
+            Told::Never => false,
+        }
     }
 
     /// Whether the hole at the head of `value` is told now; none where its
@@ -1040,7 +1104,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
         described: &world.described,
         renamings: &world.renamings,
         taught: false,
-        absence: Some(absence),
+        told: Told::AsItIs(absence),
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -1270,7 +1334,7 @@ pub(crate) fn unification<'w, 'b>(
         described: &world.described,
         renamings: &world.renamings,
         taught,
-        absence: Some(absence),
+        told: Told::AsItIs(absence),
     };
     let sides = pair.subject().pair();
     let said = passed(
@@ -1471,7 +1535,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     #[waits]
-    fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
+    pub(crate) fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
         let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
             luminus_rules::description(cell).await;
         let Some(described) = described else {
@@ -1849,7 +1913,7 @@ mod tests {
                 described: &described,
                 renamings: &renamings,
                 taught: false,
-                absence: None,
+                told: super::Told::Never,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -2065,7 +2129,7 @@ mod tests {
                 described: &described,
                 renamings: &renamings,
                 taught: false,
-                absence: None,
+                told: super::Told::Never,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())

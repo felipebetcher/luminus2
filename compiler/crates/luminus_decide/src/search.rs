@@ -473,7 +473,7 @@ impl Search<'_> {
 }
 
 /// The certificate with the steps it does not read taken out, by the
-/// kernel's answer of which are read (`luminus_checker`, `reach`): a step
+/// checker's answer of which are read (`luminus_checker`, `reach`): a step
 /// that derives what no step read reads, a `Product` whose unknown no
 /// step read names, and a split one of whose branches does not read the
 /// fact it begins with, which is then that branch alone. The facts on
@@ -482,13 +482,13 @@ impl Search<'_> {
 /// is read: the trim of lrat-trim (Biere), which walks the hints back
 /// from the empty clause and numbers the clauses kept again. A
 /// certificate that does not stand is given back as it is, for the
-/// kernel to refuse. Each pass is a loop over the steps with a stack of
+/// checker to refuse. Each pass is a loop over the steps with a stack of
 /// the branches still to read. O(the steps times the passes).
 #[must_use]
 pub fn cut(problem: &Problem, certificate: Certificate) -> Certificate {
     let mut certificate = certificate;
     loop {
-        let Ok(reach) = luminus_kernel::reach(problem, &certificate) else {
+        let Ok(reach) = luminus_checker::certificate::reach(problem, &certificate) else {
             return certificate;
         };
         if reach.steps.iter().all(|&read| read) {
@@ -566,7 +566,11 @@ impl Renamed {
 }
 
 /// One pass of `cut`: none where a step kept names what was dropped.
-fn cut_once(problem: &Problem, steps: &[Step], reach: &luminus_kernel::Reach) -> Option<Vec<Step>> {
+fn cut_once(
+    problem: &Problem,
+    steps: &[Step],
+    reach: &luminus_checker::certificate::Reach,
+) -> Option<Vec<Step>> {
     let end = ends(steps);
     let mut kept = Vec::with_capacity(steps.len());
     // Each `Product` numbers the next unknown, on whatever path it
