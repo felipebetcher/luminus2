@@ -147,11 +147,15 @@ Definition alike_steps_alike : Prop :=
   forall s1 s2 s1', laws L -> reached s1 -> alike s1 s2 -> step s1 s1' ->
     exists s2', step s2 s2' /\ alike s1' s2'.
 
+(* No class a view of [s] holds has two heads. A state at rest can hold two
+   where an equation of the class still waits, which `TwoHeads` waits for. *)
+Definition one_head_each (s : state) : Prop := forall g x, length (heads_of L s g x) <= 1.
+
 (* Propagation reaches one state in every order. *)
 Definition propagation_ends_alike : Prop :=
   forall s s1 s2, laws L -> reached s -> mode_of s = Running ->
-    propagates s s1 -> (forall s', ~ propagation_step s1 s') -> fault_free s1 ->
-    propagates s s2 -> (forall s', ~ propagation_step s2 s') -> fault_free s2 ->
+    propagates s s1 -> (forall s', ~ propagation_step s1 s') -> fault_free s1 -> one_head_each s1 ->
+    propagates s s2 -> (forall s', ~ propagation_step s2 s') -> fault_free s2 -> one_head_each s2 ->
     alike s1 s2.
 
 (* ------------------------------------------------------------ layer 2: barriers *)

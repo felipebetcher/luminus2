@@ -1,0 +1,32 @@
+(* The tell's meeting (`equate`): an equality added to a group's layer,
+   and the two classes it joins met through their canonical members, in
+   the group and in each group inside that holds more of either. What it
+   reads is the groups; what it adds to the tasks is the language's
+   equations; and it keeps everything the state held. *)
+From Stdlib Require Import List.
+From Proof Require Import Engine fixpoint.Information.
+Import ListNotations.
+
+Section Meeting.
+Variable L : language.
+
+Definition meeting_reads_groups : Prop :=
+  forall n s1 s2 g by_ kept by_rule a b,
+    groups s1 = groups s2 ->
+    let r1 := equate L n s1 g by_ kept by_rule a b in
+    let r2 := equate L n s2 g by_ kept by_rule a b in
+    groups r1 = groups r2 /\
+    exists added, tasks r1 = added ++ tasks s1 /\ tasks r2 = added ++ tasks s2 /\
+      (forall t, In t added -> joined_by t <> None) /\
+      awaiting r1 = awaiting s1 /\ choices r1 = choices s1 /\ aside r1 = aside s1 /\
+      verdicts r1 = verdicts s1 /\ conflicts r1 = conflicts s1 /\ faulted r1 = faulted s1.
+
+Definition meeting_grows : Prop :=
+  forall n s g by_ kept by_rule a b j, laws L ->
+    In j (items_of s) -> covered L (equate L n s g by_ kept by_rule a b) j.
+
+(* Where the meeting is done, the two values are one in [g]'s view. *)
+Definition meeting_joins : Prop :=
+  forall s g by_ kept by_rule a b, laws L ->
+    same_class (equate L tell_fuel s g by_ kept by_rule a b) g a b = true.
+End Meeting.

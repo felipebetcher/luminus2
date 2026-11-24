@@ -99,12 +99,14 @@ the engine too.
 | `Attempt` | a language that searches can back out of a conflict | relative | `run_attempt_conflict` (Design.v): to restate | |
 | a round for a question that assumes something of itself | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) | |
 | a task waits in place: it is its continuation | wait in place of doing again | over every design (abstract) | `waiting_is_forced`, `waiting_is_in_place` (Waiting) | |
-| tasks run in any order, with no order of runs | determinism; runtime performance (no sorted list of tasks) | relative (abstract) | `every_order_ends_alike`, `held_back_ends_alike` (Wakes); over the engine `propagation_ends_alike` | today a comparison of places at each task written, gone |
+| tasks run in any order, with no order of runs; propagation is task steps alone | determinism; runtime performance (no sorted list of tasks) | relative (abstract) | `every_order_ends_alike`, `held_back_ends_alike` (Wakes); over the engine `propagation_ends_alike`, by the fixed point of `fixpoint/` | today a comparison of places at each task written, gone |
+| every step that reads a settled group's stability or moves a layer is a decision: a group's own step (keep, give its refusal or its failure, start a round again, open a candidate, a block's answer, a round kept as it answers) | determinism: propagation only adds, so its end is a least fixed point | relative | without it, propagation takes information away and no operator of what the rules add describes it (`fixpoint/Information.v`) | |
 | an action posted runs once in its group and in each inside | an action does its work once | relative | argued; the search's A1 to A5, E2 | |
-| a conflict fails its attempt, which takes back what it did | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) | |
+| a conflict is the top of its attempt's lattice: the attempt is failed, nothing in it steps any more, and it ends by its own step, its waiter answered `Refused` | a failed try leaves nothing; determinism | over every design (lower bound) for taking back; relative for the top | `undo_restores` (DCore), `restoring_writes_every_change` (Lower); without the top, a conflict takes information away in a step of propagation | |
 | the error from an explanation: the roots at the least place | determinism: the error is the program's, not the order's | over every design (abstract) | `told_first_follows_the_order` (Necessity): the first conflict a run meets follows the order; `blame_follows_the_order` (boundary); over the engine `roots_order_free`, `error_order_free`, `explanation_finds_the_conflict` | only a definition that fails pays: 4 bytes per binding and fact value |
 | a limit only refuses: the tell's depth (`tell_fuel`), `run`'s fuel | a limit only refuses | relative | `budget_only_refuses` (DBounds): to restate over `run` | |
 | the language's laws, checked by the net | determinism | assumption | `laws` in Engine.v ("What is assumed") | twice the joins, in the net only |
+| an equation task is read by the two classes it joins, under the equation's law (`equation_law`) | determinism: which pair a meeting handed the language's equation follows the order | relative | without it, the tasks a run reaches follow the order (`fixpoint/Information.v`, `covered`) | the net runs each equation again, below |
 | one `steps`: the relation, the evaluator, the reference | one model | a structure | the statements are over `steps`; the search extracts it | |
 | the record of an answer, the key, cutoff, the index of readers | an answer given again is the one computed; early cutoff | over every design (abstract) | `record_is_forced` (Records), `cutoff_is_forced`, `cutoff_reuses_more` (Cutoff), `key_is_forced` (Persist), `found_wherever_it_stands` (Canonical) | `check_reads_every_item` (Lower), `key_reads_every_used_variable`, `cutoff_finds_every_inner_answer` (DCost) |
 | which records are kept | cost | a policy | `keeping_is_a_policy` (Persist) | |
@@ -145,45 +147,64 @@ runs, and named where a theorem uses it.
 | `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
 | `frozen_stays` | easy: `fault_now` checks every freeze | what a barrier froze is what every order holds | the seven programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
-| `propagation_ends_alike` | by a least fixed point, as LVars and Datalog are proved: an information order on states, the operator of what the rules' runs add, soundness and completeness; open at the operator (below) | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove |
+| `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove, in the lemmas below |
 
-**Layer 1: the end of propagation as a least fixed point.** The end
-state of propagation is to be the least fixed point of what the rules'
-runs add from given information: facts by their lattices, holes by the
-inclusion of their closures, each task by what it read. Every read is by
-threshold (`reads_are_thresholds`), so the operator is monotone; every
-reached state is below the fixed point, since a step adds only what the
-rules justify; and where nothing can step the state is a fixed point,
-so the least, with the same tasks waiting on the same thresholds. The
-termination of a run stays the assumption it is (`every_order_ends`).
+**Layer 1: the end of propagation as a least fixed point.** As LVars and
+Datalog are proved: the end of propagation is the least fixed point of
+what the rules' runs add, so every run that rests holds it, and two of
+them are alike. `fixpoint/Information.v` is the contract:
+- the information (`items_of`): each group with its facts, equalities,
+  holes made, posts, outcome, freezes, reads by head and marks; each
+  task at its point; each attempt waiting, each choice;
+- the order (`covered`, `below`): a fact by its lattice, an equality by
+  the closure, an equation task by the two classes it joins, the pairs a
+  tell met not at all, everything inside a failed group;
+- the operator (`operator`): every task's step, Engine.v's own
+  (`step_task`, `step_ends`), taken on the state the information holds
+  (`state_of`);
+- the fixed point (`derivable`): what the start holds, closed under the
+  operator; `IStepped t` says the task at `t` has a step there;
+- soundness, completeness, the frontier, and the assembly.
 
-It stops at the operator, for two reasons in the model:
-- `propagation_steps` holds a settled group's own steps (keep, give the
-  body's refusal, start a round again, open a candidate), each a read
-  of stability, which is an absence; and a conflict drops an attempt
-  with its layer (the search's 6k loses `?l = ?U, ?l = Nat`), which
-  takes information away. Neither is what the rules add. The own steps
-  belong with the barriers' decisions, whose induction already reads a
-  stable state; a dropped attempt is the top of the information order
-  for its group, its waiter answered `Refused` by a threshold.
-- An equation task is named by the canonical members its class held
-  when it was posted, so the tasks a run reaches follow the order (three
-  tells into a class with no one head post `(4, next(3))` and
-  `(4, next(next(2)))` in one order, `(next(3), next(next(2)))` and
-  `(4, next(next(2)))` in another). The operator reads an equation task
-  by the two classes it joins, which the language's law makes one: its
-  equation is an equivalence and agrees with taking apart.
+The statements are proved apart. Each verb has a file of four, beside
+`Meeting.v` (the tell's meeting), `Ends.v` (the end of a step) and
+`AtBarrier.v` (the reads a barrier answers, proved). `Assembly.v` proves
+the four statements of every step from those of every verb, and states
+how soundness, completeness and the frontier give the end.
 
-`alike` compares the actions posted and leaves out the pairs a tell met,
-which differ between orders to the end and which no read sees.
+| Statement | File | Rests on | Hard |
+|---|---|---|---|
+| `sound_<verb>`: what a step reads is the state's items (`local`) | each verb's file | `ends_read_groups`; through `equate`, `meeting_reads_groups` | easy for the reads, `MakeHole`, `MakeDecided`, `Require`, `Post`; moderate for `Tell`, `HeadOf`, `Decide`, `Ret` (an equation's acceptance tells), `Ask` (a round), `Attempt` |
+| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate |
+| `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
+| `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | nothing | moderate: a mutual recursion on fuel |
+| `ends_read_groups`, `ends_grow` | Ends.v | nothing | easy to moderate |
+| `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
+| `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
+| `soundness_from_local` | Assembly.v | `local`, the rule `by_step` | moderate: induction on the run |
+| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow` | moderate: `covered` carried along a run |
+| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | moderate: induction on `derivable` |
+| `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
+| `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks as multisets, equation tasks by their classes) |
+| `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest` | easy |
 
-No proof now needs a diamond of propagation: `propagation_ends_alike`
-is the least fixed point; `every_order_ends_alike` and `trial_ends_alike`
-are the induction over barriers with the fixed point between two of
-them; `alike_steps_alike` is still what `decision_reads_the_stable_state`
-rests on, and no longer what propagation does. `steps_diamond` and
+No proof needs a diamond of propagation: `propagation_ends_alike` is the
+fixed point; `every_order_ends_alike` and `trial_ends_alike` are the
+induction over barriers with the fixed point between two of them;
+`alike_steps_alike` is what `decision_reads_the_stable_state` rests on,
+and no longer what propagation does. `steps_diamond` and
 `decision_waits_for_no_one` are diamonds of the barriers, kept until the
 same argument is written for layer 2.
+
+A run that rests where a class holds two heads is left out
+(`one_head_each`): a read by head waits there, and `TwoHeads` waits for an
+equation of the class still running, which may yet refuse.
+
+The contract is frozen at the tag `engine-model-contract`: `Engine.v`,
+`EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
+files. A lemma is proved in the file its statement is in, as
+`Theorem name L : name L.` beside it, against the tagged statements.
 
 **Layer 2: barriers.**
 
@@ -235,7 +256,8 @@ the trials; the explanation once the search holds it.
 | Assumption | Who makes it true | Where it is used |
 |---|---|---|
 | `shape_of` and `rebuild` agree: a value is the hole or the head over parts its shape says (`laws`) | the language's `Solution` | the tell, `HeadOf`, settling |
-| each fact's join idempotent, commutative, associative; nothing above a final value; a fact read whole joins from its least value and never refuses (`laws`) | the net checks the first two and the least value on the values it meets; the author promises the rest | layers 1 and 2 |
+| each fact's join idempotent, commutative, associative; nothing above a final value; a fact read whole joins from its least value and never refuses (`value_laws`) | the net checks the first two and the least value on the values it meets; the author promises the rest | layers 1 and 2 |
+| the language's equation is an equivalence read by the two classes it joins, agrees with taking apart, and only rises (`equation_law`) | the language's author; the net checks it on the language's real equation, on the values the measure meets: each equation run again with its two sides swapped, and with each side replaced by its class's canonical member, to the same end and the same closure; of two accepted, `a = b` and `b = c` in one class, `a = c` run and accepted; each pair of one head run against its parts run one by one, accepted exactly where all of them are; each equation that ended run again at the end of its definition, to the same end | the fixed point: an equation task read by its classes (`covered`), `closed_tell`, `closed_ret` |
 | a question's join of answers commutative (`laws`) | the default join, or its author | rounds, `Require` |
 | the orders by structure strict and total (`laws`) | `#[derive(Identity)]`; the net checks no two data it orders are alike | the order of choices, settling a class of `Other` values |
 | each fact rises finitely often (`improves_finitely`), as `every_order_ends` assumes in Wakes.v; so does each round's answer (`rounds_rise_finitely`); a run reaches finitely many questions, actions and holes (`finitely_many`) | a feature's author; where it fails, the bound refuses | `every_order_ends` |

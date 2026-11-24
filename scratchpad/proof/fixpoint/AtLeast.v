@@ -1,0 +1,13 @@
+(* The step of `AtLeast`: a fact read at least a value (`read`). Its four parts of the fixed point:
+   what the step reads, that it keeps what the state held, that a state at
+   rest is closed under it, and that it rises with the information. *)
+From Proof Require Import Engine fixpoint.Information.
+
+Section AtLeast.
+Variable L : language.
+Definition is_at_least (p : prog) : Prop := exists f v k, p = AtLeast f v k.
+Definition sound_at_least : Prop := local L is_at_least.
+Definition grows_at_least : Prop := grows L is_at_least.
+Definition closed_at_least (s0 : state) : Prop := closed L s0 is_at_least.
+Definition rises_at_least : Prop := rises L is_at_least.
+End AtLeast.

@@ -1,0 +1,13 @@
+(* The step of `TellFact`: a fact told a value, joined into its group's layer, or a conflict (`told_in`, `met_conflict`). Its four parts of the fixed point:
+   what the step reads, that it keeps what the state held, that a state at
+   rest is closed under it, and that it rises with the information. *)
+From Proof Require Import Engine fixpoint.Information.
+
+Section TellFact.
+Variable L : language.
+Definition is_tell_fact (p : prog) : Prop := exists f v k, p = TellFact f v k.
+Definition sound_tell_fact : Prop := local L is_tell_fact.
+Definition grows_tell_fact : Prop := grows L is_tell_fact.
+Definition closed_tell_fact (s0 : state) : Prop := closed L s0 is_tell_fact.
+Definition rises_tell_fact : Prop := rises L is_tell_fact.
+End TellFact.

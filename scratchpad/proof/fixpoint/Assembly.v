@@ -1,0 +1,106 @@
+(* The parts assembled: the four statements of every verb give them for
+   every step (proved here), and soundness, completeness and the frontier
+   give the end of propagation (stated, each for a session). *)
+From Stdlib Require Import List.
+From Proof Require Import Engine EngineStatements fixpoint.Information
+  fixpoint.Ret fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.HeadOf fixpoint.Bound
+  fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt
+  fixpoint.AtBarrier.
+
+Section Assembly.
+Variable L : language.
+
+(* Every program is of one verb. *)
+Lemma verbs_cover p :
+  is_ret p \/ is_ask p \/ is_require p \/ is_at_least p \/ is_final_value p \/ is_head_of p \/ is_bound p \/
+  is_make_hole p \/ is_make_decided p \/ is_tell p \/ is_tell_fact p \/ is_decide p \/ is_post p \/ is_attempt p \/
+  is_at_barrier p.
+Proof.
+  unfold is_ret, is_ask, is_require, is_at_least, is_final_value, is_head_of, is_bound, is_make_hole,
+    is_make_decided, is_tell, is_tell_fact, is_decide, is_post, is_attempt, is_at_barrier.
+  destruct p;
+    repeat (first [ left; solve [ repeat eexists; reflexivity ] | right ]);
+    solve [ repeat eexists; reflexivity ].
+Qed.
+
+(* Each part holds of two verbs where it holds of each, and of every step
+   where it holds of every verb. *)
+Lemma local_or (P Q : prog -> Prop) : local L P -> local L Q -> local L (fun p => P p \/ Q p).
+Proof. intros HP HQ s i t s' Hl Hm Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Lemma local_all (P : prog -> Prop) : (forall p, P p) -> local L P -> local L (fun _ => True).
+Proof. intros Hc HP s i t s' Hl Hm Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
+Lemma grows_or (P Q : prog -> Prop) : grows L P -> grows L Q -> grows L (fun p => P p \/ Q p).
+Proof. intros HP HQ s i t s' Hl Hm Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Lemma grows_all (P : prog -> Prop) : (forall p, P p) -> grows L P -> grows L (fun _ => True).
+Proof. intros Hc HP s i t s' Hl Hm Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
+Lemma closed_or s0 (P Q : prog -> Prop) : closed L s0 P -> closed L s0 Q -> closed L s0 (fun p => P p \/ Q p).
+Proof. intros HP HQ Hist s I t s'' Hl Hm Hp Hr Hf Hd Hc Ht [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Lemma closed_all s0 (P : prog -> Prop) : (forall p, P p) -> closed L s0 P -> closed L s0 (fun _ => True).
+Proof. intros Hcov HP Hist s I t s'' Hl Hm Hp Hr Hf Hd Hc Ht _ Hs. eapply HP; try eassumption. apply Hcov. Qed.
+Lemma rises_or (P Q : prog -> Prop) : rises L P -> rises L Q -> rises L (fun p => P p \/ Q p).
+Proof. intros HP HQ I J t s' Hl [H|H] Hc Hf Ho Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Lemma rises_all (P : prog -> Prop) : (forall p, P p) -> rises L P -> rises L (fun _ => True).
+Proof. intros Hcov HP I J t s' Hl _ Hc Hf Ho Hs. eapply HP; try eassumption. apply Hcov. Qed.
+
+Theorem local_of_verbs :
+  sound_ret L -> sound_ask L -> sound_require L -> sound_at_least L -> sound_final_value L -> sound_head_of L ->
+  sound_bound L -> sound_make_hole L -> sound_make_decided L -> sound_tell L -> sound_tell_fact L -> sound_decide L ->
+  sound_post L -> sound_attempt L -> local L (fun _ => True).
+Proof.
+  intros. apply (local_all _ verbs_cover).
+  repeat (apply local_or; [assumption|]). apply sound_at_barrier.
+Qed.
+
+Theorem grows_of_verbs :
+  grows_ret L -> grows_ask L -> grows_require L -> grows_at_least L -> grows_final_value L -> grows_head_of L ->
+  grows_bound L -> grows_make_hole L -> grows_make_decided L -> grows_tell L -> grows_tell_fact L -> grows_decide L ->
+  grows_post L -> grows_attempt L -> grows L (fun _ => True).
+Proof.
+  intros. apply (grows_all _ verbs_cover).
+  repeat (apply grows_or; [assumption|]). apply grows_at_barrier.
+Qed.
+
+Theorem closed_of_verbs s0 :
+  closed_ret L s0 -> closed_ask L s0 -> closed_require L s0 -> closed_at_least L s0 -> closed_final_value L s0 ->
+  closed_head_of L s0 -> closed_bound L s0 -> closed_make_hole L s0 -> closed_make_decided L s0 -> closed_tell L s0 ->
+  closed_tell_fact L s0 -> closed_decide L s0 -> closed_post L s0 -> closed_attempt L s0 -> closed L s0 (fun _ => True).
+Proof.
+  intros. apply (closed_all _ _ verbs_cover).
+  repeat (apply closed_or; [assumption|]). apply closed_at_barrier.
+Qed.
+
+Theorem rises_of_verbs :
+  rises_ret L -> rises_ask L -> rises_require L -> rises_at_least L -> rises_final_value L -> rises_head_of L ->
+  rises_bound L -> rises_make_hole L -> rises_make_decided L -> rises_tell L -> rises_tell_fact L -> rises_decide L ->
+  rises_post L -> rises_attempt L -> rises L (fun _ => True).
+Proof.
+  intros. apply (rises_all _ verbs_cover).
+  repeat (apply rises_or; [assumption|]). apply rises_at_barrier.
+Qed.
+
+(* ------------------------------------------------------------ to be proved, each apart *)
+
+(* Soundness, by induction on the run: each step is the operator's on what
+   the state holds. *)
+Definition soundness_from_local : Prop :=
+  forall s0, local L (fun _ => True) -> soundness L s0.
+
+(* What the start holds, a run keeps. *)
+Definition start_kept_from_grows : Prop :=
+  forall s0, grows L (fun _ => True) -> start_kept L s0.
+
+(* Completeness, by induction on the fixed point: the start is kept, and a
+   state at rest is closed under every step. *)
+Definition completeness_from_closed : Prop :=
+  forall s0, closed L s0 (fun _ => True) -> start_kept L s0 -> completeness L s0.
+
+(* The frontier: a task at rest has no step on what the state holds, so,
+   steps rising with information, none on what is derivable. *)
+Definition frontier_from_rises : Prop :=
+  forall s0, rises L (fun _ => True) -> soundness L s0 -> completeness L s0 -> rest_is_frontier L s0.
+
+(* Two runs that rest hold the same: what each holds is derivable, it holds
+   all that is derivable, and its tasks are the frontier. *)
+Definition alike_from_the_fixed_point : Prop :=
+  forall s0, soundness L s0 -> completeness L s0 -> rest_is_frontier L s0 -> fixed_point_alike L s0.
+End Assembly.
