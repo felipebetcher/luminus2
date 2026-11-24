@@ -164,7 +164,10 @@ prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head
-have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
+have one head over one number of parts, and `reached_met`
+(`../necessary/Classes.v`): the same with equation tasks running, and
+every pair posted on a group's chain of one head over as many parts
+having its parts in one class. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
 alike, each step of one against every state the other runs to, and
 counted again per verb of a task's step (`alike_steps_alike_by`,
@@ -224,13 +227,17 @@ Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
 (`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
 the step of `Ret` that accepts an equation
-(`../fixpoint/findings/alike_steps_alike_ret-tell.md`); on E2 the run
-takes more than a minute. On the E programs its `Tell` case holds on
-71,280 pairs, and its `Ret` case breaks 864 of 87,286. `one_head_parts_one` holds with its three
+(`../fixpoint/findings/alike_steps_alike_ret-tell.md`). The pair check
+compares only states that agree on what `alike` compares exactly, and
+reads the graph the search walked, so E2 takes about 35 seconds. On the E
+programs its `Tell` case holds on 71,280 pairs, and its `Ret` case breaks
+864 of 87,286. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
+(`../fixpoint/findings/one_head_parts_one-classes.md`). `reached_met`,
+its premise in `../necessary/Classes.v`, holds on every state: 86,759
+checks. The one outside
 the set that does not hold, a group's own step coming undone beside
 another step, ends alike. 600 more random programs (`SEED=11
 DRAWS=600`) do the same.
