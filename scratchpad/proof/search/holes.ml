@@ -270,10 +270,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "D1. a decided hole bound to Nat by its rule, read by another rule",
   [ (10, fixed (giving 1 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 3;
-  "D2. two rules bind a decided hole to Nat and Bool: the fault Twice",
+  "D2. two rules bind a decided hole to Nat and Bool in one group: a conflict of the group, refused",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
-    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d bool (retn 0))))], Faults;
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d bool (retn 0))))], Refuses;
   "D3. ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused",
   [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
@@ -282,10 +282,25 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [] (fun hs -> attempt (check 62 hs (retn 0))
        (fun _ -> check 62 hs (made_decided [ List.hd hs ] (fun d -> head (dv d) ret))) (fun _ -> retn 99))));
     (62, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 3;
-  "D5. a decided hole bound to next(3) and to 4: two bindings, the fault",
+  "D9. a decided hole made in the frame, decided Bool in an attempt and Nat beside it: the attempt fails",
+  [ (10, fixed (giving 1 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d ->
+       attempt (decide d bool (retn 0)) (fun _ -> head (dv d) ret) (fun _ -> retn 99)))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 99;
+  "D9b. the same, the frame deciding once a barrier answers a settled read of an open hole",
+  [ (10, fixed (giving 2 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d ->
+       attempt (decide d bool (retn 0)) (fun _ -> head (dv d) ret) (fun _ -> retn 99)))));
+    (20, on (fun a b _ -> settled_or b (fun _ -> retn 0) (made_decided [ a ] (fun d -> decide d nat (retn 0)))))], Answers 99;
+  "D9c. the frame tells the decided hole Bool; an attempt decides it Bool and is kept; the frame then decides Nat: refused",
+  [ (10, fixed (giving 1 [] (fun hs -> made_decided [ List.hd hs ] (fun d -> tell (dv d) bool (
+       attempt (decide d bool (retn 0)) (fun _ -> decide d nat (head (dv d) ret)) (fun _ -> retn 99))))))], Refuses;
+  "D9d. the same, the frame deciding Nat once a barrier answers a settled read, kept or not by then: refused",
+  [ (10, fixed (giving 2 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> tell (dv d) bool (
+       attempt (decide d bool (retn 0)) (fun _ -> head (dv d) ret) (fun _ -> retn 99))))));
+    (20, on (fun a b _ -> settled_or b (fun _ -> retn 0) (made_decided [ a ] (fun d -> decide d nat (retn 0)))))], Refuses;
+  "D5. a decided hole bound to next(3) and to 4: two decisions in one group, refused",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d n3 (retn 0))));
-    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d four_ (retn 0))))], Faults;
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d four_ (retn 0))))], Refuses;
   "D6. two rules bind a decided hole to Nat alike: one binding",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));

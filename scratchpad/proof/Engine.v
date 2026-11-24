@@ -54,7 +54,7 @@
    Faults of the rules end the run, in no order a rule can catch: a
    frozen fact moved (`FedBack`), a class read by head that holds two
    heads the language took as one (`TwoHeads`), two decisions of one
-   decided hole (`Twice`), and a conflict at a hole that two makers side
+   decided hole that Root's view holds (`Twice`), and a conflict at a hole that two makers side
    by side each made and told (`OneHoleTwoUnknowns`): a description that
    leaves out what tells two unknowns apart.
 
@@ -821,26 +821,55 @@ with meet_one (n : nat) (s : state) g (by_ : teller) (a b : value) {struct n} : 
   end.
 Definition tell (s : state) g (from : list source) a b := equate tell_fuel s g (Teller from None) None false a b.
 
-(* A decided hole's decision, its rule's: where [g]'s view holds another
-   decision of it, the fault `Twice`. Every other equation of its class is
-   told as any. *)
-Definition decide (s : state) g from (x : decided) (v : value) : state :=
-  match decision_of s g (decided_hole x) with
-  | Some w => if value_eqb w v then s else with_fault s (Twice x)
-  | None => equate tell_fuel s g (Teller from None) None true (of_hole L (decided_hole x)) v
+(* The hole an equality its rule decided is of, and its value: the hole
+   is on either side, as `oriented` put it. *)
+Definition decided_side (e : equality) : option (hole * value) :=
+  match shape_of L (one e), shape_of L (other e) with
+  | IsHole x, _ => Some (x, other e)
+  | _, IsHole x => Some (x, one e)
+  | _, _ => None
   end.
+(* The decision of [y] a layer of its own holds. *)
+Definition own_decision (s : state) h (y : hole) : option value :=
+  match find (fun e => by_rule e && match is_side y e with Some _ => true | None => false end) (layer_equations s h) with
+  | Some e => is_side y e
+  | None => None
+  end.
+(* Two decisions of [x] that [g]'s view holds: a conflict of [g], as any
+   other, which fails the attempt around it; at Root, which no attempt is
+   around, the fault `Twice`. *)
+Definition two_decisions (s : state) g (x : decided) (w v : value) (from : list source) : state :=
+  if same_path g [] then with_fault s (Twice x)
+  else met_conflict s g (Conflict (Unequal w v) from []) (Some (OnHole (decided_hole x))).
+(* A decision of [x] at [v] in [g], its rule's: it reaches [g]'s view and
+   the view of every group inside [g]. Where a view it reaches holds
+   another decision, the two meet in the innermost group whose view holds
+   both: [g], where its view holds one, else each group inside [g] whose
+   own layer holds one. Every other equation of its class is told as any. *)
+Definition decided_in (s : state) g (by_ : teller) (kept : option (list nat)) (x : decided) (v : value) : state :=
+  let y := decided_hole x in
+  let other_than_v h := match own_decision s (gid h) y with Some w => negb (value_eqb w v) | None => false end in
+  match decision_of s g y with
+  | Some w => if value_eqb w v then s else two_decisions s g x w v (told_from by_)
+  | None =>
+      let s1 := fold_left (fun s' h => two_decisions s' (gid h) x (match own_decision s (gid h) y with Some w => w | None => v end) v
+                                                     (told_from by_))
+                          (filter (fun h => strictly s (gid h) g && other_than_v h) (groups s)) s in
+      equate tell_fuel s1 g by_ kept true (of_hole L y) v
+  end.
+Definition decide (s : state) g from (x : decided) (v : value) : state := decided_in s g (Teller from None) None x v.
 
 (* An equation of [g]'s layer kept into [u]: a decision as its rule's,
    any other told in [u], as kept from [g]. *)
 Definition kept_equation (s : state) u g (e : equality) : state :=
   if by_rule e then
-    match holes_of [one e] with
-    | x :: _ => match decision_of s u x, x with
-                | Some w, Described b (Decides d) => if value_eqb w (other e) then s else with_fault s (Twice (DecidedHole b d))
-                | Some _, _ => s
-                | None, _ => equate tell_fuel s u (Teller (because e) None) (Some g) true (one e) (other e)
-                end
-    | [] => s
+    match decided_side e with
+    | Some (Described b (Decides d), v) => decided_in s u (Teller (because e) None) (Some g) (DecidedHole b d) v
+    | Some (x, _) => match decision_of s u x with
+                     | Some _ => s
+                     | None => equate tell_fuel s u (Teller (because e) None) (Some g) true (one e) (other e)
+                     end
+    | None => s
     end
   else equate tell_fuel s u (Teller (because e) None) (Some g) false (one e) (other e).
 (* The holes a maker described that [g] made, and those it was kept, kept
@@ -910,7 +939,9 @@ Definition equation_law : Prop :=
     (forall s2, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
        (forall x, length (heads_of s2 g x) <= 1) ->
        outcome_of (equation_run s g a b) <> Waiting ->
-       outcome_of (equation_run s2 g a b) = outcome_of (equation_run s g a b)).
+       outcome_of (equation_run s2 g a b) = outcome_of (equation_run s g a b)) /\
+    (* an equation of two values of one class does not refuse *)
+    (same_class s g a b = true -> outcome_of (equation_run s g a b) <> Rejects).
 
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store

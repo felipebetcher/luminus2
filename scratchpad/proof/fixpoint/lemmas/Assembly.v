@@ -146,18 +146,24 @@ Proof.
          end; try discriminate; injection H as <-; try destruct (value_eqb _ _); try reflexivity; apply mode_edit_group.
 Qed.
 
-Lemma mode_decide s g from x v : mode_of (decide L s g from x v) = mode_of s.
+Lemma mode_two_decisions s g x w v from : mode_of (two_decisions s g x w v from) = mode_of s.
+Proof. unfold two_decisions. destruct (same_path g []); [reflexivity|apply mode_met_conflict]. Qed.
+
+Lemma mode_decided_in s g by0 kept x v : mode_of (decided_in L s g by0 kept x v) = mode_of s.
 Proof.
-  unfold decide; destruct (decision_of L s g (decided_hole x)); [destruct (value_eqb _ _); reflexivity|].
-  apply mode_equate.
+  unfold decided_in. destruct (decision_of L s g _); [destruct (value_eqb _ _); [reflexivity|apply mode_two_decisions]|].
+  rewrite mode_equate. apply mode_fold. intros; apply mode_two_decisions.
 Qed.
+
+Lemma mode_decide s g from x v : mode_of (decide L s g from x v) = mode_of s.
+Proof. apply mode_decided_in. Qed.
 
 Lemma mode_kept_equation s u g e : mode_of (kept_equation L s u g e) = mode_of s.
 Proof.
   unfold kept_equation; destruct (by_rule e); [|apply mode_equate].
-  destruct (holes_of L [one e]) as [|x xs]; [reflexivity|].
-  destruct (decision_of L s u x); [|apply mode_equate].
-  destruct x as [b [w|w]|]; try reflexivity. destruct (value_eqb _ _); reflexivity.
+  destruct (decided_side L e) as [[x v]|]; [|reflexivity].
+  destruct x as [b [w|w]|]; try apply mode_decided_in;
+    destruct (decision_of L s u _); first [reflexivity | apply mode_equate].
 Qed.
 
 Lemma mode_join_into s u g s1 : join_into L s u g = inl s1 -> mode_of s1 = mode_of s.

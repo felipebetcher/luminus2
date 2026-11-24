@@ -160,7 +160,7 @@ Definition covered (s : state) (i : item) : Prop :=
   (* an equality its rule decided: only by the same decision; any other by
      the closure *)
   | IEquality g e =>
-      if by_rule e then forall x, shape_of L (one e) = IsHole x -> decision_of L s g x = Some (other e)
+      if by_rule e then match decided_side L e with Some (x, v) => decision_of L s g x = Some v | None => True end
       else same_class s g (one e) (other e) = true
   | IFact g f v => exists w, held L s g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)
   | IPosted _ (Equated _ _) => True

@@ -30,7 +30,8 @@ An entry gives:
 3. **An equation task partway.** Where its run tells as it goes, a task
    partway has told what one not begun has not. Its tells wait in its
    frame until it accepts (`equation_task`, Engine.v), and a task whose
-   two classes are one is held (`holds_task`).
+   two classes are one is held (`holds_task`): `equation_law` says an
+   equation of two values of one class does not refuse.
 4. **The fixed point holds items no run holds.** A step on information
    that leaves out that a group failed opens groups inside it that a run
    which fails it first never opens. A run that rests covers an item
@@ -58,30 +59,22 @@ An entry gives:
    a kept group's contents to the group around, so a chain moves at a
    barrier, though never in propagation.
 
+9. **Two decisions seen in one order and not another.** A decision
+   that reads only its own group's view misses one a group inside has
+   made, so a run faults in one order and fails an attempt in another.
+   A decision reaches its group's view and every view inside it, and two
+   decisions are a conflict of the innermost group whose view holds both
+   (`decided_in`, Engine.v), which goes where every conflict goes
+   (`met_conflict`): the attempt around it fails; at Root, which no
+   attempt is around, it is the fault `Twice`. A kept layer's decision
+   is told into the group around by the same rule (`kept_equation`),
+   whichever side of its equality the hole is on (`decided_side`). This
+   rule, of the ones that end alike, accepts the most: a frame's
+   decision that rules out an attempt's guess fails the attempt, not the
+   program. The search's D9 to D9d end alike in every order, D9d
+   with the attempt kept before the frame decides or not.
+
 ## Open
-
-### `every_order_ends_alike` (EngineStatements.v): a decision in an attempt beside one in its frame
-
-- Counterexample: the program below, added to `search/holes.ml`, ends
-  `answer 99` in one order and `fault Twice` in another.
-  ```
-  "D9. a decided hole made in the frame, decided Bool in an attempt and Nat beside it",
-  [ (10, fixed (giving 1 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d ->
-       attempt (decide d bool (retn 0)) (fun _ -> head (dv d) ret) (fun _ -> retn 99)))));
-    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))))], Answers 3;
-  ```
-  Where the frame decides first, the attempt's decision sees it and the
-  run faults `Twice`. Where the attempt decides first, the frame's
-  decision reads only the frame's view, where the attempt's is not, so
-  it is told; the attempt's view then holds Bool and Nat in one class
-  and the attempt fails.
-- Cause: new. `decide` looks for a decision of the hole in the deciding
-  group's view, not in the views of the groups inside it.
-- Fix proposed: one of two, a choice of the design. Either `Twice` is
-  read in every view a decision reaches, so the frame's decision faults
-  where a group inside holds another; or two decisions in two views are
-  a conflict of the inner one, so the attempt's decision, which sees the
-  frame's, fails the attempt rather than fault.
 
 ### `completeness_from_closed` (fixpoint/Assembly.v): a task's point, by name
 
@@ -94,17 +87,6 @@ An entry gives:
   to advance its name, where `stays` and `reading` keep it, and a lemma
   that two derivable tasks of one name are one task. The second is the
   substance: a step's continuation depends only on reads by threshold.
-
-### `holds_task` (EngineStatements.v): an equation task whose classes are one
-
-- Counterexample: none found. A task still running whose two classes some
-  other tell made one counts as held by a state where it has ended. If it
-  would refuse, the refusal is a conflict that only the state where it
-  runs reaches.
-- Cause: new, close to 3. `equation_law` says no equation of two members
-  of one class refuses.
-- Fix proposed: a clause of `equation_law`: an equation of two values of
-  one class does not refuse.
 
 ### Layer 4: sources in the explanation
 

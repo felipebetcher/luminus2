@@ -1,4 +1,4 @@
-(* The step of `Decide`: a decided hole's decision, its rule's, or the fault Twice (`decide`). Its four parts of the fixed point:
+(* The step of `Decide`: a decided hole's decision, its rule's, or a conflict with another (`decide`). Its four parts of the fixed point:
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Proof Require Import Engine fixpoint.Information.

@@ -34,7 +34,11 @@ expectation follows Engine.v and the program says so:
 - a decided hole is read by its decision, and its class is any class: D3
   is refused (its class holds Nat and List(Nat)), D8 answers Nat (a tell
   of the value its rule decides), and D8b, a tell of another value, is
-  refused; `Twice` is left for two decisions (D2, D5).
+  refused; two decisions of one hole are a conflict of the innermost
+  group whose view holds both: in one group the group is refused (D2,
+  D5), and a frame's decision fails an attempt that decided otherwise,
+  whether the attempt decided first, the frame did, or the attempt was
+  kept first (D9 to D9d).
 
 ### What it finds
 
