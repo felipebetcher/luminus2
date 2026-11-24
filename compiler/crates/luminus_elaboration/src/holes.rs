@@ -100,10 +100,13 @@ pub enum Stands {
     TypeOf(Handle<Stands>),
     /// The type a definition does not write: of the hole that stands for
     /// `of`, its value, the definition at `place`. It is of the sort
-    /// written there.
+    /// written there. `told` where its maker tells it at once (`told`),
+    /// a term of its own, which no step solves: it is decided by its rule,
+    /// as a node's hole is.
     Unwritten {
         of: Handle<Stands>,
         place: luminus_terms::SourcePlace,
+        told: bool,
     },
     /// What the binding the node `node` of a statement writes in a
     /// sequence gives its name, marked `mark`: its value, or a new value,
@@ -393,7 +396,11 @@ pub(crate) fn made_under<'w, 'b>(
     let type_stands = match typed {
         TypeOfHole::None | TypeOfHole::Given(_) => None,
         TypeOfHole::Made => Some(Stands::TypeOf(of())),
-        TypeOfHole::Sorted(place) => Some(Stands::Unwritten { of: of(), place }),
+        TypeOfHole::Sorted(place) => Some(Stands::Unwritten {
+            of: of(),
+            place,
+            told: false,
+        }),
     };
     let type_ = match (typed, type_stands) {
         (TypeOfHole::Given(type_), _) => Some(type_),
@@ -441,7 +448,11 @@ pub(crate) fn told<'w, 'b>(
     let of = world.stands.intern(of);
     let cell = made(
         acting,
-        Stands::Unwritten { of, place },
+        Stands::Unwritten {
+            of,
+            place,
+            told: true,
+        },
         (scope, TypeOfHole::None),
         world,
     )
@@ -789,6 +800,7 @@ impl Stands {
         matches!(
             self,
             Stands::Node { .. }
+                | Stands::Unwritten { told: true, .. }
                 | Stands::Kind {
                     of: KindOf::FunctionType,
                     ..

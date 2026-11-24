@@ -510,6 +510,7 @@ pub(crate) fn rows_joined<'w, 'b>(
         let unwritten = crate::holes::Stands::Unwritten {
             of,
             place: crate::holes::place_of(at.index, one.pattern),
+            told: false,
         };
         let mut inside = scope;
         let mut holes = Array::new();
@@ -848,6 +849,7 @@ pub(crate) fn loop_form<'w, 'b>(
         let unwritten = crate::holes::Stands::Unwritten {
             of,
             place: crate::holes::place_of(at.index, at.node),
+            told: true,
         };
         let own = crate::holes::made(acting, unwritten, (inside, TypeOfHole::None), world).await?;
         let solution = luminus_checker::Solution::Scoped(type_, inside);
