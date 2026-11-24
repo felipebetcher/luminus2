@@ -584,9 +584,31 @@ fn settled_through<'w, 'b>(
         if told.get(&cell, checker).is_some() {
             continue;
         }
-        let Some(solved) = settled_value::<Solved>(acting, hole).await else {
-            lead::<luminus_checker::Lead>(hole).await;
-            return Err(checker.member_fault(member, Wrong::Malformed));
+        // A hole its maker decides is written as its rule bound it, the
+        // same in every order, where its class may hold values other rules
+        // told; one bound to another hole, as that hole.
+        let mut at = hole;
+        let solved = loop {
+            let decided = crate::holes::entry(at.cell(), world)
+                .await
+                .stands
+                .decided_by_its_rule();
+            let solved = match decided {
+                true => luminus_rules::bound::<Solved>(at).await,
+                false => match settled_value::<Solved>(acting, at).await {
+                    Some(solved) => solved,
+                    None => {
+                        lead::<luminus_checker::Lead>(at).await;
+                        return Err(checker.member_fault(member, Wrong::Malformed));
+                    }
+                },
+            };
+            match checker.solution(solved) {
+                Solution::Hole(next) if decided && next.hole().is_some() => {
+                    at = next.hole().expect("a hole");
+                }
+                _ => break solved,
+            }
         };
         told = told.insert(cell, solved, checker);
         if let Solution::Scoped(inner, _) = checker.solution(solved) {
