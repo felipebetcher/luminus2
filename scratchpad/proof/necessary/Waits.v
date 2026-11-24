@@ -181,7 +181,7 @@ Proof.
     unfold read in *. rewrite Hp in *. rewrite <- Hc.
     destruct (conflicting_in L s (group_of t) (OnHole x)); [reflexivity|].
     unfold class_head in *. unfold class_values in *.
-    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh; [destruct (same_class _ _ _ _); discriminate|].
+    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh; [destruct (stack t) as [|[] ?]; discriminate|].
     rewrite (the_head_none_same L _ _ (values_in_same _ _ _ _ Hsame) Eh). reflexivity.
   - (* Bound *)
     destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (Hc & _ & _ & Hdec).
@@ -211,7 +211,7 @@ Proof.
     destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (_ & _ & Hm & _).
     rewrite <- Hm. destruct (made_around s (group_of t) (decided_hole x)); [discriminate|reflexivity].
   - (* Post *)
-    destruct (posted_around s (group_of t) (Performed a)); [discriminate|].
+    destruct (posted_here s (group_of t) (Performed a)); [discriminate|].
     destruct (stage L a =? 0); discriminate.
   - (* Attempt *)
     destruct (choosing L t); [reflexivity|discriminate].

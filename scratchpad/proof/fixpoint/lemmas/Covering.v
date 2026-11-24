@@ -252,7 +252,7 @@ Proof.
     unfold made_around. destruct (chain_head s (gid h)) as [rest ->]. cbn. unfold made_of. rewrite (find_group_named s h Ap Hh).
     apply orb_true_iff; left. apply existsb_exists. exists x. split; [exact Hx|apply hole_eqb_refl].
   - destruct (posted_item s g (Performed a) Hj) as (h & Hh & <- & Hx). right. cbn.
-    unfold posted_around. destruct (chain_head s (gid h)) as [rest ->]. cbn. unfold posted_of. rewrite (find_group_named s h Ap Hh).
-    apply orb_true_iff; left. apply existsb_exists. exists (Performed a). split; [exact Hx|apply act_eqb_refl].
+    unfold posted_here, posted_of. rewrite (find_group_named s h Ap Hh).
+    apply existsb_exists. exists (Performed a). split; [exact Hx|apply act_eqb_refl].
 Qed.
 End Covering.

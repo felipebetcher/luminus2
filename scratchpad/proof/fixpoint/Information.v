@@ -180,7 +180,7 @@ Definition covered (s : state) (i : item) : Prop :=
   (* a hole made and an action posted, by the view: what is made or posted
      around a group, a step inside it does not make or post again *)
   | IMade g x => made_around s g x = true
-  | IPosted g (Performed a) => posted_around s g (Performed a) = true
+  | IPosted g (Performed a) => posted_here s g (Performed a) = true
   | IStepped _ => True
   | ITask t => holds_task s t
   | _ => In i (items_of s)

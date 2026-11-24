@@ -14,8 +14,6 @@ Definition closed_head_of (s0 : state) : Prop := closed L s0 is_head_of.
 Definition rises_head_of : Prop := rises L is_head_of.
 Theorem sound_head_of_holds : sound_head_of.
 Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. exact (head_of_beside L s i t s' A Hp HA TA Hs). Qed.
-Theorem grows_head_of_holds : ends_grow L -> wf_clash_free L -> grows_head_of.
-Proof. apply head_of_grows. Qed.
 Theorem rises_head_of_given_holds : rises_given L is_head_of.
 Proof.
   intros I J t s' Hl (x & k & Hp) Hcov Hf Hun WI WJ Hq Hone Hs.
@@ -39,6 +37,6 @@ Proof.
     fold (class_values L SJ g x) in O. unfold class_head, the_head. rewrite heads_in_fold in O |- *.
     pose proof (fold_heads_some L _ [] v h' ps Hv S) as N.
     destruct (fold_left (head_step L) (class_values L SJ g x) []) as [|p [|q rest]]; [contradiction|eauto|cbn in O; inversion O; inversion H0]. }
-  destruct E as ([h2 n2] & E). rewrite E. cbn zeta. destruct (same_class SJ g (of_hole L x) (imitation L x h2 n2)); eexists; reflexivity.
+  destruct E as ([h2 n2] & E). rewrite E. cbn zeta. destruct (stack t) as [|[] ?]; eexists; reflexivity.
 Qed.
 End HeadOf.

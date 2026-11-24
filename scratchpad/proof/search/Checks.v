@@ -160,8 +160,7 @@ Definition holds_task_b (s : state) (t : task) : bool :=
                              ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a'))
                          | None => false
                          end) (tasks s)
-  | None => existsb (task_alike_b t) (tasks s) ||
-            match stack t with ActionOf a :: _ => posted_above s (group_of t) a | _ => false end
+  | None => existsb (task_alike_b t) (tasks s)
   end.
 
 (* `covered`; [covered_b s] reads the items of [s] once. *)
@@ -182,7 +181,7 @@ Definition covered_b (s : state) : item -> bool :=
                    end
   | IPosted _ (Equated _ _) => true
   | IMade g x => made_around s g x
-  | IPosted g (Performed a) => posted_around s g (Performed a)
+  | IPosted g (Performed a) => posted_here s g (Performed a)
   | IStepped _ => true
   | ITask t => holds_task_b s t
   | _ => member i its
@@ -279,7 +278,9 @@ Definition group_alike_b (h k : group) : bool :=
   forallb (fun f => option_same told_alike_b (assoc fact_eqb (facts h) f) (assoc fact_eqb (facts k) f))
           (map fst (facts h ++ facts k)) &&
   same_list (kept_makers h) (kept_makers k) && same (main h) (main k) && same_path (ends h) (ends k) &&
-  same_list (frozen h) (frozen k) && same_list (heads_read h) (heads_read k).
+  same_list (frozen h) (frozen k) && same_list (heads_read h) (heads_read k) &&
+  same_list (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
+            (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted k)).
 Definition group_alike_top_b (h k : group) : bool :=
   match main h with
   | Some Failed => same_path (gid h) (gid k) && same_path (up h) (up k) && same (kind_of_group h) (kind_of_group k) &&
@@ -299,21 +300,18 @@ Definition kept_alike_b (s1 s2 : state) g : bool :=
   forallb (fun e => kept_in_b s2 g (what_of (fst e)) (snd e) None &&
                     forallb (fun u => kept_in_b s2 g (what_of (fst e)) (snd e) (Some u)) (from_of (fst e))) (kept_here s1 g).
 (* `views_alike` of [g]: over the values the two stores name (a value
-   neither names is its own class in both), the holes they decide, the
-   holes made and the actions posted on the two chains. *)
+   neither names is its own class in both), the holes they decide and the
+   holes made on the two chains. *)
 Definition views_alike_b (s1 s2 : state) (g : list nat) : bool :=
   let eqs := store_at s1 g ++ store_at s2 g in
   let vs := flat_map (fun e => [one e; other e]) eqs in
   let decided := flat_map (fun e => match decided_side L e with Some (x, _) => [x] | None => [] end) (filter by_rule eqs) in
   let made_holes := flat_map (made_of s1) (chain s1 g) ++ flat_map (made_of s2) (chain s2 g) in
-  let acts := flat_map (fun a => match a with Performed x => [x] | Equated _ _ => [] end)
-                       (flat_map (posted_of s1) (chain s1 g) ++ flat_map (posted_of s2) (chain s2 g)) in
   forallb (fun v => same_values (class_of s1 g v) (class_of s2 g v)) vs &&
   forallb (fun v => same_list (subject_sources L s1 g (OfValue v)) (subject_sources L s2 g (OfValue v))) vs &&
   kept_alike_b s1 s2 g && kept_alike_b s2 s1 g &&
   forallb (fun x => option_same value_eqb (decision_of L s1 g x) (decision_of L s2 g x)) decided &&
-  forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x)) made_holes &&
-  forallb (fun a => Bool.eqb (posted_around s1 g (Performed a)) (posted_around s2 g (Performed a))) acts.
+  forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x)) made_holes.
 
 (* `aside_alike`, by the trials set aside one in another, every one of
    them. *)

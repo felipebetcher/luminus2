@@ -181,3 +181,15 @@ A revision removes the entries it resolves.
     keeps a held tell in the layer for where it came from, refused a
     frame the run keeps. An equation whose sides are one around is
     entailed (`script_of`).
+25. **A task held by what it is for, which a step read as a task.**
+    `alike` holds an action's run where the action is posted around its
+    group, and an equation task by the two classes it joins; a group's
+    own step, stability and the stuck refusal read tasks one by one
+    (A7, A5, E2). A post inside a group skipped its run where a group
+    around had posted the action first, but not the other way, so which
+    runs exist followed the order. A group runs what its own layer posts,
+    an action or an equation (`posted_here`), and `alike` compares the
+    actions each layer posted. An equation's run keeps in its frame what
+    it would write, tells, holes made and heads read, until it accepts
+    (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
+    matches its step by a run of the other state.
