@@ -646,18 +646,16 @@ class, equated with its hole; the faults `TwoHeads` and
 | `require(question, answer)` | any rule | nothing; another answer is a conflict |
 | `at_least(fact, value)` | any rule | once the fact holds at least the value |
 | `final_value(fact)` | any rule | the fact's value once it is final |
-| `head(hole)` | any rule | the hole's imitation, once its class holds a head |
-| `stable(body)`, and `peek(hole)` inside it | an action | what the body read of holes told; it runs again, in place, once a hole it found open is filled |
+| `head(hole)` | any rule | the hole's imitation, once its class holds a head; until then it waits in place |
 | `bound(decided)` | any rule | what its rule decided, once it has |
 | `description(hole)` | any rule | what its maker said; never changes |
 | `settled_value(acting, hole)` | an action, at a barrier | the imitation read through; none where nothing gives it one |
 | `whole_value(acting, fact)` | an action, at a barrier | the fact frozen |
 
-`lead`, `every_value`, `Absence` and `ReadsAbsence` go, and
-`as_they_are` and `any_filled` live only inside `stable`. `every_value`
-has no user. The others serve the unifier alone (one site each in
-`unify.rs`, `Absence` in its six signatures, `lead` in four sites and
-the checker's reader).
+`lead`, `every_value`, `Absence`, `ReadsAbsence`, `as_they_are` and
+`any_filled` go. `every_value` has no user. The others serve the unifier
+alone (one site each in `unify.rs`, `Absence` in its six signatures,
+`lead` in four sites and the checker's reader).
 
 ### The unifier reads no absence
 
@@ -683,16 +681,22 @@ each part (the prototype, `scratchpad/engine-prototype/README.md`).
 **Design.** Two changes, measured together by the prototype
 (`origin/explore/engine-prototype`, `unify::WAITING = Blocked` with
 `luminus_checker::LETS`):
-- **A read answers stable or blocked.** `stable(body)` brackets a
-  reading, as `attempt` brackets a trial. Inside it, `peek(hole)` gives
-  the hole's imitation where its class has a head, and `Blocked` where
-  it has none. The body answers only from what it peeked told; where it
-  peeked a hole open it gives back `Blocked`, and the bracket waits on
-  any of the holes it found open (`any_filled`) and runs the body again,
-  in place. A body that peeked a hole open and answers anyway ends the
-  run at the fault of the rules (`Fault::AnsweredBlocked`). A pair is
-  taken apart first, so each stuck part waits on its own holes alone,
-  and goes on where it waited, as Agda's `UnblockOnAny` does.
+- **A read of a hole waits in place.** Where the pair as it stands
+  tells nothing, the unifier reads the holes it needs by `head`, one at
+  a time: `head(hole)` gives the hole's imitation where its class has a
+  head, and where it has none the rule waits there and goes on from
+  there once it has. A pair is taken apart first, so each stuck part is
+  a rule of its own and waits on its own holes alone. The prototype
+  measured this as `stable(body)` with `peek` (`Waiting::Blocked`): a
+  body that peeks holes, gives back `Blocked` where it found one open,
+  and runs again once any of them is filled. Waiting in place on the
+  first open hole answers the same: a body that may not answer after an
+  open peek answers nothing while the first hole it found open stays
+  open, so a wake on any other hole runs it again only to block again
+  (`no_answer_while_the_first_is_open` and
+  `waiting_on_the_first_is_enough`, `../proof/Necessity.v`). It also
+  needs no bracket, runs no reading twice, and leaves no fault to check:
+  an answer after an open peek cannot be written.
 - **A binding is a variable with its definition beside it** (form C).
   A scope after `x = e;` or `p: P = _;` keeps `x` and `p` as variables,
   and what the binding gives each is a definition beside it, which a
@@ -743,13 +747,13 @@ orders for all):
   instructions, but 104 more definitions refused, `left_out` blocked on
   a hole no tell reaches.
 
-**Machine.v.** `AsItIs` and `AnyFilled` stay as the machine's roles; the
-Rust lets a rule reach `AsItIs` only through `stable`, whose body goes on
-from an open hole only by `AnyFilled` and a reading again.
+**Engine.v.** `HeadOf` is `head`: it answers the hole's own imitation at
+its class's head, or waits in place. `AsItIs`, `AnyFilled` and `Each`
+are not in the model.
 
 The two reads of `Lead::told_first` (`unify.rs`, `type_told` and
 `pruned`) read a hole's type as a term, to rename it under the scope a
-solution or a prune keeps. They read it through `stable` instead, part
+solution or a prune keeps. They read it through `head` instead, part
 by part, as the renamer reads any value: a part that is a hole is a
 mention, pruned where its occurrence is rigid and waited on where it is
 not. Where the type told first was `List(x)` with `x` out of the scope,
@@ -787,7 +791,7 @@ places outside conversion where a "no" changes the outcome; each reads
 | an identity shortcut: "no" goes on to compare | 3 | conversion's private shortcut |
 | writes the hole as a mention | 5 | the walk that never sees a hole |
 | the same branch, told or not, by an invariant | 5 | the weak head, which never shows a hole there |
-| the unifier solves the hole or hands the pair on | 9 | tells as it stands; goes on through `stable` |
+| the unifier solves the hole or hands the pair on | 9 | tells as it stands; goes on through `head` |
 | decided outside that protocol | 3 | below |
 
 Of the 40, 22 are in `rename.rs`, 3 in `convert.rs`, 7 in
@@ -801,7 +805,7 @@ The three that decide outside the protocol:
   from the scope alone and reads no hole: the prototype blocked on none.
 - **`scope_kept`** (`rename.rs`, 3,301): a value of the scope that is no
   variable as it stands is taken as bound. It waits where a value is no
-  variable, inside `stable`.
+  variable, by `head`.
 - **`Parts::answer`** (`actions.rs`, 958): a type that is a `Sort` as it
   stands makes the answer's acting erased. Waiting there would make a
   typing wait on its own type hole. Whether the answer is erased is read
@@ -816,12 +820,12 @@ a hole only deeper) costs what it costs now. A read through a told hole
 root and one lookup of the hole and head. Of the checker's 920,619 reads
 by head, 237,269 meet a class of values that wait, and wait by
 threshold as today; 17,006 meet a class of `Other` values alone and wait
-for a barrier (section 2). The unifier with `stable` and form C runs the
-library in 1.019 of the base's steps.
+for a barrier (section 2). The prototype's unifier with stable
+or blocked and form C runs the library in 1.019 of the base's steps; waiting in place on one hole
+runs no reading twice.
 
-**Machine.v.** The role `Each` goes; `AsItIs` and `AnyFilled` stay, which
-the Rust reaches only through `stable`. `Final` of a hole reads its
-imitation.
+**Engine.v.** `HeadOf` reads a hole's imitation; no other read of a
+hole is in the model.
 
 ## 4. Order
 
@@ -1124,7 +1128,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 |---|---|---|---|
 | `lead` | 1 | 4 | `head` (C `waiting.rs`); E: `block.rs` reads the stuck hole, which the engine now reports; `unify.rs` 3, gone with the copy |
 | `Lead::told_first` | 0 | 2 | gone: a hole is solved by a mention, never a copy |
-| `as_they_are`, `any_filled` | 0 | 1, 1 | inside `stable`; the unifier's reading is a `stable` body with `peek` (the prototype's `Waiting::Blocked`) |
+| `as_they_are`, `any_filled` | 0 | 1, 1 | gone: the unifier reads each hole it needs by `head`, which waits in place |
 | `Absence` parameters | 0 | 6 | `Acting` |
 | `.perform_reading_absence` | 0 | 2 | `.perform` |
 | `attempt_in` | 0 | 2 | `attempt`; the error from the explanation |
@@ -1217,21 +1221,25 @@ read of absence (section 3), and the cost of the order by structure
 
 The rest is certain and needs no prototype.
 
-## What changes in Machine.v
+## The model
 
-| Change | Piece | Who |
+`../proof/Engine.v` is the one model of this design: the relation the
+theorems are about, the evaluator the search runs, and the reference the
+Rust follows. It replaces `Design.v` and `Machine.v`.
+
+| What | Piece | In Engine.v |
 |---|---|---|
-| the imitation in the tell, parts named by `(hole, head, place)` | 2 | the type-holes session, in progress |
-| the value taken apart against the imitation in the tell, atomically, down through rigid heads; only a pair not rigid an equation, as a task | 2 | the type-holes session, in progress |
-| a class equated through its imitation alone | 2 | with it |
-| the parts made in every group that made the hole | 2 | new |
-| `TwoHeads`, `OneHoleTwoUnknowns` | 2 | new |
-| `shape` with `Other` and `Waits`; a value that waits equated with its hole | 2 | new |
-| `Each` removed; `AsItIs` and `AnyFilled` kept, reached only through `stable` | 3 | new |
-| the puts, the views and `Contribution` removed | 1 | open question 1 |
-| `run_at` places choices and spaces only | 4 | new |
-| the stuck spaces at the least place refused at once | 6 | new |
-| the explanation mode and its theorem | 7 | new, the largest |
+| the imitation in the tell, parts named by `(hole, head, index)` | 2 | `told_value`, `imitation`, `Part` |
+| the value taken apart against the imitation in the tell, atomically, down through heads; only a pair it cannot take apart an equation, as a task | 2 | `meet_one`, `equation_task` |
+| a class met through its imitation alone | 2 | `meet_classes` |
+| the parts made in every group that made the hole | 2 | `make_parts` |
+| `TwoHeads`, `OneHoleTwoUnknowns` | 2 | `fault_now`, `met_conflict` |
+| `shape` with `Other` and `Waits`; a value that waits equated with its hole | 2 | `shape`, `told_value` |
+| `head` waits in place; no `AsItIs`, `AnyFilled` or `Each` | 3 | `HeadOf`, `read` |
+| no puts, views or `Contribution` | 1 | `prog` |
+| places for choices and groups only | 4 | `place_of_action`, `opened_at` |
+| the stuck groups at the least place refused at once | 6 | `refuse_stuck` |
+| the explanation mode | 7 | `Explaining`, `met_conflict`; its theorems are stated in `EngineStatements.v` |
 
 ## Open questions
 
