@@ -778,6 +778,13 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (made 0 [] (fun x -> Attempt (tell x nat (tell x bool (retn 0)), fun r -> Ret r))))], Refuses;
   "EX6. block 0's try tells fact 5, told once, 1 and 2, then reads fact 8 whole and tells fact 5 = 3: refused",
   [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (whole_value 8 (fun _ -> tell_fact 5 (atom 3) (retn 0)))))))], Refuses;
+  "EX7. block 0 makes ?a and ?b and tells ?a = ?b, then tells it again in a frame that answers 1, and answers what the frame comes to: 1",
+  [ (10, fixed (giving 2 [] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+       tell a b (Attempt (tell a b (retn 1), fun r -> Ret r)))))], Answers 1;
+  "SC1. block 0 makes ?a and ?b; an action tells ?a = ?b beside a frame that tells it too and answers 1, else 2: 1",
+  [ (10, fixed (giving 2 [ 60 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+       attempt (tell a b (retn 1)) ret (fun _ -> retn 2))));
+    (60, eq (fun a b _ -> tell a b))], Answers 1;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
