@@ -851,6 +851,9 @@ pub struct Measure {
     /// Where given, only a block with a statement of this name is
     /// measured.
     pub definition: Option<String>,
+    /// What the process holds of the heap, read for what each block
+    /// held at most (`measure_lines`).
+    pub heap: &'static crate::Heap,
 }
 
 /// Appends the lines of the measure of the elaborator's core to the file
@@ -875,12 +878,15 @@ fn measured(measure: &Measure, lines: &str) {
 /// place of its fault); what the core says; whether the checker admits
 /// the block the core froze; where both stand, whether the terms frozen by
 /// the two are the same; and in an order drawn, whether its terms are
-/// those of the engine's order.
+/// those of the engine's order; and the most bytes live at once while the
+/// block was checked and measured, in every order, beyond those live
+/// before it (`Heap::start`), the same on each line of the block.
 fn measure_lines(
     file: &str,
     statement: &dyn Fn(u32) -> (String, u32),
     today: &dyn Fn(u32) -> Option<String>,
     measured: &[luminus_elaboration::Measured],
+    held: usize,
 ) -> String {
     use luminus_elaboration::CoreSaid;
     let flat = |text: &str| text.replace(['\t', '\n'], " ");
@@ -913,7 +919,7 @@ fn measure_lines(
             Some(Err(why)) => format!("no {}", flat(why)),
         };
         lines.push_str(&format!(
-            "{file}\t{begins}\t{name}\torder: {order}\tsteps: {}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {}\tengine's order: {}\n",
+            "{file}\t{begins}\t{name}\torder: {order}\tsteps: {}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {}\tengine's order: {}\theld: {held}\n",
             line.steps,
             compared(&line.parts),
             compared(&line.against_engine),
@@ -944,6 +950,7 @@ fn check_file(
     let mut region = Region::new();
     let mut kernel = kernel.beside();
     for block in blocks(&statements) {
+        let stretch = measure.map(|measure| measure.heap.start());
         let (elaborated, used) = elaborate(
             &statements,
             &block,
@@ -1002,11 +1009,12 @@ fn check_file(
                 elaborated.block.as_ref(),
                 &measure.seeds,
             );
+            let held = stretch.map_or(0, crate::Stretch::end);
             let statement = |index: u32| {
                 let statement = statements[index as usize];
                 (named(index).0, statement.node_bytes(statement.root()).start)
             };
-            let lines = measure_lines(sources.path(file), &statement, &today, &core);
+            let lines = measure_lines(sources.path(file), &statement, &today, &core, held);
             measured(measure, &lines);
         }
         if !elaborated.whole {

@@ -32,12 +32,12 @@ pub(crate) fn check_by_type<'w, 'b>(
     let expected = asked.expected.expect("a question to check names a type");
     let mut parts = Parts::default();
     let found = {
-        let answered = ask(world.infer(Asked {
+        let part_question = world.infer(Asked {
             expected: None,
             ..asked
-        }))
-        .await?;
-        parts.part(answered)
+        });
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let found_type = found.type_(world);
     require(

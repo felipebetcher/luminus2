@@ -3517,6 +3517,10 @@ fn global_state_is_told_by_its_name() {
 /// (`Filled`).
 const UNSAFE_CODE: &[(&str, &str)] = &[
     (
+        "luminus_cli/tests/measure/counting.rs",
+        "the allocator of the test binary, the system's with a count of the bytes it holds",
+    ),
+    (
         "luminus_structures/src/shareable.rs",
         "the stores and memos rules share, and the auto trait that keeps out the rest",
     ),

@@ -300,7 +300,6 @@ impl World<'_> {
             expected: None,
             member,
             clock: under.clock,
-            standing: crate::world::Standing::Erased,
             whole: None,
         }
     }
@@ -503,7 +502,7 @@ mod tests {
     use crate::values::FunctionKind;
     use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
     use crate::waiting::passed;
-    use crate::world::{Asked, Clock, Context, Standing};
+    use crate::world::{Asked, Clock, Context};
 
     fn binder(type_: Term) -> Binder {
         Binder {
@@ -838,7 +837,6 @@ mod tests {
             expected: None,
             member,
             clock: Clock::FINISHED,
-            standing: Standing::Erased,
             whole: None,
         }
     }

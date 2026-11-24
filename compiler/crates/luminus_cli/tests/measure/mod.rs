@@ -15,6 +15,11 @@
 //! beside the engine's, none where it is not given; `definition=NAME`,
 //! only the blocks that hold a statement of that name. The net fails only
 //! where a program cannot be read or the compiler panics.
+//!
+//! Once every unit is measured, the net appends `# heap BYTES` to the
+//! file: the most bytes the process held at once on the heap, as the
+//! program asked for them (`counting.rs`). On one thread it is the same
+//! in every run of the same sources.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -24,6 +29,8 @@ use luminus_kernel::Limits;
 use luminus_structures::Map;
 
 use crate::runner::{self, Program, caught, on_large_stack};
+
+mod counting;
 
 /// The library, as a filter of this net names it.
 const LIBRARY: &str = "library";
@@ -60,6 +67,7 @@ pub fn take(arguments: &mut Vec<String>) -> Result<Option<Measure>, String> {
             lines,
             seeds,
             definition,
+            heap: &counting::HEAP,
         })),
         None if seeds.is_empty() && definition.is_none() => Ok(None),
         None => Err(
@@ -99,7 +107,16 @@ pub fn run(filters: &[String], measure: &Measure) -> ExitCode {
                 .err()
         })
     });
-    let mut passed = true;
+    let held = format!("# heap {}\n", counting::HEAP.most());
+    let written = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&measure.lines)
+        .and_then(|mut out| std::io::Write::write_all(&mut out, held.as_bytes()));
+    let mut passed = written.is_ok();
+    if let Err(error) = written {
+        eprintln!("the heap of the measure is not written: {error}");
+    }
     for ((name, _), how) in units.iter().zip(failed) {
         if let Some(how) = how {
             passed = false;

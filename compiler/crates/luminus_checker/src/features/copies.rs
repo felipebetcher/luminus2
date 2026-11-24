@@ -187,7 +187,6 @@ impl Reading {
             expected: None,
             member: self.member,
             clock: self.clock,
-            standing: Standing::Runs,
             whole: None,
         }
     }

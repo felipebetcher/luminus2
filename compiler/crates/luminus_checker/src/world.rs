@@ -17,7 +17,7 @@ use crate::computation::Rules;
 use crate::features::actions::{Acting, Reason};
 use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
-use crate::features::uses::{Path, PathNode, Usage, Uses, UsesNode};
+use crate::features::uses::{Path, PathNode, Usage, UsesNode};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Spine, Store,
     Value,
@@ -76,6 +76,19 @@ pub struct World<'b> {
     pub(crate) solutions: Interned<crate::holes::Solution>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
     pub(crate) typed: Interned<TypedNode>,
+    /// What each answer of typing placed and told (`features/answers.rs`,
+    /// `Log`), each event and placement by its shape, the binders it bound
+    /// together, and the order a join point goes down by.
+    pub(crate) logs: Interned<Box<[crate::features::answers::Step]>>,
+    /// What each count asks of (`questions.rs`, `Count`).
+    pub(crate) counts: Interned<crate::questions::CountAsked>,
+    pub(crate) events: Interned<crate::features::answers::Event>,
+    pub(crate) placements: Interned<crate::features::answers::Stands>,
+    pub(crate) binders: Interned<Box<[crate::features::answers::Binder]>>,
+    pub(crate) orders: Interned<Box<[u32]>>,
+    /// The variables an answer of typing mentions (`features/uses.rs`,
+    /// `Mentions`).
+    pub(crate) mentions: Interned<Box<[crate::features::uses::Mention]>>,
     /// The members a block's ends are asked over (`features/block.rs`).
     pub(crate) stood: Interned<Box<[Member]>>,
     /// The members with the declarations their questions check
@@ -310,6 +323,13 @@ impl<'b> World<'b> {
             solutions: Interned::new(),
             scopes: Interned::new(),
             typed: Interned::new(),
+            logs: Interned::new(),
+            counts: Interned::new(),
+            events: Interned::new(),
+            placements: Interned::new(),
+            binders: Interned::new(),
+            orders: Interned::new(),
+            mentions: Interned::new(),
             stood: Interned::new(),
             declarings: Interned::new(),
             elaborations: Interned::new(),
@@ -912,10 +932,6 @@ impl Asked {
     pub fn member(&self) -> Member {
         self.member
     }
-    /// Where the term stands.
-    pub fn standing(&self) -> Standing {
-        self.standing
-    }
     /// The same question of `term`, in `source`: a term that stands where
     /// this one does, so it is the member's whole body where this one is.
     pub fn of_term(self, term: Term, source: crate::values::Source) -> Asked {
@@ -986,7 +1002,9 @@ impl Clock {
 
 /// Where a term stands: where its code runs, where it is tracked (the
 /// body of a tracked function, whose binders are held as the fields of
-/// a value held `tracked`), or where nothing is counted.
+/// a value held `tracked`), or where nothing is counted. It is no part of
+/// a question of typing: its count is asked at it (`questions.rs`,
+/// `Count`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Standing {
     Runs,
@@ -1006,9 +1024,6 @@ pub struct Asked {
     /// The member whose terms it reads, which a fault names.
     pub(crate) member: Member,
     pub(crate) clock: Clock,
-    /// Where it stands, which says what is counted in it
-    /// (`features/uses.rs`).
-    pub(crate) standing: Standing,
     /// The member's whole term, where the question is asked inside it, and
     /// what it is: a property of where it is asked, which the rule of the
     /// member gives and every part keeps, so no rule reads the member's own
@@ -1037,12 +1052,15 @@ pub(crate) enum WholeIs {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Typed(pub(crate) Handle<TypedNode>);
 
-/// The type, and the share of each analysis (`features/answers.rs`).
+/// The type, the share of each analysis of a typing, and what the count
+/// of uses replays (`features/answers.rs`).
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct TypedNode {
     pub(crate) type_: Value,
-    /// What it used, and what flows out of it (`features/uses.rs`).
-    pub(crate) uses: Uses,
+    /// The variables it mentions outside a type (`features/uses.rs`).
+    pub(crate) mentions: crate::features::uses::Mentions,
+    /// What its rule placed and told, which its count replays.
+    pub(crate) log: crate::features::answers::Log,
     /// What it reaches of the cycles of calls around it, and what its
     /// value holds that may not end (`features/termination/`).
     pub(crate) ends: Ends,

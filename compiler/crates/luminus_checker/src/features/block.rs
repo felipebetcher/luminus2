@@ -487,7 +487,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
         if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await?
-            && body.standing == Standing::Erased
+            && body_standing(body, world).await? == Standing::Erased
         {
             let whole = Asked {
                 clock: Clock::whole(ends),
@@ -505,7 +505,10 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
         if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await? {
-            let typed = ask(world.check(body)).await?;
+            let question = world.check(body);
+            let typed = ask(question).await?;
+            let standing = body_standing(body, world).await?;
+            ask(world.count(question.into(), typed, standing)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
     }
@@ -650,7 +653,6 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
         expected: None,
         member,
         clock,
-        standing: Standing::Erased,
         whole: None,
     }
 }
@@ -686,8 +688,9 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
     // A declared type is erased: it stands as a part of no rule.
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(type_)).await?;
-        parts.part(answered)
+        let part_question = world.infer(type_);
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_type = typed.type_(world);
     place(type_, (parts, typed, Stands::Erased), world).await?;
@@ -741,24 +744,31 @@ fn body_asked<'w, 'b>(
         .map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, (body, source), clock).whole_body();
     body_asked.expected = Some(type_value);
-    // The checker computes the value of a definition of a `free` type
-    // that is no function: nothing is counted in it (`uses.rs`).
-    let computed = match world.source(source).form(body) {
-        luminus_terms::Form::Function { .. } => false,
-        _ => {
-            let hold = hold_of(
-                body_asked,
-                (type_value, Context::EMPTY, None, Standing::Runs),
-                world,
-            )
-            .await?;
-            hold == Hold::Free
-        }
-    };
-    if !computed {
-        body_asked.standing = Standing::Runs;
-    }
     Ok(Some(body_asked))
+}
+
+/// Where the body `body` asks of stands: the checker computes the value of
+/// a definition of a `free` type that is no function, and nothing is
+/// counted in it (`uses.rs`); any other runs. What the body is reads
+/// through a hole the elaborator wrote it as, filled once the body is
+/// typed.
+#[waits]
+fn body_standing<'w, 'b>(body: Asked, world: &'w World<'b>) -> Result<Standing, Refusal> {
+    let here = Here::new(world, body).in_run(region().await);
+    let form = here
+        .reader()
+        .form_through(body.source, body.term)
+        .await
+        .map_err(|wrong| world.member_fault(body.member, wrong))?;
+    if let luminus_terms::Form::Function { .. } = form {
+        return Ok(Standing::Runs);
+    }
+    let type_ = body.expected.ok_or_else(|| here.refuse(Wrong::Malformed))?;
+    let held = (type_, Context::EMPTY, None, Standing::Runs);
+    match hold_of(body, held, world).await? {
+        Hold::Free => Ok(Standing::Erased),
+        _ => Ok(Standing::Runs),
+    }
 }
 
 #[waits]
@@ -772,7 +782,11 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
     let Some(body_asked) = body_asked(member, (declaration, source), clock, world).await? else {
         return Ok(());
     };
-    let body_typed = ask(world.check(body_asked)).await?;
+    let body_question = world.check(body_asked);
+    let body_typed = ask(body_question).await?;
+    // What the body uses, counted where it stands, once it is typed.
+    let standing = body_standing(body_asked, world).await?;
+    ask(world.count(body_question.into(), body_typed, standing)).await?;
     let body = body_asked.term;
     let type_ = declaration.type_();
     let written = world

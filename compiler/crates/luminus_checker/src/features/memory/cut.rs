@@ -86,16 +86,18 @@ pub(crate) fn infer_cut<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result
     };
     let refuse = move |wrong| here.refuse(wrong);
     let mut parts = Parts::default();
-    let typed = ask(world.infer(here.erased(pieces, asked.context))).await?;
-    let typed = parts.part(typed);
+    let part_question = world.infer(here.part(pieces, asked.context, None));
+    let typed = ask(part_question).await?;
+    let typed = parts.part(part_question, typed);
     let pieces_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let (_, stated) = here
         .type_written(pieces_type, (asked.context, pieces))
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let access_typed = ask(world.infer(here.part(access, asked.context, None))).await?;
-    let access_typed = parts.part(access_typed);
+    let part_question = world.infer(here.part(access, asked.context, None));
+    let access_typed = ask(part_question).await?;
+    let access_typed = parts.part(part_question, access_typed);
     let access_type = access_typed.type_(world);
     let reader = here.reader();
     let (accessed, whole, value) = access_read(here, access_type).await?;
@@ -137,7 +139,7 @@ pub(crate) fn infer_cut<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result
     };
     fits_each(asked, needed, world).await?;
     let parts = event(asked, (parts, Event::Moves), world).await?;
-    let taken = Stands::Taken(At::item(asked, stated));
+    let taken = Stands::Taken(At::item(stated));
     let parts = place(asked, (parts, access_typed, taken), world).await?;
     answer(asked, (parts, stated), world).await
 }
@@ -229,8 +231,9 @@ pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let refuse = move |wrong| here.refuse(wrong);
     let context = asked.context;
     let mut parts = Parts::default();
-    let typed = ask(world.infer(here.erased(type_, context))).await?;
-    let typed = parts.part(typed);
+    let part_question = world.infer(here.part(type_, context, None));
+    let typed = ask(part_question).await?;
+    let typed = parts.part(part_question, typed);
     let access_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let _reader = here.reader();
@@ -242,8 +245,9 @@ pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
             expected: access,
         })
     };
-    let shell_typed = ask(world.infer(here.part(shell, context, None))).await?;
-    let shell_typed = parts.part(shell_typed);
+    let part_question = world.infer(here.part(shell, context, None));
+    let shell_typed = ask(part_question).await?;
+    let shell_typed = parts.part(part_question, shell_typed);
     let shell_type = shell_typed.type_(world);
     let (shell_read, whole, value) = shell_read(here, shell_type, (access, content, part)).await?;
     let [cell, address, held, shell_part, taken, _] = shell_read;
@@ -284,14 +288,15 @@ pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
         Array::of(known, world)
     };
     fits_each(asked, Array::of(needed, world), world).await?;
-    let taken = Stands::Taken(At::item(asked, access));
+    let taken = Stands::Taken(At::item(access));
     parts = place(asked, (parts, shell_typed, taken), world).await?;
     parts = event(asked, (parts, Event::Moves), world).await?;
     for position in indices(0..derived.len()) {
         let expected = derived.read(world)[position];
         let term = pieces.get(position);
-        let given = ask(world.infer(here.part(term, context, None))).await?;
-        let given = parts.part(given);
+        let part_question = world.infer(here.part(term, context, None));
+        let given = ask(part_question).await?;
+        let given = parts.part(part_question, given);
         let given_type = given.type_(world);
         let needed = {
             let needed = piece_stands(here, context, given_type, expected, [of, at, part]).await?;

@@ -249,6 +249,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
             typing
                 .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
+                .answer_for::<UnknownForm, _, _, _>(holes::count_hole)
                 .answer(forms::functions::kind_at)
         })
         .feature::<Conversion, _>(|conversion| conversion.perform_reading_absence(unify::unify))
