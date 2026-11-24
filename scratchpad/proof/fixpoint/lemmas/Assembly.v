@@ -1,9 +1,9 @@
-(* The statements of `fixpoint/Assembly.v` and of `ends_from_the_fixed_point`
-   proved, and what they rest on of the engine itself: a run of
-   propagation is a `path`, a state no task steps in is `at_rest`, and a
-   task's place in the list is its index. *)
+(* What the assembly of the fixed point rests on, of the engine itself: a
+   run of propagation is a `path`, a state no task steps in is `at_rest`,
+   and a task's place in the list is its index. With them,
+   `ends_from_the_fixed_point` of Information.v, which is frozen. *)
 From Stdlib Require Import List Arith Lia Relations.
-From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.Assembly.
+From Proof Require Import Engine EngineStatements fixpoint.Information.
 Import ListNotations.
 
 (* ------------------------------------------------------------ indices *)
@@ -77,7 +77,7 @@ End Runs.
 
 (* ------------------------------------------------------------ the end *)
 
-Theorem ends_from_the_fixed_point L : Information.ends_from_the_fixed_point L.
+Theorem ends_from_the_fixed_point_holds L : ends_from_the_fixed_point L.
 Proof.
   intros Hfix s s1 s2 Hl Hr Hm Hp1 Hn1 Hf1 Ho1 Hp2 Hn2 Hf2 Ho2.
   destruct (path_of_propagates L s s1 Hp1) as [H1 Hpath1].
