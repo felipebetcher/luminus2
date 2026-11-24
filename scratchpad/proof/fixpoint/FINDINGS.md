@@ -202,3 +202,35 @@ A revision removes the entries it resolves.
     it would write, tells, holes made and heads read, until it accepts
     (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
     matches its step by a run of the other state.
+26. **A meeting's shares followed the list of groups** (FU2). A tell
+    meets the class in each group inside it that holds more of it, and a
+    group inside saw what a group around it took only where the list
+    named that group first, so which layer kept a copy followed the
+    order the groups were listed in. The meeting walks the groups
+    inside a tell outside-in (`outside_in`). What is told around an open
+    trial's frame reaches the frame as it reaches any group: the frame
+    takes it in, and keeps it whether or not the trial is kept.
+    `frame_untouched` reads the trial's own steps (`trials_step`).
+27. **An equation task held by the classes it joins** (E2). `alike`
+    held an equation task by its two classes being one, so a state whose
+    attempt runs its own equation was alike one where only the frame
+    runs it; accepting writes into the attempt's layer, where the other
+    state writes only around. An equation task is held by a task of its
+    group joining the same two classes (`holds_task_here`, which `alike`
+    reads); `covered` still holds a run that accepted by what it joined
+    (`holds_task`).
+28. **A copy set aside compared in its lists' order** (TB1). `alike`
+    read the state's groups and tasks with their lists as sets, and what
+    a trial set aside with every list in the order told, and a trial
+    copies a group as it stands, so the order a layer was told in reached
+    the comparison. `alike` reads a copy as it reads the state's own
+    (`saved_alike`: `task_alike`, `kept_aside_alike`, `waiter_alike`).
+29. **A copy given back missed what was told around it** (FB1). What is
+    told around an open trial's frame reaches the frame and the groups the
+    trial holds, and a trial given back restored the copy it set aside,
+    which nothing told had reached: a group of it held two values of one
+    head with their parts apart. A group given back is told its own layer
+    again, facts and equations, as a kept layer is told into the group
+    around (`given_back`), so it meets what was told around it. No
+    program before told around an open trial's frame into a class that a
+    group inside the frame held more of.

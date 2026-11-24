@@ -876,21 +876,6 @@ Definition cleared (s : state) g :=
         (verdicts s) (if around then read ++ conflicts s else conflicts s)
         (faulted s) (mode_of s).
 
-(* A group ends refused: cleared, its frame given back what a trial took,
-   a block's verdict written, and the attempt waiting for it resumed. *)
-Definition ended (s : state) g (r : result) :=
-  let s0 := cleared s g in
-  let s1 := match kind_at s g with OfBlock b => with_verdicts s0 ((b, r) :: verdicts s0) | _ => s0 end in
-  let s2 := match find (fun e => same_path (trial_of e) g) (aside s) with
-            | Some (Aside _ (Saved ts gs ws cs xs)) =>
-                State (ts ++ tasks s1) (gs ++ groups s1) (ws ++ awaiting s1) (cs ++ choices s1) (xs ++ aside s1)
-                      (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1)
-            | None => s1
-            end in
-  resume s2 g r None.
-
-Definition drop (s : state) g := ended s g TakenBack.
-
 (* A conflict met in [g] fails the attempt [g] is in: the top of its
    lattice, where nothing in it steps any more and it ends by its own step
    (`own_step`), its waiter answered `TakenBack`. The explanation does the
@@ -1003,6 +988,13 @@ Definition meeting (s : state) g (by_ : teller) (a b : value) : teller :=
    [g] does: a value [c] lacks, which equations of its own on it brought.
    A class is a set, and its list may name a value once for each equation
    that reaches it, so it is read by what it holds, never by its length. *)
+(* The groups of [l], each after every group around it: by the length of
+   its chain, which a well-formed state bounds by its number of groups. A
+   meeting walks the groups inside a tell so, and a group inside sees what
+   the groups around it took: what each layer holds of a meeting follows
+   the nesting of the groups, not the order they are listed in. *)
+Definition outside_in (s : state) (l : list group) : list group :=
+  flat_map (fun d => filter (fun h => Nat.eqb (length (chain s (gid h))) d) l) (seq 0 (S (S (length (groups s))))).
 Definition holds_more (s : state) h (c : list value) (v : value) : bool :=
   existsb (fun u => negb (existsb (value_eqb u) c)) (values_in (class_of s h v)).
 
@@ -1050,7 +1042,7 @@ Fixpoint equate (n : nat) (s : state) g (by0 : teller) (kept_from : option (list
                      let d1 := class_of s (gid h) a in
                      let d2 := class_of s (gid h) b in
                      meet m s' (gid h) (match two with Some x => Teller (told_from by_) (Some x) | None => by_ end) d1 d2
-                   else s') (groups s1) s2
+                   else s') (outside_in s1 (groups s1)) s2
   end
 with meet (n : nat) (s : state) g (by_ : teller) (c1 c2 : list value) {struct n} : state :=
   match n with
@@ -1250,6 +1242,39 @@ Definition join_into (s : state) u g : state + (fact * told) :=
   | inr x => inr x
   | inl s1 => inl (fold_left (fun s' e => kept_equation s' u g e) (layer_equations s g) (kept_marks s1 u g))
   end.
+
+(* A group a trial set aside, given back: its layer emptied, then told
+   into it again, its facts and then its equations, as a kept layer is
+   told into the group around (`join_into`). What was told around the
+   trial's frame while the trial was open meets it so, as it met the
+   groups the trial held; where a fact clashes, the group meets the
+   conflict. *)
+Definition given_back (s : state) (h : group) : state :=
+  let s0 := set_group s (with_equations (with_facts h []) []) in
+  match fold_right (fun e acc => match acc with
+                                 | inr x => inr x
+                                 | inl s' => let '(f, v) := e in match told_in s' (gid h) f v with Some s'' => inl s'' | None => inr (f, v) end
+                                 end) (inl s0) (rev (first_each (facts h))) with
+  | inr (f, w) => clashed s0 (gid h) f (told_by w)
+  | inl s1 => fold_left (fun s' e => kept_equation s' (gid h) (gid h) e) (equations h) s1
+  end.
+
+(* A group ends refused: cleared, its frame given back what a trial took,
+   group by group, outside in (`given_back`), a block's verdict written,
+   and the attempt waiting for it resumed. *)
+Definition ended (s : state) g (r : result) :=
+  let s0 := cleared s g in
+  let s1 := match kind_at s g with OfBlock b => with_verdicts s0 ((b, r) :: verdicts s0) | _ => s0 end in
+  let s2 := match find (fun e => same_path (trial_of e) g) (aside s) with
+            | Some (Aside _ (Saved ts gs ws cs xs)) =>
+                let r0 := State (ts ++ tasks s1) (gs ++ groups s1) (ws ++ awaiting s1) (cs ++ choices s1) (xs ++ aside s1)
+                                (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1) in
+                fold_left given_back (outside_in r0 gs) r0
+            | None => s1
+            end in
+  resume s2 g r None.
+
+Definition drop (s : state) g := ended s g TakenBack.
 
 (* Every group, task, waiter and choice inside [g] moved to [n]. *)
 Definition rehomed (s : state) g n : state :=

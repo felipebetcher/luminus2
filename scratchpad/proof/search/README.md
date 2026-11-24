@@ -50,10 +50,12 @@ by its last digit it rises over the atoms 0 to 9 by the greatest, final
 at 9 (0 to 4), is told once (5 to 7), or is read whole, a set joined by
 the greatest from 0 (8, 9). A block's rule that opens its try as its
 first step answers what the try comes to (`try_`). The programs:
-- F1 to F11: a block's facts told, read at least a value, read final,
+- F1 to F12: a block's facts told, read at least a value, read final,
   read whole and frozen (F7 faults `FedBack`), told twice and three
   times once (a conflict), asked from an attempt inside the try, told of
-  another block (a conflict);
+  another block (a conflict), told beside two tells of one hole in
+  either order, so that two states alike hold the hole's tell in
+  different layers (F12);
 - X1 to X10: two blocks and three. A block reads another's fact once it
   has left; a block's holes and posts end with it, so X1, X6 and X10
   answer `next(3)` whatever another block tells, X4 runs its action in
@@ -85,6 +87,16 @@ first step answers what the try comes to (`try_`). The programs:
   store around does not entail;
 - C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
   two decisions of one hole over parts, in the block and in an attempt;
+- TB1, TB2: a trial given back while its block, or the try around it,
+  posted an action that tells; the barrier opens the trial only once the
+  action has told, so its copy holds every meeting. TB1 sets aside a
+  group whose layer holds four equations (`../fixpoint/FINDINGS.md`,
+  cause 28);
+- FB1: FU2 with a class: while choice 50's trial waits, the try's barrier
+  freezes fact 8, and an action woken by it tells into a frame around the
+  trial's a value an attempt inside the trial's frame holds a head of;
+  the trial, stuck, is given back, and the copy meets what was told
+  (cause 29);
 - HM1: a value `wrap(v)`, which no head takes apart and which the
   language's equation computes to `v`, stands for conversion with
   computation; a class's values in a frame are `wrap(List(List(Nat)))`,
@@ -162,13 +174,24 @@ prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head
-have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
+have one head over one number of parts, and `reached_met`
+(`../necessary/Classes.v`): the same with equation tasks running, and
+every pair posted on a group's chain of one head over as many parts
+having its parts in one class. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
-alike, each step of one against every state the other runs to, and
-counted again per verb of a task's step (`alike_steps_alike_by`,
-../necessary/AlikeSteps.v); it costs
-a comparison per pair of states that keep the same groups and verdicts,
-so run it on one program. It runs each named program again explaining,
+alike, each step of one against every state the other runs to, counted
+again per case of the assembly (`../necessary/AlikeAssembly.v`): the
+verb of a task's step, a group's own step, the barrier's step, the
+fault. It reads `alike` as an equivalence, a class of states each
+compared with the first of its class, and a step as matched where the
+class of its end is among those the other state runs to, so it costs a
+comparison per state and class, not per pair; every named program with
+it, `PAIRS=1 DRAWS=0 ./holes.sh`, takes about 40 seconds.
+`BREAK=alike_steps_alike` takes the first task out of the end of every
+step, which the other state's runs keep, to show it breaks. The AS
+programs set each case beside an equation through a hole it makes, whose
+run partway is alike to the same run further on, so that the case is
+taken from many states alike. It runs each named program again explaining,
 which takes one order (`explaining_step`), and checks on its end
 `roots_order_free`, `explains_every_refusal` (where the run is refused
 `TakenBack`) and `explains_only_refusals`, with
@@ -182,7 +205,10 @@ program has run, running and again explaining, it checks
 program reaches that keeps what the decision read. On every state,
 running and explaining, it checks three invariants a barrier's locality
 rests on: no task in Root, no group of another block inside a group's
-frame, and no group of a block that has left. `explains_only_refusals`
+frame, and no group of a block that has left. On every barrier's
+decision of a running state with no fault, it checks the barrier's case
+of `alike_steps_alike`: the state with every list reversed decides the
+same. `explains_only_refusals`
 is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
@@ -196,8 +222,10 @@ statement with no check fails the run (`UNCHECKED`), so a statement goes
 to a track only once a machine has failed to break it.
 
 **Breaking a check.** `BREAK=name` breaks the check of that name on
-purpose, to show it runs and can fail: for `decision_reads_kept` the
-second decision loses a task inside the barrier, and for each invariant
+purpose, to show it runs and can fail. For `decision_reads_kept` the
+second decision loses a task inside the barrier, and so does the
+reversed decision for `alike_steps_alike (every list reversed) the
+barrier's step`; for each invariant
 the state checked gets a task in Root, a group of block 99 inside a
 block's group, or a verdict for a block that holds a group.
 
@@ -214,23 +242,23 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 66,900 states, and 47,749 pairs of steps checked to
-meet again. Every statement of the set holds on everything it runs on
-but `frame_untouched` and `alike_steps_alike`, which FU2 breaks
-(`../fixpoint/findings/frame_untouched-explanation.md`).
+state is well formed: 78,304 states, and 57,457 pairs of steps checked to
+meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
-`alike_steps_alike` holds on A5 and A7 and breaks on E2
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
-the step of `Ret` that accepts an equation
-(`../fixpoint/findings/alike_steps_alike_ret-tell.md`). The pair check
-compares only states that agree on what `alike` compares exactly, and
-reads the graph the search walked, so E2 takes about 35 seconds. On the E
-programs its `Tell` case holds on 71,280 pairs, and its `Ret` case breaks
-864 of 87,286. `one_head_parts_one` holds with its three
+`alike_steps_alike` holds on A5, A7 and TH1, and on E2 at every kind of
+step but a group's own, which breaks 48 of 486 pairs
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`). On WT3 its
+`Ret` case breaks 324 of 18,213, where the search's language breaks
+`equation_law` (`../fixpoint/findings/equation_law-search.md`); on TB1
+its barrier's case breaks 4 of 106
+(`../fixpoint/findings/alike_steps_alike-aside-classes.md`). Each case's
+count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
+(`../fixpoint/findings/one_head_parts_one-classes.md`). `reached_met`,
+its premise in `../necessary/Classes.v`, holds on every state: 117,520
+checks. The one outside
 the set that does not hold, a group's own step coming undone beside
 another step, ends alike. 600 more random programs (`SEED=11
 DRAWS=600`) do the same.

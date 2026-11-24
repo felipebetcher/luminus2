@@ -103,7 +103,9 @@ kinds:
   and left open.
 
 The counts are the search's checks where the premise is tested, on one
-run of `search/holes.sh`.
+run of `search/holes.sh`; those of `alike_steps_alike`'s cases on one run
+of every named program with `PAIRS=1`, each a pair of reached states and
+a step of the first.
 
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
@@ -117,7 +119,26 @@ run of `search/holes.sh`.
 | `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 173,552 |
 | `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
+| `reached_met` (`necessary/Classes.v`): every view of every state a run reaches is met, its values of one head having their parts in one class, where the view has not failed and the class met no conflict and holds one head over one number of parts; and every pair a meeting posted has its parts in one class | `one_head_parts_one_given_holds` | reached: its case for the tell is proved (`equated_meets`); that every other step keeps it rests on the search | `reached_met`, 117,520: every state, running and explaining, equation tasks running or not |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
+| `alike_steps_alike_by_given is_ret` (`necessary/AlikeAssembly.v`): a step of `Ret` of one of two alike reached states is matched by a run of the other | `alike_steps_alike_from_cases`, so `alike_steps_alike_given` | lemma; false on WT3, where the search's language breaks `equation_law` (`equation_law-search.md`) | `alike_steps_alike (pairs of states reached) Ret`, 190,867, 324 broken (WT3) |
+| the same, of `Tell` | the same | lemma | `... Tell`, 101,958 |
+| the same, of `MakeHole` | the same | lemma | `... MakeHole`, 20,080 |
+| the same, of `HeadOf` | the same | lemma | `... HeadOf`, 9,509 |
+| the same, of `Ask` | the same | lemma; false of a state no run reaches (`alike_steps_alike_ask-waits.md`) | `... Ask`, 5,890 |
+| the same, of `Post` | the same | lemma | `... Post`, 2,616 |
+| the same, of `TellFact` | the same | lemma | `... TellFact`, 1,722 |
+| the same, of `Require` | the same | lemma | `... Require`, 1,602 |
+| the same, of `MakeDecided` | the same | lemma | `... MakeDecided`, 1,440 |
+| the same, of `AtLeast` | the same | lemma | `... AtLeast`, 1,350 |
+| the same, of `Attempt` | the same | lemma | `... Attempt`, 448 |
+| the same, of `Decide` | the same | lemma | `... Decide`, 360 |
+| the same, of `Bound` | the same | lemma | `... Bound`, 270 |
+| the same, of `FinalValue` | the same | lemma | `... FinalValue`, 270 |
+| `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma; false on E2: an attempt keeps in one state and must first run an equation of its own in the other (`alike_steps_alike-kept-marks.md`) | `... a group's own step`, 946,126, 48 broken (E2) |
+| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 549; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 106; both break 4 on TB1, a copy a trial set aside compared in order (`alike_steps_alike-aside-classes.md`) |
+| `alike_steps_alike_fault` (`necessary/AlikeAssembly.v`): the fault | the same | lemma | `... the fault`, 4,050 |
+| `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it
 lands: `alike_steps_alike`; `one_head_parts_one`, stated with its
@@ -200,16 +221,27 @@ state the search reaches, which is where its engine findings came from.
   the other, running. The search merges states by `alike`, so its
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
-  reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`), at a step of
-  `Ret` and at a group's own step. It is proved from its cases, of two
+  reached states (`PAIRS=1`) it holds on A5, A7 and TH1, and on E2 at
+  every kind of step but a group's own
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`); on WT3 a step of
+  `Ret` breaks it, where the search's language breaks `equation_law`
+  (`fixpoint/findings/equation_law-search.md`). It is proved from its cases, of two
   states each reached (`alike_steps_alike_from_cases`,
   `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
   own step, the barrier's step and the fault.
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart
-  or what the store keeps.
+  or what the store keeps. `one_head_parts_one` takes three premises
+  (`one_head_parts_one_given`, `necessary/Classes.v`: the view has not
+  failed, the class met no conflict, its values with a head have one head
+  over one number of parts). It is proved from `reached_met`, open: every
+  view of every state a run reaches is met, its values of one head having
+  their parts in one class, and so is every pair a meeting posted. It
+  holds on 117,520 checks, every state of the search, equation tasks
+  running or not. Its case for the tell, `equated_meets`, is proved: the
+  meeting keeps every view met, and `meeting_depth` lets every meeting it
+  leads to run. What is left is that every other step keeps it.
 
 **What it cannot.** Equal closures held by different equations, which
 reversing does not reach.
@@ -232,15 +264,19 @@ reversing does not reach.
 ## Layer 3, trials
 
 **The set.** `frame_untouched` (`necessary/Trials.v`). Nothing of a
-trial's frame outside it moves while it is open. A failure changes the
-engine: the frame would have to be stopped or copied otherwise. A group
-of the frame is read by what it holds, not by the group around it (FU1).
-FU2 breaks it: a barrier around the open trial decides, and what it wakes
-writes into the frame (`fixpoint/findings/frame_untouched-explanation.md`).
+trial's frame outside it moves by the trial's own steps while it is
+open (`trials_step`). A failure changes the engine: the frame would have
+to be stopped or copied otherwise. What is told around the frame reaches
+it as it reaches any group (FU2), and a barrier further out may open a
+trial around the whole frame (FU1); neither is the trial's step. Its
+proof needs a run invariant (while a trial is open its frame directly
+holds nothing but the trial) and a footprint lemma for every step, so it
+rests on the search (the table of what the set rests on, above).
 
 **Left out.**
 - `trial_given_back_or_kept`: given `frame_untouched`, it is the restore
-  `ended` does by construction from the copy `opened_trial` set aside.
+  `ended` does by construction from the copy `opened_trial` set aside,
+  the frame keeping what was told around it while the trial was open.
 - `trial_ends_alike`: a whole run; the search checks every order.
 - `holds_to_end_kept_last`: it holds by the definition of `own_step`.
 

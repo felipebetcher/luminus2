@@ -652,7 +652,7 @@ Qed.
 
 Lemma holds_task_views s s' t : views_kept s s' -> holds_task s t -> holds_task s' t.
 Proof.
-  intros K H. unfold holds_task in *. pose proof K as (_ & T & _). rewrite T.
+  intros K H. unfold holds_task, holds_task_here in *. pose proof K as (_ & T & _). rewrite T.
   destruct (joined_by t) as [[a b]|].
   - destruct H as [H|(t' & a' & b' & Ht & J & Eg & E)]; [left; now rewrite (same_class_views s s' _ _ _ K)|right].
     exists t', a', b'. repeat rewrite (same_class_views s s' _ _ _ K). auto.

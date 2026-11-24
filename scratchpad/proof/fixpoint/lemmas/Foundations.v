@@ -3,7 +3,7 @@
    two states with the same groups read alike. `equate` adds equation tasks
    in front of the tasks and changes nothing else but the groups;
    `step_ends` changes the groups and, in the explanation, the conflicts. *)
-From Stdlib Require Import List Bool.
+From Stdlib Require Import List Bool Lia.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information.
 Import ListNotations.
 
@@ -41,6 +41,28 @@ Proof. intros H; unfold within; now rewrite (chain_groups _ _ _ H). Qed.
 
 Lemma strictly_groups s1 s2 g a : groups s1 = groups s2 -> strictly s1 g a = strictly s2 g a.
 Proof. intros H; unfold strictly; now rewrite (within_groups _ _ _ _ H). Qed.
+
+Lemma climb_length n s g : length (climb n s g) <= S n.
+Proof.
+  revert g; induction n as [|n IH]; intros g; cbn [climb]; [cbn; lia|].
+  destruct (same_path (up_of s g) g); cbn; [lia|]. specialize (IH (up_of s g)). lia.
+Qed.
+
+(* Every group of the list is walked, and nothing else. *)
+Lemma outside_in_iff s l h : In h (outside_in s l) <-> In h l.
+Proof.
+  unfold outside_in. rewrite in_flat_map. split.
+  - intros (d & _ & Hh). now apply filter_In in Hh.
+  - intros Hh. exists (length (chain s (gid h))). split.
+    + apply in_seq. pose proof (climb_length (length (groups s)) s (gid h)). unfold chain. lia.
+    + apply filter_In. split; [exact Hh|]. apply PeanoNat.Nat.eqb_refl.
+Qed.
+
+Lemma outside_in_groups s1 s2 l : groups s1 = groups s2 -> outside_in s1 l = outside_in s2 l.
+Proof.
+  intros H; unfold outside_in. rewrite H. apply flat_map_ext; intros d. apply filter_ext; intros h.
+  now rewrite (chain_groups _ _ _ H).
+Qed.
 
 Lemma store_at_groups s1 s2 g : groups s1 = groups s2 -> store_at s1 g = store_at s2 g.
 Proof. intros H; unfold store_at; rewrite (chain_groups _ _ _ H). same_groups; reflexivity. Qed.
@@ -262,6 +284,7 @@ Proof.
     pose proof (edit_group_alike s1 s2 g (fun h => with_equations h (e :: equations h)) H) as Hadd.
     fold (add_equation s1 g e) (add_equation s2 g e) in Hadd.
     pose proof (proj1 Hadd) as Hg1.
+    rewrite (outside_in_groups (add_equation s1 g e) (add_equation s2 g e) _ Hg1).
     rewrite Hg1. apply fold_alike; [|exact Hm|].
     + intros h b1 b2 Hb Hbm.
       rewrite (strictly_groups (add_equation s1 g e) (add_equation s2 g e) _ _ Hg1),
@@ -550,7 +573,7 @@ Qed.
 (* A task a state holds, it holds. *)
 Lemma holds_task_in s u : In u (tasks s) -> holds_task s u.
 Proof.
-  intros Hu. unfold holds_task. destruct (joined_by u) as [[a b]|] eqn:J.
+  intros Hu. unfold holds_task, holds_task_here. destruct (joined_by u) as [[a b]|] eqn:J.
   - right. exists u, a, b. split; [exact Hu|]. split; [exact J|]. split; [reflexivity|]. now rewrite !same_class_same.
   - exists u. split; [exact Hu|]. repeat split; intros x Hx; exact Hx.
 Qed.

@@ -208,24 +208,6 @@ Proof.
   - intros e He. cbn in He. apply filter_In in He as [He _]. now left.
 Qed.
 
-Lemma calm_ended s g r : calm s -> calm (ended L s g r).
-Proof.
-  intros C. unfold ended. cbv zeta. apply calm_resume.
-  assert (C1 : calm (match kind_at s g with OfBlock b => with_verdicts (cleared L s g) ((b, r) :: verdicts (cleared L s g)) | _ => cleared L s g end))
-    by (destruct (kind_at s g); apply calm_cleared, C).
-  revert C1. generalize (match kind_at s g with OfBlock b => with_verdicts (cleared L s g) ((b, r) :: verdicts (cleared L s g)) | _ => cleared L s g end).
-  intros s1 C1. destruct (find _ (aside s)) as [[n [ts gs ws cs xs]]|] eqn:E; [|exact C1].
-  pose proof (proj2 (proj2 C) _ (proj1 (find_some _ _ E))) as K.
-  change (saved_keeps_none (Saved ts gs ws cs xs) = true) in K.
-  apply saved_keeps_none_iff in K as [Kg Kx].
-  split; [apply C1|]. split.
-  - intros h Hh. cbn in Hh. apply in_app_or in Hh as [Hh|Hh]; [exact (Kg h Hh)|exact (proj1 (proj2 C1) h Hh)].
-  - intros e He. cbn in He. apply in_app_or in He as [He|He]; [exact (Kx e He)|exact (proj2 (proj2 C1) e He)].
-Qed.
-
-Lemma calm_drop s g : calm s -> calm (drop L s g).
-Proof. apply calm_ended. Qed.
-
 (* ------------------------------------------------------------ keeping a group *)
 
 Lemma calm_kept_equation s u g e : calm s -> calm (kept_equation L s u g e).
@@ -252,6 +234,47 @@ Proof.
   destruct (fold_right _ _ _) as [s'|x]; [|discriminate]. injection E as <-.
   apply calm_fold; [intros; now apply calm_kept_equation|]. now apply calm_kept_marks.
 Qed.
+
+Lemma calm_fold_in {A} (F : state -> A -> state) l a : (forall s x, In x l -> calm s -> calm (F s x)) -> calm a -> calm (fold_left F l a).
+Proof. intros H; revert a; induction l as [|x l IH]; intros a C; [exact C|]. cbn. apply IH; [intros; apply H; [now right|assumption]|apply H; [now left|exact C]]. Qed.
+
+(* A group given back is told its own layer again. *)
+Lemma calm_given_back s h : calm s -> met_here h = [] -> calm (given_back L s h).
+Proof.
+  intros C K. unfold given_back.
+  assert (C0 : calm (set_group s (with_equations (with_facts h []) []))) by (apply calm_set_group; [exact C|exact K]).
+  assert (F : forall l, match fold_right (fun e acc => match acc with
+                                                      | inr x => inr x
+                                                      | inl s' => let '(f, v) := e in match told_in L s' (gid h) f v with Some s'' => inl s'' | None => inr (f, v) end
+                                                      end) (inl (set_group s (with_equations (with_facts h []) []))) l
+                     with inl s' => calm s' | inr _ => True end).
+  { induction l as [|[f v] l IH]; [exact C0|]. cbn. destruct (fold_right _ _ l) as [s'|x]; [|exact I].
+    destruct (told_in L s' (gid h) f v) as [s''|] eqn:T; [exact (calm_told_in s' (gid h) f v s'' IH T)|exact I]. }
+  specialize (F (rev (first_each (facts h)))).
+  destruct (fold_right _ _ _) as [s'|[f w]]; [|now apply calm_clashed].
+  apply calm_fold; [intros; now apply calm_kept_equation|exact F].
+Qed.
+
+Lemma calm_ended s g r : calm s -> calm (ended L s g r).
+Proof.
+  intros C. unfold ended. cbv zeta. apply calm_resume.
+  assert (C1 : calm (match kind_at s g with OfBlock b => with_verdicts (cleared L s g) ((b, r) :: verdicts (cleared L s g)) | _ => cleared L s g end))
+    by (destruct (kind_at s g); apply calm_cleared, C).
+  revert C1. generalize (match kind_at s g with OfBlock b => with_verdicts (cleared L s g) ((b, r) :: verdicts (cleared L s g)) | _ => cleared L s g end).
+  intros s1 C1. destruct (find _ (aside s)) as [[n [ts gs ws cs xs]]|] eqn:E; [|exact C1].
+  pose proof (proj2 (proj2 C) _ (proj1 (find_some _ _ E))) as K.
+  change (saved_keeps_none (Saved ts gs ws cs xs) = true) in K.
+  apply saved_keeps_none_iff in K as [Kg Kx].
+  apply calm_fold_in.
+  - intros s' x Hx C'. apply calm_given_back; [exact C'|]. unfold outside_in in Hx.
+    apply in_flat_map in Hx as (d & _ & Hx). apply filter_In in Hx as [Hx _]. exact (Kg x Hx).
+  - split; [apply C1|]. split.
+    + intros h Hh. cbn in Hh. apply in_app_or in Hh as [Hh|Hh]; [exact (Kg h Hh)|exact (proj1 (proj2 C1) h Hh)].
+    + intros e He. cbn in He. apply in_app_or in He as [He|He]; [exact (Kx e He)|exact (proj2 (proj2 C1) e He)].
+Qed.
+
+Lemma calm_drop s g : calm s -> calm (drop L s g).
+Proof. apply calm_ended. Qed.
 
 Lemma calm_keep s g v : calm s -> calm (keep L s g v).
 Proof.
