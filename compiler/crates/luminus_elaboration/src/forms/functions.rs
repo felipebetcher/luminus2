@@ -919,7 +919,7 @@ fn write<'w, 'b>(
     };
     let Local::Value {
         type_: Some(hidden),
-        ..
+        name: Some(bound),
     } = names[level]
     else {
         return Err(at.fault(
@@ -927,6 +927,12 @@ fn write<'w, 'b>(
             Wrong::Unwritten("a write of a variable of no type hole"),
         ));
     };
+    if reaches_past(at, bound) {
+        return Err(at.fault(
+            world,
+            Wrong::Unwritten("a write that reaches past its block"),
+        ));
+    }
     // The type reads the current value of each other variable written
     // (`language/syntax.md`, Writes): a variable of its scope that a write
     // of the statement hides since is read as the innermost of its name.
@@ -974,6 +980,36 @@ fn write<'w, 'b>(
         world,
     )
     .await
+}
+
+/// Whether a write in the block of `at` to the local bound at the token
+/// `bound` reaches past the block (`language/syntax.md`, Blocks, Writes):
+/// the local is bound outside the block, which is no end of a loop, whose
+/// join point binds what the loop writes, nor the body of the function or
+/// lambda whose parameter it is, past which nothing reads it. O(the nodes of the
+/// statement), only for a local bound outside the block.
+fn reaches_past(at: At<'_>, bound: luminus_syntax::Token) -> bool {
+    let statement = at.statement;
+    let within = |node: Node| {
+        let first = statement.first_token(node).index();
+        (first..first + statement.token_count(node)).contains(&bound.index())
+    };
+    if within(at.node) || matches!(at.reading, Reading::End(_)) {
+        return false;
+    }
+    let mut work = vec![statement.root()];
+    while let Some(node) = work.pop() {
+        let body = match statement.expression(node) {
+            Expression::Function { body, .. } => body,
+            Expression::Lambda { body, .. } => Some(body),
+            _ => None,
+        };
+        if body == Some(at.node) {
+            return !within(node);
+        }
+        work.extend(statement.children(node));
+    }
+    true
 }
 
 /// Whether the statement writes the name `text` anywhere.
