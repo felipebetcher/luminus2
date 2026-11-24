@@ -15,7 +15,12 @@
 //! a binder held `free`, where a value of the program runs, where a
 //! value must exist. Counts add (one and one is many, a disagreement
 //! stays one) and branches join path by path (equal counts stay, others
-//! disagree, a path one branch leaves is a disagreement). A path that
+//! disagree, a path one branch leaves is a disagreement). What flows out
+//! of the parts of one rule adds too: a path that flows out twice, as two
+//! fields of a tuple, is placed twice. Of two branches, a path that flows
+//! out of both flows out of the join as it flows out of the first, unless
+//! the two place it at other holds (their slots differ), where it flows
+//! out as each flows. A path that
 //! flows out of one branch alone counts once there; a record one branch
 //! uses whole and another field by field, each once, is one use. A
 //! branch whose end is never reached joins as nothing (`diverges`): one
@@ -485,18 +490,37 @@ impl Counting {
         self.flow(world, flows);
     }
 
-    /// What flows out of the rule.
+    /// What flows out of the rule besides what flowed before: each flow
+    /// is placed where the rule's value is.
     pub(crate) fn flow(&mut self, world: &World<'_>, flows: &[Flow]) {
-        for &flow in flows {
-            if !self
-                .flows
-                .read(world)
+        self.flows = self.flows.extended(flows.iter().copied(), world);
+    }
+
+    /// What flows out of either of two branches, this one and the one
+    /// whose flows are `others`: a path that flows out of both flows out
+    /// as it does of this branch, where both place it at the same slots.
+    fn flow_either(&mut self, world: &World<'_>, others: Array<Flow>) {
+        let slots = |flows: &[Flow], what: Flowing| {
+            let mut slots: Vec<Option<Hold>> = flows
                 .iter()
-                .any(|kept| kept.what == flow.what)
-            {
-                self.flows = self.flows.with(flow, world);
-            }
-        }
+                .filter(|flow| flow.what == what)
+                .map(|flow| flow.slot)
+                .collect();
+            slots.sort_by_key(|slot| slot.map(|hold| hold as u8));
+            slots
+        };
+        let mine = self.flows.read(world);
+        let others = others.read(world);
+        let added: Vec<Flow> = others
+            .iter()
+            .filter(|flow| {
+                let theirs = slots(others, flow.what);
+                let kept = slots(mine, flow.what);
+                kept.is_empty() || kept != theirs
+            })
+            .copied()
+            .collect();
+        self.flow(world, &added);
     }
 
     /// The rule never ends.
@@ -726,7 +750,7 @@ impl Counting {
             joined.push((path, count.alone()));
         }
         self.counts = Dictionary::of(joined, world);
-        self.flow(world, other.flows.read(world));
+        self.flow_either(world, other.flows);
     }
 
     /// Counts once each path that flows out of this branch and not out

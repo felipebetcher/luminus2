@@ -642,10 +642,27 @@ impl<'w, 'b> Comparing<'w, 'b> {
         comparison: Comparison,
     ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = self.reader;
+        let written = (left, right);
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
         if left.identical(&right) {
             return Ok(Some(needs));
+        }
+        // A call held shut is opened one step against a value of another
+        // head that is no number (`computation.rs`, `held_shut`).
+        if let Some(held) = reader.held_definition(left)
+            && let Some(opened) = self.held_step(held, (right, written.1)).await?
+        {
+            return self
+                .same(needs, rows, depth, (opened, right), comparison)
+                .await;
+        }
+        if let Some(held) = reader.held_definition(right)
+            && let Some(opened) = self.held_step(held, (left, written.0)).await?
+        {
+            return self
+                .same(needs, rows, depth, (left, opened), comparison)
+                .await;
         }
         // An array fits the list of its cells (`language/memory.md`,
         // Arrays).
@@ -925,6 +942,32 @@ impl<'w, 'b> Comparing<'w, 'b> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// The call `held` of a held definition at a weak head, opened one
+    /// step where `other`, at its weak head, is a value of another
+    /// head, and no number as it is written (`written`): two calls of one
+    /// held definition are compared by their arguments, and a number
+    /// reads a held call on open arguments as an atom
+    /// (`language/theory.md`, Conversion and equality). None where it is
+    /// not opened.
+    #[waits]
+    fn held_step(
+        self,
+        (global, instance, spine): (Global, Instance, Spine),
+        (other, written): (Value, Value),
+    ) -> Result<Option<Value>, Wrong> {
+        let reader = self.reader;
+        let same_head = matches!(
+            reader.store().node(other),
+            Node::Waits { head: Head::Global(other_global, _), .. } if other_global == global
+        );
+        // A held call at a weak head is held shut: one on closed arguments
+        // was unfolded there.
+        if same_head || at_hole(reader, other) || reader.is_number(written).await? {
+            return Ok(None);
+        }
+        reader.call_opened(global, instance, spine, true).await
     }
 
     /// The binders of two function or tuple types compared one by one,
