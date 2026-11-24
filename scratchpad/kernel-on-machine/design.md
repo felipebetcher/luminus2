@@ -2569,19 +2569,16 @@ search catch it.
         reading the told type through had waited for ever on a hole the
         type does not need, counted apart; the library 0.2% more
         instructions.
-      - *Two readers outside the checker take a lead's form, each by its
-        name.* `Lead::decided`: the term a hole's rule writes, where its
-        rule alone tells it (`holes.rs`, `decided_solution`, for the
-        question of a node's hole and an operator's part); its class holds
-        that one value, so the lead is what it is settled at. That holds
-        by the unifier, which never solves, prunes or binds such a hole
-        (`Stands::decided_by_its_rule`, read in four places of `unify.rs`
-        and `rename.rs`). A type would hold it only where the engine knew
-        which holes their maker decides and refused a second value in
-        their class: a change of Machine.v, not made. `Lead::told_first`:
-        the unifier's copy (the type of a solved hole with a spine,
-        `type_told`, and of a pruned hole, `pruned`), and the tests that
-        run in one order.
+      - *A hole its maker decides is read by its binding* (`bound`): what
+        its rule bound it to, the same in every order, where its class may
+        hold more (a term that mentions another hole binds it to that
+        hole's class). The engine refuses the read of any other hole
+        (`Fault::NotDecided`). The question of a node's hole and an
+        operator's part read it so (`holes.rs`, `decided_solution`).
+      - *One reader outside the checker takes a lead's form, by its
+        name:* `Lead::told_first`, the unifier's copy (the type of a
+        solved hole with a spine, `type_told`, and of a pruned hole,
+        `pruned`), and the tests that run in one order.
       - *Three readers inside the checker take a lead's form:*
         `holes_told` waits on the holes the lead reaches; `form_through`
         reads the form of a part (termination, below: the form of a term
@@ -2633,7 +2630,30 @@ search catch it.
         `every_value`. The imitation of a hole is one, whoever makes it,
         only where its parts are named by what their maker says they are:
         part `i` of the hole `h` at its head, the same hole in every run
-        (Machine.v `hole_of`). It waits on that naming.
+        (Machine.v `hole_of`).
+      - *What two builds of it showed* (`explore/type-holes-imitation`).
+        Every value of a class has one weak head only where the head is
+        rigid, a constructor or a type former: two values that convert
+        may stand at two neutral heads, a variable or a call stuck, by
+        eta, a proof or an unfolding, so an imitation of a neutral head
+        follows which value was told first. Imitating rigid heads alone,
+        22 definitions more differ between orders, as the imitation is
+        told only in an order where a step goes on through the hole told:
+        where the hole was not told yet, the pair as it stands solved it,
+        and its class holds no imitation; a hole settles at the least of
+        its class, and the mentions of the parts are values of it. A tell
+        that is entailed keeps the store one only where every order makes
+        it: the imitation of a hole told a rigid head wants telling
+        wherever the hole is told, not where a step reads it.
+      - *A decided hole read by its binding in a step.* Read so, a hole
+        whose rule wrote a mention of another hole is that mention, and
+        the step waits on the other hole for a round more where its lead
+        read through at once: three definitions reach the bound of steps
+        (`round_magnitude`, `part_less_is_transitive`,
+        `rational_product_with_inverse_is_one`), and the library holds 878
+        MB where it held 194. The step still reads a decided hole by its
+        lead; the question of a node's hole and an operator's part read it
+        by its binding (`bound`).
     - **`identical` and `==` on a value not read through.**
       `Identity` is given to every `Eq + Hash`, and `#[derive(Identity)]`
       writes `PartialEq`, so `Sides`, `Expected`, `Node` and `TypedNode`
