@@ -1,28 +1,19 @@
-(* `reads_see_the_closure` (EngineStatements.v), proved where a read
-   reads: in a class whose values of one head have one number of parts,
-   and from which the walk down the parts of its values ends.
+(* `reads_see_the_closure` (EngineStatements.v), proved.
 
-   Both premises are properties of the closure, and the statement fails
-   without either, for every language that keeps its laws
-   (fixpoint/lemmas/ClosureCounterexamples.v):
-   - `class_head` gives a head with the number of parts of the first value
-     of that head the class lists, so a class that holds a head at two
-     numbers of parts reads one or the other by the order its equations
-     were told;
-   - `settled_value` walks down with a fuel counted on the values of every
-     group of the state, so a walk that meets its own class again stops
-     where that count says.
+   A read takes from a class only what its values are as a set: which
+   heads, each with its number of parts, they have (`heads_in`), and the
+   least by an order that is strict and total (`least_by`). So
+   `class_head` reads the set alone, and `settled_in`, at one fuel and
+   with one list of classes above, reads the classes alone.
 
-   The proof. A read takes from a class only what its values are as a
-   set: whether they hold one head, and which (`heads_in`, each head
-   once); the least by an order that is strict and total (`least_by`).
-   So with one number of parts per head, `class_head` reads the set
-   alone; and `settled_in` at one fuel reads the classes alone. Where the
-   walk ends, it ends within the number of values the fuel counts: each
-   value it meets lies below a value of a class it walked through, so in
-   the universe of the state, and no value is met twice on one way down.
-   Past that depth more fuel changes nothing. *)
-From Stdlib Require Import List Arith Bool PeanoNat Lia Relations Wellfounded.Transitive_Closure.
+   The fuel never ends the walk. A walk goes down into a class only where
+   no class above it is that class, so the values above it are apart, and
+   each lies in a list closed under the parts of the values of its class:
+   the universe of the state. So a walk is never deeper than that list is
+   long, and any fuel past it gives the same answer. Two states with the
+   same classes are compared through the shorter of their two universes,
+   which is closed under the parts of the classes of both. *)
+From Stdlib Require Import List Arith Bool PeanoNat Lia.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.lemmas.Classes necessary.Waits.
 Import ListNotations.
 
@@ -89,40 +80,18 @@ Hypothesis Hl : laws L.
 
 Definition same_values (vs ws : list value) : Prop := forall v, In v vs <-> In v ws.
 
-Lemma the_head_one vs h n : the_head L vs = Some (h, n) -> heads_in L vs = [(h, n)].
-Proof. unfold the_head. destruct (heads_in L vs) as [|e [|e' rest]]; try discriminate. now intros [= ->]. Qed.
+Lemma the_head_one vs e : the_head L vs = Some e -> heads_in L vs = [e].
+Proof. unfold the_head. destruct (heads_in L vs) as [|e1 [|e' rest]]; try discriminate. now intros [= ->]. Qed.
 
-(* Two lists of the same values hold the same one head, if any. *)
-Lemma the_head_same_head vs ws h n :
-  same_values vs ws -> the_head L vs = Some (h, n) -> exists n', the_head L ws = Some (h, n').
+(* The one head of a list, if any, is a property of its values as a set. *)
+Lemma the_head_same vs ws : same_values vs ws -> the_head L vs = the_head L ws.
 Proof.
-  intros H E. destruct (the_head L ws) as [[k m]|] eqn:F.
-  - apply the_head_one in E, F.
-    assert (In h (map fst (heads_in L ws))) as K.
-    { apply heads_in_iff. assert (In h (map fst (heads_in L vs))) as K by (rewrite E; now left).
-      apply heads_in_iff in K as (v & ps & Hv & Hs). exists v, ps. split; [apply H, Hv|exact Hs]. }
-    rewrite F in K. destruct K as [<-|[]]. now exists m.
-  - exfalso. assert (the_head L vs = None) by (apply (the_head_none_same L ws vs); [intros v; symmetry; apply H|exact F]). congruence.
-Qed.
-
-(* Where the values of each head have one number of parts, `the_head`
-   reads the set alone. *)
-Definition one_arity (vs : list value) : Prop :=
-  forall v w h ps qs, In v vs -> In w vs -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs -> length ps = length qs.
-
-Lemma the_head_arity vs h n : the_head L vs = Some (h, n) -> exists v ps, In v vs /\ shape_of L v = HeadOver h ps /\ n = length ps.
-Proof.
-  intros E. apply the_head_one in E. assert (In (h, n) (heads_in L vs)) as K by (rewrite E; now left).
-  rewrite heads_in_fold in K. destruct (heads_fold_from L _ _ _ _ K) as [[]|R]. exact R.
-Qed.
-
-Lemma the_head_same vs ws : same_values vs ws -> one_arity vs -> the_head L vs = the_head L ws.
-Proof.
-  intros H A. destruct (the_head L vs) as [[h n]|] eqn:E.
-  - destruct (the_head_same_head vs ws h n H E) as (n' & F). rewrite F.
-    destruct (the_head_arity _ _ _ E) as (v & ps & Hv & Hs & ->).
-    destruct (the_head_arity _ _ _ F) as (w & qs & Hw & Hs' & ->).
-    rewrite (A v w h ps qs Hv (proj2 (H w) Hw) Hs Hs'). reflexivity.
+  intros H. destruct (the_head L vs) as [e|] eqn:E.
+  - apply the_head_one in E. destruct (the_head L ws) as [e'|] eqn:F.
+    + apply the_head_one in F. assert (In e (heads_in L ws)) as K by (apply (heads_in_same L vs ws H); rewrite E; now left).
+      rewrite F in K. now destruct K as [->|[]].
+    + exfalso. assert (the_head L vs = None) by (apply (the_head_none_same L ws vs); [intros v; symmetry; apply H|exact F]).
+      unfold the_head in H0. rewrite E in H0. discriminate.
   - symmetry. exact (the_head_none_same L vs ws H E).
 Qed.
 
@@ -133,21 +102,18 @@ Proof. intros H v. rewrite !filter_In, (H v). tauto. Qed.
 Lemma canonical_same vs ws : same_values vs ws -> canonical L vs = canonical L ws.
 Proof.
   intros H. pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Hord & _) & _).
-  unfold canonical. destruct (the_head L vs) as [[h n]|] eqn:E.
-  - destruct (the_head_same_head vs ws h n H E) as (n' & ->).
-    apply least_by_same; [exact Hord|]. now apply filter_same.
-  - assert (the_head L ws = None) as -> by exact (the_head_none_same L vs ws H E).
-    now apply least_by_same.
+  unfold canonical. rewrite (the_head_same vs ws H). destruct (the_head L ws) as [[h n]|].
+  - apply least_by_same; [exact Hord|]. now apply filter_same.
+  - now apply least_by_same.
 Qed.
 
-(* The canonical member is a value of the list, of its one head if it has one. *)
-Lemma canonical_in vs c : canonical L vs = Some c -> In c vs /\ forall h n, the_head L vs = Some (h, n) -> has_head L h c = true.
+(* The canonical member is a value of the list. *)
+Lemma canonical_in vs c : canonical L vs = Some c -> In c vs.
 Proof.
   pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Hord & _) & _).
-  unfold canonical. destruct (the_head L vs) as [[h n]|] eqn:E; intros K.
-  - apply least_by_spec in K as (K & _); [|exact Hord]. apply filter_In in K as (K1 & K2).
-    split; [exact K1|]. intros h' n' [= <- <-]. exact K2.
-  - apply least_by_spec in K as (K & _); [|exact Hord]. split; [exact K|discriminate].
+  unfold canonical. destruct (the_head L vs) as [[h n]|]; intros K; apply least_by_spec in K as (K & _); try exact Hord.
+  - apply filter_In in K. apply K.
+  - exact K.
 Qed.
 
 (* ------------------------------------------------------------ settling at one fuel *)
@@ -155,60 +121,35 @@ Qed.
 (* The classes of two states, as sets, in [g]'s view. *)
 Definition same_classes (s1 s2 : state) g : Prop := forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v).
 
-Lemma settled_in_same n s1 s2 g v : same_classes s1 s2 g -> settled_in L n s1 g v = settled_in L n s2 g v.
+Lemma has_same (vs ws : list value) u : same_values vs ws -> existsb (value_eqb u) vs = existsb (value_eqb u) ws.
+Proof.
+  intros H. destruct (existsb (value_eqb u) vs) eqn:E1, (existsb (value_eqb u) ws) eqn:E2; try reflexivity; exfalso.
+  - apply existsb_exists in E1 as (w & Hw & Ew). apply value_eqb_true in Ew as ->.
+    assert (existsb (value_eqb w) ws = true) by (apply existsb_exists; exists w; split; [apply H, Hw|apply value_eqb_refl]). congruence.
+  - apply existsb_exists in E2 as (w & Hw & Ew). apply value_eqb_true in Ew as ->.
+    assert (existsb (value_eqb w) vs = true) by (apply existsb_exists; exists w; split; [apply H, Hw|apply value_eqb_refl]). congruence.
+Qed.
+
+Lemma settled_in_same n s1 s2 g above v : same_classes s1 s2 g -> settled_in L n s1 g above v = settled_in L n s2 g above v.
 Proof.
   intros H. pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Hord & _) & _).
-  revert v. induction n as [|n IH]; intros v; cbn [settled_in].
+  revert above v. induction n as [|n IH]; intros above v; cbn [settled_in].
   - assert (Hv : same_values (values_in L (class_of s1 g v)) (values_in L (class_of s2 g v))) by (apply filter_same; intros w; apply H).
     rewrite (canonical_same _ _ Hv). destruct (canonical L _); [reflexivity|].
     rewrite (least_by_same value (value_before L) Hord _ _ (H v)). reflexivity.
   - assert (Hv : same_values (values_in L (class_of s1 g v)) (values_in L (class_of s2 g v))) by (apply filter_same; intros w; apply H).
-    rewrite (canonical_same _ _ Hv). destruct (canonical L _) as [c|].
-    + destruct (the_head L (values_in L (class_of s1 g v))) as [[h k]|] eqn:E.
-      * destruct (the_head_same_head _ _ h k Hv E) as (k' & ->).
-        destruct (shape_of L c); try reflexivity. f_equal. apply map_ext. exact IH.
-      * rewrite (the_head_none_same L _ _ Hv E). reflexivity.
+    rewrite (canonical_same _ _ Hv), (the_head_same _ _ Hv). destruct (canonical L _) as [c|].
+    + destruct (the_head L _) as [[h k]|]; [|reflexivity].
+      destruct (shape_of L c); try reflexivity.
+      assert (Ab : existsb (fun u => existsb (value_eqb u) (class_of s1 g v)) above = existsb (fun u => existsb (value_eqb u) (class_of s2 g v)) above).
+      { clear IH. induction above as [|u rest IHa]; [reflexivity|]. change (existsb (value_eqb u) (class_of s1 g v) || existsb (fun u => existsb (value_eqb u) (class_of s1 g v)) rest = existsb (value_eqb u) (class_of s2 g v) || existsb (fun u => existsb (value_eqb u) (class_of s2 g v)) rest). rewrite (has_same _ _ u (H v)), IHa. reflexivity. }
+      rewrite Ab.
+      destruct (existsb (fun u => existsb (value_eqb u) (class_of s2 g v)) above); [reflexivity|]. f_equal. apply map_ext. intros p. apply IH.
     + rewrite (least_by_same value (value_before L) Hord _ _ (H v)). reflexivity.
 Qed.
 
-(* ------------------------------------------------------------ settling past the walk's depth *)
-
 (* [w] lies just below [v] in [g]'s view: a part of a value of its class. *)
 Definition below (s : state) g (w v : value) : Prop := exists u, In u (class_of s g v) /\ In w (parts_of L u).
-
-(* Every way down from [v] takes at most [n] steps. *)
-Fixpoint bounded (s : state) g (n : nat) (v : value) : Prop :=
-  match n with
-  | 0 => forall w, ~ below s g w v
-  | S m => forall w, below s g w v -> bounded s g m w
-  end.
-
-Lemma settled_in_fuel s g n v : bounded s g n v -> forall m, n <= m -> settled_in L m s g v = settled_in L n s g v.
-Proof.
-  pose proof Hl as ((_ & _ & _ & Hrebuild & _) & _).
-  revert v. induction n as [|n IH]; intros v Hb m Hm.
-  - destruct m as [|m]; [reflexivity|]. cbn [settled_in]. destruct (canonical L (values_in L (class_of s g v))) as [c|] eqn:C; [|reflexivity].
-    destruct (the_head L (values_in L (class_of s g v))) as [[h k]|] eqn:E; [|reflexivity].
-    destruct (shape_of L c) as [|h' ps| |] eqn:Sc; try reflexivity.
-    destruct (canonical_in _ _ C) as (Hc & Hh). specialize (Hh h k E). unfold has_head in Hh. rewrite Sc in Hh.
-    apply head_eqb_true in Hh as ->.
-    destruct ps as [|p ps].
-    + cbn. symmetry. exact (Hrebuild c h' [] Sc).
-    + exfalso. apply (Hb p). exists c. split; [apply filter_In in Hc; apply Hc|]. unfold parts_of. rewrite Sc. now left.
-  - destruct m as [|m]; [lia|]. cbn [settled_in].
-    destruct (canonical L (values_in L (class_of s g v))) as [c|] eqn:C; [|reflexivity].
-    destruct (the_head L (values_in L (class_of s g v))) as [[h k]|]; [|reflexivity].
-    destruct (shape_of L c) as [|h' ps| |] eqn:Sc; try reflexivity.
-    f_equal. apply map_ext_in. intros p Hp. apply IH; [|lia].
-    apply Hb. exists c. split; [apply canonical_in in C as (Hc & _); apply filter_In in Hc; apply Hc|]. unfold parts_of. now rewrite Sc.
-Qed.
-
-Lemma bounded_same s1 s2 g n v : same_classes s1 s2 g -> bounded s1 g n v -> bounded s2 g n v.
-Proof.
-  intros H. revert v. induction n as [|n IH]; intros v Hb w (u & Hu & Hw).
-  - apply (Hb w). exists u. split; [apply H, Hu|exact Hw].
-  - apply IH, Hb. exists u. split; [apply H, Hu|exact Hw].
-Qed.
 
 (* ------------------------------------------------------------ the walk stays in the universe *)
 
@@ -260,96 +201,65 @@ Proof.
   - apply (universe_closed s vs u); [|exact Hx]. apply in_flat_map. exists u. split; [apply in_or_app; now right|apply below_values_has].
 Qed.
 
-(* ------------------------------------------------------------ a walk that ends ends within the universe *)
+(* ------------------------------------------------------------ the fuel never ends a walk *)
 
-Lemma acc_no_cycle {X} (R : X -> X -> Prop) a : Acc R a -> ~ clos_trans X R a a.
+(* Past the length of a list closed under what lies below, the fuel
+   changes nothing: the values above a walk are apart and in the list. *)
+Lemma settled_in_fuel s g (U : list value) : (forall w x, In w U -> below s g x w -> In x U) ->
+  forall f1 f2 above v, NoDup above -> incl above U -> In v U ->
+  length U - length above < f1 -> length U - length above < f2 ->
+  settled_in L f1 s g above v = settled_in L f2 s g above v.
 Proof.
-  intros H. apply Acc_clos_trans in H. induction H as [a _ IH]. intros K. exact (IH a K K).
+  intros Hclosed f1. induction f1 as [|m1 IH]; intros f2 above v Hnd Hinc Hv K1 K2; [lia|].
+  destruct f2 as [|m2]; [lia|]. cbn [settled_in].
+  destruct (canonical L (values_in L (class_of s g v))) as [c|] eqn:C; [|reflexivity].
+  destruct (the_head L (values_in L (class_of s g v))) as [[h k]|]; [|reflexivity].
+  destruct (shape_of L c) as [|h' ps| |] eqn:Sc; try reflexivity.
+  destruct (existsb (fun u => existsb (value_eqb u) (class_of s g v)) above) eqn:Above; [reflexivity|].
+  assert (Out : ~ In v above).
+  { intros Hin. assert (existsb (fun u => existsb (value_eqb u) (class_of s g v)) above = true); [|congruence].
+    apply existsb_exists. exists v. split; [exact Hin|]. apply existsb_exists. exists v. split; [apply class_has|apply value_eqb_refl]. }
+  assert (Room : length (v :: above) <= length U) by (apply NoDup_incl_length; [constructor; assumption|intros u [<-|Hu]; [exact Hv|exact (Hinc u Hu)]]).
+  cbn [length] in Room.
+  f_equal. apply map_ext_in. intros p Hp. apply IH.
+  - constructor; assumption.
+  - intros u [<-|Hu]; [exact Hv|exact (Hinc u Hu)].
+  - apply (Hclosed v p Hv). exists c. split; [apply canonical_in in C; apply filter_In in C; apply C|]. unfold parts_of. now rewrite Sc.
+  - cbn [length]. lia.
+  - cbn [length]. lia.
 Qed.
 
-(* A walk down from [w], where [seen] are the values met above it, takes
-   at most as many more steps as [U] holds values not yet met. *)
-Lemma walk_bound s g (U : list value) : (forall w x, In w U -> below s g x w -> In x U) ->
-  forall w, Acc (below s g) w -> forall seen, NoDup seen -> incl seen U -> ~ In w seen -> In w U ->
-  (forall u, In u seen -> clos_trans value (below s g) w u) ->
-  bounded s g (length U - length seen - 1) w.
-Proof.
-  intros Hclosed w Hw. induction Hw as [w Hacc IH]. intros seen Hnd Hinc Hout HwU Habove.
-  assert (Hw : Acc (below s g) w) by (constructor; exact Hacc).
-  assert (Next : forall x, below s g x w -> In x U /\ ~ In x (w :: seen)).
-  { intros x Hx. split; [exact (Hclosed w x HwU Hx)|]. intros [->|Hs].
-    - exact (acc_no_cycle _ x Hw (t_step _ _ _ _ Hx)).
-    - exact (acc_no_cycle _ x (Hacc x Hx) (t_trans _ _ _ _ _ (t_step _ _ _ _ Hx) (Habove x Hs))). }
-  destruct (length U - length seen - 1) as [|m] eqn:K.
-  - intros x Hx. destruct (Next x Hx) as (HxU & Hxo).
-    assert (length (x :: w :: seen) <= length U).
-    { apply NoDup_incl_length; [constructor; [exact Hxo|constructor; assumption]|].
-      intros u [<-|[<-|Hu]]; [exact HxU|exact HwU|exact (Hinc u Hu)]. }
-    cbn in H. lia.
-  - intros x Hx. destruct (Next x Hx) as (HxU & Hxo).
-    replace m with (length U - length (w :: seen) - 1) by (cbn; lia).
-    apply IH; [exact Hx|constructor; assumption| |exact Hxo|exact HxU|].
-    + intros u [<-|Hu]; [exact HwU|exact (Hinc u Hu)].
-    + intros u [<-|Hu]; [exact (t_step _ _ _ _ Hx)|exact (t_trans _ _ _ _ _ (t_step _ _ _ _ Hx) (Habove u Hu))].
-Qed.
-
-Lemma acc_same s1 s2 g v : same_classes s1 s2 g -> Acc (below s1 g) v -> Acc (below s2 g) v.
-Proof.
-  intros H K. induction K as [v _ IH]. constructor. intros w (u & Hu & Hw). apply IH. exists u. split; [apply H, Hu|exact Hw].
-Qed.
-
-(* The walk from [v] ends within the fuel `value_settled` gives it. *)
-Lemma value_settled_bounded s g v : Acc (below s g) v ->
-  value_settled L s g v = settled_in L (length (universe L s [v]) - 1) s g v /\
-  bounded s g (length (universe L s [v]) - 1) v.
-Proof.
-  intros Hacc. assert (Hv : In v (universe L s [v])) by (apply universe_has; now left).
-  assert (B : bounded s g (length (universe L s [v]) - length (@nil value) - 1) v).
-  { apply walk_bound; [intros w x; apply below_in_universe|exact Hacc|constructor|intros u []|intros []|exact Hv|intros u []]. }
-  cbn [length] in B. rewrite Nat.sub_0_r in B. split; [|exact B].
-  unfold value_settled. apply (settled_in_fuel s g _ v B). lia.
-Qed.
+Lemma below_same s1 s2 g w v : same_classes s1 s2 g -> below s1 g w v -> below s2 g w v.
+Proof. intros H (u & Hu & Hw). exists u. split; [apply H, Hu|exact Hw]. Qed.
 
 End Reads.
 
 (* ------------------------------------------------------------ the statement *)
 
-Section Statement.
-Variable L : language.
-
-(* `reads_see_the_closure`, where the class of [x] holds each head at one
-   number of parts and the walk down from [x] ends. Both premises read
-   the closure alone, so they are stated of [s1]. *)
-Definition reads_see_the_closure_given : Prop :=
-  forall s1 s2 g x, laws L ->
-    (forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)) ->
-    one_arity L (class_of s1 g (of_hole L x)) ->
-    Acc (below L s1 g) (of_hole L x) ->
-    class_head L s1 g x = class_head L s2 g x /\ settled_value L s1 g x = settled_value L s2 g x.
-
-Theorem reads_see_the_closure_given_holds : reads_see_the_closure_given.
+Theorem reads_see_the_closure_holds L : reads_see_the_closure L.
 Proof.
-  intros s1 s2 g x Hl H Har Hacc.
+  intros s1 s2 g x Hl H.
   set (v := of_hole L x).
   assert (Hv : same_values (values_in L (class_of s1 g v)) (values_in L (class_of s2 g v))) by (apply filter_same; intros w; apply H).
   split.
   - unfold class_head, class_values. apply (the_head_same L _ _ Hv).
-    intros a b h ps qs Ha Hb. apply filter_In in Ha, Hb. exact (Har a b h ps qs (proj1 Ha) (proj1 Hb)).
   - unfold settled_value, class_values. fold v.
     destruct (values_in L (class_of s1 g v)) as [|a r] eqn:E1, (values_in L (class_of s2 g v)) as [|b r'] eqn:E2.
     + reflexivity.
     + exfalso. apply (proj2 (Hv b)). now left.
     + exfalso. apply (proj1 (Hv a)). now left.
-    + f_equal.
-      assert (Hacc2 : Acc (below L s2 g) v) by exact (acc_same L s1 s2 g v H Hacc).
-      destruct (value_settled_bounded L Hl s1 g v Hacc) as (->, B1).
-      destruct (value_settled_bounded L Hl s2 g v Hacc2) as (->, B2).
-      set (n1 := length (universe L s1 [v]) - 1) in *. set (n2 := length (universe L s2 [v]) - 1) in *.
-      rewrite (settled_in_same L Hl n1 s1 s2 g v H).
-      pose proof (bounded_same L s1 s2 g n1 v H B1) as B1'.
-      destruct (Nat.le_ge_cases n1 n2) as [K|K].
-      * symmetry. exact (settled_in_fuel L Hl s2 g n1 v B1' n2 K).
-      * exact (settled_in_fuel L Hl s2 g n2 v B2 n1 K).
+    + f_equal. unfold value_settled.
+      set (U1 := universe L s1 [v]). set (U2 := universe L s2 [v]).
+      assert (H' : same_classes s2 s1 g) by (intros u w; symmetry; apply H).
+      (* Each universe is closed under what lies below in either view. *)
+      assert (C1 : forall s, same_classes s1 s g -> forall w y, In w U1 -> below L s g y w -> In y U1)
+        by (intros s Hs w y Hw Hy; apply (below_in_universe L Hl s1 g [v] w y Hw); apply (below_same L s s1 g); [intros u z; symmetry; apply Hs|exact Hy]).
+      assert (C2 : forall s, same_classes s2 s g -> forall w y, In w U2 -> below L s g y w -> In y U2)
+        by (intros s Hs w y Hw Hy; apply (below_in_universe L Hl s2 g [v] w y Hw); apply (below_same L s s2 g); [intros u z; symmetry; apply Hs|exact Hy]).
+      assert (In1 : In v U1) by (apply universe_has; now left).
+      assert (In2 : In v U2) by (apply universe_has; now left).
+      rewrite (settled_in_same L Hl _ s1 s2 g [] v H).
+      destruct (Nat.le_ge_cases (length U1) (length U2)) as [K|K].
+      * apply (settled_in_fuel L Hl s2 g U1 (C1 s2 H)); [apply NoDup_nil|intros u []|exact In1|cbn [length]; unfold U1, U2 in *; lia|cbn [length]; unfold U1, U2 in *; lia].
+      * apply (settled_in_fuel L Hl s2 g U2 (C2 s2 (fun u w => iff_refl _))); [apply NoDup_nil|intros u []|exact In2|cbn [length]; unfold U1, U2 in *; lia|cbn [length]; unfold U1, U2 in *; lia].
 Qed.
-
-End Statement.

@@ -28,12 +28,15 @@ open Engine
 (* ------------------------------------------------------------ values *)
 
 (* A value is a number for a term: an atom (a head with no parts; the
-   small ones are numbers too), a head over parts, a hole, and three that
+   small ones are numbers too), a head over parts, a hole, and five that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
-   whose equation goes through a hole it makes; and [sel(?y)], whose head
-   waits on ?y: Nat where ?y is Bool, else Bool. *)
-type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Sel of int
+   whose equation goes through a hole it makes; [loop(k)], which the
+   equation takes as one with 24(loop(k)), a stream with no hole in it;
+   [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, else Bool;
+   and [wrap(v)], which computes to [v], so the language's equation
+   takes it as one with a head over parts. *)
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
 let intern t = match Hashtbl.find_opt terms t with
@@ -49,6 +52,8 @@ let lst x = node list_ [ x ]
 let pr a b = node pair [ a; b ]
 let next x = intern (Next x)
 let thr xs = intern (Thr xs)
+let loop k = intern (Loop k)
+let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
 let is_hole_v v = match term v with HoleT _ -> true | _ -> false
@@ -69,7 +74,9 @@ let rec content v = match term v with
   | HoleT x -> "?" ^ hole_text x
   | Next x -> "(next " ^ content x ^ ")"
   | Thr xs -> "(thr" ^ String.concat "" (List.map (fun p -> " " ^ content p) xs) ^ ")"
+  | Loop k -> "(loop " ^ string_of_int k ^ ")"
   | Sel y -> "(sel " ^ content y ^ ")"
+  | Wrap x -> "(wrap " ^ content x ^ ")"
 and datum_text w = let (c, args) = undatum w in
   Printf.sprintf "[%d%s]" c (String.concat "" (List.map (fun a -> " " ^ content a) args))
 and hole_text = function
@@ -81,7 +88,7 @@ and hole_text = function
 
 let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
-  | Next _ | Thr _ -> Other | Sel _ -> Waits
+  | Next _ | Thr _ | Loop _ | Wrap _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
@@ -95,17 +102,29 @@ let rec number v = match term v with
   | Next x -> Option.map (fun n -> n + 1) (number x)
   | _ -> None
 
+(* 23() and 23(v) are one value to the equation where v is one with 5:
+   a class may hold the head 23 at two numbers of parts. *)
+let one_part_of_23 a b = match term a, term b with
+  | Atom 23, Node (23, [ w ]) | Node (23, [ w ]), Atom 23 -> Some w
+  | _ -> None
+
 (* The language's equation of two values the tell does not take apart:
-   two numbers by their number, a hole told the other side, [sel] once
-   its hole has a head, two [thr] through a hole it makes and every part
-   told that hole, two values of one head part by part; else refused. *)
+   23() and 23(v) as v and 5, two numbers by their number, a hole told the other
+   side, [sel] once its hole has a head, two [thr] through a hole it
+   makes and every part told that hole, [loop(k)] and 24(v) where it is
+   one with v, two values of one head part by part; else refused. *)
 let equation a b =
   let rec go = function
     | [] -> Ret (Ok (atom 0))
     | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when (match term a with Wrap _ -> true | _ -> false) || (match term b with Wrap _ -> true | _ -> false) ->
+        let x, o = match term a with Wrap x -> (x, b) | _ -> (match term b with Wrap x -> (x, a) | _ -> assert false) in
+        go ((x, o) :: rest)
     | (a, b) :: rest when (match term a with Sel _ -> true | _ -> false) || (match term b with Sel _ -> true | _ -> false) ->
         let s, o = match term a with Sel y -> (y, b) | _ -> (match term b with Sel y -> (y, a) | _ -> assert false) in
         HeadOf (as_hole s, fun yv -> go ((sel yv, o) :: rest))
+    | (a, b) :: rest when one_part_of_23 a b <> None ->
+        (match one_part_of_23 a b with Some w -> go ((w, atom 5) :: rest) | None -> go rest)
     | (a, b) :: rest when number a <> None && number b <> None ->
         if number a = number b then go rest else Ret (Refused (atom 1))
     | (a, b) :: rest when is_hole_v a -> Tell (as_hole a, b, go rest)
@@ -114,6 +133,8 @@ let equation a b =
         | Thr xs, Thr ys when List.length xs = List.length ys ->
             MakeHole (datum 900 [ a; b ], fun n -> go (List.map (fun x -> (x, hv n)) (xs @ ys) @ rest))
         | Node (h, xs), Node (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | Loop _, Node (24, [ y ]) -> go ((a, y) :: rest)
+        | Node (24, [ y ]), Loop _ -> go ((b, y) :: rest)
         | _ -> Ret (Refused (atom 1))) in
   go [ (a, b) ]
 
@@ -320,6 +341,15 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst nat) (retn 0))));
     (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst bool) (retn 0))))], Refuses;
+  "D2La. the same inside an attempt: the attempt fails, 99",
+  [ (10, fixed (giving 1 [] (fun hs -> or_99 (checks [ 20; 21 ] hs (made_decided [ List.hd hs ] (fun d -> head (dv d) ret))))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst nat) (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst bool) (retn 0))))], Answers 99;
+  "HM1. an attempt holds List(List(?r)) in a class whose values in its frame are wrap(List(List(Nat))), named twice on the frame's line; List(List(?s)) told into the class in the frame meets ?r's head inside in every order; the frame tells ?s, which the block never entails: refused as stuck, 99",
+  [ (10, fixed (giving 4 [ 60 ] (fun hs -> or_99 (check 61 hs (or_99 (holes 600 [] 1 (fun rs ->
+         let a = List.hd hs in tell a (wrap (lst (lst nat))) (tell a (lst (lst (List.hd rs))) (retn 0)))))))));
+    (60, four (fun _ p b s -> tell p (wrap (lst (lst nat))) (tell b (lst (lst s)) (retn 0))));
+    (61, four (fun a p b _ -> tell p (wrap (lst (lst nat))) (tell a p (tell a b (retn 0)))))], Answers 99;
   "D3. ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused",
   [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
@@ -450,6 +480,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "TH2. the same, read by no rule: no fault, the block answers",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun _ -> retn 1)));
     (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Answers 1;
+  "TH3. ?a told 23() and 23(5), which the equation takes as one: the head 23 at two numbers of parts is two heads, read by head: the fault TwoHeads",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> parts_of (List.hd hs) (fun ps -> retn (List.length ps)))));
+    (20, eq (fun a _ _ -> tell a (atom 23))); (21, eq (fun a _ _ -> tell a (node 23 [ atom 5 ])))], Faults;
+  "L1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
+  [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
+    (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
   "K1. Holder: two questions that ask each other from 0: the kind rises to runs, the class asked first",
   [ (10, fixed (asks 40 [] (fun _ -> asks 41 [] ret)));
     (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 1) (retn 1))));
@@ -742,6 +778,13 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (made 0 [] (fun x -> Attempt (tell x nat (tell x bool (retn 0)), fun r -> Ret r))))], Refuses;
   "EX6. block 0's try tells fact 5, told once, 1 and 2, then reads fact 8 whole and tells fact 5 = 3: refused",
   [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (whole_value 8 (fun _ -> tell_fact 5 (atom 3) (retn 0)))))))], Refuses;
+  "EX7. block 0 makes ?a and ?b and tells ?a = ?b, then tells it again in a frame that answers 1, and answers what the frame comes to: 1",
+  [ (10, fixed (giving 2 [] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+       tell a b (Attempt (tell a b (retn 1), fun r -> Ret r)))))], Answers 1;
+  "SC1. block 0 makes ?a and ?b; an action tells ?a = ?b beside a frame that tells it too and answers 1, else 2: 1",
+  [ (10, fixed (giving 2 [ 60 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
+       attempt (tell a b (retn 1)) ret (fun _ -> retn 2))));
+    (60, eq (fun a b _ -> tell a b))], Answers 1;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
@@ -1331,26 +1374,6 @@ let task_in t key l = match index_of (fun u -> u == t) 0 l with
   | Some x -> Some x
   | None -> let k = Lazy.force key in index_of (fun u -> task_key u = k) 0 l
 
-(* Layer 2: the premises of `reads_see_the_closure_given`
-   (../necessary/Closure.v), where a read reads: in each view that has
-   not failed, the class of each hole its equalities name, where it met
-   no conflict, holds each head at one number of parts, and the walk
-   down the parts of its values meets no value again. *)
-let closure_premises = tally "reads_see_the_closure_given: one arity, a walk that ends"
-let parts_of_value v = match language.shape_of v with HeadOver (_, ps) -> ps | _ -> []
-let rec holes_below v = match language.shape_of v with
-  | IsHole y -> [ y ] | HeadOver (_, ps) -> List.concat_map holes_below ps | _ -> []
-let one_arity cl =
-  let heads = List.filter_map (fun u -> match language.shape_of u with HeadOver (h, ps) -> Some (h, List.length ps) | _ -> None) cl in
-  List.for_all (fun (h, n) -> List.for_all (fun (k, m) -> k <> h || m = n) heads) heads
-let walk_ends s g v =
-  let finished = Hashtbl.create 16 in
-  let rec go path v =
-    Hashtbl.mem finished v
-    || (not (List.mem v path)
-        && List.for_all (fun u -> List.for_all (go (v :: path)) (parts_of_value u)) (class_of s g v)
-        && (Hashtbl.replace finished v (); true)) in
-  go [] v
 (* `takes_tell_stays` (../necessary/Waits.v): where a tell of a block's
    fact is taken stays while its group's chain does. *)
 let takes_tell_stays = tally "takes_tell_stays"
@@ -1366,20 +1389,30 @@ let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group wi
 
 (* Layer 2: two values of one head in one class have their parts in one
    class, part by part, where no equation task runs, in every group's
-   view, of a class that met no conflict (`one_head_parts_one`): a class
-   that met one takes in what is told of it and meets it no more. *)
+   view that has not failed, of a class that met no conflict and whose
+   values with a head have one head over one number of parts
+   (`one_head_parts_one`): a class that met a conflict, and
+   explaining a group that failed, take in what is told of them and meet
+   it no more. *)
 let one_head_parts_one = tally "one_head_parts_one"
 let heads_parts s =
   if List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks then
     List.iter (fun h ->
         let g = h.gid in
+        if not (failed_at s g) then
         let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
         let broken = List.exists (fun v ->
-            not (marked s g (OfValue v)) && List.exists (fun w ->
-                match language.shape_of v, language.shape_of w with
-                | HeadOver (k, ps), HeadOver (k', qs) when k = k' && List.length ps = List.length qs ->
-                    List.exists2 (fun p q -> not (same_class s g p q)) ps qs
-                | _ -> false) (class_of s g v)) sides in
+            match language.shape_of v with
+            | HeadOver (k, ps) ->
+                let cl = class_of s g v in
+                not (marked s g (OfValue v))
+                && List.for_all (fun u -> match language.shape_of u with
+                                          | HeadOver (k', us) -> k' = k && List.length us = List.length ps
+                                          | _ -> true) cl
+                && List.exists (fun w -> match language.shape_of w with
+                                         | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
+                                         | _ -> false) cl
+            | _ -> false) sides in
         note one_head_parts_one (not broken) (fun () ->
             Printf.printf "  group %s, in:\n" (ints g); show_state s))
       s.groups
@@ -1476,15 +1509,6 @@ let checks_of_a_state s next =
                 | _ -> ())
             next
         end) s.tasks;
-    List.iter (fun h ->
-        let g = h.gid in
-        if not (failed_at s g) then
-          let ys = List.sort_uniq compare (List.concat_map (fun e -> holes_below e.one @ holes_below e.other) (store_at s g)) in
-          List.iter (fun y ->
-              if not (conflicting_in language s g (OnHole y)) then
-                note closure_premises (one_arity (class_of s g (hv y)) && walk_ends s g (hv y)) (fun () ->
-                    Printf.printf "  group %s, hole ?%s, in:\n" (ints g) (hole_text y); show_state s))
-            ys) s.groups;
     List.iter (fun t ->
         match t.program with
         | TellFact (f, _, _) ->
@@ -1577,7 +1601,7 @@ let roots_key s =
   List.sort_uniq compare (List.map (fun (Conflict (w, from)) -> ms (w, List.sort_uniq compare (places_of from))) (roots language s))
 let rec met_text = function
   | Clash f -> "clash " ^ string_of_int f | Unequal -> "unequal" | Unmet _ -> "unmet"
-  | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "unanswered " ^ datum_text a
+  | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "unanswered " ^ datum_text a | GivenUp -> "given up"
 and roots_text s = String.concat "; " (List.map (fun (Conflict (w, from)) ->
     met_text w ^ " at " ^ String.concat "," (List.map (function Some p -> string_of_int p.statement | None -> "-") (List.sort_uniq compare (places_of from))))
     (roots language s))

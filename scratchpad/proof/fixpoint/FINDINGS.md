@@ -95,7 +95,12 @@ A revision removes the entries it resolves.
     the store (`universe`); a meeting it would cut short goes to the
     language's equation, and a value the measure does not bound is the
     fault `Unmeasured`. The equation's run, which no measure bounds, is a
-    relation (`runs_to`), and its law speaks of where it ends.
+    relation (`runs_to`), and its law speaks of where it ends. No answer
+    reads a fuel: settling a value goes into a class only where no class
+    above it on the way down is that class (`settled_in`), so the walk
+    ends on the classes it reads, and the fuel, counted on the state, is
+    never what ends it (the search's L1, a class with no hole that
+    reaches itself).
 11. **Names that collide or stay.** Names are points (`advance`): every
     step of a task advances its name; a task or a waiter owns its point,
     the later points of its line and every name below them, and no two
@@ -122,7 +127,10 @@ A revision removes the entries it resolves.
     a class holds, which side closes a cycle, which of two values met:
     each was read in the order told. A fault names the least by
     structure (`fault_now`), and a conflict names no value
-    (`met`).
+    (`met`). A head is kept with its number of parts, a head at another
+    number being another head (`heads_in`), so a class's heads are a set
+    and none is read from the value of it told first (the search's
+    TH3).
 17. **Explaining, a read before a conflict and a wait after it.** Past a
     conflict, which conflicts a run meets depends on whether a read came
     before one or after it (WT3, EX1): a read answers in one order and
@@ -143,3 +151,33 @@ A revision removes the entries it resolves.
     parts of a hole its frame made in the frame (C1L). A read makes parts
     no further out than the innermost trial around it (`make_parts`);
     kept, the trial gives them to its frame.
+21. **The engine's refusal reached a verdict with no why** (EX3 to
+    EX5). It is made where an attempt fails or is stuck, a question is
+    asked inside itself with nothing assumed, or a rule writes it, and a
+    rule passes it on. A block that answers it meets the conflict
+    `GivenUp`, from what its run read and resting on what the block met
+    before (`given_up`).
+22. **A conflict rested on what was told after it** (EX6). A conflict
+    takes in what is told of it later, and is read through the store at
+    the end, so a tell from a run that read past the conflict made it
+    rest on itself. Whether a conflict rests on another is read from
+    what it carried when met: reading through the store adds places
+    alone (`places_in`), and the entries of one conflict rest on another
+    only where each of them does (`merged_entries`).
+23. **A class counted as a list** (HM1). A class is a set, and
+    `class_in` lists a value once for each equation of a round that
+    reaches it. A tell asked how many values a group inside held of the
+    class, so a group that held a head its view lacked could count the
+    same, and the tell met the class there not at all: the run ended in
+    two states. A class is read by what it holds, never by its length
+    (`holds_more`). The search's language had no value that no head
+    takes apart and that its equation takes as one with a head; `wrap`
+    stands for conversion with computation.
+24. **A script counted what the store around entails** (SC1, EX7). A
+    group's script read every equation of its layer on holes made
+    outside it with no value around as pending, even one the store
+    around holds. Then whether a frame settles followed whether it told
+    an equation before its block or after, and the explanation, which
+    keeps a held tell in the layer for where it came from, refused a
+    frame the run keeps. An equation whose sides are one around is
+    entailed (`script_of`).
