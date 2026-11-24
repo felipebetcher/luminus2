@@ -356,7 +356,7 @@ impl luminus_rules::OrderOfRuns<Kept> for One {
         self,
         _: &[luminus_rules::ViewBinding],
         _: &Kept,
-        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        _: &dyn Fn(luminus_rules::Cell) -> ValueId,
     ) -> Option<u64> {
         Some(u64::from(self.at))
     }
@@ -364,7 +364,7 @@ impl luminus_rules::OrderOfRuns<Kept> for One {
         (first, _): (Self, &[luminus_rules::ViewBinding]),
         (second, _): (Self, &[luminus_rules::ViewBinding]),
         _: &Kept,
-        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        _: &dyn Fn(luminus_rules::Cell) -> ValueId,
     ) -> std::cmp::Ordering {
         (first.block.number, first.block.levels).cmp(&(second.block.number, second.block.levels))
     }
@@ -375,7 +375,7 @@ impl luminus_rules::OrderOfRuns<Kept> for Settle {
         self,
         _: &[luminus_rules::ViewBinding],
         _: &Kept,
-        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        _: &dyn Fn(luminus_rules::Cell) -> ValueId,
     ) -> Option<u64> {
         None
     }
@@ -383,7 +383,7 @@ impl luminus_rules::OrderOfRuns<Kept> for Settle {
         (first, _): (Self, &[luminus_rules::ViewBinding]),
         (second, _): (Self, &[luminus_rules::ViewBinding]),
         _: &Kept,
-        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        _: &dyn Fn(luminus_rules::Cell) -> ValueId,
     ) -> std::cmp::Ordering {
         (first.0.number, first.0.levels).cmp(&(second.0.number, second.0.levels))
     }

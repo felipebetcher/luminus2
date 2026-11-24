@@ -136,16 +136,20 @@ pub enum Stands {
     },
 }
 
-/// What the source leaves out at a node (`Stands::LeftOut`).
+/// What the source leaves out at a node (`Stands::LeftOut`). A binder
+/// and a key are of the application the call writes in the hole `within`:
+/// the node's own, or the binder the table fills by an instance applied
+/// at the call (`table.rs`), so the binders of two applications written
+/// at one node are two holes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Left {
     /// The binder of this place that the call at the node leaves out, or
     /// asks for with `_`.
-    Binder(u32),
+    Binder { index: u32, within: Cell },
     /// The key of this place that the call at the node leaves out, or asks
     /// for with `_`: chosen at compile time, the checker computes it, and
     /// it is held at no class (`language/values.md`, Constants and keys).
-    Key(u32),
+    Key { index: u32, within: Cell },
     /// The `_` at the node, written where a value goes
     /// (`language/syntax.md`, Holes).
     Hole,
@@ -339,9 +343,7 @@ pub(crate) fn give<'w, 'b>(
     let checker = &world.world;
     let (gives, value, given, member) = *world.givings.get(action.0);
     let malformed = move || checker.member_fault(member, Wrong::Malformed);
-    let Some(binding) = entry(gives, world).await else {
-        return Err(malformed());
-    };
+    let binding = entry(gives, world).await;
     let written = checker.growing();
     let depth = checker.scope_depth(binding.scope);
     let term = match given {
@@ -486,9 +488,7 @@ pub(crate) fn renamable<'w, 'b>(
     hole: Cell,
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
-    let Some(described) = entry(hole, world).await else {
-        return Ok(hole);
-    };
+    let described = entry(hole, world).await;
     let Stands::Node {
         statement, node, ..
     } = described.stands
@@ -567,12 +567,11 @@ fn described_made<'w, 'b>(
     Ok(made)
 }
 
-/// What the maker of `hole` said it is: none where it is no hole the
-/// space sees.
+/// What the maker of `hole` said it is.
 #[waits]
-pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Option<Hole> {
-    let described: Option<Handle<Hole>> = description(hole).await;
-    described.map(|described| *world.described.get(described))
+pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Hole {
+    let described: Handle<Hole> = description(hole).await;
+    *world.described.get(described)
 }
 
 /// The solution of `cell`, described `entry`, a hole its rule alone
@@ -640,10 +639,10 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     // The value of a binding: what the binding gives its name follows from
     // its answer, by the language's rule, and the elaborator writes it.
     if let Some(gives) = entry.gives
-        && let Some(Hole {
+        && let Hole {
             stands: Stands::Binding { mark, .. },
             ..
-        }) = crate::holes::entry(gives, world).await
+        } = crate::holes::entry(gives, world).await
     {
         let given = luminus_checker::binding_gives(checker, answered, mark);
         let giving = (gives, cell, given, asked.member());
@@ -850,8 +849,10 @@ fn left_out_held<'w, 'b>(
     let hold = held_at(asked, (type_, standing), checker).await?;
     let wrong = match (hold, left) {
         (Hold::Ghost, _) => None,
-        (_, Left::Key(_)) => None,
-        (Hold::Free | Hold::Linear, Left::Binder(_)) => Some(Wrong::Entries(EntriesWrong::Count)),
+        (_, Left::Key { .. }) => None,
+        (Hold::Free | Hold::Linear, Left::Binder { .. }) => {
+            Some(Wrong::Entries(EntriesWrong::Count))
+        }
         (Hold::Free | Hold::Linear, Left::Hole) => Some(Wrong::HoleWhereItRuns),
         (Hold::Tracked, _) => Some(Wrong::Unwritten("a token left out")),
     };
@@ -881,7 +882,7 @@ fn mention<'w, 'b>(
     else {
         return None;
     };
-    let entry = entry(cell, world).await?;
+    let entry = entry(cell, world).await;
     let depth = checker.depth_of(asked.context());
     let indices: Vec<u32> = renaming.iter().collect();
     let identity = indices

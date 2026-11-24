@@ -283,10 +283,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// A wait on `fact` refused as stuck, with the description of the hole
-    /// it is, while the hole's space lives.
+    /// it is.
     fn stuck_on(&self, fact: crate::Fact) -> Failure {
         let described = match fact {
-            crate::Fact::Made(hole) => self.description(hole),
+            crate::Fact::Made(hole) if hole.is_hole() => Some(self.description(hole)),
             _ => None,
         };
         Failure::Stuck {

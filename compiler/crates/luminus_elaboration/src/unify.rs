@@ -123,7 +123,7 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
         first: ValueId,
         second: ValueId,
         world: &Elaborating<'b>,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         crate::order::solutions(
             Solved::of(first),
@@ -257,15 +257,13 @@ fn unified<'w, 'b>(
                 filled = filled.with((hole, solved), checker);
             }
             Unification::Solve { hole, spine, body } => {
-                let Some((_, entry)) = described(hole, world).await else {
-                    return Err(conflict(question, met_at(question, world).await, world));
-                };
+                let (_, entry) = described(hole, world).await;
                 let type_ = match spine {
                     0 => None,
                     _ => Some(type_told((question, entry.type_), world).await?),
                 };
                 let other = match checker.growing().form(body) {
-                    Form::Unknown { unknown, .. } => entry_of(unknown, world).await,
+                    Form::Unknown { unknown, .. } => Some(entry_of(unknown, world).await),
                     _ => None,
                 };
                 let Some(solution) = solution_of((entry, other), (spine, type_, body), world)
@@ -464,20 +462,18 @@ fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Cell, 
     let mut flexible: Option<(Cell, Hole)> = None;
     for head in heads_as_met(question, world) {
         let Some(hole) = head else { continue };
-        if let Some(found) = described(hole, world).await
-            && flexible.is_none_or(|least| at(&found) < at(&least))
-        {
+        let found = described(hole, world).await;
+        if flexible.is_none_or(|least| at(&found) < at(&least)) {
             flexible = Some(found);
         }
     }
     flexible
 }
 
-/// `hole`, with what its maker said it is, where it is a hole the space
-/// sees.
+/// `hole`, with what its maker said it is.
 #[waits]
-fn described<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Option<(Cell, Hole)> {
-    Some((hole, entry_of(hole, world).await?))
+fn described<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> (Cell, Hole) {
+    (hole, entry_of(hole, world).await)
 }
 
 /// The refusal of a pair that cannot be one: a conflict placed at its
@@ -589,9 +585,7 @@ fn pruned<'w, 'b>(
     let acting = absence.acting();
     let malformed = move || checker.member_fault(checker.unify_member(question), Wrong::Malformed);
     let hole = world.pruning(prune).hole();
-    let Some(entry) = entry_of(hole, world).await else {
-        return Err(malformed());
-    };
+    let entry = entry_of(hole, world).await;
     // A hole its node's form decides is not pruned: the pair waits on it.
     if entry.stands.decided_by_its_rule() {
         return Ok(None);
@@ -620,10 +614,7 @@ fn pruned<'w, 'b>(
     // Pruning writes the refinements of the scope again over the variables
     // it keeps: the hole is made under its origin's.
     let new = made_under(acting, pruned_from, (scope, typed, entry.under), world).await?;
-    if let (Some(type_hole), Some(kept_type)) = (
-        entry_of(new, world).await.and_then(|new| new.type_),
-        kept_type,
-    ) {
+    if let (Some(type_hole), Some(kept_type)) = (entry_of(new, world).await.type_, kept_type) {
         fill(
             acting,
             type_hole,
@@ -671,7 +662,5 @@ fn told_pruned(
 /// value in every order.
 #[waits]
 fn decided_by_its_rule<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> bool {
-    entry_of(hole, world)
-        .await
-        .is_some_and(|entry| entry.stands.decided_by_its_rule())
+    entry_of(hole, world).await.stands.decided_by_its_rule()
 }

@@ -1031,6 +1031,6 @@ fn type_of<'w, 'b>(
 ) -> Result<Cell, Refusal> {
     crate::holes::entry(hole, world)
         .await
-        .and_then(|entry| entry.type_)
+        .type_
         .ok_or_else(|| world.world.member_fault(member, Wrong::Malformed))
 }

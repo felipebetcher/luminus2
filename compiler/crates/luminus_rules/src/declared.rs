@@ -299,7 +299,7 @@ pub trait OrderOfRuns<W: ?Sized>: Action {
         self,
         view: &[ViewBinding],
         world: &W,
-        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+        described: &dyn Fn(crate::values::Cell) -> crate::ValueId,
     ) -> Option<u64>;
     /// Two runs of the kind, each on the view it is posted on, by what they
     /// hold. It is total: two runs it finds `Equal` are written alike once
@@ -309,7 +309,7 @@ pub trait OrderOfRuns<W: ?Sized>: Action {
         first: (Self, &[ViewBinding]),
         second: (Self, &[ViewBinding]),
         world: &W,
-        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+        described: &dyn Fn(crate::values::Cell) -> crate::ValueId,
     ) -> std::cmp::Ordering;
 }
 
@@ -345,6 +345,6 @@ pub trait Equation<W: ?Sized>: Action {
         first: crate::ValueId,
         second: crate::ValueId,
         world: &W,
-        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+        described: &dyn Fn(crate::values::Cell) -> crate::ValueId,
     ) -> std::cmp::Ordering;
 }

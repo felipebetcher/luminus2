@@ -157,7 +157,7 @@ impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
         self,
         _: &[luminus_rules::ViewBinding],
         _: &Elaborating<'b>,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> Option<u64> {
         None
     }
@@ -165,7 +165,7 @@ impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
         (first, _): (Self, &[luminus_rules::ViewBinding]),
         (second, _): (Self, &[luminus_rules::ViewBinding]),
         _: &Elaborating<'b>,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> std::cmp::Ordering {
         first.0.cmp(&second.0)
     }
@@ -259,16 +259,6 @@ fn scopes<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Scopes, Refusal> {
     })
 }
 
-/// A hole of `scope` no node gives, of the type `type_` where one is.
-#[waits]
-fn test_hole<'w, 'b>(
-    (scope, type_): (Scope, Option<Term>),
-    acting: Acting,
-    world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
-    test_hole_at((scope, type_), 1, acting, world).await
-}
-
 /// A hole of `scope` no node gives, of the type `type_` where one is,
 /// pruned from the kind of the node `node` of the first statement.
 #[waits]
@@ -288,7 +278,8 @@ fn test_hole_at<'w, 'b>(
         None => TypeOfHole::None,
     };
     let cell = made(acting, Stands::PrunedFrom(origin), (scope, typed), world).await?;
-    if let (Some(type_), Some(entry)) = (type_, entry(cell, world).await) {
+    if let Some(type_) = type_ {
+        let entry = entry(cell, world).await;
         let type_hole = entry.type_.expect("a hole made with its type");
         fill(
             acting,
@@ -347,7 +338,7 @@ fn pruned_in_attempt<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Cell, Refusal> {
     let written = world.world().growing();
-    let e = test_hole((one, None), acting, world).await?;
+    let e = test_hole_at((one, None), 11, acting, world).await?;
     let pair = written.tuple(&[
         written.unknown(2, c, &[1, 0]).expect("under its binders"),
         written.variable(2, 1).expect("under its binders"),
@@ -358,7 +349,7 @@ fn pruned_in_attempt<'w, 'b>(
 }
 
 #[test]
-fn a_hole_pruned_again_in_another_space_is_pruned_there() {
+fn a_hole_pruned_again_in_another_space_is_the_hole_pruned_around() {
     assert_eq!(unified(Scenario::PruneAgain), Some(Ok(0)));
 }
 
@@ -381,15 +372,15 @@ fn scenario_played<'w, 'b>(
     let Scopes { closed, one, two } = scopes(world).await?;
     match question {
         Scenario::Pattern => {
-            let f = test_hole((closed, Some(arrow)), acting, world).await?;
+            let f = test_hole_at((closed, Some(arrow)), 12, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[variable(1, 0)]);
             same(one, (applied, variable(1, 0)), world).await?;
             let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
             assert_eq!(told(f, world).await?, Solution::Scoped(function, closed));
         }
         Scenario::Prune => {
-            let a = test_hole((one, None), acting, world).await?;
-            let c = test_hole((two, Some(sort)), acting, world).await?;
+            let a = test_hole_at((one, None), 13, acting, world).await?;
+            let c = test_hole_at((two, Some(sort)), 14, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
             same(two, (mention(2, a, &[1]), pair), world).await?;
             let Solution::Scoped(pruned, _) = told(c, world).await? else {
@@ -398,18 +389,18 @@ fn scenario_played<'w, 'b>(
             let Form::Unknown { unknown: new, .. } = written.form(pruned) else {
                 panic!("the pruned hole is told the hole it is pruned to");
             };
-            let origin = entry(c, world).await.map(|entry| entry.stands);
+            let origin = entry(c, world).await.stands;
             assert_eq!(
-                entry(new, world).await.map(|entry| entry.stands),
-                origin.map(|origin| Stands::PrunedFrom(world.stands.intern(origin)))
+                entry(new, world).await.stands,
+                Stands::PrunedFrom(world.stands.intern(origin))
             );
             assert_eq!(pruned, mention(2, new, &[1]));
             let expected = written.tuple(&[mention(1, new, &[0]), variable(1, 0)]);
             assert_eq!(told(a, world).await?, Solution::Scoped(expected, one));
         }
         Scenario::Deeper => {
-            let a = test_hole((one, None), acting, world).await?;
-            let b = test_hole((two, None), acting, world).await?;
+            let a = test_hole_at((one, None), 15, acting, world).await?;
+            let b = test_hole_at((two, None), 16, acting, world).await?;
             same(two, (mention(2, a, &[1]), mention(2, b, &[1, 0])), world).await?;
             assert_eq!(
                 told(b, world).await?,
@@ -417,16 +408,16 @@ fn scenario_played<'w, 'b>(
             );
         }
         Scenario::OneScope => {
-            let a = test_hole((one, None), acting, world).await?;
-            let b = test_hole((one, None), acting, world).await?;
+            let a = test_hole_at((one, None), 17, acting, world).await?;
+            let b = test_hole_at((one, None), 18, acting, world).await?;
             same(one, (mention(1, a, &[0]), mention(1, b, &[0])), world).await?;
             // `?a` is `?b`: what `?b` is told, `?a` reads.
             fill(acting, b, checker.solved(Solution::Scoped(sort, one))).await;
             assert_eq!(told(a, world).await?, Solution::Scoped(sort, one));
         }
         Scenario::Waits { told: telling } => {
-            let f = test_hole((closed, Some(arrow)), acting, world).await?;
-            let g = test_hole((one, None), acting, world).await?;
+            let f = test_hole_at((closed, Some(arrow)), 19, acting, world).await?;
+            let g = test_hole_at((one, None), 20, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
             same(one, (applied, variable(1, 0)), world).await?;
             if telling {
@@ -441,8 +432,8 @@ fn scenario_played<'w, 'b>(
             }
         }
         Scenario::FlexibleTold => {
-            let f = test_hole((closed, Some(arrow)), acting, world).await?;
-            let g = test_hole((one, None), acting, world).await?;
+            let f = test_hole_at((closed, Some(arrow)), 21, acting, world).await?;
+            let g = test_hole_at((one, None), 22, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
             same(one, (applied, variable(1, 0)), world).await?;
             let identity = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
@@ -455,8 +446,8 @@ fn scenario_played<'w, 'b>(
             assert_eq!(told(g, world).await?, Solution::Scoped(variable(1, 0), one));
         }
         Scenario::RigidTold => {
-            let f = test_hole((closed, Some(arrow)), acting, world).await?;
-            let g = test_hole((one, None), acting, world).await?;
+            let f = test_hole_at((closed, Some(arrow)), 23, acting, world).await?;
+            let g = test_hole_at((one, None), 24, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
             let both = written.tuple(&[variable(1, 0), variable(1, 0)]);
             same(one, (applied, both), world).await?;
@@ -467,9 +458,9 @@ fn scenario_played<'w, 'b>(
         }
         Scenario::SpineTold => {
             let pair = written.function_type(Kind::Runs, &[binder(sort), binder(sort)], sort);
-            let f = test_hole((closed, Some(pair)), acting, world).await?;
-            let g = test_hole((two, None), acting, world).await?;
-            let h = test_hole((two, None), acting, world).await?;
+            let f = test_hole_at((closed, Some(pair)), 25, acting, world).await?;
+            let g = test_hole_at((two, None), 26, acting, world).await?;
+            let h = test_hole_at((two, None), 27, acting, world).await?;
             let applied = written.application(
                 mention(2, f, &[]),
                 &[mention(2, g, &[1, 0]), mention(2, h, &[1, 0])],
@@ -491,30 +482,29 @@ fn scenario_played<'w, 'b>(
             assert_eq!(told(f, world).await?, Solution::Scoped(first, closed));
         }
         Scenario::PruneAgain => {
-            let a = test_hole((one, None), acting, world).await?;
-            let c = test_hole((two, Some(sort)), acting, world).await?;
+            let a = test_hole_at((one, None), 28, acting, world).await?;
+            let c = test_hole_at((two, Some(sort)), 29, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
             same(two, (mention(2, a, &[1]), pair), world).await?;
             let pruned = pruned_to(a, world).await?;
             let again = attempt(acting, pruned_in_attempt((one, two), (c, acting), world)).await?;
             // The attempt's pair is another `Unify`, which runs there and
-            // prunes `c` again, told or not: it makes a hole of its own and
-            // fills `c` with it, which the engine equates with the hole `c`
-            // was filled with around, and the attempt is kept. Nothing told
-            // `c` is copied into the attempt's solution.
-            assert_ne!(again, pruned);
+            // prunes `c` again, told or not: the hole it makes is described
+            // as the one pruned around, so it is that hole, and the
+            // attempt's solution is the one around.
+            assert_eq!(again, pruned);
         }
         Scenario::Escapes => {
-            let a = test_hole((one, None), acting, world).await?;
+            let a = test_hole_at((one, None), 30, acting, world).await?;
             same(two, (mention(2, a, &[1]), variable(2, 0)), world).await?;
         }
         Scenario::Occurs => {
-            let a = test_hole((one, None), acting, world).await?;
+            let a = test_hole_at((one, None), 31, acting, world).await?;
             let pair = written.tuple(&[mention(1, a, &[0]), variable(1, 0)]);
             same(one, (mention(1, a, &[0]), pair), world).await?;
         }
         Scenario::Settled { c_first } => {
-            let a = test_hole((closed, None), acting, world).await?;
+            let a = test_hole_at((closed, None), 32, acting, world).await?;
             let b = test_hole_at((closed, None), 2, acting, world).await?;
             let c = test_hole_at((closed, None), 3, acting, world).await?;
             let with_b = written.tuple(&[mention(0, b, &[]), sort]);
@@ -530,7 +520,7 @@ fn scenario_played<'w, 'b>(
             assert_eq!(checker.solution(settled), Solution::Scoped(with_b, closed));
         }
         Scenario::Equate { apart } => {
-            let a = test_hole((closed, None), acting, world).await?;
+            let a = test_hole_at((closed, None), 33, acting, world).await?;
             fill(acting, a, checker.solved(Solution::Scoped(sort, closed))).await;
             let other = match apart {
                 false => {

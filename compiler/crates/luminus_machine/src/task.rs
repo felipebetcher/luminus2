@@ -30,8 +30,8 @@
 
 use luminus_rules::Runs;
 use luminus_rules::{
-    Answer, Asked, Asking, Cell, CellKind, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange,
-    Stage, Step, Value as _, ValueId, Verb,
+    Answer, Asked, Asking, Cell, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange, Stage, Step,
+    Value as _, ValueId, Verb,
 };
 
 use crate::memory::Event;
@@ -449,16 +449,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             waits.push(self.final_waits(task.space, hole));
         }
         Some(waits)
-    }
-
-    /// What the maker of `hole` said it is, where `space` sees the space
-    /// that made it.
-    pub(crate) fn description_seen(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
-        let maker = self.maker_around(space, hole)?;
-        self.space(maker)
-            .made_as
-            .get(&hole)
-            .map(|made| made.description)
     }
 
     /// What a read of `hole` final waits on: the hole it leads to.
@@ -1330,32 +1320,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.stays(id, Reply::Done);
             }
             Asking::NewHole(_, description) => {
+                let cell = self.names.described(context.open, description);
+                self.made_in(self.task(id).space, cell, context.place);
+                self.goes_on(id, Reply::Answer(Ok(luminus_rules::Value::id(cell))));
+            }
+            Asking::NewHoleHere(_, description) => {
                 let cell =
                     self.names
-                        .cell(CellKind::Hole, context.open, context.place, context.run);
-                let space = self.task(id).space;
-                // A hole a space on this one's line made, a run of the same
-                // action made: it is that hole.
-                if self.maker_around(space, cell).is_none() {
-                    let made = crate::spaces::Made {
-                        description,
-                        at: context.place,
-                    };
-                    self.made_out(space, cell, made);
-                }
+                        .hole_here(context.open, context.place, context.run, description);
+                self.made_in(self.task(id).space, cell, context.place);
                 self.goes_on(id, Reply::Answer(Ok(luminus_rules::Value::id(cell))));
             }
             Asking::NewName => {
-                let cell =
-                    self.names
-                        .cell(CellKind::Name, context.open, context.place, context.run);
+                let cell = self.names.name(context.open, context.place);
                 self.goes_on(id, Reply::Answer(Ok(luminus_rules::Value::id(cell))));
             }
             Asking::Description(hole) => {
-                let space = self.task(id).space;
-                let read = self.description_seen(space, hole);
-                self.note(id, Event::Described(hole, read));
-                self.stays(id, Reply::Read(Ok(read)));
+                let read = self.names.description(hole);
+                self.stays(id, Reply::Read(Ok(Some(read))));
             }
         }
     }

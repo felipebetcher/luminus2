@@ -120,7 +120,9 @@ it is, and says where it replaces a scan of the machine by a structure
   steps only where nothing outside can. It is a choice of the next step,
   so it changes no verdict, only which conflict is met first. No two
   tasks stand at one place, which the audit checks; and of two holes made
-  in one space, the one made at the later place is bound to the other.
+  in one space, the later by the language's order of holes is bound to
+  the other, the one first made at the later place where the order finds
+  them equal.
   There a requirement runs as a task of its own, never in place on its
   requirer: the earliest task steps, and which that is is the order of
   places alone. Inside such an attempt
@@ -177,14 +179,15 @@ it is, and says where it replaces a scan of the machine by a structure
   built again at a barrier. Two runs of one value run in two spaces, under
   two names, so every task stands at a place of its own.
 - Names: places, scopes, keys and cells as Design.v makes them
-  (`names.rs`), but a hole made in the run of an action, an equation
-  among them: it is named by the action, as it is posted, and its place
-  inside the run (Machine.v `hole_of`), so neither which poster ran the
-  action first nor which equations a space holds names it. A place keeps
-  the order of the text. An action posted in a space and again in a
-  space around it while the first lives runs in both, and the two runs
-  are one: the hole each makes at one place is one hole, which stands in
-  the outermost space that made it (`made_out`), one space on each line.
+  (`names.rs`), but a hole: it is named by its block and what its maker
+  says it is, its description (Machine.v `described`), so every maker in
+  the block that says the same of a hole makes that hole, and the
+  description is read off the name. A hole stands in every space that
+  made it, each deciding it in its own layer (`made_in`). The search's
+  holes made where they stand (Machine.v `NewCell Hole`, `hole_of`) are
+  named by their place: in a block's own work by the block and its place
+  there, in the run of an action by the action, as it is posted, and its
+  place inside the run. A place keeps the order of the text.
 
 A task that can step is on a queue; one that cannot waits on the fact it
 read, and a tell of that fact wakes it. `Machine::audit` checks every

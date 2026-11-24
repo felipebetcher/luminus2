@@ -370,9 +370,9 @@ checker's bridge (`waited`, `driven`) goes.
 | `final_value`, `at_least` | anywhere | the two reads of a block's fact |
 | `lead(hole)` | anywhere | the value that leads the hole's class, the first told, as a type a language declares a lead (`Leads`), which gives no form |
 | `any_filled(&[Cell])` | anywhere | goes on once one of the holes is filled; which one first follows the order, so it says none |
-| `description(cell)` | anywhere | what its maker said the hole is; it never changes |
+| `description(cell)` | anywhere | what its maker said the hole is, read off its name |
 | `symbol()` | anywhere | a name, one for each question |
-| `hole(acting, description)` | with `Acting` | a hole, with what it is |
+| `hole(acting, description)` | with `Acting` | the hole the description names in the block |
 | `fill(acting, cell, value)` | with `Acting` | fills a hole |
 | `attempt(acting, body)`, `attempt_in(acting, order, body)` | with `Acting` | opens an attempt |
 
@@ -381,14 +381,6 @@ action. A question's function has none, so a question that acts does
 not compile. The verbs that act hold it, so none is built by hand
 through `handed`. A helper that makes a hole takes `acting: Acting` as it
 takes `world`.
-
-A hole's description lives and dies with the hole, so a name the engine
-gives again after an attempt failed finds the new description, not the
-old one. The engine keeps it in the space that made the hole, beside the
-hole, and a record of the memory that read it checks it again where it
-is taken. So nothing reads a hole's description once its space is gone:
-whatever places a fault at a hole's node does so while the hole lives,
-in the run, and not from the log after it.
 
 **Where a posted action runs**: at whichever of its posters posts it
 first in the space, in place on that poster's run, or as a task beside
@@ -402,18 +394,46 @@ the action's steps at its second poster where the other took them at
 its first, so within more steps than a pair of questions takes (up to
 13 in the search's programs, `../proof/search/wide.ml`).
 
-**A hole is named by the run that makes it.** In a block's own work, by
-the block and its place there; in the run of an action, an equation
-among them, by the action, as it is posted, and its place inside the run
-(`../proof/Machine.v`, `hole_of`). Which poster runs an action first,
-and which equations a space holds, follow the order, so a place given to
-the run would name its holes otherwise in another order, and two
-equations of one space would name theirs alike. A place keeps the order
-of the text: choices, and which space is refused first. An action posted
-in a space and again in a space around it while the first lives runs in
-both, and the two runs are one: the hole each makes at one place is one
-hole, which stands in the outermost space that made it (`made_out`). The
-search's programs E1, E2 and A5 are the three cases.
+**A hole is named by what its maker says it is.** A hole is named by its
+block and its description, the value `hole(acting, description)` is given
+(`../proof/Machine.v`, the role `Makes`, `described`; `luminus_machine`,
+`CellName::Described`). Every maker in the block that says the same of a
+hole makes that hole, wherever and in whatever order it runs: equal by its
+shape is the same object, as a store of terms keeps one node for each
+shape. So a name holds nothing of the order of the steps, and the
+description is read off the name: it never changes, is never missing, and
+the memory notes no read of it.
+- *A description says all that tells two unknowns apart.* Two holes are
+  two only where their makers say two things of them. A binder or key a
+  call leaves out names the hole its application is written in
+  (`Left::Binder { within }`): the table applies an instance at the call's
+  node for the binder it fills (`table.rs`), and described by the node
+  alone the instance's binders were the call's own, live on one line
+  783,393 times over the measure, and four definitions of `traits/` were
+  refused.
+- *A hole stands in every space that made it* (`made_in`), and each
+  decides it in its own layer: a space need not wait for the store around
+  to entail what it tells of a hole it made, though a space around made it
+  too, and what it told meets the space around where it is kept, as every
+  binding does. Kept in the outermost space that made it alone, as a run's
+  holes were, a hole an attempt made and decided was its own where the
+  attempt was kept before the frame made it, and the frame's where the
+  frame made it first, which left the attempt waiting for ever: the
+  search's M4 and M5 parted by the order.
+- *Two spaces beside each other that make one hole and tell it values
+  that do not convert* are the language's fault, as a rule that reads a
+  hole as it is and tells what it read is: which of them fails follows the
+  order (the search's M6, `Differs`).
+- *Of two holes made in one space, which is bound to the other* is the
+  language's order of holes (`Equation::order` of their values), which
+  reads what their makers said; the place each was first made at in the
+  space decides only where it finds two equal, which only the search's
+  holes made where they stand reach (Machine.v `NewCell Hole`, `hole_of`,
+  named by their place, which `Asking::NewHoleHere` makes for the corpus).
+- *What it costs:* nothing the old naming did not. Over the measure, the
+  solutions `order.rs` finds equal fall from 1,861 to 387, and the runs the
+  order of runs finds equal from 163,094 to 155,944 (entry 5); the verdicts
+  and frozen terms of every definition are the same.
 
 Every requirement is a `require` of a question or a `post` of an
 action, so it has a value the memory, the dedup and the log can name.
@@ -2133,21 +2153,22 @@ R4). What is left of it:
      reads (`luminus_checker`, `ReadUnder`), so the order that makes it
      total is the checker's: a content order of the pair a `Unify` asks
      of, which `pairs` ends on (C.13).
-   - *Two equations found equal.* Of the solutions `order.rs` finds equal
-     over the measure (14,323, the settled values' reads among them), 100
-     are one term under two scopes, which differ only in the context,
-     clock and refinements the checker reads (C.13); every other is two
-     terms whose parts are one and whose nodes differ only in a hole or a
-     site: two holes whose makers said the same of them, or two sites made
-     at the same place (`SiteMade`), in 10,100 mentions, 9,155 holes and
-     108 sorts. Reading more of what a hole's maker said (the depth and
-     member of its scope, its type hole, the hole of what it gives) parts
-     136 of them. The rest are distinct cells described alike, which
-     `order.rs` takes as one node in one place, one once either is
-     decided: by the principle that what is equal by its shape is the
-     same object, they would be one hole, which asks the engine to name a
-     hole by what its maker says it is (Machine.v `hole_of`), not yet
-     decided.
+   - *Two equations found equal.* Counted over the measure, every order
+     and seed, each time the language's order of values or of runs answers
+     equal for two distinct values or runs. At 90db9e17: solutions 1,861;
+     runs 163,094 (`Unify` 137,401, `Taught` 16,692, `Equate` 8,599,
+     `FromTable` 243, `FromHypothesis` 93, `Decide` 66). Of the solutions,
+     1,474 were two holes whose makers said the same of them, and so were
+     the ties of `FromHypothesis` and `Decide` and most of `Equate`'s: a hole
+     is now named by what its maker says it is (Holes, above), and they are
+     one hole. What is left: solutions 387; runs 155,944 (`Unify` 137,054,
+     `Taught` 16,682, `Equate` 1,964, `FromTable` 244). Every solution and
+     equation left, and 40 of the pairs, holds two holes whose scopes
+     differ in what the checker reads beyond their depth and member (the
+     context, clock and refinements, `ReadUnder`), or two sites; the other
+     pairs differ only in their two values; two `FromTable` differ in the
+     scope or the callee, which `runs.rs` does not read. Each is a content
+     order of a value of the checker's (C.13).
    - *What it keeps of the order of the text:* choices, faults and stuck
      spaces stand in the order of the nodes their runs are about. A rule
      that walks several nodes in one run (a body's statements, a call's
@@ -2671,14 +2692,34 @@ search catch it.
       by the end's rule alone.
     - **A number in the order of creation.** `Half::half`, `Id<T>`
       (`Ord`, `word`, `index`), `Site` and `Import` (`Ord`, `index`) are
-      public; `Dictionary::entries` iterates by such an order. The
-      checker's `told_order` (`table.rs`) and `Unify`'s holes known
-      filled (`conversion.rs`) break ties by them. *The place of a
-      fault.* *Type:* no `Ord`, `word` or `index` on what the engine or a
-      store numbers; a place in the source is a type of its own.
-    - **A description that may be missing.** `description` gives an
-      `Option`, and the core reads `None` as "sees every pair"
-      (`rename.rs`). With no forged cell, it gives the description.
+      public; `Dictionary::entries` iterates by such an order. A hole's
+      name holds none (Holes, above), and `told_order` reads a kind's site
+      by the node it was written at. Read still, where a number of the
+      block in work is one the store that grows gave as it was written:
+      the checker's order of instances and of a level's atoms
+      (`instance_order`, `at_order`, `values.rs`), which compare two sites
+      by their numbers, where the core's order of solutions reads a site
+      by where it was made (`SiteMade`, `order.rs`). One order of sites,
+      the checker's, given the language's order of holes, serves both.
+      *The place of a fault.* *Type:* `Id<T>` is both a place (a member
+      in its block, a statement in its file), whose order is the text's,
+      and a store's number, which has none: two types, the second with no
+      `Ord`, `word` or `index` but where the store reads it.
+    - **No content order of the checker's values.** Two runs of `Unify`
+      or `Taught` differ, where the order of runs finds them equal, in
+      their two values and in what they are read under (`ReadUnder`:
+      clock, refinements, context, depth), and two holes in their scopes
+      (the same `ReadUnder`), and two `FromTable` in their scope and
+      callee: 155,944 runs and 387 solutions over the measure (entry 5).
+      A value is a handle of the store, whose number is the order it was
+      made in, and the checker orders none by what it holds. *The order of
+      runs, and so which choice, stuck space and task of a member run again
+      in the order of the source goes first.* *Type:* an order of the
+      store's values by what they hold, in the checker, given the
+      language's order of holes: a node by its tag, then what it holds of
+      its own, then its parts, a loop over pairs as `order.rs` reads
+      terms, a closure's term read in its source; `pairs` (`runs.rs`) ends
+      on it, and `order.rs` reads a scope by it.
     - **A join told which value came first.** `Join::join(old, new)` and
       `Fact: Ord` are order-free by convention, checked in tests. *Type:*
       a join of an unordered pair; a fact's order by a key of its

@@ -204,14 +204,20 @@ impl World<'_> {
             Told::KindsOne { .. } => 4,
         };
         // Of a kind's site, the member whose question needed it, then the
-        // kind, then the site by its number: two that differ only by their
-        // sites are of one member and one kind, the only things their
-        // fault names, so which is read first changes no fault.
+        // kind, then the node the site was written at (`kind_sites`): two
+        // that differ only by their sites are of one member and one kind,
+        // the only things their fault names, so which is read first
+        // changes no fault.
         let kind_rank = |kind: luminus_terms::Kind| kind as u8;
+        let written_at = |site: luminus_rules::Cell| {
+            self.kind_sites
+                .get(&site)
+                .map(|(_, _, place)| (place.statement, place.node))
+        };
         let site = |told: &Told| match *told {
-            Told::KindIs { site, .. } => (site.index(), 0),
-            Told::KindsOne { one, other, .. } => (one.index(), other.index()),
-            _ => (0, 0),
+            Told::KindIs { site, .. } => (written_at(site), None),
+            Told::KindsOne { one, other, .. } => (written_at(one), written_at(other)),
+            _ => (None, None),
         };
         let levels = |pairs: [(Level, Level); 2]| {
             pairs

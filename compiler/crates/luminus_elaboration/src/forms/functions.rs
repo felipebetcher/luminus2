@@ -243,7 +243,10 @@ pub(crate) fn lambda<'w, 'b>(
         let left_out = crate::holes::Stands::LeftOut {
             statement: at.index,
             node: at.node,
-            left: crate::holes::Left::Binder(index as u32),
+            left: crate::holes::Left::Binder {
+                index: index as u32,
+                within: at.hole,
+            },
         };
         let written_at = filled.read(world)[index].unwrap_or(at.node);
         let stands = crate::holes::Stands::Unwritten {
