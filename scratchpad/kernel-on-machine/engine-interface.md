@@ -28,7 +28,10 @@ Read in full for this document:
   What the engine lacks (entries 5, 9, 10, 11, 13, 16, D, E, F), Order,
   Faults, The names; the imitation in `../proof/search/lang.ml` there;
 - the head of `Machine.v` and its comment on the holes;
-- in `language/values.md`, how a literal is typed.
+- in `language/values.md`, how a literal is typed;
+- `scratchpad/engine-prototype/README.md` on
+  `origin/explore/engine-prototype` (acce90bf), and its `unify::Waiting`
+  and `luminus_checker::LETS`.
 
 Two counts were made for this document by reading the code at
 `explore/one-store`: every use of the engine's interface in the checker
@@ -43,9 +46,9 @@ Salsa's tracked structs and Nominal Adapton (Hammer et al., OOPSLA
 Ask" (Rouvoet et al., OOPSLA 2020), de Kleer's ATMS (1986), provenance
 semirings (Green, Karvounarakis, Tannen, PODS 2007), Huet's imitation.
 
-The imitation is not in `Machine.v` yet: at a95b1a8f the type-holes
-session has it in the search only. What this design asks of
-`Machine.v` is listed per piece and gathered at the end.
+The imitation is going into `Machine.v` on `origin/explore/type-holes`,
+in progress. What this design asks of `Machine.v` is listed per piece and
+gathered at the end.
 
 ## What depends on the order, and what does not
 
@@ -497,24 +500,26 @@ little, from being silent.
 ### The imitation
 
 **Design** (the type-holes session's, `design.md` C.13, "Where the
-imitation is told: in the join"). A tell of a value of head `H` to a hole
-`h` tells `h` first `H` over parts, the part `i` the hole named
-`(h, H, i)`, which the engine makes in every space that made `h`, so a
-part is outer wherever `h` is. What the language keeps of a part, its
-scope, type and place, is its description (`Solution::part`). The engine
-binds each part to the value's part `i`. So:
+imitation is told: in the join"; now in `Machine.v` on
+`origin/explore/type-holes`). A tell of a value of head `H` to a hole `h`
+tells `h` first `H` over parts, the part `i` the hole named `(h, H, i)`,
+which the engine makes in every space that made `h`, so a part is outer
+wherever `h` is. What the language keeps of a part, its scope, type and
+place, is its description (`Solution::part`). The tell then takes the
+value apart against the imitation, in the same step: each part of the
+value is told to the part hole, and so on down through every head. So:
 - the hole's head is its imitation, the same value in every order;
 - a value of a class meets the class through its imitation alone: one
-  equation for each value, not one for each pair;
-- two values of one head are taken apart by the engine, part by part,
-  with no rule run (Machine.v already reads a shape as a head and its
-  arguments);
-- the language's equation runs only on a pair the engine cannot take
-  apart: two heads that differ, or a value of `Other` or `Waits` shape.
-  Where the class has an imitation, it is handed the pair as
-  `(imitation, value)`, so which side is which is structural and never a
-  number. A class with no imitation keeps every pair of its values, as
-  today, each pair's sides in the order by structure (section 4);
+  taking apart for each value, not one equation for each pair;
+- two values of one head are taken apart by the tell itself, with no
+  rule run and no task;
+- only a pair the tell cannot take apart becomes the language's
+  equation, run as a task: two heads that differ, or a value of `Other`
+  or `Waits` shape. Where the class has an imitation, it is handed the
+  pair as `(imitation, value)`, so which side is which is structural and
+  never a number. A class with no imitation keeps every pair of its
+  values, as today, each pair's sides in the order by structure
+  (section 4);
 - a value that waits, alone in its class, is equated with the hole
   itself: the language's rule waits on what the value waits on, by
   threshold, and tells the hole the value's head once it has one. So
@@ -522,43 +527,66 @@ binds each part to the value's part `i`. So:
   never changes.
 
 **What a head is.** `Shape::Head` declares that two values of that head
-are one exactly where their parts are one, under the language's
-conversion. A constructor and a type former are heads, and so is a
-variable with its eliminations, which the checker's conversion compares
-by the variable and each elimination. A call stuck on a variable is not:
+are one exactly where their parts are one, as the language's conversion
+compares them. That is every value conversion compares by its head and
+then its parts:
+- a constructor and a type former;
+- a variable with its eliminations;
+- a definition not applied, and a call that conversion does not open
+  (held, opaque, external), which today's conversion compares by the
+  callee and the arguments.
+
+`Other` is only what conversion does not compare by heads: a value that
+opens to a `match` stuck on a variable, and a value compared at a stage
+other than heads. A call that opens to a stuck `match` is `Other`:
 `g(x, a)` and `g(x, b)` convert for every `a` and `b` where `g` ignores
 its second argument in the branch stuck on `x`, so taking them apart
-would choose `a = b`, a solution no conversion chose. It is `Other`, and
-so is any value the language cannot take apart. A value whose head waits
-on a hole is `Waits`.
+would choose `a = b`, a solution no conversion chose. A value whose head
+waits on a hole is `Waits`.
+
+The prototype measured why the line stands there. Of the checker's
+920,619 reads by head, 84,133 (9%) meet a class of values that a wider
+`Other` (every call and every definition) would hold: 41,760 a
+definition not applied, 23,746 a call that does not open, 1,615 a call
+of the block in work, 17,006 a variable taken apart by a `match`. With
+the line drawn as above, only the last, 1.8% of the reads, meets a class
+with no head and waits for a barrier.
 
 **One head to a class.** `head(hole)` answers once the class holds at
 least one head. That is a threshold read only where every value of the
 class has one head: then "the class has head `H`" for each `H` are
 thresholds no two of which hold at once, which is what makes an LVar's
 read deterministic. The language's conversion breaks that where it takes
-two heads as one: eta (a lambda and a variable of function type), a
-proof against another proof of one proposition, a number written two
-ways (`4` and `next(3)`). The design asks the language's `shape` to give
-such values one head where it can: a proof read as the head "a proof of
-P", a number by its value. The engine checks the rest: a class that a
-rule reads by head and that holds two heads, whichever came first, ends
-the run at the fault of the rules (`Fault::TwoHeads`), naming both. A
-run that reaches the read and the second head reaches the fault in every
-order; where it reaches the read in some orders only, the fault comes in
-some, as a fact read whole moved after its freeze does today. No answer
-follows the order: the run ends. Eta is the case `shape` cannot fold,
-since a lambda whose body is a hole has no head to fold to yet; how often
-it meets a read is the prototype's first count.
+two heads as one. The prototype counted it over the whole measure: 304
+of 70,172 classes with a head get two or more.
+
+| Cause | Classes | What `shape` does |
+|---|---|---|
+| an `Equal` beside what it stands for (its row) | 156 | folds an `Equal` to what it stands for |
+| a proof beside a variable whose type is a proposition | 116 | folds a proof to the head "a proof of `P`", by its type |
+| an equation in scope (two variables, two constructors) | 17 | nothing |
+| a number (`Natural` beside `Offset`) | 10 | folds a number to its value |
+| eta (a function beside another head) | 5 | nothing |
+
+So `shape` must fold an `Equal` by what it stands for, a proof by its
+type, and a number by its value. Twenty-two classes are left, from an
+equation in scope or from eta. The engine checks what is left: a class
+that a rule reads by head and that holds two heads, whichever came first,
+ends the run at the fault of the rules (`Fault::TwoHeads`), naming both.
+A run that reaches the read and the second head reaches the fault in
+every order; where it reaches the read in some orders only, the fault
+comes in some, as a fact read whole moved after its freeze does today.
+No answer follows the order: the run ends. Before folding, 1,454 reads
+met a class of two heads, in 211 classes; how many of those 22 classes a
+rule reads by head was not counted apart.
 
 **A class with no head.** A class whose values are all `Other` has no
 imitation. `head` of it waits; at a barrier the class is settled at its
-least value in the order by structure (section 4), and the read is answered
-with it, a decision that reads that no head will come. Today the unifier
-goes through such a hole to a stuck call about 83,000 times (`design.md`
-C.13); under this design it tells the pair as it stands and goes through
-none, so what waits for a barrier is the checker's reader where it needs
-the head of a stuck call. The prototype counts those.
+least value in the order by structure (section 4), and the read is
+answered with it, a decision that reads that no head will come. The
+unifier goes through no such hole (section 3); what waits is the
+checker's reader where it needs the head of a value that opens to a
+stuck `match`: the 17,006 reads above.
 
 **What the engine derives.** From `Solution` alone: the imitation, the
 part holes and their names, taking apart two values of one head, the
@@ -572,44 +600,41 @@ Today the core orders every class by `order.rs`, 398 lines.
 - *The engine unifies, with the language's conversion folded into
   `shape`.* `design.md` and `Machine.v` give four reasons the engine
   never unifies; the design keeps each. Conversion with computation
-  stays the language's: the engine takes apart only what the language
+  stays the language's: the tell takes apart only what the language
   declared a head, and every other pair, a value that waits among them,
   goes to the language's equation, which may wait. The proof stays
-  independent of the language: `Machine.v` already reads `shape` as
-  `Refers` or `Rigid head args`. Waiting stays the language's: a value
-  that waits is the equation's. And every pair is still equated, through
-  the imitation: the search found every program alike in every order
-  with a class equated through its imitation alone (`THROUGH=1`), and
-  the 14 programs it failed are those where a producer told a hole a
-  value without imitating it, which no tell of the engine does.
-- *Imitate constructors and type formers alone, and read a class of
-  variables at the barrier too.* No eta to fold, but every read through
-  a hole that stands for a variable with eliminations waits for a
-  barrier: the unifier went through 175,000 such holes (`design.md`
-  C.13), and the checker's reader reads more. It is the fallback if the
-  prototype's first count is not small.
+  independent of the language: `Machine.v` reads `shape` as `Refers` or
+  `Rigid head args`. Waiting stays the language's: a value that waits is
+  the equation's. And every pair is still equated, through the
+  imitation: the search found every program alike in every order with a
+  class equated through its imitation alone (`THROUGH=1`), and the 14
+  programs it failed are those where a producer told a hole a value
+  without imitating it, which no tell of the engine does.
+- *A wider `Other`, every call and definition:* sound too, but 9% of
+  the reads by head would wait for a barrier, where 1.8% must.
 - *An action per hole that reads every value of its class and imitates
   it.* Built and measured: 9.3% more instructions on the library, one
   action for each of 60,407 holes where 22,016 pairs of a hole and a head
   are ever imitated, and a group left waiting on a hole nothing tells.
 
 **Cost** (the type-holes measure). 22,016 imitations, one per hole and
-head; 14,377 part holes; 39,028 rigid values told, one equation each,
-taken apart by the engine with no rule run, where today the pairs come
-to about 2.5 equations a class: about a quarter fewer equations. The
-part holes are a few hundred kilobytes in a heap near 113 MB. In the
-search the join's programs take a tenth of the states of an action per
-hole (732, 86, 5,661 and 3,497 states against 147,162 to 221,876).
+head; 14,377 part holes; 39,028 rigid values told, each taken apart in
+its tell with no rule run, where today the pairs come to about 2.5
+equations a class: about a quarter fewer equations, and no task for
+them. The part holes are a few hundred kilobytes in a heap near 113 MB.
+In the search the join's programs take a tenth of the states of an
+action per hole (732, 86, 5,661 and 3,497 states against 147,162 to
+221,876).
 
-**Machine.v.** The tell of a value of a head to a hole tells the
-imitation first (`equated`, `bound_in`), its parts named by `hole_of`
-of `(hole, head, place)` and made in every group that made the hole; a
-pair of one head is taken apart by the machine; a class with an
-imitation posts one equation per value, against it; `shape` gains
-`Other` and `Waits`, and a value that waits, alone in its class, is
-equated with its hole; the faults `TwoHeads` and `OneHoleTwoUnknowns`,
-the second for holes a maker described alone. The type-holes session is
-adding the first three.
+**Machine.v.** On `origin/explore/type-holes`, in progress: the tell of a
+value of a head to a hole tells the imitation first (`equated`,
+`bound_in`), its parts named by `hole_of` of `(hole, head, place)`, and
+takes the value apart against it atomically, down through rigid heads;
+only a pair that is not rigid becomes the language's equation, as a
+task. Left to add: the parts made in every group that made the hole;
+`shape` with `Other` and `Waits`, and a value that waits, alone in its
+class, equated with its hole; the faults `TwoHeads` and
+`OneHoleTwoUnknowns`, the second for holes a maker described alone.
 
 ## 3. Reads
 
@@ -622,15 +647,17 @@ adding the first three.
 | `at_least(fact, value)` | any rule | once the fact holds at least the value |
 | `final_value(fact)` | any rule | the fact's value once it is final |
 | `head(hole)` | any rule | the hole's imitation, once its class holds a head |
+| `stable(body)`, and `peek(hole)` inside it | an action | what the body read of holes told; it runs again, in place, once a hole it found open is filled |
 | `bound(decided)` | any rule | what its rule decided, once it has |
 | `description(hole)` | any rule | what its maker said; never changes |
 | `settled_value(acting, hole)` | an action, at a barrier | the imitation read through; none where nothing gives it one |
 | `whole_value(acting, fact)` | an action, at a barrier | the fact frozen |
 
-`lead`, `as_they_are`, `any_filled`, `every_value`, `Absence` and
-`ReadsAbsence` go. `every_value` has no user. The others serve the
-unifier alone (one site each in `unify.rs`, `Absence` in its six
-signatures, `lead` in four sites and the checker's reader).
+`lead`, `every_value`, `Absence` and `ReadsAbsence` go, and
+`as_they_are` and `any_filled` live only inside `stable`. `every_value`
+has no user. The others serve the unifier alone (one site each in
+`unify.rs`, `Absence` in its six signatures, `lead` in four sites and
+the checker's reader).
 
 ### The unifier reads no absence
 
@@ -640,37 +667,94 @@ as its mention or pruned, told or not, and a hole solved that was told
 meets what it was told as an equation (`unify.rs`, "Why the rule tells
 the same in every order"). Only where the pair as it stands tells
 nothing does it go on, through the holes its reading has told, read as
-they are at one instant (`as_they_are`), or wait on any (`any_filled`).
+they are at one instant (`as_they_are`), and wait on any
+(`any_filled`).
 
-**Design.** The step that goes on reads each hole it would go through
-by `head`, which waits, and finds its imitation: a head over part holes,
-the same in every order. A pair that waits on several holes posts, for
-each, an action of the core (`Through(pair, hole)`, placed where the
-pair is), whose function waits on the head of its hole and reads the
-pair again with it. Each runs once its hole has a head, in every order
-the same set; what each tells is what the pair entails, so a second one
-tells nothing new. This is LVish's handler, one for each hole, in place
-of a task that wakes at the first and reads the rest as they are.
+Of what it does there, one outcome reads an absence a later tell could
+undo: `left_out` reads a value of a scope that opens to a second hole
+not yet told as no variable, and the choices that read its inversion
+follow (which of two holes is solved, a pattern solved, a prune, an
+escape). Every other outcome reads only what no tell can change: an
+escape is a conflict only where the variable is rigid, a prune drops
+only variables met rigidly, `scope_kept` waits where a value is no
+variable, and a pair of rigid heads is taken apart into a `Unify` for
+each part (the prototype, `scratchpad/engine-prototype/README.md`).
+
+**Design.** Two changes, measured together by the prototype
+(`origin/explore/engine-prototype`, `unify::WAITING = Blocked` with
+`luminus_checker::LETS`):
+- **A read answers stable or blocked.** `stable(body)` brackets a
+  reading, as `attempt` brackets a trial. Inside it, `peek(hole)` gives
+  the hole's imitation where its class has a head, and `Blocked` where
+  it has none. The body answers only from what it peeked told; where it
+  peeked a hole open it gives back `Blocked`, and the bracket waits on
+  any of the holes it found open (`any_filled`) and runs the body again,
+  in place. A body that peeked a hole open and answers anyway ends the
+  run at the fault of the rules (`Fault::AnsweredBlocked`). A pair is
+  taken apart first, so each stuck part waits on its own holes alone,
+  and goes on where it waited, as Agda's `UnblockOnAny` does.
+- **A binding is a variable with its definition beside it** (form C).
+  A scope after `x = e;` or `p: P = _;` keeps `x` and `p` as variables,
+  and what the binding gives each is a definition beside it, which a
+  weak head opens (`scope_given`); a hole's own scope leaves the
+  definitions out (`scope_taught`). This is how Lean keeps a
+  let-declaration in its local context and Agda a let-binding. Then
+  `left_out` decides from the scope alone: a place the scope defines is
+  left out, by what the scope says, never by whether a hole is told yet.
+  The inversion maps a place left out to the variable the mention gives
+  it there, where it gives one.
+
+**Measured** (against the base at 45cfb3dd: 1741 G instructions, the
+library 471 G and 109.5 MB, two differences between orders,
+`excluded_middle` and `rational_sum_of_integers_is_integer_sum`):
+- 0 differences between orders; the base's two are gone;
+- no barrier needed, and no step blocked where `left_out` reads a hole;
+- no program needs a binding's value to invert;
+- the folders `propositions`, `traits`, `loops` at 43.09, 40.94 and
+  37.99 G against 43.55, 40.94 and 37.93; library steps 1.019 of the
+  base's.
+
+**What C costs, and what is left of it.** A reader of a binding's value
+now reads its definition. The library moved 47 definitions, none by a
+read of absence:
+- 35 to "a goal not decided": a decider reads a binding's name as a
+  local with no value. The deciders read the definition.
+- 2 to the bound of steps or of the clock, and the library at 605 G
+  and 795.3 MB (`niche_value_is_exact_window` alone holds 818 MB): the
+  prototype's weak head opened every definition wherever it read the
+  variable. A definition is opened lazily, only where conversion needs
+  what it stands for, as Lean opens a let-variable of its local context
+  only where it needs its value (recalled).
+- 5 `Mismatch` in `fixed_integers.lus`, not explained yet.
+- 2 better, 3 for other reasons.
+
+**Weighed** (each measured by the prototype, 0 differences between
+orders for all):
+- *A `Through(pair, hole)` action for each hole a pair waits on*
+  (LVish's handler, one per hole). With the holes the run read carried
+  along, 6.06 times the instructions, the library 19.1 times: 404,765
+  waiting readings posted 508,008 actions, 445,425 of which ran. With
+  the pair and the hole alone, about 48 definitions in three folders
+  refused as stuck.
+- *`left_out` taken at a barrier* (form B): the library 1.034 of the
+  instructions and 1.18 of the steps, 14 definitions moved (5 to the
+  bound), and 1,521 barriers in one block (`part_less_is_transitive`).
+- *Stable or blocked without C* (A' alone): the library 0.74 of the
+  instructions, but 104 more definitions refused, `left_out` blocked on
+  a hole no tell reaches.
+
+**Machine.v.** `AsItIs` and `AnyFilled` stay as the machine's roles; the
+Rust lets a rule reach `AsItIs` only through `stable`, whose body goes on
+from an open hole only by `AnyFilled` and a reading again.
 
 The two reads of `Lead::told_first` (`unify.rs`, `type_told` and
 `pruned`) read a hole's type as a term, to rename it under the scope a
-solution or a prune keeps. They read it through `head` instead, part by
-part, as the renamer reads any value: a part that is a hole is a
+solution or a prune keeps. They read it through `stable` instead, part
+by part, as the renamer reads any value: a part that is a hole is a
 mention, pruned where its occurrence is rigid and waited on where it is
 not. Where the type told first was `List(x)` with `x` out of the scope,
 the imitation `List(?p)` with `?p` told `x` fails the same way, through
-the prune of `?p`. It can wait where the copy went on; the prototype's
-second measure counts it.
-
-**Weighed.** A verb of the engine, "fork the run at each of these holes
-as it gets a head": less to write for the language, but a new role in
-`Machine.v` for what posting an action already does.
-
-**Cost.** One action for each hole a pair waits on, where today one task
-waits on all of them. The census counts the unifier's reads as they are:
-229,677 of a hole with a value and 29,242 of one without, which sizes the
-actions of a first reading; a retry that meets new part holes posts more,
-so it is no bound. Each retry reads the pair again, as today's wake does.
+the prune of `?p`.
 
 ### The checker's reads of a value
 
@@ -703,7 +787,7 @@ places outside conversion where a "no" changes the outcome; each reads
 | an identity shortcut: "no" goes on to compare | 3 | conversion's private shortcut |
 | writes the hole as a mention | 5 | the walk that never sees a hole |
 | the same branch, told or not, by an invariant | 5 | the weak head, which never shows a hole there |
-| the unifier solves the hole or hands the pair on | 9 | tells as it stands; goes on through `head` |
+| the unifier solves the hole or hands the pair on | 9 | tells as it stands; goes on through `stable` |
 | decided outside that protocol | 3 | below |
 
 Of the 40, 22 are in `rename.rs`, 3 in `convert.rs`, 7 in
@@ -712,13 +796,12 @@ Of the 40, 22 are in `rename.rs`, 3 in `convert.rs`, 7 in
 The three that decide outside the protocol:
 - **`left_out`** (`rename.rs`, 7,006 changed answers): it opens each
   value of a hole's scope one step, and a value that opens to a second
-  hole not yet told counts as no variable. It waits on the first hole
-  and should wait through all: `Reader::holes_read` in place of one
-  `hole_opened`. A rigid value that is no variable stays left out in
-  every order, so no decision at a barrier is needed.
+  hole not yet told counts as no variable. With a binding kept as a
+  variable and its definition beside it (section 3, form C), it decides
+  from the scope alone and reads no hole: the prototype blocked on none.
 - **`scope_kept`** (`rename.rs`, 3,301): a value of the scope that is no
-  variable as it stands is taken as bound. It becomes a test of three
-  cases: a variable, a rigid value that is none, a hole, which waits.
+  variable as it stands is taken as bound. It waits where a value is no
+  variable, inside `stable`.
 - **`Parts::answer`** (`actions.rs`, 958): a type that is a `Sort` as it
   stands makes the answer's acting erased. Waiting there would make a
   typing wait on its own type hole. Whether the answer is erased is read
@@ -730,12 +813,15 @@ The three that decide outside the protocol:
 A read of a value with no hole (109,291,909 as it stands, 6,002,159 with
 a hole only deeper) costs what it costs now. A read through a told hole
 (10,790,115) reads the imitation where it read the lead: the class's
-root and one lookup of the hole and head. The reads whose hole was told
-later (516,513) now wait where they went on; what that does to the steps
-is measured by the prototype.
+root and one lookup of the hole and head. Of the checker's 920,619 reads
+by head, 237,269 meet a class of values that wait, and wait by
+threshold as today; 17,006 meet a class of `Other` values alone and wait
+for a barrier (section 2). The unifier with `stable` and form C runs the
+library in 1.019 of the base's steps.
 
-**Machine.v.** The roles `AsItIs`, `AnyFilled` and `Each` go. `Final` of
-a hole reads its imitation.
+**Machine.v.** The role `Each` goes; `AsItIs` and `AnyFilled` stay, which
+the Rust reaches only through `stable`. `Final` of a hole reads its
+imitation.
 
 ## 4. Order
 
@@ -796,15 +882,29 @@ and a hole is compared by its description, never by what it is told.
 Two data the order finds equal are one datum where every store they
 reach interns by content, as the stores of terms and values do. A store
 that adds without interning (an `Arena`) can hold two entries alike; two
-choices that differ only there end the run at the fault of the rules
-(`Fault::Alike`), naming both. Both exist in every order that reaches
-them, so the fault does too.
+choices that differ only there would end the run at the fault of the
+rules (`Fault::Alike`), naming both. It never fires: every store a
+choice reaches interns by content (the checker's values, the terms that
+grow, frozen blocks; a site is one per place made), and the prototype
+found no two distinct values the order calls equal.
 
 **Cost.** A comparison costs the common prefix of the two data, and
-stops at the first difference or at the first handle they share. It
-runs only on a tie: about 17,000 ties of choices over the whole measure,
-and the classes of `Other` values with more than one value, against
-about 170 million reads.
+stops at the first difference or at the first handle they share. The
+prototype counted it over the whole measure, against about 170 million
+reads:
+
+| What it orders | Comparisons | Nodes walked |
+|---|---|---|
+| ties of choices at one place (`Decide` 17,199, `FromTable` 24,630, `FromHypothesis` 10,570, `Taught` 6,455, `Defaulted` 62) | 58,916 | about 1 each |
+| the value a class with no head settles at | 137,876 | 146,882 |
+| the sides of a pair in a class with no head | 10,581 | 26,557 |
+
+The last two rows take a class with no head as the prototype drew
+`Other`, wider than section 2 draws it, so they are at most what the
+design walks. Today's order leaves 4,745 `Taught`
+ties and 75 `FromTable` ties equal, which the order by structure tells
+apart; their walk was not counted, and each is two values of the stores
+above.
 
 **Weighed.**
 - *A content digest* (BLAKE3 over the same walk). It too reads every
@@ -1024,7 +1124,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 |---|---|---|---|
 | `lead` | 1 | 4 | `head` (C `waiting.rs`); E: `block.rs` reads the stuck hole, which the engine now reports; `unify.rs` 3, gone with the copy |
 | `Lead::told_first` | 0 | 2 | gone: a hole is solved by a mention, never a copy |
-| `as_they_are`, `any_filled` | 0 | 1, 1 | `Through(pair, hole)`, one per hole |
+| `as_they_are`, `any_filled` | 0 | 1, 1 | inside `stable`; the unifier's reading is a `stable` body with `peek` (the prototype's `Waiting::Blocked`) |
 | `Absence` parameters | 0 | 6 | `Acting` |
 | `.perform_reading_absence` | 0 | 2 | `.perform` |
 | `attempt_in` | 0 | 2 | `attempt`; the error from the explanation |
@@ -1046,6 +1146,8 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `.word()` / `.index()` read as an order | 6 + 11 | 8 + 10 | a place, or the order by structure |
 | hand orders (`values.rs` 1000–1120, `table.rs` `told_order`, `holes.rs` `scope_order`, `ActionTold::order`) | 4 | 0 | the order by structure, or a place |
 | `world.rs:298`, a sort by a formatted string | 1 | 0 | the order by structure |
+| a binding in a scope | `scope_given`, `scope_taught` | `left_out`, the inversion | a variable with its definition beside it (form C, `LETS` in the prototype); the deciders and conversion read the definition, opened lazily |
+| the shape of a value | `solution_shape` | | folds an `Equal` by what it stands for, a proof by its type, a number by its value; `Other` only for a value that opens to a stuck `match` |
 
 ### Renamed
 
@@ -1074,10 +1176,12 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
   default serves it unchanged.
 - `oracle/admit.rs` and `oracle/facts.rs` bound three types by
   `HoldsNoRegion`, which stays.
-- `luminus_terms` loses `Ord` on `Site`. Thirteen types of the kernel
-  derive `Ord`; those that hold a site, which the compiler will name and
-  this document did not count, take the order by structure or drop
-  their `Ord`.
+- `luminus_terms` loses `Ord` on `Site`. No type of the kernel that
+  derives `Ord` holds a site: its thirteen order by `Id` handles, as
+  they do today, until the kernel goes. In `luminus_terms` itself the
+  levels (`Edge`, `One`, `Link`, `Atom`, `levels.rs`) derive `Ord` over a
+  site to lay out arrays read by lookups; a map keyed by site takes
+  their place.
 
 Two structure tests go: `the_old_kernel_does_not_change`, the hash of
 the kernel, and `only_the_old_kernel_calls_the_verbs_of_scope`, with the
@@ -1089,65 +1193,55 @@ private types in `equality.rs`, `known.rs`, `properties/mod.rs`),
 `Told` (the engine's verb, `table.rs`, `member_facts.rs`), and
 `reading::Hole`.
 
-## 10. What a prototype should prove
+## 10. What is left to prove
 
-Most of the design is mechanical: the traits, the derives, the places,
-the order by structure, the lattices, the choices. Three things are
-not, and each is a measure, in this order:
+The prototype (`origin/explore/engine-prototype`, acce90bf,
+`scratchpad/engine-prototype/README.md`) settled the three measures this
+section asked for: one head to a class (section 2), the unifier with no
+read of absence (section 3), and the cost of the order by structure
+(section 4). What is left:
 
-1. **One head to a class.** With the imitation in the join (the
-   type-holes session's work), count over the measure each equation the
-   language's conversion accepts between two values of two heads, by
-   cause (eta, a proof, a number), and how many of their classes a rule
-   reads by head; and the reads of the head of a class of `Other` values
-   alone, which wait for a barrier. Small, and `shape` folds what it can:
-   the design holds. Not small: open question 1.
-2. **The unifier with no absence.** `Through` in place of `any_filled`
-   and `as_they_are`, on the measure: actions posted, steps, retries,
-   instructions and heap against today's, and no difference between
-   orders.
-3. **The explanation's least root.** In the search first: programs with
-   two conflicts in two spaces beside each other, a conflict that rests
-   on another, and a conflict in a trial; the least root the same in
-   every order.
+1. **The explanation's least root**, in the search, once the
+   type-holes session's work on `Machine.v` lands: programs with two
+   conflicts in two spaces beside each other, a conflict that rests on
+   another, and a conflict in a trial; the least root the same in every
+   order. `OrderOfRuns` and `order.rs` go only once the explanation
+   replaces the order of the source, so it comes before them.
+2. **Form C's readers made lazy.** The deciders read a binding's
+   definition, so the 35 definitions back to "a goal not decided" stand
+   again; a weak head opens a definition only where conversion needs it,
+   so the library comes back from 795.3 MB and 605 G toward 109.5 MB and
+   471 G, and the two definitions at a bound end within it; and the 5
+   `Mismatch` of `fixed_integers.lus` are explained. Each is measured
+   against the base, with no difference between orders.
 
-The rest is certain and needs none. One order of building follows from
-it: `OrderOfRuns` and `order.rs` go only once the explanation replaces
-the order of the source, so measure 3 comes before them.
+The rest is certain and needs no prototype.
 
 ## What changes in Machine.v
 
 | Change | Piece | Who |
 |---|---|---|
-| the imitation in the tell, parts named by `(hole, head, place)` | 2 | the type-holes session |
-| a pair of one head taken apart by the machine | 2 | with it |
+| the imitation in the tell, parts named by `(hole, head, place)` | 2 | the type-holes session, in progress |
+| the value taken apart against the imitation in the tell, atomically, down through rigid heads; only a pair not rigid an equation, as a task | 2 | the type-holes session, in progress |
 | a class equated through its imitation alone | 2 | with it |
+| the parts made in every group that made the hole | 2 | new |
 | `TwoHeads`, `OneHoleTwoUnknowns` | 2 | new |
 | `shape` with `Other` and `Waits`; a value that waits equated with its hole | 2 | new |
-| `AsItIs`, `AnyFilled`, `Each` removed | 3 | new |
-| the puts, the views and `Contribution` removed | 1 | open question 2 |
+| `Each` removed; `AsItIs` and `AnyFilled` kept, reached only through `stable` | 3 | new |
+| the puts, the views and `Contribution` removed | 1 | open question 1 |
 | `run_at` places choices and spaces only | 4 | new |
 | the stuck spaces at the least place refused at once | 6 | new |
 | the explanation mode and its theorem | 7 | new, the largest |
 
 ## Open questions
 
-1. **What a class with two heads does.** (a) The language's `shape`
-   folds what it can (proofs, numbers), and the engine faults where a
-   class read by head holds two heads (eta, mostly). (b) As (a), and a
-   pair of a lambda and a variable of function type is taken by the
-   language's equation as the lambda alone, eta-expanding the variable
-   where it is told, so a class never holds the variable beside a
-   lambda. (c) A class read by head while it may still get a second head
-   waits for a barrier. **Pick (a)** if the prototype's first count is
-   small, (b) if eta is what it finds; (c) costs a barrier per read.
-2. **What has no user.** `Law::Contribution`, `Question::admits`,
+1. **What has no user.** `Law::Contribution`, `Question::admits`,
    `every_value` and the verbs of scope (Design.v's puts and views) have
    none in any crate. The design removes them from the Rust. (a) Remove
    them from `Machine.v` too. (b) Keep them in `Machine.v`, which then
    proves more than is built. **Pick (a)**: what is not asked for does
    not exist, and the model stays one definition for one function.
-3. **The error a definition reports.** The least root conflict by its
+2. **The error a definition reports.** The least root conflict by its
    sources' first place, written with every place that took part, where
    today it is the first conflict a run in the order of the source meets
    (`language/errors.md`, What a run reports). It is a rule of the
