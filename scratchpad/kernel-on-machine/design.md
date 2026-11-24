@@ -3326,28 +3326,37 @@ conflict on a hole is reported at that node. Each member is asked in an
 attempt of its own, so one fault does not hide the faults of the members
 after it.
 
-The fault a definition reports is the first its check meets when it
-takes the definition's steps in the order of the source
-(`language/errors.md`, What a run reports).
-- **Why.** The spec gives one error per definition, and the same bytes
-  for the same source. `tests/CLAUDE.md` says no answer depends on how a
-  check runs, and the tunings test it. The first conflict the engine
-  meets follows the order it runs in, and that order moves with any
-  change to how it schedules. The engine already breaks every tie by
-  place: items, stuck groups, refuted scripts.
-- **How.** The engine runs a definition in any order. Where its attempt
-  fails, it runs it again with `pick` (`Machine.v`'s choice of the next
-  step) taking the step of the earliest place, and reports the first
-  conflict of that run. The verdict is the same in every order, so the
-  second run fails too. Only a definition that fails pays, about twice
-  its check.
-- **Not taken: collecting every conflict and sorting them**, as GHC
-  reports every insoluble constraint. After a conflict, which of two
-  conflicting restrictions stays follows the order, so the later
-  conflicts do too.
-- **Not taken: always running in the order of places.** It costs a heap
-  operation at every step, and it ties every change of the engine's
-  schedule to the messages.
+What a definition reports is read off the final state of a run, as what
+it accepts is: a conflict is a state the run reaches, not a step it
+takes first. (Built after the elaborator's forms; today the engine still
+runs a definition that fails again in the order of the source, `pick`
+taking the step of the earliest place, and reports the first conflict.)
+- **Why.** The spec gives the same bytes for the same source, and no
+  answer depends on how a check runs (`tests/CLAUDE.md`). Two tells that
+  conflict reach the conflict in every order; which of the two came
+  second follows the order. So a fault named by the step that met it
+  follows the order, and one named by the tells that conflict does not.
+- **How.** A run that fails runs again in an explanation: the same rules
+  over values annotated by their sources, where a class keeps every
+  value told to it with the tells it rests on and picks no winner, and
+  what a rule derives from a value rests on that value's sources. The
+  annotated state only grows, so it is the same in every order. The
+  definition's one error is its least conflict, the one whose sources
+  stand first in the source, written with every place that took part
+  ("`x` is `Natural` because of this, and `Bool` because of that"); what
+  rests on a conflict is that conflict's, not an error of its own. Only
+  a definition that fails pays for the explanation. `language/errors.md`
+  (What a run reports) changes with it: the error is the conflict whose
+  sources come first, where today it is the first conflict a run in the
+  order of the source meets.
+- **Sources.** GHC keeps the origin of every constraint and reports the
+  insoluble ones sorted by place ("arising from a use of"). Helium
+  (Heeren, *Top Quality Type Error Messages*, 2005) blames from the
+  type graph of every constraint in a conflict. Swift solves again in a
+  mode of diagnostics where the solve fails. Provenance semirings (Green,
+  Karvounarakis, Tannen, PODS 2007) and de Kleer's ATMS (1986) are the
+  annotated state: a derivation carries the set of assumptions it rests
+  on, and a conflict is a least such set.
 
 ## The measure
 
