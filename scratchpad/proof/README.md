@@ -283,15 +283,22 @@ a statement `name` is proved as `Theorem name_holds … : name … .`; the
 proof of `local_of_verbs`-style assemblies, which are no statement of
 their own, keeps its name.
 
-**What revision 6 left to re-prove.** Revision 6 changed `equate`
-(a class that met a conflict takes in what is told of it), `met_conflict`
-(a conflict is kept in the block's work), `cleared` (it reads those
-conflicts through the store), `read` (it names what it read), `decision_of`
-and `fault_now`. The proofs that followed the old steps were removed, not
-admitted; each track re-proves those of its row of `TRACKS.md`:
+**What revisions 6 and 7 left to re-prove.** They changed `equate` (a
+class that met a conflict takes in what is told of it), `met_conflict`
+(a conflict is kept in the block's work, resting on those met before),
+`cleared`, `read` (it names what it read), `decision_of`, `fault_now`,
+`steps` (the explanation takes one order), `make_parts`, the posts (a
+group runs what its own layer posts) and an equation's run (it keeps
+what it would write in its frame until it accepts). The proofs that
+followed the old steps were removed, not admitted; each track re-proves
+those of its row of `TRACKS.md`:
+- tell: `sound_ret_holds` (fixpoint/Ret.v), over `ret_within` and
+  `back_to_within`, which need the meeting of an accepted equation's
+  kept holes and head reads (`read_head`, `make_parts`);
 - heads: `sound_attempt`, over `local_of_alike` (fixpoint/lemmas/Reads.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
-  `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
+  `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
+  `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
 Lemmas left with no user are kept for that work: `some_eq` and
 `split_on` (fixpoint/lemmas/Assembly.v).
 

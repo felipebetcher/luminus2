@@ -178,17 +178,10 @@ Qed.
 Lemma made_around_grown g x : made_around r g x = made_around s g x.
 Proof. unfold made_around. rewrite chain_grown. apply existsb_ext; intros h. now rewrite made_of_grown. Qed.
 
-Lemma posted_around_grown g a : posted_around s g a = true -> posted_around r g a = true.
+Lemma posted_here_grown g a : posted_here s g a = true -> posted_here r g a = true.
 Proof.
-  unfold posted_around. rewrite chain_grown. intros H. apply existsb_exists in H as (h & Hh & E).
-  apply existsb_exists. exists h. split; [exact Hh|]. eapply existsb_incl; [apply posted_of_grown|exact E].
-Qed.
-
-Lemma posted_above_grown g a : posted_above s g a = true -> posted_above r g a = true.
-Proof.
-  unfold posted_above. rewrite chain_grown. intros H. apply existsb_exists in H as (h & Hh & E).
-  apply existsb_exists. exists h. split; [exact Hh|]. apply andb_prop in E as [E1 E2].
-  rewrite E1. eapply existsb_incl; [apply posted_of_grown|exact E2].
+  unfold posted_here. intros H. apply existsb_exists in H as (z & Hz & E).
+  apply existsb_exists. exists z. split; [|exact E]. apply posted_of_grown, Hz.
 Qed.
 
 Lemma store_at_grown g : incl (store_at s g) (store_at r g).
@@ -250,8 +243,7 @@ Proof.
     exists t', a', b'. split; [now apply T|]. split; [exact J|]. split; [exact Eg|].
     apply orb_true_iff in E as [E|E]; apply orb_true_iff; [left|right]; apply andb_prop in E as [E1 E2];
       apply andb_true_intro; split; now apply (same_class_grown ok s r G).
-  - destruct H as [(u & Hu & A)|H]; [left; exists u; split; [now apply T|exact A]|right].
-    destruct (stack t) as [|[] ?]; try exact H. now apply (posted_above_grown ok s r G).
+  - destruct H as (u & Hu & A). exists u. split; [now apply T|exact A].
 Qed.
 
 (* Every read `covered` makes rises, where every decision stays. *)
@@ -266,7 +258,7 @@ Proof.
     + destruct H as (w & Hw & J). exists w. now rewrite (held_grown ok s r G).
     + destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|]; [now apply D|now apply (same_class_grown ok s r G)..].
     + now rewrite (made_around_grown ok s r G).
-    + destruct a; [now apply (posted_around_grown ok s r G)|exact I].
+    + destruct a; [now apply (posted_here_grown ok s r G)|exact I].
 Qed.
 End Grown.
 

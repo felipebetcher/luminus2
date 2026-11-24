@@ -283,15 +283,20 @@ Proof.
   unfold step_task in Hs |- *. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   rewrite (read_alike L A s t (same_sym _ _ HA)), (class_head_groups A s _ _ (eq_sym G)).
-  destruct (read L s t) as [[p from]|]; [|discriminate]. cbv zeta in Hs |- *.
-  rewrite (reading_alike s A t p from HA).
-  assert (H1 : beside s (edit_group (replace s i [reading s t p from]) (group_of t) (fun k => with_heads_read k (x :: heads_read k)))
+  destruct (read L s t) as [[p from]|]; [|discriminate].
+  destruct (class_head L s (group_of t) x) as [[h n]|]; [|discriminate]. cbv zeta in Hs |- *.
+  rewrite (reading_alike s A t p from HA), (kept_sources_alike s A from HA).
+  destruct (stack t) as [|[| | |? ? ? ?| |] ?];
+    first [ apply some_inj in Hs; subst s'; eexists; split; [reflexivity|exact (beside_start s i t A _ HA TA)]
+          | idtac ].
+  all: apply some_inj in Hs; subst s'; unfold read_head; eexists; split; [reflexivity|].
+  all: assert (H1 : beside s (edit_group (replace s i [reading s t p from]) (group_of t) (fun k => with_heads_read k (x :: heads_read k)))
                         (edit_group (replace A 0 [reading s t p from]) (group_of t) (fun k => with_heads_read k (x :: heads_read k))))
     by (apply beside_edit; exact (beside_start s i t A _ HA TA)).
-  destruct (class_head L s (group_of t) x) as [[h n]|]; [|injection Hs as <-; eexists; split; [reflexivity|exact H1]].
-  rewrite (same_class_groups A s _ _ _ (eq_sym G)), (kept_sources_alike s A from HA).
-  destruct (same_class s (group_of t) (of_hole L x) (imitation L x h n)); apply some_inj in Hs; subst s';
-    (eexists; split; [reflexivity|]); [exact H1|]. unfold tell. apply beside_equated. apply make_parts_beside. exact H1.
+  all: rewrite (same_class_groups (replace A 0 [reading s t p from]) s _ _ _ (eq_sym G)),
+    (same_class_groups (replace s i [reading s t p from]) s _ _ _ eq_refl);
+    destruct (same_class s (group_of t) (of_hole L x) (imitation L x h n)); [exact H1|].
+  all: unfold tell; apply beside_equated; apply make_parts_beside; exact H1.
 Qed.
 
 (* ------------------------------------------------------------ a fact told *)

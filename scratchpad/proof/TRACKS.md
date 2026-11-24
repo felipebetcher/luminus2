@@ -53,7 +53,8 @@ First show it on the search: a state it reaches, or a check that fails.
 A counterexample only on a state no run reaches is a premise missing.
 
 - **A premise missing, which holds on every state the search reaches.**
-  Add the premise's check to the search and run it. If it holds, prove
+  Add the premise's check to the search, in the track's own
+  `search/checks_<track>.ml` (`search/README.md`), and run it. If it holds, prove
   the statement with the premise as `name_given`, write the finding, and
   go on. Nothing else is affected: the contract takes these premises
   once the tracks are done.
