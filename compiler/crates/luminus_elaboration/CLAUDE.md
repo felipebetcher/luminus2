@@ -13,10 +13,18 @@ nothing.
   `Elaborate` of each form (`forms`). No rule of typing is written here: what the
   elaborator adds is the reading of the source, the holes it opens and
   its searches.
-- **The names** are those of today's elaborator (`luminus_elaborator`,
+- **The names** are the tables of today's elaborator (`luminus_elaborator`,
   `names.rs`): the names of the file the blocks before give, and the
   modules of the run, each complete before the run and read by
-  lookups, which the world holds (`Syntax`).
+  lookups, which the world holds (`Syntax`). What a name of the file and
+  a path stand for is read over them here, before the run or where a
+  form reads the name (`paths.rs`): a path through roots and modules
+  ends at a member, and a statement that binds a name to what a path
+  ends in makes no member; the frame keeps what it binds.
+- **The frame** (`frame.rs`) lays the members from the syntax: a forward
+  declaration and its definition are one member, whose signature is the
+  declaration's type; what the definition writes of its type again
+  converts with it (`block.rs`).
 - **What a value is** is the checker's, and this crate reads it through
   the checker's reads: its reader, the store of values, weak heads,
   evaluation and the building of a context, and a level or a mention

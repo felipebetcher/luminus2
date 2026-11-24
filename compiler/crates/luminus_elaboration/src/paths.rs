@@ -4,8 +4,9 @@
 //!
 //! - **A name the block does not bind** is, in this order: a name a
 //!   statement before its own gives the file; a root; a `public` name of
-//!   a module bare in the file, the first that has it. Each is one lookup, as rustc's resolver reads its
-//!   prelude as the last scope (`rustc_resolve`, `visit_scopes`).
+//!   a module bare in the file, the first that has it. Each is one
+//!   lookup, as rustc's resolver reads its prelude as the last scope
+//!   (`rustc_resolve`, `visit_scopes`).
 //! - **A path** is a root or a name that stands for a module, then its
 //!   fields, each a step: from a root, the text of the path so far, one
 //!   lookup in the table whoever orders the run filled before any file
