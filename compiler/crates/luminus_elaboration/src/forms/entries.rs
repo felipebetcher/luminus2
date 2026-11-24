@@ -113,6 +113,10 @@ pub(crate) fn called<'w, 'b>(
     callee: Term,
     world: &'w Elaborating<'b>,
 ) -> Result<Called, Refusal> {
+    if of_a_loop(at, callee, world) {
+        let wrong = Wrong::Unwritten("a call of a loop that is no end of its body");
+        return Err(at.fault(world, wrong));
+    }
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, callee);
     // A join point's name is no value, and the checker gives it no type
@@ -145,6 +149,17 @@ fn joined_at(at: At<'_>, callee: Term, world: &Elaborating<'_>) -> Option<u32> {
         crate::holes::Local::Join { .. } => Some(index),
         crate::holes::Local::Value { .. } => None,
     }
+}
+
+/// Whether `callee` names the join point of a loop, which is called only at
+/// an end of its body (`joins.rs`, `end_form`).
+pub(crate) fn of_a_loop(at: At<'_>, callee: Term, world: &Elaborating<'_>) -> bool {
+    joined_at(at, callee, world).is_some_and(|index| {
+        let locals = world.locals(at.locals);
+        let level = locals.len() - 1 - index as usize;
+        matches!(locals[level], crate::holes::Local::Join { node, .. }
+            if at.statement.kind(node) == luminus_syntax::NodeKind::Loop)
+    })
 }
 
 /// Whether the constructor `called` is a counted callee: where an entry of

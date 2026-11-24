@@ -74,6 +74,7 @@ node_kinds!(
     MarkedValue,
     BlockForm,
     BlockRestForm,
+    BlockEndForm,
     LambdaForm,
     LambdaBodyForm
 );
@@ -88,6 +89,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<MarkedValue, _, _, _>(marked_value)
         .perform_for::<BlockForm, _, _, _>(block)
         .perform_for::<BlockRestForm, _, _, _>(block)
+        .perform_for::<BlockEndForm, _, _, _>(block)
         .perform_for::<LambdaForm, _, _, _>(lambda)
         .perform_for::<LambdaBodyForm, _, _, _>(lambda_body)
         .perform(find_kind)
@@ -667,6 +669,10 @@ fn block_written<'w, 'b>(
             // The statements from a binding by a pattern on are a part of
             // their own, written once those before are checked: what the
             // pattern takes apart may wait on them.
+            if matches!(at.reading, Reading::End(_)) {
+                let wrong = Wrong::Unwritten("a binding by a pattern at an end of a loop");
+                return Err(at.fault(world, wrong));
+            }
             if index != from || at.reading != Reading::Rest(from as u32) {
                 let reading = Reading::Rest(index as u32);
                 let (_, part) = part(
@@ -702,9 +708,14 @@ fn block_written<'w, 'b>(
         Some(rest) => rest,
         None => {
             let last = items.read(world)[count];
+            // The last expression of an end of a loop is an end.
+            let reading = match at.reading {
+                Reading::End(looping) => Reading::End(looping),
+                _ => Reading::Value,
+            };
             let (_, result) = part(
                 (at, acting),
-                (last, Reading::Value),
+                (last, reading),
                 (scope, locals, TypeOfHole::Made),
                 world,
             )
@@ -856,27 +867,26 @@ fn write<'w, 'b>(
             Wrong::Unwritten("a write of a variable of no type hole"),
         ));
     };
-    // The type reads the current value of each other variable written: a
-    // variable of its scope hidden since by a write is counted apart.
-    let hidden_since = (0..level).any(|before| {
-        names[before].name().is_some_and(|before_name| {
-            let before_text = source.token_text(before_name);
-            names[before + 1..].iter().any(|later| {
-                later
-                    .name()
-                    .is_some_and(|later| source.token_text(later) == before_text)
-            }) && writes(source, before_text)
-        })
-    });
-    if hidden_since {
-        let wrong = Wrong::Unwritten("a write whose type reads a variable written");
-        return Err(at.fault(world, wrong));
-    }
+    // The type reads the current value of each other variable written
+    // (`language/syntax.md`, Writes): a variable of its scope that a write
+    // of the statement hides since is read as the innermost of its name.
+    let hidden = crate::holes::renamable(acting, hidden, world).await?;
     let checker = &world.world;
     let depth = names.len() as u32;
     let type_term = {
-        let renaming: Vec<u32> = (0..level as u32)
-            .map(|at_level| depth - 1 - at_level)
+        let renaming: Vec<u32> = (0..level)
+            .map(|before| {
+                let current = names[before].name().and_then(|before_name| {
+                    let text = source.token_text(before_name);
+                    let innermost = names.iter().rposition(|later| {
+                        later
+                            .name()
+                            .is_some_and(|later| source.token_text(later) == text)
+                    })?;
+                    (innermost > before && writes(source, text)).then_some(innermost)
+                });
+                depth - 1 - current.unwrap_or(before) as u32
+            })
             .collect();
         checker
             .growing()
@@ -884,26 +894,12 @@ fn write<'w, 'b>(
             .map_err(|_| at.fault(world, Wrong::Malformed))?
     };
     // A type hole of the write's own scope, told the hidden variable's type.
-    let of = world
-        .stands
-        .intern(value_stands(at, (value, Reading::Value), locals));
     let place = SourcePlace {
         statement: at.index,
         node: item.word(),
     };
-    let type_cell = made(
-        acting,
-        Stands::Unwritten { of, place },
-        (scope, TypeOfHole::None),
-        world,
-    )
-    .await?;
-    fill(
-        acting,
-        type_cell,
-        checker.solved(Solution::Scoped(type_term, scope)),
-    )
-    .await;
+    let of = value_stands(at, (value, Reading::Value), locals);
+    let type_cell = crate::holes::told(acting, (of, place), (scope, type_term), world).await?;
     let mark = checker.scope_mark(scope, level as u32);
     let local = Local::Value {
         name: Some(name),

@@ -167,6 +167,21 @@ pub enum Reading {
     Subject,
     Rest(u32),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
+    /// An end of the body of a loop (`forms/joins.rs`): a call of the loop
+    /// is the call of its join point, and `name.break(e)` and any other
+    /// value the tuple of the current written variables and the value.
+    End(Handle<Looping>),
+}
+
+/// A loop whose body is read: its node, the level of its join point's
+/// name, the names of its written variables in the order of the scope,
+/// interned in the world, and the hole of the type of its value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Looping {
+    pub node: luminus_syntax::Node,
+    pub level: u32,
+    pub written: Handle<Box<[luminus_syntax::Token]>>,
+    pub value: Cell,
 }
 
 /// What the source names each variable of a scope, by level. Interned in
@@ -406,6 +421,69 @@ pub(crate) fn made_under<'w, 'b>(
             gives: None,
             under,
         },
+        world,
+    )
+    .await
+}
+
+/// A hole of `scope` told `term`, a term written there, that stands for
+/// the type of `of`, at `place`: what a scope keeps of a variable's type
+/// and a join point mentions again under a renaming (`forms/joins.rs`),
+/// where the term is a node's hole, which stands only where it is
+/// mentioned in place.
+#[waits]
+pub(crate) fn told<'w, 'b>(
+    acting: Acting,
+    (of, place): (Stands, SourcePlace),
+    (scope, term): (Scope, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let of = world.stands.intern(of);
+    let cell = made(
+        acting,
+        Stands::Unwritten { of, place },
+        (scope, TypeOfHole::None),
+        world,
+    )
+    .await?;
+    let checker = &world.world;
+    fill(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
+    Ok(cell)
+}
+
+/// `hole`, or where it stands for a node, a hole of its own scope told its
+/// mention there: a node's hole stands only where it is mentioned in place,
+/// and a join point mentions a variable's type again under a renaming.
+#[waits]
+pub(crate) fn renamable<'w, 'b>(
+    acting: Acting,
+    hole: Cell,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let Some(described) = entry(hole, world).await else {
+        return Ok(hole);
+    };
+    let Stands::Node {
+        statement, node, ..
+    } = described.stands
+    else {
+        return Ok(hole);
+    };
+    let checker = &world.world;
+    let depth = checker.scope_depth(described.scope);
+    let mention = {
+        let renaming: Vec<u32> = (0..depth).map(|level| depth - 1 - level).collect();
+        checker
+            .growing()
+            .unknown(depth, hole, &renaming)
+            .map_err(|_| {
+                checker.member_fault(checker.scope_member(described.scope), Wrong::Malformed)
+            })?
+    };
+    told(
+        acting,
+        (described.stands, place_of(statement, node)),
+        (described.scope, mention),
         world,
     )
     .await

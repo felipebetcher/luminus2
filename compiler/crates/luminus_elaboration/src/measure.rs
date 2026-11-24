@@ -25,10 +25,10 @@ use luminus_machine::{Ending, Machine};
 use luminus_rules::{Order, Refusal, Value as _, asked};
 use luminus_syntax::Statement;
 use luminus_terms::{
-    Block, Declaration, Form, Measure, Member, Read, Target, Term, TermBuilder, WrittenSites,
+    Block, Declaration, Form, Member, Read, Target, Term, TermBuilder, WrittenSites,
 };
 
-use crate::frame::{Frame, Laying};
+use crate::frame::{Frame, Laying, Stated};
 use crate::{Elaborating, Syntax, block_question, language};
 
 /// What the core says of a definition.
@@ -92,20 +92,20 @@ pub fn measure(
 ) -> Vec<Measured> {
     // The list each definition goes down by is found by a search the core
     // does not run yet: it is today's.
-    let today_frame = today.map(|_| Frame::of(statements, block, &|_| Vec::new()));
-    let order = |statement: u32| -> Vec<Measure> {
+    let today_frame = today.map(|_| Frame::of(statements, block, &|_| Default::default()));
+    let order = |statement: u32| -> Stated {
         let (Some(today), Some(frame)) = (today, &today_frame) else {
-            return Vec::new();
+            return Default::default();
         };
         if frame.members.len() != today.members().count() {
-            return Vec::new();
+            return Default::default();
         }
         frame
             .members
             .iter()
             .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
             .and_then(|index| today.termination(Member::of_index(index)))
-            .map(|termination| termination.order.to_vec())
+            .map(|termination| (termination.order.to_vec(), termination.holds.clone()))
             .unwrap_or_default()
     };
     // So is the list of each join point that calls itself.
@@ -189,7 +189,7 @@ fn conducted(
     syntax: Syntax<'_>,
     block: &[u32],
     today: Option<&Arc<Block>>,
-    order: &dyn Fn(u32) -> Vec<Measure>,
+    order: &dyn Fn(u32) -> Stated,
     seed: Option<u64>,
 ) -> (Vec<Measured>, Option<Block>) {
     let frame = syntax.frame;
@@ -407,7 +407,7 @@ fn freeze(
         &KindsFound,
         luminus_checker::Elaborated,
     ),
-    order: &dyn Fn(u32) -> Vec<Measure>,
+    order: &dyn Fn(u32) -> Stated,
 ) -> Option<Block> {
     let growing = world.world().growing();
     let mut builder = TermBuilder::new();
@@ -471,9 +471,11 @@ fn freeze(
             _ => None,
         })
         .collect();
-    let orders: Vec<Vec<Measure>> = definitions.iter().map(|d| order(d.3)).collect();
-    let holds = Box::default();
-    let ending = |at: usize| (definitions[at].0, &orders[at][..], Box::clone(&holds));
+    let stated: Vec<Stated> = definitions.iter().map(|d| order(d.3)).collect();
+    let ending = |at: usize| {
+        let (order, holds) = &stated[at];
+        (definitions[at].0, &order[..], holds.clone())
+    };
     match definitions.len() {
         0 => {}
         1 => {

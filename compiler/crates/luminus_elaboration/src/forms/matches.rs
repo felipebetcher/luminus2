@@ -86,12 +86,14 @@ use crate::holes::{Elaborate, Locals, Reading, Stands, TypeOfHole, made, place_o
 pub struct Matches;
 impl Feature for Matches {}
 
-node_kinds!(Matches: MatchForm);
+node_kinds!(Matches: MatchForm, MatchEndForm);
 
 pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
     feature: Within<'w, Elaborating<'b>, Matches, R>,
 ) -> Within<'w, Elaborating<'b>, Matches, impl Rules<'w, Elaborating<'b>>> {
-    feature.perform_for::<MatchForm, _, _, _>(match_form)
+    feature
+        .perform_for::<MatchForm, _, _, _>(match_form)
+        .perform_for::<MatchEndForm, _, _, _>(match_form)
 }
 
 #[waits]
@@ -248,6 +250,10 @@ fn tree<'w, 'b>(
     };
     let tree = walk((at, acting), (subject, scrutinee), root, world).await?;
     let shared = shared_bodies(at, (tree, rows), world)?;
+    if !shared.is_empty() && matches!(at.reading, Reading::End(_)) {
+        let wrong = Wrong::Unwritten("a row reached on two paths at an end of a loop");
+        return Err(at.fault(world, wrong));
+    }
     if shared.is_empty() {
         let tree = (subject, motive, outer, tree);
         return written_tree((at, acting), tree, rows, Array::new(), world).await;
@@ -608,9 +614,14 @@ fn written_tree<'w, 'b>(
             world.locals_with(at.locals, &bound)
         };
         let (_, body) = rows.read(world)[branch as usize];
+        // A branch of an end of a loop is an end.
+        let reading = match at.reading {
+            Reading::End(looping) => Reading::End(looping),
+            _ => Reading::Value,
+        };
         let (_, term) = part(
             (at, acting),
-            (body, Reading::Value),
+            (body, reading),
             (scope, locals, TypeOfHole::Made),
             world,
         )

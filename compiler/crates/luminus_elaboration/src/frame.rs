@@ -14,7 +14,8 @@
 //!   closes their one cycle.
 //! - **Termination.** The list each definition of a cycle goes down by is
 //!   given by whoever makes the frame: it is found from the calls the
-//!   bodies make, which the syntax does not say. So is the list of each
+//!   bodies make, which the syntax does not say, and so is where it holds
+//!   what may not end. So is the list of each
 //!   join point of a statement that calls itself (`forms/joins.rs`), in the
 //!   order of the source (`with_joins`).
 //!
@@ -33,6 +34,11 @@ use luminus_syntax::{BinderForm, Children, Expression, Node, Postfix, Statement,
 use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
 
 use crate::marks::{Marking, marking};
+
+/// What termination states of a definition, which a search finds from
+/// the calls its body makes: the list it goes down by, and where it holds
+/// what may not end.
+pub type Stated = (Vec<Measure>, Box<[luminus_terms::Holds]>);
 
 /// What the frame of a block holds.
 pub struct Frame {
@@ -219,12 +225,8 @@ fn stated_parameters(
 
 impl Frame {
     /// The frame of the block of `block`'s statements, among `statements`,
-    /// `order` gives the list each definition goes down by.
-    pub fn of(
-        statements: &[Statement<'_>],
-        block: &[u32],
-        order: &dyn Fn(u32) -> Vec<Measure>,
-    ) -> Frame {
+    /// `order` gives what termination states of each definition.
+    pub fn of(statements: &[Statement<'_>], block: &[u32], order: &dyn Fn(u32) -> Stated) -> Frame {
         let mut builder = TermBuilder::new();
         let mut members = Vec::new();
         for &index in block {
@@ -284,12 +286,14 @@ impl Frame {
             .filter(|(_, laid)| laid.kind == Laying::Definition)
             .map(|(index, laid)| (Member::of_index(index), laid.statement))
             .collect();
-        let orders: Vec<Vec<Measure>> = definitions
+        let stated: Vec<Stated> = definitions
             .iter()
             .map(|&(_, statement)| order(statement))
             .collect();
-        let holds = Box::default();
-        let ending = |at: usize| (definitions[at].0, &orders[at][..], Box::clone(&holds));
+        let ending = |at: usize| {
+            let (order, holds) = &stated[at];
+            (definitions[at].0, &order[..], holds.clone())
+        };
         match definitions.len() {
             0 => {}
             1 => {

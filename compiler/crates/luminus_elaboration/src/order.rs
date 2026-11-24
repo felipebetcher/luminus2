@@ -279,6 +279,10 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                             key.extend([level, node.word()]);
                         }
                     }
+                    // An end of a loop, by the loop's node.
+                    Reading::End(looping) => {
+                        key.extend([6, world.loopings.get(looping).node.word()]);
+                    }
                 }
                 return;
             }

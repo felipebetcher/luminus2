@@ -68,6 +68,10 @@ pub struct Elaborating<'b> {
     /// The parameters of lambdas that are patterns, each with the level of
     /// its binder (`Reading::Patterned`).
     patterned: Interned<Box<[(u32, luminus_syntax::Node)]>>,
+    /// The loops whose bodies are read, and the names each writes
+    /// (`Reading::End`, `forms/joins.rs`).
+    loopings: Interned<holes::Looping>,
+    written: Interned<Box<[luminus_syntax::Token]>>,
     /// What the members' verdicts hold (`block.rs`).
     verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
@@ -134,6 +138,8 @@ impl<'b> Elaborating<'b> {
             described: Interned::new(),
             stands: Interned::new(),
             patterned: Interned::new(),
+            loopings: Interned::new(),
+            written: Interned::new(),
             verdicts: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),

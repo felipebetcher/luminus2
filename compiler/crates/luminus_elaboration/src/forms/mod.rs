@@ -54,10 +54,17 @@ pub enum Read {
     Signature,
     Rest,
     Patterned,
+    End,
 }
 
 impl Read {
-    const ALL: [Read; 4] = [Read::Value, Read::Signature, Read::Rest, Read::Patterned];
+    const ALL: [Read; 5] = [
+        Read::Value,
+        Read::Signature,
+        Read::Rest,
+        Read::Patterned,
+        Read::End,
+    ];
 
     /// How a form reads a node read as `reading`: a value whose type is
     /// found from it is a value to its form.
@@ -66,6 +73,7 @@ impl Read {
             Reading::Value | Reading::Inferred | Reading::Subject => Read::Value,
             Reading::Signature => Read::Signature,
             Reading::Rest(_) => Read::Rest,
+            Reading::End(_) => Read::End,
             Reading::Patterned(_) => Read::Patterned,
         }
     }
@@ -73,20 +81,20 @@ impl Read {
 
 impl NodeForm {
     pub(crate) fn word(self) -> u32 {
-        u32::from(self.kind as u8) * 4 + self.read as u32
+        u32::from(self.kind as u8) * 5 + self.read as u32
     }
 
     pub(crate) fn of_word(word: u32) -> NodeForm {
         NodeForm {
-            kind: NodeKind::ALL[(word / 4) as usize],
-            read: Read::ALL[(word % 4) as usize],
+            kind: NodeKind::ALL[(word / 5) as usize],
+            read: Read::ALL[(word % 5) as usize],
         }
     }
 
     /// The name a definition counted apart is reported by.
     pub fn name(self) -> &'static str {
         match self.read {
-            Read::Value | Read::Rest | Read::Patterned => self.kind.name(),
+            Read::Value | Read::Rest | Read::Patterned | Read::End => self.kind.name(),
             Read::Signature => match self.kind {
                 NodeKind::Function => "Function as a signature",
                 NodeKind::Type => "Type as a signature",
@@ -109,6 +117,10 @@ impl NodeForm {
             (K::Marked, Read::Value) => TypeId::of::<functions::MarkedValue>(),
             (K::Block, Read::Value) => TypeId::of::<functions::BlockForm>(),
             (K::Block, Read::Rest) => TypeId::of::<functions::BlockRestForm>(),
+            (K::Block, Read::End) => TypeId::of::<functions::BlockEndForm>(),
+            (K::Match, Read::End) => TypeId::of::<matches::MatchEndForm>(),
+            (K::Loop, Read::Value) => TypeId::of::<joins::LoopForm>(),
+            (_, Read::End) => TypeId::of::<joins::EndForm>(),
             (K::Lambda, Read::Value) => TypeId::of::<functions::LambdaForm>(),
             (K::Lambda, Read::Patterned) => TypeId::of::<functions::LambdaBodyForm>(),
             (K::Name, Read::Value) => TypeId::of::<mentions::NameForm>(),
@@ -167,6 +179,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<roles::Roles, _>(roles::listed)
         .feature::<operators::Operators, _>(operators::listed)
         .feature::<tuples::Tuples, _>(tuples::listed)
+        .feature::<joins::Joins, _>(joins::listed)
 }
 
 /// A form no function reads yet: refused with its name.
@@ -298,7 +311,11 @@ pub(crate) fn expected<'w, 'b>(
 ) -> Result<Option<Value>, Refusal> {
     let (
         Some(type_),
-        Reading::Value | Reading::Signature | Reading::Rest(_) | Reading::Patterned(_),
+        Reading::Value
+        | Reading::Signature
+        | Reading::Rest(_)
+        | Reading::Patterned(_)
+        | Reading::End(_),
     ) = (at.type_, at.reading)
     else {
         return Ok(None);
