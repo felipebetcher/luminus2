@@ -164,7 +164,9 @@ and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head
 have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
-alike, each step of one against every state the other runs to; it costs
+alike, each step of one against every state the other runs to, and
+counted again per verb of a task's step (`alike_steps_alike_by`,
+../necessary/AlikeSteps.v); it costs
 a comparison per pair of states that keep the same groups and verdicts,
 so run it on one program. It runs each named program again explaining,
 which takes one order (`explaining_step`), and checks on its end
@@ -216,8 +218,11 @@ state is well formed: 66,875 states, and 47,760 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`); on E2 the run
-takes more than a minute. `one_head_parts_one` holds with its three
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
+the step of `Ret` that accepts an equation
+(`../fixpoint/findings/alike_steps_alike_ret-tell.md`); on E2 the run
+takes more than a minute. On the E programs its `Tell` case holds on
+71,280 pairs, and its `Ret` case breaks 864 of 87,286. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
