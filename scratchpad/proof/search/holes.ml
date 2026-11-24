@@ -301,17 +301,17 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
        attempt (tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))) (fun _ -> head x ret) (fun _ -> retn 99))));
     (24, on (fun a x _ -> tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))], Answers 3;
   "AS1. F1 beside an equation through a hole it makes: the steps of TellFact taken from states alike",
-  [ (10, fixed (try_ (giving 0 [ 20; 21; 29 ] (fun _ -> at_least 0 (atom 2) (retn 2)))));
+  [ (10, fixed (try_ (giving 0 [ 29; 20; 21 ] (fun _ -> at_least 0 (atom 2) (retn 2)))));
     (20, fixed (tell_fact 0 (atom 1) (retn 0))); (21, fixed (tell_fact 0 (atom 2) (retn 0)));
     (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
        tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Answers 2;
   "AS2. D1 beside an equation through a hole it makes: the steps of MakeDecided and Decide taken from states alike",
-  [ (10, fixed (giving 1 [ 20; 29 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+  [ (10, fixed (giving 1 [ 29; 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
     (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
        tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Answers 3;
   "AS3. A2 beside an equation through a hole it makes: the steps of Post and Attempt taken from states alike",
-  [ (10, fixed (giving 1 [ 60; 29 ] (fun hs -> or_99 (check 60 hs (head (List.hd hs) ret)))));
+  [ (10, fixed (giving 1 [ 29; 60 ] (fun hs -> or_99 (check 60 hs (head (List.hd hs) ret)))));
     (60, eq (fun a _ _ -> tell a (lst nat)));
     (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
        tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Answers list_;
@@ -324,15 +324,25 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (22, eq (fun _ b u -> tell u (lst b)));
     (50, default (fun a _ _ -> a) nat)], Answers 3;
   "AS5. TH1 beside an equation through a hole it makes: the fault TwoHeads taken from states alike",
-  [ (10, fixed (giving 1 [ 20; 21; 29 ] (fun hs -> head (List.hd hs) ret)));
+  [ (10, fixed (giving 1 [ 29; 20; 21 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)));
     (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
        tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Faults;
   "AS6. F7 beside an equation through a hole it makes: the fault FedBack taken from states alike",
-  [ (10, fixed (try_ (giving 0 [ 20; 29 ] (fun _ -> whole_value 8 (fun v -> tell_fact 8 (atom 3) (ret v))))));
+  [ (10, fixed (try_ (giving 0 [ 29; 20 ] (fun _ -> whole_value 8 (fun v -> tell_fact 8 (atom 3) (ret v))))));
     (20, fixed (tell_fact 8 (atom 1) (retn 0)));
     (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
        tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Faults;
+  "AS7. F2 beside an equation through a hole it makes: the steps of FinalValue taken from states alike",
+  [ (10, fixed (try_ (giving 0 [ 29; 20 ] (fun _ -> final_value 0 ret))));
+    (20, fixed (tell_fact 0 (atom 9) (retn 0)));
+    (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
+       tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Answers 9;
+  "AS8. a decided hole decided Nat and read by its decision, beside an equation through a hole it makes: the steps of Bound taken from states alike",
+  [ (10, fixed (giving 1 [ 29; 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> Bound (d, ret)))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
+    (29, fixed (holes 800 [] 2 (fun zs -> let a = List.nth zs 0 and x = List.nth zs 1 in
+       tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))))) ], Answers 3;
   "M1. two rules make the element of ?a: one tells ?a = List(?e), the other ?e = Nat",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
     (20, on (fun a _ _ -> made 0 [ a ] (fun e -> tell a (lst e) (retn 0))));

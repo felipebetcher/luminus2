@@ -169,11 +169,19 @@ have one head over one number of parts, and `reached_met`
 every pair posted on a group's chain of one head over as many parts
 having its parts in one class. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
-alike, each step of one against every state the other runs to, and
-counted again per verb of a task's step (`alike_steps_alike_by`,
-../necessary/AlikeSteps.v); it costs
-a comparison per pair of states that keep the same groups and verdicts,
-so run it on one program. It runs each named program again explaining,
+alike, each step of one against every state the other runs to, counted
+again per case of the assembly (`../necessary/AlikeAssembly.v`): the
+verb of a task's step, a group's own step, the barrier's step, the
+fault. It reads `alike` as an equivalence, a class of states each
+compared with the first of its class, and a step as matched where the
+class of its end is among those the other state runs to, so it costs a
+comparison per state and class, not per pair; every named program with
+it, `PAIRS=1 DRAWS=0 ./holes.sh`, takes about 40 seconds.
+`BREAK=alike_steps_alike` takes the first task out of the end of every
+step, which the other state's runs keep, to show it breaks. The AS
+programs set each case beside an equation through a hole it makes, whose
+run partway is alike to the same run further on, so that the case is
+taken from many states alike. It runs each named program again explaining,
 which takes one order (`explaining_step`), and checks on its end
 `roots_order_free`, `explains_every_refusal` (where the run is refused
 `TakenBack`) and `explains_only_refusals`, with
@@ -225,11 +233,10 @@ Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
 (`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at
 the step of `Ret` that accepts an equation
-(`../fixpoint/findings/alike_steps_alike_ret-tell.md`). The pair check
-compares only states that agree on what `alike` compares exactly, and
-reads the graph the search walked, so E2 takes about 35 seconds. On the E
-programs its `Tell` case holds on 71,280 pairs, and its `Ret` case breaks
-864 of 87,286. `one_head_parts_one` holds with its three
+(`../fixpoint/findings/alike_steps_alike_ret-tell.md`), as do TH1, WT3
+and AS5; and on TB1 at the barrier's step
+(`../fixpoint/findings/alike_steps_alike-aside-classes.md`). Each case's
+count is in the table of what the set rests on in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining

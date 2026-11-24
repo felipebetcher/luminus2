@@ -103,7 +103,9 @@ kinds:
   and left open.
 
 The counts are the search's checks where the premise is tested, on one
-run of `search/holes.sh`.
+run of `search/holes.sh`; those of `alike_steps_alike`'s cases on one run
+of every named program with `PAIRS=1`, each a pair of reached states and
+a step of the first.
 
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
@@ -118,6 +120,23 @@ run of `search/holes.sh`.
 | `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
+| `alike_steps_alike_by_given is_ret` (`necessary/AlikeAssembly.v`): a step of `Ret` of one of two alike reached states is matched by a run of the other | `alike_steps_alike_from_cases`, so `alike_steps_alike_given` | lemma, false: an equation task its classes hold by nothing accepts, or still runs beside `TwoHeads` (`alike_steps_alike_ret-tell.md`) | `alike_steps_alike (pairs of states reached) Ret`, 245,851, 15,972 broken (E2, TH1, WT3, AS5) |
+| the same, of `Tell` | the same | lemma, false beside `TwoHeads` (AS5, the cause of `alike_steps_alike_ret-tell.md`) | `... Tell`, 123,462, 90 broken |
+| the same, of `MakeHole` | the same | lemma, false beside `TwoHeads` (AS5) | `... MakeHole`, 24,168, 90 broken |
+| the same, of `Ask` | the same | lemma, false beside `TwoHeads` (AS5); false of an unreached state (`alike_steps_alike_ask-waits.md`) | `... Ask`, 6,209, 45 broken |
+| the same, of `HeadOf` | the same | lemma | `... HeadOf`, 9,844 |
+| the same, of `Post` | the same | lemma | `... Post`, 2,616 |
+| the same, of `TellFact` | the same | lemma | `... TellFact`, 1,722 |
+| the same, of `Require` | the same | lemma | `... Require`, 1,674 |
+| the same, of `MakeDecided` | the same | lemma | `... MakeDecided`, 1,584 |
+| the same, of `AtLeast` | the same | lemma | `... AtLeast`, 1,350 |
+| the same, of `Attempt` | the same | lemma | `... Attempt`, 462 |
+| the same, of `Decide` | the same | lemma | `... Decide`, 396 |
+| the same, of `Bound` | the same | lemma | `... Bound`, 270 |
+| the same, of `FinalValue` | the same | lemma | `... FinalValue`, 270 |
+| `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma, false: an attempt keeps in one state and must first run an equation of its own in the other (`alike_steps_alike-kept-marks.md`) | `... a group's own step`, 949,547, 2,712 broken (E2) |
+| `alike_steps_alike_barrier_step`: the barrier's step | the same | lemma, false: a copy a trial set aside compared in order (`alike_steps_alike-aside-classes.md`) | `... the barrier's step`, 151, 8 broken (TB1) |
+| `alike_steps_alike_fault`: the fault | the same | lemma | `... the fault`, 9,360 |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it
@@ -201,9 +220,10 @@ state the search reaches, which is where its engine findings came from.
   the other, running. The search merges states by `alike`, so its
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
-  reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`), at a step of
-  `Ret` and at a group's own step. It is proved from its cases, of two
+  reached states (`PAIRS=1`) it breaks at a step of `Ret` (E2, TH1,
+  WT3), at a group's own step (E2), at the barrier's step (TB1) and
+  beside `TwoHeads` (AS5); each case's count is a row of "What the set
+  rests on". It is proved from its cases, of two
   states each reached (`alike_steps_alike_from_cases`,
   `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
   own step, the barrier's step and the fault.

@@ -38,6 +38,9 @@
   - TH1: the task `20 = 21` at `ret 0` still runs in one state and has
     ended in the other. `fault_now` holds `TwoHeads` back while an
     equation of the class runs (`settling`), so the state without the
-    task can only fault, where the other takes the block's step.
+    task can only fault, where the other takes the block's step. AS5,
+    TH1 beside another equation, breaks so at steps of `Ask`, `Tell`
+    and `MakeHole` too: any step the first state takes while the
+    equation runs.
   Both fixes proposed above meet TH1: run on, the first state faults
   too.
