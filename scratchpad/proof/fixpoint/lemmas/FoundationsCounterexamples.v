@@ -10,7 +10,11 @@
      two sides are one already, so is `equate`.
    - `meeting_joins` asks the two sides to be one in [g]'s view. Where [g]
      is no group of the state, `add_equation` adds nothing, and the view
-     of [g] holds no equation. *)
+     of [g] holds no equation.
+   And why `meeting_reads_groups` asks the two states to run in one mode
+   (`meeting_reads_groups_given`): explaining, a tell the view holds
+   already is added for where it comes from, and running it is not. A run
+   explaining and one running start with the same groups. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine fixpoint.Information fixpoint.Meeting fixpoint.Ends.
 Import ListNotations.
@@ -21,6 +25,9 @@ Definition root_with (es : list equality) := Group [] [] Root None [] es [] [] N
 Definition two_roots := State [] [root_with []; root_with [zero_is_one]] [] [] [] [] [] None Running.
 (* No group at all. *)
 Definition no_groups := State [] [] [] [] [] [] [] None Running.
+(* Root alone, running and explaining. *)
+Definition root_running := State [] [root_with []] [] [] [] [] [] None Running.
+Definition root_explaining := State [] [root_with []] [] [] [] [] [] None Explaining.
 
 Section Counterexamples.
 Variable L : language.
@@ -101,5 +108,11 @@ Proof.
   revert H G; generalize (equate L (meeting_depth L no_groups (Value 0) (Value 1)) no_groups [] (Teller [] None) None false
                             (Value 0) (Value 1)).
   intros [ts gs ws cs xs vs ks f m] H G; cbn in G; subst gs. discriminate H.
+Qed.
+(* A tell of [0 = 0] at Root: explaining, Root's layer holds it after. *)
+Theorem meeting_reads_groups_fails : ~ meeting_reads_groups L.
+Proof.
+  intros H. destruct (H 1 root_explaining root_running [] (Teller [] None) None false (Value 0) (Value 0) eq_refl) as [G _].
+  cbn in G. destruct (find _ _) in G; discriminate G.
 Qed.
 End Counterexamples.
