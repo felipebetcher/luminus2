@@ -144,7 +144,8 @@ On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, with `beside_keeps_reads` on each step beside a barrier's decision,
-`waits_on_is_enough` and its premise `takes_tell_stays`,
+`waits_on_is_enough`, its premise `takes_tell_stays` and the two that
+prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head

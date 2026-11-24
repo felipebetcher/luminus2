@@ -1377,6 +1377,12 @@ let task_in t key l = match index_of (fun u -> u == t) 0 l with
 (* `takes_tell_stays` (../necessary/Waits.v): where a tell of a block's
    fact is taken stays while its group's chain does. *)
 let takes_tell_stays = tally "takes_tell_stays"
+(* Its two premises (../necessary/TakesTell.v): every state reached keeps
+   its structure, and a step keeps what a tell reads of the kind of every
+   group it keeps. *)
+let reached_structured = tally "reached_structured"
+let kinds_stay = tally "kinds_stay"
+let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match k with Try b -> Some b | _ -> None))
 
 (* Layer 3: nothing of a trial's frame outside the trial moves while the
    trial is open. *)
@@ -1520,6 +1526,16 @@ let checks_of_a_state s next =
                         Printf.printf "  group %s, in:\n" (ints g); show_state s; Printf.printf "  takes the tell after:\n"; show_state s2))
                 next
         | _ -> ()) s.tasks;
+    note reached_structured (groups_apart s && parents_held s && chains_reach_root s && root_held s && tasks_in_groups s)
+      (fun () -> show_state s);
+    List.iter (fun s2 ->
+        List.iter (fun h ->
+            let y = h.gid in
+            if List.exists (fun k -> k.gid = y) s2.groups then
+              note kinds_stay (tell_role (kind_at s2 y) = tell_role (kind_at s y)) (fun () ->
+                  Printf.printf "  group %s, in:\n" (ints y); show_state s; Printf.printf "  after:\n"; show_state s2))
+          s.groups)
+      next;
     List.iter (fun h ->
         match h.kind_of_group with
         | Trial _ ->

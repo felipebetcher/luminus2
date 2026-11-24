@@ -124,11 +124,12 @@ Section Waits.
 Variable L : language.
 
 (* Where a tell of a block's fact is taken stays, while the chain of the
-   group it is told in stays and that group has not failed: the kinds of
-   the groups of a chain do not change in a step, and no try of a block
-   opens around a group that already holds a task. *)
+   group it is told in stays, that group has not failed, and a task of it
+   stays: the kinds of the groups of a chain do not change in a step, and
+   a try opened is inside, never around (TakesTell.v). *)
 Definition takes_tell_stays : Prop :=
-  forall s s2 g f, laws L -> reached L s -> step L s s2 ->
+  forall s s2 g f t, laws L -> reached L s -> step L s s2 ->
+    In t (tasks s) -> In t (tasks s2) -> group_of t = g ->
     failed_at s g = false -> failed_at s2 g = false -> chain s g = chain s2 g ->
     takes_tell L s g f = false -> takes_tell L s2 g f = false.
 
@@ -200,7 +201,7 @@ Proof.
     destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & Hheld & _).
     destruct (takes_tell L s (group_of t) f) eqn:Et.
     + destruct (told_in L s (group_of t) f _); discriminate.
-    + rewrite (Hstays s s2 (group_of t) f Hl Hr Hstep Hf Hf2 Hchain Et).
+    + rewrite (Hstays s s2 (group_of t) f t Hl Hr Hstep (nth_error_In _ _ Hi) (nth_error_In _ _ Hi2) eq_refl Hf Hf2 Hchain Et).
       destruct (negb (block_eqb (owner L f) (works_for t))); [discriminate|].
       destruct (held L s (group_of t) f) as [w|], (held L s2 (group_of t) f) as [w2|]; cbn in Hheld; try discriminate.
       * injection Hheld as Hw. rewrite <- Hw. destruct (join L f (holds w) v); [|discriminate].
