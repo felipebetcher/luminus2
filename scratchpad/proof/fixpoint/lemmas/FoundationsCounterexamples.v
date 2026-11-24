@@ -84,7 +84,7 @@ Proof.
   - intros; cbn [meet_one]; now apply Eq.
   - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [destruct (mode_of s); [exact H|now apply Ed]|].
     assert (H1 : groups (add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) br)) = []) by now apply Ed.
-    rewrite H1; cbn [fold_left]. destruct (_ || _); [exact H1|]. now apply IHm.
+    unfold outside_in; rewrite H1; cbn [fold_left flat_map filter seq length app]. destruct (_ || _); [exact H1|]. now apply IHm.
   - intros s g by_ c1 c2 H; cbn [meet].
     assert (H1 : groups (match canonical L (values_in L c1), canonical L (values_in L c2) with
                          | Some x, Some y => meet_one L m s g by_ x y | _, _ => s end) = []).

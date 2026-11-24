@@ -42,6 +42,12 @@ Proof. intros H; unfold within; now rewrite (chain_groups _ _ _ H). Qed.
 Lemma strictly_groups s1 s2 g a : groups s1 = groups s2 -> strictly s1 g a = strictly s2 g a.
 Proof. intros H; unfold strictly; now rewrite (within_groups _ _ _ _ H). Qed.
 
+Lemma outside_in_groups s1 s2 l : groups s1 = groups s2 -> outside_in s1 l = outside_in s2 l.
+Proof.
+  intros H; unfold outside_in. rewrite H. apply flat_map_ext; intros d. apply filter_ext; intros h.
+  now rewrite (chain_groups _ _ _ H).
+Qed.
+
 Lemma store_at_groups s1 s2 g : groups s1 = groups s2 -> store_at s1 g = store_at s2 g.
 Proof. intros H; unfold store_at; rewrite (chain_groups _ _ _ H). same_groups; reflexivity. Qed.
 
@@ -262,6 +268,7 @@ Proof.
     pose proof (edit_group_alike s1 s2 g (fun h => with_equations h (e :: equations h)) H) as Hadd.
     fold (add_equation s1 g e) (add_equation s2 g e) in Hadd.
     pose proof (proj1 Hadd) as Hg1.
+    rewrite (outside_in_groups (add_equation s1 g e) (add_equation s2 g e) _ Hg1).
     rewrite Hg1. apply fold_alike; [|exact Hm|].
     + intros h b1 b2 Hb Hbm.
       rewrite (strictly_groups (add_equation s1 g e) (add_equation s2 g e) _ _ Hg1),
