@@ -152,17 +152,63 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
+    /// The call `value` is, at its weak head, where it calls a definition
+    /// written `#[unfolds_only_when_closed]`. O(1).
+    pub(crate) fn held_definition(self, value: Value) -> Option<(Global, Instance, Spine)> {
+        let Node::Waits {
+            head: Head::Global(global, instance),
+            spine,
+        } = self.store().node(value)
+        else {
+            return None;
+        };
+        self.world
+            .source(global.source)
+            .only_when_closed(global.member)
+            .then_some((global, instance, spine))
+    }
+
+    /// Whether the call of `held`, a definition written
+    /// `#[unfolds_only_when_closed]`, given `spine`, is held shut: it
+    /// unfolds only where the arguments it is applied to name no
+    /// variable, read through each hole once it is told
+    /// (`language/theory.md`, Conversion and equality). O(the values the
+    /// arguments reach).
+    #[waits]
+    fn held_shut(self, spine: Spine) -> Result<bool, Wrong> {
+        let store = self.store();
+        let Some(Elimination::Apply(arguments)) = store.eliminations(spine).first().copied() else {
+            return Ok(false);
+        };
+        let arguments = store.list(arguments);
+        for index in 0..arguments.len() {
+            if !self.world.named(arguments[index]).await?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// A call of `global` given `spine`, opened: the definition unfolded,
     /// where it unfolds; where it then waits, or does not unfold, the
     /// call read by a rule of computation that matches it. None where
-    /// neither opens it.
+    /// neither opens it. A call held shut is unfolded only as the step
+    /// conversion takes against a value of another head (`held_step`,
+    /// `convert.rs`).
     #[waits]
     pub(crate) fn call_opened(
         self,
         global: Global,
         instance: Instance,
         spine: Spine,
+        held_step: bool,
     ) -> Result<Option<Value>, Wrong> {
+        let held = !held_step
+            && self
+                .world
+                .source(global.source)
+                .only_when_closed(global.member);
+        let opens = !(held && self.held_shut(spine).await?);
         let store = self.store();
         let declared = loop {
             match self.declaration_now(global) {
@@ -180,7 +226,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let body = match declared {
             Some((Declaration::Definition { body, .. }, source))
-                if unfolds && !self.goes_down_on_a_piece(global, spine) =>
+                if opens && unfolds && !self.goes_down_on_a_piece(global, spine) =>
             {
                 Some((body, source))
             }

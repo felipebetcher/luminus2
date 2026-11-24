@@ -1842,14 +1842,36 @@ mechanism of 8.4, `forms/joins.rs`).
       `computed`), which waits on the instance the table gives; the table
       reads the head of `T`, which only `item`'s check tells.
 
-    So the cause is the rule's order: a call says what it knows of each
-    argument (each argument's fit to its binder) before it reads how a
-    binder holds or computes a key. Where nothing runs it reads neither,
-    which is why the body checked there stood. The fix of `body_asked`
-    waits on that change of the checker's rule of a call. And the
-    checker's `World::named` reads a hole's whole scope where the hole is
-    told (`tests/constants/keys.lus`, `named`, `NotClosed` once bodies are
-    checked where code runs).
+    The rule cannot say an argument's fit first as the checker is built.
+    Where an argument stands (erased where its binder holds it `ghost`,
+    by its mark or by the class of its type: `language/theory.md`,
+    Counting) is part of the question that checks it (`Asked::standing`),
+    and the binder's type is told by that check: not by the argument's
+    top type alone, but by its parts (`made`: `T` is the tuple's type,
+    whose class waits on the types of its fields, told only where each
+    field is checked). Requiring the fit of each hole argument as a
+    check where nothing is counted, before the loop, let `made` and
+    `shows` stand and showed why it is not the fix: the core's rules read
+    the standing too (a `_` held where code runs is refused there, what
+    a binding gives follows its answer), so a hole checked at two
+    standings wrote terms that follow which came first (11 differences
+    between orders, in `division_of_natural` and the like), each
+    argument of a call where code runs was checked twice, and
+    `tests/memory/layouts.lus` went past 4 GB.
+    The same cycle stops reading a body through its hole: `body_asked`
+    reads where the body stands off its form before anything asks the
+    body at its type, and a body `_` is decided only where it is asked
+    at its type (`tests/judgments/objective.lus`, counted apart).
+
+    So the cause is that a term's typing is asked together with where it
+    stands. The structure that removes it is a typing that reads no
+    standing, asked first, and the count over what it typed, by where
+    each part stands: a rule then reads a binder's hold only after the
+    parts are typed, and a part is typed once. That changes every rule
+    of the checker, and it is its own piece of work; until then the
+    body is read as written. And the checker's `World::named` reads a
+    hole's whole scope where the hole is told (`tests/constants/keys.lus`,
+    `named`, `NotClosed` once bodies are checked where code runs).
   - **`rename` writes a function applied** where a stuck call of a function
     value is met: `(function (h: Natural) { match h {..} })(half(n))`,
     which the checker cannot infer, since a function is checked and never
