@@ -4,7 +4,7 @@
    in front of the tasks and changes nothing else but the groups;
    `step_ends` changes the groups and, in the explanation, the conflicts. *)
 From Stdlib Require Import List Bool.
-From Proof Require Import Engine fixpoint.Information.
+From Proof Require Import Engine EngineStatements fixpoint.Information.
 Import ListNotations.
 
 Lemma existsb_ext {A} (f g : A -> bool) l : (forall x, f x = g x) -> existsb f l = existsb g l.
@@ -160,7 +160,7 @@ Proof.
   eapply alike_meeting_trans; [apply edit_group_alike, H|].
   pose proof (edit_group_alike s1 s2 g (fun h => with_posted h (Equated x y :: posted h)) H) as [Hg _].
   split; [exact Hg|].
-  exists [Task (equation L x y) [EquationOf x y (about by_)] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s2 g) (Equating x y (about by_)) (told_from by_)].
+  exists [Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s2 g) (Equating x y (about by_)) (told_from by_)].
   split; [intros t [<-|[]]; discriminate|].
   split; repeat split; reflexivity.
 Qed.

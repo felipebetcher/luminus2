@@ -18,8 +18,8 @@ Theorem grows_at_barrier : grows L is_at_barrier.
 Proof. intros s i t s' _ _ _ _ Hp Hs. now rewrite at_barrier_waits in Hs. Qed.
 
 Theorem closed_at_barrier s0 : closed L s0 is_at_barrier.
-Proof. intros H s I t s'' _ _ _ _ _ _ _ _ _ Hp Hs. now rewrite at_barrier_waits in Hs. Qed.
+Proof. intros H s I t s'' _ _ _ _ _ _ _ _ _ _ Hp _ Hs. now rewrite at_barrier_waits in Hs. Qed.
 
 Theorem rises_at_barrier : rises L is_at_barrier.
-Proof. intros I J t s' _ Hp _ _ _ _ _ Hs. now rewrite at_barrier_waits in Hs. Qed.
+Proof. intros I J t s' _ Hp _ _ _ _ _ _ Hs. now rewrite at_barrier_waits in Hs. Qed.
 End AtBarrier.

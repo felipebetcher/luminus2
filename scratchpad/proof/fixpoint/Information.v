@@ -7,10 +7,11 @@
    point in its run; each attempt waiting, each choice, each verdict.
 
    The order (`covered`). A state holds an item where it holds the same, or
-   more: a fact at least as high by its lattice, an equality by the closure
-   of the group's view, an equation task by the two classes it joins (its
-   pair, chosen by a meeting, no read sees), the pairs a tell met not at
-   all; and everything inside a group that failed, a conflict being the
+   more: a fact at least as high by its lattice, in the group's view; an
+   equality by the closure of the group's view, and one its rule decided by
+   the same decision; a task as `holds_task` reads it (EngineStatements.v),
+   an equation task by the two classes it joins; the pairs a tell met not
+   at all; and everything inside a group that failed, a conflict being the
    top of the group's lattice. `below s s'`: everything [s] holds, [s']
    holds.
 
@@ -113,18 +114,31 @@ Definition wf (s : state) : Prop := well_formed L s = true.
 (* No two groups share a name: the part of [wf] that what reads the groups
    alone needs. *)
 Definition names_apart (s : state) : Prop := distinct_paths (map gid (groups s)) = true.
+(* Each part of [wf], read alone. *)
+Ltac wf_part := intros H; unfold wf, well_formed in H; repeat rewrite andb_true_iff in H; tauto.
+Lemma wf_groups_apart s : wf s -> groups_apart s = true. Proof. wf_part. Qed.
+Lemma wf_ends_after_main s : wf s -> ends_after_main s = true. Proof. wf_part. Qed.
+Lemma wf_opened_fresh s : wf s -> opened_fresh s = true. Proof. wf_part. Qed.
+Lemma wf_root_without_cycle s : wf s -> root_without_cycle L s = true. Proof. wf_part. Qed.
+Lemma wf_refuted_failed s : wf s -> refuted_failed L s = true. Proof. wf_part. Qed.
+Lemma wf_parents_held s : wf s -> parents_held s = true. Proof. wf_part. Qed.
+Lemma wf_chains_reach_root s : wf s -> chains_reach_root s = true. Proof. wf_part. Qed.
+Lemma wf_tasks_in_groups s : wf s -> tasks_in_groups s = true. Proof. wf_part. Qed.
+Lemma wf_tasks_apart s : wf s -> tasks_apart s = true. Proof. wf_part. Qed.
+Lemma wf_waiters_apart s : wf s -> waiters_apart s = true. Proof. wf_part. Qed.
+Lemma wf_choices_apart s : wf s -> choices_apart s = true. Proof. wf_part. Qed.
 Lemma wf_names_apart s : wf s -> names_apart s.
-Proof. intros H; unfold wf, well_formed in H; repeat (apply andb_prop in H as [H _]); exact H. Qed.
+Proof. exact (wf_groups_apart s). Qed.
 
-(* No conflict marks, and no two layers of a view that hold a fact two
-   values its join refuses, outside a failed group: the reads by threshold
-   then rise with the information (as `grows` asks of
-   `reads_are_thresholds`). A running state that has not failed the group
-   is quiet there. *)
+(* No clash outside a failed group: what the layers of a view hold of a
+   fact has an upper bound, so their join, which `held` reads, is defined
+   in any order (the join being associative). Three values that join two
+   by two may have no join of all three; one bound rules that out.
+   Quiet: that, and no conflict mark; the reads by threshold then rise
+   with the information (as `grows` asks of `reads_are_thresholds`). *)
 Definition clash_free (s : state) : Prop :=
-  forall g f x y v w, failed_at s g = false -> In x (chain s g) -> In y (chain s g) ->
-    assoc fact_eqb (layer_facts s x) f = Some v -> assoc fact_eqb (layer_facts s y) f = Some w ->
-    join L f (holds v) (holds w) <> None.
+  forall g f, failed_at s g = false ->
+    exists w, forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v -> join L f (holds v) w = Some w.
 Definition quiet (s : state) : Prop := (forall g x, conflicting_in s g x = false) /\ clash_free s.
 
 (* ------------------------------------------------------------ the order *)
@@ -139,10 +153,6 @@ Definition item_group (i : item) : option (list nat) :=
   | IChoice c => Some (fst c)
   | IVerdict _ _ | IAside _ | IConflict _ => None
   end.
-(* The two values an equation task joins. *)
-Definition joined_by (t : task) : option (value * value) :=
-  match stack t with EquationOf a b _ :: _ => Some (a, b) | _ => None end.
-
 (* Whether [s] holds the item [i], or more. *)
 Definition covered (s : state) (i : item) : Prop :=
   (exists g, item_group i = Some g /\ failed_at s g = true) \/
@@ -155,14 +165,7 @@ Definition covered (s : state) (i : item) : Prop :=
   | IFact g f v => exists w, held L s g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)
   | IPosted _ (Equated _ _) => True
   | IStepped _ => True
-  | ITask t =>
-      match joined_by t with
-      | Some (a, b) =>
-          exists t' a' b', In t' (tasks s) /\ joined_by t' = Some (a', b') /\ group_of t' = group_of t /\
-            ((same_class s (group_of t) a a' && same_class s (group_of t) b b') ||
-             (same_class s (group_of t) a b' && same_class s (group_of t) b a')) = true
-      | None => In t (tasks s)
-      end
+  | ITask t => holds_task s t
   | _ => In i (items_of s)
   end.
 
@@ -184,11 +187,12 @@ Definition operator (I : list item) : list item :=
 
 Variable s0 : state.
 
-(* The least fixed point of the operator above what [s0] holds. *)
+(* The least fixed point of the operator above what [s0] holds, each step
+   taken on well-formed information. *)
 Inductive derivable : item -> Prop :=
   | from_start i : In i (items_of s0) -> derivable i
   | by_step (I : list item) (t : task) (s' : state) (i : item) :
-      (forall j, In j I -> derivable j) -> In (ITask t) I ->
+      (forall j, In j I -> derivable j) -> In (ITask t) I -> wf (with_tasks (state_of I) [t]) ->
       step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
       In i (IStepped t :: items_of (step_ends L s')) -> derivable i.
 
@@ -203,10 +207,19 @@ Inductive path : state -> list state -> state -> Prop :=
 Definition at_rest (s : state) : Prop :=
   forall i t, nth_error (tasks s) i = Some t -> step_task L s i t = None.
 
-(* What a state a run rests in holds of an item: as [covered]; a task at a
-   point the run passed, gone from the end. *)
+(* [g] is [x] or inside it, by the groups derivable: a group's parent
+   never moves in propagation, so this is the chain of a group a run may
+   never have opened. *)
+Inductive inside_derivably : list nat -> list nat -> Prop :=
+  | inside_here g : inside_derivably g g
+  | inside_up g u k a x : derivable (IGroup g u k a) -> inside_derivably u x -> inside_derivably g x.
+
+(* What a state a run rests in holds of an item: as [covered]; an item of
+   a group inside one failed at rest, which a run that failed it first
+   never opened; a task at a point the run passed, gone from the end. *)
 Definition covered_by_run (H : list state) (s : state) (i : item) : Prop :=
   covered s i \/
+  (exists g x, item_group i = Some g /\ inside_derivably g x /\ failed_at s x = true) \/
   match i with
   | ITask t => exists a, In a (s0 :: H) /\ In t (tasks a) /\ ~ In t (tasks s)
   | _ => False
@@ -233,19 +246,21 @@ Definition grows (P : prog -> Prop) : Prop :=
 (* A state a run rests in, which holds what the run derived before, holds
    what a step of such a task adds on any derivable information it holds. *)
 Definition closed (P : prog -> Prop) : Prop :=
-  forall H s I t s'', laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
+  forall H s I t s'', laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H s -> at_rest s -> fault_free L s ->
     (forall j, In j I -> derivable j) -> (forall j, In j I -> covered_by_run H s j) ->
-    In (ITask t) I -> P (program t) ->
+    In (ITask t) I -> P (program t) -> wf (with_tasks (state_of I) [t]) ->
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s'' ->
     forall j, In j (IStepped t :: items_of (step_ends L s'')) -> covered_by_run H s j.
 
 (* A step enabled on some information is enabled on more, outside a
-   failed group, where the more is well formed and quiet and no class
-   holds two heads: every read is by threshold. *)
+   failed group, where both are well formed, the more is quiet and no class
+   holds two heads: every read is by threshold. Both well formed, the
+   chain of the task's group is the same in both: every group on it is in
+   the less, and so in the more under the same parent. *)
 Definition rises (P : prog -> Prop) : Prop :=
   forall I J t s', laws L -> P (program t) ->
     (forall j, In j I -> covered (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
-    wf (state_of J) -> quiet (state_of J) -> one_head_each L (state_of J) ->
+    wf (with_tasks (state_of I) [t]) -> wf (with_tasks (state_of J) [t]) -> quiet (state_of J) -> one_head_each L (state_of J) ->
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
     exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
 
@@ -263,18 +278,18 @@ Definition start_kept : Prop :=
 (* Completeness: a run that rests holds everything derivable, but the
    points a task passed. *)
 Definition completeness : Prop :=
-  forall H s, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
+  forall H s, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H s -> at_rest s -> fault_free L s ->
     forall i, derivable i -> covered_by_run H s i.
 
 (* A task a resting run holds, outside a failed group, is at the frontier:
    it has no step on what is derivable. *)
 Definition rest_is_frontier : Prop :=
-  forall H s t, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s -> one_head_each L s ->
+  forall H s t, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H s -> at_rest s -> fault_free L s -> one_head_each L s ->
     In t (tasks s) -> failed_at s (group_of t) = false -> ~ derivable (IStepped t).
 
 (* Two runs that rest each hold exactly the fixed point, so they are alike. *)
 Definition fixed_point_alike : Prop :=
-  forall H1 s1 H2 s2, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H1 s1 -> path s0 H2 s2 ->
+  forall H1 s1 H2 s2, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H1 s1 -> path s0 H2 s2 ->
     at_rest s1 -> at_rest s2 -> fault_free L s1 -> fault_free L s2 -> one_head_each L s1 -> one_head_each L s2 ->
     alike s1 s2.
 
@@ -286,10 +301,16 @@ Definition run_covers : Prop :=
   forall H s a j, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
     In a (s0 :: H) -> In j (items_of a) -> (forall t, j <> ITask t) -> covered s j.
 
-(* Covering is transitive, into a well-formed quiet state: `held` falls
-   back on a clash, and `keep` moves groups, so in general it is not. *)
+(* A well-formed state with no clash outside a failed group covers what it
+   holds: `held` falls back on a clash. *)
+Definition covered_refl : Prop :=
+  forall s j, laws L -> wf s -> clash_free s -> In j (items_of s) -> covered s j.
+
+(* Covering is transitive, between well-formed states, into one with no
+   clash outside a failed group: then each group on a chain of the first
+   is in the second under the same parent. *)
 Definition covered_transitive : Prop :=
-  forall s1 s2 j, wf s2 -> quiet s2 -> below s1 s2 -> covered s1 j -> covered s2 j.
+  forall s1 s2 j, laws L -> wf s1 -> wf s2 -> clash_free s2 -> below s1 s2 -> covered s1 j -> covered s2 j.
 
 (* The end of a step: a state a run rests in, well formed (so every group
    whose view holds a cycle has failed), that covers some items covers
@@ -310,6 +331,11 @@ Definition wf_steps (L : language) : Prop :=
 (* So every reached state is. *)
 Definition wf_reached (L : language) : Prop :=
   forall s, reached L s -> wf L s.
+
+(* The information a well-formed state holds is well formed, with any one
+   of its tasks: `state_of` gives its groups back as they were. *)
+Definition wf_items (L : language) : Prop :=
+  forall s t, wf L s -> In t (tasks s) -> wf L (with_tasks (state_of (items_of s)) [t]).
 
 (* The end of propagation, from the fixed point at every start. *)
 Definition ends_from_the_fixed_point (L : language) : Prop :=

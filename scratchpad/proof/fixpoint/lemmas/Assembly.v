@@ -191,7 +191,8 @@ Proof.
   destruct (stack t) as [|[] rest]; try reflexivity;
     repeat match goal with |- context [match ?c with _ => _ end] => destruct c end;
     first [reflexivity | rewrite mode_met_conflict; reflexivity | rewrite mode_equate; reflexivity
-          | rewrite mode_keep; reflexivity].
+          | rewrite mode_keep; reflexivity
+          | rewrite mode_fold by (intros; apply mode_equate); rewrite mode_equate; reflexivity].
 Qed.
 
 Lemma mode_enter_rule s i t q k : mode_of (enter_rule L s i t q k) = mode_of s.

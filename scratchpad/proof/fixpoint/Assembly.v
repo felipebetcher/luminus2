@@ -24,23 +24,28 @@ Proof.
 Qed.
 
 (* Each part holds of two verbs where it holds of each, and of every step
-   where it holds of every verb. *)
+   where it holds of every verb. The proofs name no premise but the
+   verb's, so a premise added to a template leaves them as they are. *)
+Ltac part_or HP HQ :=
+  intros; cbn beta in *;
+  match goal with H : ?P _ \/ ?Q _ |- _ => destruct H end; [eapply HP|eapply HQ]; eassumption.
+Ltac part_all Hc HP := intros; eapply HP; try eassumption; apply Hc.
 Lemma local_or (P Q : prog -> Prop) : local L P -> local L Q -> local L (fun p => P p \/ Q p).
-Proof. intros HP HQ s i t s' Hl Hm Hw Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ; unfold local; part_or HP HQ. Qed.
 Lemma local_all (P : prog -> Prop) : (forall p, P p) -> local L P -> local L (fun _ => True).
-Proof. intros Hc HP s i t s' Hl Hm Hw Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
+Proof. intros Hc HP; unfold local; part_all Hc HP. Qed.
 Lemma grows_or (P Q : prog -> Prop) : grows L P -> grows L Q -> grows L (fun p => P p \/ Q p).
-Proof. intros HP HQ s i t s' Hl Hm Hw Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ; unfold grows; part_or HP HQ. Qed.
 Lemma grows_all (P : prog -> Prop) : (forall p, P p) -> grows L P -> grows L (fun _ => True).
-Proof. intros Hc HP s i t s' Hl Hm Hw Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
+Proof. intros Hc HP; unfold grows; part_all Hc HP. Qed.
 Lemma closed_or s0 (P Q : prog -> Prop) : closed L s0 P -> closed L s0 Q -> closed L s0 (fun p => P p \/ Q p).
-Proof. intros HP HQ Hist s I t s'' Hl Hm Hw Hp Hr Hf Hd Hc Ht [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ; unfold closed; part_or HP HQ. Qed.
 Lemma closed_all s0 (P : prog -> Prop) : (forall p, P p) -> closed L s0 P -> closed L s0 (fun _ => True).
-Proof. intros Hcov HP Hist s I t s'' Hl Hm Hw Hp Hr Hf Hd Hc Ht _ Hs. eapply HP; try eassumption. apply Hcov. Qed.
+Proof. intros Hc HP; unfold closed; part_all Hc HP. Qed.
 Lemma rises_or (P Q : prog -> Prop) : rises L P -> rises L Q -> rises L (fun p => P p \/ Q p).
-Proof. intros HP HQ I J t s' Hl [H|H] Hc Hf Hw Hq Ho Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ; unfold rises; part_or HP HQ. Qed.
 Lemma rises_all (P : prog -> Prop) : (forall p, P p) -> rises L P -> rises L (fun _ => True).
-Proof. intros Hcov HP I J t s' Hl _ Hc Hf Hw Hq Ho Hs. eapply HP; try eassumption. apply Hcov. Qed.
+Proof. intros Hc HP; unfold rises; part_all Hc HP. Qed.
 
 Theorem local_of_verbs :
   sound_ret L -> sound_ask L -> sound_require L -> sound_at_least L -> sound_final_value L -> sound_head_of L ->
@@ -87,10 +92,10 @@ Proof. intros [[Hf Hn] Hin]. unfold step, steps. rewrite Hf, Hn, map_app. apply 
 (* Soundness, by induction on the run: each step is the operator's on what
    the state holds, and keeps the state well formed. *)
 Definition soundness_from_local : Prop :=
-  wf_steps L -> forall s0, local L (fun _ => True) -> soundness L s0.
+  wf_steps L -> wf_items L -> forall s0, local L (fun _ => True) -> soundness L s0.
 Theorem soundness_from_local_holds : soundness_from_local.
 Proof.
-  intros Hsteps s0 Hloc s Hl Hm Hw Hp.
+  intros Hsteps Hitems s0 Hloc s Hl Hm Hw Hp.
   assert (Inv : mode_of s = Running /\ wf L s /\ forall i, In i (items_of s) -> derivable L s0 i).
   { apply clos_rt_rtn1 in Hp. induction Hp as [|y z Hyz _ [Hmy [Hwy IH]]].
     - split; [exact Hm|]. split; [exact Hw|]. intros i Hi. now apply from_start.
@@ -100,8 +105,9 @@ Proof.
       intros j Hj.
       destruct (Hloc y i t s1 Hl Hmy Hwy Hn I Hs) as (s'' & Hs'' & Hin).
       destruct (Hin j Hj) as [Hy|Hy]; [now apply IH|].
-      apply (by_step L s0 (items_of y) t s'' j IH); [|exact Hs''|now right].
-      unfold items_of. apply in_or_app; right. apply in_or_app; left. apply in_map. eapply nth_error_In; eassumption. }
+      apply (by_step L s0 (items_of y) t s'' j IH); [| |exact Hs''|now right].
+      + unfold items_of. apply in_or_app; right. apply in_or_app; left. apply in_map. eapply nth_error_In; eassumption.
+      + apply Hitems; [exact Hwy|eapply nth_error_In; eassumption]. }
   exact (proj2 (proj2 Inv)).
 Qed.
 
@@ -120,16 +126,17 @@ Definition completeness_from_closed : Prop :=
 Theorem completeness_from_closed_deciding_tasks :
   (forall (t : task) (l : list task), In t l \/ ~ In t l) -> completeness_from_closed.
 Proof.
-  intros Hdec s0 Hcl Hkept H s Hl Hm Hw Hp Hr Hf i Hi.
-  induction Hi as [i Hi|Is t s' i HI IH Ht Hs Hin].
+  intros Hdec s0 Hcl Hkept H s Hl Hm Hw Hreach Hp Hr Hf i Hi.
+  induction Hi as [i Hi|Is t s' i HI IH Ht Hwi Hs Hin].
   - destruct i;
       try (left; apply (Hkept H s Hl Hm Hw Hp (proj1 Hf) _ Hi); intros t' E; discriminate).
     destruct (Hdec t (tasks s)) as [Hin|Hout].
-    + left; right; cbn beta iota. destruct (joined_by t) as [[a b]|] eqn:J; [|exact Hin].
-      exists t, a, b. split; [exact Hin|]. split; [exact J|]. split; [reflexivity|].
-      cbn beta. now rewrite !same_class_same.
-    + right. exists s0. split; [now left|]. split; [now apply task_in_items|exact Hout].
-  - exact (Hcl H s Is t s' Hl Hm Hw Hp Hr Hf HI IH Ht Logic.I Hs i Hin).
+    + left; right; cbn beta iota. unfold holds_task. destruct (joined_by t) as [[a b]|] eqn:J.
+      * right. exists t, a, b. split; [exact Hin|]. split; [exact J|]. split; [reflexivity|].
+        now rewrite !same_class_same.
+      * exists t. split; [exact Hin|]. repeat split; intros x Hx; exact Hx.
+    + right; right. exists s0. split; [now left|]. split; [now apply task_in_items|exact Hout].
+  - exact (Hcl H s Is t s' Hl Hm Hw Hreach Hp Hr Hf HI IH Ht Logic.I Hwi Hs i Hin).
 Qed.
 
 (* The frontier: a task at rest has no step on what the state holds, so,

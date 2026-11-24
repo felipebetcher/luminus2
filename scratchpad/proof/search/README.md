@@ -40,7 +40,7 @@ expectation follows Engine.v and the program says so:
 
 Every one of the 109 named programs and of the 200 random ones ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 66,061 states, and 46,373 pairs of steps checked to
+state is well formed: 63,957 states, and 44,702 pairs of steps checked to
 meet again. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 

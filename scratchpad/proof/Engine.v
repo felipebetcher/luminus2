@@ -243,7 +243,7 @@ Inductive frame :=
   | Back (k : result -> prog) (asked : list (question * option value)) (name : list nat)
   | MainOf (g : list nat)
   | RequireOf (q : question) (a : value)
-  | EquationOf (a b : value) (about : option hole)
+  | EquationOf (a b : value) (about : option hole) (told : list (value * value))
   | ActionOf (a : action)
   | BlockOf (b : block).
 
@@ -340,8 +340,9 @@ Fixpoint same_path (a b : list nat) : bool :=
 (* A name is a position in a run, read from the right: the run's own name,
    then the position in it. A step that names advances the position by two,
    so a position is even; an action's run is named under the odd mark 1,
-   an equation's under 3, so no two runs share a name and every group a
-   step opens has a name no group holds (`well_formed`). *)
+   an equation's under 3, and a trial of a group under 5, so no two runs
+   share a name and every group a step opens has a name no group holds
+   (`well_formed`). *)
 Definition advance (p : list nat) : list nat := match p with h :: t => S (S h) :: t | [] => [2] end.
 Definition word_of_value (v : value) : nat := match v with Value w => w end.
 Definition word_of_action (a : action) : nat := match a with Action w => w end.
@@ -433,22 +434,19 @@ Definition made_inside (s : state) g (x : target) : bool :=
 Definition made_around (s : state) g (y : hole) : bool :=
   existsb (fun h => existsb (hole_eqb y) (made_of s h)) (chain s g).
 
-(* A fact as [g] sees it: the layers from Root in, joined, but those a
-   round between keeps provisional. *)
+(* A fact as [g] sees it: the layers of its chain, from Root in, joined. *)
 Definition joined (f : fact) (a b : told) : told :=
   match join L f (holds a) (holds b) with
   | Some v => Told v (told_by a ++ told_by b)
   | None => b
   end.
-Definition round_around (s : state) h := find (is_round s) (chain s h).
 Definition held (s : state) g (f : fact) : option told :=
   fold_right (fun h acc =>
                 match assoc fact_eqb (layer_facts s h) f, acc with
                 | Some v, Some w => Some (joined f w v)
                 | Some v, None => Some v
                 | None, _ => acc
-                end) None
-             (filter (fun h => match round_around s h with Some r => made_inside s r (OnFact f) | None => true end) (chain s g)).
+                end) None (chain s g).
 (* A block's fact is seen by its own block, and by the others once it has
    left. *)
 Definition seen (s : state) (t : task) (f : fact) : option told :=
@@ -622,12 +620,17 @@ Definition stays (t : task) (p : prog) :=
   Task p (stack t) (asked t) (group_of t) (name t) (works_for t) (origin_of t) (depends t).
 Definition goes_on (t : task) (p : prog) :=
   Task p (stack t) (asked t) (group_of t) (advance (name t)) (works_for t) (origin_of t) (depends t).
-Definition reading (t : task) (p : prog) (from : list source) :=
-  Task p (stack t) (asked t) (group_of t) (name t) (works_for t) (origin_of t) (from ++ depends t).
+(* Where a tell, a read or a conflict came from, kept only where it is
+   read: by the explanation. A run that is not explaining keeps none, so
+   which of two tellers told first is nowhere in its state. *)
+Definition kept_sources (s : state) (l : list source) : list source :=
+  match mode_of s with Running => [] | Explaining => l end.
+Definition reading (s : state) (t : task) (p : prog) (from : list source) :=
+  Task p (stack t) (asked t) (group_of t) (name t) (works_for t) (origin_of t) (kept_sources s from ++ depends t).
 Definition moved (t : task) g :=
   Task (program t) (stack t) (asked t) g (name t) (works_for t) (origin_of t) (depends t).
 (* What a tell of [t] carries: its run's place and what its run read. *)
-Definition sources_of (t : task) : list source := FromRun (run_place t) :: depends t.
+Definition sources_of (s : state) (t : task) : list source := kept_sources s (FromRun (run_place t) :: depends t).
 
 (* ------------------------------------------------------------ a group ends *)
 
@@ -696,12 +699,17 @@ Definition oriented (a b : value) : value * value := if value_before L b a then 
 Record teller := Teller { told_from : list source; about : option hole }.
 
 (* The language's equation of [a] and [b], posted in [g] and run as a
-   task, where it is posted neither in [g] nor around. *)
+   task, where it is posted neither in [g] nor around. Its run tells
+   nothing until it accepts: the equalities it tells are kept in its frame,
+   and its answer, accepted, tells them at once with [a] and [b]. So a run
+   partway has told nothing a run that has not begun has not, and reads the
+   store as `run_in` does. The Rust keeps them the same way: in the run,
+   until it accepts. *)
 Definition equation_task (s : state) g (by_ : teller) (a b : value) : state :=
   let '(x, y) := oriented a b in
   if value_eqb x y || posted_around s g (Equated x y) then s
   else let s1 := posting s g (Equated x y) in
-       with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_)] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
+       with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
                            (Equating x y (about by_)) (told_from by_) :: tasks s1).
 
 (* Two values of one head over as many parts: the pairs of their parts. *)
@@ -897,8 +905,10 @@ Definition equation_law : Prop :=
     (forall h ps qs, shape_of L a = HeadOver h ps -> shape_of L b = HeadOver h qs -> length ps = length qs ->
        (outcome_of (equation_run s g a b) = Accepts <->
         forall p q, In (p, q) (combine ps qs) -> outcome_of (equation_run s g p q) = Accepts)) /\
-    (* rises: an end once reached stays as the view grows *)
+    (* rises: an end once reached stays as the view grows, where no class
+       of the view grown holds two heads (a read of a head waits there) *)
     (forall s2, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
+       (forall x, length (heads_of s2 g x) <= 1) ->
        outcome_of (equation_run s g a b) <> Waiting ->
        outcome_of (equation_run s2 g a b) = outcome_of (equation_run s g a b)).
 
@@ -1023,12 +1033,13 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       end
   | RequireOf q a :: _ =>
       if agrees q a r then replace s i []
-      else met_conflict (replace s i []) (group_of t) (Conflict (Unmet q a) (sources_of t) []) None
-  | EquationOf a b about :: _ =>
+      else met_conflict (replace s i []) (group_of t) (Conflict (Unmet q a) (sources_of s t) []) None
+  | EquationOf a b about told :: _ =>
       match r, about with
-      | Ok _, _ => tell (replace s i []) (group_of t) (sources_of t) a b
+      | Ok _, _ => fold_left (fun s' e => equate tell_fuel s' (group_of t) (Teller (sources_of s t) about) None false (fst e) (snd e))
+                             told (tell (replace s i []) (group_of t) (sources_of s t) a b)
       | Refused _, Some x => with_fault (replace s i []) (OneHoleTwoUnknowns x)
-      | Refused _, None => met_conflict (replace s i []) (group_of t) (Conflict (Unequal a b) (sources_of t) []) None
+      | Refused _, None => met_conflict (replace s i []) (group_of t) (Conflict (Unequal a b) (sources_of s t) []) None
       end
   | ActionOf _ :: _ => replace s i []
   | BlockOf b :: _ => let s1 := replace s i [] in keep (with_verdicts s1 ((b, r) :: verdicts s1)) (group_of t) (Value 0)
@@ -1142,10 +1153,12 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
       | _ => Some (back_to s i t r)
       end
   | Ask q k => Some (enter_rule s i t q k)
+  (* the check runs under the requiring point, where its rule's answer
+     comes back; the run goes on at the next point *)
   | Require q a k =>
-      Some (replace s i [goes_on t k; Task (Ask q (fun r => Ret r)) [RequireOf q a] (asked t) g (name t) (works_for t) (origin_of t) (depends t)])
+      Some (replace s i [goes_on t k; Task (Ask q (fun r => Ret r)) [RequireOf q a] (asked t) g (0 :: name t) (works_for t) (origin_of t) (depends t)])
   | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ =>
-      match read s t with Some (p, from) => Some (replace s i [reading t p from]) | None => None end
+      match read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None => None end
   | HeadOf x _ =>
       (* x's imitation meets the value of its class at that head: entailed,
          and what joins x's parts to the class; x itself is not told, so a
@@ -1157,7 +1170,7 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
           | Some (h, n) =>
               let i0 := imitation x h n in
               if same_class s g (of_hole L x) i0 then Some s1
-              else Some (tell (make_parts s1 g x h n) g (sources_of t) (of_hole L x) i0)
+              else Some (tell (make_parts s1 g x h n) g (sources_of s t) (of_hole L x) i0)
           | None => Some s1
           end
       | None => None
@@ -1167,16 +1180,23 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | MakeDecided w k =>
       let x := DecidedHole (works_for t) w in Some (replace (made_in s g (decided_hole x)) i [goes_on t (k x)])
   | Tell x v k =>
+      match stack t with
+      (* an equation's run keeps what it tells until it accepts *)
+      | EquationOf a b about told :: rest =>
+          Some (replace s i [Task k (EquationOf a b about (told ++ [(of_hole L x, v)]) :: rest) (asked t) g (name t)
+                                  (works_for t) (origin_of t) (depends t)])
+      | _ =>
       (* a tell that names a hole made nowhere around waits until it is *)
       if match holes_in (S (length (store_at s g)) * 64) v with Some hs => forallb (made_around s g) (x :: hs) | None => false end
       then let about := match origin_of t with Equating _ _ x' => x' | _ => None end in
-           Some (equate tell_fuel (replace s i [stays t k]) g (Teller (sources_of t) about) None false (of_hole L x) v)
+           Some (equate tell_fuel (replace s i [stays t k]) g (Teller (sources_of s t) about) None false (of_hole L x) v)
       else None
+      end
   | TellFact f v k =>
       let c := Conflict (Clash f (match held s g f with Some o => holds o | None => v end) v)
-                        (match held s g f with Some o => told_by o | None => [] end) (sources_of t) in
+                        (match held s g f with Some o => told_by o | None => [] end) (sources_of s t) in
       if takes_tell s g f then
-        match told_in s g f (Told v (sources_of t)) with
+        match told_in s g f (Told v (sources_of s t)) with
         | Some s1 => Some (replace s1 i [stays t k])
         | None => Some (met_conflict (replace s i [stays t k]) g c (Some (OnFact f)))
         end
@@ -1191,7 +1211,7 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
         | None => None
         end
   | Decide x v k =>
-      if made_around s g (decided_hole x) then Some (decide (replace s i [stays t k]) g (sources_of t) x v) else None
+      if made_around s g (decided_hole x) then Some (decide (replace s i [stays t k]) g (sources_of s t) x v) else None
   | Post a k =>
       if posted_around s g (Performed a) then Some (replace s i [goes_on t k])
       else let s1 := posting s g (Performed a) in
@@ -1294,7 +1314,7 @@ Definition opened_trial (s : state) g n (a : action) (body : task) (waiting : op
 (* The trial of the choice [a] posted in [c]: the choice's run is its
    body. *)
 Definition open_trial (s : state) (c : list nat) (a : action) : state :=
-  let n := 0 :: c in
+  let n := 5 :: c in
   opened_trial s c n a (Task (perform L a) [MainOf n] [] n (0 :: n) (block_around s c) (Performing a) (map AfterConflict (conflicts s))) None.
 
 (* An attempt of a choice's run, at [i]: a trial in the attempt's group,
@@ -1411,9 +1431,9 @@ Definition answered (s : state) y (x : target) (v : value) (t : task) : task :=
   let after := map AfterConflict (conflicts s) in
   if negb (within s (group_of t) y) then t else
   match program t, x with
-  | WholeValue f k, OnFact f' => if fact_eqb f f' then reading t (k v) after else t
-  | SettledValue z k, OnHole z' => if hole_eqb z z' then reading t (k (Some v)) after else t
-  | HeadOf z k, OnHole z' => if hole_eqb z z' then reading t (k v) after else t
+  | WholeValue f k, OnFact f' => if fact_eqb f f' then reading s t (k v) after else t
+  | SettledValue z k, OnHole z' => if hole_eqb z z' then reading s t (k (Some v)) after else t
+  | HeadOf z k, OnHole z' => if hole_eqb z z' then reading s t (k v) after else t
   | _, _ => t
   end.
 (* [y] freezes [x] at what it holds, and every reader inside [y] reads it. *)
@@ -1473,7 +1493,7 @@ Definition barrier_step (s : state) g : option state :=
           match least_at (fun t => within s (group_of t) g && reads_open s g t) run_before (tasks s) with
           | Some i => match nth_error (tasks s) i with
                       | Some t => match program t with
-                                  | SettledValue _ k => Some (replace s i [reading t (k None) (map AfterConflict (conflicts s))])
+                                  | SettledValue _ k => Some (replace s i [reading s t (k None) (map AfterConflict (conflicts s))])
                                   | _ => None end
                       | None => None
                       end
@@ -1523,7 +1543,7 @@ Definition fault_now (s : state) : option fault :=
          still runs, which may yet refuse *)
       let settling g x := let members := class_of s g (of_hole L x) in
                           existsb (fun t => match stack t with
-                                            | EquationOf a b _ :: _ => existsb (value_eqb a) members || existsb (value_eqb b) members
+                                            | EquationOf a b _ _ :: _ => existsb (value_eqb a) members || existsb (value_eqb b) members
                                             | _ => false end) (tasks s) in
       match find (fun e => Nat.ltb 1 (length (heads_of s (fst e) (snd e))) && negb (settling (fst e) (snd e))) readers with
       | Some (g, x) => match heads_of s g x with (h, _) :: (k, _) :: _ => Some (TwoHeads x h k) | _ => None end
@@ -1539,20 +1559,42 @@ Definition fault_now (s : state) : option fault :=
    cycle, which no group around it would refute: a block's equations
    reach Root only kept, after a cycle in them failed the block; and
    every other group whose view holds a cycle its group around does not
-   has failed, as the end of every step leaves it. *)
+   has failed, as the end of every step leaves it; every group but Root
+   is inside another group, and its chain ends at Root; every task is in a
+   group; no two tasks share a name, no two waiters a group, and no choice
+   is held twice. *)
 Fixpoint distinct_paths (l : list (list nat)) : bool :=
   match l with [] => true | x :: rest => negb (existsb (same_path x) rest) && distinct_paths rest end.
-Definition well_formed (s : state) : bool :=
-  distinct_paths (map gid (groups s)) &&
-  forallb (fun h => match main h, ends h with None, _ :: _ => false | _, _ => true end) (groups s) &&
+Fixpoint distinct_choices (l : list chosen) : bool :=
+  match l with
+  | [] => true
+  | c :: rest => negb (existsb (fun d => same_path (fst c) (fst d) && action_eqb (snd c) (snd d)) rest) && distinct_choices rest
+  end.
+Definition groups_apart (s : state) : bool := distinct_paths (map gid (groups s)).
+Definition ends_after_main (s : state) : bool :=
+  forallb (fun h => match main h, ends h with None, _ :: _ => false | _, _ => true end) (groups s).
+Definition opened_fresh (s : state) : bool :=
   forallb (fun t => let opens := match program t with
                                  | Attempt _ _ => [advance (name t)]
                                  | Ask _ _ => [0 :: name t]
                                  | _ => [] end in
                     negb (existsb (fun h => existsb (same_path (gid h)) opens) (groups s)))
-          (tasks s) &&
-  match cycle_in s [] with None => true | Some _ => false end &&
+          (tasks s).
+Definition root_without_cycle (s : state) : bool := match cycle_in s [] with None => true | Some _ => false end.
+Definition refuted_failed (s : state) : bool :=
   forallb (fun h => match refutation s (gid h) with None => true | Some _ => false end) (groups s).
+Definition parents_held (s : state) : bool :=
+  forallb (fun h => same_path (gid h) [] ||
+                    negb (same_path (up h) (gid h)) && existsb (fun k => same_path (gid k) (up h)) (groups s)) (groups s).
+Definition chains_reach_root (s : state) : bool := forallb (fun h => same_path (last (chain s (gid h)) [0]) []) (groups s).
+Definition tasks_in_groups (s : state) : bool :=
+  forallb (fun t => existsb (fun h => same_path (gid h) (group_of t)) (groups s)) (tasks s).
+Definition tasks_apart (s : state) : bool := distinct_paths (map name (tasks s)).
+Definition waiters_apart (s : state) : bool := distinct_paths (map (fun e => fst (fst e)) (awaiting s)).
+Definition choices_apart (s : state) : bool := distinct_choices (choices s).
+Definition well_formed (s : state) : bool :=
+  groups_apart s && ends_after_main s && opened_fresh s && root_without_cycle s && refuted_failed s &&
+  parents_held s && chains_reach_root s && tasks_in_groups s && tasks_apart s && waiters_apart s && choices_apart s.
 
 (* ------------------------------------------------------------ the step *)
 

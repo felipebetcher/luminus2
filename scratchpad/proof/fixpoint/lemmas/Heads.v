@@ -42,9 +42,9 @@ Proof. revert b; induction a as [|x a IH]; destruct b as [|y b]; simpl; try refl
 Lemma attempted_names_apart s i t body k : wf L s -> nth_error (tasks s) i = Some t -> program t = Attempt body k ->
   names_apart (attempted L s i t body k).
 Proof.
-  intros Hwf Ht Hp. unfold wf, well_formed in Hwf.
-  apply andb_prop in Hwf as [Hwf _]. apply andb_prop in Hwf as [Hwf _].
-  apply andb_prop in Hwf as [Hwf Hfresh]. apply andb_prop in Hwf as [Hnames _].
+  intros Hwf Ht Hp.
+  pose proof (wf_opened_fresh L s Hwf) as Hfresh. pose proof (wf_names_apart L s Hwf) as Hnames.
+  unfold opened_fresh in Hfresh. unfold names_apart in Hnames.
   rewrite forallb_forall in Hfresh. specialize (Hfresh t (nth_error_In _ _ Ht)). rewrite Hp in Hfresh.
   unfold names_apart, attempted. simpl. rewrite Hnames, andb_true_r.
   replace (existsb (same_path (advance (name t))) (map gid (groups s)))

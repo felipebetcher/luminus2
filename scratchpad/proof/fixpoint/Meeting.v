@@ -4,7 +4,7 @@
    reads is the groups; what it adds to the tasks is the language's
    equations; and it keeps everything the state held. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations.
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
 
 Section Meeting.

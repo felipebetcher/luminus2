@@ -147,7 +147,7 @@ runs, and named where a theorem uses it.
 | `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
 | `frozen_stays` | easy: `fault_now` checks every freeze | what a barrier froze is what every order holds | the seven programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
-| `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | **false** as stated (`propagation_ends_alike_fails`, fixpoint/lemmas/AssemblyCounterexamples.v): `alike` reads a fact's sources as a set, and a tell that does not raise the value leaves the first teller's sources, so two actions telling one value from two places end apart |
+| `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove, by the fixed point below |
 
 **Layer 1: the end of propagation as a least fixed point.** As LVars and
 Datalog are proved: the end of propagation is the least fixed point of
@@ -156,14 +156,18 @@ them are alike. `fixpoint/Information.v` is the contract:
 - the information (`items_of`): each group with its facts, equalities,
   holes made, posts, outcome, freezes, reads by head and marks; each
   task at its point; each attempt waiting, each choice;
-- the order (`covered`, `below`): a fact by its lattice, an equality by
-  the closure, an equation task by the two classes it joins, the pairs a
-  tell met not at all, everything inside a failed group;
+- the order (`covered`, `below`): a fact by its lattice in the group's
+  view, an equality by the closure and one its rule decided by the same
+  decision, a task as `holds_task` reads it (an equation task by the two
+  classes it joins), the pairs a tell met not at all, everything inside a
+  failed group;
 - the operator (`operator`): every task's step, Engine.v's own
   (`step_task`, `step_ends`), taken on the state the information holds
   (`state_of`);
 - the fixed point (`derivable`): what the start holds, closed under the
-  operator; `IStepped t` says the task at `t` has a step there;
+  operator taken on well-formed information; `IStepped t` says the task
+  at `t` has a step there; a run that rests covers it where it holds an
+  item, or failed a group the item is inside (`covered_by_run`);
 - soundness, completeness, the frontier, and the assembly.
 
 The statements are proved apart. Each verb has a file of four, beside
@@ -180,19 +184,19 @@ how soundness, completeness and the frontier give the end.
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); without their premises the other two are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other seven open |
-| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; `grows_attempt`, `closed_attempt` and `rises_decide` are **false** as stated, on well-formed states (`…_fails`, fixpoint/lemmas/HeadsCounterexamples.v): a fact told in a layer inside a round, which `covered` does not cover; information that leaves out a failure; information whose chain of a group differs from the chain where more is known. The other twelve are open |
+| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; the other fourteen open |
 | `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; without its premise `ends_grow` is false (`ends_grow_fails`) |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
-| `soundness_from_local` | Assembly.v | `wf_steps`, `local`, the rule `by_step` | **proved**: induction on the run |
-| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow` | `start_kept` is **false** at a reached, well-formed state at rest (`start_kept_fails`): a fact told in a round is an item, but `held` leaves out a round's layers for a fact made outside it, so the state does not cover it; carried along a run it needs `wf_steps`, `covered_transitive` and quiet states besides |
-| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | **proved** where it can be decided whether a task is in a list (`completeness_from_closed_deciding_tasks`): induction on `derivable`; `completeness` itself is **false** at the state of `start_kept_fails` (`completeness_fails`) |
+| `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | **proved**: induction on the run |
+| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow`, `wf_steps`, `covered_transitive` | moderate: `covered` carried along a run |
+| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | **proved** where it can be decided whether a task is in a list (`completeness_from_closed_deciding_tasks`): induction on `derivable` |
 | `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
-| `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks as multisets, equation tasks by their classes); with soundness, completeness and the frontier it cannot hold at the start of `propagation_ends_alike_fails` (`alike_from_the_fixed_point_fails_here`): `covered` reads a fact by its value, `alike` by its sources too |
+| `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks each held by the other as `holds_task` reads them) |
 | `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest`, `wf_reached` | **proved** (fixpoint/lemmas/Assembly.v) |
-| `wf_start`, `wf_steps`, `wf_reached` | Information.v | `well_formed` (Engine.v) | `wf_start` easy; `wf_steps` large: every step keeps names apart, ends empty where nothing ended, the groups a task would open fresh, Root free of a cycle and every refuted group failed (`holes.sh` checks `well_formed` on every state); `wf_reached` easy from the two |
+| `wf_start`, `wf_steps`, `wf_reached`, `wf_items` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` easy; `wf_steps` large: every step keeps each part of `well_formed` (`holes.sh` checks it on every state); `wf_reached` easy from the two; `wf_items` easy: `state_of` gives a state's groups back |
 | `run_covers` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive` | moderate |
-| `covered_transitive` (track D) | Information.v | `wf`, `quiet` of the state covering | moderate |
+| `covered_refl`, `covered_transitive` (track D) | Information.v | the laws, `wf` of each state, no clash in the state covering (`clash_free`) | moderate |
 | `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | moderate |
 
 No proof needs a diamond of propagation: `propagation_ends_alike` is the
@@ -206,26 +210,35 @@ same argument is written for layer 2.
 What a statement may assume of a state is named once, in
 `fixpoint/Information.v`:
 - `wf`, well-formed (`well_formed`, Engine.v): what every reached state
-  keeps (`wf_start`, `wf_steps`), and what `local`, `grows`, `rises`
-  and every statement of a run assume of its start;
+  keeps (`wf_start`, `wf_steps`), and what `local` and `grows` assume of
+  the state, `rises`, `closed` and `by_step` of the information a step is
+  taken on, and every statement of a run of its start; `closed` and the
+  statements it serves assume the start reached;
 - `names_apart`, its part that no two groups share a name, which is all
   `ends_grow`, `meeting_grows` and `meeting_joins` read (`wf_names_apart`);
-- `quiet`: no conflict mark, and no two layers of a view holding a fact
-  two values its join refuses, outside a failed group, which `rises` and
-  `covered_transitive` assume of the state covering.
-
-An equality its rule decided is covered only by the same decision, not by
-the closure alone (`covered`).
+- `clash_free`: outside a failed group, what the layers of a view hold of
+  a fact has an upper bound; `quiet`: that, and no conflict mark, which
+  `rises` assumes of the more information.
 
 A run that rests where a class holds two heads is left out
 (`one_head_each`): a read by head waits there, and `TwoHeads` waits for an
 equation of the class still running, which may yet refuse. That case is
 layer 2's (`two_heads_end_alike`).
 
-The contract is frozen at the tag `engine-model-contract`: `Engine.v`,
+The contract is frozen at the tag `engine-model-contract-3`: `Engine.v`,
 `EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
 files. A lemma is proved in the file its statement is in, beside it,
 against the tagged statements.
+
+**Findings.** A track that finds a statement false, or a statement
+missing, adds an entry to `fixpoint/FINDINGS.md`, with the
+counterexample proved in a file of `fixpoint/lemmas/`. The contract
+changes only in a revision that takes the entries there grouped by cause.
+
+**Building.** `check.sh` builds every file at the root and under
+`fixpoint/`, in the order their imports give; a new file needs no entry.
+Remove only the build files you made, by name; never run `git clean -X`
+without reading its dry run (`-n`) first.
 
 **Naming.** Rocq refuses a theorem named as the definition it proves, so
 a statement `name` is proved as `Theorem name_holds … : name … .`; the
@@ -283,7 +296,7 @@ the trials; the explanation once the search holds it.
 |---|---|---|
 | `shape_of` and `rebuild` agree: a value is the hole or the head over parts its shape says (`laws`) | the language's `Solution` | the tell, `HeadOf`, settling |
 | each fact's join idempotent, commutative, associative; nothing above a final value; a fact read whole joins from its least value and never refuses (`value_laws`) | the net checks the first two and the least value on the values it meets; the author promises the rest | layers 1 and 2 |
-| the language's equation is an equivalence read by the two classes it joins, agrees with taking apart, and only rises (`equation_law`) | the language's author; the net checks it on the language's real equation, on the values the measure meets: each equation run again with its two sides swapped, and with each side replaced by its class's canonical member, to the same end and the same closure; of two accepted, `a = b` and `b = c` in one class, `a = c` run and accepted; each pair of one head run against its parts run one by one, accepted exactly where all of them are; each equation that ended run again at the end of its definition, to the same end | the fixed point: an equation task read by its classes (`covered`), `closed_tell`, `closed_ret` |
+| the language's equation is an equivalence read by the two classes it joins, agrees with taking apart, and only rises (`equation_law`) | the language's author; the net checks it on the language's real equation, on the values the measure meets: each equation run again with its two sides swapped, and with each side replaced by its class's canonical member, to the same end and the same closure; of two accepted, `a = b` and `b = c` in one class, `a = c` run and accepted; each pair of one head run against its parts run one by one, accepted exactly where all of them are; each equation that ended run again at the end of its definition, to the same end | the fixed point: an equation task read by its classes (`holds_task`), `closed_tell`, `closed_ret` |
 | a question's join of answers commutative (`laws`) | the default join, or its author | rounds, `Require` |
 | the orders by structure strict and total (`laws`) | `#[derive(Identity)]`; the net checks no two data it orders are alike | the order of choices, settling a class of `Other` values |
 | each fact rises finitely often (`improves_finitely`), as `every_order_ends` assumes in Wakes.v; so does each round's answer (`rounds_rise_finitely`); a run reaches finitely many questions, actions and holes (`finitely_many`) | a feature's author; where it fails, the bound refuses | `every_order_ends` |

@@ -723,7 +723,7 @@ let show_state s =
   List.iter (fun g -> List.iter (fun x -> Printf.printf "    mark in %s: ?%s\n" (ints g.gid) (hole_text x)) g.kept_makers) s.groups;
   List.iter (fun g -> List.iter (fun a -> match a with Equated (x, y) -> Printf.printf "    posted in %s: %s = %s\n" (ints g.gid) (content x) (content y) | _ -> ()) g.posted) s.groups;
   List.iter (fun t -> Printf.printf "    task in %s at %s: %s%s\n" (ints t.group_of) (ints t.name) (prog_text t.program)
-      (match t.stack with EquationOf (a, b, _) :: _ -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | _ -> "")) s.tasks;
+      (match t.stack with EquationOf (a, b, _, _) :: _ -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | _ -> "")) s.tasks;
   Printf.printf "    choices %s waiting %d aside %d verdicts %s\n"
     (String.concat ", " (List.map (fun (g, a) -> ints g ^ datum_text a) s.choices)) (List.length s.awaiting) (List.length s.aside)
     (String.concat ", " (List.map (fun (b, r) -> string_of_int b ^ (match r with Ok v -> " ok " ^ content v | Refused _ -> " refused")) s.verdicts))
@@ -756,7 +756,7 @@ let explore s0 =
       if Hashtbl.length seen >= !cap then cut := true else begin
         if not (well_formed language s) then begin
           incr ill_formed;
-          if !ill_formed = 1 then (Printf.printf "  ILL FORMED:\n"; show_state s) end;
+          if !ill_formed = 1 then (Printf.printf "  ILL FORMED:\n"; show_state s; print_path fp) end;
         let next = steps language s in
         let faulty = s.faulted <> None in
         if next = [] then begin
@@ -807,6 +807,7 @@ let check (name, rs, expected) =
   rules := rs;
   let s0 = start language Running [ 0 ] [] in
   if Sys.getenv_opt "TRACE" <> None then trace s0;
+  let ill_before = !ill_formed in
   let ends, cut, n, pairs, unmet = explore s0 in
   total_states := !total_states + n; total_pairs := !total_pairs + pairs;
   if cut then incr cut_short;
@@ -816,7 +817,7 @@ let check (name, rs, expected) =
     | AnswersV x -> v = "answer " ^ content x
     | Refuses -> v = "refused"
     | Faults -> String.length v > 5 && String.sub v 0 5 = "fault" in
-  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = 0 in
+  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = ill_before in
   if not ok then incr failures;
   let show = Sys.getenv_opt "SHOW" <> None in
   if not ok || show then begin

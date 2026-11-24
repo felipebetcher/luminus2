@@ -63,12 +63,34 @@ Definition group_alike (h k : group) : Prop :=
   same_set (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
            (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted k)) /\ main h = main k /\ ends h = ends k /\
   same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k) /\ same_set (conflicting h) (conflicting k).
-(* Two states alike: the same parts, lists read as multisets, a layer's
-   equations by their closure, and where something came from read as a
-   set. *)
+(* The two values an equation task joins. *)
+Definition joined_by (t : task) : option (value * value) :=
+  match stack t with EquationOf a b _ _ :: _ => Some (a, b) | _ => None end.
+
+(* Whether [s] holds the task [t], or more. An equation task is read by
+   the two classes it joins, in its group's view: a task of the group
+   joining the same two classes, either way round, or the two classes one,
+   which is what it runs for. Which members a meeting handed it no read
+   sees. Any other task is held as a task alike. `alike` and the
+   information order (fixpoint/Information.v) both read a task so. *)
+Definition holds_task (s : state) (t : task) : Prop :=
+  match joined_by t with
+  | Some (a, b) =>
+      let g := group_of t in
+      same_class s g a b = true \/
+      exists t' a' b', In t' (tasks s) /\ joined_by t' = Some (a', b') /\ group_of t' = g /\
+        ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a')) = true
+  | None => exists u, In u (tasks s) /\ task_alike t u
+  end.
+
+(* Two states alike: the same parts; tasks each held by the other; the
+   groups as a multiset, a layer's equations by their closure; waiters and
+   choices as sets, no two of them sharing a group in a well-formed state;
+   and where something came from read as a set. *)
 Definition alike (s1 s2 : state) : Prop :=
-  alike_lists task_alike (tasks s1) (tasks s2) /\ alike_lists group_alike (groups s1) (groups s2) /\
-  Permutation (awaiting s1) (awaiting s2) /\ Permutation (choices s1) (choices s2) /\
+  (forall t, In t (tasks s1) -> holds_task s2 t) /\ (forall t, In t (tasks s2) -> holds_task s1 t) /\
+  alike_lists group_alike (groups s1) (groups s2) /\
+  same_set (awaiting s1) (awaiting s2) /\ same_set (choices s1) (choices s2) /\
   Permutation (aside s1) (aside s2) /\ Permutation (verdicts s1) (verdicts s2) /\
   same_set (conflicts s1) (conflicts s2) /\ faulted s1 = faulted s2 /\ mode_of s1 = mode_of s2.
 
@@ -208,7 +230,7 @@ Definition head_is_the_imitation : Prop :=
    go through any value of the head, the canonical member among them. *)
 Definition one_head_parts_one : Prop :=
   forall s g v w h ps qs i p q, laws L -> reached s ->
-    (forall t, In t (tasks s) -> match stack t with EquationOf _ _ _ :: _ => False | _ => True end) ->
+    (forall t, In t (tasks s) -> match stack t with EquationOf _ _ _ _ :: _ => False | _ => True end) ->
     same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs ->
     length ps = length qs -> nth_error ps i = Some p -> nth_error qs i = Some q ->
     same_class s g p q = true.
