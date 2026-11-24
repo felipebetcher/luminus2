@@ -16,7 +16,7 @@ Definition ends_read_groups : Prop :=
     verdicts (step_ends L s1) = verdicts s1 /\ faulted (step_ends L s1) = faulted s1.
 
 Definition ends_grow : Prop :=
-  forall s j, laws L -> In j (items_of s) -> covered L (step_ends L s) j.
+  forall s j, laws L -> names_apart s -> In j (items_of s) -> covered L (step_ends L s) j.
 
 Theorem ends_read_groups_holds : ends_read_groups.
 Proof.

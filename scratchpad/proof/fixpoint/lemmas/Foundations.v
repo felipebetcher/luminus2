@@ -101,9 +101,15 @@ Proof.
     rewrite (class_of_groups _ _ _ _ H); apply existsb_ext; intros p; now apply reaches_groups.
 Qed.
 
+Lemma failed_at_of_groups s1 s2 g : groups s1 = groups s2 -> failed_at s1 g = failed_at s2 g.
+Proof.
+  intros H; unfold failed_at; rewrite (chain_groups _ _ _ H).
+  apply existsb_ext; intros x; unfold find_group; now rewrite H.
+Qed.
+
 Lemma refutation_groups s1 s2 g : groups s1 = groups s2 -> refutation L s1 g = refutation L s2 g.
 Proof.
-  intros H; unfold refutation; rewrite (cycle_in_groups _ _ _ H).
+  intros H; unfold refutation; rewrite (failed_at_of_groups _ _ _ H), (cycle_in_groups _ _ _ H).
   replace (up_of s1 g) with (up_of s2 g) by (same_groups; reflexivity).
   now rewrite (cycle_in_groups _ _ (up_of s2 g) H).
 Qed.
@@ -154,7 +160,7 @@ Proof.
   eapply alike_meeting_trans; [apply edit_group_alike, H|].
   pose proof (edit_group_alike s1 s2 g (fun h => with_posted h (Equated x y :: posted h)) H) as [Hg _].
   split; [exact Hg|].
-  exists [Task (equation L x y) [EquationOf x y (about by_)] [] g (0 :: g) (block_around s2 g) (Equating x y (about by_)) (told_from by_)].
+  exists [Task (equation L x y) [EquationOf x y (about by_)] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s2 g) (Equating x y (about by_)) (told_from by_)].
   split; [intros t [<-|[]]; discriminate|].
   split; repeat split; reflexivity.
 Qed.

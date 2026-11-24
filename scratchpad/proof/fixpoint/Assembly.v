@@ -5,7 +5,7 @@ From Stdlib Require Import List Relations.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Assembly
   fixpoint.Ret fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.HeadOf fixpoint.Bound
   fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt
-  fixpoint.AtBarrier fixpoint.lemmas.TellAndRetCounterexamples.
+  fixpoint.AtBarrier.
 
 Section Assembly.
 Variable L : language.
@@ -26,21 +26,21 @@ Qed.
 (* Each part holds of two verbs where it holds of each, and of every step
    where it holds of every verb. *)
 Lemma local_or (P Q : prog -> Prop) : local L P -> local L Q -> local L (fun p => P p \/ Q p).
-Proof. intros HP HQ s i t s' Hl Hm Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ s i t s' Hl Hm Hw Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
 Lemma local_all (P : prog -> Prop) : (forall p, P p) -> local L P -> local L (fun _ => True).
-Proof. intros Hc HP s i t s' Hl Hm Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
+Proof. intros Hc HP s i t s' Hl Hm Hw Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
 Lemma grows_or (P Q : prog -> Prop) : grows L P -> grows L Q -> grows L (fun p => P p \/ Q p).
-Proof. intros HP HQ s i t s' Hl Hm Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ s i t s' Hl Hm Hw Hn [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
 Lemma grows_all (P : prog -> Prop) : (forall p, P p) -> grows L P -> grows L (fun _ => True).
-Proof. intros Hc HP s i t s' Hl Hm Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
+Proof. intros Hc HP s i t s' Hl Hm Hw Hn _ Hs. eapply HP; try eassumption. apply Hc. Qed.
 Lemma closed_or s0 (P Q : prog -> Prop) : closed L s0 P -> closed L s0 Q -> closed L s0 (fun p => P p \/ Q p).
-Proof. intros HP HQ Hist s I t s'' Hl Hm Hp Hr Hf Hd Hc Ht [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ Hist s I t s'' Hl Hm Hw Hp Hr Hf Hd Hc Ht [H|H] Hs; [eapply HP|eapply HQ]; eassumption. Qed.
 Lemma closed_all s0 (P : prog -> Prop) : (forall p, P p) -> closed L s0 P -> closed L s0 (fun _ => True).
-Proof. intros Hcov HP Hist s I t s'' Hl Hm Hp Hr Hf Hd Hc Ht _ Hs. eapply HP; try eassumption. apply Hcov. Qed.
+Proof. intros Hcov HP Hist s I t s'' Hl Hm Hw Hp Hr Hf Hd Hc Ht _ Hs. eapply HP; try eassumption. apply Hcov. Qed.
 Lemma rises_or (P Q : prog -> Prop) : rises L P -> rises L Q -> rises L (fun p => P p \/ Q p).
-Proof. intros HP HQ I J t s' Hl [H|H] Hc Hf Ho Hs; [eapply HP|eapply HQ]; eassumption. Qed.
+Proof. intros HP HQ I J t s' Hl [H|H] Hc Hf Hw Hq Ho Hs; [eapply HP|eapply HQ]; eassumption. Qed.
 Lemma rises_all (P : prog -> Prop) : (forall p, P p) -> rises L P -> rises L (fun _ => True).
-Proof. intros Hcov HP I J t s' Hl _ Hc Hf Ho Hs. eapply HP; try eassumption. apply Hcov. Qed.
+Proof. intros Hcov HP I J t s' Hl _ Hc Hf Hw Hq Ho Hs. eapply HP; try eassumption. apply Hcov. Qed.
 
 Theorem local_of_verbs :
   sound_ret L -> sound_ask L -> sound_require L -> sound_at_least L -> sound_final_value L -> sound_head_of L ->
@@ -80,24 +80,29 @@ Qed.
 
 (* ------------------------------------------------------------ to be proved, each apart *)
 
+(* A propagation step is a step. *)
+Lemma propagation_is_step s s' : propagation_step L s s' -> step L s s'.
+Proof. intros [[Hf Hn] Hin]. unfold step, steps. rewrite Hf, Hn, map_app. apply in_or_app. now left. Qed.
+
 (* Soundness, by induction on the run: each step is the operator's on what
-   the state holds. *)
+   the state holds, and keeps the state well formed. *)
 Definition soundness_from_local : Prop :=
-  forall s0, local L (fun _ => True) -> soundness L s0.
+  wf_steps L -> forall s0, local L (fun _ => True) -> soundness L s0.
 Theorem soundness_from_local_holds : soundness_from_local.
 Proof.
-  intros s0 Hloc s Hl Hm Hp.
-  assert (Inv : mode_of s = Running /\ forall i, In i (items_of s) -> derivable L s0 i).
-  { apply clos_rt_rtn1 in Hp. induction Hp as [|y z Hyz _ [Hmy IH]].
-    - split; [exact Hm|]. intros i Hi. now apply from_start.
+  intros Hsteps s0 Hloc s Hl Hm Hw Hp.
+  assert (Inv : mode_of s = Running /\ wf L s /\ forall i, In i (items_of s) -> derivable L s0 i).
+  { apply clos_rt_rtn1 in Hp. induction Hp as [|y z Hyz _ [Hmy [Hwy IH]]].
+    - split; [exact Hm|]. split; [exact Hw|]. intros i Hi. now apply from_start.
     - destruct (propagation_step_task L y z Hyz) as (_ & i & t & s1 & Hn & Hs & ->).
       split; [now rewrite mode_step_ends, (mode_step_task L _ _ _ _ Hs)|].
+      split; [exact (Hsteps y _ Hl Hwy (propagation_is_step _ _ Hyz))|].
       intros j Hj.
-      destruct (Hloc y i t s1 Hl Hmy Hn I Hs) as (s'' & Hs'' & Hin).
+      destruct (Hloc y i t s1 Hl Hmy Hwy Hn I Hs) as (s'' & Hs'' & Hin).
       destruct (Hin j Hj) as [Hy|Hy]; [now apply IH|].
       apply (by_step L s0 (items_of y) t s'' j IH); [|exact Hs''|now right].
       unfold items_of. apply in_or_app; right. apply in_or_app; left. apply in_map. eapply nth_error_In; eassumption. }
-  apply Inv.
+  exact (proj2 (proj2 Inv)).
 Qed.
 
 (* What the start holds, a run keeps. *)
@@ -115,16 +120,16 @@ Definition completeness_from_closed : Prop :=
 Theorem completeness_from_closed_deciding_tasks :
   (forall (t : task) (l : list task), In t l \/ ~ In t l) -> completeness_from_closed.
 Proof.
-  intros Hdec s0 Hcl Hkept H s Hl Hm Hp Hr Hf i Hi.
+  intros Hdec s0 Hcl Hkept H s Hl Hm Hw Hp Hr Hf i Hi.
   induction Hi as [i Hi|Is t s' i HI IH Ht Hs Hin].
   - destruct i;
-      try (left; apply (Hkept H s Hl Hm Hp (proj1 Hf) _ Hi); intros t' E; discriminate).
+      try (left; apply (Hkept H s Hl Hm Hw Hp (proj1 Hf) _ Hi); intros t' E; discriminate).
     destruct (Hdec t (tasks s)) as [Hin|Hout].
     + left; right; cbn beta iota. destruct (joined_by t) as [[a b]|] eqn:J; [|exact Hin].
       exists t, a, b. split; [exact Hin|]. split; [exact J|]. split; [reflexivity|].
       cbn beta. now rewrite !same_class_same.
     + right. exists s0. split; [now left|]. split; [now apply task_in_items|exact Hout].
-  - exact (Hcl H s Is t s' Hl Hm Hp Hr Hf HI IH Ht Logic.I Hs i Hin).
+  - exact (Hcl H s Is t s' Hl Hm Hw Hp Hr Hf HI IH Ht Logic.I Hs i Hin).
 Qed.
 
 (* The frontier: a task at rest has no step on what the state holds, so,

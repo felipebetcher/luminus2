@@ -105,6 +105,28 @@ Definition state_of (I : list item) : state :=
 Section Information.
 Variable L : language.
 
+(* ------------------------------------------------------------ what reached states keep *)
+
+(* Well-formed (`well_formed`, Engine.v): every state a run reaches. *)
+Definition wf (s : state) : Prop := well_formed L s = true.
+
+(* No two groups share a name: the part of [wf] that what reads the groups
+   alone needs. *)
+Definition names_apart (s : state) : Prop := distinct_paths (map gid (groups s)) = true.
+Lemma wf_names_apart s : wf s -> names_apart s.
+Proof. intros H; unfold wf, well_formed in H; repeat (apply andb_prop in H as [H _]); exact H. Qed.
+
+(* No conflict marks, and no two layers of a view that hold a fact two
+   values its join refuses, outside a failed group: the reads by threshold
+   then rise with the information (as `grows` asks of
+   `reads_are_thresholds`). A running state that has not failed the group
+   is quiet there. *)
+Definition clash_free (s : state) : Prop :=
+  forall g f x y v w, failed_at s g = false -> In x (chain s g) -> In y (chain s g) ->
+    assoc fact_eqb (layer_facts s x) f = Some v -> assoc fact_eqb (layer_facts s y) f = Some w ->
+    join L f (holds v) (holds w) <> None.
+Definition quiet (s : state) : Prop := (forall g x, conflicting_in s g x = false) /\ clash_free s.
+
 (* ------------------------------------------------------------ the order *)
 
 (* The group an item is of. *)
@@ -125,7 +147,11 @@ Definition joined_by (t : task) : option (value * value) :=
 Definition covered (s : state) (i : item) : Prop :=
   (exists g, item_group i = Some g /\ failed_at s g = true) \/
   match i with
-  | IEquality g e => same_class s g (one e) (other e) = true
+  (* an equality its rule decided: only by the same decision; any other by
+     the closure *)
+  | IEquality g e =>
+      if by_rule e then forall x, shape_of L (one e) = IsHole x -> decision_of L s g x = Some (other e)
+      else same_class s g (one e) (other e) = true
   | IFact g f v => exists w, held L s g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)
   | IPosted _ (Equated _ _) => True
   | IStepped _ => True
@@ -192,33 +218,34 @@ Definition covered_by_run (H : list state) (s : state) (i : item) : Prop :=
    state, and nothing of the other tasks; so what it adds is what the
    operator adds on what the state holds. *)
 Definition local (P : prog -> Prop) : Prop :=
-  forall s i t s', laws L -> mode_of s = Running -> nth_error (tasks s) i = Some t -> P (program t) -> step_task L s i t = Some s' ->
+  forall s i t s', laws L -> mode_of s = Running -> wf s -> nth_error (tasks s) i = Some t -> P (program t) ->
+    step_task L s i t = Some s' ->
     exists s'', step_task L (with_tasks (state_of (items_of s)) [t]) 0 t = Some s'' /\
       forall j, In j (items_of (step_ends L s')) -> In j (items_of s) \/ In j (items_of (step_ends L s'')).
 
 (* A step keeps everything the state held but the task that stepped: what
    it told only rises. *)
 Definition grows (P : prog -> Prop) : Prop :=
-  forall s i t s', laws L -> mode_of s = Running -> nth_error (tasks s) i = Some t -> P (program t) ->
+  forall s i t s', laws L -> mode_of s = Running -> wf s -> nth_error (tasks s) i = Some t -> P (program t) ->
     step_task L s i t = Some s' -> faulted (step_ends L s') = None ->
     forall j, In j (items_of s) -> j <> ITask t -> covered (step_ends L s') j.
 
 (* A state a run rests in, which holds what the run derived before, holds
    what a step of such a task adds on any derivable information it holds. *)
 Definition closed (P : prog -> Prop) : Prop :=
-  forall H s I t s'', laws L -> mode_of s0 = Running -> path s0 H s -> at_rest s -> fault_free L s ->
+  forall H s I t s'', laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
     (forall j, In j I -> derivable j) -> (forall j, In j I -> covered_by_run H s j) ->
     In (ITask t) I -> P (program t) ->
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s'' ->
     forall j, In j (IStepped t :: items_of (step_ends L s'')) -> covered_by_run H s j.
 
 (* A step enabled on some information is enabled on more, outside a
-   failed group, where no class holds two heads: every read is by
-   threshold. *)
+   failed group, where the more is well formed and quiet and no class
+   holds two heads: every read is by threshold. *)
 Definition rises (P : prog -> Prop) : Prop :=
   forall I J t s', laws L -> P (program t) ->
     (forall j, In j I -> covered (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
-    one_head_each L (state_of J) ->
+    wf (state_of J) -> quiet (state_of J) -> one_head_each L (state_of J) ->
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
     exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
 
@@ -226,33 +253,65 @@ Definition rises (P : prog -> Prop) : Prop :=
 
 (* Soundness: a run from [s0] holds only what is derivable. *)
 Definition soundness : Prop :=
-  forall s, laws L -> mode_of s0 = Running -> propagates L s0 s -> forall i, In i (items_of s) -> derivable i.
+  forall s, laws L -> mode_of s0 = Running -> wf s0 -> propagates L s0 s -> forall i, In i (items_of s) -> derivable i.
 
 (* What [s0] holds, every state of a run holds, but its tasks. *)
 Definition start_kept : Prop :=
-  forall H s, laws L -> mode_of s0 = Running -> path s0 H s -> faulted s = None ->
+  forall H s, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> faulted s = None ->
     forall i, In i (items_of s0) -> (forall t, i <> ITask t) -> covered s i.
 
 (* Completeness: a run that rests holds everything derivable, but the
    points a task passed. *)
 Definition completeness : Prop :=
-  forall H s, laws L -> mode_of s0 = Running -> path s0 H s -> at_rest s -> fault_free L s ->
+  forall H s, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
     forall i, derivable i -> covered_by_run H s i.
 
 (* A task a resting run holds, outside a failed group, is at the frontier:
    it has no step on what is derivable. *)
 Definition rest_is_frontier : Prop :=
-  forall H s t, laws L -> mode_of s0 = Running -> path s0 H s -> at_rest s -> fault_free L s -> one_head_each L s ->
+  forall H s t, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s -> one_head_each L s ->
     In t (tasks s) -> failed_at s (group_of t) = false -> ~ derivable (IStepped t).
 
 (* Two runs that rest each hold exactly the fixed point, so they are alike. *)
 Definition fixed_point_alike : Prop :=
-  forall H1 s1 H2 s2, laws L -> mode_of s0 = Running -> path s0 H1 s1 -> path s0 H2 s2 ->
+  forall H1 s1 H2 s2, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H1 s1 -> path s0 H2 s2 ->
     at_rest s1 -> at_rest s2 -> fault_free L s1 -> fault_free L s2 -> one_head_each L s1 -> one_head_each L s2 ->
     alike s1 s2.
 
+(* ------------------------------------------------------------ the lemmas `closed` rests on *)
+
+(* The run: a state a run rests in covers what any state of the run held,
+   but its tasks. *)
+Definition run_covers : Prop :=
+  forall H s a j, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
+    In a (s0 :: H) -> In j (items_of a) -> (forall t, j <> ITask t) -> covered s j.
+
+(* Covering is transitive, into a well-formed quiet state: `held` falls
+   back on a clash, and `keep` moves groups, so in general it is not. *)
+Definition covered_transitive : Prop :=
+  forall s1 s2 j, wf s2 -> quiet s2 -> below s1 s2 -> covered s1 j -> covered s2 j.
+
+(* The end of a step: a state a run rests in, well formed (so every group
+   whose view holds a cycle has failed), that covers some items covers
+   what `step_ends` adds to them. *)
+Definition ends_covered : Prop :=
+  forall H s r, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s -> wf s ->
+    (forall j, In j (items_of r) -> covered s j) -> forall j, In j (items_of (step_ends L r)) -> covered s j.
+
 End Information.
+
+(* ------------------------------------------------------------ well-formed, kept *)
+
+(* The start is well formed, and every step keeps it. *)
+Definition wf_start (L : language) : Prop :=
+  forall m bs given, wf L (start L m bs given).
+Definition wf_steps (L : language) : Prop :=
+  forall s s', laws L -> wf L s -> step L s s' -> wf L s'.
+(* So every reached state is. *)
+Definition wf_reached (L : language) : Prop :=
+  forall s, reached L s -> wf L s.
 
 (* The end of propagation, from the fixed point at every start. *)
 Definition ends_from_the_fixed_point (L : language) : Prop :=
+  wf_reached L ->
   (forall s0, reached L s0 -> mode_of s0 = Running -> fixed_point_alike L s0) -> propagation_ends_alike L.

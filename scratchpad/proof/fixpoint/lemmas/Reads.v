@@ -44,9 +44,9 @@ Lemma grows_of_replace (P : prog -> Prop) :
   (forall s i t s', P (program t) -> step_task L s i t = Some s' -> exists ts, s' = replace s i ts) ->
   ends_grow L -> grows L P.
 Proof.
-  intros Hrep Hends s i t s' Hl _ Ht Hp Hs _ j Hj Hne.
+  intros Hrep Hends s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hrep _ _ _ _ Hp Hs) as (ts & ->).
-  apply Hends; [assumption|]. now apply (items_replace _ _ t).
+  apply Hends; [assumption | exact (wf_names_apart L s Hwf) | now apply (items_replace _ _ t)].
 Qed.
 
 (* Whether a group has failed reads the groups alone. *)
@@ -63,7 +63,7 @@ Qed.
 Lemma rises_of_unread (P : prog -> Prop) :
   (forall s i t, P (program t) -> failed_at s (group_of t) = false -> step_task L s i t <> None) -> rises L P.
 Proof.
-  intros Hstep I J t s' _ Hp _ Hf _ _.
+  intros Hstep I J t s' _ Hp _ Hf _ _ _ _.
   destruct (step_task L (with_tasks (state_of J) [t]) 0 t) as [s''|] eqn:E; [now exists s''|].
   exfalso. apply (Hstep (with_tasks (state_of J) [t]) 0 t Hp); [rewrite (failed_at_groups _ (state_of J)); [exact Hf|reflexivity]|exact E].
 Qed.
