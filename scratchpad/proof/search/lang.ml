@@ -128,49 +128,6 @@ let told_hole a b k =
             | Refused _ -> Ret (Refused 1)) in
       parts 0 []
   | _ -> Tell (Made a, b, k)
-let equate a b =
-  let rec go = function
-    | [] -> Ret (Ok 0)
-    | (a, b) :: rest when a = b -> go rest
-    | (a, b) :: rest when number a <> None && number b <> None ->
-        if number a = number b then go rest else Ret (Refused 1)
-    | (a, b) :: rest when Engine.is_hole a -> told_hole a b (go rest)
-    | (a, b) :: rest when Engine.is_hole b -> told_hole b a (go rest)
-    | (a, b) :: rest -> (match shape_of a, shape_of b with
-        | Rigid (h, xs), Rigid (k, ys) when h = through && k = through && List.length xs = List.length ys ->
-            Ask (Ruled (made, [ a; b ]), fun r -> match r with
-                | Ok n -> go (List.map (fun x -> (x, n)) (xs @ ys) @ rest)
-                | Refused _ -> Ret (Refused 1))
-        | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
-        | _ -> Ret (Refused 1)) in
-  go [ (a, b) ]
-(* A value as text, written as the corpus writes it (wide.ml, `tree`):
-   the language's order on values is the order of their texts, which
-   holds what they are and not when they were made. *)
-let rec content v =
-  let code v = Hashtbl.find_opt Codes.back v in
-  if v >= Codes.term_base then
-    match Codes.parts v with
-    | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ content a) args))
-    | None -> (match List.find_opt (fun k -> Codes.parts (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
-        | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
-        | None -> Printf.sprintf "(raw %d)" v)
-  else if v < Codes.offset then string_of_int v
-  else match code v with
-    (* a code is made after its parts; one that is not came from a value
-       that met a code by chance *)
-    | Some (a, b) when a >= v || b >= v -> Printf.sprintf "(raw %d)" v
-    (* the run of an equation (Machine.v `act_run`): its two values in the
-       order of their text, as the machine orders them by codes the table
-       gave out *)
-    | Some (1, b) when code b <> None ->
-        let x, y = match code b with Some (x, y) -> content x, content y | None -> assert false in
-        Printf.sprintf "(p 1 (p %s %s))" (min x y) (max x y)
-    | Some (a, b) -> Printf.sprintf "(p %s %s)" (content a) (content b)
-    | None -> (match List.find_opt (fun k -> code (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
-        | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
-        | None -> Printf.sprintf "(raw %d)" v)
-let before a b = String.compare (content a) (content b) < 0
 (* A run's value as text, as the corpus writes it, but a hole, written
    `?`: the run of an action, by its question, the view it is asked on and
    the answer its check requires; or the equation of two values, the two
@@ -204,6 +161,64 @@ and described_of v =
            | _ -> None)
        | _ -> None)
   | _ -> None
+(* Whether two values of a class meet only through its imitation: with
+   the join on, a pair of which neither is an imitation (a rigid head over
+   parts named by a hole and that head) is passed at once, as each meets
+   the imitation in an equation of its own (design.md, C.13). *)
+let through_imitation = ref false
+let equations_run = ref 0
+let is_imitation v =
+  match Codes.parts v with
+  | Some (h, (_ :: _ as args)) -> List.for_all (fun p -> Engine.is_hole p && (match described_of p with
+      | Some (0, [ _; h'; _ ]) -> h' = h | _ -> false)) args
+  | _ -> false
+let equate a b =
+  if !through_imitation && !imitating && not (is_imitation a) && not (is_imitation b)
+     && (match Codes.parts a, Codes.parts b with Some (h, _), Some (k, _) -> h = k && imitated h | _ -> false)
+  then Ret (Ok 0) else begin
+  incr equations_run;
+  let rec go = function
+    | [] -> Ret (Ok 0)
+    | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when number a <> None && number b <> None ->
+        if number a = number b then go rest else Ret (Refused 1)
+    | (a, b) :: rest when Engine.is_hole a -> told_hole a b (go rest)
+    | (a, b) :: rest when Engine.is_hole b -> told_hole b a (go rest)
+    | (a, b) :: rest -> (match shape_of a, shape_of b with
+        | Rigid (h, xs), Rigid (k, ys) when h = through && k = through && List.length xs = List.length ys ->
+            Ask (Ruled (made, [ a; b ]), fun r -> match r with
+                | Ok n -> go (List.map (fun x -> (x, n)) (xs @ ys) @ rest)
+                | Refused _ -> Ret (Refused 1))
+        | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | _ -> Ret (Refused 1)) in
+  go [ (a, b) ] end
+(* A value as text, written as the corpus writes it (wide.ml, `tree`):
+   the language's order on values is the order of their texts, which
+   holds what they are and not when they were made. *)
+let rec content v =
+  let code v = Hashtbl.find_opt Codes.back v in
+  if v >= Codes.term_base then
+    match Codes.parts v with
+    | Some (h, args) -> Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ content a) args))
+    | None -> (match List.find_opt (fun k -> Codes.parts (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
+        | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
+        | None -> Printf.sprintf "(raw %d)" v)
+  else if v < Codes.offset then string_of_int v
+  else match code v with
+    (* a code is made after its parts; one that is not came from a value
+       that met a code by chance *)
+    | Some (a, b) when a >= v || b >= v -> Printf.sprintf "(raw %d)" v
+    (* the run of an equation (Machine.v `act_run`): its two values in the
+       order of their text, as the machine orders them by codes the table
+       gave out *)
+    | Some (1, b) when code b <> None ->
+        let x, y = match code b with Some (x, y) -> content x, content y | None -> assert false in
+        Printf.sprintf "(p 1 (p %s %s))" (min x y) (max x y)
+    | Some (a, b) -> Printf.sprintf "(p %s %s)" (content a) (content b)
+    | None -> (match List.find_opt (fun k -> code (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
+        | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (content (v - k)) (List.init k Fun.id)
+        | None -> Printf.sprintf "(raw %d)" v)
+let before a b = String.compare (content a) (content b) < 0
 (* Whether its maker decides the hole: one made by the description code
    77, whose rule alone tells it (Machine.v, `decided`). *)
 let decided v = match described_of v with Some (k, _) -> k = 3 | None -> false

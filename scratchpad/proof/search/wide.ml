@@ -117,7 +117,10 @@ let run_a sys blocks order start : ending option =
    equations posted there hold equal to the one it leads to, each as
    told, or that it leads to none, with the holes that lead to the same
    hole as it. Which of those is bound to which follows the order the
-   groups made them in, and is no part of what the store means. *)
+   groups made them in, and is no part of what the store means. A class
+   holds each value as told, so a value told again in another
+   representation is counted: what a program that counts a class reads
+   (`Classes`). *)
 let hole_classes (m : machine) =
   let s = Engine.store_at m [] and eqs = Engine.equations_of m [] in
   let holes = List.sort_uniq compare (Engine.made_of m []) in
@@ -129,6 +132,31 @@ let hole_classes (m : machine) =
         | At_term (w, _, _) -> List.sort_uniq compare (List.map content (Engine.equal_through (List.length eqs + 1) eqs [ w ])) in
       content x ^ " = {" ^ String.concat ", " values ^ "}")
     holes
+(* The same classes as a reader reads them: each value through its holes,
+   a hole in it standing for its own class read so, never for the value it
+   is bound to. Two machines alike end with the same classes so read:
+   which of two holes is bound to which, and whether a class holds a value
+   again in another representation (List(?d) beside List(3), ?d being 3),
+   follow the order things were told in, and no reader but one of a hole
+   as it is, or of every value of a class, sees them. *)
+let classes_read (m : machine) =
+  let s = Engine.store_at m [] and eqs = Engine.equations_of m [] in
+  let holes = List.sort_uniq compare (Engine.made_of m []) in
+  let root x = match Engine.resolve shape_of s (Of_hole x) with At_hole c -> Some c | At_term _ -> None in
+  let rec class_of fuel x = match Engine.resolve shape_of s (Of_hole x) with
+    | At_hole c -> "open " ^ String.concat " " (List.sort compare (List.filter_map (fun y ->
+        if root y = Some c then Some ("?" ^ content y) else None) holes))
+    | At_term (w, _, _) ->
+        "{" ^ String.concat ", " (List.sort_uniq compare (List.map (through fuel)
+                                                            (Engine.equal_through (List.length eqs + 1) eqs [ w ]))) ^ "}"
+  and through fuel v =
+    if fuel = 0 then content v
+    else match shape_of v with
+      | Refers c -> class_of (fuel - 1) c
+      | Rigid (h, args) when args <> [] && v >= Codes.term_base ->
+          Printf.sprintf "(term %d%s)" h (String.concat "" (List.map (fun a -> " " ^ through (fuel - 1) a) args))
+      | _ -> content v in
+  List.map (fun x -> content x ^ " = " ^ class_of 6 x) holes
 let ending_of blocks (m : machine) =
   let block_of_key k = List.find_opt (fun b -> block_key b = k) blocks in
   let log f = List.sort compare (List.filter_map (fun (k, w) -> match block_of_key k, f w with
@@ -1016,7 +1044,7 @@ and explore_with l name sys blocks order start =
         let reached = match next with
           | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                   let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped;
-                  [ { e with waited = []; clashes = [] } ]
+                  [ { e with waited = []; clashes = []; classes = classes_read m } ]
           | _ ->
               let reached = List.sort_uniq compare (List.concat_map (fun (k', m') -> go ~k:k' m' (depth + 1)) kids) in
               if !checking then begin
@@ -2873,11 +2901,12 @@ let () =
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "join" then begin
-    checking := true; imitating := true;
+    checking := true; imitating := true; through_imitation := Sys.getenv_opt "THROUGH" <> None;
     List.iter check_holes (match Sys.getenv_opt "HOLE" with
         | Some p -> List.filter (fun (n, _, _) -> String.length n >= String.length p && String.sub n 0 (String.length p) = p) (join_programs @ holes_programs)
         | None -> join_programs);
-    report_holes () end
+    report_holes ();
+    Printf.printf "equations taken apart: %d\n" !equations_run end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "imitation" then begin
     checking := true; List.iter check_holes imitation_programs; report_holes () end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "random" then begin

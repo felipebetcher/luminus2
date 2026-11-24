@@ -2845,16 +2845,43 @@ search catch it.
         every order in 732, 86, 5,661 and 3,497 states where the action
         took 147,162 to 221,876, IMJ1 locally confluent where IM1 was not,
         and IMJd, a hole nothing tells, answers. Every program of holes
-        run with it on ends alike, as expected (181,417 states); 44 pairs
-        of machines alike end apart where one binds a part to the hole a
-        step solved and the other to its value, which the search's
-        reading of a class is to take as one. Its cost follows the rigid
+        run with it on ends alike, as expected (181,417 states). Two
+        machines alike end with the same classes read as a reader reads
+        them: each value through its holes, a hole in it standing for its
+        own class (`classes_read`); the search compared them as told, and
+        44 pairs ended apart where one class held `List(?d)` beside
+        `List(3)`, `?d` being `3`, and the other did not. Read so, none
+        ends apart (147,288 pairs). What still sees the difference reads a
+        class as told: a read of a hole as it is (its lead), a read of
+        every value of a class (each value as told), and the value a hole
+        is settled at before its holes are read through (the least by its
+        text); a program that counts a class's values reads it as told
+        (I1 and I2). Its cost follows the rigid
         tells: the imitations once each, 14,377 part holes, one equation
         for each of 39,028 rigid values told. It is the engine's: Machine.v's
         `equated` binds a hole told a rigid value to the language's
         imitation of it, which needs of the language whether a head is
         imitated, the value of a head over parts, and the description of a
         part. Not built.
+      - *A class with a rigid head equated through its imitation alone.*
+        The engine posts an equation for every pair of two classes'
+        values (`equation_posted`), so that a value meets every value of a
+        class and not the first told (S4). With the imitation as the
+        class's lead, each value meets the imitation, named by its
+        content, the same in every order, and two values meet through its
+        parts: an equation for each value, where the pairs grow with the
+        square of the class. In the search, the join's programs take 26%
+        fewer states and 25% fewer equations so, each alike (`THROUGH=1`).
+        Over every program of holes it fails 14, all where a producer tells
+        a hole a value directly, which the model imitates only where the
+        language's equation tells (`told_hole`): two values with no
+        imitation then meet nowhere. In the engine every tell imitates, so
+        a class with a rigid head always holds its imitation; proving it
+        needs the join in Machine.v itself. Over the library, the 39,028
+        rigid values stand in 22,016 classes of a hole and a head, 1.8 to
+        a class, so the pairs, with the imitation counted, come to about
+        2.5 equations a class where its values alone come to 1.8: about a
+        quarter fewer. A class with no rigid head keeps every pair.
       - *Differences between orders it is to clear.* The measure that reads
         every part of every form (e7a305f4) and the forms-roles sites
         (18f180d3) show five; all freeze a value the order chose.
