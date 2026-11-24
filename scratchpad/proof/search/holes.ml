@@ -1018,6 +1018,7 @@ let check_state k s =
   record "wf_clash_free" (fun () -> wf_clash_free_check language wf s) (shown "the state" s);
   record "wf_items" (fun () -> wf_items_check wf s (info_of k s)) (shown "the state" s);
   record "covered_refl" (fun () -> covered_refl_check language same wf s) (shown "the state" s);
+  record "keeps_no_conflict" (fun () -> keeps_no_conflict_check wf s) (shown "the state" s);
   List.iter (fun m ->
       let show () = let (((g, a), b), r) = m in
         Printf.printf "  the meeting in %s of %s and %s%s\n" (ints g) (content a) (content b) (if r then ", decided" else "");

@@ -174,20 +174,6 @@ Proof. intros E. injection E. tauto. Qed.
 
 (* ------------------------------------------------------------ a hole made, read on a chain *)
 
-(* A hole a group made, as an item, is in the group of that name. *)
-Lemma made_item s g x : In (IMade g x) (items_of s) -> exists h, In h (groups s) /\ gid h = g /\ In x (made h).
-Proof.
-  unfold items_of. intros H. apply in_app_or in H as [H|H].
-  - apply in_flat_map in H as (h & Hh & H). exists h. split; [exact Hh|].
-    unfold group_items in H. destruct H as [H|H]; [discriminate H|].
-    repeat (apply in_app_or in H as [H|H];
-            [first [apply in_map_iff in H as (y & E & Hy); first [discriminate E | injection E as E1 E2; subst; now split]
-                   | destruct (main h); cbn in H; [destruct H as [H|[]]; discriminate H|contradiction H]]|]).
-    apply in_map_iff in H as (y & E & _); discriminate E.
-  - repeat (apply in_app_or in H as [H|H]; [apply in_map_iff in H as (y & E & _); discriminate E|]).
-    apply in_map_iff in H as (y & E & _); discriminate E.
-Qed.
-
 (* A hole the information's group made is an item of it. *)
 Lemma made_from_items I ts x y : In y (made_of (with_tasks (state_of I) ts) x) -> In (IMade x y) I.
 Proof.
