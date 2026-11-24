@@ -21,7 +21,7 @@ Proof.
   intros I J t s' _ [r Hr] _ HJ _ Hs.
   assert (Hf : failed_at (with_tasks (state_of J) [t]) (group_of t) = false)
     by (rewrite <- HJ; now apply failed_at_groups).
-  revert Hs. unfold step_task. rewrite Hf, Hr.
+  revert Hs. unfold step_task. destruct (waits_for_ever t); [intros; discriminate|]. rewrite Hf, Hr.
   destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|].
   destruct (stack t) as [|[] ?]; try destruct (same_path (group_of t) _); try destruct l;
     intros H; try discriminate; eexists; reflexivity.
@@ -131,7 +131,7 @@ Qed.
 Lemma ret_within : steps_within L is_ret.
 Proof.
   intros s i t s' A Hm Ht (r & Hp) HA TA Hs.
-  unfold step_task in Hs |- *. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   assert (Go : (forall b rest, stack t <> BlockOf b :: rest) -> Some (back_to L s i t r) = Some s' ->
                exists s'' new, Some (back_to L A 0 t r) = Some s'' /\ same_but_tasks s' s'' /\
@@ -179,7 +179,7 @@ Proof.
   (* the end of a step from a state whose names are apart and covers [j] *)
   assert (End : forall x, names_apart x -> covered L x j -> s' = x -> covered L (step_ends L s') j).
   { intros x Dx Cx ->. now apply Hends. }
-  unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Back : (forall b rest, stack t <> BlockOf b :: rest) -> Some (back_to L s i t r) = Some s' ->
                  covered L (step_ends L s') j).
   { intros NB E. assert (E' : s' = back_to L s i t r) by congruence. clear E.

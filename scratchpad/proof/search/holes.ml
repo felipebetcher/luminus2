@@ -28,14 +28,15 @@ open Engine
 (* ------------------------------------------------------------ values *)
 
 (* A value is a number for a term: an atom (a head with no parts; the
-   small ones are numbers too), a head over parts, a hole, and five that
+   small ones are numbers too), a head over parts, a hole, and six that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
    whose equation goes through a hole it makes; [loop(k)], which the
    equation takes as one with 24(loop(k)), a stream with no hole in it;
    [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, else Bool;
-   and [wrap(v)], which computes to [v], so the language's equation
-   takes it as one with a head over parts. *)
+   [wrap(v)], which computes to [v], so the language's equation takes it
+   as one with a head over parts; and [checked(k)], whose equation
+   requires a question, a verb its law does not read. *)
 type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
@@ -487,9 +488,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "TH3. ?a told 23() and 23(5), which the equation takes as one: the head 23 at two numbers of parts is two heads, read by head: the fault TwoHeads",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> parts_of (List.hd hs) (fun ps -> retn (List.length ps)))));
     (20, eq (fun a _ _ -> tell a (atom 23))); (21, eq (fun a _ _ -> tell a (node 23 [ atom 5 ])))], Faults;
-  "EQ1. ?x told checked(1) and checked(2), whose equation requires question 71 at 0 before it accepts: the block answers 0",
+  "EQ1. ?x told checked(1) and checked(2), whose equation requires question 71: a verb its law does not read, where the equation waits for ever: refused as stuck",
   [ (10, fixed (made 0 [] (fun x -> tell x (checked 1) (tell x (checked 2) (retn 0)))));
-    (71, fixed (retn 0))], Answers 0;
+    (71, fixed (retn 0))], Refuses;
   "LP1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
   [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
     (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
