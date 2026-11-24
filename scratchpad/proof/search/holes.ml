@@ -836,6 +836,24 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "X12. block 0's try reads ?y settled, not proved; block 1 tells its fact 10 = 3 and leaves beside it: 2",
   [ (10, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
     (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))))], Answers 2;
+  (* Steps beside a barrier: of its block, which none should be, and of
+     another block. *)
+  "BS1. block 0's try holds a check waiting on ?a, which nothing tells, beside a frame whose trial reads ?z settled, not proved: refused as stuck; block 1 tells its fact 10 = 3, attempts, and leaves beside it",
+  [ (10, fixed (try_ (giving 1 [ 24 ] (fun hs -> or_99 (check 30 hs (retn 5))))));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (or_99 (retn 0)))));
+    (24, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (30, fixed (made 0 [] (fun z -> settled_or z (fun _ -> retn 1) (retn 2))))], Refuses;
+  "BS2. the same in block 0's group, with no try, and the trial's frame the block's group",
+  [ (10, fixed (giving 1 [ 24; 30 ] (fun _ -> retn 5)));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (or_99 (retn 0)))));
+    (24, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (30, fixed (made 0 [] (fun z -> settled_or z (fun _ -> retn 1) (retn 2))))], Refuses;
+  "BS3. a trial's run posts a check reading ?z's head and a choice of a later stage whose trial tells ?z = Bool, then reads ?z settled and tells ?a nothing: refused as stuck; block 1 leaves beside",
+  [ (10, fixed (try_ (giving 1 [ 30 ] (fun hs -> head (List.hd hs) ret))));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))));
+    (24, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (30, on (fun a _ _ -> made 0 [ a ] (fun z -> checks [ 24; 58 ] [ z ] (settled_or z (fun _ -> retn 1) (tell a nat (retn 2))))));
+    (58, on (fun z _ _ -> attempt (tell z bool (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)))], Refuses;
   ]
 
 (* ------------------------------------------------------------ random programs *)

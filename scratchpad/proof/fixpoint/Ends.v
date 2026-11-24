@@ -2,7 +2,7 @@
    cycle its group around does not is failed. What it reads is the groups;
    it changes no task; and it keeps everything the state covered. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations.
+From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.Edits.
 Import ListNotations.
 
 Section Ends.
@@ -24,4 +24,16 @@ Proof.
   destruct (refuted_reads_groups L (S (length (groups s2))) s1 s2 H Hc Hm) as (G & C & T & W & X & A & V & F & _).
   repeat split; assumption.
 Qed.
+(* Each conflict the end of a step meets is an edit that keeps what is
+   covered (`covered_met_conflict`). *)
+Lemma refuted_keeps n s j : names_apart s -> covered L s j -> covered L (refuted L n s) j.
+Proof.
+  revert s. induction n as [|n IH]; intros s D C; [exact C|]. cbn [refuted].
+  destruct (least _ _) as [g|]; [|exact C].
+  destruct (refutation L s g) as [[x v]|]; [|exact C].
+  apply IH; [now apply met_conflict_names_apart|now apply covered_met_conflict].
+Qed.
+
+Theorem ends_grow_holds : ends_grow.
+Proof. intros s j _ D C. now apply refuted_keeps. Qed.
 End Ends.
