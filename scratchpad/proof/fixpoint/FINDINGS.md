@@ -169,3 +169,18 @@ An entry gives:
 - Fix proposed: a return whose top frame is a block's waits, whatever is
   below it (`BlockOf _ :: _ => None` in `step_task`): a block answers only
   by its group's own step. It needs no part of `well_formed`.
+
+### `ends_grow` (fixpoint/Ends.v): an older entry of a fact
+
+- Counterexample: `ends_grow_fails_on_a_falling_layer`
+  (fixpoint/lemmas/FoundationsCounterexamples.v), for every language
+  that keeps its laws: the layer of the entry above ("`covered_refl`: an
+  older entry of a fact"), whose groups have distinct names and which
+  `step_ends` leaves as it is.
+- Cause: 1, as that entry.
+- Fix proposed: that entry's fix, and `ends_grow` stated over what is
+  covered, which is proved:
+  `ends_keep_covered : names_apart s -> covered L s j -> covered L (step_ends L s) j`
+  (fixpoint/lemmas/Foundations.v). A user of `ends_grow` goes from an
+  item of a state to its cover by `covered_refl`, so reflexivity is
+  stated once.

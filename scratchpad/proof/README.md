@@ -185,7 +185,7 @@ how soundness, completeness and the frontier give the end.
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); without their premises the other two are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; `rises_tell`, `sound_ret` and `grows_ret` **false** as stated (fixpoint/lemmas/TellAndRetCounterexamples.v, FINDINGS.md); the other four open |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; the other fourteen open |
-| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; without its premise `ends_grow` is false (`ends_grow_fails`) |
+| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` is **false** with its premise too (`ends_grow_fails_on_a_falling_layer`, FINDINGS.md); over what is covered it is **proved** (`ends_keep_covered`, fixpoint/lemmas/Foundations.v) |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | **proved**: induction on the run |
