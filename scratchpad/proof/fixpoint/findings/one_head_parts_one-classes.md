@@ -25,4 +25,4 @@ conflict takes in what is told of it and meets it no more (`absorbed`,
 **The fix it proposes.** No change to the engine. The statement takes
 the premise that the class met no conflict in the view,
 `marked s g (OfValue v) = false`. With it the statement holds on
-every state of the search, running and explaining: 94,835 checks.
+every state of the search, running and explaining: 95,076 checks.
