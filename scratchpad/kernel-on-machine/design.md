@@ -1980,10 +1980,14 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       that hole is told, so the head's class can lack one value in one
       order. (c) Of two flexible holes, a told one is now solved as an
       open one is; its value then meets the solution at its own scope,
-      where a `match` on a variable a branch refined does not reduce: 93
-      definitions of `levels/basics.lus`' run are counted apart as "an
-      elimination by a `match`" where 33 were, `round_magnitude` among
-      them, and `part_of_valid_is_valid` parts between orders.
+      where a `match` on a variable a branch refined does not reduce. The
+      whole measure against the store it rests on: 14 definitions that were
+      the same are counted apart as "an elimination by a `match`"
+      (`round_magnitude`, `part_fraction`, `above_of`, ...), and
+      `part_of_valid_is_valid` is refused in the engine's order and stands
+      in the two drawn: the 2 differences between orders. 18 do better:
+      the 7 refusals of `Level` are counted apart as a sort no site
+      writes, and 6 whose terms parted are the same.
 
 #### C. The type holes
 
