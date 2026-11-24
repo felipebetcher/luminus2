@@ -966,6 +966,9 @@ pub(crate) struct Using {
     pending: Option<Pending>,
     /// The body of the function the rule is.
     function: Option<Body>,
+    /// Whether the path was reached before the value of the binding
+    /// placed last, whose binder ends the path only so.
+    reached_before_value: Option<bool>,
 }
 
 impl Using {
@@ -985,17 +988,17 @@ impl Using {
 
     /// The binders `binders` bound: one that holds a value none of which
     /// can be built ends the path where it had not ended.
-    /// Whether the end of what was placed so far is reached.
-    pub(crate) fn reached(&self) -> bool {
-        !self.counting.diverges
-    }
-
     /// Binds `binders`: one that holds a value none of which can be built
-    /// ends the path, and is owed where it is bound. Whether the path
-    /// reached it is its rule's to say (`Binder::ends`), read before its
-    /// value was placed, since the value may be what ends the path.
+    /// ends the path, and is owed where it is bound, where the path
+    /// reached it: the binder of a value, before the value was placed,
+    /// since the value may be what ends the path.
     fn binds(&mut self, world: &World<'_>, binders: &[Binder]) {
+        let reached = self.reached_before_value.take().unwrap_or(true);
         for &binder in binders {
+            let binder = Binder {
+                ends: binder.ends && reached,
+                ..binder
+            };
             if binder.ends {
                 self.counting.diverge();
             }
@@ -1067,6 +1070,7 @@ pub(crate) fn place<'w, 'b>(
             using.counting.flow(world, &flows);
         }
         Stands::Bound { hold, .. } => {
+            using.reached_before_value = Some(!using.counting.diverges);
             let flows = using.counting.add(world, typed);
             using.counting.place(here, flows, Place::Binder(hold))?;
         }
@@ -1128,7 +1132,7 @@ pub(crate) fn place<'w, 'b>(
 #[waits]
 pub(crate) fn event<'w, 'b>(
     asked: Asked,
-    (mut using, event): (Using, Event),
+    (mut using, event, branched): (Using, Event, Option<Using>),
     world: &'w World<'b>,
 ) -> Result<Using, Refusal> {
     let here = Here::new(world, asked);
@@ -1259,7 +1263,8 @@ pub(crate) fn event<'w, 'b>(
             let (hold, path) = using
                 .taken
                 .map_or((Hold::Ghost, None), |used| (used.hold, used.path));
-            let others = branches.map(|branches| branches.read(world).uses.counting);
+            // What the branches used, as the replay of their log gave it.
+            let others = branches.and(branched).map(|branched| branched.counting);
             match (rest, others) {
                 (true, others) => {
                     using.pending = Some(Pending {

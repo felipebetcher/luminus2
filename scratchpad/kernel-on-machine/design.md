@@ -1866,12 +1866,8 @@ mechanism of 8.4, `forms/joins.rs`).
     So the cause is that a term's typing is asked together with where it
     stands. The structure that removes it is a typing that reads no
     standing, asked first, and the count over what it typed, by where
-    each part stands: a rule then reads a binder's hold only after the
-    parts are typed, and a part is typed once. That changes every rule
-    of the checker, and it is its own piece of work; until then the
-    body is read as written. And the checker's `World::named` reads a
-    hole's whole scope where the hole is told (`tests/constants/keys.lus`,
-    `named`, `NotClosed` once bodies are checked where code runs).
+    each part stands (below, The count over a typing). Until it is built
+    the body is read as written.
   - **`rename` writes a function applied** where a stuck call of a function
     value is met: `(function (h: Natural) { match h {..} })(half(n))`,
     which the checker cannot infer, since a function is checked and never
@@ -3082,6 +3078,109 @@ or of the old one, whose test then changes, and each is listed per
 program with the rule that decides it. The language can be wrong too:
 where a rule of it is, it changes first, by the criteria of `README.md`,
 with the argument written here, as for when the stages run.
+
+### The count over a typing
+
+**The cause.** A question of a term (`Check`, `Infer`) carries where the
+term stands (`Asked::standing`), and its answer carries both its typing
+(the type, what it reaches, what it runs) and its count (`Uses`). Where a
+part stands is read off its binder's type: a binder held `ghost` by the
+class of its type makes the argument erased. In the core that type may be
+told only by the part's own typing (`made`: `T` is the type of the tuple
+given for it). So a rule that must say where a part stands before it asks
+the part waits on what only the part tells: the call rule has met it three
+times. And the count runs where the term is read, so a fault of the count
+is placed at a term the core shares between nodes (Faults).
+
+**What others do.**
+- Quantitative type theory (Atkey, *Syntax and Semantics of Quantitative
+  Type Theory*, LICS 2018, <https://doi.org/10.1145/3209108.3209189>;
+  McBride, *I Got Plenty o' Nuttin'*, 2016,
+  <https://doi.org/10.1007/978-3-319-30936-1_12>): the
+  judgement is indexed by a usage σ in {0, 1}; at 0 it is the typing, with
+  no resource read, and a term typed at 1 is typed at 0 with its context
+  scaled by 0. Taken: the typing is the judgement that reads no usage, and
+  holds of every term the count reads; usage is a second judgement over a
+  typing that already holds. Not taken: QTT's usages are written on
+  binders, so σ is known before the term is typed; here a binder's hold is
+  read off the class of its type, which is why the count must come after.
+- Idris 2 (`Core/LinearCheck.idr`,
+  <https://github.com/idris-lang/Idris2/blob/main/src/Core/LinearCheck.idr>):
+  the elaborator passes a multiplicity down as it checks, and once holes
+  are solved, `linearCheck` walks the checked term again to count each
+  linear binder's uses, expanding a solved hole into its solution and
+  counting nothing inside one not solved; each fault names the location
+  of its own variable or binder. Taken: the count is a walk after the
+  typing, through holes as they are solved, and a fault is placed where
+  the walk reads it. Not taken: the second walk re-reads the term from
+  scratch, a second implementation of each form.
+- The kernel of today (`rules/count.rs`, `replay.rs`): the rules of typing
+  do not count; each writes what it knows as an event, and the log is
+  replayed when the member is whole, since a class may wait on an unknown
+  until then. Taken: the rules keep one vocabulary of what they place and
+  tell, and the count is a replay of it, so no form has a second
+  implementation.
+
+**The shape.** The typing of a term is the question it is today with no
+standing: its answer is the type, what it reaches (`termination`) and
+what it runs (`actions`), which read where a part stands by the rule
+(`Stands`) and never by the question's standing, and the log of what the
+rule placed and told (`answers.rs`: each `place`, `event`, `absorb` and
+branch), each placed part by its typing. The count is a question of a
+typing and a standing, `Runs` or `Tracked` (`Erased` counts nothing): it
+replays the log with the analysis of uses as it is (`uses.rs`), asks the
+count of each part at the standing the part has there, which the replay
+reads off the parent's standing and how the part stands (an argument's
+binder held `ghost` makes it erased), and answers the uses. What reads a
+standing today moves to the replay: how a binder holds, the keys a call
+computes where code runs, a call of an action in a tracked function, a
+`_` held where code runs (the core's question of a hole), what ends a
+path. A member asks the typing of its body, then its count at the
+standing its rule gives. The count of a hole the core wrote is asked
+through the hole, so a fault it finds is placed at the hole's node.
+
+**Cost.** Typing: once for each term, context and type asked, where today
+it is once for each standing too. Count: once for each typing and
+standing, O(the steps of its log) beside what `uses.rs` states, and the
+parts' counts asked once each by the engine. Space: a log of O(the parts
+placed and the events told) for each typing, interned, in place of the
+uses node, which the count keeps instead.
+
+**Pieces, each landed whole.**
+1. The log and its replay inside the question as it is: each answer's
+   uses are the replay of its own log at its own standing. Nothing any
+   test or the measure sees changes.
+   Done (7015e8f7): `Parts` keeps the log (`answers.rs`, `Step`), and
+   `answer` replays it, a loop whose waiting logs stand in the run's
+   region; the measure is unchanged, instructions 1.000.
+2. The standing leaves the typing: the count is its own question, and the
+   call asks its arguments with no standing. Shown by `made` and `shows`
+   standing, no differences between orders, and the peak of
+   `tests/memory/layouts.lus` within its bound. What it takes:
+   - The answer of a typing keeps its log and its question in place of
+     its uses (`TypedNode`), and a step that places a part names the
+     part's typing and how the part's standing follows from the rule's:
+     erased, the rule's, or held at a binder (erased where the binder
+     holds it `ghost`, tracked inside a tracked function).
+   - The count, a question of a typing and a standing, replays the log,
+     asking the count of each part at its standing, and answers the uses.
+     A member asks the typing of its body, then its count.
+   - What reads a standing in a rule of typing today moves to the replay:
+     `functions.rs` (how an argument and a binder are held, the keys a
+     call computes where code runs), `tuples.rs` (an erased field),
+     `sequences.rs` (how a binding holds, what ends a path),
+     `taking_apart.rs` (the events gated on `uncounted`), `matches.rs`
+     (a path not decided, read where code runs), `block.rs` (a body
+     computed), `actions.rs` (a call of an action in a tracked function),
+     `properties/canonical.rs`, and in the core `holes.rs` (a `_` held
+     where code runs), which becomes the core's count of a hole.
+   - `uses.rs` reads the uses of a part from its count, not its typing
+     (`flows`, `flowing_path`, `place`), and `constants.rs` reads the
+     variables a computed part names from its count where code runs.
+3. 37d26891 again, and what it unblocks where it is the checker's:
+   `unified`, `passes`, the two `runs`.
+4. The core's faults placed at their nodes, through the count of a hole.
+5. `fielded` (gap 3).
 
 ### What today refuses and the core stands on
 
