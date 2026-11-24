@@ -173,6 +173,24 @@ An entry gives:
   equality decided by rule names a hole (`decided_in` and `kept_equation`
   write only such).
 
+### `covered_transitive` (fixpoint/Information.v): Root, and the tasks of a step
+
+- Counterexample: none; the proof needs them.
+  `covered_transitive_given` (fixpoint/lemmas/Transitive.v) proves the
+  statement with the premises the two entries above propose, and with
+  both states `rooted`: Root is a group and its own parent.
+- Cause: 1 and new. `wf` lets Root be missing or have a parent, and then
+  a chain need not end where it stops, so the chain of a group on it is
+  not in it. And `below s1 s2` asks every task of `s1` covered, which a
+  run's step does not give: the task that stepped is gone, so
+  `run_covers` and `start_kept_from_grows` cannot use the statement.
+- Fix proposed: `well_formed` says Root is a group and its own parent
+  (the start holds it so, and no step moves Root). `covered_transitive`
+  asks every item of `s1` but its tasks covered, and concludes for every
+  item but a task, as `covered_moves` (fixpoint/lemmas/Transitive.v)
+  does; a task is carried by `holds_task` where the tasks are covered
+  too (`task_moves`).
+
 ### `covered_refl` (fixpoint/Information.v): an older entry of a fact
 
 - Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
