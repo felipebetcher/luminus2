@@ -13,7 +13,7 @@ use crate::values::Closure;
 use crate::values::Instance;
 use crate::values::Values as ValueList;
 use luminus_rules::{Array, Feature, InRun, Refusal, ask, indices, region, require, waits};
-use luminus_terms::{Class, Declaration, Default, Form};
+use luminus_terms::{Declaration, Default, Form, Kind};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -25,7 +25,7 @@ use crate::features::typing::CalleeBinders;
 use crate::features::{Head, Here, evaluated, head_of};
 use crate::questions::{Check, Infer};
 use crate::values::{Global, Level, Node, Value};
-use crate::world::{Asked, Standing, Typed, Wrong};
+use crate::world::{Asked, Typed, Wrong};
 
 pub struct Tuples;
 impl Feature for Tuples {}
@@ -50,8 +50,9 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
             return Err(here.refuse(Wrong::KeyOutOfPlace));
         }
         let typed = {
-            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.part(binder.type_, context, None));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -68,12 +69,12 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         // (`language/syntax.md`, Defaults).
         if let Default::Given(default) = binder.default {
             let typed = {
-                let answered = ask(world.check(Asked {
+                let part_question = world.check(Asked {
                     expected: Some(type_),
-                    ..here.erased(default, context)
-                }))
-                .await?;
-                parts.part(answered)
+                    ..here.part(default, context, None)
+                });
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         }
@@ -132,11 +133,7 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
     let mut parts = Parts::default();
     let mut values = given;
     // What flows out of each field flows out of the tuple, with how its
-    // field holds it (`uses.rs`).
-    let standing = match asked.standing {
-        Standing::Tracked => Standing::Tracked,
-        _ => Standing::Runs,
-    };
+    // field holds it, and a field marked `ghost` counts nothing (`uses.rs`).
     for index in indices(0..fields.len()) {
         let field = fields.get(index);
         let type_ = reader
@@ -144,23 +141,15 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
             .await
             .map_err(|wrong| here.refuse(wrong))?;
         let mark = world.binder_mark(closure, first + index);
-        let erased = here.uncounted() || mark == Some(Class::Ghost);
         let typed = {
-            let answered = ask(world.check(Asked {
-                standing: if erased {
-                    Standing::Erased
-                } else {
-                    asked.standing
-                },
-                ..here.part(field, asked.context, Some(type_))
-            }))
-            .await?;
-            parts.part(answered)
+            let part_question = world.check(here.part(field, asked.context, Some(type_)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let at = At {
             type_,
             mark,
-            standing,
+            of: Kind::Runs,
         };
         let stands = Stands::Field {
             field: index as u32,
@@ -185,13 +174,17 @@ pub(crate) fn infer_projection<'w, 'b>(
     };
     let mut parts = Parts::default();
     let typed = {
-        let answered = ask(world.infer(here.part(value, asked.context, None))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(value, asked.context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();
     let whole = evaluated(asked, (asked.context, value), world).await?;
-    let Fielded::Fields(Fields { closure, before }) = fielded(asked, (whole, type_), world).await?
+    let Fielded::Fields(Fields {
+        closure: Some(closure),
+        before,
+    }) = fielded(asked, (whole, type_), world).await?
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -219,20 +212,27 @@ pub(crate) fn infer_projection<'w, 'b>(
 /// first field.
 #[derive(Clone, Copy, Debug)]
 pub struct Fields {
-    closure: Closure,
+    /// None where the constructor has no binder: a record of no field.
+    closure: Option<Closure>,
     before: Array<Value>,
 }
 
 impl Fields {
     /// The name of each field, in order, as its binder writes it.
     pub fn names<'w>(self, world: &'w World<'_>) -> impl Iterator<Item = Option<&'w str>> + 'w {
-        let block = world.source(self.closure.source);
-        let binders = match block.form(self.closure.term) {
-            Form::FunctionType { binders, .. } | Form::TupleType { binders } => binders,
-            _ => unreachable!("the fields of a value are read from binders"),
-        };
-        (self.before.len()..binders.len())
-            .map(move |index| binders.get(index).name.map(|name| block.text(name)))
+        let written = self.closure.map(|closure| {
+            let block = world.source(closure.source);
+            let binders = match block.form(closure.term) {
+                Form::FunctionType { binders, .. } | Form::TupleType { binders } => binders,
+                _ => unreachable!("the fields of a value are read from binders"),
+            };
+            (block, binders)
+        });
+        let count = written.map_or(0, |(_, binders)| binders.len());
+        (self.before.len().min(count)..count).map(move |index| {
+            let (block, binders) = written.expect("a field is read from a binder");
+            binders.get(index).name.map(|name| block.text(name))
+        })
     }
 }
 
@@ -271,6 +271,7 @@ pub fn fielded<'w, 'b>(
     let (global, instance, arguments) = match world.store.node(type_) {
         Node::TupleType(closure) => {
             let before = Array::new();
+            let closure = Some(closure);
             return Ok(Fielded::Fields(Fields { closure, before }));
         }
         Node::Rigid {
@@ -397,7 +398,7 @@ fn whole_binders<'w, 'b>(
     reader: Reader<'w, 'b>,
     head: Value,
     (global, instance, arguments): (Global, Instance, ValueList),
-) -> Result<Option<(Closure, Vec<Value>)>, Refusal> {
+) -> Result<Option<(Option<Closure>, Vec<Value>)>, Refusal> {
     let constructor = reader
         .rigid_parts(head)
         .map(|(constructor, _, _)| constructor);

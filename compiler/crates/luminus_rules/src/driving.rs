@@ -39,9 +39,12 @@ use crate::verbs::{Reply, Verb};
 pub trait Runs: Shareable {
     /// What a run carries (`Region::state`).
     type State: Copy + 'static;
-    /// The waiting calls a run may begin: a bound, past which it is
-    /// refused (`spent`). A limit only refuses.
+    /// The fuel of a run: a bound, past which it is refused (`spent`). A
+    /// limit only refuses.
     const FUEL: u64 = 1 << 23;
+    /// What spends a run's fuel: each waiting call it begins and its work,
+    /// or its work alone (`Spends`).
+    const SPENDS: crate::runs::Spends = crate::runs::Spends::Calls;
     fn kept(&self) -> &Kept;
     /// The state a run starts with.
     fn starting(&self) -> Self::State;
@@ -49,12 +52,11 @@ pub trait Runs: Shareable {
     fn paused(&self, _state: &mut Self::State) {}
     /// A run is taken up: its state, before it goes on.
     fn taken_up(&self, _state: &mut Self::State) {}
-    /// A run ended with this state, having begun `spent` waiting calls;
+    /// A run ended with this state, having spent `spent` of its fuel;
     /// or a copy of it, taken up to be compared, ended or paused, with
     /// none counted.
     fn ended(&self, _state: Self::State, _spent: u64) {}
-    /// What a run that began more waiting calls than its fuel is refused
-    /// with.
+    /// What a run that spent past its fuel is refused with.
     fn spent(&self, state: Self::State) -> Refusal;
     /// What an attempt opened in the order of the source is refused with,
     /// where it failed: what it `met`, with the questions and actions that
@@ -121,7 +123,10 @@ where
     let driven = drive(
         world.kept(),
         world.starting(),
-        W::FUEL,
+        crate::runs::Fuel {
+            left: W::FUEL,
+            spends: W::SPENDS,
+        },
         move |root: Root<'_, 'w>| call.begin(root),
     );
     ran(world, driven)

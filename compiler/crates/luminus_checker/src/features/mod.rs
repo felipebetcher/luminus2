@@ -52,7 +52,7 @@ use crate::evaluate::Reader;
 use crate::features::properties::Property;
 use crate::values::{Instance, Level, Node, Value};
 use crate::waiting::Computing;
-use crate::world::{Asked, Context, Standing, Wrong};
+use crate::world::{Asked, Context, Wrong};
 
 /// What a rule reads of its question: the world, and the question; in a
 /// run, with the run's region (`within`), through which its computations
@@ -261,18 +261,15 @@ fn read_head<'w, 'b>(reader: Reader<'w, 'b>, (value, head): (Value, Head)) -> Re
 }
 
 impl<R: Copy> Here<'_, '_, R> {
-    /// The question about `term`, a part that stands where nothing is
-    /// counted, in `context`.
-    pub(crate) fn erased(self, term: Term, context: Context) -> Asked {
-        Asked {
-            standing: Standing::Erased,
-            ..self.part(term, context, None)
+    /// Refuses the argument of a key of the join point named at `level`,
+    /// given where this question stands, inside a branch on a subject the
+    /// checker does not compute that starts after the join point
+    /// (`constants.rs`).
+    pub(crate) fn decided_since(self, level: u32) -> Result<(), Refusal> {
+        match self.world.undecided(self.asked.context) {
+            Some(depth) if depth > level => Err(self.refuse(Wrong::UndecidedPath)),
+            _ => Ok(()),
         }
-    }
-
-    /// Whether this question stands where nothing is counted.
-    pub(crate) fn uncounted(self) -> bool {
-        self.asked.standing == Standing::Erased
     }
 }
 

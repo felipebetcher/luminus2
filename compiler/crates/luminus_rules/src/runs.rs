@@ -696,10 +696,12 @@ where
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *place.as_ptr() };
     let at = stacks.reserve::<C>();
-    if stacks.fuel == 0 {
-        stacks.spent = true;
-    } else {
-        stacks.fuel -= 1;
+    if stacks.fuel.spends == Spends::Calls {
+        if stacks.fuel.left == 0 {
+            stacks.spent = true;
+        } else {
+            stacks.fuel.left -= 1;
+        }
     }
     if stacks.spent || stacks.nested >= DEPTH || luminus_structures::here() <= stacks.native_floor {
         // SAFETY: `reserve` made the frame for this type.
@@ -807,11 +809,41 @@ pub(crate) struct RunStacks {
     result_of: Option<u64>,
     /// The next serial of a frame.
     serial: u64,
-    /// The waiting calls the run in work may still begin, and whether it
-    /// began one past them: then every frame yields up to the driver,
-    /// which ends the run (`Driven::Spent`).
-    pub(crate) fuel: u64,
+    /// The fuel the run in work has left, and whether it spent past it:
+    /// then every frame yields up to the driver, which ends the run
+    /// (`Driven::Spent`).
+    pub(crate) fuel: Fuel,
     pub(crate) spent: bool,
+}
+
+/// What a run's fuel counts, as its world says (`Runs::SPENDS`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Spends {
+    /// Each waiting call it begins, and the work its rules say they do
+    /// (`Region::spend`): how the kernel of today bounds its runs, whose
+    /// evaluator says no work of its own. How a rule is cut into calls
+    /// moves the bound, so it goes with that kernel.
+    Calls,
+    /// The work its rules say they do alone (`Region::spend`), the same
+    /// however a rule is cut into calls.
+    Work,
+}
+
+/// The fuel of a run: what it has left, and what spends it.
+#[derive(Clone, Copy, Debug)]
+pub struct Fuel {
+    pub left: u64,
+    pub spends: Spends,
+}
+
+impl Fuel {
+    /// `left` of fuel, spent by each waiting call begun and by work.
+    pub const fn calls(left: u64) -> Fuel {
+        Fuel {
+            left,
+            spends: Spends::Calls,
+        }
+    }
 }
 
 /// What a driven run came to: its value, its state and the fuel it left;
@@ -845,7 +877,7 @@ pub struct Paused<'kept, T, S = ()> {
     serial: u64,
     root: Waiting<T>,
     state: S,
-    fuel: u64,
+    fuel: Fuel,
     kept: PhantomData<&'kept Kept>,
     /// Neither `Send` nor `Sync`: its frames hold the address of the
     /// stacks of the thread they ran on (`Run`), so it is taken up there.
@@ -923,7 +955,7 @@ impl<'run> Root<'run, '_> {
 pub fn drive<'kept, 'outer, O, S, B>(
     kept: &'kept Kept,
     state: S,
-    fuel: u64,
+    fuel: Fuel,
     begin: B,
 ) -> Driven<'kept, O, S>
 where
@@ -985,7 +1017,7 @@ struct Opened {
     thread: NonNull<Thread>,
     floor: usize,
     nested: u32,
-    fuel: u64,
+    fuel: Fuel,
     /// The state of the run under it.
     state: State,
     /// The region of the run under it.
@@ -993,7 +1025,7 @@ struct Opened {
 }
 
 impl Opened {
-    fn new(state: State, fuel: u64) -> Self {
+    fn new(state: State, fuel: Fuel) -> Self {
         let thread = thread();
         let state = swap_state(thread, state);
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
@@ -1047,7 +1079,7 @@ fn done<'kept, T, S: Copy + 'static>(thread: NonNull<Thread>, value: T) -> Drive
     if stacks.spent {
         return Driven::Spent(state_now(thread));
     }
-    Driven::Done(value, state_now(thread), stacks.fuel)
+    Driven::Done(value, state_now(thread), stacks.fuel.left)
 }
 
 impl RunStacks {
@@ -1062,7 +1094,7 @@ impl RunStacks {
             result: Vec::new(),
             result_of: None,
             serial: 0,
-            fuel: 0,
+            fuel: Fuel::calls(0),
             spent: false,
         }
     }

@@ -122,7 +122,6 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
         expected: None,
         member,
         clock,
-        standing: crate::world::Standing::Erased,
         whole: None,
     };
     let fault = at(Context::EMPTY);

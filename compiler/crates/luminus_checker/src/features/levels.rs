@@ -85,7 +85,6 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
         expected: None,
         member,
         clock,
-        standing: crate::world::Standing::Erased,
         whole: None,
     };
     let region = region().await;

@@ -46,12 +46,12 @@ use crate::compile_time::chosen_type;
 use crate::computation::{calls_through, parameters_named};
 use crate::convert::Comparison;
 use crate::features::answers::{
-    At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
+    At, Binder, BinderList, Body, Builds, Call, Event, Hold, Parts, Stands, answer, event, hold_of,
+    place,
 };
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::{Fit, Property};
-use crate::features::{Here, evaluated, never_built, read_type, sort_level};
-use crate::propositions::erased_binder;
+use crate::features::{Here, evaluated, read_type, sort_level};
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, FunctionKind, Head, Level, Node, Source, Spine, Value};
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
@@ -84,8 +84,9 @@ pub(crate) fn infer_function_type<'w, 'b>(
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let typed = {
-            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.part(binder.type_, context, None));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -129,20 +130,21 @@ pub(crate) fn infer_function_type<'w, 'b>(
         }
         if let Default::Given(default) = binder.default {
             let typed = {
-                let answered = ask(world.check(Asked {
+                let part_question = world.check(Asked {
                     expected: Some(type_),
-                    ..here.erased(default, context)
-                }))
-                .await?;
-                parts.part(answered)
+                    ..here.part(default, context, None)
+                });
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         }
         context = world.bind(context, type_, None);
     }
     let typed = {
-        let answered = ask(world.infer(here.erased(result, context))).await?;
-        parts.part(answered)
+        let part_question = world.infer(here.part(result, context, None));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -441,23 +443,16 @@ pub(crate) fn check_function<'w, 'b>(
     // A join point is code of the definition around it, compiled in its
     // copies: its keys are that definition's (`constants.rs`).
     let joins = of_join(world, asked);
-    // Where the body stands: an erased function counts nothing, and the
-    // body of a tracked one is tracked (`uses.rs`).
-    let standing = match (asked.standing, expected_kind) {
-        (Standing::Erased, _) | (_, Kind::Erased | Kind::Checked) => Standing::Erased,
-        (_, Kind::Tracked) => Standing::Tracked,
-        (_, Kind::Runs) => Standing::Runs,
-    };
     let mut parts = Parts::default();
     let mut context = asked.context;
     let mut variables: Array<Value> = Array::new();
     let mut bound = Array::new();
-    let mut ended = false;
     for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let typed = {
-            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
-            parts.part(answered)
+            let part_question = world.infer(here.part(binder.type_, context, None));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -500,22 +495,6 @@ pub(crate) fn check_function<'w, 'b>(
             let alike = Fit::Alike(binder.mark, asked_mark);
             require(world.fits(at, type_, context, alike), &[], ()).await;
         }
-        let hold = match standing {
-            Standing::Erased => Hold::Ghost,
-            _ => hold_of(here.asked, (type_, context, binder.mark, standing), world).await?,
-        };
-        // A binder in the program holds nothing chosen at compile time
-        // (`properties/chooses.rs`).
-        if standing == Standing::Runs && hold != Hold::Ghost && !closed {
-            let at = here.part(binder.type_, context, None);
-            require(world.fits(at, type_, context, Fit::InProgram), &[], ()).await;
-        }
-        // A binder of a type no value of which can be built ends every
-        // path of the body.
-        let ends = !ended
-            && standing != Standing::Erased
-            && never_built(here.asked, (type_, context), world).await?;
-        ended |= ends;
         variables = variables.with(world.store.variable(depth), world);
         let variable = Variable {
             bound: match (
@@ -532,13 +511,17 @@ pub(crate) fn check_function<'w, 'b>(
             world.bind_variable(context, (type_, None), variable),
             binder.mark,
         );
+        // A binder in the program holds nothing chosen at compile time
+        // (`properties/chooses.rs`), and one of a type no value of which can
+        // be built ends every path of the body (`uses.rs`).
         let binder = Binder {
             level: depth,
-            hold,
+            mark: binder.mark,
             type_,
             context,
             site: binder.type_,
-            ends,
+            written: (!closed).then_some(binder.type_),
+            may_end: true,
         };
         bound = bound.with(binder, world);
     }
@@ -546,33 +529,23 @@ pub(crate) fn check_function<'w, 'b>(
         .result(closure, variables.read(world))
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    if standing == Standing::Runs && expected_kind == Kind::Runs {
-        require(
-            world.fits(here.asked, result, context, Fit::InProgram),
-            &[],
-            (),
-        )
-        .await;
-    }
-    let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
     let typed = {
-        let answered = ask(world.check(Asked {
-            standing,
-            ..here.part(body, context, Some(result))
-        }))
-        .await?;
-        parts.part(answered)
+        let part_question = world.check(here.part(body, context, Some(result)));
+        let answered = ask(part_question).await?;
+        parts.part(part_question, answered)
     };
     let body = Body {
         kind: expected_kind,
         result,
         context,
-        standing,
         outer: world.depth(asked.context),
         of_member,
         join: joins,
     };
+    // The binders are held where the body stands, which its placing says.
     let parts = place(asked, (parts, typed, Stands::Body(body)), world).await?;
+    let bound = BinderList::of(world, bound.read(world));
+    let parts = event(asked, (parts, Event::Binds(bound)), world).await?;
     let parts = event(asked, (parts, Event::Close), world).await?;
     answer(asked, (parts, expected), world).await
 }
@@ -625,8 +598,9 @@ pub(crate) fn infer_application<'w, 'b>(
         Some(type_) => (type_, true),
         None => {
             let typed = {
-                let answered = ask(world.infer(here.part(function, asked.context, None))).await?;
-                parts.part(answered)
+                let part_question = world.infer(here.part(function, asked.context, None));
+                let answered = ask(part_question).await?;
+                parts.part(part_question, answered)
             };
             let type_ = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Callee), world).await?;
@@ -651,83 +625,37 @@ pub(crate) fn infer_application<'w, 'b>(
     if reader.binders(closure) != arguments.len() {
         return Err(here.refuse(Wrong::Malformed));
     }
-    // How the binders of a tracked function hold what they are given.
-    let held_where = match (kind, asked.standing) {
-        (Kind::Tracked, _) | (_, Standing::Tracked) => Standing::Tracked,
-        _ => Standing::Runs,
-    };
     let mut values: Array<Value> = Array::new();
     for index in indices(0..arguments.len()) {
         let argument = arguments.get(index);
-        // An argument of a type former, of a constructor's parameter, of
-        // an erased function or for an erased binder is erased.
         let mark = world.binder_mark(closure, index);
-        let key = binder_key(world, closure, index);
-        let role = builds.role(index as u32);
-        // Whether the binder is read as erased: where a call of a function
-        // the checker runs computes it, or nothing before says it is.
-        let read = (asked.standing == Standing::Runs && kind == Kind::Checked)
-            || !(here.uncounted()
-                || key
-                || matches!(kind, Kind::Erased | Kind::Checked)
-                || matches!(role, Role::Former | Role::Parameter));
-        let (type_, erased_by_binder) =
-            argument_binder((here, reader), (closure, values), (read, mark))
-                .await
-                .map_err(|wrong| here.refuse(wrong))?;
+        let type_ = reader
+            .binder_type(closure, values.read(world))
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
         // A mark is read again at each instance of the binder's type.
         if let Some(mark) = mark {
             let at = here.part(argument, asked.context, None);
             let fit = Fit::Instance(mark);
             require(world.fits(at, type_, asked.context, fit), &[], ()).await;
         }
-        // The checker computes the argument of a key at a call that is
-        // compiled, and each argument of a call of a function it runs
-        // (`constants.rs`).
-        let computes = asked.standing == Standing::Runs
-            && match kind {
-                Kind::Runs => key,
-                Kind::Checked => !erased_by_binder,
-                Kind::Erased | Kind::Tracked => false,
-            };
-        if computes {
-            let part = here.part(argument, asked.context, Some(type_));
-            ask(world.computed(part)).await?;
-            if key && let Some(level) = join_level {
-                decided_since(here, level)?;
-            }
-        }
-        let erased = here.uncounted()
-            || key
-            || matches!(kind, Kind::Erased | Kind::Checked)
-            || matches!(role, Role::Former | Role::Parameter)
-            || erased_by_binder
-            // A binder that holds its value `ghost` by its class, as one
-            // of a `ghost type` (`language/theory.md`, Counting).
-            || (asked.standing != Standing::Erased
-                && hold_of(here.asked, (type_, asked.context, mark, held_where), world).await?
-                    == Hold::Ghost);
-        let standing = match erased {
-            true => Standing::Erased,
-            false => asked.standing,
-        };
+        // Where the argument stands, and what the checker computes of it,
+        // its count reads off its binder (`uses.rs`, `part_standing`).
         let typed = {
-            let answered = ask(world.check(Asked {
-                standing,
-                ..here.part(argument, asked.context, Some(type_))
-            }))
-            .await?;
-            parts.part(answered)
-        };
-        let at = At {
-            type_,
-            mark,
-            standing: held_where,
+            let part_question = world.check(here.part(argument, asked.context, Some(type_)));
+            let answered = ask(part_question).await?;
+            parts.part(part_question, answered)
         };
         let stands = Stands::Argument {
             term: argument,
-            at,
-            role,
+            at: At {
+                type_,
+                mark,
+                of: kind,
+            },
+            role: builds.role(index as u32),
+            key: binder_key(world, closure, index),
+            join: join_level,
         };
         parts = place(asked, (parts, typed, stands), world).await?;
         let value = evaluated(asked, (asked.context, argument), world).await?;
@@ -751,7 +679,7 @@ pub(crate) fn infer_application<'w, 'b>(
             _ => None,
         },
         builds,
-        values,
+        values: world.store.values(values.read(world)),
         result,
     };
     let parts = event(asked, (parts, Event::Call(call)), world).await?;
@@ -958,20 +886,6 @@ fn binder_checked<'w, 'b>(
     Ok((type_, closed))
 }
 
-/// The type of the next binder of `closure`, the arguments before it
-/// `values`, and whether a binder `read` as erased is one by its `mark`
-/// and type.
-#[waits]
-fn argument_binder<'w, 'b>(
-    (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
-    (closure, values): (Closure, Array<Value>),
-    (read, mark): (bool, Option<Class>),
-) -> Result<(Value, bool), Wrong> {
-    let type_ = reader.binder_type(closure, values.read(here.world)).await?;
-    let erased = read && erased_binder(here.reader(), mark, type_).await?;
-    Ok((type_, erased))
-}
-
 /// The value of the function of a call, the name of a join point where
 /// `join`, given `values`; the question of its type where it is the
 /// member stated `outer`, or else its result under `closure`.
@@ -1022,16 +936,6 @@ fn function_binder<'w, 'b>(
         return Err(here.refuse(Wrong::KeyOutOfPlace));
     }
     Ok(written || chosen || kind == Kind::Checked)
-}
-
-/// Refuses the argument of a key of the join point named at `level`,
-/// given where this question stands, inside a branch on a subject the
-/// checker does not compute that starts after the join point.
-fn decided_since<R: Copy>(here: Here<'_, '_, R>, level: u32) -> Result<(), Refusal> {
-    match here.world.undecided(here.asked.context) {
-        Some(depth) if depth > level => Err(here.refuse(Wrong::UndecidedPath)),
-        _ => Ok(()),
-    }
 }
 
 /// Whether each parameter of a function checked against the function

@@ -450,7 +450,7 @@ fn taken_event<'w, 'b>(
                 here,
                 (call.function, ending.callee.reached, call.join.is_some()),
                 call.type_,
-                call.values.read(world),
+                world.store.list(call.values),
             )
             .await?;
             ending.add(world, reached);
@@ -464,11 +464,9 @@ fn taken_event<'w, 'b>(
                 ending.held = held;
             }
         }
-        Event::Branches {
-            branches: Some(branches),
-            ..
-        } => ending = ending.absorb(world, branches.read(world).ends),
-        Event::Branches { branches: None, .. }
+        // What the branches reach was taken where they met
+        // (`answers::branches`).
+        Event::Branches { .. }
         | Event::Binds(_)
         | Event::Moves
         | Event::Fields(_)

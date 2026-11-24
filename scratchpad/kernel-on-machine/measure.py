@@ -50,12 +50,18 @@ and its time. A folder
 whose process passes either runs again one program to a process, and a
 program that passes it alone is reported stopped, with no line. The cost
 of a process is the kernel's count of the instructions it ran and the
-highest memory it held, both nearly the same in every run whatever else
-the machine runs; its time changes with the machine's load, and is only
-the bound. A process runs on one thread so that its peak is the same in
-every run: on two, the peak is of whichever blocks the threads happen to
-hold at once, and the library's moved from 176 to 292 MB between runs. `--compare` gives the cost of each process both runs ran
-alike, where it moved.
+most bytes it held at once on the heap, as the program asked for them,
+which the net counts and writes (`measure/mod.rs`). Two runs of the same
+sources agree within 0.2% in instructions and within a few kilobytes in
+the heap, whatever else the machine runs and from whichever worktree.
+The kernel's peak footprint is not the measure: it also counts what the
+system's allocator keeps of freed memory, which follows the machine's
+state, and runs of one binary side by side differed by 40%. The time
+changes with the machine's load, and is only the bound, as the
+footprint is for the cap. A process runs on one thread so that its heap
+is the same in every run: on two, the most is of whichever blocks the
+threads happen to hold at once. `--compare` gives the cost of each
+process both runs ran alike, where it moved.
 
 A definition is a statement, by its file and where it begins; one seen
 by several processes (a module of the library) is counted once. Its row
@@ -65,6 +71,11 @@ order drawn is compared with the engine's: what the core says (its fault
 and its place), whether the checker admits what it froze, and the terms
 it froze. A difference is a finding: the core gives one verdict in every
 order.
+
+A line also says the most bytes its block held at once beyond those
+live before it (`held`, the same on each line of a block), which says
+where the heap of a process went. `--compare` lists the definitions
+whose block held more or less by over 1 MB and 5%.
 """
 
 import argparse
@@ -94,7 +105,7 @@ LIBC = ctypes.CDLL(None, use_errno=True)
 P_PID, WNOHANG, WEXITED, WNOWAIT = 1, 0x01, 0x04, 0x20
 
 FIELDS = ["file", "begins", "name", "order", "steps", "today", "core", "admitted", "terms",
-          "engine's order"]
+          "engine's order", "held"]
 
 # The rows of the table, in the order printed. A definition's row is read
 # off its line in the engine's order by `row`.
@@ -180,12 +191,12 @@ def run(root, binary, filter_, asked, cap, seconds):
     ended), and what it wrote where it failed. Its process and its file of
     lines go with it, however the script ends.
 
-    The cost is the kernel's count of the instructions the process ran and
-    the highest physical footprint it reached, which counts the pages the
-    system compressed. Both are read once the process ended and are nearly
-    the same in every run, whatever else the machine runs; its time is
-    not, and is only a bound. The cap on memory reads the footprint as the
-    process runs."""
+    The cost is the kernel's count of the instructions the process ran,
+    read once it ended, and the most bytes it held on the heap, which the
+    net writes last (`# heap BYTES`), or None where the net of an older
+    commit writes none. Both are nearly the same in every run, whatever
+    else the machine runs; its time is not, and is only a bound. The cap
+    on memory reads the kernel's footprint as the process runs."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
     environment = dict(os.environ, LUMINUS_THREADS="1")
@@ -208,15 +219,20 @@ def run(root, binary, filter_, asked, cap, seconds):
                     time.sleep(0.1)
                 else:
                     end = usage(process.pid)
-                    cost = (end.instructions, end.lifetime_max_phys_footprint) if end else None
+                    cost = (end.instructions, None) if end else None
             finally:
                 if process.poll() is None:
                     process.kill()
                 process.wait()
             errors.seek(0)
             failed = errors.read() if process.returncode != 0 and not stopped else ""
+        lines = []
         with open(lines_path, encoding="utf-8", errors="replace") as written:
-            lines = [relative(line, root) for line in written.read().splitlines()]
+            for line in written.read().splitlines():
+                if line.startswith("# heap "):
+                    cost = cost and (cost[0], int(line[len("# heap "):]))
+                else:
+                    lines.append(relative(line, root))
     finally:
         os.unlink(lines_path)
     return lines, cost, stopped, failed
@@ -271,14 +287,20 @@ def measure(root, filters, asked, cap, seconds, jobs):
     return lines, stopped, failures, costs
 
 
+def megabytes(heap):
+    return "-" if heap is None else f"{heap / (1 << 20):.1f}"
+
+
 def shown_cost(cost):
-    instructions, peak = cost
-    return f"{instructions / 1e9:.3f} G instructions, {peak >> 20} MB at most"
+    instructions, heap = cost
+    return f"{instructions / 1e9:.3f} G instructions, {megabytes(heap)} MB of heap at most"
 
 
 def parse(line):
     """A line as a dictionary of its fields."""
     values = line.split("\t")
+    if len(values) == len(FIELDS) - 1:  # the net of an older commit
+        values.append("held: -")
     if len(values) != len(FIELDS):
         raise ValueError(f"a line of {len(values)} fields: {line}")
     said = {"file": values[0], "begins": int(values[1]), "name": values[2]}
@@ -288,6 +310,7 @@ def parse(line):
             raise ValueError(f"the field {field} is written {label}: {line}")
         said[field] = value
     said["steps"] = int(said["steps"])
+    said["held"] = None if said["held"] == "-" else int(said["held"])
     return said
 
 
@@ -386,7 +409,7 @@ def tabulate(run, seeds):
     measured = definitions(lines)
     rows = collections.Counter()
     apart, faults, ended = collections.Counter(), collections.Counter(), collections.Counter()
-    found, most_steps = [], []
+    found, most_steps, most_held = [], [], []
     for (file, begins), orders in sorted(measured.items()):
         said = orders["engine"]
         its_row = row(said)
@@ -398,6 +421,8 @@ def tabulate(run, seeds):
         elif its_row == "the core ends with no verdict":
             ended[said["core"].split(" ")[1]] += 1
         most_steps.append((max(o["steps"] for o in orders.values()), file, said["name"]))
+        if said["held"] is not None:
+            most_held.append((said["held"], file, said["name"]))
         for order, what in differences(orders):
             found.append((file, begins, said["name"], order, what))
     print(f"orders: the engine's, and drawn from the seeds {', '.join(map(str, seeds)) or 'none'}\n")
@@ -422,6 +447,10 @@ def tabulate(run, seeds):
     most_steps.sort(reverse=True)
     print("\nthe most steps: " + ", ".join(f"{name or '-'} in {file} ({steps})"
                                          for steps, file, name in most_steps[:5]))
+    most_held.sort(reverse=True)
+    if most_held:
+        print("the most held by a block: " + ", ".join(
+            f"{name or '-'} in {file} ({megabytes(held)} MB)" for held, file, name in most_held[:5]))
     if costs:
         print(f"\nthe processes: {shown_cost(total(costs))}; the most: " + ", ".join(
             f"{name} ({shown_cost(cost)})" for name, cost in
@@ -429,9 +458,11 @@ def tabulate(run, seeds):
 
 
 def total(costs):
-    """The instructions of every process, and the highest peak of one."""
+    """The instructions of every process, and the most heap of one, None
+    where a process has none."""
+    heaps = [heap for _, heap in costs.values()]
     return (sum(instructions for instructions, _ in costs.values()),
-            max(peak for _, peak in costs.values()))
+            None if None in heaps else max(heaps))
 
 
 # How near a row is to the same verdict and the same terms as today's:
@@ -529,6 +560,13 @@ def compare(base, tip, partial):
     for key, why in worse:
         print(f"- {shown(key)}: " + "; ".join(why))
 
+    held = [(key, before[key]["engine"]["held"], after[key]["engine"]["held"]) for key in common]
+    held = [(key, was, now) for key, was, now in held if was is not None and now is not None
+            and abs(now - was) > max(1 << 20, was / 20)]
+    print(f"\nheld by the block more or less by over 1 MB and 5%: {len(held)}")
+    for key, was, now in sorted(held, key=lambda item: -abs(item[2] - item[1])):
+        print(f"- {shown(key)}: {megabytes(was)} -> {megabytes(now)} MB")
+
     for title, which in [("only at the base", set(before) - set(after)),
                          ("only at the tip", set(after) - set(before))]:
         if which:
@@ -545,28 +583,30 @@ def compare(base, tip, partial):
 
 def compare_costs(base, tip):
     """The cost of each process both runs ran alike: its instructions and
-    its peak at the base and at the tip, where the instructions moved by
-    more than 1% or the peak by more than 5%, and the total of them all.
-    Two runs of one commit differ by about 0.01% in instructions and 0.5%
-    in peak. A run of a part with
-    `--definition` keeps no cost: its processes ran other blocks than the
-    base's."""
+    its heap at the base and at the tip, where either moved by more than
+    1%, and the total of them all. Two runs of one commit differ by up to
+    0.2% in instructions and a few kilobytes in heap. A heap one run
+    has not (`run`) is not compared. A run of a part with `--definition`
+    keeps no cost: its processes ran other blocks than the base's."""
     common = sorted(set(base) & set(tip))
     if not common:
         return
+
+    def heap_moved(was, now):
+        return was is not None and now is not None and abs(now - was) > was / 100
     moved = [name for name in common
              if abs(tip[name][0] - base[name][0]) > base[name][0] / 100
-             or abs(tip[name][1] - base[name][1]) > base[name][1] / 20]
+             or heap_moved(base[name][1], tip[name][1])]
     print(f"\nthe cost of the processes both ran, {len(common)}: instructions "
           f"{ratio(total({n: base[n] for n in common})[0], total({n: tip[n] for n in common})[0])}; "
           f"moved: {len(moved)}")
     if moved:
-        print("| process | G instructions, base | tip | tip / base | MB at most, base | tip |\n"
+        print("| process | G instructions, base | tip | tip / base | MB of heap, base | tip |\n"
               "|---|---|---|---|---|---|")
         for name in sorted(moved, key=lambda n: -abs(tip[n][0] - base[n][0])):
-            (was, was_peak), (now, now_peak) = base[name], tip[name]
+            (was, was_heap), (now, now_heap) = base[name], tip[name]
             print(f"| {name} | {was / 1e9:.3f} | {now / 1e9:.3f} | {now / was:.3f} | "
-                  f"{was_peak >> 20} | {now_peak >> 20} |")
+                  f"{megabytes(was_heap)} | {megabytes(now_heap)} |")
 
 
 def ratio(was, now):
@@ -576,20 +616,23 @@ def ratio(was, now):
 def write(path, run, partial):
     """Writes a run: `# part` where it measured a part, a line
     `# stopped NAME: WHY` for each program stopped, a line
-    `# cost NAME INSTRUCTIONS PEAK` for each process, then its lines."""
+    `# cost NAME INSTRUCTIONS heap BYTES` for each process, `heap -` where
+    it has none, then its lines."""
     lines, stopped, _, costs = run
     with open(path, "w", encoding="utf-8") as kept:
         if partial:
             kept.write("# part\n")
         for name, why in sorted(stopped.items()):
             kept.write(f"# stopped {name}: {why}\n")
-        for name, (instructions, peak) in sorted(costs.items()):
-            kept.write(f"# cost {name}\t{instructions}\t{peak}\n")
+        for name, (instructions, heap) in sorted(costs.items()):
+            kept.write(f"# cost {name}\t{instructions}\theap {'-' if heap is None else heap}\n")
         kept.write("".join(line + "\n" for line in lines))
 
 
 def read(path):
-    """A run as `write` wrote it, and whether it measured a part."""
+    """A run as `write` wrote it, and whether it measured a part. A cost
+    written before the heap was counted holds the kernel's footprint,
+    which is read as no heap."""
     lines, stopped, costs, partial = [], {}, {}, False
     with open(path, encoding="utf-8") as kept:
         for line in kept.read().splitlines():
@@ -599,8 +642,9 @@ def read(path):
                 name, _, why = line[len("# stopped "):].partition(": ")
                 stopped[name] = why
             elif line.startswith("# cost "):
-                name, instructions, peak = line[len("# cost "):].split("\t")
-                costs[name] = (int(instructions), int(peak))
+                name, instructions, heap = line[len("# cost "):].split("\t")
+                heap = heap[len("heap "):] if heap.startswith("heap ") else "-"
+                costs[name] = (int(instructions), None if heap == "-" else int(heap))
             elif line:
                 lines.append(line)
     return (lines, stopped, [], costs), partial

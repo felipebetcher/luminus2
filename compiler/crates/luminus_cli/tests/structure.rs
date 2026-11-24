@@ -1529,7 +1529,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
         "luminus_rules/src/driving.rs",
         &["FUEL"],
-        "a bound: the waiting calls the run of one rule begins; past it the rule refuses",
+        "a bound: the fuel of the run of one rule, by default; past it the rule refuses",
+    ),
+    (
+        "luminus_checker/src/waiting.rs",
+        &["FUEL"],
+        "a bound: the steps of evaluation the run of one of the checker's rules does; past it \
+         the rule refuses",
+    ),
+    (
+        "luminus_elaboration/src/lib.rs",
+        &["FUEL"],
+        "the checker's bound, which the runs of the core's rules take",
     ),
     (
         "luminus_rules/src/driving.rs",
@@ -3505,6 +3516,10 @@ fn global_state_is_told_by_its_name() {
 /// grow (`Arena`, `Interned`, `Kept`) and the memos of pure functions
 /// (`Filled`).
 const UNSAFE_CODE: &[(&str, &str)] = &[
+    (
+        "luminus_cli/tests/measure/counting.rs",
+        "the allocator of the test binary, the system's with a count of the bytes it holds",
+    ),
     (
         "luminus_structures/src/shareable.rs",
         "the stores and memos rules share, and the auto trait that keeps out the rest",

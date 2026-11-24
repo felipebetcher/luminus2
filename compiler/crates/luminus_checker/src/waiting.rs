@@ -150,6 +150,13 @@ impl World<'_> {
 /// waits, so another run on the thread works on the top of `READS`.
 impl luminus_rules::Runs for World<'_> {
     type State = Computing;
+    /// Each step of evaluation spends one: a node evaluated, a head
+    /// opened, besides the work a rule says it does; how a rule is cut
+    /// into calls spends nothing.
+    const SPENDS: luminus_rules::Spends = luminus_rules::Spends::Work;
+    /// About twice the most a run spends that ends within it over the
+    /// measure (2.3 million, one block; every other under 71,000).
+    const FUEL: u64 = 1 << 22;
 
     fn kept(&self) -> &Kept {
         &self.kept
@@ -200,12 +207,12 @@ std::thread_local! {
 }
 
 std::thread_local! {
-    /// The most waiting calls the run of one rule began on this thread
+    /// The most fuel the run of one rule spent on this thread
     /// since the measure last read it: no rule reads it.
     static MOST_SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// The most waiting calls the run of one rule began since the last call,
+/// The most fuel the run of one rule spent since the last call,
 /// for the measure (`measure.rs`).
 pub(crate) fn most_fuel_spent() -> u64 {
     MOST_SPENT.with(|most| most.replace(0))
@@ -388,7 +395,10 @@ where
     let gave = match drive(
         &kept,
         carried,
-        <World<'_> as luminus_rules::Runs>::FUEL,
+        luminus_rules::Fuel {
+            left: <World<'_> as luminus_rules::Runs>::FUEL,
+            spends: <World<'_> as luminus_rules::Runs>::SPENDS,
+        },
         begin,
     ) {
         Driven::Done(result, _, _) => result.ok(),
