@@ -756,6 +756,58 @@ impl Names {
     pub(crate) fn rules_below(&self) -> bool {
         self.header.below.rules
     }
+
+    /// The member a block reads in the role `stating` of `named`
+    /// (`Known::stating`): the instance of a judgment or of `View` at a
+    /// former, from the table of instances; any other, the member of the
+    /// role a declaration states it plays of `named`, from the file and
+    /// the modules of roles below it. The lemma of a rule names itself,
+    /// and is no read of a role. None where the names give none.
+    #[must_use]
+    pub fn stated_member<'n>(
+        &'n self,
+        program: &'n Program,
+        stating: luminus_terms::Stating,
+        named: Option<(&Arc<Block>, Member)>,
+    ) -> Option<(&'n Arc<Block>, Member)> {
+        use luminus_terms::Stating;
+        let at_former = |role: Role, (block, former): (&Arc<Block>, Member)| {
+            let (trait_block, trait_member) = self.role_played(program, role)?;
+            let slot = (
+                (Arc::as_ptr(trait_block) as usize, trait_member),
+                (Arc::as_ptr(block) as usize, former),
+            );
+            match self.instance_at(program, slot) {
+                InstanceAt::Declared(block, member) => Some((block, member)),
+                InstanceAt::RestsOn(..) | InstanceAt::Absent => None,
+            }
+        };
+        match (stating, named) {
+            (Stating::Rule, _) => None,
+            (Stating::Instance(judgment), Some(named)) => {
+                at_former(Role::of_judgment(judgment)?, named)
+            }
+            (Stating::View, Some(named)) => at_former(Role::View, named),
+            _ => {
+                let key = (
+                    stating,
+                    named.map(|(block, member)| (Arc::as_ptr(block) as usize, member)),
+                );
+                let role = self.stated.get(&key).copied().or_else(|| {
+                    (0..program.roles.count()).find_map(|module| {
+                        if !self.header.below.reaches_roles_of(module) {
+                            return None;
+                        }
+                        match program.module(program.roles.file(module))? {
+                            Stands::Module(found) => found.names.stated.get(&key).copied(),
+                            _ => None,
+                        }
+                    })
+                })?;
+                self.role_played(program, role)
+            }
+        }
+    }
 }
 
 /// The members the `public` names of `names` stand for, each with its

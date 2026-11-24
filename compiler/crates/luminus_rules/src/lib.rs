@@ -31,8 +31,8 @@ mod values;
 mod verbs;
 
 pub use declared::{
-    Action, ActionOnView, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law, Performed,
-    Question, ReadsAbsence, Shape, Stage, Union, Unowned, ViewBinding,
+    Action, ActionOnView, Declared, Declares, Equation, Fact, Feature, Join, Kind, Law,
+    OrderOfRuns, Performed, Question, ReadsAbsence, Shape, Stage, Union, Unowned, ViewBinding,
 };
 pub use driving::{Met, RunMeasure, Runs, run_measure};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
@@ -45,8 +45,8 @@ pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
     AnyFilled, AsTheyAre, Attempt, EveryValue, Leading, Once, Tells, Under, any_filled,
     as_they_are, ask, ask_on, asked, at_least, attempt, attempt_in, depth, description,
-    every_value, fill, final_value, handed, hole, in_force, owned, post, post_on, refusal, refused,
-    require, settled_value, symbol, tells, under, variable_type, variable_value,
+    every_value, fill, final_value, handed, hole, in_force, lead, owned, post, post_on, refusal,
+    refused, require, settled_value, symbol, tells, under, variable_type, variable_value,
 };
 pub use runs::{
     Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,
@@ -54,7 +54,7 @@ pub use runs::{
     RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting, begin, drive, held_bucket,
     held_of_bucket, region, region_in_use, region_measure, take_up, taken,
 };
-pub use values::{Answer, Cell, CellKind, Half, Hole, Reason, Refusal, Value, ValueId};
+pub use values::{Answer, Cell, CellKind, Half, Hole, Leads, Reason, Refusal, Value, ValueId};
 pub use verbs::{
     Absence, Acting, Asked, Asking, FactRef, Order, Owned, Reply, Rule, ScopeChange, Told, Uses,
     Verb,

@@ -5,7 +5,7 @@
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
     Acting, Cell, Half, Kept, Question, Refusal, Rules, ScopeChange, Stage, Value, ValueId, ask,
-    asked, attempt, fill, final_value, hole, require, under, variable_type, waits,
+    asked, attempt, fill, hole, lead, require, under, variable_type, waits,
 };
 use luminus_structures::{Id, Interner};
 
@@ -70,7 +70,7 @@ fn block<'w>(question: Block, world: &'w Kept) -> Result<u32, Refusal> {
     fill(Acting::raw(), cell, 64u32).await;
     let first = attempt(Acting::raw(), width(cell, 64, world)).await?;
     let second = attempt(Acting::raw(), width(cell, 32, world)).await;
-    let held: u32 = final_value(luminus_rules::FactRef::Made(cell)).await;
+    let held: u32 = lead(cell.hole().expect("a hole")).await;
     let bound = under(ScopeChange::Bind(7u32.id()), kind_of_first(world)).await?;
     assert_eq!(
         second,
@@ -130,7 +130,7 @@ impl Question for Reads {
 
 #[waits]
 fn reads(question: Reads, _: &Kept) -> Result<u32, Refusal> {
-    Ok(final_value::<u32>(luminus_rules::FactRef::Made(question.0)).await)
+    Ok(lead::<u32>(question.0.hole().expect("a hole")).await)
 }
 
 /// Makes a hole, fills it, reads it, and refuses with the hole.
@@ -442,7 +442,7 @@ tried_on_holes!(SecondTry);
 /// What `h` holds.
 #[waits]
 fn read(question: Read, _: &Kept) -> Result<u32, Refusal> {
-    Ok(final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await)
+    Ok(lead::<u32>(question.0.h.hole().expect("a hole")).await)
 }
 
 /// The frame of the trials: the holes, an attempt that waits on them, and
@@ -477,7 +477,7 @@ fn waits(holes: Holes, _: &Kept) -> Result<u32, Refusal> {
 /// must answer what `h` holds.
 #[waits]
 fn first(question: First, _: &Kept) -> Result<u32, Refusal> {
-    let held = final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await;
+    let held = lead::<u32>(question.0.h.hole().expect("a hole")).await;
     hole(Acting::raw(), ()).await;
     let read = ask(Read(question.0)).await?;
     if read == held {
@@ -490,8 +490,8 @@ fn first(question: First, _: &Kept) -> Result<u32, Refusal> {
 /// Once `g` holds, the same.
 #[waits]
 fn second(question: Second, _: &Kept) -> Result<u32, Refusal> {
-    final_value::<u32>(luminus_rules::FactRef::Made(question.0.g)).await;
-    let held = final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await;
+    lead::<u32>(question.0.g.hole().expect("a hole")).await;
+    let held = lead::<u32>(question.0.h.hole().expect("a hole")).await;
     let read = ask(Read(question.0)).await?;
     if read == held {
         Ok(0)
@@ -917,7 +917,7 @@ fn posts_again<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
     let cell = hole(Acting::raw(), ()).await;
     let _ = attempt(Acting::raw(), asks_then_fails(cell, world)).await;
     let one = ask(Posts(cell)).await?;
-    let held: u32 = final_value(luminus_rules::FactRef::Made(cell)).await;
+    let held: u32 = lead(cell.hole().expect("a hole")).await;
     Ok(one + held)
 }
 
@@ -962,7 +962,7 @@ fn posts_thrice<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
     luminus_rules::post(FillFive(cell)).await;
     luminus_rules::post(FillFive(cell)).await;
     attempt(Acting::raw(), posts_inside(cell, world)).await?;
-    Ok(final_value(luminus_rules::FactRef::Made(cell)).await)
+    Ok(lead(cell.hole().expect("a hole")).await)
 }
 
 #[waits]
@@ -1056,6 +1056,36 @@ impl Value for RequiresRefusal {
 }
 
 impl luminus_rules::Action for RequiresRefusal {}
+
+/// The runs of a kind of action by what each holds, read by `$key`.
+macro_rules! ordered_by {
+    ($kind:ty, |$run:ident| $key:expr) => {
+        impl luminus_rules::OrderOfRuns<Kept> for $kind {
+            fn place(
+                self,
+                _: &[luminus_rules::ViewBinding],
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Option<u64> {
+                None
+            }
+            fn order(
+                (first, _): (Self, &[luminus_rules::ViewBinding]),
+                (second, _): (Self, &[luminus_rules::ViewBinding]),
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> std::cmp::Ordering {
+                let key = |$run: $kind| $key;
+                key(first).cmp(&key(second))
+            }
+        }
+    };
+}
+
+ordered_by!(FirstTry, |run| (run.0.h.index(), run.0.g.index()));
+ordered_by!(SecondTry, |run| (run.0.h.index(), run.0.g.index()));
+ordered_by!(FillFive, |run| run.0.index());
+ordered_by!(RequiresRefusal, |run| run.0);
 
 #[waits]
 fn requires_refusal(action: RequiresRefusal, _: Acting, _: &Kept) -> Result<(), Refusal> {

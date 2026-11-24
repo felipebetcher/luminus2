@@ -51,12 +51,12 @@
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Comparison, Count, EntriesWrong, Hold, Infer, Scope, Solution, Source, Standing,
-    Typed, TypingQuestion, Uses, Wrong, held_where_asked, typed_alone, value_at,
+    Asked, Check, Comparison, Count, EntriesWrong, Hold, Infer, Lead, Scope, Solution, Source,
+    Standing, Typed, TypingQuestion, Uses, Wrong, held_where_asked, typed_alone, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Cell, FactRef, Refusal, Value as RuleValue, ValueId, ask, description, fill,
-    final_value, hole, post, require, waits,
+    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, description, fill, hole, lead,
+    post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
@@ -570,6 +570,24 @@ pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Option<Ho
     described.map(|described| *world.described.get(described))
 }
 
+/// The solution of `cell`, described `entry`, a hole its rule alone
+/// decides, once told: its class holds the one value its rule tells, since
+/// no other step tells it (`Stands::decided_by_its_rule`), so what it leads
+/// with is what it is settled at, in every order. None for a hole of any
+/// other standing, whose form only its settled value gives.
+#[waits]
+pub(crate) fn decided_solution<'w, 'b>(
+    (cell, entry): (Cell, Hole),
+    world: &'w Elaborating<'b>,
+) -> Option<Solution> {
+    let hole = cell.hole()?;
+    if !entry.stands.decided_by_its_rule() {
+        return None;
+    }
+    let lead: Lead = lead(hole).await;
+    Some(lead.decided(&world.world))
+}
+
 #[waits]
 pub(crate) fn infer_hole<'w, 'b>(
     question: Infer,
@@ -611,7 +629,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         }
     }
     let answered = match node_of(entry) {
-        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
+        Some(place) => written_typed((asked, read), (cell, entry, place, type_), world).await?,
         None => alone_typed(asked, (entry, type_), world).await?,
     };
     // The value of a binding: what the binding gives its name follows from
@@ -697,7 +715,7 @@ pub(crate) fn count_hole<'w, 'b>(
     let Some(place) = node_of(entry) else {
         return Ok(Uses::default());
     };
-    let written = written_question((asked, read), (cell, type_), world).await?;
+    let written = written_question((asked, read), (cell, entry, type_), world).await?;
     ask(checker.count(written, question.standing()))
         .await
         .map_err(|refused| checker.placed_at_node(refused, place))
@@ -708,11 +726,11 @@ pub(crate) fn count_hole<'w, 'b>(
 #[waits]
 fn written_question<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, type_): (Cell, Option<luminus_checker::Value>),
+    (cell, entry, type_): (Cell, Hole, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<TypingQuestion, Refusal> {
     let checker = &world.world;
-    let Solution::Scoped(term, _) = checker.solution(final_value(FactRef::Made(cell)).await) else {
+    let Some(Solution::Scoped(term, _)) = decided_solution((cell, entry), world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = read.of_term(term, Source::Written);
@@ -736,11 +754,11 @@ fn written_question<'w, 'b>(
 #[waits]
 fn written_typed<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
+    (cell, entry, place, type_): (Cell, Hole, SourcePlace, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let written = written_question((asked, read), (cell, type_), world).await?;
+    let written = written_question((asked, read), (cell, entry, type_), world).await?;
     let expected = checker.typing_asked(written).expected();
     let answered = luminus_checker::typed(written).await;
     let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;

@@ -581,7 +581,7 @@ impl World<'_> {
 }
 
 /// The fact of `block`'s levels, which its try reads whole.
-pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
+pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::Owned {
     owned(block, LevelsTold)
 }
 

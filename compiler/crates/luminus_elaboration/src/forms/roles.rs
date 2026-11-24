@@ -8,9 +8,9 @@
 //!
 //! - **A number** (`language/values.md`, Literals) is read at the type
 //!   expected of it: at the `Natural` and at an integer type of a closed
-//!   sign and width that holds it, one node that states its type as its
-//!   type hole was told, every hole that reaches read through, so the
-//!   checker asks no question of a hole's solution; at the `Integer`, the
+//!   sign and width that holds it, one node that states its type as the
+//!   mention of its type hole, which its member's attempt reads through
+//!   at the value the hole is settled at; at the `Integer`, the
 //!   constructor of its sign over a number of the `Natural`.
 //! - **Where nothing tells the type**, a number takes the `Natural`, or
 //!   the `Integer` below zero, in an action of the last stage
@@ -24,18 +24,16 @@
 //!
 //! Time: O(the digits of a number); each read of a head one weak head.
 
-use luminus_checker::{NumberType, Scope, Solution, Wrong, fits_word, number_type_at, value_at};
+use luminus_checker::{NumberType, Scope, Wrong, fits_word, number_type_at, value_at};
 use luminus_elaborator::Role;
 use luminus_rules::{
-    Acting, Action, FactRef, Feature, Refusal, Rules, Value, ValueId, Within, attempt, final_value,
-    post, require, waits,
+    Acting, Action, Feature, Refusal, Rules, Value, ValueId, Within, attempt, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::Expression;
 use luminus_terms::{Target, Term};
 
 use crate::Elaborating;
-use crate::block::read_through;
 use crate::forms::entries::DEFAULT;
 use crate::forms::mentions::written_at;
 use crate::forms::{At, at, node_kinds, written};
@@ -82,21 +80,12 @@ pub(crate) fn number<'w, 'b>(
     let asked = checker.asked_at(at.scope, type_);
     let value = value_at(asked, type_, checker).await?;
     let number_type = number_type_at(asked, value, checker).await?;
-    // The number states its type as the type hole was told, every hole it
-    // reaches read through: no question is asked of a hole's solution.
-    let Solution::Scoped(told, _) = checker.solution(final_value(FactRef::Made(type_hole)).await)
-    else {
-        return Err(at.fault(world, Wrong::Malformed));
-    };
-    let depth = world.locals(at.locals).len() as u32;
-    let member = checker.scope_member(at.scope);
-    let type_ = read_through(member, (depth, told), world).await?;
     let term = number_written(at, (token, type_), number_type, world)?;
     written(at, term, acting, world).await
 }
 
 /// The term of the number `token` at `type_`, a type that is
-/// `number_type` to it, which mentions no hole.
+/// `number_type` to it.
 fn number_written(
     at: At<'_>,
     (token, type_): (luminus_syntax::Token, Term),

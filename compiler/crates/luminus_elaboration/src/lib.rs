@@ -43,6 +43,7 @@ mod measure;
 mod order;
 mod rename;
 mod runs;
+mod stated;
 mod table;
 mod unify;
 

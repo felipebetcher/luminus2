@@ -10,9 +10,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, ActionOnView, Cell, CellKind, Equation, FactRef, Kept, Question, Refusal,
-    Rules, Shape, Value, ValueId, asked, every_value, fill, final_value, hole, post, settled_value,
-    waits,
+    Acting, Action, Cell, CellKind, Equation, Kept, OrderOfRuns, Question, Refusal, Rules, Shape,
+    Value, ValueId, ViewBinding, asked, every_value, fill, hole, lead, post, settled_value, waits,
 };
 use luminus_structures::{Id, Interner};
 
@@ -24,6 +23,9 @@ enum Term {
 }
 
 const NUMBER: u64 = 1 << 63;
+
+/// A copy of the lead reads a hole as a `Term`, the value told first.
+impl luminus_rules::Leads for Term {}
 
 impl Value for Term {
     fn id(self) -> ValueId {
@@ -46,6 +48,14 @@ impl Value for Term {
 }
 
 impl Term {
+    /// What the term holds, in the language's order of values.
+    fn key(self) -> (u64, u64, u64) {
+        match self {
+            Term::Number { base, nexts } => (0, u64::from(base), u64::from(nexts)),
+            Term::Hole(cell) => (1, cell.index() as u64, 0),
+        }
+    }
+
     /// `next` of a number.
     fn next(self) -> Term {
         match self {
@@ -115,25 +125,33 @@ impl<W> Equation<W> for Equate {
         _: &W,
         _: &dyn Fn(Cell) -> Option<ValueId>,
     ) -> std::cmp::Ordering {
-        let key = |value: ValueId| match Term::of(value) {
-            Term::Number { base, nexts } => (0, u64::from(base), u64::from(nexts)),
-            Term::Hole(cell) => (1, cell.index() as u64, 0),
-        };
-        key(first).cmp(&key(second))
+        Term::of(first).key().cmp(&Term::of(second).key())
     }
-    fn order_of_runs(
-        first: ActionOnView<'_>,
-        second: ActionOnView<'_>,
-        _: &W,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> std::cmp::Ordering {
-        let key = |run: &ActionOnView<'_>| (u64::of(run.action.value), run.view.len());
-        first
-            .action
-            .question
-            .cmp(&second.action.question)
-            .then_with(|| key(&first).cmp(&key(&second)))
-    }
+}
+
+/// The runs of a kind of action by what each holds, read by `$key`.
+macro_rules! ordered_by {
+    ($kind:ty, |$run:ident| $key:expr) => {
+        impl luminus_rules::OrderOfRuns<Kept> for $kind {
+            fn place(
+                self,
+                _: &[luminus_rules::ViewBinding],
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Option<u64> {
+                None
+            }
+            fn order(
+                (first, _): (Self, &[luminus_rules::ViewBinding]),
+                (second, _): (Self, &[luminus_rules::ViewBinding]),
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> std::cmp::Ordering {
+                let key = |$run: $kind| $key;
+                key(first).cmp(&key(second))
+            }
+        }
+    };
 }
 
 /// The two values one: a hole told the other, two numbers alike.
@@ -221,7 +239,7 @@ fn copy(copy: Copy, acting: Acting, _: &Kept) -> Result<(), Refusal> {
         let from = from.hole().expect("a hole");
         every_value(acting, from, move |value: Term| told(acting, into, value)).await;
     } else {
-        let value: Term = final_value(FactRef::Made(from)).await;
+        let value: Term = lead(from.hole().expect("a hole")).await;
         fill(acting, into, value.next()).await;
     }
     Ok(())
@@ -242,6 +260,32 @@ impl Value for Setup {
 }
 
 impl Action for Setup {}
+
+ordered_by!(TellNumber, |run| (run.hole, run.number.key()));
+ordered_by!(Copy, |run| (run.from, run.into, run.every));
+ordered_by!(Setup, |run| run.0);
+
+/// Two equations by their values, each by the language's order.
+impl OrderOfRuns<Kept> for Equate {
+    fn place(
+        self,
+        _: &[ViewBinding],
+        _: &Kept,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        None
+    }
+    fn order(
+        (Equate(a, b), _): (Self, &[ViewBinding]),
+        (Equate(c, d), _): (Self, &[ViewBinding]),
+        world: &Kept,
+        described: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        let order =
+            |x: Term, y: Term| <Equate as Equation<Kept>>::order(x.id(), y.id(), world, described);
+        order(a, c).then_with(|| order(b, d))
+    }
+}
 
 #[waits]
 fn setup(Setup(every): Setup, acting: Acting, _: &Kept) -> Result<(), Refusal> {

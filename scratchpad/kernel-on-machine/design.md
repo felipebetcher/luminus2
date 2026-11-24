@@ -367,7 +367,8 @@ checker's bridge (`waited`, `driven`) goes.
 | `require(question, answer)` | anywhere | a restriction: another answer is a conflict |
 | `post(action)` | anywhere | posts it in the space: it runs once there, a value posted here or in a space around running no more; in place where it can, apart where it waits; a refusal is a conflict |
 | `Tells<F>::tell` | anywhere | tells a fact |
-| `final_value`, `at_least` | anywhere | the two reads of a fact or a hole |
+| `final_value`, `at_least` | anywhere | the two reads of a block's fact |
+| `lead(hole)` | anywhere | the value that leads the hole's class, the first told, as a type a language declares a lead (`Leads`), which gives no form |
 | `any_filled(&[Cell])` | anywhere | goes on once one of the holes is filled; which one first follows the order, so it says none |
 | `description(cell)` | anywhere | what its maker said the hole is; it never changes |
 | `symbol()` | anywhere | a name, one for each question |
@@ -1348,7 +1349,8 @@ first mechanism of 8.4, `forms/entries.rs`).
 - **A solution is no question's subject.** A number stated the type its
   type hole was told, which held a mention of another node's hole renamed
   deeper, and the checker asked a question of it out of place. It states
-  the told type with every hole read through (`read_through`).
+  its type as the mention of its own type hole, which the member's attempt
+  reads through where it freezes (`settled_through`).
 - **A hole told two values that convert keeps the first, and freezing
   writes it** (35 of the measure's 43 differences between orders, each a
   definition in one drawn order). `.Reflexivity` against
@@ -2118,17 +2120,34 @@ R4). What is left of it:
      380,894 times: 302,579 between `Decide` and `FromHypothesis`, two
      kinds `runs.rs` did not list, which fell to the one kind that
      compares every pair equal; 17,644 between two pairs to unify; 2,590
-     between two equations. Every kind of action the core posts is now a
-     kind of `Run`, placed at the hole it decides and ordered by it; one
-     not listed stops the run at its first comparison outside the tests,
-     where it compared equal to every other before. Two pairs to unify are
-     read by the holes at their heads, their member and their comparison:
-     what else a `Unify` holds, its two values and the clock, refinements,
-     context and depth they are read under, only the checker reads
-     (`luminus_checker`, `ReadUnder`), so the order that makes it total is
-     the checker's: a content order of the pair a `Unify` asks of, which
-     `pairs` ends on. Two equations are read by `order.rs`'s `solutions`,
-     which reads a solution's term and not the scope it is written at.
+     between two equations. An order is now part of what a kind of action
+     is (`luminus_rules::OrderOfRuns`): the place in the source its run
+     stands at, and how two of its runs compare by what they hold. Every
+     `perform` needs it, so the compiler refuses a kind with no order; the
+     listing keeps each kind's order with where the kind was first listed,
+     and two runs compare by place, then by that, then by the kind's own
+     order. Two runs of two kinds never stand at one place. Two pairs to
+     unify are read by the holes at their heads, their member and their
+     comparison: what else a `Unify` holds, its two values and the clock,
+     refinements, context and depth they are read under, only the checker
+     reads (`luminus_checker`, `ReadUnder`), so the order that makes it
+     total is the checker's: a content order of the pair a `Unify` asks
+     of, which `pairs` ends on (C.13).
+   - *Two equations found equal.* Of the solutions `order.rs` finds equal
+     over the measure (14,323, the settled values' reads among them), 100
+     are one term under two scopes, which differ only in the context,
+     clock and refinements the checker reads (C.13); every other is two
+     terms whose parts are one and whose nodes differ only in a hole or a
+     site: two holes whose makers said the same of them, or two sites made
+     at the same place (`SiteMade`), in 10,100 mentions, 9,155 holes and
+     108 sorts. Reading more of what a hole's maker said (the depth and
+     member of its scope, its type hole, the hole of what it gives) parts
+     136 of them. The rest are distinct cells described alike, which
+     `order.rs` takes as one node in one place, one once either is
+     decided: by the principle that what is equal by its shape is the
+     same object, they would be one hole, which asks the engine to name a
+     hole by what its maker says it is (Machine.v `hole_of`), not yet
+     decided.
    - *What it keeps of the order of the text:* choices, faults and stuck
      spaces stand in the order of the nodes their runs are about. A rule
      that walks several nodes in one run (a body's statements, a call's
@@ -2477,14 +2496,83 @@ search catch it.
 
 13. **What a rule can read of the order, and the type that forbids it.**
     Most severe first.
-    - **A hole read as told.** `final_value` of a hole gives the value
-      at the root of its bindings, the first told. The core writes terms
-      from it: the number's type (`forms/roles.rs`), `operators.rs`,
-      `holes.rs`, `unify.rs` (`type_told`, `pruned`), `block.rs`
-      (`reading_through`), the checker's `holes.rs`. Two values that
-      convert have one weak head, not one form. *Frozen terms.* *Type:*
-      a hole's `final_value` gives a value read only at its weak head;
-      its form comes from `settled_value`.
+    - **A hole read as told.** *Frozen terms.* The value that leads a
+      hole's class is the one told first, and two values of a class
+      convert: they have one weak head and need not have one form. Built:
+      - *The type.* `final_value` and `at_least` read a block's fact alone
+        (`Owned`). A hole is read by what its reader is: `settled_value`,
+        `every_value`, or `lead`, which gives the lead only as a type the
+        language declares a lead (`Leads`). The checker's `Lead` gives the
+        rules no form: its solution is read by the checker's reader, at
+        the weak head (`Reader::hole_opened`, `kind_opened`). A term's
+        form comes from the solution a hole is settled at, from what a
+        rule fills itself, and from the values the engine hands an
+        equation or a read of every value. A `final_value` of a hole, or
+        a `lead` read as a solution, does not compile, but by a value
+        forged from a word (below).
+      - *What it moved.* The number writes its type as its type hole's
+        mention, read through where its member freezes (`roles.rs`); every
+        read through is the settled one (`block.rs`, `settled_through`);
+        the trial of what a branch taught waits on a hole's lead and reads
+        no form (`unify.rs`). The whole measure against 8635ea9f: 0
+        differences between orders, and seven definitions that write a
+        number at a type that is no number (`Content(T)`, in
+        `tokens/building.lus`, `memory/fields.lus`, `memory/reads.lus`,
+        `constants/key_at_erased_call.lus`) refused at the number, where
+        reading the told type through had waited for ever on a hole the
+        type does not need, counted apart; the library 0.2% more
+        instructions.
+      - *Two readers outside the checker take a lead's form, each by its
+        name.* `Lead::decided`: the term a hole's rule writes, where its
+        rule alone tells it (`holes.rs`, `decided_solution`, for the
+        question of a node's hole and an operator's part); its class holds
+        that one value, so the lead is what it is settled at. That holds
+        by the unifier, which never solves, prunes or binds such a hole
+        (`Stands::decided_by_its_rule`, read in four places of `unify.rs`
+        and `rename.rs`). A type would hold it only where the engine knew
+        which holes their maker decides and refused a second value in
+        their class: a change of Machine.v, not made. `Lead::told_first`:
+        the unifier's copy (the type of a solved hole with a spine,
+        `type_told`, and of a pruned hole, `pruned`), and the tests that
+        run in one order.
+      - *Three readers inside the checker take a lead's form:*
+        `holes_told` waits on the holes the lead reaches; `form_through`
+        reads the form of a part (termination, below: the form of a term
+        still being written); `named` reads the variables a value names
+        through its holes (`world.rs`). Each follows the value told first.
+      - *What the type does not reach: a value read through a lead.* The
+        reader opens a told hole to its lead's value, which is right at
+        the weak head; a walk that then writes the value it opened writes
+        the lead's form. The renamer does so where it goes on through a
+        told hole (`rename.rs`, `opened_hole`): the copy, at the level of
+        values. A value carries no mark of the holes it was read through,
+        so no type forbids it yet (the next two entries).
+      - *What the unifier's copy needs to come out.* The class read as
+        built (`every_value`, a copy of the run for each value) reads the
+        value each copy is handed, in place of `told_first` and
+        `opened_hole`, and no reader of a term now reads a class's first
+        value: every term frozen reads the settled one. What is left is
+        what a copy tells: a solution written from the value it was handed
+        joins the told hole's class to each other class it reaches, one
+        value for each value of the class, each another form of one value,
+        and their readers run again for each (the library at 1.9 GB). The
+        structure that tells nothing of a form goes on through a told hole
+        by its weak head alone, which every value of its class shares:
+        the hole is told its head over new holes of its scope, one for
+        each part (Huet's imitation, entailed here, as the hole is told: a
+        step every later filling keeps); the engine's equation of that
+        value with each value the class holds takes each apart into the
+        new holes (`Equate`, once for each pair, as now); and the pair goes
+        on as it stands, the told hole read as its head, so another hole
+        is solved by a mention of a new hole, never by a copy. Each new
+        hole is settled at the least of the parts its equations hold, the
+        same in every order. Its cost is a hole for each part of a head
+        gone on through, where a copy of the run for each value costs the
+        rest of the run again. A head that is a variable or a stuck
+        elimination is imitated the same way; one that cannot be written
+        with new holes for its parts (a `match`, a closure read folded)
+        waits, as a form not written does now. Not built: it is the
+        unifier's, and wants the measure of what it moves.
     - **`identical` and `==` on a value not read through.**
       `Identity` is given to every `Eq + Hash`, and `#[derive(Identity)]`
       writes `PartialEq`, so `Sides`, `Expected`, `Node` and `TypedNode`
@@ -2553,7 +2641,10 @@ search catch it.
       (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
       `ask_on`, `Uses`) serve the kernel of today alone; they go with it
       at step 8.5. Until then the structure test holds that only
-      `luminus_kernel` calls them, so nothing new comes to rest on them.
+      `luminus_kernel` calls them, so nothing new comes to rest on them
+      (`only_the_old_kernel_calls_the_verbs_of_scope`): no other file
+      takes one from `luminus_rules` or writes its verb by hand, but the
+      engine's and the crate that declares them. Built.
 
 #### D. The memory
 
@@ -2914,12 +3005,31 @@ hole that write a proof term, not a certificate.
   within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
   where the reading of the arithmetic, which opens a step at a time and
   reads a value once, reads it at once. The closure no longer asks it.
-- **Found: the block in work states nothing it reads.** The frame's
-  block has no rules (`Block::rules`), so the checker's world in the core
-  reads no fraction type, no view, no reader of the number of a fixed
-  integer and no rule of computation (`luminus_checker`, `computation.rs`,
-  `Rules::read`). Of the 85, the 23 of fraction laws, views and rules
-  wait on it.
+- **What the block in work reads in a role is said by its names**
+  (`luminus_checker`, `World::stated`, `Statings`; `luminus_elaboration`,
+  `stated.rs`). Every reader of a role the block states (`Known::stating`:
+  a fraction type and its laws, a view, the reader of the number of a
+  fixed integer, `from_bits`, a word of `rep`, packing, the instance of a
+  judgment at a former) asks `World::stated`: the block's own statement,
+  else what the elaborator's names give (`Names::stated_member`), kept
+  with the mention written. The block frozen states each mention read
+  (`measure.rs`, `freeze`), so the checker of the frozen block reads what
+  the block in work read. A role read is read by a question of the try,
+  a pure function of the names, so the set read is the same in every
+  order; it is read whole once every rule has ended
+  (`Filled::entries_once_ended`), as a fact is read whole at the end.
+  - The rules of computation in force are not stated yet (`rules.on`):
+    `tests/computation/conditional.lus` and `lists.lus` wait on them.
+  - `layout` is not stated yet: read, it refuses a binder with no layout
+    (LUS6002) as `Copied`, asked at the block's end under no node, so the
+    fault has no place (`tests/memory/no_layout.lus`). It waits on the
+    faults placing such a refusal at the binder.
+  - Found: `mark_two` (`tests/traits/judgments.lus`), now decided as a
+    judgment read off a type with the instance stated, is then required
+    to be the instance the table gives (stage 4), and the two values of
+    `Objective(Mark(2))` part (Mismatch): the walk's term and the
+    instance are two values of a judgment, which no proof irrelevance
+    makes one.
 - **Found: the core's default branch states no exclusion.** The
   decision tree writes the default branch with no hypothesis
   (`forms/matches.rs`, `written_up`), where the language gives it, for

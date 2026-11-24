@@ -343,10 +343,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             // with a cell given through `pack`.
             let packing = move |packs| {
                 self.world
-                    .rules
-                    .as_ref()
-                    .ok()
-                    .and_then(|rules| rules.stated(Stating::Packing { packs }, Some(unaligned)))
+                    .stated(Stating::Packing { packs }, Some(unaligned))
             };
             let (reader, parameters, read) = match value {
                 None => (fresh_reader, fresh_parameters, fresh),

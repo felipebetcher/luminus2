@@ -30,12 +30,12 @@
 //! Time: O(the facts) comparisons at each part, past the walk. Space:
 //! the answer, a word.
 
-use luminus_terms::{AtDeclared, Class, Form, Judgment, Known, Read, Target, Term};
+use luminus_terms::{AtDeclared, Class, Judgment};
 
 use super::{Next, Property, Shape, Then, Walk};
 use crate::convert::Comparison;
 use crate::propositions::judgment_goal;
-use crate::values::{Environment, Global, Instance, Node, Source, Value, Values as ValueList};
+use crate::values::{Global, Instance, Node, Value, Values as ValueList};
 use crate::world::Wrong;
 use luminus_rules::{FrozenArray, waits};
 
@@ -247,57 +247,16 @@ impl Walk<'_, '_> {
     }
 
     /// The type of the instance of `judgment` at the declared former
-    /// `former` that the block in work states it read, where it states
-    /// one: the mention of a member stated `Known::Instance` of that
-    /// judgment at that former.
+    /// `former` that the block in work reads (`World::stated`): the member
+    /// stated `Known::Instance` of that judgment at that former.
     #[waits]
     fn instance_type(self, judgment: Judgment, former: Global) -> Result<Option<Value>, Wrong> {
-        let block = self.world.block;
-        let rules = block.rules();
-        for at in 0..rules.len() {
-            let mention = rules[at];
-            if !self.states_instance(mention, judgment, former) {
-                continue;
-            }
-            let value = self
-                .reader
-                .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, mention)
-                .await?;
-            let Some((global, instance, true)) = self
-                .reader
-                .applied(value)
-                .map(|(global, instance, arguments)| (global, instance, arguments.is_empty()))
-            else {
-                return Err(Wrong::Malformed);
-            };
-            return self.reader.declared_type(global, instance).await.map(Some);
-        }
-        Ok(None)
-    }
-
-    /// Whether `mention`, a rule of the block in work, mentions a member
-    /// stated `Known::Instance` of `judgment` at the declared former
-    /// `former`.
-    fn states_instance(&self, mention: Term, judgment: Judgment, former: Global) -> bool {
-        let block = self.world.block;
-        let former_block = self.world.source(former.source).members();
-        let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
-            return false;
-        };
-        let (lemma, member) = block.imported(import);
-        let Some(Known::Instance {
-            judgment: stated,
-            former: target,
-        }) = lemma.known(member)
+        let Some((global, instance)) = self
+            .world
+            .stated(luminus_terms::Stating::Instance(judgment), Some(former))
         else {
-            return false;
+            return Ok(None);
         };
-        let (of, named) = match target {
-            Target::Own(named) => (lemma, named),
-            Target::Imported(import) => lemma.imported(import),
-        };
-        stated == judgment
-            && named == former.member
-            && former_block.is(crate::sources::Frozen::of(of))
+        self.reader.declared_type(global, instance).await.map(Some)
     }
 }

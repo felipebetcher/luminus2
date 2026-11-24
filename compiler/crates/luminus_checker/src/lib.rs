@@ -109,7 +109,7 @@ pub use crate::features::typing::{
     value_at,
 };
 pub use crate::features::uses::Uses;
-pub use crate::holes::{Holes, Scope, Solution, Solved};
+pub use crate::holes::{Holes, Lead, Scope, Solution, Solved};
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
@@ -122,7 +122,7 @@ pub use crate::values::{
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{
-    Asked, Clock, Context, EntriesWrong, Fault, Standing, TokenPlace, Typed, World, Wrong,
+    Asked, Clock, Context, EntriesWrong, Fault, Standing, Statings, TokenPlace, Typed, World, Wrong,
 };
 pub use luminus_terms::GrowingTerms;
 

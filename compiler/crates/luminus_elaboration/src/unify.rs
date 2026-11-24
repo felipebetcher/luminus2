@@ -70,11 +70,13 @@
 //! holes, which a filling of any of them ends; each prune O(the variables kept, each an inversion and
 //! a rename of its type).
 
-use luminus_checker::{Comparison, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid};
+use luminus_checker::{
+    Comparison, Lead, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid,
+};
 use luminus_rules::{
-    Absence, Acting, Action, Array, Cell, Equation, FactRef, ReadsAbsence, Refusal, Shape,
-    Value as RuleValue, ValueId, any_filled, as_they_are, attempt, fill, final_value, indices,
-    post, region, waits,
+    Absence, Acting, Action, Array, Cell, Equation, ReadsAbsence, Refusal, Shape,
+    Value as RuleValue, ValueId, any_filled, as_they_are, attempt, fill, indices, lead, post,
+    region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
@@ -128,15 +130,6 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
             Solved::of(second),
             crate::order::Ordered { world, described },
         )
-    }
-    /// The order of runs (`runs.rs`).
-    fn order_of_runs(
-        first: luminus_rules::ActionOnView<'_>,
-        second: luminus_rules::ActionOnView<'_>,
-        world: &Elaborating<'b>,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Ordering {
-        crate::runs::runs(first, second, crate::order::Ordered { world, described })
     }
 }
 
@@ -327,7 +320,9 @@ fn unified<'w, 'b>(
             Unification::Waits(holes) if taught => {
                 for index in indices(0..holes.read(checker).len()) {
                     let waits_on = holes.read(checker)[index];
-                    final_value::<Solved>(FactRef::Made(waits_on)).await;
+                    if let Some(hole) = waits_on.hole() {
+                        lead::<Lead>(hole).await;
+                    }
                     told = told.with(waits_on, checker);
                 }
             }
@@ -510,7 +505,8 @@ fn placed(flexible: Option<(Cell, Hole)>, refused: Refusal, world: &Elaborating<
     }
 }
 
-/// The type a hole is told, read with `Final`: a term at its scope.
+/// The type a hole is told first, a term at its scope: the unifier's copy
+/// (`Lead::told_first`).
 #[waits]
 fn type_told<'w, 'b>(
     (question, type_): (Unify, Option<Cell>),
@@ -521,8 +517,10 @@ fn type_told<'w, 'b>(
     let Some(type_) = type_ else {
         return Err(malformed());
     };
-    let solved = final_value::<Solved>(FactRef::Made(type_)).await;
-    match checker.solution(solved) {
+    let Some(type_) = type_.hole() else {
+        return Err(malformed());
+    };
+    match lead::<Lead>(type_).await.told_first(checker) {
         Solution::Scoped(term, _) => Ok(term),
         _ => Err(malformed()),
     }
@@ -598,11 +596,14 @@ fn pruned<'w, 'b>(
     if entry.stands.decided_by_its_rule() {
         return Ok(None);
     }
-    // The pruned hole's type, as told.
+    // The pruned hole's type, as told first: the unifier's copy.
     let type_ = match entry.type_ {
-        Some(type_) => match checker.solution(final_value::<Solved>(FactRef::Made(type_)).await) {
-            Solution::Scoped(term, _) => Some(term),
-            _ => return Err(malformed()),
+        Some(type_) => match type_.hole() {
+            Some(type_) => match lead::<Lead>(type_).await.told_first(checker) {
+                Solution::Scoped(term, _) => Some(term),
+                _ => return Err(malformed()),
+            },
+            None => return Err(malformed()),
         },
         None => None,
     };

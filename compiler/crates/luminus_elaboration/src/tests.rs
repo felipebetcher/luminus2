@@ -8,9 +8,9 @@ use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, Wrong, va
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Cell, Fact, FactRef, Feature, Join, Order, Question, Refusal, Rules,
-    Value as RuleValue, ValueId, asked, attempt, fill, final_value, owned, post, require,
-    settled_value, tells, waits,
+    Acting, Action, Cell, Fact, Feature, Join, Order, Question, Refusal, Rules, Value as RuleValue,
+    ValueId, asked, attempt, fill, final_value, lead, owned, post, require, settled_value, tells,
+    waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -46,7 +46,7 @@ struct Testing;
 impl Feature for Testing {}
 
 /// What each test of unification does, as the try of a block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 enum Scenario {
     /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
     Pattern,
@@ -150,6 +150,26 @@ impl RuleValue for Played {
 }
 
 impl Action for Played {}
+
+/// Two scenarios played by the scenario.
+impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
+    fn place(
+        self,
+        _: &[luminus_rules::ViewBinding],
+        _: &Elaborating<'b>,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        None
+    }
+    fn order(
+        (first, _): (Self, &[luminus_rules::ViewBinding]),
+        (second, _): (Self, &[luminus_rules::ViewBinding]),
+        _: &Elaborating<'b>,
+        _: &dyn Fn(Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        first.0.cmp(&second.0)
+    }
+}
 
 /// That the scenario played ended: a block's fact, told once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -291,11 +311,12 @@ fn same<'w, 'b>(
     Ok(())
 }
 
-/// What `hole` is told, at the end of its bindings.
+/// What `hole` is told first, at the end of its bindings: a test runs in
+/// one order.
 #[waits]
 fn told<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Solution, Refusal> {
-    let solved: Solved = final_value(FactRef::Made(hole)).await;
-    Ok(world.world().solution(solved))
+    let lead: luminus_checker::Lead = lead(hole.hole().expect("a hole")).await;
+    Ok(lead.told_first(world.world()))
 }
 
 /// The hole `hole`'s solution `(?d[x0], x0)` names.

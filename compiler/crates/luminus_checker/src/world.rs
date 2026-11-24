@@ -19,7 +19,8 @@ use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Usage, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Head, Node, Refinements, Spine, Store, Value,
+    Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Spine, Store,
+    Value,
 };
 
 /// A site of a kind nobody wrote: the function type it is the kind of, at
@@ -139,6 +140,31 @@ pub struct World<'b> {
     /// filled where the elaborator writes the type, before the site is in
     /// any term.
     pub kind_sites: Filled<luminus_rules::Cell, KindSite>,
+    /// Who says what the block in work reads in a role where its block
+    /// states none: the elaborator, from its names (`Statings`); none for
+    /// a block whose terms are all written, which states all it reads.
+    statings: Option<&'b (dyn Statings + Sync + luminus_rules::HoldsNoRegion)>,
+    /// What `statings` said of each role read, the member and the mention
+    /// it wrote: the block frozen states each (`stated_mentions`).
+    stated_reads: Filled<RoleRead, Option<(Global, Instance, Term)>>,
+}
+
+/// A role read: its kind, and the member it is of.
+type RoleRead = (luminus_terms::Stating, Option<Global>);
+
+/// Who says what a block in work reads in a role (`Known::stating`), where
+/// its block states none: a pure function of the names, so a role read is
+/// the same in every order. It writes the mention of the member into the
+/// store that grows, where the block frozen states it (`Block::rules`).
+pub trait Statings: Shareable + luminus_rules::HoldsNoRegion {
+    /// The mention of the member read in the role `stating` of `named`,
+    /// a member of `block`; none where the names give none.
+    fn stated(
+        &self,
+        stating: luminus_terms::Stating,
+        named: Option<(&std::sync::Arc<Block>, Member)>,
+        written: &luminus_terms::GrowingTerms<luminus_rules::Cell>,
+    ) -> Option<Term>;
 }
 
 // The rules share the world by `&`, so all it holds is `Shareable`: what
@@ -189,6 +215,86 @@ impl<'b> World<'b> {
     /// `ElaborateBlock`.
     pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
         World::made(block, order, Role::Elaborates)
+    }
+
+    /// `in_work`, with `statings` saying what the block reads in a role.
+    pub fn in_work_stating(
+        block: &'b Block,
+        order: luminus_rules::Order,
+        statings: &'b (dyn Statings + Sync + luminus_rules::HoldsNoRegion),
+    ) -> World<'b> {
+        let mut world = World::made(block, order, Role::Elaborates);
+        world.statings = Some(statings);
+        world
+    }
+
+    /// The member the block in work reads in the role `stating` of
+    /// `named`, under its instance: the one its block states, else the one
+    /// its `Statings` say, kept with the mention written. None where
+    /// neither gives one. O(1) expected, and a lookup of the names once
+    /// for each role read.
+    pub(crate) fn stated(
+        &self,
+        stating: luminus_terms::Stating,
+        named: Option<Global>,
+    ) -> Option<(Global, Instance)> {
+        if let Some(found) = self
+            .rules
+            .as_ref()
+            .ok()
+            .and_then(|rules| rules.stated(stating, named))
+        {
+            return Some(found);
+        }
+        let statings = self.statings?;
+        let key = (stating, named);
+        if let Some(read) = self.stated_reads.get(&key) {
+            return read.map(|(global, instance, _)| (global, instance));
+        }
+        let block = match named {
+            Some(named) => Some((self.imported_block(named.source)?, named.member)),
+            None => None,
+        };
+        let read = statings
+            .stated(stating, block, &self.store.written)
+            .and_then(|mention| {
+                let Form::Mention(target, site) = self.store.written.form(mention) else {
+                    return None;
+                };
+                let reader = crate::evaluate::Reader {
+                    world: self,
+                    region: (),
+                    clock: Clock::FINISHED,
+                    refinements: crate::values::Refinements::NONE,
+                    context: Context::EMPTY,
+                    depth: 0,
+                    reading: crate::evaluate::Reading::Opened,
+                };
+                let (global, instance) =
+                    reader.global(crate::values::Source::Written, Instance::OWN, target, site);
+                Some((global, instance, mention))
+            });
+        self.stated_reads.fill(key, read);
+        read.map(|(global, instance, _)| (global, instance))
+    }
+
+    /// The mention of each member the block in work read in a role its
+    /// `Statings` said, in the order of the roles: what the block frozen
+    /// states it reads. Read once every rule has ended, when the set is
+    /// whole: each role read is read by a question of the try, the same in
+    /// every order.
+    pub fn stated_mentions(&self) -> Vec<Term> {
+        let mut read: Vec<(String, Term)> = self
+            .stated_reads
+            .entries_once_ended()
+            .into_iter()
+            .filter_map(|((stating, named), found)| {
+                let (_, _, mention) = found?;
+                Some((format!("{stating:?} {named:?}"), mention))
+            })
+            .collect();
+        read.sort_by(|left, right| left.0.cmp(&right.0));
+        read.into_iter().map(|(_, mention)| mention).collect()
     }
 
     /// The world of a block, its try for `role`: what it reads as it is
@@ -244,6 +350,8 @@ impl<'b> World<'b> {
             rows: crate::equality::Rows::default(),
             known_rows: crate::features::known::Rows::new(),
             kind_sites: Filled::new(),
+            statings: None,
+            stated_reads: Filled::new(),
         };
         world.rules = Rules::read(&world);
         world
@@ -251,7 +359,7 @@ impl<'b> World<'b> {
 
     /// The fact of the block's levels, which its rules tell and its try
     /// reads whole: the block's question's.
-    pub(crate) fn levels_fact(&self) -> luminus_rules::FactRef {
+    pub(crate) fn levels_fact(&self) -> luminus_rules::Owned {
         use crate::features::block::{ElaborateBlock, levels_told};
         match self.elaborating() {
             true => levels_told(ElaborateBlock(self.order)),
@@ -1365,12 +1473,12 @@ impl World<'_> {
                 break;
             };
             next += 1;
-            let solved = crate::holes::Solved::of(
+            let lead = crate::holes::Lead::of(
                 world
                     .reply(region, crate::waiting::Wanted::Hole(cell))
                     .await?,
             );
-            let crate::holes::Solution::Scoped(term, _) = world.solution(solved) else {
+            let crate::holes::Solution::Scoped(term, _) = lead.solution(world) else {
                 return Err(Wrong::Malformed);
             };
             // What the solution mentions of the scope, and each hole it

@@ -246,15 +246,6 @@ pub enum Shape {
     Rigid(crate::ValueId),
 }
 
-/// How a language takes apart an equation of two values of holes, in a
-/// language whose rules share `W` (Machine.v, "the holes"): an action on
-/// two values, whose function tells the equations of their parts and
-/// refuses where two heads are apart. The engine binds a hole once in each
-/// layer and never unifies: where a tell meets two values that are not
-/// one value, it posts this action in the teller's space, as an action is
-/// posted, and a refusal fails the attempt that space is in. A language
-/// that declares none reads every value as a head of its own, so two
-/// values that are not one conflict.
 /// A run as the language orders it: the action, and the view it is posted
 /// on, each variable it names with its kind, its value and what is known
 /// of it.
@@ -272,6 +263,47 @@ pub struct ViewBinding {
     pub known: Option<crate::ValueId>,
 }
 
+/// How the runs of an action are ordered among every run of a language
+/// whose rules share `W`, by what each holds and never by when it was
+/// made: the place in the source a run stands at first, compared across
+/// every kind of action; then the kind, by where the language first lists
+/// it; then, two runs of one kind, `order`. A run stands at the place its
+/// value is given, whoever posted it, and this order places it among the
+/// others: which choice is taken first, which stuck space is refused
+/// first, and which task an attempt in the order of the source takes.
+/// Every action a language performs states it, so no kind is left without
+/// an order, and two runs of two kinds never stand at one place.
+pub trait OrderOfRuns<W: ?Sized>: Action {
+    /// The place in the source the run of `self`, on `view`, stands at, a
+    /// number in the order of the text; none where it names none, after
+    /// every one that does.
+    fn place(
+        self,
+        view: &[ViewBinding],
+        world: &W,
+        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+    ) -> Option<u64>;
+    /// Two runs of the kind, each on the view it is posted on, by what they
+    /// hold. It is total: two runs it finds `Equal` are written alike once
+    /// their holes are read through, a hole read by what its maker said it
+    /// is (`described`).
+    fn order(
+        first: (Self, &[ViewBinding]),
+        second: (Self, &[ViewBinding]),
+        world: &W,
+        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
+    ) -> std::cmp::Ordering;
+}
+
+/// How a language takes apart an equation of two values of holes, in a
+/// language whose rules share `W` (Machine.v, "the holes"): an action on
+/// two values, whose function tells the equations of their parts and
+/// refuses where two heads are apart. The engine binds a hole once in each
+/// layer and never unifies: where a tell meets two values that are not
+/// one value, it posts this action in the teller's space, as an action is
+/// posted, and a refusal fails the attempt that space is in. A language
+/// that declares none reads every value as a head of its own, so two
+/// values that are not one conflict.
 pub trait Equation<W: ?Sized>: Action {
     /// The action `first = second`, the two in the language's order
     /// (`order`), so the pair met either way is one action. It names no
@@ -294,21 +326,6 @@ pub trait Equation<W: ?Sized>: Action {
     fn order(
         first: crate::ValueId,
         second: crate::ValueId,
-        world: &W,
-        described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
-    ) -> std::cmp::Ordering;
-    /// The language's order of runs, by what each holds and never by when
-    /// it was made, the place in the source first: of two runs of actions,
-    /// or of equations (`equating`), each on the view it is posted on. A
-    /// run stands at the place its value is given, whoever posted it, and
-    /// this order places it among the others: which choice is taken first,
-    /// which stuck space is refused first, and which task an attempt in the
-    /// order of the source takes. It is total: two runs it finds `Equal` are
-    /// written alike once their holes are read through, a hole read as
-    /// `order` reads it.
-    fn order_of_runs(
-        first: ActionOnView<'_>,
-        second: ActionOnView<'_>,
         world: &W,
         described: &dyn Fn(crate::values::Cell) -> Option<crate::ValueId>,
     ) -> std::cmp::Ordering;

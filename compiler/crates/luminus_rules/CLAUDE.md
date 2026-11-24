@@ -13,12 +13,15 @@ What a feature is written against, and all it sees of the engine:
   `REQUIRED`, never asked), a function of what it reads, whose answer the
   memory keeps; `Action` (its stage: the first propagates, a later one is
   a choice), an effect, posted and run once in each space, which keeps no
-  answer; `Equation` (the action that takes apart two values of holes,
-  which the engine posts where they meet at a hole, what a value's shape
-  is, the value of a hole, the order of values by what they hold, which
-  decides the value a hole is settled at, and the order of runs by what
-  their actions hold, the place in the source first, which places every
-  run of an action or an equation among the others: a language declares
+  answer; `OrderOfRuns` (how the runs of an action are ordered among
+  every run of the language, by what each holds: the place in the source
+  a run stands at, then the kind, by where the language first lists it,
+  then two of the kind by what they hold; every function that performs
+  an action needs its kind to state it, so the compiler refuses a kind
+  with no order); `Equation` (the action that takes apart two values of
+  holes, which the engine posts where they meet at a hole, what a value's
+  shape is, the value of a hole, and the order of values by what they
+  hold, which decides the value a hole is settled at: a language declares
   one with `equation`)
   and `Fact` (what it holds, and where it is read
   whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
@@ -34,8 +37,11 @@ What a feature is written against, and all it sees of the engine:
   (which of several holes lead to a value now, read in one step, for the
   unifier alone, which tells only what every later filling keeps), `hole` (made with what its maker
   says it is, its description, which `description` reads, and which
-  lives and dies with the hole), `at_least`, `final_value`,
-  `settled_value` (the value a hole is settled at, the same in every
+  lives and dies with the hole), `at_least` and `final_value` (the reads
+  of a block's fact), `lead` (the value that leads a hole's class, the
+  first told, which follows the order: read only as a type the language
+  declares a lead, `Leads`, which gives no form, so no term is written
+  from it), `settled_value` (the value a hole is settled at, the same in every
   order, or none where nothing is left to give it one: it takes what
   acts; it, `as_they_are` and `any_filled` name a `Hole`, a cell that is
   one, so none waits on a name), `every_value` (runs a body once for
