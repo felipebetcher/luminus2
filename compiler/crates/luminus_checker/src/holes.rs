@@ -289,6 +289,48 @@ impl World<'_> {
         *self.scopes.get(scope.0)
     }
 
+    /// Two scopes by what they hold, never by when they were made: the
+    /// depth, the member, the clock, then the refinements and the context,
+    /// each a list read from the innermost out, by its levels and what each
+    /// variable is to the analyses. The values a refinement or a variable's
+    /// type holds are not read: two scopes that differ only there are equal
+    /// here. O(the two lists, up to their first difference).
+    pub fn scope_order(&self, first: Scope, second: Scope) -> std::cmp::Ordering {
+        if first == second {
+            return std::cmp::Ordering::Equal;
+        }
+        let ((one, one_member), (other, other_member)) =
+            (self.scope_parts(first), self.scope_parts(second));
+        let refinements = |mut at: crate::values::Refinements| {
+            let mut levels = Vec::new();
+            while let Some(handle) = at.0 {
+                let node = self.store.refinements.get(handle);
+                levels.push(node.level);
+                at = node.rest;
+            }
+            levels
+        };
+        let context = |mut at: crate::world::Context| {
+            let mut variables = Vec::new();
+            while let Some(node) = self.context(at) {
+                variables.push((
+                    node.variable.bound,
+                    node.variable.acts,
+                    node.mark,
+                    node.undecided,
+                ));
+                at = node.parent;
+            }
+            variables
+        };
+        one.depth
+            .cmp(&other.depth)
+            .then(one_member.cmp(&other_member))
+            .then(one.clock.cmp(&other.clock))
+            .then_with(|| refinements(one.refinements).cmp(&refinements(other.refinements)))
+            .then_with(|| context(one.context).cmp(&context(other.context)))
+    }
+
     /// The question of `term`, a term of the store that grows, where a hole
     /// of `scope` is read: as a type, where nothing is counted.
     pub fn asked_at(&self, scope: Scope, term: Term) -> Asked {

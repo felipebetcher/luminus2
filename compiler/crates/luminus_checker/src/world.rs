@@ -745,7 +745,7 @@ pub struct Variable {
 /// Constants and keys): rule 6 reads which are variables of the program
 /// (`features/actions.rs`), and what the checker computes reads which are
 /// constants (`features/constants.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub enum Bound {
     /// A variable of the program: a parameter, or a name a binding or a
     /// pattern binds whose value mentions one or is a new value.
@@ -828,7 +828,7 @@ pub struct ContextNode {
 /// attempts told (`features/actions.rs`): an attempt reads at a clock
 /// before them (`Clock::before_actions`), where each member of the block
 /// reads as no action.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Clock {
     declared: u32,
     position: u32,
