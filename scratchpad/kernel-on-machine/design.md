@@ -1872,9 +1872,16 @@ mechanism of 8.4, `forms/joins.rs`).
     body let `nested` reach it. `rename` renamed a call as it stands, its
     arguments first; where a variable escaped it opened the call and
     renamed the opened value, whose arguments are the same values: each
-    level of `Next` doubled the walk. Each value is now renamed once in a
-    walk (`Renamings`): thirty `Next` take 11477 steps and 67 MB, four 2897
-    steps and 64 MB.
+    level of `Next` doubled the walk. What a walk finds it cannot write,
+    an escape or the solved hole met again, is now kept, once for each
+    value (`Renamings`): thirty `Next` take 11486 steps and 67 MB, four 2906
+    steps and 62 MB. It is kept in the state of the run, which a copy a
+    trial sets aside takes with it, and it is only what no later telling
+    and no place in the walk changes: kept in the world, or keeping what a
+    value is written as, it changed the verdict of the prelude's
+    `negative_product_distributes_over_difference`, since a told hole is
+    read through at the head of a side and the decided holes' walks wait
+    on each hole they meet.
 
 ### Nothing reads what is not known yet
 

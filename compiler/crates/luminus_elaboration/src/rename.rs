@@ -263,18 +263,24 @@ const SORT: &str = "a sort at a level no site writes";
 /// where a mention on the way writes no site.
 const MENTION: &str = "a mention under a mention that writes no site";
 
-/// What each value was written as in one walk of the renamer, by the
-/// walk, the value and how many binders inside the solution it was met
-/// under. A value is renamed as it stands, and where that fails, opened
-/// and renamed again: the opened value holds the values it held, so
-/// without this each level of a value renames all below it twice, 2^k
-/// renamings for k levels. In a walk the inversion and the reader are one,
-/// so what a value is written as is a function of the key, and the memory
-/// changes no answer.
+/// What the renamer found it cannot write in one walk, by the walk, the
+/// value and how many binders inside the solution it was met under. A
+/// value is renamed as it stands, and where a variable escapes, opened and
+/// renamed again: the opened value holds the values it held, so without
+/// this each level of a value renames all below it twice, 2^k renamings
+/// for k levels. A value that escapes, or holds the hole solved, once its
+/// head is unfolded where it can be, does so wherever it stands in the
+/// walk and whatever is told after: no hole blocked it. So only that is
+/// kept, and in the state of the run (`luminus_checker`, `Renaming`),
+/// which a copy of a paused run takes with it: a trial reads more told
+/// holes than the copy set aside for it, which goes on where the trial
+/// fails. The memory changes no answer.
 #[derive(Default)]
 pub(crate) struct Renamings {
-    written: luminus_structures::Filled<RenamingKey, luminus_structures::Handle<Renamed>>,
-    /// What each was written as, which `written` names.
+    /// Each value met in a walk: the walk, the value and the binders inside
+    /// the solution it stands under, by their ids.
+    keys: Interned<(luminus_rules::ValueId, luminus_rules::ValueId, u32)>,
+    /// What each was written as, which the run's state names.
     results: luminus_structures::Arena<Renamed>,
     /// One for each walk begun: its handle names the walk.
     walks: luminus_structures::Arena<()>,
@@ -282,15 +288,6 @@ pub(crate) struct Renamings {
 
 /// A walk of the renamer: one renaming, by one reader, of one inversion.
 type Walk = luminus_structures::Handle<()>;
-
-/// A value met in a walk: the walk, the value and the binders inside the
-/// solution it stands under.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
-struct RenamingKey {
-    walk: Walk,
-    value: Value,
-    inner: u32,
-}
 
 impl Renamings {
     /// A walk begun, named new.
@@ -453,19 +450,25 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// only where nothing unfolding drops it.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
-        let key = RenamingKey {
-            walk: inversion.walk,
-            value,
-            inner,
-        };
-        if let Some(renamed) = self.renamings.written.get(&key) {
+        use luminus_rules::Value as _;
+        let key = self
+            .renamings
+            .keys
+            .intern((inversion.walk.id(), value.id(), inner))
+            .id();
+        if let Some(renamed) = self.world.renaming_kept(self.region, key) {
+            let renamed: luminus_structures::Handle<Renamed> =
+                luminus_structures::Handle::of(renamed);
             return Ok(*self.renamings.results.get(renamed));
         }
         let renamed = self.renamed_once(value, inversion, inner).await?;
-        // A run taken up twice, as a trial copies it, computes it twice.
-        if self.renamings.written.get(&key).is_none() {
+        // Only what neither where the value stands nor a later telling
+        // changes is kept: a value that cannot be written at all. What is
+        // written, a wait and a prune follow where the value stands (a hole
+        // told is read through at the head of a side) and what is told.
+        if matches!(renamed, Err(Unrenamed::Escapes | Unrenamed::Occurs)) {
             let kept = self.renamings.results.push(renamed);
-            self.renamings.written.fill(key, kept);
+            self.world.renaming_keep(self.region, key, kept.id());
         }
         Ok(renamed)
     }

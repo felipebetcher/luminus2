@@ -118,7 +118,7 @@ pub use crate::values::{
     Closure, Elimination, Environment, Expected, FunctionKind, Global, Head, Instance, Node,
     ReadUnder, Refinements, Source, Spine, Store, Value, Values,
 };
-pub use crate::waiting::{for_words, passed};
+pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{
     Asked, Clock, Context, EntriesWrong, Fault, Standing, TokenPlace, Typed, World, Wrong,
 };
