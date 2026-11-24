@@ -320,6 +320,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells
                 match reading {
                     Reading::Value => key.push(0),
                     Reading::Result(first) => key.extend([7, first]),
+                    Reading::NoValue => key.push(8),
                     Reading::Signature => key.push(1),
                     Reading::Inferred => key.push(2),
                     Reading::Subject => key.push(3),

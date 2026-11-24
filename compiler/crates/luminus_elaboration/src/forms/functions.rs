@@ -533,24 +533,30 @@ fn signature<'w, 'b>(
         result,
         ..
     } = function_of(at, function, world)?;
-    let Some(result) = result else {
-        return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
-    };
+    let result_written = result.is_some();
     let first = world.locals(at.locals).len() as u32;
     let (binders, scope, locals) =
         binders((at, acting), nodes, (at.scope, at.locals), world).await?;
-    let (_, result) = part(
-        (at, acting),
-        (result, Reading::Result(first)),
-        (scope, locals, TypeOfHole::None),
-        world,
-    )
-    .await?;
+    let result = match result {
+        Some(result) => {
+            part(
+                (at, acting),
+                (result, Reading::Result(first)),
+                (scope, locals, TypeOfHole::None),
+                world,
+            )
+            .await?
+            .1
+        }
+        None => unit_written(at, world)?,
+    };
     // A kind nobody wrote is a site of the block: a name, which no attempt
-    // decides, asked of the block (`KindAt`).
-    let kind = match marked {
-        Some(kind) => Kinded::Is(kind),
-        None => Kinded::Waits(luminus_rules::symbol().await),
+    // decides, asked of the block (`KindAt`). A function with no value,
+    // where nothing is expected of it, runs.
+    let kind = match (marked, result_written) {
+        (Some(kind), _) => Kinded::Is(kind),
+        (None, false) => Kinded::Is(Kind::Runs),
+        (None, true) => Kinded::Waits(luminus_rules::symbol().await),
     };
     let written = world.world.growing();
     let term = written.function_type(kind, binders.read(world), result);
@@ -578,9 +584,6 @@ fn value<'w, 'b>(
     } = function_of(at, function, world)?;
     let Some(body) = body else {
         return signature((at, acting), (function, marked), world).await;
-    };
-    let Some(result) = result else {
-        return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
     };
     if !whole {
         let inner = joins::Inner {
@@ -655,11 +658,13 @@ fn block_written<'w, 'b>(
     let Expression::Block { items, has_value } = at.statement.expression(at.node) else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    if !has_value {
-        return Err(at.fault(world, Wrong::Unwritten("a block with no value")));
+    if !has_value && matches!(at.reading, Reading::End(_)) {
+        let wrong = Wrong::Unwritten("a block with no value at an end of a loop");
+        return Err(at.fault(world, wrong));
     }
     let items = Array::of(items, world);
-    let count = items.len() - 1;
+    // Every item of a block with no value is a statement.
+    let count = items.len() - usize::from(has_value);
     // Read as the rest of a block, from the binding by a pattern there.
     let from = match at.reading {
         Reading::Rest(from) => from as usize,
@@ -712,6 +717,22 @@ fn block_written<'w, 'b>(
     }
     let result = match rest {
         Some(rest) => rest,
+        // A block with no value is the value of its type with every entry
+        // left out (`entries.rs`, `no_value`): where nothing is expected of
+        // it, `Unit`'s, at once.
+        None if !has_value => {
+            if matches!(at.reading, Reading::Inferred | Reading::Subject) {
+                unit_required(at, world).await?;
+            }
+            let (_, result) = part(
+                (at, acting),
+                (at.node, Reading::NoValue),
+                (scope, locals, TypeOfHole::Made),
+                world,
+            )
+            .await?;
+            result
+        }
         None => {
             let last = items.read(world)[count];
             // The last expression of an end of a loop is an end.
@@ -735,6 +756,35 @@ fn block_written<'w, 'b>(
     let statements = bounds(bindings, world);
     let written = world.world.growing();
     Ok(written.sequence(&statements, names.read(world), result))
+}
+
+/// The `Unit` a function with no `->` gives (`language/syntax.md`,
+/// Functions), written where the node of `at` stands.
+pub(crate) fn unit_written(at: At<'_>, world: &Elaborating<'_>) -> Result<Term, Refusal> {
+    crate::forms::roles::role_written(at, luminus_elaborator::Role::Unit, world)
+        .ok_or_else(|| at.fault(world, Wrong::Unbound))
+}
+
+/// That the type of the node of `at` is `Unit`.
+#[waits]
+fn unit_required<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let unit = unit_written(at, world)?;
+    let Some(type_hole) = at.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let type_ = at.mention(world, type_hole)?;
+    let asked = checker.asked_at(at.scope, type_);
+    let type_ = value_at(asked, type_, checker).await?;
+    let unit = value_at(checker.asked_at(at.scope, unit), unit, checker).await?;
+    let same = (
+        asked.context(),
+        type_,
+        unit,
+        luminus_checker::Comparison::Same,
+    );
+    luminus_rules::require(checker.converts(asked, same), &[], ()).await;
+    Ok(())
 }
 
 /// The name of a binder of the store that grows `name`, a token of `at`'s

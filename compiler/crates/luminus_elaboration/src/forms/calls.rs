@@ -504,7 +504,8 @@ fn constructed<'w, 'b>(
             Wrong::Unwritten("a constructor with no type expected"),
         ));
     };
-    constructor_applied((at, acting), (name, entries), expected, world).await
+    let text = name.map(|name| at.statement.token_text(name));
+    constructor_applied((at, acting), (text, entries), expected, world).await
 }
 
 /// The constructor named `name`, or with no name, of the type `type_`
@@ -518,7 +519,8 @@ fn with_type<'w, 'b>(
     (written, type_): (Term, Value),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let term = constructor_applied((at, acting), (name, entries), type_, world).await?;
+    let text = name.map(|name| at.statement.token_text(name));
+    let term = constructor_applied((at, acting), (text, entries), type_, world).await?;
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, term);
     let typed = ask(checker.infer(asked)).await?;
@@ -537,9 +539,9 @@ fn with_type<'w, 'b>(
 /// head of `type_`, applied over its binders: its `type`'s parameters left
 /// out, then its fields, which `entries` fill.
 #[waits]
-fn constructor_applied<'w, 'b>(
+pub(crate) fn constructor_applied<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (name, entries): (Option<Token>, Array<Node>),
+    (name, entries): (Option<&'b str>, Array<Node>),
     type_: Value,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
@@ -590,7 +592,7 @@ pub(crate) fn unnamed_constructor<'w, 'b>(
 #[waits]
 fn constructor_of<'w, 'b>(
     at: At<'b>,
-    (name, type_): (Option<Token>, Value),
+    (name, type_): (Option<&'b str>, Value),
     world: &'w Elaborating<'b>,
 ) -> Result<(Term, u32), Refusal> {
     let checker = &world.world;
@@ -599,7 +601,7 @@ fn constructor_of<'w, 'b>(
     let Some(former) = type_former(asked, type_, checker).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
     };
-    let (mention, parameters, _) = constructor_in(at, (former, name), world)?;
+    let (mention, parameters, _) = constructor_named(at, (former, name), world)?;
     Ok((mention, parameters))
 }
 
@@ -611,9 +613,37 @@ pub(crate) fn constructor_in<'b>(
     (former, name): (Global, Option<Token>),
     world: &Elaborating<'b>,
 ) -> Result<(Term, u32, Member), Refusal> {
+    let text = name.map(|name| at.statement.token_text(name));
+    constructor_named(at, (former, text), world)
+}
+
+/// The name of the one constructor of the `type` `former`, none inside
+/// where it has no name; none where it has not exactly one.
+pub(crate) fn only_constructor<'b>(
+    former: Global,
+    world: &Elaborating<'b>,
+) -> Option<Option<&'b str>> {
+    match world.world.imported_block(former.source) {
+        None => world.syntax.frame.only_constructor(former.member),
+        Some(block) => {
+            let Syntax { names, program, .. } = world.syntax;
+            match names.constructors_of(program, block, former.member) {
+                [only] => Some(only.name.as_deref()),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// The constructor named `text`, or with no name where it is none, of the
+/// `type` `former`, as `constructor_in`.
+fn constructor_named<'b>(
+    at: At<'b>,
+    (former, text): (Global, Option<&str>),
+    world: &Elaborating<'b>,
+) -> Result<(Term, u32, Member), Refusal> {
     let checker = &world.world;
     let written = checker.growing();
-    let text = name.map(|name| at.statement.token_text(name));
     match checker.imported_block(former.source) {
         None => {
             let frame = world.syntax.frame;

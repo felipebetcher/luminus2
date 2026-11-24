@@ -190,10 +190,15 @@ pub enum KindOf {
 /// with the level of its first parameter (`Result`): a bare name in its
 /// tuple type is the parameter of that name given back
 /// (`language/syntax.md`, Functions, The result).
+///
+/// A block with no value has a value still, read off its node
+/// (`NoValue`): the value of the type expected with every entry left out
+/// (`language/syntax.md`, Blocks; `forms/entries.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Reading {
     Value,
     Result(u32),
+    NoValue,
     Signature,
     Inferred,
     Subject,

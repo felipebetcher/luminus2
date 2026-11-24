@@ -56,15 +56,17 @@ pub enum Read {
     Rest,
     Patterned,
     End,
+    NoValue,
 }
 
 impl Read {
-    const ALL: [Read; 5] = [
+    const ALL: [Read; 6] = [
         Read::Value,
         Read::Signature,
         Read::Rest,
         Read::Patterned,
         Read::End,
+        Read::NoValue,
     ];
 
     /// How a form reads a node read as `reading`: a value whose type is
@@ -78,19 +80,20 @@ impl Read {
             Reading::Rest(_) => Read::Rest,
             Reading::End(_) => Read::End,
             Reading::Patterned(_) => Read::Patterned,
+            Reading::NoValue => Read::NoValue,
         }
     }
 }
 
 impl NodeForm {
     pub(crate) fn word(self) -> u32 {
-        u32::from(self.kind as u8) * 5 + self.read as u32
+        u32::from(self.kind as u8) * Read::ALL.len() as u32 + self.read as u32
     }
 
     pub(crate) fn of_word(word: u32) -> NodeForm {
         NodeForm {
-            kind: NodeKind::ALL[(word / 5) as usize],
-            read: Read::ALL[(word % 5) as usize],
+            kind: NodeKind::ALL[(word / Read::ALL.len() as u32) as usize],
+            read: Read::ALL[(word % Read::ALL.len() as u32) as usize],
         }
     }
 
@@ -98,6 +101,7 @@ impl NodeForm {
     pub fn name(self) -> &'static str {
         match self.read {
             Read::Value | Read::Rest | Read::Patterned | Read::End => self.kind.name(),
+            Read::NoValue => "a block with no value",
             Read::Signature => match self.kind {
                 NodeKind::Function => "Function as a signature",
                 NodeKind::Type => "Type as a signature",
@@ -121,6 +125,7 @@ impl NodeForm {
             (K::Block, Read::Value) => TypeId::of::<functions::BlockForm>(),
             (K::Block, Read::Rest) => TypeId::of::<functions::BlockRestForm>(),
             (K::Block, Read::End) => TypeId::of::<functions::BlockEndForm>(),
+            (K::Block, Read::NoValue) => TypeId::of::<entries::NoValueForm>(),
             (K::Match, Read::End) => TypeId::of::<matches::MatchEndForm>(),
             (K::Loop, Read::Value) => TypeId::of::<joins::LoopForm>(),
             (_, Read::End) => TypeId::of::<joins::EndForm>(),
@@ -184,6 +189,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<roles::Roles, _>(roles::listed)
         .feature::<operators::Operators, _>(operators::listed)
         .feature::<tuples::Tuples, _>(tuples::listed)
+        .feature::<entries::Entries, _>(entries::listed)
         .feature::<joins::Joins, _>(joins::listed)
 }
 
@@ -327,6 +333,7 @@ pub(crate) fn expected<'w, 'b>(
         Some(type_),
         Reading::Value
         | Reading::Result(_)
+        | Reading::NoValue
         | Reading::Signature
         | Reading::Rest(_)
         | Reading::Patterned(_)
