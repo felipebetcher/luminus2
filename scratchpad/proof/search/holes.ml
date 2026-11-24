@@ -1545,7 +1545,7 @@ let roots_key s =
   List.sort_uniq compare (List.map (fun (Conflict (w, from)) -> ms (w, List.sort_uniq compare (places_of from))) (roots language s))
 let rec met_text = function
   | Clash f -> "clash " ^ string_of_int f | Unequal -> "unequal" | Unmet _ -> "unmet"
-  | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "unanswered " ^ datum_text a
+  | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "unanswered " ^ datum_text a | GivenUp -> "given up"
 and roots_text s = String.concat "; " (List.map (fun (Conflict (w, from)) ->
     met_text w ^ " at " ^ String.concat "," (List.map (function Some p -> string_of_int p.statement | None -> "-") (List.sort_uniq compare (places_of from))))
     (roots language s))

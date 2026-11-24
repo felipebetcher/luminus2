@@ -63,10 +63,12 @@ first step answers what the try comes to (`try_`). The programs:
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
   place;
-- EX1, EX2: refused runs whose explanation can end with no root
-  (`../fixpoint/findings/explains_every_refusal-explanation.md`): in EX1
-  two conflicts each rest on the other, and EX2's rule refuses with the
-  value of the engine's own refusal.
+- EX1 to EX6: refused runs, each explained with a root. In EX1, two
+  runs each read what the other then meets. EX2's rule refuses by
+  itself, and is no refusal of the engine's. EX3's rule writes the
+  engine's refusal, EX4's question asks itself, and EX5 answers what a
+  failed frame came to: each block meets `GivenUp`. EX6 tells a fact
+  that met a conflict again, after a read that rests on that conflict.
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -155,23 +157,14 @@ failure. The drawn programs run without these checks.
 
 ### What it finds
 
-Every named program, and every one of the 200 random ones, ends as
-expected and alike in every order, every state reaches one end and every
-state is well formed: 62,885 states, and 44,291 pairs of steps checked to
-meet again. Every statement of `../necessary/` holds on everything it
-runs on but four. `explains_every_refusal`: EX1 and EX2 break it.
-`roots_order_free`: EX1 and X11 break it. `barrier_stays`: X11 breaks it
-explaining, where a decision rests on another block's conflict
-(`../fixpoint/findings/barrier_stays-barrier.md`). `frame_untouched`: C1L breaks it, the
-frame's reader of `?a`, moved into the trial, reading `?a`'s head there,
-where `make_parts` makes the part in the frame group, which made `?a`
-(`../fixpoint/findings/frame_untouched-classes.md`). `one_head_parts_one`
-holds on every check; without the premise that the class met no
-conflict, D2L breaks it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
-the set that does not hold, a group's own step coming undone beside
-another step (M6, M6b, M6c, 11: 18 of 2,222), ends alike. 600 more random programs
-(`SEED=11 DRAWS=600`) do the same.
+Every named program but A7, and every one of the 200 random ones, ends
+as expected and alike in every order, every state reaches one end and
+every state is well formed: 63,452 states, and 44,772 pairs of steps
+checked to meet again. A7 breaks `propagation_ends_alike`
+(`../fixpoint/findings/alike_steps_alike-order.md`). Every statement of
+`../necessary/` holds on everything it runs on. The one outside the set
+that does not hold, a group's own step coming undone beside another step
+(M6, M6b, M6c, 11: 18 of 2,290), ends alike.
 
 The statements of layer 1 hold on everything they run on, the named and
 drawn programs and 600 more drawn (`SEED=11 DRAWS=600`): a table at the
