@@ -2012,22 +2012,69 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
     - *The trial of what a branch taught* is posted in every order, and
       compares with a hole told at its barrier, so it is kept with no
       change or given up.
+    - *What the pair as it stands waits on is kept.* A step that goes on
+      through told holes says beside what it found the holes the pair as
+      it stands waits on (`Step::standing`). The rule ends only once none
+      of them is left untold, and reads the pair again as it stands each
+      time one is told: a head whose spine held an open hole is solved in
+      every order, not only in one that told that hole first.
+    - *Two holes neither made under the other meet.* Neither is solved as
+      the other: a hole made under a branch's refinement would stand where
+      the refinement is not. Neither is told the other's value: the hole
+      told second would be told the value of the one told first, which
+      follows the order. The pair waits until both are told, and compares
+      them (`Shaped::Meet`). A mention of a hole pruned to the variables
+      the other's renaming has would be the most general solution, as in
+      the elaboration-zoo; it needs a hole made at the scope the two
+      share, under neither refinement, which nothing makes yet. No program
+      of the measure meets the case (0 in the library and in
+      `elaboration/`, `matching/`, `propositions/`).
+    - *A closure is read folded.* The renamer reads each closure it writes
+      with a reader that reads forms folded (`Reading::Folded`,
+      `evaluate.rs`): a projection, a `match` or a field of a value that
+      waits is added to it as it stands. A recursive call in a branch then
+      stays the call its source writes, where evaluation opened it into a
+      new `match` on a field without end.
+    - *A value that read a hole is kept with its answers.* The memory of
+      evaluations and weak heads keeps each question a value read with its
+      answer, and a reader takes the value only where it reads the same
+      answers (`waiting.rs`, `Reads`). A value that read a hole was not
+      kept at all, and the renamer's reading of one head was computed
+      again at every step of a Unify and at every value around it.
     - *Open.* (a) A copy remains where a pair waits on a told hole whose
       mention cannot be written (a scope that holds a value that is no
-      variable, a `match` on the hole): it reads the value told first
-      (C, a hole read as told). (b) A pair that goes on through a told
-      head while a hole of its spine is open never solves the head once
-      that hole is told, so the head's class can lack one value in one
-      order. (c) Of two flexible holes, a told one is now solved as an
-      open one is; its value then meets the solution at its own scope,
-      where a `match` on a variable a branch refined does not reduce. The
-      whole measure against the store it rests on: 14 definitions that were
-      the same are counted apart as "an elimination by a `match`"
-      (`round_magnitude`, `part_fraction`, `above_of`, ...), and
-      `part_of_valid_is_valid` is refused in the engine's order and stands
-      in the two drawn: the 2 differences between orders. 18 do better:
-      the 7 refusals of `Level` are counted apart as a sort no site
-      writes, and 6 whose terms parted are the same.
+      variable): it reads the value told first (C, a hole read as told).
+      (b) A `match` is not closed under substitution: a branch states the
+      equations the unification of the scrutinee leaves, and a variable
+      scrutinee leaves none where a value that is no variable leaves one
+      (`taking_apart.rs`, `enter`). A weak head unfolds a definition with
+      its arguments for its parameters, so a `match` met in a pair is often
+      one whose variable scrutinee was replaced; the renamer writes it with
+      the branches as they were checked, and the checker refuses it
+      (`Hypothesis`: `value_top`, `quotient_outcome`, `round_magnitude`,
+      `fused_outcome`, `rational_sum_of_fractions_is_cross_sum`,
+      `rational_product_of_fractions_multiplies_parts`, `several`). A
+      `match` may be written only where the language's rule gives each
+      branch the hypotheses it states: `enter` run on the written
+      scrutinee, which needs `enter` to run from a reader with no question
+      (today it takes a `Here`) and the renamer to know the type of each
+      binder it opens, to read the scrutinee's type under them. Where the
+      counts differ the form is not writable, and the pair goes on through
+      its told holes. (c) `part_of_valid_is_valid` still parts between
+      orders: the hole of its `cast` (statement 15, node 48) is told the
+      two sides of `law.associative(a, b, rest)` and `law.join(a, b)` in
+      the order drawn from 1013, and neither in the engine's order or the
+      one drawn from 7, which refuse it (`Mismatch`). Its cause is not
+      found.
+    - *The whole measure* against `explore/one-store` at 99638e35: 1
+      difference between orders (`part_of_valid_is_valid`, seed 1013).
+      9 that stood or were the same do worse: the six of (b) that stood
+      (`value_top`, `quotient_outcome`, `round_magnitude`,
+      `rational_sum_of_fractions_is_cross_sum`,
+      `rational_product_of_fractions_multiplies_parts`, `several`),
+      `part_of_valid_is_valid` (c), `subtraction_of_natural` (`Unread`) and
+      `some` (counted apart: a mention under a mention that writes no
+      site). 13 do better, 8 of them now the same.
 
 #### C. The type holes
 
