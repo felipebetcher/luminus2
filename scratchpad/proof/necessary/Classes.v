@@ -1274,13 +1274,19 @@ Proof.
                         | Some x => Teller (told_from (meeting L s g by0 a b)) (Some x)
                         | None => meeting L s g by0 a b end)
                        (class_of s (gid h) a) (class_of s (gid h) b)
-                   else s') (groups s1) s2) Qv Qp).
+                   else s') (outside_in s1 (groups s1)) s2) Qv Qp).
     { intros s2 A2 Fh. apply (after_trans _ _ _ _ _ _ _ A2). destruct A2 as (G2 & F2 & C2 & M2).
+      assert (M2' : met2 s2 (Qv ++ flat_map (owed_inside s s1 g a b) (outside_in s1 (groups s1))) Qp).
+      { refine (met2_incl _ _ _ _ _ _ (incl_refl _) M2). apply incl_app; [apply incl_appl, incl_refl|apply incl_appr].
+        intros z Hz. apply in_flat_map in Hz as (h & Hh & Hz). apply in_flat_map. exists h.
+        split; [now apply outside_in_iff|exact Hz]. }
+      assert (Fh' : forall h, In h (outside_in s1 (groups s1)) -> inner_cond s s1 g a b h = true -> 3 * classes_left s1 + 3 <= m)
+        by (intros h Hh; apply Fh; now apply outside_in_iff in Hh).
       apply (inner_fold m HM s s1 g a b); try assumption.
       - exact (proj2 (proj2 F)).
       - intros s' h _ C. unfold inner_cond in C. now rewrite C.
       - intros s' h _ C. unfold inner_cond in C. rewrite C. eexists; reflexivity.
-      - intros h Hh. now apply in_map.
+      - intros h Hh. apply in_map. now apply outside_in_iff in Hh.
       - exact (gids_grown _ _ _ (proj1 G2)). }
     destruct (same_class s g a b) eqn:Sab.
     + apply Inner; [|intros h _ C; rewrite no_inner in C; [discriminate|exact (proj1 (proj2 F))|exact Ch|exact Sab]].
