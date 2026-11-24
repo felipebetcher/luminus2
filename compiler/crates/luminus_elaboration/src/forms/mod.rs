@@ -157,6 +157,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
                 .perform(unwritten)
                 .perform(entries::defaulted)
                 .perform(crate::table::from_table)
+                .perform(crate::decided::decided)
         })
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)

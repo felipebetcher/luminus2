@@ -243,12 +243,18 @@ pub(crate) struct HolesRead<'w> {
     /// decides. A pair that meets one waits on it, and reads it through
     /// once told.
     pub(crate) waited: &'w [Cell],
+    /// Whether each hole met is told once it is: the walk waits on it and
+    /// reads it through, so what it writes mentions none. A stage that
+    /// writes what it read where the holes it reads are decided
+    /// (`decided.rs`).
+    pub(crate) waiting: bool,
 }
 
 impl HolesRead<'_> {
-    /// Whether `cell` is told: read so, or filled by the run.
+    /// Whether `cell` is told: read so, filled by the run, or every hole
+    /// where the walk waits on each.
     fn told(self, cell: Cell) -> bool {
-        self.told.contains(&cell) || self.filled(cell).is_some()
+        self.waiting || self.told.contains(&cell) || self.filled(cell).is_some()
     }
 
     /// What the run told `cell`, where it filled it.
@@ -265,6 +271,29 @@ impl<'w, 'b> std::ops::Deref for Unifying<'w, 'b> {
 
     fn deref(&self) -> &Reader<'w, 'b> {
         &self.reader
+    }
+}
+
+impl<'w, 'b> Unifying<'w, 'b> {
+    /// The walks for a writer that waits on each hole it meets and reads
+    /// it through (`HolesRead::waiting`): a stage that writes a value at a
+    /// hole's scope (`decided.rs`).
+    pub(crate) fn writing(reader: Reader<'w, 'b>, world: &'w Elaborating<'b>) -> Self {
+        let walked = (world.world.depth(reader.context) == reader.depth).then_some(reader.context);
+        Unifying {
+            reader,
+            prunings: &world.prunings,
+            described: &world.described,
+            renamings: &world.renamings,
+            taught: false,
+            reading: HolesRead {
+                waiting: true,
+                ..HolesRead::default()
+            },
+            unfolded: false,
+            folded: false,
+            walked,
+        }
     }
 }
 
@@ -291,6 +320,16 @@ pub(crate) struct Inversion<'w> {
     solved: Cell,
     /// The walk of the renamer this inversion writes in (`Renamings`).
     walk: Walk,
+}
+
+impl Inversion<'_> {
+    /// The inversion for a value written under `binders` binders of the
+    /// solution: fewer than its own where the value names no variable
+    /// mapped past them, more where the binders after its own are ones the
+    /// value does not name.
+    pub(crate) fn under(self, binders: u32) -> Self {
+        Inversion { binders, ..self }
+    }
 }
 
 /// A sort at a `max` or some steps above a level, or at a level read
@@ -327,6 +366,8 @@ type Walk = luminus_structures::Handle<()>;
 struct RenamingKey {
     walk: Walk,
     value: Value,
+    /// The binders of the solution, which `Inversion::under` changes.
+    binders: u32,
     inner: u32,
     unfolded: bool,
     folded: bool,
@@ -512,6 +553,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let key = RenamingKey {
             walk: inversion.walk,
             value,
+            binders: inversion.binders,
             inner,
             unfolded: self.unfolded,
             folded: self.folded,
@@ -520,7 +562,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if let Some(renamed) = self.renamings.written.get(&key) {
             return Ok(*self.renamings.results.get(renamed));
         }
-        let renamed = self.renamed_once(value, inversion, inner).await?;
+        // A walk that waits on each hole it meets writes none.
+        let read = match self.reading.waiting {
+            true => self.through(value).await?,
+            false => value,
+        };
+        let renamed = self.renamed_once(read, inversion, inner).await?;
         // A run taken up twice, as a trial copies it, computes it twice.
         if self.renamings.written.get(&key).is_none() {
             let kept = self.renamings.results.push(renamed);
@@ -1066,6 +1113,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
     ) -> Result<Renamed, Wrong> {
         if cell == inversion.solved {
             return Ok(Err(Unrenamed::Occurs));
+        }
+        // A walk that waits on each hole it meets writes none: it reads it
+        // through once told.
+        if self.reading.waiting
+            && let Some(opened) = self.opened_hole((cell, scope, spine)).await?
+        {
+            return self.renamed(opened, inversion, inner).await;
         }
         let depth = inversion.binders + inner;
         let scope = self.scope_through(scope).await?;
@@ -1946,7 +2000,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     #[waits]
-    fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
+    pub(crate) fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
         let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
             luminus_rules::description(cell).await;
         let Some(described) = described else {
@@ -2187,15 +2241,19 @@ fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
 
 /// The binder of the solution the variable at `level` is, `inner`
 /// binders inside it: one the inversion maps it to, or one bound inside
-/// the value. O(log n).
+/// the value; always one of the binders the walk writes under, and none,
+/// an escape, where the variable is past them. O(log n).
 fn binder_of(level: u32, inversion: Inversion<'_>, inner: u32) -> Option<u32> {
     match level.checked_sub(inversion.around) {
         Some(inside) => (inside < inner).then_some(inversion.binders + inside),
+        // An inversion written under fewer binders than its own
+        // (`Inversion::under`) lacks those past them.
         None => inversion
             .levels
             .binary_search_by_key(&level, |&(level, _)| level)
             .ok()
-            .map(|index| inversion.levels[index].1),
+            .map(|index| inversion.levels[index].1)
+            .filter(|&binder| binder < inversion.binders),
     }
 }
 

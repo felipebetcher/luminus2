@@ -216,6 +216,7 @@ fn unified<'w, 'b>(
             told: told.read(checker),
             filled: filled.read(checker),
             waited: waited.read(checker),
+            waiting: false,
         };
         let Step { said, standing } = unification(question, (taught, reading), world).await?;
         // Gone on through told holes, the pair as it stands still waits on
