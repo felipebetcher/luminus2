@@ -247,9 +247,11 @@ What a track does then, and when the contract changes, is in
 `TRACKS.md`.
 
 **Building.** `sh check.sh` builds what a change reaches and stops at the
-first file that fails: every `.v` at the root and under `fixpoint/` (a new
-file needs no entry) whose `.vo` is missing, or older than its `.v` or
-than the `.vo` of anything it imports, directly or not. After a merge it
+first file that fails: every `.v` at the root and under `fixpoint/` and
+`necessary/` (a new file needs no entry), and the search's
+`search/Checks.v` and `search/Reflection.v`, whose `.vo` is missing, or
+older than its `.v` or than the `.vo` of anything it imports, directly or
+not. After a merge it
 is the one command that makes the compiled files agree with the sources,
 and where nothing changed it takes seconds. Do not run `coqc` by hand on
 a file of a tree you have merged into: its `.vo` then disagrees with the

@@ -11,6 +11,8 @@
 
    Tasks hold functions, so no Rocq function decides that two are equal.
    [same] is that equality, given by the search: the same bytes.
+   Reflection.v proves each boolean written for a Prop is that Prop,
+   where [same] is equality.
 
    Cost: a check of a state is linear in its items times the cost of
    `covered` of one, which reads a chain and a class; a check of a run
@@ -223,9 +225,8 @@ Definition name_of_none (s : state) : list nat := repeat 0 (S (list_max (map (@l
 Definition names_read (s : state) : list (list nat) := [] :: name_of_none s :: map gid (groups s).
 
 (* `clash_free`: the values a view's layers hold of a fact have an upper
-   bound. The bound tried is their join (`view_join`), and each of them,
-   which is every candidate where the join of two values is one of
-   them. *)
+   bound. The bound tried is their join (`view_join`), and each of them:
+   by the laws, where they have a bound, their join is one. *)
 Definition clash_free_b (s : state) : bool :=
   forallb (fun g =>
     failed_at s g ||
@@ -247,7 +248,8 @@ Definition unmarked_b (s : state) : bool :=
                                       end) (entries_around s g)) (names_read s).
 Definition quiet_b (s : state) : bool := unmarked_b s && clash_free_b s.
 
-(* `one_head_each`: a class of a hole no equality names holds no value. *)
+(* `one_head_each`: a hole no equality names is its own class, one
+   value. *)
 Definition one_head_each_b (s : state) : bool :=
   forallb (fun g => forallb (fun x => Nat.leb (length (heads_of L s g x)) 1)
                             (holes_of L (flat_map (fun e => [one e; other e]) (store_at s g))))

@@ -70,8 +70,12 @@ first step answers what the try comes to (`try_`). The programs:
 `Ends.v`, `Meeting.v` and `propagation_ends_alike` as a boolean of its
 premises and its conclusion, over Engine.v's own functions; the
 booleans of `covered`, `holds_task`, `covered_by_run`, `clash_free`,
-`quiet`, `one_head_each` and `alike` are written there once. It is
-extracted with the engine. Two things come from the search: task
+`quiet`, `one_head_each` and `alike` are written there once.
+`Reflection.v` proves each of `holds_task`, `alike` (with each of its
+parts), `covered`, `clash_free`, `quiet` and `one_head_each` to be its
+Prop, the last three under the laws; `../check.sh` builds both, so a
+boolean that drifts from its Prop stops the build. `Checks.v` is extracted with
+the engine. Two things come from the search: task
 equality, as the same bytes (a continuation is a function), and
 `well_formed`, kept once for each state reached. Each check answers that
 a premise fails, which is no counterexample, or that the statement held
@@ -89,7 +93,7 @@ the run's `s0`. What each reads:
 | Statement | Run on | Leaves out |
 |---|---|---|
 | `wf_start` | each program's start | |
-| `wf_reached`, `wf_clash_free`, `wf_items`, `covered_refl` | every state | `clash_free` tries as the bound each value and their join, every candidate where a join is one of its values, as here |
+| `wf_reached`, `wf_clash_free`, `wf_items`, `covered_refl` | every state | |
 | `wf_steps` | every step | |
 | `local`, `grows`, per verb | every step of a task | |
 | `ends_grow` | every step of a task before its end, of the items it covers | other states before an end |

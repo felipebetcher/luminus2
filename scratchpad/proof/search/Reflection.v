@@ -376,6 +376,70 @@ Proof.
     + apply (B x v); [|exact A]. rewrite chain_unnamed by auto using name_of_none_unnamed, name_of_none_nonempty. now right.
 Qed.
 
+(* An entry of a view's conflicts that no read can see as a mark. *)
+Lemma unmarked_entry_iff s g (y : option subject) :
+  laws L ->
+  match y with
+  | Some (OfFact _) => false
+  | Some (OfValue v) => negb (existsb (fun u => match shape_of L u with IsHole _ => true | _ => false end) (class_of s g v))
+  | None => true
+  end = true <->
+  forall x, match y with Some y => same_subject s g (subject_of L x) y | None => false end = false.
+Proof.
+  intros ((Hof & _ & Hhole & _) & _). destruct y as [[v|f]|]; [|split; [discriminate|]|split; auto].
+  - split.
+    + intros N [f|z]; [reflexivity|]. cbn [subject_of same_subject]. apply not_true_iff_false. intros C.
+      apply same_class_sym, in_class_same in C. apply negb_true_iff, not_true_iff_false in N. apply N, existsb_exists.
+      exists (of_hole L z). split; [exact C|]. now rewrite Hof.
+    + intros H. apply negb_true_iff, not_true_iff_false. intros E. apply existsb_exists in E as (u & Hu & Su).
+      destruct (shape_of L u) eqn:Sh; try discriminate.
+      match type of Sh with _ = IsHole ?z => apply Hhole in Sh; subst u; specialize (H (OnHole z)) end.
+      cbn [subject_of same_subject] in H.
+      apply in_class_same, same_class_sym in Hu. congruence.
+  - intros H. specialize (H (OnFact f)). cbn in H. now rewrite (proj2 (fact_eqb_eq f f) eq_refl) in H.
+Qed.
+
+Lemma conflicting_unnamed s g x : find_group s g = None -> g <> [] ->
+  conflicting_in L s g x = conflicting_in L s (name_of_none s) x.
+Proof.
+  intros F N. destruct (unnamed_alike s g F N) as (_ & Es & Ee).
+  unfold conflicting_in, marked, marked_as, same_subject, same_class, class_of. now rewrite Es, Ee.
+Qed.
+
+Lemma unmarked_b_iff s : laws L -> unmarked_b L s = true <-> forall g x, conflicting_in L s g x = false.
+Proof.
+  intros Laws. unfold unmarked_b. rewrite forallb_forall.
+  transitivity (forall g, In g (names_read s) -> forall x, conflicting_in L s g x = false).
+  - apply Morphisms_Prop.all_iff_morphism; intros g. apply imp_iff_compat_l. rewrite forallb_forall.
+    unfold conflicting_in, marked, marked_as. split.
+    + intros H x. apply not_true_iff_false. intros E. apply existsb_exists in E as (e & He & E).
+      specialize (H e He). rewrite (unmarked_entry_iff s g (snd e) Laws) in H. now rewrite H in E.
+    + intros H e He. apply (unmarked_entry_iff s g (snd e) Laws). intros x. apply not_true_iff_false. intros E.
+      specialize (H x). rewrite <- not_true_iff_false in H. apply H, existsb_exists. now exists e.
+  - symmetry. apply names_read_cover. intros g F N H x. rewrite conflicting_unnamed by auto. apply H.
+Qed.
+
+Theorem quiet_b_iff s : laws L -> quiet_b L s = true <-> quiet L s.
+Proof.
+  intros Laws. unfold quiet_b, quiet. rewrite andb_true_iff, unmarked_b_iff, clash_free_b_iff by exact Laws. reflexivity.
+Qed.
+
+Theorem one_head_each_b_iff s : laws L -> one_head_each_b L s = true <-> one_head_each L s.
+Proof.
+  intros Laws. pose proof Laws as ((Hof & _) & _). unfold one_head_each_b, one_head_each. rewrite forallb_forall.
+  transitivity (forall g, In g (names_read s) -> forall x, length (heads_of L s g x) <= 1).
+  - apply Morphisms_Prop.all_iff_morphism; intros g. apply imp_iff_compat_l. rewrite forallb_forall. split.
+    + intros H x. destruct (in_dec hole_dec x (holes_of L (flat_map (fun e => [one e; other e]) (store_at s g)))) as [Hx|N].
+      * now apply Nat.leb_le, H.
+      * assert (U : ~ In (of_hole L x) (flat_map (fun e => [one e; other e]) (store_at s g))).
+        { intros Hv. apply N. unfold holes_of. apply in_flat_map. exists (of_hole L x). rewrite Hof. split; [exact Hv|now left]. }
+        unfold heads_of, class_values, class_of. rewrite (class_in_unnamed _ _ (unnamed_of_values _ _ U)).
+        cbn. rewrite Hof. cbn. auto.
+    + intros H x _. apply Nat.leb_le, H.
+  - symmetry. apply names_read_cover. intros g F N H x. destruct (unnamed_alike s g F N) as (_ & Es & _).
+    unfold heads_of, class_values, class_of. rewrite Es. apply H.
+Qed.
+
 (* ------------------------------------------------------------ alike *)
 
 Lemma told_alike_b_iff a b : told_alike_b (@same) a b = true <-> told_alike a b.
