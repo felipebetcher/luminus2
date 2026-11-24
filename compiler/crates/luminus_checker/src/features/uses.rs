@@ -1649,7 +1649,7 @@ fn fields_of<'w, 'b>(
         .read_type(type_)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let (closure, mut values, skip) = match world.store.node(head) {
+    let (closure, mut values, skip) = match world.store.node_as_it_stands(head) {
         Node::TupleType(closure) => (closure, &[][..], 0),
         Node::Rigid {
             global,

@@ -111,8 +111,9 @@ impl Walk<'_, '_> {
             return Ok(false);
         }
         let declared = self.reader.declared_type(global, instance).await?;
-        let Node::FunctionType { closure, .. } =
-            self.store().node(self.reader.weak_head(declared).await?)
+        let Node::FunctionType { closure, .. } = self
+            .store()
+            .node_as_it_stands(self.reader.weak_head(declared).await?.value())
         else {
             return Ok(true);
         };
@@ -123,7 +124,9 @@ impl Walk<'_, '_> {
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
-            } = self.store().node(reader.weak_head(binder).await?)
+            } = self
+                .store()
+                .node_as_it_stands(reader.weak_head(binder).await?.value())
             {
                 return Ok(false);
             }

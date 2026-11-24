@@ -435,7 +435,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         for (place, &value) in values.iter().enumerate() {
             // A join point's name is no value, so no solution names it.
             let joined = matches!(
-                store.node(value),
+                store.node_as_it_stands(value),
                 Node::Waits {
                     head: Head::Join(_),
                     ..
@@ -506,7 +506,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         // A hole at the head: its most general solution follows the head it
         // is told, so the pair waits on it, and goes on through it once the
         // reading has it told. The hole solved, met, is no solution.
-        if let Some(cell) = head_hole(store.node(opened)) {
+        if let Some(cell) = head_hole(store.node_as_it_stands(opened)) {
             if cell == inversion.solved {
                 return Ok(Err(Unrenamed::Occurs));
             }
@@ -515,7 +515,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 None => Ok(Err(Unrenamed::Waits(Array::of([cell], self.world)))),
             };
         }
-        let (global, held, arguments) = match store.node(opened) {
+        let (global, held, arguments) = match store.node_as_it_stands(opened) {
             Node::Sort { class, .. } => {
                 let site = written.told_site(inversion.solved, None);
                 return Ok(Ok(written.sort_at(class, Some(site))));
@@ -640,7 +640,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     ) -> Result<Renamed, Wrong> {
         let store = self.store();
         let written = self.world.growing();
-        Ok(Ok(match store.node(value) {
+        Ok(Ok(match store.node_as_it_stands(value) {
             Node::Sort { class, level } => match self.sort_written(class, level) {
                 Some(sort) => sort,
                 None => return Ok(Err(Unrenamed::Unwritable(SORT))),
@@ -1317,7 +1317,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             if let Node::Waits {
                 head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
                 ..
-            } = store.node(value)
+            } = store.node_as_it_stands(value)
             {
                 holes = holes.with(cell, self.world);
             }
@@ -1330,7 +1330,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// read through; none where its head is no such hole.
     #[waits]
     fn opened(self, value: Value) -> Result<Option<Value>, Wrong> {
-        match self.store().node(value) {
+        match self.store().node_as_it_stands(value) {
             Node::Waits {
                 head: Head::Hole { cell, scope },
                 spine,
@@ -1347,7 +1347,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// rule decides it (`opened`).
     #[waits]
     fn opened_decided(self, value: Value) -> Result<Option<Value>, Wrong> {
-        let Some(cell) = head_hole(self.store().node(value)) else {
+        let Some(cell) = head_hole(self.store().node_as_it_stands(value)) else {
             return Ok(None);
         };
         if !self.decided(cell).await {
@@ -1681,7 +1681,7 @@ pub(crate) fn heads_as_met(question: Unify, world: &Elaborating<'_>) -> [Option<
     let checker = &world.world;
     let store = Reader::of(checker, checker.unified(question)).store();
     let (left, right) = checker.unified_sides(question);
-    [left, right].map(|side| match store.node(side) {
+    [left, right].map(|side| match store.node_as_it_stands(side) {
         Node::Waits {
             head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
             ..
@@ -1843,14 +1843,17 @@ impl<'w, 'b> Unifying<'w, 'b> {
             return Ok(Ok(Unification::Same));
         }
         let store = self.store();
-        let one = self.solvable(store.node(left)).await;
-        let other = self.solvable(store.node(right)).await;
+        let one = self.solvable(store.node_as_it_stands(left)).await;
+        let other = self.solvable(store.node_as_it_stands(right)).await;
         // A kind hole met by a function or a function type is told its
         // kind (`kind_met`); met by anything else it says nothing of the
         // other side, and the pair waits on it.
-        let met = kind_met(store.node(left), store.node(right));
+        let met = kind_met(
+            store.node_as_it_stands(left),
+            store.node_as_it_stands(right),
+        );
         let unsolved = |side: Value, solvable: Option<Flexible>| match solvable {
-            None => head_hole(store.node(side)).filter(|&cell| {
+            None => head_hole(store.node_as_it_stands(side)).filter(|&cell| {
                 self.reading.filled(cell).is_some() || met.is_none_or(|(hole, _)| hole != cell)
             }),
             Some(_) => None,
@@ -2030,7 +2033,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             if let Node::Waits {
                 head: Head::Hole { cell, scope },
                 spine,
-            } = store.node(value)
+            } = store.node_as_it_stands(value)
             {
                 value = self.hole_opened(cell, scope, spine).await?;
             }
@@ -2056,11 +2059,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
         // the hole solved makes the two sides one hole: no occurrence. The
         // pair goes on through it, where one hole met twice is one hole's
         // two spines (`two_spines`).
-        if let Some(met) = head_hole(self.store().node(value))
+        if let Some(met) = head_hole(self.store().node_as_it_stands(value))
             && met != side.cell
             && self.reading.told(met)
             && let Some(opened) = self.opened(value).await?
-            && head_hole(self.store().node(opened)) == Some(side.cell)
+            && head_hole(self.store().node_as_it_stands(opened)) == Some(side.cell)
         {
             return Ok(Unification::Waits(Array::of([met], self.world)));
         }
@@ -2193,7 +2196,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             if let Node::Waits {
                 head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
                 ..
-            } = store.node(value)
+            } = store.node_as_it_stands(value)
             {
                 holes = holes.with(cell, self.world);
             }

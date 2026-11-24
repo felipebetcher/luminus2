@@ -358,8 +358,8 @@ impl<'w> Walk<'w, '_> {
                     context = self.world.bind(context, binder, None);
                 }
                 let result = self.reader.result(closure, values.read()).await?;
-                let result = self.reader.weak_head(result).await?;
-                if let Node::Rigid { .. } = self.store().node(result) {
+                let result = self.reader.weak_head(result).await?.value();
+                if let Node::Rigid { .. } = self.store().node_as_it_stands(result) {
                     TypeClass {
                         proposition: self.known_proposition(result, context).await?,
                         ..kind_class(kind)
@@ -380,8 +380,9 @@ impl<'w> Walk<'w, '_> {
                 if self.is_array(global)
                     && let [items, length] = list
                 {
-                    if let Node::Natural { magnitude, .. } =
-                        self.store().node(self.reader.weak_head(*length).await?)
+                    if let Node::Natural { magnitude, .. } = self
+                        .store()
+                        .node_as_it_stands(self.reader.weak_head(*length).await?.value())
                         && self.store().words(magnitude).is_empty()
                     {
                         return Ok(Next::Answer(TypeClass::FREE.word()));
@@ -482,16 +483,15 @@ impl<'w> Walk<'w, '_> {
                 } if declared
                     && let Some(arguments) = self
                         .reader
-                        .applied(head)
+                        .applied(head.value())
                         .map(|(_, _, arguments)| self.store().values(&arguments)) =>
                 {
                     return Ok(self.stated_class(global, instance, arguments).await?
                         == Some(Class::Proposition));
                 }
                 Node::Waits { .. } => {
-                    return Ok(
-                        self.waiting_sort(head, context).await? == Some(Some(Class::Proposition))
-                    );
+                    return Ok(self.waiting_sort(head.value(), context).await?
+                        == Some(Some(Class::Proposition)));
                 }
                 _ => return Ok(false),
             }
@@ -526,7 +526,10 @@ impl<'w> Walk<'w, '_> {
             return Err(Wrong::Malformed);
         };
         let declared = self.reader.declared_type(former, instance).await?;
-        let closure = match self.store().node(self.reader.weak_head(declared).await?) {
+        let closure = match self
+            .store()
+            .node_as_it_stands(self.reader.weak_head(declared).await?.value())
+        {
             Node::FunctionType { closure, .. } => closure,
             _ => return Ok(true),
         };
@@ -599,11 +602,17 @@ impl<'w> Walk<'w, '_> {
         closure: crate::values::Closure,
         (left, right): (Value, Value),
     ) -> Result<&'w [Equation], Wrong> {
-        let left = match self.store().node(self.reader.weak_head(left).await?) {
+        let left = match self
+            .store()
+            .node_as_it_stands(self.reader.weak_head(left).await?.value())
+        {
             Node::Rigid { arguments, .. } => self.store().list(arguments),
             _ => return Err(Wrong::Malformed),
         };
-        let right = match self.store().node(self.reader.weak_head(right).await?) {
+        let right = match self
+            .store()
+            .node_as_it_stands(self.reader.weak_head(right).await?.value())
+        {
             Node::Rigid { arguments, .. } => self.store().list(arguments),
             _ => return Err(Wrong::Malformed),
         };

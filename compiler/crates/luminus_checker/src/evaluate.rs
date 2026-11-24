@@ -49,7 +49,7 @@ use crate::holes::Holes;
 use crate::member_facts::Now;
 use crate::values::{
     Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Kept, Node, ReadUnder,
-    Refinements, Source, Spine, Statement, StatementClosure, Store, Value,
+    Refinements, Source, Spine, Statement, StatementClosure, Store, Value, WeakHead,
 };
 use crate::waiting::caught;
 use crate::world::{Clock, Context, Wrong};
@@ -427,7 +427,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn apply<'a>(self, function: Value, arguments: &'a [Value]) -> Result<Value, Wrong> {
         let store = self.store();
-        Ok(match store.node(function) {
+        Ok(match store.node_as_it_stands(function) {
             Node::Function { closure, .. }
             | Node::Waits {
                 head: Head::KindHole { closure, .. },
@@ -524,7 +524,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// and the reader reads it folded: nothing is opened.
     fn as_it_stands(self, value: Value, elimination: Elimination) -> Option<Value> {
         let store = self.store();
-        match (self.reading, store.node(value)) {
+        match (self.reading, store.node_as_it_stands(value)) {
             (Reading::Folded, Node::Waits { head, spine }) => Some(store.value(Node::Waits {
                 head,
                 spine: store.extend(spine, elimination),
@@ -612,7 +612,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         let scrutinee = self.weak_head(scrutinee).await?;
         let parts = self
-            .rigid_parts(scrutinee)
+            .rigid_parts(scrutinee.value())
             .map(|(global, _, arguments)| (global, self.freeze(&arguments)));
         if let Some((global, arguments)) = parts {
             let declared = loop {
@@ -629,7 +629,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         // A proof the checker is not shown takes the branch its type
         // takes; a value that waits is read so where its head is.
         if let Node::Proof { .. } = store.node(scrutinee)
-            && let Some(arguments) = self.taken_by_type(scrutinee).await?
+            && let Some(arguments) = self.taken_by_type(scrutinee.value()).await?
         {
             return self.branch_value(closure, 0, arguments).await;
         }
@@ -647,7 +647,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Err(Wrong::Malformed);
                 };
                 let motive = block.branch_form(motive).body;
-                let environment = store.push(closure.environment, scrutinee);
+                let environment = store.push(closure.environment, scrutinee.value());
                 let proposition = self
                     .evaluate(closure.source, closure.instance, environment, motive)
                     .await?;
@@ -826,7 +826,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // constructor, and otherwise to a proof of the motive.
                     let by_type = match store.node(scrutinee) {
                         Node::Proof { .. } => self
-                            .taken_by_type(scrutinee)
+                            .taken_by_type(scrutinee.value())
                             .await?
                             .map(|arguments| (0, arguments)),
                         _ => None,
@@ -834,7 +834,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let parts = match by_type {
                         Some((number, arguments)) => Some((number, arguments)),
                         None => match self
-                            .rigid_parts(scrutinee)
+                            .rigid_parts(scrutinee.value())
                             .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
                         {
                             Some((global, arguments)) => {
@@ -951,8 +951,10 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// solved read as its solution. The head is kept, for the value and
     /// for each it opened to, each with the answers its own opening read.
     #[waits]
-    pub fn weak_head(self, value: Value) -> Result<Value, Wrong> {
-        self.weak_head_where(value, Holes::Wait).await
+    pub fn weak_head(self, value: Value) -> Result<WeakHead, Wrong> {
+        Ok(WeakHead::read(
+            self.weak_head_where(value, Holes::Wait).await?,
+        ))
     }
 
     /// Whether `value` is the variable at `level`: its weak head, every
@@ -962,7 +964,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn is_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
         let head = self.weak_head(value).await?;
-        Ok(self.store().variable_level(head) == Some(level))
+        Ok(self.store().variable_level(head.value()) == Some(level))
     }
 
     /// `value` opened as `weak_head` opens it, a hole at its head read
@@ -979,7 +981,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return opening.weak_head_where(value, holes).await;
         }
         let store = self.store();
-        if !matches!(store.node(value), Node::Waits { .. }) {
+        if !matches!(store.node_as_it_stands(value), Node::Waits { .. }) {
             return Ok(value);
         }
         let kept = store.heads.get(&(self.under(value), holes));
@@ -1029,7 +1031,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     pub fn holes_read(self, value: Value) -> Result<Value, Wrong> {
         let mut value = value;
         loop {
-            let Node::Waits { head, spine } = self.store().node(value) else {
+            let Node::Waits { head, spine } = self.store().node_as_it_stands(value) else {
                 return Ok(value);
             };
             value = match head {
@@ -1045,7 +1047,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn open_where(self, value: Value, holes: Holes) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let Node::Waits { head, spine } = store.node(value) else {
+        let Node::Waits { head, spine } = store.node_as_it_stands(value) else {
             return Ok(None);
         };
         self.region.spend(1).map_err(|Spent| Wrong::Bound)?;

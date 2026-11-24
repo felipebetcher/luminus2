@@ -68,12 +68,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(rep.0, rep.1).await?;
-        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
+        let Node::FunctionType { closure, .. } = self
+            .store()
+            .node_as_it_stands(self.weak_head(declared).await?.value())
         else {
             return Ok(None);
         };
         let result = self.result(closure, self.freeze(&[type_, value])).await?;
-        let type_ = self.weak_head(type_).await?;
+        let type_ = self.weak_head(type_).await?.value();
         let applied = self
             .applied(type_)
             .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)));
@@ -119,7 +121,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             (LayoutLink::Scalar, Some(Table::Byte), _) => {
                 // `List(Byte)`: the list of the byte alone.
-                let result = self.weak_head(result).await?;
+                let result = self.weak_head(result).await?.value();
                 let Some((list, instance, items)) = self
                     .rigid_parts(result)
                     .map(|(list, instance, items)| (list, instance, self.freeze(&items)))
@@ -233,7 +235,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             match next {
                 Next::End => {
-                    let result = self.weak_head(result).await?;
+                    let result = self.weak_head(result).await?.value();
                     let Some((unit, instance, _)) = self.rigid_parts(result) else {
                         return Ok(None);
                     };
@@ -261,7 +263,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let head = self.rep_at(rep, field_type, field);
                     heads = heads.with(self, head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Node::TupleType(pair) = self.store().node(self.weak_head(result).await?)
+                    let Node::TupleType(pair) = self
+                        .store()
+                        .node_as_it_stands(self.weak_head(result).await?.value())
                     else {
                         return Ok(None);
                     };
@@ -298,7 +302,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some(number) = self.constructor_number(value).await? else {
+        let Some(number) = self.constructor_number(value.value()).await? else {
             return Ok(None);
         };
         // The `Result`s around the record, from the outside in.
@@ -320,12 +324,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             match next {
                 Choice::Last(record) if at == number => {
-                    break self.chosen_rep(rep, (type_, value), record, result).await?;
+                    break self
+                        .chosen_rep(rep, (type_, value.value()), record, result)
+                        .await?;
                 }
                 Choice::Pair(record, rest) => {
                     let result_head = self.weak_head(result).await?;
                     let Some((sides, instance, [this, other])) = self
-                        .rigid_parts(result_head)
+                        .rigid_parts(result_head.value())
                         .and_then(|(sides, instance, sided)| {
                             Some((sides, instance, <[Value; 2]>::try_from(sided).ok()?))
                         })
@@ -333,7 +339,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                         return Ok(None);
                     };
                     if at == number {
-                        let Some(own) = self.chosen_rep(rep, (type_, value), record, this).await?
+                        let Some(own) = self
+                            .chosen_rep(rep, (type_, value.value()), record, this)
+                            .await?
                         else {
                             return Ok(None);
                         };
@@ -410,7 +418,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(read, instance).await?;
-        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
+        let Node::FunctionType { closure, .. } = self
+            .store()
+            .node_as_it_stands(self.weak_head(declared).await?.value())
         else {
             return Ok(None);
         };

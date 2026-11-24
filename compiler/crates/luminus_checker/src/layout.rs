@@ -404,7 +404,7 @@ pub(crate) fn layout_answered<'w, 'b>(
         Err(wrong) => return Ok(Err(wrong)),
     };
     let at = region.state(|computing: &mut Computing| computing.at);
-    let laying = reader.laying(call, inside, type_);
+    let laying = reader.laying(call, inside, type_.value());
     let answer = answer_of(at, Wanted::Layout(laying), world).await?;
     Ok(Ok(world.laid(answer)))
 }
@@ -425,7 +425,7 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
     if let Node::Sort { .. } = store.node(type_) {
         return Ok(Ok(reader.empty(words, true)));
     }
-    let class = world.property(Property::Class, type_, reader.context, reader.clock);
+    let class = world.property(Property::Class, type_.value(), reader.context, reader.clock);
     let class =
         TypeClass::of_word(Answered::of(answer_of(None, Wanted::Property(class), world).await?).0);
     match class.in_program {
@@ -451,9 +451,11 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
             record(reader, words, closure, (Array::new(), None), world).await?
         }
         _ => {
-            let applied = reader.applied(type_).map(|(global, instance, arguments)| {
-                (global, instance, Array::of(arguments, world))
-            });
+            let applied = reader
+                .applied(type_.value())
+                .map(|(global, instance, arguments)| {
+                    (global, instance, Array::of(arguments, world))
+                });
             match applied {
                 Some((global, instance, arguments)) => {
                     former(reader, words, (global, instance), arguments, world).await?
@@ -645,7 +647,9 @@ fn built_at<'w, 'b>(
 ) -> Result<bool, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let declared = reader.declared_type(constructor, instance).await;
-    let Node::FunctionType { closure, .. } = world.store.node(declared.map_err(fault)?) else {
+    let Node::FunctionType { closure, .. } =
+        world.store.node_as_it_stands(declared.map_err(fault)?)
+    else {
         return Ok(true);
     };
     let Some(given) = arguments.read(world).get(..parameters) else {
@@ -814,7 +818,7 @@ fn field_types<'w, 'b>(
 #[waits]
 fn number_of<'w, 'b>(inner: Reader<'w, 'b>, type_: Value) -> Result<NumberType, Wrong> {
     let head = inner.weak_head(type_).await?;
-    inner.number_type(head).await
+    inner.number_type(head.value()).await
 }
 
 /// The record of `fields` laid out, with the values the `facts` leave
@@ -878,20 +882,20 @@ impl<'w, 'b> Reader<'w, 'b> {
         let words = self.words(call, Inside::NONE, found);
         let type_ = self.weak_head(type_).await?;
         // An array and `Unaligned` hold the call at what they hold.
-        let held =
-            self.table_former(type_)
-                .await?
-                .and_then(|(_, _, known, arguments)| match known {
-                    Known::Former { table, .. }
-                        if matches!(table, Some(Table::Array | Table::Unaligned)) =>
-                    {
-                        Some((table, self.freeze(&arguments)))
-                    }
-                    _ => None,
-                });
+        let held = self
+            .table_former(type_.value())
+            .await?
+            .and_then(|(_, _, known, arguments)| match known {
+                Known::Former { table, .. }
+                    if matches!(table, Some(Table::Array | Table::Unaligned)) =>
+                {
+                    Some((table, self.freeze(&arguments)))
+                }
+                _ => None,
+            });
         if let Some((table, arguments)) = held {
             let reader = self;
-            let class = reader.class_answer(type_).await?;
+            let class = reader.class_answer(type_.value()).await?;
             match class.in_program {
                 Answer::Maybe => return Ok(None),
                 Answer::No => return Ok(Some(self.empty(words, true).value)),
@@ -922,7 +926,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         }
         Ok(self
-            .layout_answer((call, Inside::NONE), type_)
+            .layout_answer((call, Inside::NONE), type_.value())
             .await?
             .ok()
             .map(|laid| laid.value))
@@ -936,7 +940,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         type_: Value,
     ) -> Result<Found, Wrong> {
         let type_ = self.weak_head(type_).await?;
-        let question = self.laying(call, inside, type_);
+        let question = self.laying(call, inside, type_.value());
         let answer = self.reply(Wanted::Layout(question)).await?;
         Ok(self.world.laid(answer))
     }
@@ -1018,7 +1022,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             member: *member,
         };
         let declared = self.declared_type(constructor, instance).await?;
-        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared) else {
             return Ok(None);
         };
         let unnamed = self.store().variable(u32::MAX);
@@ -1027,7 +1031,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut types: &[Value] = &[];
         for index in 0..count {
             let type_ = self.binder_type(closure, &unnamed[..index]).await?;
-            types = self.with(types, self.weak_head(type_).await?);
+            types = self.with(types, self.weak_head(type_).await?.value());
         }
         Ok(Some(types.to_vec()))
     }
@@ -1063,10 +1067,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
     ) -> Result<Option<(LayoutLink, Vec<Value>)>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some(number) = self.constructor_number(value).await? else {
+        let Some(number) = self.constructor_number(value.value()).await? else {
             return Ok(None);
         };
-        let Some((_, _, fields)) = self.rigid_parts(value) else {
+        let Some((_, _, fields)) = self.rigid_parts(value.value()) else {
             return Ok(None);
         };
         let link = match number {
@@ -1100,7 +1104,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         arguments: &'a [Value],
     ) -> Result<Option<(Closure, Vec<Value>, (ReadUnder<()>, Vec<Value>))>, Wrong> {
         let declared = self.declared_type(constructor, instance).await?;
-        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared) else {
             return Ok(None);
         };
         let Some(given) = arguments.get(..parameters) else {
@@ -1238,7 +1242,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 continue;
             }
-            let Some((global, _, arguments)) = self.applied(at) else {
+            let Some((global, _, arguments)) = self.applied(at.value()) else {
                 continue;
             };
             if formers.contains(&global) {
@@ -1369,12 +1373,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// one: a call of the `natural` or the `integer` of a word on it.
     #[waits]
     fn number_of(self, atom: Value) -> Result<Option<Value>, Wrong> {
-        let atom = self.weak_head(atom).await?;
+        let atom = self.weak_head(atom).await?.value();
         let store = self.store();
         let Node::Waits {
             head: Head::Global(global, _),
             spine,
-        } = store.node(atom)
+        } = store.node_as_it_stands(atom)
         else {
             return Ok(None);
         };
@@ -1394,7 +1398,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(read) = store.list(arguments).last() else {
             return Ok(None);
         };
-        Ok(Some(self.weak_head(*read).await?))
+        Ok(Some(self.weak_head(*read).await?.value()))
     }
 
     /// An `Equal` of a value and a closed word at one type, or the
@@ -1442,7 +1446,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             } = store.node(other)
             {
                 let number = saturated(&Integer::from_natural(store.words(magnitude)));
-                return Ok(Some((equal, side, number)));
+                return Ok(Some((equal, side.value(), number)));
             }
         }
         Ok(None)
@@ -1469,11 +1473,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Held::Ghost
             })),
             Node::TupleType(closure) => self.held_by_fields(closure, &[], in_work).await,
-            Node::Rigid { .. } | Node::Waits { .. } if self.held_by_former(type_) => {
+            Node::Rigid { .. } | Node::Waits { .. } if self.held_by_former(type_.value()) => {
                 let Some((global, instance, arguments)) =
-                    self.applied(type_).map(|(global, instance, arguments)| {
-                        (global, instance, self.freeze(&arguments))
-                    })
+                    self.applied(type_.value())
+                        .map(|(global, instance, arguments)| {
+                            (global, instance, self.freeze(&arguments))
+                        })
                 else {
                     return Ok(None);
                 };
@@ -1502,7 +1507,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 let declared = self.declared_type(global, instance).await?;
                 let (_, sort) = self.ends_in(declared).await?;
-                let Node::Sort { class, .. } = store.node(sort) else {
+                let Node::Sort { class, .. } = store.node_as_it_stands(sort) else {
                     return Ok(None);
                 };
                 match (class, self.declaration(global).await?) {
@@ -1520,7 +1525,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
             Node::Waits { .. } => {
-                let Some(sort) = self.type_of(type_).await? else {
+                let Some(sort) = self.type_of(type_.value()).await? else {
                     return Ok(None);
                 };
                 let sort = self.weak_head(sort).await?;
@@ -1539,7 +1544,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// Whether a type at its weak head is read by its former: a `type`
     /// applied, or a declared former the block states it knows.
     fn held_by_former(self, type_: Value) -> bool {
-        match self.store().node(type_) {
+        match self.store().node_as_it_stands(type_) {
             Node::Rigid { .. } => true,
             _ => self.applied(type_).is_some_and(|(global, _, _)| {
                 matches!(
@@ -1577,7 +1582,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             let declared = self.declared_type(constructor, instance).await?;
             // A constructor of no binder has no field.
-            let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+            let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared)
+            else {
                 continue;
             };
             let fields = self.held_by_fields(closure, given, inside).await?;
@@ -1786,7 +1792,7 @@ impl Reader<'_, '_> {
     #[waits]
     fn head_constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
         let head = self.weak_head(value).await?;
-        self.constructor_number(head).await
+        self.constructor_number(head.value()).await
     }
 }
 
