@@ -988,9 +988,11 @@ Definition meeting (s : state) g (by_ : teller) (a b : value) : teller :=
   end.
 
 (* Whether the group [h] inside [g] holds more of the class [c] of [v] than
-   [g] does: equations of its own on it. *)
+   [g] does: a value [c] lacks, which equations of its own on it brought.
+   A class is a set, and its list may name a value once for each equation
+   that reaches it, so it is read by what it holds, never by its length. *)
 Definition holds_more (s : state) h (c : list value) (v : value) : bool :=
-  negb (Nat.eqb (length (values_in (class_of s h v))) (length (values_in c))).
+  existsb (fun u => negb (existsb (value_eqb u) c)) (values_in (class_of s h v)).
 
 (* The tell, in one step.
    [equate]: [a = b] told in [g]. Where the two are one in [g]'s view

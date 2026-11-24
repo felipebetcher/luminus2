@@ -164,3 +164,12 @@ A revision removes the entries it resolves.
     what it carried when met: reading through the store adds places
     alone (`places_in`), and the entries of one conflict rest on another
     only where each of them does (`merged_entries`).
+23. **A class counted as a list** (HM1). A class is a set, and
+    `class_in` lists a value once for each equation of a round that
+    reaches it. A tell asked how many values a group inside held of the
+    class, so a group that held a head its view lacked could count the
+    same, and the tell met the class there not at all: the run ended in
+    two states. A class is read by what it holds, never by its length
+    (`holds_more`). The search's language had no value that no head
+    takes apart and that its equation takes as one with a head; `wrap`
+    stands for conversion with computation.
