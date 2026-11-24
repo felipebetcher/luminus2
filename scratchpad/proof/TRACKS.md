@@ -46,7 +46,11 @@ there gets one mechanism (below).
 ## A statement that is false
 
 First show it on the search: a state it reaches, or a check that fails.
-A counterexample only on a state no run reaches is a premise missing.
+The search runs one language, so a state it cannot reach may still be
+reached by another language that keeps the laws. Only a counterexample
+on a state no run of any lawful language reaches is a premise missing;
+where such a language reaches it, the engine is wrong, and a program of
+that kind goes into the search.
 
 - **A premise missing, which holds on every state the search reaches.**
   Add the premise's check to the search and run it. If it holds, prove
