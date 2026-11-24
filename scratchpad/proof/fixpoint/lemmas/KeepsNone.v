@@ -9,9 +9,13 @@
    of the state and gives back what it set aside. So the proof follows
    each step down to the edits of the groups it makes.
 
+   So a well-formed running state covers what it holds
+   (`covered_running`), by `covered_refl_given` (Covering.v).
+
    Cost: none; these are proofs. *)
 From Stdlib Require Import List Bool.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.General.
+From Proof Require fixpoint.lemmas.Covering.
 Import ListNotations.
 
 (* The state a step answers, kept as it is written: `injection` would
@@ -316,6 +320,9 @@ Qed.
 
 (* ------------------------------------------------------------ the steps *)
 
+Lemma calm_given_up s g from r : calm s -> calm (given_up s g from r).
+Proof. intros C. unfold given_up. destruct r; try exact C. destruct (explained s g); [now apply calm_met_conflict|exact C]. Qed.
+
 Lemma calm_back_to s i t r : calm s -> calm (back_to L s i t r).
 Proof.
   intros C. unfold back_to. destruct (stack t) as [|[] rest]; try exact C.
@@ -324,7 +331,7 @@ Proof.
   - destruct (agrees L q a r); [exact C|now apply calm_met_conflict].
   - destruct r; [|destruct about; [now apply calm_fault|now apply calm_met_conflict]..].
     apply calm_fold; [intros; now apply calm_equated|]. now apply calm_tell.
-  - now apply calm_leave.
+  - now apply calm_leave, calm_given_up.
 Qed.
 
 Lemma calm_make_parts s g x h n : calm s -> calm (make_parts s g x h n).
@@ -429,6 +436,14 @@ Proof.
       destruct Hr as [<-|[]]. exact (calm_group_decision s (gid h) s1 C E).
 Qed.
 End KeepsNone.
+
+(* A well-formed running state with no clash covers what it holds. *)
+Theorem covered_running (L : language) s j : laws L -> wf L s -> mode_of s = Running -> clash_free L s ->
+  In j (items_of s) -> covered L s j.
+Proof.
+  intros Hl Hw Hm Hc Hj. apply (fixpoint.lemmas.Covering.covered_refl_given_holds L s j Hl Hw Hc); [|exact Hj].
+  intros h Hh. exact (proj1 (proj2 (proj1 (calm_iff s Hm) (wf_running_keeps_none L s Hw))) h Hh).
+Qed.
 
 (* Every step of a run that is not explaining keeps it keeping no
    conflict. *)

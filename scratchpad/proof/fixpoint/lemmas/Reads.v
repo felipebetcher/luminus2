@@ -35,7 +35,7 @@
      premise the statement is false (`rises_at_least_fails`,
      ReadsCounterexamples.v). *)
 From Stdlib Require Import List Bool PeanoNat.
-From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations fixpoint.lemmas.KeepsNone.
 From Proof Require fixpoint.lemmas.Chains fixpoint.lemmas.Covering fixpoint.lemmas.Classes.
 Import ListNotations.
 
@@ -71,14 +71,14 @@ Proof.
 Qed.
 
 (* What a state held but the task replaced, a state that replaces it
-   covers: the state covers each of its items (`covered_refl`), and the
+   covers: the state covers each of its items (`covered_running`), and the
    state the step leaves holds them but the task. *)
-Lemma covered_replace s i t ts j : laws L -> wf L s -> covered_refl L -> wf_clash_free L ->
+Lemma covered_replace s i t ts j : laws L -> wf L s -> mode_of s = Running -> wf_clash_free L ->
   nth_error (tasks s) i = Some t -> In j (items_of s) -> j <> ITask t -> covered L (replace s i ts) j.
 Proof.
-  intros Hl Hwf Hrefl Hcf Ht Hj Hne.
+  intros Hl Hwf Hm Hcf Ht Hj Hne.
   destruct j as [| u | | | | | | | | | | | | | | |];
-    try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+    try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
   right. apply holds_task_in.
   pose proof (items_replace s i t ts (ITask u) Ht Hj Hne) as Hu.
   unfold items_of in Hu. apply in_app_or in Hu as [Hu|Hu]; [apply in_flat_map in Hu as (h & _ & Hh); exfalso;
@@ -93,9 +93,9 @@ Qed.
    where the end of a step keeps what is covered (`ends_grow`). *)
 Lemma grows_of_replace (P : prog -> Prop) :
   (forall s i t s', P (program t) -> step_task L s i t = Some s' -> exists ts, s' = replace s i ts) ->
-  ends_grow L -> covered_refl L -> wf_clash_free L -> grows L P.
+  ends_grow L -> wf_clash_free L -> grows L P.
 Proof.
-  intros Hrep Hends Hrefl Hcf s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  intros Hrep Hends Hcf s i t s' Hl Hm Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hrep _ _ _ _ Hp Hs) as (ts & ->).
   apply Hends; [assumption | exact (wf_names_apart L s Hwf) |]. now apply (covered_replace s i t).
 Qed.
@@ -920,14 +920,14 @@ Definition keeps_views (s s' : state) (t : task) : Prop :=
 
 Lemma grows_of_views (P : prog -> Prop) :
   (forall s i t s', wf L s -> nth_error (tasks s) i = Some t -> P (program t) -> step_task L s i t = Some s' -> keeps_views s s' t) ->
-  ends_grow L -> covered_refl L -> wf_clash_free L -> grows L P.
+  ends_grow L -> wf_clash_free L -> grows L P.
 Proof.
-  intros Hk Hends Hrefl Hcf s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  intros Hk Hends Hcf s i t s' Hl Hm Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hk s i t s' Hwf Ht Hp Hs) as (Hn & K & F & V). apply Hends; [exact Hl|exact Hn|].
   destruct j as [| u | | | | | | | | | | | | | | |];
     try (apply (covered_kept L s s'); [exact F|exact V| |exact Hj|intros ? E; discriminate E|];
          [intros i' Hi' Hnt; apply K; [exact Hi'|intros E; eapply Hnt; exact E]
-         |apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]]).
+         |apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]]).
   right. apply holds_task_in, task_item_back, K; assumption.
 Qed.
 

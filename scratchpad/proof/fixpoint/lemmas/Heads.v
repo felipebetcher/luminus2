@@ -28,7 +28,7 @@
      (`made_around_rises`). *)
 From Stdlib Require Import List Bool PeanoNat.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.Ends fixpoint.lemmas.Reads
-  fixpoint.lemmas.Covering fixpoint.lemmas.WellFormed fixpoint.lemmas.Equate fixpoint.Meeting.
+  fixpoint.lemmas.Covering fixpoint.lemmas.WellFormed fixpoint.lemmas.Equate fixpoint.Meeting fixpoint.lemmas.KeepsNone.
 Import ListNotations.
 
 Section Heads.
@@ -597,16 +597,16 @@ Lemma fold_invariant {A} (P : state -> Prop) (F : state -> A -> state) l x :
 Proof. intros HF. revert x. induction l as [|z l IH]; intros x H; [exact H|]. cbn. apply IH, HF, H. Qed.
 
 (* A decision keeps what the state held, but its task. *)
-Lemma decide_grows : ends_grow L -> covered_refl L -> wf_clash_free L -> grows L (fun p => exists x v k, p = Decide x v k).
+Lemma decide_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists x v k, p = Decide x v k).
 Proof.
-  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
   unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   destruct (made_around s (group_of t) (decided_hole x)); [|discriminate]. apply some_inj in Hs. subst s'.
   set (s0 := replace s i [goes_on t k]).
   assert (D0 : names_apart s0) by exact (wf_names_apart L s Hwf).
   assert (C0 : kept_or_faulted j s0).
   { split; [exact D0|]. intros _. destruct j;
-      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
     right. apply holds_task_in, task_item_back. now apply (items_replace s i t). }
   assert (Ends : forall r, kept_or_faulted j r -> faulted (step_ends L r) = None -> covered L (step_ends L r) j).
   { intros r (D & C) F. apply Hends; [exact Hl|exact D|]. apply C.
@@ -649,15 +649,15 @@ Proof.
 Qed.
 
 (* A read by head keeps what the state held, but its task. *)
-Lemma head_of_grows : ends_grow L -> covered_refl L -> wf_clash_free L -> grows L (fun p => exists x k, p = HeadOf x k).
+Lemma head_of_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists x k, p = HeadOf x k).
 Proof.
-  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
   unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   destruct (read L s t) as [[p from]|]; [|discriminate]. cbv zeta in Hs.
   set (s0 := replace s i [reading s t p from]) in Hs.
   assert (C0 : kept_apart j s0).
   { split; [exact (wf_names_apart L s Hwf)|]. destruct j;
-      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
     right. apply holds_task_in, task_item_back. now apply (items_replace s i t). }
   assert (C1 : kept_apart j (edit_group s0 (group_of t) (fun k => with_heads_read k (x :: heads_read k)))).
   { apply edit_kept_apart; [|exact C0]. intros h.
@@ -914,9 +914,9 @@ End Entries.
 
 (* A fact told keeps what the state held, but its task: a value only
    rises in its layer, and every other item keeps its cover. *)
-Lemma tell_fact_grows : ends_grow L -> covered_refl L -> wf_clash_free L -> grows L (fun p => exists f v k, p = TellFact f v k).
+Lemma tell_fact_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists f v k, p = TellFact f v k).
 Proof.
-  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (f & v & k & Hp) Hs _ j Hj Hne.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (f & v & k & Hp) Hs _ j Hj Hne.
   pose proof (wf_names_apart L s Hwf) as D0.
   (* a state the step leaves, before its end: the names apart, the
      entries raised, every other task kept, and what is covered but the
@@ -926,7 +926,7 @@ Proof.
   assert (Key : forall q, Done q -> covered L (step_ends L q) j).
   { intros q (D & R & T & C). apply Hends; [exact Hl|exact D|].
     destruct j; try (apply C; [intros ? E; discriminate E|intros ? ? ? E; discriminate E|];
-                     apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+                     apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
     - right. apply holds_task_in. apply T; [exact (task_item_back _ _ Hj)|intros ->; now apply Hne].
     - destruct (fact_item s g f0 v0 Hj) as (h & Hh & <- & Hf).
       assert (A : assoc fact_eqb (layer_facts s (gid h)) f0 = Some v0).

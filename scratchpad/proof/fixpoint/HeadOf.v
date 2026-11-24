@@ -14,7 +14,7 @@ Definition closed_head_of (s0 : state) : Prop := closed L s0 is_head_of.
 Definition rises_head_of : Prop := rises L is_head_of.
 Theorem sound_head_of_holds : sound_head_of.
 Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. exact (head_of_beside L s i t s' A Hp HA TA Hs). Qed.
-Theorem grows_head_of_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_head_of.
+Theorem grows_head_of_holds : ends_grow L -> wf_clash_free L -> grows_head_of.
 Proof. apply head_of_grows. Qed.
 Theorem rises_head_of_given_holds : rises_given L is_head_of.
 Proof.
