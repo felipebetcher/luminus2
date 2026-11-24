@@ -75,20 +75,38 @@ pub trait Question: Value {
     }
 }
 
-/// A fact a block owns, by its form. It is read as it is told (`Join`) or
-/// whole (`Union`), as the language lists it.
+/// A fact a block owns, by its form. How it is read is in its type
+/// (`Read`): as it is told (`ReadAsTold`, its join a `Join`), or whole
+/// (`ReadWhole`, its join a `Union`), which reads that nothing more is
+/// told of it, an absence, so only what acts reads it (`whole_value`).
 pub trait Fact: Value {
     type Holds: Value;
     /// The feature that tells it.
     type Owner: Feature = Unowned;
+    /// How it is read.
+    type Read: FactLaw = ReadAsTold;
 }
+
+/// How a fact is read: `ReadAsTold` or `ReadWhole`.
+pub trait FactLaw: 'static {}
+
+/// A fact read as it is told: its join may refuse (`Join`), and a read of
+/// it waits for a final value or a threshold.
+pub struct ReadAsTold;
+
+/// A fact read whole: its join is a union, which gives a value (`Union`),
+/// read once the space that owns it has settled with no choice left.
+pub struct ReadWhole;
+
+impl FactLaw for ReadAsTold {}
+impl FactLaw for ReadWhole {}
 
 /// How a fact read as it is told joins, in a language whose rules share
 /// `W`: its value may be a handle to what is interned in `W` by its
 /// content, and its join reads it there. A fact whose join reads nothing
 /// of the world joins in every language, as a rule that names no world
 /// runs in every one.
-pub trait Join<W: ?Sized>: Fact {
+pub trait Join<W: ?Sized>: Fact<Read = ReadAsTold> {
     /// The fact told `old`, then `new`; `None` refuses.
     fn join(self, old: Self::Holds, new: Self::Holds, world: &W) -> Option<Self::Holds>;
     fn is_final(self, value: Self::Holds, world: &W) -> bool;
@@ -104,7 +122,7 @@ pub trait Join<W: ?Sized>: Fact {
 /// fault of the rules. Its union gives a value, so it never refuses: what
 /// attempts inside a try told of it, held in their layers and joined as
 /// each is kept, meets in any order with no conflict.
-pub trait Union<W: ?Sized>: Fact {
+pub trait Union<W: ?Sized>: Fact<Read = ReadWhole> {
     /// The value it starts from: the union's identity, so that a tell of
     /// it moves nothing.
     fn empty(self) -> Self::Holds;

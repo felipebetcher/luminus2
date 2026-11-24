@@ -2579,25 +2579,49 @@ search catch it.
       have `==`; `Infer` and `Check` join their answers by handle. A "no"
       changes the outcome in `equality.rs` (a cast written),
       `properties/mod.rs`, `properties/stated.rs`, `world.rs`
-      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.* *Type:* a
-      value has no identity; a value read at its weak head (made by
-      `weak_head` or `settled_value`) has it, and the derive writes no
-      `==`.
+      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.*
     - **A node of a value not read through.** `Store::node` is public,
       with about 256 uses, and `Head::Hole` is matched in about 26: a
-      branch on a hole sees whether it was read yet. *Verdict.* *Type:*
-      `node` only on a value read at its weak head.
-    - **A fact read whole read with no `Acting`.** The settled read and
-      the read of a hole as it is take `Acting`; `final_value` of a fact
-      read whole, a total too, does not, since a `FactRef` does not say
-      whether its fact is told or read whole. *Type:* a reference to a
-      fact typed by its law.
+      branch on a hole sees whether it was read yet. *Verdict.* A reader
+      that asks for a weak head says so only in its words:
+      `Reader::number_type` reads "a type at its weak head", and the rule
+      of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *The type of these two.* A value read at its weak head is not
+      enough to have identity or a node read whole: its head is the same
+      in every order, but its arguments are parts of the term evaluated,
+      and where a hole was read through, that term is the lead's, the
+      value told first. Two values of one class have one weak head and
+      need not have one form, so two weak heads read through a hole may
+      differ as they stand and be one. What is the same in every order is
+      the head alone: which global, constructor, variable, sort, and how
+      many arguments. The type: a weak head gives its head kind, which a
+      rule may compare and branch on, and its arguments as values, which
+      have no identity and are compared by conversion; a value outside
+      the store has no identity and no node; the memos keep identity for
+      their keys, through a key only a map compares, since a memo may
+      save work and never change an answer. The derive then writes
+      `Identity` alone, and the stores (`Interned`, `Filled`, `Map`) key
+      by it, not by `Eq + Hash`: in the checker alone that is 126 places
+      that do not compile, first the stores, which the old kernel shares
+      (its types keep `Eq + Hash`, which gives them identity). Not built.
+    - **A fact read whole read with no `Acting`.** Built. How a fact is
+      read is in its type (`Fact::Read`: `ReadAsTold`, or `ReadWhole`),
+      and `Join` and `Union` each require theirs, so a fact is listed one
+      way. `owned` names a block's fact typed by its kind (`BlockFact<F>`):
+      `final_value` reads one read as it is told, `whole_value` one read
+      whole, with what acts, `at_least` either. A block's try is handed
+      what acts there, and the three whole reads of the rules (the levels
+      in the checker's try and the core's, the actions told in the
+      core's) take it. A guard reads a fact as it is told.
     - **The bound follows the memory.** A run's fuel counts the calls it
       begins (`runs.rs`, `FUEL` in `driving.rs`), and the checker's memos
       (`evaluations`, `heads` in `evaluate.rs`, `Filled::get`) skip calls
       another rule paid for. Near the bound a run is `Spent` in one order
       and passes in another; `layout.rs` and `number_values.rs` turn
-      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* *Type:* a
+      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* The count
+      of calls moves the bound with how a rule is cut, too: `call_opened`
+      written as two waiting calls ran `length([0; 100000])` out of fuel.
+      *Type:* the fuel counts the work done, not the calls begun; a
       memo's entry keeps the cost of what it stands for, and a hit spends
       it; `Filled` shows no reader whether it was filled.
     - **A value forged from a word.** `ValueId(word)` is public, `u64::of`

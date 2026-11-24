@@ -116,7 +116,7 @@ pub(crate) enum Reading {
 
 impl World<'_> {
     /// The fact `fact` of the block in work.
-    pub(crate) fn member_fact(&self, fact: MemberFact) -> luminus_rules::Owned {
+    pub(crate) fn member_fact(&self, fact: MemberFact) -> luminus_rules::BlockFact<MemberFact> {
         owned(ElaborateBlock(self.order), fact)
     }
 

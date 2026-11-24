@@ -144,6 +144,7 @@ impl Value for LevelsTold {
 
 impl Fact for LevelsTold {
     type Holds = ToldSet;
+    type Read = luminus_rules::ReadWhole;
 }
 
 impl<'b> Union<World<'b>> for LevelsTold {

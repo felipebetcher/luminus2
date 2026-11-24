@@ -336,7 +336,7 @@ impl Question for Block {
 }
 
 #[waits]
-fn block(Block(every): Block, _: &Kept) -> Result<u32, Refusal> {
+fn block(Block(every): Block, _: luminus_rules::Acting, _: &Kept) -> Result<u32, Refusal> {
     post(Setup(every)).await;
     Ok(0)
 }

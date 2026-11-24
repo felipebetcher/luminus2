@@ -732,7 +732,11 @@ mod tests {
     /// The try of a scenario: it posts the scenario played, and answers
     /// what it found.
     #[waits]
-    fn scenario<'w, 'b>(question: Scenario, _: &'w World<'b>) -> Result<u32, Refusal> {
+    fn scenario<'w, 'b>(
+        question: Scenario,
+        _: luminus_rules::Acting,
+        _: &'w World<'b>,
+    ) -> Result<u32, Refusal> {
         post(Played(question)).await;
         Ok(final_value(owned(question, Said)).await)
     }

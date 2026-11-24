@@ -357,14 +357,8 @@ pub(crate) fn answer_of<'w, 'b>(
             lead::<crate::holes::Lead>(hole).await.id()
         }
         Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
-        Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))
-            .await
-            .id(),
-        Wanted::Actions => {
-            final_value::<crate::features::actions::StatedActs>(world.actions_stated_fact())
-                .await
-                .id()
-        }
+        Wanted::Member(fact) => final_value(world.member_fact(fact)).await.id(),
+        Wanted::Actions => final_value(world.actions_stated_fact()).await.id(),
         // What the renamer wrote is kept where it writes it, and is never
         // asked.
         Wanted::Renaming(_) => return Err(Refusal::Reason(Reason::NoEntry)),

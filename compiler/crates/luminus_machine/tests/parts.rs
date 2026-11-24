@@ -118,7 +118,11 @@ fn based<'w>(question: Based, world: &'w Part) -> Result<u32, Refusal> {
 }
 
 #[waits]
-fn program<'w>(question: Program, world: &'w Whole) -> Result<u32, Refusal> {
+fn program<'w>(
+    question: Program,
+    _: luminus_rules::Acting,
+    world: &'w Whole,
+) -> Result<u32, Refusal> {
     let based = ask(Based(question.0)).await?;
     tells::<Recorded>().tell(question, Recorded, based).await;
     let kept: u32 = final_value(owned(question, Recorded)).await;
