@@ -68,15 +68,19 @@
    (`Unmeasured`), where a walk down it cannot end. Of several faults
    a state holds, the least by structure is named.
 
-   Explanation. A run in `Explaining` mode is the same `steps`, keeping
-   where each tell comes from: the place of its run and the names of what
-   that run read (`source`), never a copy of another's sources. A
-   conflict in an attempt or a trial fails it as in `Running`. A conflict
-   of a block's own work, its try or its group, is kept on the class or
-   fact it met instead (`explained`): a read of that waits for ever, and
-   what is told of it after is taken in. Where that work's store is
-   discarded, the conflict is read through it (`resolved_here`), and the
-   roots of the explanation are the conflicts that rest on no other.
+   Explanation. A run in `Explaining` mode takes one of the steps
+   `Running` may take, by the engine's own names (`explaining_step`),
+   keeping where each tell comes from: the place of its run and the names
+   of what that run read (`source`). A conflict in an attempt or a trial
+   fails it as in `Running`. A conflict of a block's own work, its try or
+   its group, is kept on the class or fact it met instead (`explained`):
+   a read of that waits for ever, what is told of it after is taken in,
+   and it rests on the conflicts met before it of what its run read.
+   Everything the explanation reads goes through the reader's chain, so
+   no block reads another's conflicts. Where the work's store is
+   discarded, a conflict is read through it (`resolved_here`); the roots
+   are the conflicts that rest on no other. The engine refuses with a
+   result of its own (`TakenBack`), which no rule makes.
 
    Groups are named by the place their body starts in the run (`gid`), as
    Machine.v names them; that name is the engine's and no decision reads

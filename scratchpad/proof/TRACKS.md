@@ -22,7 +22,7 @@ open at the tag, in the order that unlocks the most of the rest.
 | order | `explore/necessary-order` | `alike_steps_alike` |
 | waits | `explore/necessary-waits` | `waits_on_is_enough`, `reads_see_the_closure` |
 | classes | `explore/necessary-classes` | `one_head_parts_one`, `frame_untouched` |
-| explanation | `explore/necessary-explanation` | `explains_every_refusal`, `explains_only_refusals`, `sources_commute` |
+| explanation | `explore/necessary-explanation` | `explains_every_refusal`, `explains_only_refusals` |
 
 A statement over every verb may be split by verb, with each verb's case
 as a lemma of its own; the track that owns the statement assembles it.

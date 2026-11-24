@@ -327,10 +327,10 @@ Lemmas left with no user are kept for that work: `fold_alike`
 | Statement | Hard | Guards | Search today | Choice |
 |---|---|---|---|---|
 | `explanation_is_the_run` | easy | the explanation explains this run, up to the sources it keeps beside it | | prove |
-| `roots_order_free` | hard: what a decision after a conflict rests on, and reads that wait for ever on what met one | the error is the program's | every end of every named program explaining, 130 | search; prove after the Rust |
+| `roots_order_free` | by construction: the explanation takes one order (`explaining_step`) | the error is the program's | every named program explaining | holds by the definition of `steps` |
 | `error_order_free` | easy from `roots_order_free` | the same | | prove, once the above is |
 | `explains_every_refusal`, `explains_only_refusals` (necessary/Explanation.v) | moderate to hard: the explanation can leave more groups stuck than the run | the explanation reports an error exactly where the run refuses | every end of every named program explaining | the set (`NECESSARY.md`) |
-| `sources_commute` (necessary/Explanation.v) | moderate: no step copies another thing's sources | what a binding keeps | every pair of task steps, explaining | the set |
+| `sources_commute` (necessary/Explanation.v) | moderate: no step copies another thing's sources | what a binding keeps | every pair of task steps, explaining | left out: the explanation takes one order (`explaining_step`) |
 
 **Necessity.v**, the small models: all eleven are **proved**, each as
 `name_holds` beside its statement, with no assumption. An order is

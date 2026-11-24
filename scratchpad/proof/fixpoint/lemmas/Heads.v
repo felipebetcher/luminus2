@@ -158,7 +158,18 @@ Proof. intros HF. revert x y. induction l as [|z l IH]; intros x y H; [exact H|]
 
 Lemma make_parts_beside s x y g xh h n : beside s x y -> beside s (make_parts x g xh h n) (make_parts y g xh h n).
 Proof.
-  intros H. unfold make_parts. rewrite (proj1 (proj1 H)).
+  intros H. unfold make_parts.
+  assert (G : groups x = groups y) by exact (proj1 (proj1 H)).
+  assert (Hk : forall k, kind_at x k = kind_at y k) by (intros k; unfold kind_at, find_group; now rewrite G).
+  rewrite G, (chain_groups _ _ g G).
+  assert (Sc : filter (fun y0 => match kind_at x y0 with Trial _ => true | _ => false end) (chain y g)
+             = filter (fun y0 => match kind_at y y0 with Trial _ => true | _ => false end) (chain y g))
+    by (apply filter_ext'; intros k; now rewrite Hk).
+  rewrite Sc.
+  assert (Mk : forall sc, filter (fun k => existsb (hole_eqb xh) (made k) && within x (gid k) sc) (groups y)
+                        = filter (fun k => existsb (hole_eqb xh) (made k) && within y (gid k) sc) (groups y))
+    by (intros sc; apply filter_ext'; intros k; now rewrite (within_groups x y _ _ G)).
+  rewrite Mk.
   apply fold_beside; [|exact H]. intros a b k Hab.
   apply fold_beside; [|exact Hab]. intros c d p Hcd. unfold made_in. now apply beside_edit.
 Qed.
