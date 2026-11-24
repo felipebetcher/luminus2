@@ -23,4 +23,9 @@ kept as a key.
 It reads and writes the function's syntax tree with `syn` and `quote`,
 and points a mistake at the writer's code. What the types refuse of a
 waiting function, and the errors that name it, are tested by
-`luminus_rules/tests/refused/`.
+`luminus_rules/tests/refused/`. A body that keeps across an `.await`
+what is not `Copy` gets two errors: rustc's names the local, and
+`KeptAcrossWaits` (`luminus_rules`, `runs.rs`) says what to write in
+its place. A closure that borrows a local across one is refused by
+rustc alone, "borrow may still be in use when coroutine yields": make
+it `move`.

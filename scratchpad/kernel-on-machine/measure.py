@@ -3,22 +3,49 @@
 
     python3 -I scratchpad/kernel-on-machine/measure.py [--cap GB]
         [--seconds S] [--jobs N] [--seeds A,B] [--definition NAME]
-        [--keep FILE] [FILTER]...
+        [--keep FILE] [--compare [--base FILE] [--tip FILE]] [FILTER]...
 
 Runs the net `measure` of the programs (`luminus_cli/tests/measure/`):
 the library is measured once, and each program over it; the core runs
 beside today's elaborator on each block, in the engine's order and in an
 order drawn from each seed. The fields of a line are said at
-`measure_lines` (`luminus_cli/src/check.rs`).
+`measure_lines` (`luminus_cli/src/check.rs`); a mention of another
+block's member is written as a file writes it, or by its module, the
+same in every run.
+
+What it measures:
+
+    measure.py                                # everything, about two minutes
+    measure.py --definition map               # the blocks with a statement `map`
+    measure.py core/ data/lists.lus library   # folders of tests/, a program, the library
+
+A filter is `library`, a folder of tests/ or a program, as the net names
+it; with none, the library and every folder but syntax/. zsh does not
+split an unquoted variable: `measure.py $filters` with `filters="a b"`
+passes one filter, `a b`; write `${=filters}`. `--keep FILE` writes the
+run's lines; with `--definition` or a filter, it keeps only what was
+measured.
+
+`--compare` compares two runs definition by definition: which moved to a
+better row and which to a worse, the differences between orders of each,
+and each definition that stood or was the same at the base and does
+worse at the tip. The tip is `--tip FILE`, a file `--keep` wrote, or
+else a run now, with the filters given; the base is `--base FILE`, or
+else the run of the tip of `origin/explore/one-store` as the repository
+has it (fetch first). That run is kept in a cache outside git,
+`$XDG_CACHE_HOME/luminus/measure/`, by default `~/.cache/luminus/measure/`,
+one file for each commit, named by its SHA and by a digest of this
+script and the seeds: a commit or a change of this script makes a new
+entry, and the old one is never read again. A commit not yet in the
+cache is measured once, in a worktree of the cache (`worktree/`), under
+a lock, so every worktree on the machine reads it after. A whole run of
+a clean commit of `origin/explore/one-store`, as above with no filter,
+is kept there too.
 
 The library runs in a process of its own, and one folder of tests/ to a
 process, each process under a cap on its memory and its time. A folder
 whose process passes either runs again one program to a process, and a
-program that passes it alone is reported stopped, with no line. A filter
-is `library`, a folder of tests/ or a program, as the net names it; with
-none, the library and every folder but syntax/, whose programs are read
-and not checked. `--definition` measures only the blocks that hold a
-statement of that name.
+program that passes it alone is reported stopped, with no line.
 
 A definition is a statement, by its file and where it begins; one seen
 by several processes (a module of the library) is counted once. Its row
@@ -33,6 +60,8 @@ order.
 import argparse
 import collections
 import ctypes
+import fcntl
+import hashlib
 import os
 import re
 import subprocess
@@ -43,8 +72,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROUND = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(ROUND))
-COMPILER = os.path.join(REPOSITORY, "compiler")
-TESTS = os.path.join(REPOSITORY, "tests")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+                     "luminus", "measure")
+# The branch whose commits the cache keeps, and the parts of a worktree
+# a run reads.
+BASE = "origin/explore/one-store"
+READ = ["compiler", "tests", "library"]
 LIBPROC = ctypes.CDLL("libproc.dylib") if sys.platform == "darwin" else None
 
 FIELDS = ["file", "begins", "name", "order", "steps", "today", "core", "admitted", "terms",
@@ -69,17 +102,17 @@ ROWS = [
 ]
 
 
-def test_binary():
-    """Builds the programs net and gives its path."""
+def test_binary(root):
+    """Builds the programs net of the worktree `root` and gives its path."""
     environment = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "4"))
     built = subprocess.run(
         ["cargo", "test", "-p", "luminus_cli", "--test", "programs", "--no-run"],
-        cwd=COMPILER, env=environment, capture_output=True, text=True,
+        cwd=os.path.join(root, "compiler"), env=environment, capture_output=True, text=True,
     )
     found = re.search(r"Executable tests/programs.rs \((.*)\)", built.stderr)
     if built.returncode != 0 or not found:
         sys.exit(built.stderr)
-    return os.path.join(COMPILER, found.group(1))
+    return os.path.join(root, "compiler", found.group(1))
 
 
 def programs_under(directory, under=""):
@@ -121,11 +154,11 @@ def footprint_bytes(pid):
     return int(shown.stdout.strip() or 0) * 1024
 
 
-def run(binary, filter_, asked, cap, seconds):
-    """Runs the net on one filter: its lines, the highest memory seen, why
-    it was stopped (None where it ended), and what it wrote where it
-    failed. Its process and its file of lines go with it, however the
-    script ends."""
+def run(root, binary, filter_, asked, cap, seconds):
+    """Runs the net of the worktree `root` on one filter: its lines, each
+    file relative to `root`, the highest memory seen, why it was stopped
+    (None where it ended), and what it wrote where it failed. Its process
+    and its file of lines go with it, however the script ends."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
     environment = dict(os.environ, LUMINUS_THREADS="2")
@@ -133,7 +166,8 @@ def run(binary, filter_, asked, cap, seconds):
         with tempfile.TemporaryFile(mode="w+") as errors:
             process = subprocess.Popen(
                 [binary, "net=measure", f"measure={lines_path}", *asked, filter_],
-                cwd=COMPILER, env=environment, stdout=subprocess.DEVNULL, stderr=errors)
+                cwd=os.path.join(root, "compiler"), env=environment,
+                stdout=subprocess.DEVNULL, stderr=errors)
             started, highest, stopped = time.monotonic(), 0, None
             try:
                 while process.poll() is None:
@@ -152,25 +186,34 @@ def run(binary, filter_, asked, cap, seconds):
             errors.seek(0)
             failed = errors.read() if process.returncode != 0 and not stopped else ""
         with open(lines_path, encoding="utf-8", errors="replace") as written:
-            lines = written.read().splitlines()
+            lines = [relative(line, root) for line in written.read().splitlines()]
     finally:
         os.unlink(lines_path)
     return lines, highest, stopped, failed
 
 
-def measure(binary, filters, asked, cap, seconds, jobs):
-    """Every line of the filters, the programs stopped, each with why, and
-    what the runs that failed wrote."""
+def relative(line, root):
+    """A line with its file relative to `root`, so two worktrees write it
+    alike."""
+    file, _, rest = line.partition("\t")
+    return os.path.relpath(os.path.normpath(file), root) + "\t" + rest
+
+
+def measure(root, filters, asked, cap, seconds, jobs):
+    """Every line of the filters in the worktree `root`, the programs
+    stopped, each with why, and what the runs that failed wrote."""
+    tests = os.path.join(root, "tests")
+    binary = test_binary(root)
     units = []
     for filter_ in filters:
-        path = os.path.join(TESTS, filter_)
+        path = os.path.join(tests, filter_)
         program = filter_ == "library" or not os.path.isdir(path) \
             or os.path.isfile(os.path.join(path, "main.lus"))
         units.append((filter_ if program else filter_.rstrip("/") + "/", filter_, program))
 
     def one(unit):
         filter_, name, program = unit
-        found, highest, why, failed = run(binary, filter_, asked, cap, seconds)
+        found, highest, why, failed = run(root, binary, filter_, asked, cap, seconds)
         print(f"  {name}: {highest >> 20} MB" + (f", stopped {why}" if why else ""),
               file=sys.stderr, flush=True)
         if why is None:
@@ -178,7 +221,7 @@ def measure(binary, filters, asked, cap, seconds, jobs):
         if program:
             return [], {name: why}, []
         alone = [(program_name, program_name, True) for program_name in
-                 programs_under(os.path.join(TESTS, name.rstrip("/")), name.rstrip("/") + "/")]
+                 programs_under(os.path.join(tests, name.rstrip("/")), name.rstrip("/") + "/")]
         found, halted, failures = [], {}, []
         for more, stopped, failed in map(one, alone):
             found += more
@@ -196,13 +239,11 @@ def measure(binary, filters, asked, cap, seconds, jobs):
 
 
 def parse(line):
-    """A line as a dictionary of its fields; the file relative to the
-    repository."""
+    """A line as a dictionary of its fields."""
     values = line.split("\t")
     if len(values) != len(FIELDS):
         raise ValueError(f"a line of {len(values)} fields: {line}")
-    said = {"file": os.path.relpath(os.path.normpath(values[0]), REPOSITORY),
-            "begins": int(values[1]), "name": values[2]}
+    said = {"file": values[0], "begins": int(values[1]), "name": values[2]}
     for field, value in zip(FIELDS[3:], values[3:]):
         label, _, value = value.partition(": ")
         if label != field:
@@ -288,18 +329,27 @@ def differences(orders):
     return found
 
 
-def tabulate(lines, stopped, failures, seeds):
-    definitions = {}
+def definitions(lines):
+    """The lines of each definition, by its file and where it begins, and
+    by order."""
+    found = {}
     for line in lines:
         said = parse(line)
-        orders = definitions.setdefault((said["file"], said["begins"]), {})
+        orders = found.setdefault((said["file"], said["begins"]), {})
         orders.setdefault(said["order"], said)
+    for (file, begins), orders in found.items():
+        if "engine" not in orders:
+            raise ValueError(f"no line in the engine's order: {file} at {begins}")
+    return found
+
+
+def tabulate(run, seeds):
+    lines, stopped, failures = run
+    measured = definitions(lines)
     rows = collections.Counter()
     apart, faults, ended = collections.Counter(), collections.Counter(), collections.Counter()
     found, most_steps = [], []
-    for (file, begins), orders in sorted(definitions.items()):
-        if "engine" not in orders:
-            raise ValueError(f"no line in the engine's order: {file} at {begins}")
+    for (file, begins), orders in sorted(measured.items()):
         said = orders["engine"]
         its_row = row(said)
         rows[its_row] += 1
@@ -313,10 +363,10 @@ def tabulate(lines, stopped, failures, seeds):
         for order, what in differences(orders):
             found.append((file, begins, said["name"], order, what))
     print(f"orders: the engine's, and drawn from the seeds {', '.join(map(str, seeds)) or 'none'}\n")
-    print(f"| definitions | {len(definitions)} |\n|---|---|")
+    print(f"| definitions | {len(measured)} |\n|---|---|")
     for name in ROWS:
         print(f"| {name} | {rows[name]} |")
-    assert sum(rows.values()) == len(definitions)
+    assert sum(rows.values()) == len(measured)
     print(f"\nprograms stopped: {len(stopped)}")
     for name, why in sorted(stopped.items()):
         print(f"- {name}: {why}")
@@ -336,6 +386,193 @@ def tabulate(lines, stopped, failures, seeds):
                                          for steps, file, name in most_steps[:5]))
 
 
+# How near a row is to the same verdict and the same terms as today's:
+# a move to a lower tier is better, to a higher one worse, and within a
+# tier sideways.
+TIERS = {
+    "the same": 0,
+    "today refuses, the core at the same place": 0,
+    "both stand, today froze no block": 1,
+    "both stand, the terms part": 1,
+    "both stand, the checker refuses what the core froze": 1,
+    "both stand, the core froze no block": 1,
+    "today refuses, the core elsewhere": 1,
+    "today stands, the core refuses": 2,
+    "today refuses, the core stands": 2,
+    "counted apart": 3,
+    "the core ends with no verdict": 3,
+    "the core stopped at its bound of steps": 3,
+    "the core panicked": 3,
+}
+assert set(TIERS) == set(ROWS)
+
+
+def by_name(measured):
+    """The definitions of a run by what names them in both runs: their
+    file, their name and how many of that name stand before them in the
+    file. Where a definition begins moves with every edit above it."""
+    named, seen = {}, collections.Counter()
+    for (file, begins), orders in sorted(measured.items()):
+        name = orders["engine"]["name"]
+        named[(file, name, seen[(file, name)])] = orders
+        seen[(file, name)] += 1
+    return named
+
+
+def shown(key):
+    file, name, occurrence = key
+    return f"{file} ({name or '-'}{f', #{occurrence + 1}' if occurrence else ''})"
+
+
+def compare(base, tip, partial):
+    """Says how the tip moved from the base, definition by definition.
+    Where the tip measured a part (`partial`), the base is read on the
+    definitions the tip measured."""
+    (base_lines, base_stopped, _), (tip_lines, tip_stopped, tip_failures) = base, tip
+    before, after = by_name(definitions(base_lines)), by_name(definitions(tip_lines))
+    if partial:
+        before = {key: orders for key, orders in before.items() if key in after}
+    common = sorted(set(before) & set(after))
+    rows_before = collections.Counter(row(before[key]["engine"]) for key in before)
+    rows_after = collections.Counter(row(after[key]["engine"]) for key in after)
+    print(f"| row | base | tip |\n|---|---|---|\n| definitions | {len(before)} | {len(after)} |")
+    for name in ROWS:
+        print(f"| {name} | {rows_before[name]} | {rows_after[name]} |")
+    moves = {"better": [], "worse": [], "sideways": []}
+    for key in common:
+        was, now = row(before[key]["engine"]), row(after[key]["engine"])
+        if was != now:
+            tier = TIERS[now] - TIERS[was]
+            moves["better" if tier < 0 else "worse" if tier > 0 else "sideways"].append(
+                (key, was, now))
+    for how in ("better", "worse", "sideways"):
+        print(f"\nmoved {how}: {len(moves[how])}")
+        for key, was, now in moves[how]:
+            print(f"- {shown(key)}: {was} -> {now}")
+
+    def found(measured):
+        return {(key, order, what) for key, orders in measured.items()
+                for order, what in differences(orders)}
+    found_before, found_after = found(before), found(after)
+    print(f"\ndifferences between orders: base {len(found_before)}, tip {len(found_after)}")
+    for title, which in [("new at the tip", found_after - found_before),
+                         ("gone at the tip", found_before - found_after)]:
+        print(f"{title}: {len(which)}")
+        for key, order, what in sorted(which):
+            print(f"- {shown(key)}, {order}: {what}")
+
+    worse = []
+    for key in common:
+        was, now = before[key]["engine"], after[key]["engine"]
+        if not (row(was) == "the same" or was["core"] == "stands"):
+            continue
+        why = []
+        if TIERS[row(now)] > TIERS[row(was)]:
+            why.append(f"{row(was)} -> {row(now)}")
+        elif was["core"] == "stands" and now["core"] != "stands":
+            why.append(f"the core {now['core']}")
+        new = {(order, what) for order, what in differences(after[key])} - \
+            {(order, what) for order, what in differences(before[key])}
+        why += [f"{order}: {what}" for order, what in sorted(new)]
+        if why:
+            worse.append((key, why))
+    print(f"\nstood or the same at the base, worse at the tip: {len(worse)}")
+    for key, why in worse:
+        print(f"- {shown(key)}: " + "; ".join(why))
+
+    for title, which in [("only at the base", set(before) - set(after)),
+                         ("only at the tip", set(after) - set(before))]:
+        if which:
+            print(f"\n{title}: {len(which)}")
+            for key in sorted(which):
+                print(f"- {shown(key)}")
+    for title, stopped in [("stopped at the base", base_stopped), ("stopped at the tip", tip_stopped)]:
+        if stopped:
+            print(f"\n{title}: " + ", ".join(f"{name} ({why})" for name, why in sorted(stopped.items())))
+    if tip_failures:
+        print(f"\nruns of the tip that failed: {len(tip_failures)}")
+
+
+def write(path, run, partial):
+    """Writes a run: `# part` where it measured a part, a line
+    `# stopped NAME: WHY` for each program stopped, then its lines."""
+    lines, stopped, _ = run
+    with open(path, "w", encoding="utf-8") as kept:
+        if partial:
+            kept.write("# part\n")
+        for name, why in sorted(stopped.items()):
+            kept.write(f"# stopped {name}: {why}\n")
+        kept.write("".join(line + "\n" for line in lines))
+
+
+def read(path):
+    """A run as `write` wrote it, and whether it measured a part."""
+    lines, stopped, partial = [], {}, False
+    with open(path, encoding="utf-8") as kept:
+        for line in kept.read().splitlines():
+            if line == "# part":
+                partial = True
+            elif line.startswith("# stopped "):
+                name, _, why = line[len("# stopped "):].partition(": ")
+                stopped[name] = why
+            elif line:
+                lines.append(line)
+    return (lines, stopped, []), partial
+
+
+def git(*arguments, at=REPOSITORY):
+    return subprocess.run(["git", "-C", at, *arguments], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def every_filter(root):
+    tests = os.path.join(root, "tests")
+    return ["library"] + [entry for entry in sorted(os.listdir(tests))
+                          if os.path.isdir(os.path.join(tests, entry)) and entry != "syntax"]
+
+
+def cached(commit, seeds):
+    """Where the cache keeps the whole run of a commit: by the commit and
+    a digest of this script and the seeds, so a change of either is a new
+    entry."""
+    with open(__file__, "rb") as script:
+        digest = hashlib.sha256(script.read() + repr(seeds).encode()).hexdigest()[:12]
+    return os.path.join(CACHE, f"{commit}-{digest}.lines")
+
+
+def keeps(seeds):
+    """Where the cache would keep this worktree's whole run: none unless
+    its head is a commit of `BASE` and what a run reads is as committed."""
+    head = git("rev-parse", "HEAD")
+    on_base = subprocess.run(["git", "-C", REPOSITORY, "merge-base", "--is-ancestor", head, BASE],
+                             capture_output=True).returncode == 0
+    if not on_base or git("status", "--porcelain", "--", *READ):
+        return None
+    return cached(head, seeds)
+
+
+def base_run(seeds, asked, cap, seconds, jobs):
+    """The whole run of the tip of `BASE`: read from the cache, or measured
+    once in the cache's worktree, under a lock, and kept."""
+    commit = git("rev-parse", BASE)
+    path = cached(commit, seeds)
+    os.makedirs(CACHE, exist_ok=True)
+    with open(os.path.join(CACHE, "lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not os.path.exists(path):
+            worktree = os.path.join(CACHE, "worktree")
+            print(f"measuring {BASE} at {commit[:12]} in {worktree}", file=sys.stderr, flush=True)
+            if not os.path.isdir(worktree):
+                git("worktree", "add", "--detach", worktree, commit)
+            else:
+                git("checkout", "--detach", "--force", commit, at=worktree)
+            run = measure(worktree, every_filter(worktree), asked, cap, seconds, jobs)
+            write(path + ".writing", run, False)
+            os.replace(path + ".writing", path)
+    print(f"base: {BASE} at {commit[:12]}, {path}", file=sys.stderr, flush=True)
+    return read(path)[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cap", type=float, default=4, help="memory of one process, in GB")
@@ -344,24 +581,40 @@ def main():
     parser.add_argument("--seeds", default="7,1013",
                         help="the seeds of the orders drawn, apart by commas")
     parser.add_argument("--definition", help="measure only the blocks with a statement of this name")
-    parser.add_argument("--keep", help="write every line of the measure to this file")
+    parser.add_argument("--keep", help="write the lines of the measure to this file")
+    parser.add_argument("--compare", action="store_true",
+                        help="compare the tip with the base, definition by definition")
+    parser.add_argument("--base", help="with --compare: the base, a file --keep wrote")
+    parser.add_argument("--tip", help="with --compare: the tip, a file --keep wrote")
     parser.add_argument("filters", nargs="*")
     arguments = parser.parse_args()
+    if (arguments.base or arguments.tip) and not arguments.compare:
+        parser.error("--base and --tip go with --compare")
     seeds = [int(seed) for seed in arguments.seeds.split(",") if seed]
-    filters = arguments.filters or ["library"] + [
-        entry for entry in sorted(os.listdir(TESTS))
-        if os.path.isdir(os.path.join(TESTS, entry)) and entry != "syntax"
-    ]
     asked = [f"seeds={','.join(map(str, seeds))}"]
     if arguments.definition:
         asked.append(f"definition={arguments.definition}")
-    binary = test_binary()
-    lines, stopped, failures = measure(binary, filters, asked, int(arguments.cap * (1 << 30)),
-                                       arguments.seconds, arguments.jobs)
-    if arguments.keep:
-        with open(arguments.keep, "w", encoding="utf-8") as kept:
-            kept.write("\n".join(lines) + "\n")
-    tabulate(lines, stopped, failures, seeds)
+    cap = int(arguments.cap * (1 << 30))
+    partial = bool(arguments.filters or arguments.definition)
+    if arguments.tip:
+        tip, partial = read(arguments.tip)
+    else:
+        tip = measure(REPOSITORY, arguments.filters or every_filter(REPOSITORY), asked, cap,
+                      arguments.seconds, arguments.jobs)
+        if arguments.keep:
+            write(arguments.keep, tip, partial)
+        kept = None if partial else keeps(seeds)
+        if kept and not os.path.exists(kept):
+            os.makedirs(CACHE, exist_ok=True)
+            write(kept, tip, False)
+    if not arguments.compare:
+        tabulate(tip, seeds)
+        return
+    if arguments.base:
+        base = read(arguments.base)[0]
+    else:
+        base = base_run(seeds, asked[:1], cap, arguments.seconds, arguments.jobs)
+    compare(base, tip, partial)
 
 
 main()

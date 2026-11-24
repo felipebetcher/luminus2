@@ -1336,16 +1336,9 @@ impl Dumped<'_> {
     /// A member as the module's file writes it, or behind its module's
     /// path.
     fn member(&self, block: Option<&Arc<Block>>, member: Member) -> String {
-        let block = block.unwrap_or(self.block);
-        if let Some((_, written)) = self.names.written(block, member) {
-            return written.to_owned();
-        }
-        if let Some(module) = self.program.home(Arc::as_ptr(block) as usize)
-            && let Some((crate::names::Reach::Own, name)) = module.names.written(block, member)
-        {
-            return format!("{}.{name}", module.name());
-        }
-        "_".to_owned()
+        self.program
+            .member_written(self.names, block.unwrap_or(self.block), member)
+            .unwrap_or_else(|| "_".to_owned())
     }
 
     fn constructor_name(

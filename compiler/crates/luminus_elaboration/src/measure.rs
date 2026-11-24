@@ -140,6 +140,7 @@ pub fn measure(
             (lines, None)
         })
     };
+    let named = named_in(names, program);
     let (mut lines, engine) = in_order(None);
     for &seed in seeds {
         let (mut drawn, frozen) = in_order(Some(seed));
@@ -151,7 +152,9 @@ pub fn measure(
                         .iter()
                         .enumerate()
                         .filter(|(_, laid)| laid.statement == line.statement)
-                        .find_map(|(index, _)| parted(engine, frozen, Member::of_index(index))),
+                        .find_map(|(index, _)| {
+                            parted(engine, frozen, Member::of_index(index), &named)
+                        }),
                 ),
                 _ => None,
             };
@@ -207,6 +210,7 @@ fn conducted(
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
     let said = world.world().members_said(elaborated).to_vec();
+    let named = named_in(syntax.names, syntax.program);
     let kinds = kinds_found(&machine);
     let frozen = freeze(
         &world,
@@ -240,7 +244,7 @@ fn conducted(
                     Some(
                         members
                             .iter()
-                            .find_map(|member| parted(today, frozen, *member)),
+                            .find_map(|member| parted(today, frozen, *member, &named)),
                     )
                 }
                 (CoreSaid::Stands, Some(_), Some(_)) => Some(Some("the members".to_owned())),
@@ -498,7 +502,7 @@ fn freeze(
 /// The first node where the declarations of `member` in two blocks laid
 /// alike part, where they do: today's block and the core's, or the core's
 /// in two orders.
-fn parted(left: &Block, right: &Block, member: Member) -> Option<String> {
+fn parted(left: &Block, right: &Block, member: Member, named: Named<'_>) -> Option<String> {
     let (Some(left_declared), Some(right_declared)) =
         (left.declaration(member), right.declaration(member))
     else {
@@ -553,26 +557,60 @@ fn parted(left: &Block, right: &Block, member: Member) -> Option<String> {
         compared(
             (left, right),
             (a, b),
-            &mut format!("member {}: {what}", member.index()),
+            &format!("member {}: {what}", member.index()),
+            named,
         )
     })
 }
 
+/// What names a member of an imported block in what the measure writes:
+/// as the file writes it, or by its module, so two runs write it alike.
+type Named<'a> = &'a dyn Fn(&Arc<Block>, Member) -> String;
+
+/// An imported member named as the file of `names` writes it, or by its
+/// module and its own name there, or its module and its index: never by
+/// an address, which changes from run to run.
+fn named_in<'a>(
+    names: &'a Names,
+    program: &'a Program,
+) -> impl Fn(&Arc<Block>, Member) -> String + 'a {
+    move |block, member| {
+        program
+            .member_written(names, block, member)
+            .unwrap_or_else(|| {
+                let module = program
+                    .home(Arc::as_ptr(block) as usize)
+                    .map_or("this file", |module| module.name());
+                format!("{module}/{}", member.index())
+            })
+    }
+}
+
+/// An imported member by the address of its block, which tells every
+/// two blocks apart: what heads are compared by.
+fn by_address(block: &Arc<Block>, member: Member) -> String {
+    format!("{:p}/{}", Arc::as_ptr(block), member.index())
+}
+
 /// The first node where `left` of the first block and `right` of the
 /// second part, named by the path to it and the two heads there, where
-/// they do. Sites and names are no part of the comparison. A loop over a
-/// stack of the pairs still to compare, each with its path, so a deep
-/// term nests nothing.
+/// they do; an imported member is told apart by its block's address and
+/// written as `named` writes it. Sites and names are no part of the
+/// comparison. A loop over a stack of the pairs still to compare, each
+/// with its path, so a deep term nests nothing.
 fn compared(
     (first, second): (&Block, &Block),
     (left, right): (Term, Term),
     path: &str,
+    named: Named<'_>,
 ) -> Option<String> {
     let mut pending = vec![(left, right, path.to_owned())];
     while let Some((left, right, path)) = pending.pop() {
-        let (left_head, left_parts) = head(first, left);
-        let (right_head, right_parts) = head(second, right);
+        let (left_head, left_parts) = head(first, left, &by_address);
+        let (right_head, right_parts) = head(second, right, &by_address);
         if left_head != right_head || left_parts.len() != right_parts.len() {
+            let (left_head, _) = head(first, left, named);
+            let (right_head, _) = head(second, right, named);
             return Some(format!("{path}: {left_head} against {right_head}"));
         }
         // The first part is compared first: pushed last.
@@ -583,13 +621,14 @@ fn compared(
     None
 }
 
-/// What a node is, with no part, and its parts in order.
-fn head(block: &Block, term: Term) -> (String, Vec<Term>) {
+/// What a node is, with no part, and its parts in order; an imported
+/// member as `named` writes it.
+fn head(block: &Block, term: Term, named: Named<'_>) -> (String, Vec<Term>) {
     let target = |target: Target| match target {
         Target::Own(member) => format!("own {}", member.index()),
         Target::Imported(import) => {
             let (imported, member) = block.imported(import);
-            format!("{:p}/{}", Arc::as_ptr(imported), member.index())
+            named(imported, member)
         }
     };
     match block.form(term) {
