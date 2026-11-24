@@ -52,6 +52,9 @@
 //! - The checker is written again, not built on the kernel of today:
 //!   `CHECKER_DEPENDS_ON` lists the crates it reads, and the old kernel
 //!   is frozen by its fingerprint (`OLD_KERNEL`) until it is deleted.
+//!   The engine's verbs of scope serve it alone and go with it: outside
+//!   it, the engine and the crate that declares them, no file names one
+//!   (`VERBS_OF_SCOPE`, `STEPS_OF_SCOPE`).
 //!
 //! The scan works by name within a file: a function is a `fn` and the
 //! braces of its body, a method one inside an `impl`. A call is its name
@@ -2497,6 +2500,91 @@ fn the_old_kernel_does_not_change() {
         }
     }
     assert_eq!(hash, OLD_KERNEL, "the old kernel changed: {hash:#x}");
+}
+
+/// The engine's verbs of scope, as `luminus_rules` exports them: they
+/// serve the kernel of today alone, and go with it.
+const VERBS_OF_SCOPE: &[&str] = &[
+    "under",
+    "Under",
+    "depth",
+    "variable_type",
+    "variable_value",
+    "in_force",
+    "ask_on",
+    "Uses",
+    "ScopeChange",
+];
+
+/// The same verbs, as a rule hands them to the engine by hand.
+const STEPS_OF_SCOPE: &[&str] = &[
+    "Verb::Enter",
+    "Verb::Leave",
+    "Asking::Depth",
+    "Asking::TypeAt",
+    "Asking::ValueAt",
+    "Asking::KnownAt",
+    "Asking::InForce",
+];
+
+/// Only the kernel of today calls the engine's verbs of scope, beside the
+/// crate that declares them and the engine that runs them, so nothing new
+/// comes to rest on them before they go with it. A name is read where a
+/// `use` of `luminus_rules` takes it, where a path of `luminus_rules`
+/// names it, and where a verb or a question of scope is written by hand.
+#[test]
+fn only_the_old_kernel_calls_the_verbs_of_scope() {
+    let mut found = Vec::new();
+    for file in every_source() {
+        let name = name_in_crates(&file);
+        if ["luminus_kernel/", "luminus_rules/", "luminus_machine/"]
+            .iter()
+            .any(|allowed| name.starts_with(allowed))
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let mut from = 0;
+        while let Some(at) = text[from..].find("luminus_rules") {
+            let at = from + at;
+            from = at + 1;
+            let before = text[..at].trim_end();
+            if !(before.ends_with(" use") || before.ends_with("\nuse") || before == "use") {
+                continue;
+            }
+            let end = text[at..].find(';').map_or(text.len(), |end| at + end);
+            for path in use_paths(&text[at..end]) {
+                if path
+                    .last()
+                    .is_some_and(|last| last == "*" || VERBS_OF_SCOPE.contains(&last.as_str()))
+                {
+                    found.push(format!("{name} uses {}", path.join("::")));
+                }
+            }
+        }
+        for verb in VERBS_OF_SCOPE {
+            let path = format!("luminus_rules::{verb}");
+            let bytes = flat.as_bytes();
+            let mut from = 0;
+            while let Some(at) = flat[from..].find(&path) {
+                let end = from + at + path.len();
+                from = end;
+                if bytes.get(end).is_none_or(|byte| !is_word(*byte)) {
+                    found.push(format!("{name} names {path}"));
+                }
+            }
+        }
+        for step in STEPS_OF_SCOPE {
+            if flat.contains(step) {
+                found.push(format!("{name} writes {step}"));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a verb of scope outside the old kernel: {found:#?}"
+    );
 }
 
 /// The `.rs` files under the `src` of every crate, in order.

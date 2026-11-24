@@ -2534,7 +2534,10 @@ search catch it.
       (`under`, `depth`, `variable_type`, `variable_value`, `in_force`,
       `ask_on`, `Uses`) serve the kernel of today alone; they go with it
       at step 8.5. Until then the structure test holds that only
-      `luminus_kernel` calls them, so nothing new comes to rest on them.
+      `luminus_kernel` calls them, so nothing new comes to rest on them
+      (`only_the_old_kernel_calls_the_verbs_of_scope`): no other file
+      takes one from `luminus_rules` or writes its verb by hand, but the
+      engine's and the crate that declares them. Built.
 
 #### D. The memory
 
