@@ -2,6 +2,7 @@
 
 #![feature(auto_traits, negative_impls)]
 
+pub mod census;
 mod chains;
 mod column;
 mod graph;

@@ -1816,29 +1816,33 @@ where
             .index() as u32
     }
     fn resume(&mut self, (guard, index): (bool, u32), reply: Reply, world: &'w W) -> Step {
-        if guard {
-            let guard = self
-                .guards
-                .get_mut(Id::from_index(index as usize))
-                .expect("a live frame");
-            return match Pin::new(guard).resume(reply) {
-                CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
-                CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
-            };
-        }
-        let ran = match taken_out(&mut self.runs, index) {
-            RunFrame::Unbegun(question) => {
-                debug_assert_eq!(
-                    reply,
-                    Reply::Start,
-                    "a rule's run begins at its first resume"
-                );
-                begun(world, (self.function)(question, world))
+        luminus_structures::census::in_rule(std::any::type_name::<Q>(), || {
+            if guard {
+                let guard = self
+                    .guards
+                    .get_mut(Id::from_index(index as usize))
+                    .expect("a live frame");
+                return match Pin::new(guard).resume(reply) {
+                    CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+                    CoroutineState::Complete(answer) => {
+                        CoroutineState::Complete(answer.map(Value::id))
+                    }
+                };
             }
-            RunFrame::Paused(paused) => resumed(world, paused, reply),
-            RunFrame::Out => unreachable!("a frame that answered is not resumed"),
-        };
-        settled(&mut self.runs, index, ran)
+            let ran = match taken_out(&mut self.runs, index) {
+                RunFrame::Unbegun(question) => {
+                    debug_assert_eq!(
+                        reply,
+                        Reply::Start,
+                        "a rule's run begins at its first resume"
+                    );
+                    begun(world, (self.function)(question, world))
+                }
+                RunFrame::Paused(paused) => resumed(world, paused, reply),
+                RunFrame::Out => unreachable!("a frame that answered is not resumed"),
+            };
+            settled(&mut self.runs, index, ran)
+        })
     }
     fn copy(&mut self, guard: bool, index: u32) -> u32 {
         if guard {

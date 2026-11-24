@@ -24,7 +24,7 @@ fn finish(mut state: u64) -> u64 {
 /// The hash of a run of words.
 #[must_use]
 pub fn hash_words(words: &[u32]) -> u64 {
-    let mut state = SEED ^ words.len() as u64;
+    let mut state = SEED ^ crate::census::hash_seed() ^ words.len() as u64;
     for &word in words {
         state = absorb(state, u64::from(word));
     }
@@ -38,7 +38,9 @@ pub struct WordHasher {
 
 impl Default for WordHasher {
     fn default() -> Self {
-        Self { state: SEED }
+        Self {
+            state: SEED ^ crate::census::hash_seed(),
+        }
     }
 }
 

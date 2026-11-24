@@ -107,6 +107,13 @@ pub fn run(filters: &[String], measure: &Measure) -> ExitCode {
                 .err()
         })
     });
+    if let Some(directory) = std::env::var_os("LUMINUS_CENSUS") {
+        let path =
+            std::path::Path::new(&directory).join(format!("census-{}.txt", std::process::id()));
+        if let Err(error) = std::fs::write(&path, luminus_structures::census::census_lines()) {
+            eprintln!("the census is not written: {error}");
+        }
+    }
     let held = format!("# heap {}\n", counting::HEAP.most());
     let written = std::fs::OpenOptions::new()
         .append(true)

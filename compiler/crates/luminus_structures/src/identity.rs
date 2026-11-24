@@ -22,6 +22,7 @@ use std::hash::{Hash, Hasher};
 pub trait Identity {
     /// Whether `self` and `other` are one object as they stand. True says
     /// they are one whatever they come to be; false says nothing more.
+    #[track_caller]
     fn identical(&self, other: &Self) -> bool;
     /// A hash that two identical objects share.
     fn hash_identity<H: Hasher>(&self, state: &mut H);

@@ -591,7 +591,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The top frame's rule went on as `step`.
     fn stepped(&mut self, id: TaskId, step: Step) {
         match step {
-            Step::Yielded(verb) => self.task_mut(id).state = State::Perform(verb),
+            Step::Yielded(verb) => {
+                if luminus_structures::census::census_on() {
+                    self.yielders
+                        .insert(id, luminus_structures::census::last_rule());
+                }
+                self.task_mut(id).state = State::Perform(verb)
+            }
             Step::Complete(answer) => {
                 if let Some(answer) = self.dispatched(id, answer) {
                     self.back_to(id, answer);
@@ -1259,6 +1265,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let held = self
                     .final_seen(id, fact)
                     .expect("a final read steps where the fact is held");
+                if let Fact::Made(hole) = fact
+                    && hole.is_hole()
+                    && luminus_structures::census::census_on()
+                {
+                    let root = self.root_hole(self.task(id).space, hole);
+                    luminus_structures::census::read(
+                        "lead",
+                        luminus_structures::census::Saw::Lead(root.index() as u64),
+                        Some(self.yielder(id)),
+                    );
+                }
                 self.note(id, Event::Final(fact, held));
                 self.stays(id, Reply::Answer(Ok(held)));
             }
@@ -1335,6 +1352,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     crate::holes::Lead::Term(value) => Some(value),
                     crate::holes::Lead::Hole(_) => None,
                 };
+                if luminus_structures::census::census_on() {
+                    let root = self.root_hole(self.task(id).space, hole.cell());
+                    luminus_structures::census::read(
+                        "as it is",
+                        match read {
+                            Some(_) => luminus_structures::census::Saw::Value,
+                            None => luminus_structures::census::Saw::Hole(root.index() as u64),
+                        },
+                        Some(self.yielder(id)),
+                    );
+                }
                 self.stays(id, Reply::Read(Ok(read)));
             }
             // Holes as they are: each watched hole read as `AsItIs` reads
@@ -1343,8 +1371,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let space = self.task(id).space;
                 let mut mask = 0u64;
                 for (index, &hole) in self.task(id).watching.iter().enumerate() {
-                    if let crate::holes::Lead::Term(_) = self.lead_hole(space, hole) {
+                    let led = matches!(self.lead_hole(space, hole), crate::holes::Lead::Term(_));
+                    if led {
                         mask |= 1 << index;
+                    }
+                    if luminus_structures::census::census_on() {
+                        let root = self.root_hole(space, hole);
+                        luminus_structures::census::read(
+                            "as they are",
+                            match led {
+                                true => luminus_structures::census::Saw::Value,
+                                false => luminus_structures::census::Saw::Hole(root.index() as u64),
+                            },
+                            Some(self.yielder(id)),
+                        );
                     }
                 }
                 self.task_mut(id).watching.clear();

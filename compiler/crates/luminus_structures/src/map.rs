@@ -47,6 +47,9 @@ pub struct Map<K, V> {
     entries: Vec<Bucket<K, V>>,
     /// A power of two of slots, or none.
     slots: Vec<u32>,
+    /// Made by the engine: iterated in the order of insertion whatever
+    /// the census draws (`census.rs`).
+    natural: bool,
 }
 
 fn hash_of<Q: Hash + ?Sized>(key: &Q) -> u64 {
@@ -57,10 +60,12 @@ fn hash_of<Q: Hash + ?Sized>(key: &Q) -> u64 {
 
 impl<K, V> Map<K, V> {
     #[must_use]
+    #[track_caller]
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
             slots: Vec::new(),
+            natural: crate::census::engine_place(std::panic::Location::caller()),
         }
     }
 
@@ -80,41 +85,80 @@ impl<K, V> Map<K, V> {
     }
 
     pub fn iter(&self) -> Iter<'_, K, V> {
-        self.entries
+        Iter {
+            entries: &self.entries,
+            order: crate::census::map_order(self.entries.len(), self.natural)
+                .map(std::sync::Arc::from),
+            front: 0,
+            back: self.entries.len(),
+        }
+    }
+
+    /// The census (`LUMINUS_MAP_ORDER`): the entries laid in the order
+    /// it draws, the table built again, before a walk that changes them.
+    fn shuffled(&mut self) {
+        let Some(order) = crate::census::map_order(self.entries.len(), self.natural) else {
+            return;
+        };
+        let mut taken: Vec<Option<Bucket<K, V>>> = self.entries.drain(..).map(Some).collect();
+        self.entries = order
             .iter()
-            .map(|bucket| (&bucket.key, &bucket.value))
+            .map(|&place| taken[place as usize].take().expect("a place once"))
+            .collect();
+        self.rebuild();
+    }
+
+    fn rebuild(&mut self) {
+        let size = self.slots.len();
+        if size == 0 {
+            return;
+        }
+        self.slots = vec![0; size];
+        let mask = size - 1;
+        for (index, bucket) in self.entries.iter().enumerate() {
+            let mut slot = bucket.hash as usize & mask;
+            while self.slots[slot] != 0 {
+                slot = (slot + 1) & mask;
+            }
+            self.slots[slot] = index as u32 + 1;
+        }
     }
 
     pub fn iter_mut(
         &mut self,
     ) -> impl DoubleEndedIterator<Item = (&K, &mut V)> + ExactSizeIterator {
+        self.shuffled();
         self.entries
             .iter_mut()
             .map(|bucket| (&bucket.key, &mut bucket.value))
     }
 
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &K> + ExactSizeIterator + Clone {
-        self.entries.iter().map(|bucket| &bucket.key)
+        self.iter().map(|(key, _)| key)
     }
 
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &V> + ExactSizeIterator + Clone {
-        self.entries.iter().map(|bucket| &bucket.value)
+        self.iter().map(|(_, value)| value)
     }
 
     pub fn values_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut V> + ExactSizeIterator {
+        self.shuffled();
         self.entries.iter_mut().map(|bucket| &mut bucket.value)
     }
 
-    pub fn into_values(self) -> impl DoubleEndedIterator<Item = V> + ExactSizeIterator {
+    pub fn into_values(mut self) -> impl DoubleEndedIterator<Item = V> + ExactSizeIterator {
+        self.shuffled();
         self.entries.into_iter().map(|bucket| bucket.value)
     }
 
-    pub fn into_keys(self) -> impl DoubleEndedIterator<Item = K> + ExactSizeIterator {
+    pub fn into_keys(mut self) -> impl DoubleEndedIterator<Item = K> + ExactSizeIterator {
+        self.shuffled();
         self.entries.into_iter().map(|bucket| bucket.key)
     }
 
     /// Takes every entry, in order.
     pub fn drain(&mut self) -> impl DoubleEndedIterator<Item = (K, V)> + ExactSizeIterator + '_ {
+        self.shuffled();
         self.slots.iter_mut().for_each(|slot| *slot = 0);
         self.entries
             .drain(..)
@@ -196,6 +240,7 @@ impl<K, V> Map<K, V> {
 
     /// Keeps the entries `keep` says, in their order.
     pub fn retain(&mut self, mut keep: impl FnMut(&K, &mut V) -> bool) {
+        self.shuffled();
         let before = self.entries.len();
         self.entries
             .retain_mut(|bucket| keep(&bucket.key, &mut bucket.value));
@@ -219,10 +264,12 @@ impl<K, V> Map<K, V> {
 
 impl<K: Hash + Eq, V> Map<K, V> {
     #[must_use]
+    #[track_caller]
     pub fn with_capacity(capacity: usize) -> Self {
         let mut map = Self {
             entries: Vec::with_capacity(capacity),
             slots: Vec::new(),
+            natural: crate::census::engine_place(std::panic::Location::caller()),
         };
         if capacity > 0 {
             map.slots = vec![0; (capacity * 2).next_power_of_two().max(8)];
@@ -349,9 +396,62 @@ impl<K: Hash + Eq, V> Map<K, V> {
     }
 }
 
-/// The entries of a map, in order.
-pub type Iter<'a, K, V> =
-    std::iter::Map<std::slice::Iter<'a, Bucket<K, V>>, fn(&'a Bucket<K, V>) -> (&'a K, &'a V)>;
+/// The entries of a map, in order: the order of insertion, or the
+/// census's (`LUMINUS_MAP_ORDER`).
+pub struct Iter<'a, K, V> {
+    entries: &'a [Bucket<K, V>],
+    order: Option<std::sync::Arc<[u32]>>,
+    front: usize,
+    back: usize,
+}
+
+impl<K, V> Clone for Iter<'_, K, V> {
+    fn clone(&self) -> Self {
+        Iter {
+            entries: self.entries,
+            order: self.order.clone(),
+            front: self.front,
+            back: self.back,
+        }
+    }
+}
+
+impl<'a, K, V> Iter<'a, K, V> {
+    fn at(&self, place: usize) -> (&'a K, &'a V) {
+        let place = self
+            .order
+            .as_ref()
+            .map_or(place, |order| order[place] as usize);
+        let bucket = &self.entries[place];
+        (&bucket.key, &bucket.value)
+    }
+}
+
+impl<'a, K, V> Iterator for Iter<'a, K, V> {
+    type Item = (&'a K, &'a V);
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.front == self.back {
+            return None;
+        }
+        self.front += 1;
+        Some(self.at(self.front - 1))
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.back - self.front, Some(self.back - self.front))
+    }
+}
+
+impl<K, V> DoubleEndedIterator for Iter<'_, K, V> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        if self.front == self.back {
+            return None;
+        }
+        self.back -= 1;
+        Some(self.at(self.back))
+    }
+}
+
+impl<K, V> ExactSizeIterator for Iter<'_, K, V> {}
 
 /// A place of a map, filled or not.
 pub enum Entry<'a, K, V> {
@@ -448,6 +548,7 @@ impl<'a, K: Hash + Eq, V> VacantEntry<'a, K, V> {
 }
 
 impl<K, V> Default for Map<K, V> {
+    #[track_caller]
     fn default() -> Self {
         Self::new()
     }
@@ -458,6 +559,7 @@ impl<K: Clone, V: Clone> Clone for Map<K, V> {
         Self {
             entries: self.entries.clone(),
             slots: self.slots.clone(),
+            natural: self.natural,
         }
     }
 }
@@ -493,6 +595,7 @@ where
 }
 
 impl<K: Hash + Eq, V> FromIterator<(K, V)> for Map<K, V> {
+    #[track_caller]
     fn from_iter<I: IntoIterator<Item = (K, V)>>(entries: I) -> Self {
         let mut map = Self::new();
         map.extend(entries);
@@ -520,10 +623,10 @@ impl<K, V> IntoIterator for Map<K, V> {
     type Item = (K, V);
     type IntoIter = std::iter::Map<std::vec::IntoIter<Bucket<K, V>>, fn(Bucket<K, V>) -> (K, V)>;
 
-    fn into_iter(self) -> Self::IntoIter {
-        self.entries
-            .into_iter()
-            .map(|bucket| (bucket.key, bucket.value))
+    fn into_iter(mut self) -> Self::IntoIter {
+        self.shuffled();
+        let entries = std::mem::take(&mut self.entries);
+        entries.into_iter().map(|bucket| (bucket.key, bucket.value))
     }
 }
 
@@ -544,6 +647,7 @@ impl<'a, K, V> IntoIterator for &'a mut Map<K, V> {
     >;
 
     fn into_iter(self) -> Self::IntoIter {
+        self.shuffled();
         self.entries
             .iter_mut()
             .map(|bucket| (&bucket.key, &mut bucket.value))
@@ -557,6 +661,7 @@ pub struct Set<K> {
 
 impl<K> Set<K> {
     #[must_use]
+    #[track_caller]
     pub fn new() -> Self {
         Self { map: Map::new() }
     }
@@ -590,6 +695,7 @@ impl<K> Set<K> {
 
 impl<K: Hash + Eq> Set<K> {
     #[must_use]
+    #[track_caller]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             map: Map::with_capacity(capacity),
@@ -651,6 +757,7 @@ impl<K: Hash + Eq> Set<K> {
 }
 
 impl<K> Default for Set<K> {
+    #[track_caller]
     fn default() -> Self {
         Self::new()
     }
@@ -679,6 +786,7 @@ impl<K: Hash + Eq> PartialEq for Set<K> {
 impl<K: Hash + Eq> Eq for Set<K> {}
 
 impl<K: Hash + Eq> FromIterator<K> for Set<K> {
+    #[track_caller]
     fn from_iter<I: IntoIterator<Item = K>>(keys: I) -> Self {
         let mut set = Self::new();
         set.extend(keys);

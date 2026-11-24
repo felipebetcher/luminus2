@@ -117,7 +117,7 @@ pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
     Closure, Elimination, Environment, Expected, FunctionKind, Global, Head, Instance, Node,
-    ReadUnder, Refinements, Source, Spine, Store, Value, Values, WeakHead,
+    ReadUnder, Refinements, Source, Spine, Store, Value, Values, WeakHead, census_store,
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{

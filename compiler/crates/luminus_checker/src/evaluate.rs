@@ -1066,12 +1066,28 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => self.join_opened(statement, spine).await?,
             Head::Repeated(_) | Head::Moved(_) => None,
             Head::Hole { cell, scope } => {
+                luminus_structures::census::read(
+                    match holes {
+                        Holes::Wait => "weak head, waits on a hole",
+                        Holes::Require => "weak head, stops at a hole",
+                    },
+                    luminus_structures::census::Saw::Hole(cell.index() as u64),
+                    None,
+                );
                 return match holes {
                     Holes::Wait => self.hole_opened(cell, scope, spine).await.map(Some),
                     Holes::Require => Ok(None),
                 };
             }
             Head::KindHole { cell, closure } => {
+                luminus_structures::census::read(
+                    match holes {
+                        Holes::Wait => "weak head, waits on a hole",
+                        Holes::Require => "weak head, stops at a hole",
+                    },
+                    luminus_structures::census::Saw::Hole(cell.index() as u64),
+                    None,
+                );
                 return match holes {
                     Holes::Wait => self.kind_opened(cell, closure, spine).await.map(Some),
                     Holes::Require => Ok(None),

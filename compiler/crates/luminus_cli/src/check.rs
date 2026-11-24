@@ -919,10 +919,11 @@ fn measure_lines(
             Some(Err(why)) => format!("no {}", flat(why)),
         };
         lines.push_str(&format!(
-            "{file}\t{begins}\t{name}\torder: {order}\tsteps: {}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {}\tengine's order: {}\theld: {held}\n",
+            "{file}\t{begins}\t{name}\torder: {order}\tsteps: {}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {}\tengine's order: {}\theld: {held}\tfrozen: {}\n",
             line.steps,
             compared(&line.parts),
             compared(&line.against_engine),
+            line.frozen.map_or_else(|| "-".to_owned(), |digest| format!("{digest:016x}")),
         ));
     }
     lines

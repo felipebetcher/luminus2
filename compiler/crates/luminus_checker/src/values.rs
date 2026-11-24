@@ -77,8 +77,13 @@ use crate::world::{Clock, Context};
 pub struct Value(pub(crate) Handle<Noted<Node>>);
 
 impl luminus_structures::Identity for Value {
+    #[track_caller]
     fn identical(&self, other: &Self) -> bool {
-        self.0 == other.0
+        let same = self.0 == other.0;
+        if luminus_structures::census::census_on() {
+            census_identity(*self, *other, same);
+        }
+        same
     }
     fn hash_identity<H: Hasher>(&self, state: &mut H) {
         self.0.hash(state);
@@ -661,8 +666,27 @@ impl Store {
     /// not. What a value is is read at its weak head (`WeakHead::node`);
     /// this is for what reads a value as written, and decides nothing by a
     /// hole it meets.
+    #[track_caller]
     pub fn node_as_it_stands(&self, value: Value) -> Node {
-        self.nodes.get(value.0).item
+        let node = self.nodes.get(value.0).item;
+        if luminus_structures::census::census_on() {
+            luminus_structures::census::read("as it stands", self.census_saw(value), None);
+        }
+        node
+    }
+
+    /// What a read of `value` as it stands saw, for the census: the hole
+    /// at its head, or whether it mentions one deeper.
+    pub(crate) fn census_saw(&self, value: Value) -> luminus_structures::census::Saw {
+        use luminus_structures::census::Saw;
+        match self.nodes.get(value.0).item {
+            Node::Waits {
+                head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+                ..
+            } => Saw::Hole(cell.index() as u64),
+            _ if self.mentions_hole(value) => Saw::MentionsHole,
+            _ => Saw::NoHole,
+        }
     }
 
     /// Whether `value` mentions a hole: at a head, in a value it holds,
@@ -1235,4 +1259,40 @@ pub(crate) mod tests {
         })));
         assert!(!store.mentions_hole(store.variable(0)));
     }
+}
+
+std::thread_local! {
+    /// The store the census reads two values compared by identity in
+    /// (`census_store`); null where none is set.
+    static CENSUS_STORE: std::cell::Cell<*const Store> = const { std::cell::Cell::new(std::ptr::null()) };
+}
+
+/// The census reads identities in the store of `world` while `run` runs.
+pub fn census_store<T>(world: &World<'_>, run: impl FnOnce() -> T) -> T {
+    let outer = CENSUS_STORE.replace(&raw const world.store);
+    let result = run();
+    CENSUS_STORE.set(outer);
+    result
+}
+
+#[track_caller]
+#[allow(unsafe_code)]
+fn census_identity(left: Value, right: Value, same: bool) {
+    use luminus_structures::census::{Saw, read};
+    if same {
+        return read("identical", Saw::Identical, None);
+    }
+    let store = CENSUS_STORE.get();
+    if store.is_null() {
+        return read("identical", Saw::Unresolved, None);
+    }
+    // SAFETY: the pointer is set by `census_store` for as long as the
+    // world it borrows lives.
+    let store = unsafe { &*store };
+    let saw = match (store.census_saw(left), store.census_saw(right)) {
+        (Saw::Hole(cell), _) | (_, Saw::Hole(cell)) => Saw::NotIdenticalAtHole(cell),
+        (Saw::NoHole, Saw::NoHole) => Saw::NotIdenticalNoHole,
+        _ => Saw::NotIdenticalMentions,
+    };
+    read("identical", saw, None);
 }

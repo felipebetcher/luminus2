@@ -106,7 +106,7 @@ LIBC = ctypes.CDLL(None, use_errno=True)
 P_PID, WNOHANG, WEXITED, WNOWAIT = 1, 0x01, 0x04, 0x20
 
 FIELDS = ["file", "begins", "name", "order", "steps", "today", "core", "admitted", "terms",
-          "engine's order", "held"]
+          "engine's order", "held", "frozen"]
 
 # The rows of the table, in the order printed. A definition's row is read
 # off its line in the engine's order by `row`.
@@ -300,8 +300,10 @@ def shown_cost(cost):
 def parse(line):
     """A line as a dictionary of its fields."""
     values = line.split("\t")
-    if len(values) == len(FIELDS) - 1:  # the net of an older commit
+    if len(values) == len(FIELDS) - 2:  # the net of an older commit
         values.append("held: -")
+    if len(values) == len(FIELDS) - 1:  # the net with no digest of terms
+        values.append("frozen: -")
     if len(values) != len(FIELDS):
         raise ValueError(f"a line of {len(values)} fields: {line}")
     said = {"file": values[0], "begins": int(values[1]), "name": values[2]}

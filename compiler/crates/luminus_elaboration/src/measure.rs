@@ -77,6 +77,10 @@ pub struct Measured {
     /// block: none where the terms are the same, or the first node where
     /// they part.
     pub against_engine: Option<Option<String>>,
+    /// A digest of the terms the core froze for the statement's members,
+    /// read as `parted` reads them (the order census); none where it
+    /// froze none.
+    pub frozen: Option<u64>,
 }
 
 /// The measure of the block of the statements `block` among `statements`,
@@ -160,6 +164,7 @@ pub fn measure(
                     admitted: None,
                     parts: None,
                     against_engine: None,
+                    frozen: None,
                 })
                 .collect();
             (lines, None)
@@ -212,6 +217,7 @@ fn conducted(
                 admitted: None,
                 parts: None,
                 against_engine: None,
+                frozen: None,
             })
             .map(|line| bound_line(line, syntax, exports))
             .collect();
@@ -237,7 +243,13 @@ fn conducted(
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
-    let ending = machine.run(STEPS);
+    let phase = match seed {
+        None => "core, the engine's order",
+        Some(_) => "core, an order drawn",
+    };
+    let ending = luminus_structures::census::in_phase(phase, || {
+        luminus_checker::census_store(world.world(), || machine.run(STEPS))
+    });
     let line = |statement, core| Measured {
         statement,
         seed,
@@ -246,6 +258,7 @@ fn conducted(
         admitted: None,
         parts: None,
         against_engine: None,
+        frozen: None,
     };
     let stopped = |core: CoreSaid| {
         let lines = block
@@ -269,17 +282,23 @@ fn conducted(
     let said = world.world().members_said(elaborated).to_vec();
     let named = named_in(syntax.names, syntax.program);
     let kinds = kinds_found(&machine);
-    let frozen = freeze(
-        &world,
-        (frame, &bodies(&machine, &world), &kinds, elaborated),
-        order,
-    );
-    let admitted = frozen
-        .as_ref()
-        .map(|frozen| match luminus_checker::admit_described(frozen) {
-            (luminus_checker::Verdict::Admitted, _) => Ok(()),
-            (_, described) => Err(described),
-        });
+    let frozen = luminus_structures::census::in_phase(phase, || {
+        luminus_checker::census_store(world.world(), || {
+            freeze(
+                &world,
+                (frame, &bodies(&machine, &world), &kinds, elaborated),
+                order,
+            )
+        })
+    });
+    let admitted = frozen.as_ref().map(|frozen| {
+        luminus_structures::census::in_phase("admit", || {
+            match luminus_checker::admit_described(frozen) {
+                (luminus_checker::Verdict::Admitted, _) => Ok(()),
+                (_, described) => Err(described),
+            }
+        })
+    });
     let lines = block
         .iter()
         .map(|&statement| {
@@ -324,9 +343,17 @@ fn conducted(
                 (CoreSaid::Stands, Some(_), Some(_)) => Some(Some("the members".to_owned())),
                 _ => None,
             };
+            let digest = frozen.as_ref().map(|frozen| {
+                members
+                    .iter()
+                    .fold(0xcbf2_9ce4_8422_2325u64, |digest, member| {
+                        terms_digest(frozen, *member, &named, digest)
+                    })
+            });
             let measured = Measured {
                 admitted: admitted.clone(),
                 parts,
+                frozen: digest,
                 ..line(statement, core)
             };
             bound_line(measured, syntax, exports)
@@ -703,6 +730,61 @@ fn parted(left: &Block, right: &Block, member: Member, named: Named<'_>) -> Opti
             named,
         )
     })
+}
+
+/// A digest of the declaration of `member` in `block`, folded into
+/// `digest`: each node's head as `head` writes it, an imported member as
+/// `named` writes it, in the order of a walk from the root (FNV-1a). What
+/// two runs in two processes froze is compared by it.
+fn terms_digest(block: &Block, member: Member, named: Named<'_>, digest: u64) -> u64 {
+    let mut digest = digest;
+    let mut absorb = |text: &str| {
+        for byte in text.bytes().chain([0]) {
+            digest = (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    let Some(declared) = block.declaration(member) else {
+        absorb("no declaration");
+        return digest;
+    };
+    let roots: Vec<Term> = match declared {
+        Declaration::Definition { type_, body } => {
+            absorb("definition");
+            vec![type_, body]
+        }
+        Declaration::Former { type_, .. } => {
+            absorb("former");
+            vec![type_]
+        }
+        Declaration::Constructor { type_, .. } => {
+            absorb("constructor");
+            vec![type_]
+        }
+        Declaration::External {
+            type_,
+            mark,
+            variadic,
+            polarities,
+            depth,
+        } => {
+            absorb(&format!(
+                "external {mark:?} {variadic:?} {polarities:?} {depth:?}"
+            ));
+            vec![type_]
+        }
+        #[allow(unreachable_patterns)]
+        _ => {
+            absorb("another declaration");
+            Vec::new()
+        }
+    };
+    let mut pending: Vec<Term> = roots.into_iter().rev().collect();
+    while let Some(term) = pending.pop() {
+        let (written, parts) = head(block, term, named);
+        absorb(&written);
+        pending.extend(parts.into_iter().rev());
+    }
+    digest
 }
 
 /// What names a member of an imported block in what the measure writes:

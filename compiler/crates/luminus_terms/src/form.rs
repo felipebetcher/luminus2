@@ -112,8 +112,20 @@ impl Member {
 }
 
 /// A slot of the table of imports of a block.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Import(pub(crate) u32);
+
+impl PartialOrd for Import {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Import {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        luminus_structures::census::ordered(u64::from(self.0), u64::from(other.0), false)
+    }
+}
 
 impl Import {
     #[must_use]
@@ -131,8 +143,20 @@ pub enum Target {
 }
 
 /// An unknown of a builder. A frozen block holds none.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Unknown(pub(crate) u32);
+
+impl PartialOrd for Unknown {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Unknown {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        luminus_structures::census::ordered(u64::from(self.0), u64::from(other.0), false)
+    }
+}
 
 impl Unknown {
     /// Its place among the unknowns of its builder, in the order made.

@@ -80,7 +80,11 @@ impl<T> PartialOrd for Id<T> {
 
 impl<T> Ord for Id<T> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.word.cmp(&other.word)
+        crate::census::ordered(
+            u64::from(self.word.get()),
+            u64::from(other.word.get()),
+            crate::census::engine_type::<T>(),
+        )
     }
 }
 

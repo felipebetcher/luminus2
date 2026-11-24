@@ -61,6 +61,10 @@ pub struct Counts {
 }
 
 pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
+    /// The census of reads (`luminus_structures::census`): the rule each
+    /// task's last verb came from.
+    yielders: Map<TaskId, &'static str>,
+    _census: luminus_structures::census::RunGuard,
     rules: R,
     /// What the rules share.
     world: &'w W,
@@ -245,6 +249,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             ));
         }
         let mut machine = Machine {
+            yielders: Map::new(),
+            _census: luminus_structures::census::RunGuard::begin(),
             rules,
             world,
             frames: R::Frames::default(),

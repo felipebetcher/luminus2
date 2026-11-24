@@ -119,6 +119,27 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
+    /// The last hole of the chain `hole` leads through in `space`'s view:
+    /// the root of its class (the census of reads).
+    pub(crate) fn root_hole(&self, space: SpaceId, mut hole: Cell) -> Cell {
+        let mut parts = Vec::new();
+        loop {
+            let Some(bound) = self.binding_seen(space, hole) else {
+                return hole;
+            };
+            parts.clear();
+            match self.shape(bound, &mut parts) {
+                Shape::Refers(next) => hole = next,
+                Shape::Rigid(_) => return hole,
+            }
+        }
+    }
+
+    /// The rule the last verb of task `id` came from (the census).
+    pub(crate) fn yielder(&self, id: crate::TaskId) -> &'static str {
+        self.yielders.get(&id).copied().unwrap_or("-")
+    }
+
     /// Where `value` leads in `space`'s view.
     pub(crate) fn lead_value(&self, space: SpaceId, value: ValueId) -> Lead {
         match self.shape(value, &mut Vec::new()) {
@@ -289,6 +310,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             (Lead::Term(a), Lead::Term(b)) => {
                 if a != b {
+                    if luminus_structures::census::census_on() {
+                        let root = self.root_hole(space, hole);
+                        luminus_structures::census::second_value(root.index() as u64);
+                    }
                     self.add_equation(space, hole, (a, b), teller);
                 }
             }
@@ -308,6 +333,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         skip: Option<SpaceId>,
         teller: Teller,
     ) {
+        if hole.is_hole() {
+            luminus_structures::census::told(hole.index() as u64);
+        }
         let fact = Fact::Made(hole);
         let unbound_around = self
             .space(space)
