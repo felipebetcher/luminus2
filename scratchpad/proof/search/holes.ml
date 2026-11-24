@@ -256,6 +256,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (61, on (fun a _ _ -> tell a nat (attempt (retn 0) (fun _ -> asks 40 [] (fun _ -> retn 0)) (fun _ -> retn 0))));
     (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 1) (retn 1))));
     (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 3;
+  "A7. an action posted in an attempt, then in its frame, reads a hole only the attempt has told: the attempt waits on its run",
+  [ (10, fixed (giving 2 [ 24; 25 ] (fun hs ->
+       attempt (holes 700 [] 1 (fun zs -> tell (List.hd zs) nat (check 60 hs (retn 0)))) (fun _ -> retn 1) (fun _ -> retn 2))));
+    (24, fun args -> on (fun _ b _ -> head b (fun _ -> check 60 args (retn 0))) args);
+    (25, eq (fun _ b _ -> tell b nat));
+    (60, on (fun a _ _ -> holes 700 [] 1 (fun zs -> head (List.hd zs) (fun _ -> tell a (lst nat) (retn 0)))))], Refuses;
   "E1. two equations of one group, each through a hole it makes: thr(?x,Nat) = thr(Nat,?x) and thr(?u,Bool) = thr(Bool,?u): ?x = Nat",
   [ (10, fixed (giving 4 [ 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
     (20, four (fun a _ x _ -> tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))));
@@ -1297,7 +1303,10 @@ let frame_outside s c n =
    List.sort compare (List.filter (fun (c', _) -> within s c' c && not (within s c' n)) s.choices))
 let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group with Trial _ -> true | _ -> false) | None -> false
 
+(* The states one program reaches, kept where PAIRS is set. *)
+let reached_states : state list ref = ref []
 let checks_of_a_state s next =
+  if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
   if s.faulted = None then begin
     note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
         show_state s;
@@ -1348,6 +1357,28 @@ let checks_of_a_state s next =
         | _ -> ()) s.groups
   end
 let () = checks_of_a_state_hook := checks_of_a_state
+
+(* Layer 2, `alike_steps_alike` as stated: two states a run reaches,
+   alike, where one has a step the other has none alike to. Every list
+   reversed is one such pair; these are the others, among the states one
+   program reaches. Each pair costs `alike_b`, so it runs with PAIRS set. *)
+let alike_pairs = tally "alike_steps_alike (pairs of states reached)"
+let check_alike_pairs () =
+  let states = List.filter (fun s -> s.faulted = None) !reached_states in
+  let both a b = alike_b language same a b && alike_b language same b a in
+  let printed = ref 0 in
+  List.iter (fun s1 ->
+      List.iter (fun s2 ->
+          if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
+            let next2 = steps language s2 in
+            let unmatched = List.filter (fun s1' -> not (List.exists (both s1') next2)) (steps language s1) in
+            note alike_pairs (unmatched = []) (fun () ->
+                if !printed = 0 then begin
+                  incr printed;
+                  Printf.printf "  reached:\n"; show_state s1; Printf.printf "  reached, alike:\n"; show_state s2;
+                  List.iter (fun s1' -> Printf.printf "  a step of the first, none of the second alike to it:\n"; show_state s1') unmatched
+                end)
+          end) states) states
 
 (* Layer 4: the explanation, on every end of the program run explaining,
    beside how it ends running. Two conflicts are alike where they met the
@@ -1423,7 +1454,9 @@ let check (name, rs, expected) =
   if Sys.getenv_opt "TRACE" <> None then trace s0;
   let ill_before = !ill_formed in
   let words = Gc.minor_words () in
+  reached_states := [];
   let ends, cut, n, pairs, unmet, _ = explore s0 in
+  if Sys.getenv_opt "PAIRS" <> None then check_alike_pairs ();
   if Sys.getenv_opt "COST" <> None then
     Printf.printf "%8.1f Mwords %6d states  %s\n" ((Gc.minor_words () -. words) /. 1e6) n name;
   total_states := !total_states + n; total_pairs := !total_pairs + pairs;
