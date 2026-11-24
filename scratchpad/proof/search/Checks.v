@@ -340,6 +340,10 @@ Definition alike_b (s1 s2 : state) : bool :=
 Definition wf_clash_free_check (s : state) : verdict := check (wf_b s) (clash_free_b s).
 Definition covered_refl_check (s : state) : verdict :=
   check (wf_b s && clash_free_b s) (forallb (covered_b s) (items_of s)).
+(* What `covered_refl_given` adds to `covered_refl`'s premises: no group
+   keeps a conflict. *)
+Definition keeps_no_conflict_check (s : state) : verdict :=
+  check (wf_b s) (forallb (fun h => match met_here h with [] => true | _ => false end) (groups s)).
 
 (* ------------------------------------------------------------ the steps *)
 
