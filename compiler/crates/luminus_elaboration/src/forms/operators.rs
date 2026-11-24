@@ -25,13 +25,21 @@
 //!   it gives none, the `ghost` decision of the `Order`, `!=` then being
 //!   `decide_not` of the decision of `==`; at two floats, the decisions of
 //!   IEEE 754.
+//! - **A proposition over numbers of two systems** (`language/values.md`,
+//!   Propositions over numbers): its operands meet in the `Integer` where
+//!   one is an `Integer`, a word of a signed type or of a sign not known,
+//!   or a number below zero, and in the `Natural` otherwise. Each is read
+//!   by its view there, written where the operand stands: a word by
+//!   `natural` or `integer`, a `Natural` in the `Integer` by
+//!   `.NonNegative`. A part or a rational meets no other number.
 //!
 //! Not in it, each counted apart with what it needs: an operator of the
 //! machine or of floats, whose call gives a tuple bound in front of its
 //! statement (the moves); an operator of arithmetic at a type that is no
-//! number, which stands only where nothing runs; two numbers of two
-//! systems, which meet by a view, and so a proposition whose arithmetic is
-//! not at the `Natural` or the `Integer`; two addresses.
+//! number, which stands only where nothing runs; an operator of
+//! arithmetic read at a meeting by each of its leaves, and so a
+//! proposition whose arithmetic is not at the `Natural` or the `Integer`;
+//! two addresses.
 //!
 //! Time: for each operator, one question of the type of an operand, one
 //! weak head of that type, one lookup of the table and what reading the
@@ -51,7 +59,7 @@ use crate::holes::{decided_solution, entry};
 
 use crate::Elaborating;
 use crate::forms::entries::{applied_to, called};
-use crate::forms::roles::{missing_role, role_applied, role_written};
+use crate::forms::roles::{constructor_written, missing_role, role_applied, role_written};
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole, place_of};
 use crate::table::{held_written, holds, instance_at};
@@ -154,7 +162,7 @@ pub(crate) fn arithmetic<'w, 'b>(
             | NumberType::Part
             | NumberType::Rational,
         ) => {}
-        Played::Number(NumberType::Fixed { .. } | NumberType::Float | NumberType::Open) => {
+        Played::Number(NumberType::Fixed { .. } | NumberType::Float { .. } | NumberType::Open) => {
             let wrong =
                 Wrong::Unwritten("an operator of the machine, bound in front of its statement");
             return Err(at.fault(world, wrong));
@@ -323,6 +331,10 @@ pub(crate) fn comparison<'w, 'b>(
     let mut sides = [None; 2];
     let mut untyped: Array<Cell> = Array::new();
     let mut compared: Option<(Played, Asked, Value)> = None;
+    // What each operand with a type of its own is a number of, where both
+    // are read.
+    let mut systems = [None; 2];
+    let mut cells = [None; 2];
     let nodes = [left, right];
     for index in 0..2 {
         let node = nodes[index];
@@ -334,6 +346,7 @@ pub(crate) fn comparison<'w, 'b>(
         )
         .await?;
         sides[index] = Some(mention);
+        cells[index] = Some(cell);
         if !has_a_type_of_its_own(at, node) {
             untyped = untyped.with(cell, world);
             continue;
@@ -358,18 +371,60 @@ pub(crate) fn comparison<'w, 'b>(
         }
         let (asked, type_) = type_of_part(at, (cell, node), world).await?;
         let this = played_at(asked, type_, checker).await?;
-        match compared {
-            None => compared = Some((this, asked, type_)),
-            Some((Played::Number(one), ..)) => match this {
-                Played::Number(other) if same_system(one, other) => {}
-                Played::Number(other) if other != NumberType::Float => {
+        if let Played::Number(number) = this
+            && !matches!(number, NumberType::Float { .. })
+        {
+            systems[index] = Some(number);
+        }
+        if compared.is_none() {
+            compared = Some((this, asked, type_));
+        }
+    }
+    let negative = nodes.iter().any(|&node| below_zero(at, node));
+    // A proposition over numbers of two systems: its operands meet in the
+    // `Integer` or the `Natural`, each read by its view.
+    let meeting = match (proposition, systems) {
+        (true, [Some(one), Some(other)]) if !same_system(one, other) => Some(
+            meeting_of([Some(one), Some(other)], negative).ok_or_else(|| {
+                let wrong = Wrong::Unwritten("two numbers of two systems, which meet by a view");
+                at.fault(world, wrong)
+            })?,
+        ),
+        (true, [Some(NumberType::Natural(_)), None] | [None, Some(NumberType::Natural(_))])
+            if negative =>
+        {
+            Some(Role::Integer)
+        }
+        _ => None,
+    };
+    if let Some(meeting) = meeting {
+        let type_ = role_written(at, meeting, world)
+            .ok_or_else(|| at.fault(world, Wrong::Unwritten(missing_role(meeting))))?;
+        let asked = checker.asked_at(at.scope, type_);
+        let value = value_at(asked, type_, checker).await?;
+        let played = played_at(asked, value, checker).await?;
+        compared = Some((played, asked, value));
+        for index in 0..2 {
+            if let (Some(side), Some(system)) = (sides[index], systems[index]) {
+                // An operator of arithmetic is read at the meeting by each
+                // of its leaves, which its own form does not yet.
+                if !of_meeting(system, meeting) && is_arithmetic(at, nodes[index]) {
                     let wrong =
                         Wrong::Unwritten("two numbers of two systems, which meet by a view");
                     return Err(at.fault(world, wrong));
                 }
-                _ => {}
-            },
-            Some(_) => {}
+                // The view stands where its operand stands.
+                let Some(hole) = cells[index] else {
+                    return Err(at.fault(world, Wrong::Malformed));
+                };
+                let operand = At {
+                    hole,
+                    node: nodes[index],
+                    ..at
+                };
+                sides[index] =
+                    Some(viewed((operand, acting), (side, system), meeting, world).await?);
+            }
         }
     }
     if let Some((_, asked, type_)) = compared {
@@ -383,7 +438,6 @@ pub(crate) fn comparison<'w, 'b>(
         false => (left, right),
     };
     let given = Array::of([("a", a), ("b", b)], world);
-    let negative = nodes.iter().any(|&node| below_zero(at, node));
     let views = move || {
         let wrong = Wrong::Unwritten("two numbers of two systems, which meet by a view");
         at.fault(world, wrong)
@@ -414,7 +468,7 @@ pub(crate) fn comparison<'w, 'b>(
         let wrong = Wrong::Unwritten("a comparison of two addresses");
         return Err(at.fault(world, wrong));
     }
-    let float = kind == Some(Played::Number(NumberType::Float));
+    let float = matches!(kind, Some(Played::Number(NumberType::Float { .. })));
     let term = match (proposition, relation) {
         (true, Relation::Equal | Relation::NotEqual) => {
             let role = if float { Role::Same } else { Role::Equal };
@@ -526,6 +580,79 @@ pub(crate) fn comparison<'w, 'b>(
         }
     };
     written(at, term, acting, world).await
+}
+
+/// Where two numbers of two systems meet in a proposition
+/// (`language/values.md`, Propositions over numbers): in the `Integer`
+/// where one is an `Integer`, a word of a signed type or of a sign not
+/// known, or where an operand is below zero; else in the `Natural`. A part
+/// or a rational meets no other number: none.
+fn meeting_of(systems: [Option<NumberType>; 2], negative: bool) -> Option<Role> {
+    let mut integer = negative;
+    for system in systems.into_iter().flatten() {
+        match system {
+            NumberType::Integer { .. }
+            | NumberType::Open
+            | NumberType::Fixed { signed: true, .. } => integer = true,
+            NumberType::Natural(_) | NumberType::Fixed { signed: false, .. } => {}
+            NumberType::Part
+            | NumberType::Rational
+            | NumberType::Float { .. }
+            | NumberType::Other => {
+                return None;
+            }
+        }
+    }
+    Some(if integer {
+        Role::Integer
+    } else {
+        Role::Natural
+    })
+}
+
+/// Whether a number of `system` is a number of `meeting`, the `Natural`
+/// or the `Integer`, read with no view.
+fn of_meeting(system: NumberType, meeting: Role) -> bool {
+    matches!(
+        (system, meeting),
+        (NumberType::Natural(_), Role::Natural) | (NumberType::Integer { .. }, Role::Integer)
+    )
+}
+
+/// `side`, a number of `system`, read by its view in `meeting`, the
+/// `Natural` or the `Integer`: a word by `natural` or `integer`, a
+/// `Natural` in the `Integer` by `.NonNegative`, a number of `meeting` as
+/// it is.
+#[waits]
+fn viewed<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (side, system): (Term, NumberType),
+    meeting: Role,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let x = Array::of([("x", side)], world);
+    match (system, meeting) {
+        (NumberType::Fixed { .. } | NumberType::Open, Role::Natural) => {
+            role_applied((at, acting), Role::NaturalOf, x, world).await
+        }
+        (NumberType::Fixed { .. } | NumberType::Open, _) => {
+            role_applied((at, acting), Role::IntegerOf, x, world).await
+        }
+        (NumberType::Natural(_), Role::Integer) => {
+            let (block, member) = world
+                .syntax
+                .names
+                .role_played(world.syntax.program, Role::Integer)
+                .ok_or_else(|| at.fault(world, Wrong::Unwritten(missing_role(Role::Integer))))?;
+            let integer = world.world.imported_global(block, member);
+            let non_negative = constructor_written(at, integer, 0, world).ok_or_else(|| {
+                at.fault(world, Wrong::Unwritten("a number of the block's Integer"))
+            })?;
+            Ok(world.world.growing().application(non_negative, &[side]))
+        }
+        _ if of_meeting(system, meeting) => Ok(side),
+        _ => Err(at.fault(world, Wrong::Malformed)),
+    }
 }
 
 /// Whether two numbers are of one system, which a comparison reads at

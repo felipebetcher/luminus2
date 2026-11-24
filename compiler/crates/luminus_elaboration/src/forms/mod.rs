@@ -132,6 +132,7 @@ impl NodeForm {
             (K::UnnamedConstructor, Read::Value) => TypeId::of::<calls::UnnamedConstructorForm>(),
             (K::Match, Read::Value) => TypeId::of::<matches::MatchForm>(),
             (K::Number, Read::Value) => TypeId::of::<roles::NumberForm>(),
+            (K::Float, Read::Value) => TypeId::of::<roles::FloatForm>(),
             (K::List, Read::Value) => TypeId::of::<roles::ListForm>(),
             (K::Array, Read::Value) => TypeId::of::<roles::RepeatedForm>(),
             (K::Comparison, Read::Value) => TypeId::of::<operators::ComparisonForm>(),

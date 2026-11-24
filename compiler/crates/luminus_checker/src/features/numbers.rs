@@ -71,7 +71,7 @@ pub(crate) fn infer_number<'w, 'b>(
             | NumberType::Integer { .. }
             | NumberType::Part
             | NumberType::Rational
-            | NumberType::Float
+            | NumberType::Float { .. }
             | NumberType::Other,
             _,
         ) => {
