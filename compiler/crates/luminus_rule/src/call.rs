@@ -217,7 +217,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         .iter()
         .map(|parameter| &parameter.pattern)
         .collect();
-    let body = crate::waits::body(&block.stmts, &returns, &run)?;
+    let body = crate::waits::body(&block.stmts, &returns, &run, sig.ident.span())?;
 
     let lint_attributes: Vec<TokenStream> = attrs
         .iter()
