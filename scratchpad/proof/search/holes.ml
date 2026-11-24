@@ -775,6 +775,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "X10. both blocks make a hole by one description, tell it next(3), and read its head; block 1 also tells it 4: next(3), and block 1 4",
   [ (10, fixed (try_ (made 0 [] (fun y -> tell y (next (atom 3)) (head y ret)))));
     (11, fixed (try_ (made 0 [] (fun y -> tell y (next (atom 3)) (tell y (atom 4) (head y ret))))))], AnswersV (next (atom 3));
+  "X11. block 0 tells its fact 5 = 1 and then 2, a conflict of its try, refused; block 1's try reads ?y settled, not proved, then tells its fact 15 = 1 and then 2: refused",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (retn 0)))));
+    (11, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (tell_fact 15 (atom 1) (tell_fact 15 (atom 2) (retn 2)))))))], Refuses;
   ]
 
 (* ------------------------------------------------------------ random programs *)
@@ -1021,6 +1024,7 @@ let check_state k s =
   record "wf_clash_free" (fun () -> wf_clash_free_check language wf s) (shown "the state" s);
   record "wf_items" (fun () -> wf_items_check wf s (info_of k s)) (shown "the state" s);
   record "covered_refl" (fun () -> covered_refl_check language same wf s) (shown "the state" s);
+  record "keeps_no_conflict" (fun () -> keeps_no_conflict_check wf s) (shown "the state" s);
   List.iter (fun m ->
       let show () = let (((g, a), b), r) = m in
         Printf.printf "  the meeting in %s of %s and %s%s\n" (ints g) (content a) (content b) (if r then ", decided" else "");
@@ -1185,7 +1189,7 @@ let explore ?(wf = true) s0 =
         if wf && checks_wanted then List.iter (check_step fp s) next;
         let states_next = List.map snd next in
         if wf && checks_wanted && !checking then measured "(the checks of ../necessary/)" (fun () -> !checks_of_a_state_hook s states_next);
-        if (not wf) && checks_wanted && !checking then measured "(sources_commute, inside the explaining runs)" (fun () -> !checks_explaining_hook s next);
+        if (not wf) && checks_wanted && !checking then measured "(sources_commute and barrier_stays, inside the explaining runs)" (fun () -> !checks_explaining_hook s next);
         let faulty = s.faulted <> None in
         List.iter (fun s' -> List.iter (fun (b, r) ->
             if not (List.mem_assoc b s.verdicts) && s'.faulted = None && (match r with Ok _ -> true | Refused _ -> false) then begin
@@ -1335,16 +1339,10 @@ let heads_parts s =
         note one_head_parts_one (not broken) (fun () ->
             Printf.printf "  group %s, in:\n" (ints g); show_state s))
       s.groups
-(* The states one program reaches, kept where PAIRS is set. *)
-let reached_states : state list ref = ref []
-let checks_of_a_state s next =
-  if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
-  heads_parts s;
-  if s.faulted = None then begin
-    note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
-        show_state s;
-        let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
-        Printf.printf "  its steps:\n"; one s; Printf.printf "  reversed, its steps:\n"; one (reversed s));
+
+(* A group's decision against every other step of [s]: still ready, and
+   the same inside the group. *)
+let decisions_stay settled_stays own_settled_stays decision_stays s next =
     List.iter (fun h ->
         match decision s h.gid with
         | None -> ()
@@ -1360,8 +1358,23 @@ let checks_of_a_state s next =
                   | Some d2 ->
                       note (if own_step language s g = None then settled_stays else own_settled_stays) true (fun () -> ());
                       note decision_stays (inside_key mine g = inside_key (step_ends language d2) g) (fun () ->
-                          Printf.printf "  group %s decides in:\n" (ints g); show_state s; Printf.printf "  otherwise after:\n"; show_state s2))
-              next) s.groups;
+                          Printf.printf "  group %s decides in:\n" (ints g); show_state s; Printf.printf "  otherwise after:\n"; show_state s2;
+                          let depends st = List.iter (fun t -> if within st t.group_of g then
+                              Printf.printf "    the task at %s rests on %d sources\n" (ints t.name) (List.length t.depends)) st.tasks in
+                          Printf.printf "  decided there:\n"; depends mine; Printf.printf "  decided after:\n"; depends (step_ends language d2)))
+              next) s.groups
+
+(* The states one program reaches, kept where PAIRS is set. *)
+let reached_states : state list ref = ref []
+let checks_of_a_state s next =
+  if Sys.getenv_opt "PAIRS" <> None then reached_states := s :: !reached_states;
+  heads_parts s;
+  if s.faulted = None then begin
+    note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
+        show_state s;
+        let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
+        Printf.printf "  its steps:\n"; one s; Printf.printf "  reversed, its steps:\n"; one (reversed s));
+    decisions_stay settled_stays own_settled_stays decision_stays s next;
     List.iteri (fun i t ->
         if step_task language s i t = None && not (failed_at s t.group_of) then begin
           let k = lazy (task_key t) and g = t.group_of in
@@ -1441,7 +1454,13 @@ let commuting s next =
           pairs rest in
     pairs moves
   end
-let () = checks_explaining_hook := commuting
+let explaining_settled_stays = tally "barrier_stays, explaining: still ready"
+let explaining_own_settled_stays = tally "a group's own step still ready, explaining"
+let explaining_decision_stays = tally "barrier_stays and own steps, explaining: the same decision"
+let () = checks_explaining_hook := (fun s next ->
+    commuting s next;
+    if s.faulted = None then
+      decisions_stay explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
 let roots_order_free = tally "roots_order_free"
 let explains_every_refusal = tally "explains_every_refusal"
 let explains_only_refusals = tally "explains_only_refusals"
