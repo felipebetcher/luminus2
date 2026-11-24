@@ -27,7 +27,8 @@ Read in full for this document:
   Questions and actions, Nothing reads what is not known yet, Instants,
   What the engine lacks (entries 5, 9, 10, 11, 13, 16, D, E, F), Order,
   Faults, The names; the imitation in `../proof/search/lang.ml` there;
-- the head of `Machine.v` and its comment on the holes.
+- the head of `Machine.v` and its comment on the holes;
+- in `language/values.md`, how a literal is typed.
 
 Two counts were made for this document by reading the code at
 `explore/one-store`: every use of the engine's interface in the checker
@@ -46,20 +47,90 @@ The imitation is not in `Machine.v` yet: at a95b1a8f the type-holes
 session has it in the search only. What this design asks of
 `Machine.v` is listed per piece and gathered at the end.
 
-## The model in one page
+## What depends on the order, and what does not
 
-A run of the engine is a sequence of instants (`design.md`, Instants).
-- **Propagation.** A rule reads by threshold and tells. A threshold read
-  answers once what it reads holds at least some value, and the answer
-  is the same in every order: an answer to a question, a fact at least
-  a value, a fact's final value, the head of a hole. A tell only adds.
-- **A barrier.** Where a block's try is stable, the engine takes one
-  decision, the first that applies: the least choice opens its trial;
-  else the facts read whole and the holes' settled values are frozen;
-  else a decider still waiting answers "not proved"; else the stuck
-  spaces at the least place are refused.
+The engine runs rules in whatever order suits it. The program's answer
+must not change with that order. This section says why it does not.
 
-Today a rule can do more than that, through six doors:
+Take `x = 5; y: u64 = x;` in code that runs. The literal `5` has a type
+nobody has said yet: a hole, `?t`. Checking `y: u64 = x` says `?t` is
+`u64`. The language's rule (`language/values.md`): a literal whose type
+nothing gives is "cannot infer" (LUS2002) in code that runs, and a
+`Natural` where nothing runs.
+
+**Propagation only adds.** Checking the first statement adds "`x` has
+type `?t`". Checking the second adds "`?t` is `u64`". Neither takes
+anything back, and neither asks what is missing. Whichever runs first,
+the store ends with both. This is the LVars result (Kuper and Newton,
+FHPC 2013): rules that only add, and read only "is this at least that",
+reach one final state in every order. Propagation needs no order at all.
+
+**A decision reads that something was not said.** "`?t` was given no
+type, so it is LUS2002", or, where nothing runs, "so it is `Natural`".
+"No instance but this one fits, so take it." "Nothing else decided this
+hole, so try the default." Each reads an absence, and an absence can
+end: if the engine read "`?t` has no type" right after the first
+statement, before the second, it would refuse a good program, or take
+`Natural` and then conflict with `u64`, in that order only. So a
+decision is taken only at a barrier: when propagation can add nothing
+more inside the definition. By then `?t` is `u64`, and the decision
+never comes up. Without the second statement, the barrier finds `?t`
+open, and the decision is the same in every order, because the barrier's
+state is.
+
+A barrier comes where a block's try is stable: nothing in it can move,
+and nothing outside can still tell what it waits on. There the engine
+takes one decision, the first that applies (`design.md`, Instants): the
+least choice opens its trial; else the facts read whole and the holes'
+settled values are frozen; else a decider still waiting answers "not
+proved"; else the stuck spaces at the least place are refused.
+
+**Two decisions at one barrier.** The engine takes one at a time, the
+least first, and lets propagation run before the next.
+- *Independent decisions commute.* Two defaults of two holes that do not
+  read each other: either first gives the same final state, as two tells
+  do.
+- *Dependent decisions need a rule.* Where one reads what the other
+  decides, or both decide the same hole, which goes first changes the
+  result. The rule is: the lower stage first, then the earlier place in
+  the text, then the order by structure (section 4). It reads only what
+  the barrier's state holds, never when something was made.
+
+Today's choices, by kind (`language/syntax.md`, What is left out, gives
+the stages):
+- **Defaults** (`Defaulted`, `DefaultTerm`): independent where they
+  default holes of separate calls; dependent where one binder's default
+  reads an earlier binder of the same call (`default_required` reads the
+  arguments before its hole). The earlier binder stands at the earlier
+  place, so it goes first.
+- **The table** (`FromTable`): an instance chosen for one call is
+  independent of another call's. Within one call a slot can depend on
+  what fills another. The 244 ties at one place differ in their scope or
+  callee (`design.md`, entry 5).
+- **What a branch taught** (`Taught`): dependent. Two at one place decide
+  the same hole from two pairs (16,682 ties), and the first taken decides
+  it, so the other is kept with no change or given up.
+- **Decided holes** (`Decide`) and **hypotheses** (`FromHypothesis`):
+  dependent through the holes their goals read; each stands at its own
+  hole, and their ties went once holes were named by description
+  (`design.md`, entry 5).
+
+**Why induction over barriers gives one result.** Between two barriers,
+propagation reaches one state in every order (LVars). At a barrier the
+decision is a function of that state: the least choice by a rule that
+reads only the state. So the state after the decision is one. Propagation
+from one state again reaches one state, and so on, barrier by barrier, to
+the end. That is the induction `design.md` (Instants) and `Machine.v`
+rest on; the search checks it on programs whose choices wait on each
+other. One decision per barrier is what keeps two decisions that each
+read the other's absence from both firing: the second sees what the
+first caused.
+
+## The doors: how a rule can break it today
+
+`../proof/Machine.v` proves the induction for rules that only tell, read
+by threshold, and decide at a barrier. Today a rule can do more, through
+six doors:
 1. a hole read through the value told first (`lead`, `Lead::told_first`);
 2. a hole read as it is, now (`as_they_are`, `any_filled`, `Absence`);
 3. an order written by hand (`OrderOfRuns`, `Equation::order`,
@@ -78,7 +149,7 @@ into a fault that does not.
 |---|---|
 | 1. lead | `head(hole)`: the hole's imitation, one per hole and head, the same in every order (section 2) |
 | 2. as it is | gone: the unifier tells, and the engine's equation goes through a told hole (section 3) |
-| 3. hand orders | gone: a place in the source for a choice, and a content digest the engine derives where places tie (section 4) |
+| 3. hand orders | gone: a place in the source for a choice, and an order by structure the derive writes from every field where places tie (section 4) |
 | 4. numbers | no order and no word on a handle; a value's word is derived and private (sections 2, 4) |
 | 5. old and new | a join of two values in no order, checked both ways by the net (section 5) |
 | 6. as it stands | the checker's reads of a value: at its weak head, which waits through holes, or by a walk that never sees a hole (section 3) |
@@ -89,10 +160,10 @@ into a fault that does not.
 
 | Today | Fate | Why |
 |---|---|---|
-| `Value` (`id`, `of`) | kept as the trait; its word derived by `#[derive(Value)]`, `id` and `of` private | 59 hand impls forge words (`Handle::of(id)`) |
-| `ValueId`, `ValueId(word)` | private to the engine, but for the old kernel | a word read is a number of creation |
+| `Value` (`id`, `of`) | renamed `Datum`; its word derived by `#[derive(Datum)]`, `id` and `of` private | 60 hand impls forge words (`Handle::of(id)`); the checker's `Value` is the value of its store |
+| `ValueId`, `ValueId(word)` | private to the engine | a word read is a number of creation |
 | `Half` | private: the engine's impls for handles, `u32`, `bool`, `()` | its one language impl (`ElaborateBlock(Order)`) goes with `Order` |
-| `Identity`, `#[derive(Identity)]` | kept; the derive also gives the content digest (section 4) | one walk of every field gives identity and digest |
+| `Identity`, `#[derive(Identity)]` | kept; the derive also gives the order by structure (section 4) | one walk of every field gives identity and order |
 | `Question` | kept; `join` gets a default, `admits` and `order` go, `LAW` goes | no override of `admits`; no `Contribution`; `order` goes with `Order` |
 | `Law` | gone | `Contribution` has no user |
 | `Action` | kept; `stage` and `holds_to_end` move to `Choice` | |
@@ -107,12 +178,13 @@ into a fault that does not.
 | `Shape` | kept, with four cases: a hole, a head over parts, a value no head takes apart, a value that waits | section 2 |
 | `Feature`, `Kind` | kept as they are | |
 | `Runs` | kept; `failed` becomes `fault`, of a conflict and its sources | section 7 |
-| `Declares`, `Declared`, `Performed`, `ActionOnView`, `ViewBinding` | private to the engine; the last two go | the listing's own; nothing reads a view's order |
+| `Declares`, `Declared`, `Performed` | private to the engine | the listing's own |
+| the verbs of scope (`under`, `depth`, `variable_type`, `variable_value`, `in_force`, `ask_on`, `post_on`), `Uses`, `ScopeChange`, `ActionOnView`, `ViewBinding` | gone | no language uses them, the old kernel included, which has its own |
 | `Rule<A>` | renamed `Request<A>` | "a rule" names a listed function |
 | `Order`, `attempt_in`, `Met` | gone | faults come from the explanation run (section 7) |
 
 A language now implements, per kind of thing it declares:
-`Value` (derived), `Question`, `Action` with `Placed`, `Choice`,
+`Datum` (derived), `Question`, `Action` with `Placed`, `Choice`,
 `Fact` with a `Lattice` or a `Total`, `Feature`, `Kind`, and once for
 its holes `Solution` and `Description`. It writes no order, no word and
 no lead.
@@ -122,10 +194,10 @@ no lead.
 ```rust
 /// What the engine holds: a word it reads back, derived. Equal values
 /// give one word; a word has no order and no reader outside the engine.
-pub trait Value: Copy + Identity + 'static { /* id, of: private */ }
+pub trait Datum: Copy + Identity + 'static { /* id, of: private */ }
 
-pub trait Question: Value {
-    type Answer: Value;
+pub trait Question: Datum {
+    type Answer: Datum;
     type Owner: Feature = Unowned;
     /// What it is about: the kind a rule's pattern names.
     fn subject(self) -> Option<TypeId> { None }
@@ -140,7 +212,7 @@ pub trait Question: Value {
     const REQUIRED: bool = false;
 }
 
-pub trait Action: Value {
+pub trait Action: Datum {
     type Owner: Feature = Unowned;
     fn subject(self) -> Option<TypeId> { None }
 }
@@ -148,7 +220,7 @@ pub trait Action: Value {
 /// Where a run stands in the source: the place a fault, a stuck space and
 /// a choice are reported at and taken in. None for a run about no node,
 /// which stands after every run that names one.
-pub trait Placed<W: ?Sized>: Value {
+pub trait Placed<W: ?Sized>: Datum {
     fn place(self, world: &W) -> Option<Place>;
 }
 
@@ -160,28 +232,28 @@ pub trait Choice<W: ?Sized>: Action + Placed<W> {
     const HOLDS_TO_END: bool = false;
 }
 
-pub trait Fact: Value {
-    type Holds: Value;
+pub trait Fact: Datum {
+    type Holds: Datum;
     type Owner: Feature = Unowned;
     type Read: FactLaw = ReadAsTold;
 }
 
 /// How a fact read as it is told joins: in no order; `None` refuses.
-pub trait Lattice<W: ?Sized>: Value {
+pub trait Lattice<W: ?Sized>: Datum {
     fn join(self, other: Self, world: &W) -> Option<Self>;
     fn is_final(self, world: &W) -> bool { let _ = world; true }
 }
 
 /// How a fact read whole joins: a union, which never refuses.
-pub trait Total<W: ?Sized>: Value {
+pub trait Total<W: ?Sized>: Datum {
     fn least() -> Self;
     fn union(self, other: Self, world: &W) -> Self;
 }
 
 /// A value a hole may be told, as the engine's holes read it.
-pub trait Solution<W: ?Sized>: Value {
+pub trait Solution<W: ?Sized>: Datum {
     /// What a head is, besides its parts: a constructor and its data.
-    type Head: Value;
+    type Head: Datum;
     /// What a maker says of a hole of these values.
     type Described: Description<W>;
     /// The value that is `hole`.
@@ -214,7 +286,7 @@ pub enum Shape<H> {
 
 /// What a maker says a hole is: its name, its place, and whether its rule
 /// alone decides it, by its type (`Hole` or `DecidedHole`).
-pub trait Description<W: ?Sized>: Value {
+pub trait Description<W: ?Sized>: Datum {
     type Made: Made;
     fn place(self, world: &W) -> Option<Place>;
 }
@@ -236,8 +308,8 @@ every frame must be `Copy`; rustc's clone of a coroutine is unsound
 neither. What would replace it is a run taken up again by replaying its
 replies from the start, which pays the run again at every trial and
 every wake, or a state machine written by hand for each rule. The
-design adds no attribute: everything new is a trait, a verb or a
-derive beside `Identity`. No cost was measured for this choice, since
+design adds no attribute: everything new is a trait, a verb, or the
+derive `Datum` beside `Identity`. No cost was measured for this choice, since
 nothing changes.
 
 ### Before and after, on two real rules
@@ -274,10 +346,11 @@ pub(crate) fn defaulted<'w, 'b>(action: Defaulted, acting: Acting, world: &'w El
 ```
 
 After, it says what the value is, where it stands and its stage; the
-engine opens the trial and orders two defaults at one place by content:
+engine opens the trial and orders two defaults at one place by their
+structure:
 
 ```rust
-#[derive(Clone, Copy, Debug, Identity, Value)]
+#[derive(Clone, Copy, Debug, Identity, Datum)]
 pub struct Defaulted(pub(crate) Handle<(Scope, CalleeBinders, Box<[Term]>)>);
 impl Action for Defaulted { type Owner = crate::forms::Forms; }
 impl Placed<Elaborating<'_>> for Defaulted {
@@ -329,7 +402,7 @@ Wanted::Hole(cell) => {
 After:
 
 ```rust
-#[derive(Clone, Copy, Debug, Identity, Value)]
+#[derive(Clone, Copy, Debug, Identity, Datum)]
 pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
 impl Question for Infer {
     type Answer = Typed;
@@ -356,12 +429,13 @@ hand in 59 types, most by `Handle::of(id)`, which makes a value from any
 word. Two of them pack an index of the source with a flag by
 arithmetic.
 
-**Design.** `#[derive(Value)]` writes the word of a fieldless enum, of a
-handle, and of a structure of one or two fields each a value of 32 bits
-at most. A wider value is interned in the world, as today, and its type
-holds the handle. `id` and `of` are private to `luminus_rules`, so a rule
-cannot make a value from a word. `ValueId` is exported only for the
-old kernel, until step 8.5.
+**Design.** The trait is named `Datum`, what the engine holds, since
+`Value` is the checker's name for a value of its store. `#[derive(Datum)]`
+writes the word of a fieldless enum, of a handle, and of a structure of
+one or two fields each a datum of 32 bits at most. A wider one is
+interned in the world, as today, and its type holds the handle. `id`,
+`of` and `ValueId` are private to `luminus_rules`, so no rule can make a
+datum from a word.
 
 **Weighed.**
 - *The engine interns every value itself, by identity.* No derive, but a
@@ -372,10 +446,8 @@ old kernel, until step 8.5.
 
 **Cost.** None at run time: the derived word is the word written today.
 
-**The old kernel.** Its conductor implements `Value` by hand for
-`AdmitBlock` and writes `ValueId(0)`. It keeps both until step 8.5, as
-the verbs of scope are kept: a structure test holds that no file outside
-`luminus_kernel` writes `ValueId` or implements `Value` by hand.
+**The old kernel** takes the derive too: its conductor's `AdmitBlock`
+writes its word by hand as `ValueId(0)` today (section 9).
 
 ### How a hole is named
 
@@ -442,7 +514,7 @@ binds each part to the value's part `i`. So:
   Where the class has an imitation, it is handed the pair as
   `(imitation, value)`, so which side is which is structural and never a
   number. A class with no imitation keeps every pair of its values, as
-  today, each pair ordered by the content digest (section 4);
+  today, each pair's sides in the order by structure (section 4);
 - a value that waits, alone in its class, is equated with the hole
   itself: the language's rule waits on what the value waits on, by
   threshold, and tells the hole the value's head once it has one. So
@@ -481,7 +553,7 @@ it meets a read is the prototype's first count.
 
 **A class with no head.** A class whose values are all `Other` has no
 imitation. `head` of it waits; at a barrier the class is settled at its
-least value by the content digest (section 4), and the read is answered
+least value in the order by structure (section 4), and the read is answered
 with it, a decision that reads that no head will come. Today the unifier
 goes through such a hole to a stuck call about 83,000 times (`design.md`
 C.13); under this design it tells the pair as it stands and goes through
@@ -493,7 +565,7 @@ part holes and their names, taking apart two values of one head, the
 occurs check, whether a value holds a hole (today `holds_a_hole`, three
 copies), and the settled value of a class: its imitation, each part read
 through, recursively. A class with one head needs no order of its values
-to settle; a class of `Other` values settles at its least by digest.
+to settle; a class of `Other` values settles at its least by structure.
 Today the core orders every class by `order.rs`, 398 lines.
 
 **Weighed.**
@@ -671,12 +743,12 @@ a hole reads its imitation.
 
 | Decision | Needs | Order |
 |---|---|---|
-| the least choice at a barrier | which first | stage, then place, then the content digest |
+| the least choice at a barrier | which first | stage, then place, then the order by structure |
 | the stuck spaces refused | which first | the least place; every stuck space at it, at once |
-| a fault | which conflict is the error | the least place among its sources (section 7) |
-| the value a class settles at | which value | its imitation; a class of `Other` values, its least by digest |
+| a fault | which conflict is the error | the least place among its sources, then the order by structure (section 7) |
+| the value a class settles at | which value | its imitation; a class of `Other` values, its least by structure |
 | which of two holes is bound to the other | nothing reads it | the engine's own; reads see the class |
-| the side of a pair the equation gets first | which is which | the imitation, then the value; in a class with no imitation, by digest |
+| the side of a pair the equation gets first | which is which | the imitation, then the value; in a class with no imitation, by structure |
 | a run of a propagating action, a task | nothing | none; its place only names it in a report |
 
 Today every run of every action stands at a place and an order of its
@@ -692,48 +764,72 @@ after every choice that has one.
 **Design.** A place is the engine's type: a position in the text,
 compared as the text is, `Place { statement: u32, node: u32, within: u32 }`.
 The language gives it for a run of an action (`Placed`), for a choice,
-and for a hole (`Description::place`). It gives no order: the engine
-compares places, then a content digest where two choices stand at one
-place.
+and for a hole (`Description::place`). It writes no comparison: the
+engine compares places, then two data by their structure where two
+choices stand at one place.
 
-**Why a digest where places tie.** Two choices of one kind at one place
-are real: two `Taught` differ only in their pairs (16,682 ties over the
-measure), two `FromTable` in their scope or callee (244). Today the
-language orders them by `runs.rs` and `order.rs`, hand-written walks;
-a walk that left a field out was one of the measured causes of order
-bugs.
+### The order by structure
 
-**The content digest.** `#[derive(Identity)]` already walks every field
-of a structure, to give its identity. It also gives a digest: BLAKE3
-over the structure's fields, where a handle digests what it points to
-and a hole digests its description. So it reads content, never a number
-of creation, and leaves out no field. It is computed only where a tie
-asks for it, and kept for each handle reached in a table of the world.
-Two values with one digest that are not one value end the run at a fault
-(`Fault::Collision`), which at 128 bits does not happen in practice and
-is never an answer. A digest kept for a handle stays right because what
-a handle points to never changes: a node of a store is interned once and
-never written again, a site keeps where it was made, and a hole is
-digested by its description, never by what it is told.
+Two choices of one kind at one place are real: two `Taught` differ only
+in their pairs (16,682 ties over the measure), two `FromTable` in their
+scope or callee (244). Today the language orders them by `runs.rs` and
+`order.rs`, walks written by hand; a walk that left a field out was one
+of the measured causes of order bugs.
+
+**Design.** `#[derive(Identity)]` already walks every field of a
+structure, to give its identity. It also writes its order
+(`ContentOrder<W>`): two data compare by their variant, in the order the
+type declares them, then field by field, in the order written. A handle
+compares what it points to, and two handles that are one handle are
+equal at once, with no walk. A hole compares by its description. A
+number compares as a number, and a place as the text. So the order reads
+content, never a number of creation, leaves out no field, and is the
+same in every build and every version of the compiler: it is what the
+types say, and can be explained in a sentence.
+
+The derive needs one thing of the world: where the content of each kind
+of handle is (`Contents<T>`, one line for each store), so it can follow a
+handle. What a handle points to never changes: a node of a store is
+interned once and never written again, a site keeps where it was made,
+and a hole is compared by its description, never by what it is told.
+
+Two data the order finds equal are one datum where every store they
+reach interns by content, as the stores of terms and values do. A store
+that adds without interning (an `Arena`) can hold two entries alike; two
+choices that differ only there end the run at the fault of the rules
+(`Fault::Alike`), naming both. Both exist in every order that reaches
+them, so the fault does too.
+
+**Cost.** A comparison costs the common prefix of the two data, and
+stops at the first difference or at the first handle they share. It
+runs only on a tie: about 17,000 ties of choices over the whole measure,
+and the classes of `Other` values with more than one value, against
+about 170 million reads.
 
 **Weighed.**
+- *A content digest* (BLAKE3 over the same walk). It too reads every
+  field. But an order by a hash depends on the hash function, cannot be
+  explained ("this default first because its hash is smaller"), changes
+  when the function or the encoding does, and needs a fault for two data
+  that collide. It costs a hash of each datum reached and a memo of it,
+  where the comparison costs the prefix two data share. The digest stays
+  in the design for what only it does: a name of content that holds
+  across runs, for the cache keyed by content (`luminus_cache`). No
+  decision reads it, and `Fault::Collision` is the cache's alone. It is
+  built with the cache, not now.
 - *Places unique per choice, and a tie a fault.* The language must then
   write a place fine enough to tell two `Taught` apart, which is the
   order of their pairs again, by hand.
 - *The language's order, as today.* The door.
 - *Take every choice at the least place at once.* It breaks "one choice
-  to a barrier": two choices that each wait on the other's absence could
-  both fire.
+  to a barrier" (section "What depends on the order").
 
-**Cost.** `order.rs` (398 lines) and the orders of `runs.rs` go; `runs.rs`
-keeps a place per kind of action, about 80 of its 269 lines. The tasks
-are no longer kept in a list sorted by place, which today costs a
-comparison of places, and of two runs by the language's order, at each
-task written (`design.md`, E); only the choices waiting in a space are,
-by (stage, place, digest). A digest costs one BLAKE3 call over a few
-words for each handle a tie reaches, once, and 16 bytes and its key in
-the memo: about 17,000 ties of choices over the measure, each two
-values, and the classes of `Other` values.
+`order.rs` (398 lines) and the orders of `runs.rs` go; `runs.rs` keeps a
+place per kind of action, about 80 of its 269 lines. The tasks are no
+longer kept in a list sorted by place, which today costs a comparison of
+places, and of two runs by the language's order, at each task written
+(`design.md`, E); only the choices waiting in a space are, by stage,
+place and structure.
 
 ### Handles with no order
 
@@ -744,7 +840,8 @@ statement, a node of the syntax) keeps its order, as a place. Today
 `Id<T>` is both: it splits into `Place`-like ids and handles (C.13, "A
 number in the order of creation"). Where the checker sorts by a handle to
 get one form for equal values (the atoms of a level, `at_order`,
-`instance_order`), it sorts by place, then by digest.
+`instance_order`), it sorts by the order by structure, which reads a site
+by where it was made.
 
 A `Dictionary` is read by lookups, or walked by a key the reader gives
 from content (`entries_by`): its walk by handle order goes. This is
@@ -752,9 +849,9 @@ Hydro's `NoOrder`: an unordered collection is read only by what does not
 depend on its order.
 
 **Machine.v.** `run_at` places choices and spaces only. The order of
-values (`before`, the order of texts in the search) stands for the
-digest, and is read only where two choices of one stage stand at one
-place, where a class of `Other` values settles, and where two of its
+values (`before`, the order of texts in the search) stands for the order
+by structure, and is read only where two choices of one stage stand at
+one place, where a class of `Other` values settles, and where two of its
 values meet.
 
 ## 5. Facts
@@ -789,7 +886,7 @@ frozen term is a type of its own.
 
 **Design.** A choice is an action of a later stage (`Choice`). It is
 posted as any action is. At a barrier the least, by stage, then place,
-then digest, runs: the engine opens its trial and runs the choice's
+then the order by structure, runs: the engine opens its trial and runs the choice's
 function in it. A refusal gives the trial up; an answer keeps it, at once
 or, where `HOLDS_TO_END`, once no choice is left inside it. The language
 no longer opens the trial (`let _ = attempt(acting, body).await`). A
@@ -835,7 +932,7 @@ the engine:
   read waited on a conflicting class;
 - at the end, a conflict whose sources hold no other conflict is a root;
   the definition's error is the root whose least source stands first in
-  the source, then by digest. What rests on a root is that root's, not
+  the source, then by structure. What rests on a root is that root's, not
   an error of its own.
 
 The world says the error: `Runs::fault(conflict: Conflict<'_>) -> Refusal`,
@@ -880,7 +977,8 @@ compared with the base's, definition by definition: verdict, fault and
 place, and `frozen:`, the digest of the terms frozen. With it on, the
 engine also joins every pair of a fact both ways and compares, runs the
 language's equation of a pair with no imitation both ways and compares
-what each told, and checks every digest tie for a collision. A pair
+what each told, and checks that the order by structure finds no two
+data alike among the choices it orders. A pair
 against an imitation needs no such check: its sides are structural. It
 runs beside the drawn orders of the engine (`Machine::draw_order`), which
 permute the schedule.
@@ -904,7 +1002,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 
 | What | C | E | New form |
 |---|---|---|---|
-| `impl Value` by hand | 44 | 15 | `#[derive(Value)]` |
+| `impl Value` by hand | 44 | 15 | `#[derive(Datum)]`; the old kernel's one too |
 | `impl Question` | 24 | 0 | 22 lose a `join` that says the default; `KindAt` and `OfType` keep theirs |
 | `Question::order` | 2 | 0 | gone |
 | `impl Action` | 1 | 12 | `Owner` only; each gains `Placed` (the `place` of `runs.rs`) |
@@ -918,7 +1016,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `ReadsAbsence` | 1 | 1 | gone |
 | `Half` by hand | 1 | 0 | gone with `Order` |
 | `Runs::failed`, `faults.rs` | 0 | 1 | `Runs::fault` of a `Conflict` |
-| `#[derive(Identity)]` | 42 | 0 | kept; it gives the digest too |
+| `#[derive(Identity)]` | 42 | 0 | kept; it gives the order by structure too, and each store a line of `Contents<T>` |
 
 ### Verbs
 
@@ -935,7 +1033,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `hole` | 0 | 3 | of a typed description |
 | `settled_value`, `whole_value`, `final_value`, `owned`, `tells` | 0, 3, 4, 4, 4 | 2, 0, 3, 3, 3 | as they are |
 | `ask`, `require`, `post` | 118, 25, 1 | 23, 13, 15 | as they are |
-| `every_value`, `ask_on`, `post_on`, `under`, `depth`, `variable_*`, `in_force` | 0 | 0 | `every_value` goes; the verbs of scope stay with the old kernel until 8.5 |
+| `every_value`, `ask_on`, `post_on`, `under`, `depth`, `variable_*`, `in_force` | 0 | 0 | gone, with `Uses`, `ScopeChange`, the views and the machine's tests of them; no crate calls them, the old kernel included |
 
 ### Reads and orders of the checker and the core
 
@@ -945,9 +1043,9 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `Head::Hole`, `Head::KindHole` matched | 24 | 14 | in the reader (`evaluate.rs`) and the unifier (`rename.rs`) alone |
 | `identical` | 22 | 3 | conversion's shortcut; five places read `converts` |
 | `#[derive(PartialOrd, Ord)]` on a type that holds a handle | 12 | 3 | the handle's order goes; a fact needs no `Ord` |
-| `.word()` / `.index()` read as an order | 6 + 11 | 8 + 10 | a place, or the digest |
-| hand orders (`values.rs` 1000–1120, `table.rs` `told_order`, `holes.rs` `scope_order`, `ActionTold::order`) | 4 | 0 | the digest, or a place |
-| `world.rs:298`, a sort by a formatted string | 1 | 0 | the digest |
+| `.word()` / `.index()` read as an order | 6 + 11 | 8 + 10 | a place, or the order by structure |
+| hand orders (`values.rs` 1000–1120, `table.rs` `told_order`, `holes.rs` `scope_order`, `ActionTold::order`) | 4 | 0 | the order by structure, or a place |
+| `world.rs:298`, a sort by a formatted string | 1 | 0 | the order by structure |
 
 ### Renamed
 
@@ -963,7 +1061,27 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `luminus_elaboration::holes::Hole` (what a maker says) | `HoleDescription` | `Hole` is the engine's hole |
 | `lead` | `head` | it reads the head |
 | `Asked` (the engine's: a question or an action by type and value) | `Posed` | `Asked` is the checker's question context |
-| `luminus_rules::Value` | kept until 8.5, then `Datum` | the checker's `Value` is its store's value; the old kernel imports the engine's |
+| `luminus_rules::Value` | `Datum` | the checker's `Value` is the value of its store; the checker's alias `RuleValue` goes |
+
+### What the old kernel takes
+
+`luminus_kernel` reaches the engine in one file and two bounds:
+- `oracle/conductor.rs` imports `Arena`, `Kept`, `NothingIn`, `Reason`,
+  `Refusal`, `Rules`, `Runs`, `Value`, `ValueId`, `asked` and `waits`.
+  `AdmitBlock` writes its word by hand (`ValueId(0)`): it derives
+  `Datum`. Its `Question::join`, `Some(())`, is the default and goes.
+  `asked` becomes `posed`. Its `Runs` names no `failed`, so `fault`'s
+  default serves it unchanged.
+- `oracle/admit.rs` and `oracle/facts.rs` bound three types by
+  `HoldsNoRegion`, which stays.
+- `luminus_terms` loses `Ord` on `Site`. Thirteen types of the kernel
+  derive `Ord`; those that hold a site, which the compiler will name and
+  this document did not count, take the order by structure or drop
+  their `Ord`.
+
+Two structure tests go: `the_old_kernel_does_not_change`, the hash of
+the kernel, and `only_the_old_kernel_calls_the_verbs_of_scope`, with the
+verbs. The kernel still goes at step 8.5.
 
 Other names that mean two things, found while reading and left to their
 owners: the checker's `Shape` (a question in `declarations.rs`, and
@@ -973,9 +1091,9 @@ private types in `equality.rs`, `known.rs`, `properties/mod.rs`),
 
 ## 10. What a prototype should prove
 
-Most of the design is mechanical: the traits, the derive, the places,
-the lattices, the choices. Four things are not, and each is a measure,
-in this order:
+Most of the design is mechanical: the traits, the derives, the places,
+the order by structure, the lattices, the choices. Three things are
+not, and each is a measure, in this order:
 
 1. **One head to a class.** With the imitation in the join (the
    type-holes session's work), count over the measure each equation the
@@ -992,8 +1110,6 @@ in this order:
    two conflicts in two spaces beside each other, a conflict that rests
    on another, and a conflict in a trial; the least root the same in
    every order.
-4. **The digest.** Its memo's entries and its instructions on the
-   library, with the checker's levels and instances ordered by it.
 
 The rest is certain and needs none. One order of building follows from
 it: `OrderOfRuns` and `order.rs` go only once the explanation replaces
@@ -1009,6 +1125,7 @@ the order of the source, so measure 3 comes before them.
 | `TwoHeads`, `OneHoleTwoUnknowns` | 2 | new |
 | `shape` with `Other` and `Waits`; a value that waits equated with its hole | 2 | new |
 | `AsItIs`, `AnyFilled`, `Each` removed | 3 | new |
+| the puts, the views and `Contribution` removed | 1 | open question 2 |
 | `run_at` places choices and spaces only | 4 | new |
 | the stuck spaces at the least place refused at once | 6 | new |
 | the explanation mode and its theorem | 7 | new, the largest |
@@ -1024,21 +1141,13 @@ the order of the source, so measure 3 comes before them.
    lambda. (c) A class read by head while it may still get a second head
    waits for a barrier. **Pick (a)** if the prototype's first count is
    small, (b) if eta is what it finds; (c) costs a barrier per read.
-2. **The engine's `Value` and the checker's `Value`.** (a) Rename the
-   engine's to `Datum` at step 8.5, when the old kernel, which imports
-   it, goes. (b) Rename it now, and keep a re-export for the kernel's
-   conductor until 8.5. (c) Rename the checker's instead. **Pick (a):**
-   the old kernel does not change, and a re-export is two names for one
-   thing.
-3. **Choices at one place.** (a) By content digest. (b) A fault: the
-   language writes places fine enough. (c) The language's order, as
-   today. **Pick (a).**
-4. **What has no user.** `Law::Contribution`, `Question::admits` and
-   `every_value` have none in either crate. (a) Remove them from the
-   Rust and from `Machine.v`. (b) Keep them in `Machine.v`, which proves
-   more than is built. **Pick (a)**: what is not asked for does not
-   exist, and the model stays one definition for one function.
-5. **The error a definition reports.** The least root conflict by its
+2. **What has no user.** `Law::Contribution`, `Question::admits`,
+   `every_value` and the verbs of scope (Design.v's puts and views) have
+   none in any crate. The design removes them from the Rust. (a) Remove
+   them from `Machine.v` too. (b) Keep them in `Machine.v`, which then
+   proves more than is built. **Pick (a)**: what is not asked for does
+   not exist, and the model stays one definition for one function.
+3. **The error a definition reports.** The least root conflict by its
    sources' first place, written with every place that took part, where
    today it is the first conflict a run in the order of the source meets
    (`language/errors.md`, What a run reports). It is a rule of the
