@@ -423,6 +423,15 @@ impl CalleeBinders {
             (binder, binder.name.map(|name| block.text(name)))
         })
     }
+
+    /// Whether each binder, in their order, is declared a type: its type
+    /// is written a sort (`language/syntax.md`, Some value of a type).
+    pub fn declared_types<'w>(self, world: &'w World<'_>) -> impl Iterator<Item = bool> + 'w {
+        let block = world.source(self.closure(world).source);
+        self.each(world).map(move |(binder, _)| {
+            matches!(block.form(binder.type_), luminus_terms::Form::Sort(..))
+        })
+    }
 }
 
 impl World<'_> {

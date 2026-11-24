@@ -47,7 +47,9 @@ use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, require
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Declaration, Member, Read as _, Target, Term};
 
-use crate::forms::entries::{Called, Callee, One, applied, built, called, callee_of_kind};
+use crate::forms::entries::{
+    Called, Callee, Leaving, One, applied, built, called, callee_of_kind, leaving,
+};
 use crate::forms::mentions::Named;
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
@@ -358,10 +360,11 @@ fn call_written<'w, 'b>(
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
     let kind = luminus_checker::kind_of(asked, type_.kind, checker).await?;
+    let leaving = leaving(at, called, world).await?;
     applied(
         (at, acting),
         (called, entries, 0),
-        (callee_of_kind(kind), One::ByPlace),
+        (callee_of_kind(kind), One::ByPlace, leaving),
         world,
     )
     .await
@@ -395,33 +398,55 @@ fn before_step<'w, 'b>(
         let value = value_at(asked, term, checker).await?;
         return Ok((term, Before::Type(value)));
     }
-    let Some(callee) = callee_type(asked, type_, checker).await? else {
+    // Nothing is packed before a dot (`language/syntax.md`, A constructor
+    // with its type).
+    let found = Leaving::Found;
+    let Some(type_term) = former_applied((at, acting), (term, found), world).await? else {
         return Ok((term, Before::Value));
     };
-    let value = value_at(asked, term, checker).await?;
-    let former = type_former(asked, value, checker).await?;
-    if !former.is_some_and(|former| is_former(former, world)) {
-        return Ok((term, Before::Value));
-    }
-    let called = Called {
-        term,
-        type_: Some(callee),
-    };
-    let entries = Array::new();
-    let type_term = applied(
-        (at, acting),
-        (called, entries, 0),
-        (Callee::Erased, One::ByPlace),
-        world,
-    )
-    .await?;
     let asked = checker.asked_at(at.scope, type_term);
     let value = value_at(asked, type_term, checker).await?;
     Ok((type_term, Before::Type(value)))
 }
 
+/// `term`, written at the scope of `at`, where it is the former of a
+/// `type` not applied: its type at every parameter left out, the call of
+/// it with no entry, which leaves them as `leaving` says
+/// (`language/syntax.md`, Some value of a type). None for any other term.
+#[waits]
+pub(crate) fn former_applied<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (term, leaving): (Term, Leaving),
+    world: &'w Elaborating<'b>,
+) -> Result<Option<Term>, Refusal> {
+    let checker = &world.world;
+    let asked = checker.asked_at(at.scope, term);
+    let value = value_at(asked, term, checker).await?;
+    let former = type_former(asked, value, checker).await?;
+    if !former.is_some_and(|former| is_former(former, world)) {
+        return Ok(None);
+    }
+    let typed = ask(checker.infer(asked)).await?;
+    let Some(callee) = callee_type(asked, checker.type_found(typed), checker).await? else {
+        return Ok(None);
+    };
+    let called = Called {
+        term,
+        type_: Some(callee),
+    };
+    let entries = Array::new();
+    let applied = applied(
+        (at, acting),
+        (called, entries, 0),
+        (Callee::Erased, One::ByPlace, leaving),
+        world,
+    )
+    .await?;
+    Ok(Some(applied))
+}
+
 /// Whether `global` is the former of a `type`.
-fn is_former(global: luminus_checker::Global, world: &Elaborating<'_>) -> bool {
+pub(crate) fn is_former(global: luminus_checker::Global, world: &Elaborating<'_>) -> bool {
     match world.world.imported_block(global.source) {
         None => matches!(
             world.syntax.frame.members[global.member.index()].kind,
@@ -551,7 +576,7 @@ pub(crate) fn constructor_applied<'w, 'b>(
     applied(
         (at, acting),
         (called, entries, parameters),
-        (callee, One::Field),
+        (callee, One::Field, Leaving::Found),
         world,
     )
     .await

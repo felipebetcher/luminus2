@@ -100,7 +100,7 @@ pub(crate) fn no_value<'w, 'b>(
     let term = match tuple_expected(asked, expected, checker).await? {
         TupleExpected::Tuple(binders) => {
             let filling = (binders, Array::new(), None, 0);
-            let naming = (Naming::Callee(Callee::Erased), One::ByPlace);
+            let naming = (Naming::Callee(Callee::Erased), One::ByPlace, Leaving::Found);
             let fields = arguments((at, acting), filling, naming, world).await?;
             checker.growing().tuple(fields.read(world))
         }
@@ -269,6 +269,42 @@ pub(crate) fn callee_of_kind(kind: Kind) -> Callee {
     }
 }
 
+/// What a binder the entries leave out is (`language/syntax.md`, What is
+/// left out; Some value of a type).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Leaving {
+    /// Found, as at any call.
+    Found,
+    /// At the former of a `type` written where a type goes: a value
+    /// parameter with no default is a field of the some-type the former
+    /// makes; any other is found.
+    Packed,
+}
+
+/// How the entries of the call of `called`, the node of `at`, leave a
+/// binder out: packed at the former of a `type` where a type is written,
+/// which a node with no type hole stands; else found.
+#[waits]
+pub(crate) fn leaving<'w, 'b>(
+    at: At<'b>,
+    called: Called,
+    world: &'w Elaborating<'b>,
+) -> Result<Leaving, Refusal> {
+    if at.type_.is_some() {
+        return Ok(Leaving::Found);
+    }
+    let checker = &world.world;
+    let asked = checker.asked_at(at.scope, called.term);
+    let value = value_at(asked, called.term, checker).await?;
+    let former = type_former(asked, value, checker).await?;
+    Ok(
+        match former.is_some_and(|former| crate::forms::calls::is_former(former, world)) {
+            true => Leaving::Packed,
+            false => Leaving::Found,
+        },
+    )
+}
+
 /// What fills a binder of a call: the node of an entry, or a term the
 /// elaborator wrote, as the operands of an operator or the holes a tuple
 /// made for its entries.
@@ -285,7 +321,7 @@ pub(crate) enum Given {
 pub(crate) fn applied<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (called, entries, reached): (Called, Array<Node>, u32),
-    (callee, one): (Callee, One),
+    (callee, one, leaving): (Callee, One, Leaving),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let Some(type_) = called.type_ else {
@@ -295,7 +331,7 @@ pub(crate) fn applied<'w, 'b>(
         };
     };
     let filling = (type_.binders(), entries, None, reached);
-    let naming = (Naming::Callee(callee), one);
+    let naming = (Naming::Callee(callee), one, leaving);
     let arguments = arguments((at, acting), filling, naming, world).await?;
     // The callee's type is a function type: a call of one with no binder
     // is an application with no argument, not the callee.
@@ -341,7 +377,8 @@ pub(crate) fn applied_to<'w, 'b>(
         }
         Array::of(filled, world)
     };
-    let arguments = arguments_written((at, acting), (type_.binders(), given), world).await?;
+    let written = (type_.binders(), given, Leaving::Found);
+    let arguments = arguments_written((at, acting), written, world).await?;
     Ok(checker
         .growing()
         .application(called.term, arguments.read(world)))
@@ -392,7 +429,7 @@ pub(crate) fn arguments<'w, 'b>(
         Option<Array<Option<EntryHole>>>,
         u32,
     ),
-    (naming, one): (Naming, One),
+    (naming, one, leaving): (Naming, One, Leaving),
     world: &'w Elaborating<'b>,
 ) -> Result<Array<Term>, Refusal> {
     // The entry of each binder the entries reach, read before the holes
@@ -450,24 +487,35 @@ pub(crate) fn arguments<'w, 'b>(
             .collect();
         Array::of(before.chain(placed), world)
     };
-    arguments_written((at, acting), (binders, given), world).await
+    arguments_written((at, acting), (binders, given, leaving), world).await
 }
 
 /// An argument for each of `binders`, written for the node of `at`: what
-/// `given` fills each with, and a binder it fills with nothing left out:
-/// the table of instances gives it where its type is at a slot, in an
-/// action of the fourth stage (`table.rs`), and its default `= e` where
-/// nothing else does, in an action of the last stage.
+/// `given` fills each with, and a binder it fills with nothing left out,
+/// as `leaving` says: the table of instances gives it where its type is
+/// at a slot, in an action of the fourth stage (`table.rs`), and its
+/// default `= e` where nothing else does, in an action of the last stage.
 #[waits]
 fn arguments_written<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (binders, given): (CalleeBinders, Array<Option<Given>>),
+    (binders, given, leaving): (CalleeBinders, Array<Option<Given>>, Leaving),
     world: &'w Elaborating<'b>,
 ) -> Result<Array<Term>, Refusal> {
     let defaults = Array::of(
         binders
             .each(&world.world)
             .map(|(binder, _)| matches!(binder.default, Default::Given(_))),
+        world,
+    );
+    // Where the entries pack, a value written binder they leave out is a
+    // field of the some-type they make.
+    let packed = Array::of(
+        binders
+            .each(&world.world)
+            .zip(binders.declared_types(&world.world))
+            .map(|((binder, _), a_type)| {
+                leaving == Leaving::Packed && binder.default == Default::Written && !a_type
+            }),
         world,
     );
     // A key left out is one: the checker computes it.
@@ -515,6 +563,9 @@ fn arguments_written<'w, 'b>(
                 )
                 .await?
                 .1
+            }
+            None if packed.read(world)[index] => {
+                return Err(at.fault(world, Wrong::Unwritten("a some-type")));
             }
             None => {
                 let hole = left_out(

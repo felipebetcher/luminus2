@@ -51,6 +51,17 @@ pub(crate) fn name<'w, 'b>(
     let at = at(action, world).await?;
     let text = at.statement.node_text(at.node);
     let term = world.name_written(at, text)?;
+    // Where a type is written, which a node with no type hole stands, a
+    // former not applied is its type at every parameter left out.
+    let term = match at.type_ {
+        None => {
+            let packed = (term, crate::forms::entries::Leaving::Packed);
+            crate::forms::calls::former_applied((at, acting), packed, world)
+                .await?
+                .unwrap_or(term)
+        }
+        Some(_) => term,
+    };
     written(at, term, acting, world).await
 }
 

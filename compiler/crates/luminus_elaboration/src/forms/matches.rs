@@ -76,7 +76,7 @@ use luminus_terms::{Branch, Default, Name, Term};
 use crate::Elaborating;
 use crate::forms::calls::constructor_in;
 use crate::forms::entries::{
-    Callee, One, Place as EntryPlace, Sign, applied, built, called, placed,
+    Callee, Leaving, One, Place as EntryPlace, Sign, applied, built, called, placed,
 };
 use crate::forms::functions::{Sequenced, Taking};
 use crate::forms::roles::role_written;
@@ -1159,7 +1159,7 @@ fn stated<'w, 'b>(
         let type_ = applied(
             (stated_at, acting),
             (called, Array::new(), 0),
-            (Callee::Erased, One::ByPlace),
+            (Callee::Erased, One::ByPlace, Leaving::Found),
             world,
         )
         .await?;
