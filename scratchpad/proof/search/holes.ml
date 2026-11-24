@@ -306,6 +306,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
     (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d bool (retn 0))))], Refuses;
+  "D2L. the same, to List(Nat) and List(Bool): refused",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst nat) (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst bool) (retn 0))))], Refuses;
   "D3. ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused",
   [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
@@ -603,6 +607,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "C1b. the same in the block's group",
   [ (10, fixed (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret)));
     (50, default (fun a _ _ -> a) nat)], Answers 3;
+  "C1L. the same, the default telling List(Nat): the frame's reader, moved into the trial, takes ?a apart there: List",
+  [ (10, fixed (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret)));
+    (50, default (fun a _ _ -> a) (lst nat))], Answers list_;
   "C1n. a default that tells with no attempt of its own: the engine's trial gives it up where it does not fit, Nat beside",
   [ (10, fixed (giving 1 [ 20; 50 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a nat)); (50, eq (fun a _ _ -> tell a bool))], Answers 3;
@@ -1297,7 +1304,27 @@ let frame_outside s c n =
    List.sort compare (List.filter (fun (c', _) -> within s c' c && not (within s c' n)) s.choices))
 let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group with Trial _ -> true | _ -> false) | None -> false
 
+(* Layer 2: two values of one head in one class have their parts in one
+   class, part by part, where no equation task runs, in every group's
+   view, of a class that met no conflict (`one_head_parts_one`): a class
+   that met one takes in what is told of it and meets it no more. *)
+let one_head_parts_one = tally "one_head_parts_one"
+let heads_parts s =
+  if List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks then
+    List.iter (fun h ->
+        let g = h.gid in
+        let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
+        let broken = List.exists (fun v ->
+            not (marked s g (OfValue v)) && List.exists (fun w ->
+                match language.shape_of v, language.shape_of w with
+                | HeadOver (k, ps), HeadOver (k', qs) when k = k' && List.length ps = List.length qs ->
+                    List.exists2 (fun p q -> not (same_class s g p q)) ps qs
+                | _ -> false) (class_of s g v)) sides in
+        note one_head_parts_one (not broken) (fun () ->
+            Printf.printf "  group %s, in:\n" (ints g); show_state s))
+      s.groups
 let checks_of_a_state s next =
+  heads_parts s;
   if s.faulted = None then begin
     note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
         show_state s;
@@ -1357,6 +1384,7 @@ let () = checks_of_a_state_hook := checks_of_a_state
    set. *)
 let sources_commute = tally "sources_commute"
 let commuting s next =
+  heads_parts s;
   if s.faulted = None && fault_now language s = None then begin
     (* the explorer's own steps of the tasks, before their end *)
     let moves = List.filter_map (function (ByTask (_, t, s'), _) -> Some (t, s') | _ -> None) next in
