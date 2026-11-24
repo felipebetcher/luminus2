@@ -138,7 +138,8 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, `waits_on_is_enough` and its premise `takes_tell_stays`,
+step, with `beside_keeps_reads` on each step beside a barrier's decision,
+`waits_on_is_enough` and its premise `takes_tell_stays`,
 `frame_untouched`, and the premises of `reads_see_the_closure_given`
 (`../necessary/Closure.v`): in each view that has not failed, the class
 of each hole its equalities name, where the hole met no conflict, holds
@@ -154,7 +155,7 @@ program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
-counterpart for a group's own step. The explaining run as a
+counterpart for a group's own step, with `beside_keeps_reads`. The explaining run as a
 whole is not compared across orders: past a conflict, a read answers in
 one order and waits for ever in another, and only its roots are the same
 (`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
@@ -164,21 +165,22 @@ failure. The drawn programs run without these checks.
 
 ### What it finds
 
-Every named program, and every one of the 200 random ones, ends as
-expected and alike in every order, every state reaches one end and every
-state is well formed: 65,125 states, and 46,304 pairs of steps checked to
-meet again; but A7, which ends two ways
-(`propagation_ends_alike`). Every statement of `../necessary/` holds on
-everything it runs on but two. `explains_every_refusal`: EX3 breaks it.
-`one_head_parts_one`, checked with its three premises (the view has not
-failed, the class met no conflict, its values with a head have one head
-over one number of parts; `../fixpoint/findings/one_head_parts_one-classes.md`,
-where D2L and D2La break it without them): HM1 breaks it, a tell missing
-a group inside that holds more of a class, and with it
-`propagation_ends_alike` and `completeness`
-(`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`). The
-one outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11, HM1: 36 of 2,505), ends alike. 600 more random programs
+Every named program but A7
+(`../fixpoint/findings/alike_steps_alike-order.md`), and every one of
+the 200 random ones, ends as expected and alike in every order, every
+state reaches one end and every state is well formed: 65,125 states, and
+46,304 pairs of steps checked to meet again. Every statement of
+`../necessary/` holds on everything it runs on but two.
+`explains_every_refusal`: EX3 breaks it. `one_head_parts_one`, checked
+with its three premises (the view has not failed, the class met no
+conflict, its values with a head have one head over one number of parts;
+`../fixpoint/findings/one_head_parts_one-classes.md`, where D2L and D2La
+break it without them): HM1 breaks it, a tell missing a group inside
+that holds more of a class, and with it `propagation_ends_alike` and
+`completeness` (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`).
+The one outside the set that does not hold, a group's own step coming
+undone beside another step (M6, M6b, M6c, 11, HM1: 36 of 2,505), ends
+alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
