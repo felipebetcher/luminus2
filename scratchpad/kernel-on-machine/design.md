@@ -2731,10 +2731,16 @@ hole that write a proof term, not a certificate.
   (`language/syntax.md`, What no lambda captures): `tuples` in
   `tests/equality/decided.lus`, at `external Map: ghost Type`. Today's
   kernel takes that lambda; the checker refuses it.
-- **What a value names is read through its holes** (`luminus_checker`,
-  `names_variable_told`): a hole names what its scope names until it is
-  told, so a field type written as a hole read as reading every binder
-  before it, and every position of a tuple was fixed.
+- **What a value names is the checker's one reading of it**
+  (`luminus_checker`, `World::named`, where a hole names what its solution
+  names), a hole at its head read through first. Read as naming its whole
+  scope, a field type written as a hole fixed every binder before it.
+- **Found: `World::named` reads a solution that mentions another hole as
+  naming that hole's scope**: the renaming of the mention counts as named
+  (`closure_named` takes the term's free range). A field type whose hole
+  is told the mention of the type hole of a node names every variable of
+  that scope (`tests/equality/shared_with_arithmetic.lus`, `of_a_tuple`).
+  The closure reads a hole at the head through before it asks.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
   within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
   where the reading of the arithmetic, which opens a step at a time and

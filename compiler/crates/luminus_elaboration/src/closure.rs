@@ -247,8 +247,7 @@ fn refuting<'w, 'b>(
         }
     }
     for at in indices(0..count - 1) {
-        if inside
-            .names_variable_told(left, reader.depth + at as u32)
+        if names(inside, left, reader.depth + at as u32)
             .await
             .map_err(fault)?
         {
@@ -692,6 +691,16 @@ fn called_type<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<Option<Va
     Ok(Some(reader.result(closure, arguments).await?))
 }
 
+/// Whether `value`, as it is written, names the variable at `level`: a
+/// hole names what its solution names (`luminus_checker`, `World::named`),
+/// read through first where it stands at the head, since a solution that
+/// is the mention of another hole reads as naming that hole's scope.
+#[waits]
+fn names<'w, 'b>(reader: Reader<'w, 'b>, value: Value, level: u32) -> Result<bool, Wrong> {
+    let value = reader.holes_read(value).await?;
+    Ok(reader.world.named(value).await?.contains(&level))
+}
+
 /// A binder of `type_`, with no name.
 fn binder(type_: Term) -> Binder {
     Binder {
@@ -1098,10 +1107,7 @@ fn places<'w, 'b>(
     for at in indices(0..count) {
         let level = reader.depth + at as u32;
         let mut read_after = match result {
-            Some(result) => inside
-                .names_variable_told(result, level)
-                .await
-                .map_err(fault)?,
+            Some(result) => names(inside, result, level).await.map_err(fault)?,
             None => false,
         };
         for later in indices(at + 1..count) {
@@ -1109,10 +1115,7 @@ fn places<'w, 'b>(
                 break;
             }
             let later_type = types.read(world)[later];
-            read_after = inside
-                .names_variable_told(later_type, level)
-                .await
-                .map_err(fault)?;
+            read_after = names(inside, later_type, level).await.map_err(fault)?;
         }
         let proposition = inside
             .is_proposition(types.read(world)[at])
@@ -1130,10 +1133,10 @@ fn places<'w, 'b>(
                         if reads_field {
                             break;
                         }
-                        reads_field = inside
-                            .names_variable_told(types.read(world)[at], reader.depth + field as u32)
-                            .await
-                            .map_err(fault)?;
+                        reads_field =
+                            names(inside, types.read(world)[at], reader.depth + field as u32)
+                                .await
+                                .map_err(fault)?;
                     }
                     !reads_field
                 }
