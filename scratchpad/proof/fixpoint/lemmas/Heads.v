@@ -4,7 +4,8 @@
    does (`ends_grow`); it is taken wherever its group has not failed and
    its run is no choice's, so it rises with any information. *)
 From Stdlib Require Import List Bool PeanoNat.
-From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.Ends fixpoint.lemmas.Reads.
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.Ends fixpoint.lemmas.Reads
+  fixpoint.lemmas.Covering.
 Import ListNotations.
 
 Section Heads.
@@ -339,5 +340,54 @@ Proof.
   rewrite (same_class_groups A s _ _ _ (eq_sym G)), (sources_alike s A t HA).
   destruct (same_class s (group_of t) (of_hole L x) (imitation L x h n)); apply some_inj in Hs; subst s';
     (eexists; split; [reflexivity|]); [exact H1|]. unfold tell. apply beside_equate. apply make_parts_beside. exact H1.
+Qed.
+
+(* ------------------------------------------------------------ a hole made, read on a chain *)
+
+(* A hole a group made, as an item, is in the group of that name. *)
+Lemma made_item s g x : In (IMade g x) (items_of s) -> exists h, In h (groups s) /\ gid h = g /\ In x (made h).
+Proof.
+  unfold items_of. intros H. apply in_app_or in H as [H|H].
+  - apply in_flat_map in H as (h & Hh & H). exists h. split; [exact Hh|].
+    unfold group_items in H. destruct H as [H|H]; [discriminate H|].
+    repeat (apply in_app_or in H as [H|H];
+            [first [apply in_map_iff in H as (y & E & Hy); first [discriminate E | injection E as E1 E2; subst; now split]
+                   | destruct (main h); cbn in H; [destruct H as [H|[]]; discriminate H|contradiction H]]|]).
+    apply in_map_iff in H as (y & E & _); discriminate E.
+  - repeat (apply in_app_or in H as [H|H]; [apply in_map_iff in H as (y & E & _); discriminate E|]).
+    apply in_map_iff in H as (y & E & _); discriminate E.
+Qed.
+
+(* A hole the information's group made is an item of it. *)
+Lemma made_from_items I ts x y : In y (made_of (with_tasks (state_of I) ts) x) -> In (IMade x y) I.
+Proof.
+  unfold made_of. change (find_group (with_tasks (state_of I) ts) x) with (find_group (state_of I) x).
+  destruct (find_group (state_of I) x) as [h|] eqn:F; [|intros []].
+  destruct (found_from_items I x h F) as (u & k & a & _ & ->).
+  intros H. rewrite group_from_picks in H. cbn in H.
+  apply in_picks in H as (i & Hi & Hp). destruct i; try discriminate. cbn in Hp.
+  destruct (same_path x g) eqn:E; [|discriminate]. injection Hp as ->. apply same_path_true in E; now subst.
+Qed.
+
+Lemma made_around_rises I J t y : chains_nest L -> chains_rise L ->
+  (forall j, In j I -> covered L (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
+  wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) ->
+  made_around (with_tasks (state_of I) [t]) (group_of t) y = true -> made_around (with_tasks (state_of J) [t]) (group_of t) y = true.
+Proof.
+  intros Hnest Hrise Hcov Hf WI WJ H.
+  unfold made_around in H |- *. apply existsb_exists in H as (h & Hh & Hm).
+  apply existsb_exists in Hm as (y' & Hy' & E).
+  pose proof (Hrise I J t Hcov Hf WI WJ h Hh) as HhJ.
+  pose proof (made_from_items I [t] h y' Hy') as Hi.
+  apply existsb_exists. exists h. split; [exact HhJ|].
+  destruct (Hcov _ Hi) as [(g' & Eg & Hg')|Hin].
+  - cbn in Eg; injection Eg as <-. exfalso.
+    assert (HfJ : failed_at (with_tasks (state_of J) [t]) (group_of t) = false)
+      by (rewrite (failed_at_of_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl); exact Hf).
+    rewrite <- (failed_at_of_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl) in Hg'.
+    rewrite (failed_inside _ (group_of t) _ (fun z Hz => Hnest _ _ _ z WJ HhJ Hz) Hg') in HfJ. discriminate.
+  - destruct (made_item _ _ _ Hin) as (k & Hk & Ek & Hx). subst h.
+    apply existsb_exists. exists y'. split; [|exact E].
+    unfold made_of. rewrite (find_group_named (with_tasks (state_of J) [t]) k (wf_groups_apart L _ WJ) Hk). exact Hx.
 Qed.
 End Heads.
