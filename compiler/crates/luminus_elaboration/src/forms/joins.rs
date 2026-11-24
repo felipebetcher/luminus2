@@ -647,7 +647,10 @@ fn carried_by<'w, 'b>(
         let mut seen: Vec<&str> = Vec::new();
         let mut found: Vec<u32> = Vec::new();
         for level in (0..locals.len()).rev() {
-            let Local::Value(Some(name)) = locals[level] else {
+            let Local::Value {
+                name: Some(name), ..
+            } = locals[level]
+            else {
                 continue;
             };
             let text = statement.token_text(name);

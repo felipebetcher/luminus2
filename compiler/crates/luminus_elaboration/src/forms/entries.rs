@@ -143,7 +143,7 @@ fn joined_at(at: At<'_>, callee: Term, world: &Elaborating<'_>) -> Option<u32> {
     let level = (locals.len() as u32).checked_sub(index + 1)?;
     match locals.get(level as usize)? {
         crate::holes::Local::Join { .. } => Some(index),
-        crate::holes::Local::Value(_) => None,
+        crate::holes::Local::Value { .. } => None,
     }
 }
 

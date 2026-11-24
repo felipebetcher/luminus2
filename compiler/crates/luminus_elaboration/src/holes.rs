@@ -177,8 +177,12 @@ pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Local]>>);
 /// A variable of a scope, as the source names it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Local {
-    /// A value, by the name the source gives it, or none.
-    Value(Option<luminus_syntax::Token>),
+    /// A value, by the name the source gives it, or none, and the hole of
+    /// its type where the elaborator made one, over the scope before it.
+    Value {
+        name: Option<luminus_syntax::Token>,
+        type_: Option<Cell>,
+    },
     /// A join point (`forms/joins.rs`): the node of the function or the
     /// `loop` whose join point it is, and the name it goes by there, a
     /// label or a loop's name. The join point of a function is what `self`
@@ -193,7 +197,7 @@ impl Local {
     /// The name the source gives the variable.
     pub(crate) fn name(self) -> Option<luminus_syntax::Token> {
         match self {
-            Local::Value(name) | Local::Join { name, .. } => name,
+            Local::Value { name, .. } | Local::Join { name, .. } => name,
         }
     }
 }

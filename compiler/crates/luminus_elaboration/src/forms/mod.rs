@@ -355,7 +355,10 @@ impl<'b> Elaborating<'b> {
 
     /// The names `locals`, with values of the names `more` after them.
     pub(crate) fn locals_with(&self, locals: Locals, more: &[Option<Token>]) -> Locals {
-        let more: Vec<Local> = more.iter().map(|&name| Local::Value(name)).collect();
+        let more: Vec<Local> = more
+            .iter()
+            .map(|&name| Local::Value { name, type_: None })
+            .collect();
         self.locals_then(locals, &more)
     }
 
@@ -500,7 +503,11 @@ pub(crate) fn binders_holed<'w, 'b>(
             world,
         );
         scope = checker.scope_bound(scope, value, mark);
-        locals = world.locals_with(locals, &[Some(name)]);
+        let local = Local::Value {
+            name: Some(name),
+            type_: Some(type_hole),
+        };
+        locals = world.locals_then(locals, &[local]);
     }
     Ok((written, holes, scope, locals))
 }
