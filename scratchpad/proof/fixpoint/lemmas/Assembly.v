@@ -34,6 +34,21 @@ Proof. intros H. exact (in_combine_seq l 0 i t H). Qed.
 Lemma indexed_nth {A} (l : list A) i t : In (i, t) (indexed l) -> nth_error l i = Some t.
 Proof. intros H. apply combine_seq_nth in H. rewrite Nat.sub_0_r in H. apply H. Qed.
 
+(* A task the items hold is a task of the state. *)
+Lemma task_in_items s t : In (ITask t) (items_of s) -> In t (tasks s).
+Proof.
+  unfold items_of. intros H.
+  apply in_app_or in H; destruct H as [H|H].
+  - apply in_flat_map in H. destruct H as [h [_ H]]. unfold group_items in H.
+    destruct H as [H|H]; [discriminate|].
+    repeat (apply in_app_or in H; destruct H as [H|H]);
+      try (apply in_map_iff in H; destruct H as [? [H _]]; discriminate).
+    destruct (main h); cbn in H; [destruct H as [H|[]]; discriminate|contradiction].
+  - apply in_app_or in H; destruct H as [H|H].
+    + apply in_map_iff in H. destruct H as [u [E H]]. injection E as <-. exact H.
+    + repeat (apply in_app_or in H; destruct H as [H|H]); apply in_map_iff in H; destruct H as [? [H _]]; discriminate.
+Qed.
+
 Section Runs.
 Variable L : language.
 

@@ -5,7 +5,7 @@ From Stdlib Require Import List Relations.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Assembly
   fixpoint.Ret fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.HeadOf fixpoint.Bound
   fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt
-  fixpoint.AtBarrier.
+  fixpoint.AtBarrier fixpoint.lemmas.TellAndRetCounterexamples.
 
 Section Assembly.
 Variable L : language.
@@ -108,6 +108,24 @@ Definition start_kept_from_grows : Prop :=
    state at rest is closed under every step. *)
 Definition completeness_from_closed : Prop :=
   forall s0, closed L s0 (fun _ => True) -> start_kept L s0 -> completeness L s0.
+(* Proved where it can be decided whether a task is in a list: a task the
+   start holds is either still held at rest, or a point the run passed.
+   A task holds its continuation, a function, so no equality decides it;
+   the premise is the excluded middle for that one question. *)
+Theorem completeness_from_closed_deciding_tasks :
+  (forall (t : task) (l : list task), In t l \/ ~ In t l) -> completeness_from_closed.
+Proof.
+  intros Hdec s0 Hcl Hkept H s Hl Hm Hp Hr Hf i Hi.
+  induction Hi as [i Hi|Is t s' i HI IH Ht Hs Hin].
+  - destruct i;
+      try (left; apply (Hkept H s Hl Hm Hp (proj1 Hf) _ Hi); intros t' E; discriminate).
+    destruct (Hdec t (tasks s)) as [Hin|Hout].
+    + left; right; cbn beta iota. destruct (joined_by t) as [[a b]|] eqn:J; [|exact Hin].
+      exists t, a, b. split; [exact Hin|]. split; [exact J|]. split; [reflexivity|].
+      cbn beta. now rewrite !same_class_same.
+    + right. exists s0. split; [now left|]. split; [now apply task_in_items|exact Hout].
+  - exact (Hcl H s Is t s' Hl Hm Hp Hr Hf HI IH Ht Logic.I Hs i Hin).
+Qed.
 
 (* The frontier: a task at rest has no step on what the state holds, so,
    steps rising with information, none on what is derivable. *)
