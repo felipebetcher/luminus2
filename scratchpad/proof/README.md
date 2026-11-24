@@ -288,7 +288,6 @@ their own, keeps its name.
 conflicts through the store), `read` (it names what it read), `decision_of`
 and `fault_now`. The proofs that followed the old steps were removed, not
 admitted; each track re-proves those of its row of `TRACKS.md`:
-- heads: `sound_attempt`, over `local_of_alike` (fixpoint/lemmas/Reads.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
 Lemmas left with no user are kept for that work: `some_eq` and
