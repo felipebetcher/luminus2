@@ -19,11 +19,15 @@
      the state passes through it (`views_of_opened`). So what the state
      covers, the state after covers (`covered_kept`), and the verb grows
      where the end of a step does (`grows_of_views`).
-   - A read by `AtLeast`, `FinalValue` or `Bound` the less information
-     answers, the more answers, where nothing on the less's chain of the
-     task's group has failed in the more (`rises_given`,
-     `chain_unfailed`): that chain is then on the more's (`chains_rise`),
-     each layer of the less is covered in the more, the more is
+   - A read by `AtLeast`, `FinalValue`, `Bound` or `HeadOf`, or a tell by
+     `TellFact`, the less information takes, the more takes, where
+     nothing on the less's chain of the task's group has failed in the
+     more (`rises_given`, `chain_unfailed`): that chain is then the
+     more's, each group on it of the same kind (`chains_same`,
+     `kinds_same`), so the frame that takes a tell is the same
+     (`takes_tell_rises`); each equality of the less's view is joined in
+     the more's (`store_rises`); each layer of the less is covered in the
+     more, the more is
      clash-free so `held` is the join of its layers (`fold_above`,
      `fold_below`), and a decision is covered by the same decision in its
      layer's view, which the more's view of the task's group reads, the
