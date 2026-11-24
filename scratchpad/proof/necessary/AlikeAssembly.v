@@ -11,9 +11,9 @@
 
    The cases of a group's own step, the barrier's step and the fault are
    stated here and not proved. Each rests on the search's check of pairs
-   of reached states (`PAIRS=1 sh search/holes.sh`, the tallies
-   `alike_steps_alike (pairs of states reached) a group's own step` and
-   `... the barrier's step`). A group's own step breaks there on E2
+   of reached states (`PAIRS=1 sh search/holes.sh`, a tally for each
+   case; NECESSARY.md, "What the set rests on", gives the counts). A
+   group's own step breaks there on E2
    (fixpoint/findings/alike_steps_alike-kept-marks.md): an attempt keeps
    in one state, and in the other it must first run an equation of its
    own, which writes what the first state lacks. A proof of any of the

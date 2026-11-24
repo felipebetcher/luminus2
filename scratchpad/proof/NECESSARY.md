@@ -103,7 +103,9 @@ kinds:
   and left open.
 
 The counts are the search's checks where the premise is tested, on one
-run of `search/holes.sh`.
+run of `search/holes.sh`; those of `alike_steps_alike`'s cases on one run
+of every named program with `PAIRS=1`, each a pair of reached states and
+a step of the first.
 
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
@@ -119,7 +121,23 @@ run of `search/holes.sh`.
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
 | `reached_met` (`necessary/Classes.v`): every view of every state a run reaches is met, its values of one head having their parts in one class, where the view has not failed and the class met no conflict and holds one head over one number of parts; and every pair a meeting posted has its parts in one class | `one_head_parts_one_given_holds` | reached: its case for the tell is proved (`equated_meets`); that every other step keeps it rests on the search | `reached_met`, 88,920: every state, running and explaining, equation tasks running or not |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
-| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 530; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
+| `alike_steps_alike_by_given is_ret` (`necessary/AlikeAssembly.v`): a step of `Ret` of one of two alike reached states is matched by a run of the other | `alike_steps_alike_from_cases`, so `alike_steps_alike_given` | lemma; false on WT3, where the search's language breaks `equation_law` (`equation_law-search.md`) | `alike_steps_alike (pairs of states reached) Ret`, 190,867, 324 broken (WT3) |
+| the same, of `Tell` | the same | lemma | `... Tell`, 101,958 |
+| the same, of `MakeHole` | the same | lemma | `... MakeHole`, 20,080 |
+| the same, of `HeadOf` | the same | lemma | `... HeadOf`, 9,509 |
+| the same, of `Ask` | the same | lemma; false of a state no run reaches (`alike_steps_alike_ask-waits.md`) | `... Ask`, 5,890 |
+| the same, of `Post` | the same | lemma | `... Post`, 2,616 |
+| the same, of `TellFact` | the same | lemma | `... TellFact`, 1,722 |
+| the same, of `Require` | the same | lemma | `... Require`, 1,602 |
+| the same, of `MakeDecided` | the same | lemma | `... MakeDecided`, 1,440 |
+| the same, of `AtLeast` | the same | lemma | `... AtLeast`, 1,350 |
+| the same, of `Attempt` | the same | lemma | `... Attempt`, 448 |
+| the same, of `Decide` | the same | lemma | `... Decide`, 360 |
+| the same, of `Bound` | the same | lemma | `... Bound`, 270 |
+| the same, of `FinalValue` | the same | lemma | `... FinalValue`, 270 |
+| `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma; false on E2: an attempt keeps in one state and must first run an equation of its own in the other (`alike_steps_alike-kept-marks.md`) | `... a group's own step`, 946,126, 48 broken (E2) |
+| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 549; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 106; both break 4 on TB1, a copy a trial set aside compared in order (`alike_steps_alike-aside-classes.md`) |
+| `alike_steps_alike_fault` (`necessary/AlikeAssembly.v`): the fault | the same | lemma | `... the fault`, 4,050 |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it
