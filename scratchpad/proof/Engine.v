@@ -265,6 +265,10 @@ Inductive kind :=
   | Trial (chosen : action)                 (* the trial of a choice *)
   | Round (q : question) (assumed : value) (start : task).
 
+(* What a group's body came to: an answer, or a conflict, the top of the
+   group's lattice, which no later answer moves. *)
+Inductive outcome := Answered (r : result) | Failed.
+
 (* What is posted in a group: it runs once in it and in each group inside. *)
 Inductive act := Performed (a : action) | Equated (a b : value).
 Definition act_eqb (x y : act) :=
@@ -283,7 +287,7 @@ Record group := Group {
   equations : list equality;                (* what was told in it of the holes *)
   made : list hole;                         (* the holes made in it *)
   posted : list act;
-  main : option result;                     (* what its body answered *)
+  main : option outcome;                    (* what its body came to *)
   ends : list nat;                          (* where its body ended *)
   frozen : list (target * value);           (* what it froze at a barrier *)
   heads_read : list hole;                   (* the holes a rule read by head in it *)
@@ -395,6 +399,13 @@ Definition block_around (s : state) g : block :=
   | Some x => match kind_at s x with Try b | OfBlock b => b | _ => Block 0 end
   | None => Block 0
   end.
+
+(* A group that met a conflict, or one inside it: nothing in it steps any
+   more but its own end. *)
+Definition is_failed (h : group) : bool := match main h with Some Failed => true | _ => false end.
+Definition failed_at (s : state) g : bool :=
+  existsb (fun x => match find_group s x with Some h => is_failed h | None => false end) (chain s g).
+Definition failed_above (s : state) g : bool := negb (same_path (up_of s g) g) && failed_at s (up_of s g).
 
 (* A block has left once its question has answered. *)
 Definition gone (s : state) (b : block) : bool := existsb (fun e => block_eqb (fst e) b) (verdicts s).
@@ -584,10 +595,11 @@ Definition with_made h m := Group (gid h) (up h) (kind_of_group h) (opened_at h)
 Definition with_posted h p := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) p (main h) (ends h) (frozen h) (heads_read h) (conflicting h) (kept_makers h).
 Definition with_facts h fs := Group (gid h) (up h) (kind_of_group h) (opened_at h) fs (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) (conflicting h) (kept_makers h).
 Definition with_equations h es := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) es (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) (conflicting h) (kept_makers h).
-Definition with_main h r e := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some r) e (frozen h) (heads_read h) (conflicting h) (kept_makers h).
+Definition with_main h r e := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some (Answered r)) e (frozen h) (heads_read h) (conflicting h) (kept_makers h).
 Definition with_frozen h z := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) z (heads_read h) (conflicting h) (kept_makers h).
 Definition with_heads_read h r := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) r (conflicting h) (kept_makers h).
 Definition with_conflicting h c := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) c (kept_makers h).
+Definition with_failed h := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some Failed) (ends h) (frozen h) (heads_read h) (conflicting h) (kept_makers h).
 Definition with_up h u := Group (gid h) u (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) (conflicting h) (kept_makers h).
 
 Definition made_in (s : state) g (x : hole) :=
@@ -647,15 +659,17 @@ Definition ended (s : state) g (r : result) :=
 Definition taken_back : value := Value 0.
 Definition drop (s : state) g := ended s g (Refused taken_back).
 
-(* A conflict met in [g]. Running, the attempt [g] is in fails. In the
+(* A conflict met in [g]. Running, the attempt [g] is in is failed: the top
+   of its lattice, where nothing in it steps any more and it ends by its
+   own step (`own_step`), its waiter answered `Refused`. In the
    explanation, a conflict inside a trial fails it as it does running;
    any other is listed, and what it met is marked in [g], where a read of
    it waits for ever. *)
 Definition met_conflict (s : state) g (c : conflict) (on : option target) : state :=
   match mode_of s with
-  | Running => drop s (attempt_of s g)
+  | Running => edit_group s (attempt_of s g) with_failed
   | Explaining =>
-      if in_trial s g then drop s (attempt_of s g)
+      if in_trial s g then edit_group s (attempt_of s g) with_failed
       else let s1 := with_conflicts s (c :: conflicts s) in
            match on with
            | Some x => edit_group s1 g (fun h => with_conflicting h (x :: conflicting h))
@@ -921,7 +935,7 @@ Definition agrees (q : question) (a : value) (r : result) : bool :=
 
 Definition round_kept (h : group) : bool :=
   match kind_of_group h, main h with
-  | Round q x _, Some (Ok v) => match answer_join L q x v with Some y => value_eqb y x | None => false end
+  | Round q x _, Some (Answered (Ok v)) => match answer_join L q x v with Some y => value_eqb y x | None => false end
   | _, _ => false
   end.
 
@@ -934,6 +948,7 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
   | MainOf g :: _ =>
       match find_group s g with
       | Some h =>
+          if is_failed h then replace s i [] else
           let h' := with_main h r (name t) in
           let s1 := set_group (replace s i []) h' in
           match r with Ok v => if round_kept h' then keep s1 g v else s1 | Refused _ => s1 end
@@ -1047,6 +1062,7 @@ Definition read (s : state) (t : task) : option (prog * list source) :=
 (* One step of a task; None where it waits. *)
 Definition step_task (s : state) (i : nat) (t : task) : option state :=
   let g := group_of t in
+  if failed_at s g then None else
   match program t with
   | Ret r =>
       match stack t with
@@ -1150,7 +1166,7 @@ Definition has_left (s : state) (x : target) : bool := match x with OnFact f => 
    block that has left, or on what met a conflict. *)
 Definition stable_in (s : state) g home : bool :=
   forallb (fun e => let '(i, t) := e in
-                    negb (within s (group_of t) g) ||
+                    negb (within s (group_of t) g) || failed_at s (group_of t) ||
                     (negb (can_step s i t) &&
                      (answering t || opener t ||
                       let unwritten x := made_inside s home x || has_left s x || conflicting_in s (group_of t) x in
@@ -1168,8 +1184,8 @@ Definition stable_alone (s : state) g : bool := stable_in s g g.
 (* A round that cannot take its step yet. *)
 Definition throws (h : group) : bool :=
   match kind_of_group h, main h with
-  | Round q x _, Some (Ok v) => match answer_join L q x v with Some y => negb (value_eqb y x) | None => true end
-  | Round _ _ _, Some (Refused _) => true
+  | Round q x _, Some (Answered (Ok v)) => match answer_join L q x v with Some y => negb (value_eqb y x) | None => true end
+  | Round _ _ _, Some (Answered (Refused _)) => true
   | _, _ => false
   end.
 Definition deferring (s : state) (h : group) : bool :=
@@ -1238,7 +1254,7 @@ Definition least_at {A} (ok : A -> bool) (lt : A -> A -> bool) (l : list A) : op
 Definition own_step (s : state) g : option state :=
   match find_group s g with
   | None => None
-  | Some h => if deferring s h then None else
+  | Some h => if deferring s h || failed_above s g then None else
       let busy := existsb (fun t => within s (group_of t) g) (tasks s)
                   || existsb (fun x => strictly s (gid x) g) (groups s) in
       let choices_left := existsb (fun e => within s (fst e) g) (choices s) in
@@ -1253,18 +1269,19 @@ Definition own_step (s : state) g : option state :=
           end
       | None =>
       match main h, kind_of_group h with
+      | Some Failed, _ => Some (ended s g (Refused taken_back))
       (* a choice's run that found no answer fails the attempt around it *)
-      | Some (Refused d), Trial a =>
+      | Some (Answered (Refused d)), Trial a =>
           if waited_for then Some (ended s g (Refused d))
           else Some (met_conflict (ended s g (Refused d)) (up_of s g) (Conflict (Unanswered a) [] []) None)
-      | Some (Refused d), _ => Some (ended s g (Refused d))
-      | Some (Ok v), Trial a => if holds_to_end L a && choices_left then None else Some (keep s g v)
-      | Some (Ok v), Round q x start =>
+      | Some (Answered (Refused d)), _ => Some (ended s g (Refused d))
+      | Some (Answered (Ok v)), Trial a => if holds_to_end L a && choices_left then None else Some (keep s g v)
+      | Some (Answered (Ok v)), Round q x start =>
           match answer_join L q x v with
           | Some y => Some (again s g q y start)
           | None => Some (ended s g (Refused taken_back))
           end
-      | Some (Ok v), _ => if negb (busy || choices_left) then Some (keep s g v) else None
+      | Some (Answered (Ok v)), _ => if negb (busy || choices_left) then Some (keep s g v) else None
       | None, _ => None
       end
       end
@@ -1382,7 +1399,7 @@ Definition barrier_step (s : state) g : option state :=
   end.
 
 Definition ready_own (s : state) g := stable s g && match own_step s g with Some _ => true | None => false end.
-Definition ready_barrier (s : state) g := stable s g && is_barrier s g && match own_step s g with Some _ => false | None => true end.
+Definition ready_barrier (s : state) g := negb (failed_at s g) && stable s g && is_barrier s g && match own_step s g with Some _ => false | None => true end.
 (* Settled: stable, and no group inside it has a step to take. *)
 Definition settled (s : state) g : bool :=
   stable s g && forallb (fun h => negb (strictly s (gid h) g) || negb (ready_own s (gid h) || ready_barrier s (gid h))) (groups s).
@@ -1414,8 +1431,10 @@ Definition fault_now (s : state) : option fault :=
              (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups s)) with
   | Some (y, (x, _)) => Some (FedBack x y)
   | None =>
-      let readers := flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
-                     flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s) in
+      (* a read in a failed group reads nothing that stays *)
+      let readers := filter (fun e => negb (failed_at s (fst e)))
+                       (flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
+                        flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s)) in
       (* two heads the language took as one: none of the class's equations
          still runs, which may yet refuse *)
       let settling g x := let members := class_of s g (of_hole L x) in
@@ -1430,13 +1449,16 @@ Definition fault_now (s : state) : option fault :=
 
 (* ------------------------------------------------------------ the step *)
 
-(* The steps of propagation: a task's, and a settled group's own. *)
+(* The steps of propagation: a task's. Each reads by threshold and adds
+   what its rule says, or marks a group failed, the top of its lattice. *)
 Definition propagation_steps (s : state) : list state :=
-  flat_map (fun e => match step_task s (fst e) (snd e) with Some s' => [s'] | None => [] end) (indexed (tasks s)) ++
-  flat_map (fun h => if same_path (gid h) [] || negb (settled s (gid h)) then [] else
-                     match own_step s (gid h) with Some s' => [s'] | None => [] end) (groups s).
-(* The decisions: a settled barrier's, where it has no step of its own. *)
+  flat_map (fun e => match step_task s (fst e) (snd e) with Some s' => [s'] | None => [] end) (indexed (tasks s)).
+(* The decisions, each a read of a settled group's stability: its own step
+   (keep, give its refusal or its failure, start a round again, open a
+   candidate), and a barrier's decision where it has none. *)
 Definition decision_steps (s : state) : list state :=
+  flat_map (fun h => if same_path (gid h) [] || negb (settled s (gid h)) then [] else
+                     match own_step s (gid h) with Some s' => [s'] | None => [] end) (groups s) ++
   flat_map (fun h => if same_path (gid h) [] || negb (settled s (gid h) && ready_barrier s (gid h)) then [] else
                      match barrier_step s (gid h) with Some s' => [s'] | None => [] end) (groups s).
 

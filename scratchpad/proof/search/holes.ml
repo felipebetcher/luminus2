@@ -710,7 +710,7 @@ let kind_text = function
   | Root -> "root" | OfBlock _ -> "block" | Try _ -> "try" | Frame -> "frame" | Trial a -> "trial " ^ datum_text a | Round _ -> "round"
 let show_state s =
   List.iter (fun g -> Printf.printf "    group %s up %s %s main %s binds %s made %d\n" (ints g.gid) (ints g.up) (kind_text g.kind_of_group)
-      (match g.main with Some (Ok v) -> content v | Some (Refused _) -> "refused" | None -> "-")
+      (match g.main with Some (Answered (Ok v)) -> content v | Some (Answered (Refused _)) -> "refused" | Some Failed -> "failed" | None -> "-")
       (String.concat ", " (List.map (fun e -> content e.one ^ "=" ^ content e.other ^ (if e.by_rule then "!" else "")) g.equations)) (List.length g.made)) s.groups;
   List.iter (fun g -> List.iter (fun x -> Printf.printf "    class of ?%s in %s: %s\n" (hole_text x) (ints g.gid)
       (String.concat ", " (List.map content (class_values language s g.gid x)))) g.made) s.groups;
