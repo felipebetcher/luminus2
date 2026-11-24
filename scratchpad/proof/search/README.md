@@ -212,7 +212,7 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 65,782 states, and 46,782 pairs of steps checked to
+state is well formed: 66,916 states, and 47,760 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on
 but `frame_untouched` and `alike_steps_alike`, which FU2 breaks
 (`../fixpoint/findings/frame_untouched-explanation.md`).
