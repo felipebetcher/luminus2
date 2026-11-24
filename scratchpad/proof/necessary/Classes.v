@@ -24,6 +24,11 @@
    classes of the views over the values the tell can reach number fewer
    than it allows (`classes_left`).
 
+   `equated_meets` proves this of a tell. `one_head_parts_one_given_holds`
+   proves the statement from `reached_met`: every state a run reaches is
+   met with nothing owed. That every other step keeps it is open; the
+   search checks `reached_met` on every state it reaches.
+
    Cost: none; these are proofs. *)
 From Stdlib Require Import List Bool PeanoNat Arith Lia Relations.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information fixpoint.lemmas.Foundations
@@ -303,7 +308,8 @@ Lemma heads_one vs h n : (forall u h' us, In u vs -> shape_of L u = HeadOver h' 
 Proof.
   intros All Ex. unfold heads_in.
   set (F := fun acc v => match shape_of L v with
-                         | HeadOver h0 ps => if existsb (fun e => head_eqb (fst e) h0) acc then acc else acc ++ [(h0, length ps)]
+                         | HeadOver h0 ps => if existsb (fun e => head_eqb (fst e) h0 && Nat.eqb (snd e) (length ps)) acc
+                                             then acc else acc ++ [(h0, length ps)]
                          | _ => acc end).
   assert (G : forall l acc, incl l vs -> (acc = [] \/ acc = [(h, n)]) ->
             (fold_left F l acc = [(h, n)] \/ (fold_left F l acc = [] /\ acc = [] /\ forall u, In u l -> forall h' ps, shape_of L u <> HeadOver h' ps))).
@@ -312,7 +318,7 @@ Proof.
     - assert (Step : F acc u = [] /\ acc = [] /\ (forall h' ps, shape_of L u <> HeadOver h' ps) \/ F acc u = [(h, n)]).
       { unfold F. destruct (shape_of L u) as [x|h0 ps| |] eqn:Su; try (destruct Hacc as [-> | ->]; [left; repeat split; discriminate|now right]).
         destruct (All u h0 ps (I u (or_introl eq_refl)) Su) as [-> Hn].
-        destruct Hacc as [-> | ->]; cbn; right; [now rewrite Hn|now rewrite head_eqb_refl]. }
+        destruct Hacc as [-> | ->]; cbn; right; [now rewrite Hn|now rewrite head_eqb_refl, Hn, Nat.eqb_refl]. }
       assert (I' : incl l vs) by (intros z Hz; apply I; now right).
       destruct Step as [(E & -> & Nu)|E].
       + destruct (IH (F [] u) I' (or_introl E)) as [H|(H & H1 & H2)]; [now left|right].
@@ -1010,7 +1016,7 @@ Proof.
   unfold equation_task. destruct (oriented L a b) as [x y] eqn:O.
   assert (Txy : taken_apart L x y = None)
     by (destruct (oriented_cases a b) as [E|E]; rewrite O in E; injection E as <- <-; [exact T|exact (taken_apart_swap _ _ T)]).
-  destruct (value_eqb x y || posted_around s g (Equated x y)); intros G; [now apply after_refl|].
+  destruct (value_eqb x y || posted_here s g (Equated x y)); intros G; [now apply after_refl|].
   match goal with |- after _ (with_tasks ?s1 ?ts) _ _ => set (r := with_tasks s1 ts) end.
   assert (A : alike_layers s r) by exact (alike_trans _ _ _ (posting_alike s g _ (proj1 F)) (tasks_alike _ _)).
   split; [exact G|split; [|split]].
@@ -1094,7 +1100,7 @@ Proof.
   destruct (oriented L x y) as [x' y'] eqn:O.
   assert (Or : (x' = x /\ y' = y) \/ (x' = y /\ y' = x))
     by (destruct (oriented_cases x y) as [E|E]; rewrite O in E; injection E as <- <-; [now left|now right]).
-  destruct (value_eqb x' y' || posted_around s g (Equated x' y')) eqn:E.
+  destruct (value_eqb x' y' || posted_here s g (Equated x' y')) eqn:E.
   - apply after_refl; [exact F|]. apply (met2_settle s Qv Qp (owed_pair g x y)); [|exact M].
     intros k Hk j p q Hq Hj. assert (Ej : j = g) by (unfold owed_pair in Hq; destruct (taken_apart L x y); [|destruct Hq];
                                                      apply in_map_iff in Hq as (? & Eq & _); now injection Eq).
@@ -1104,9 +1110,9 @@ Proof.
     apply orb_true_iff in E as [E|E].
     + apply value_eqb_true in E. subst y'. assert (x = y) by (destruct Or as [[-> ->]|[-> ->]]; reflexivity). subst y.
       rewrite Sx in Sy. injection Sy as <-. rewrite (in_combine_same _ _ _ Hq). apply rst_refl.
-    + unfold posted_around in E. apply existsb_exists in E as (j' & Hj' & E). apply existsb_exists in E as (act & Ha & E).
+    + unfold posted_here in E. apply existsb_exists in E as (act & Ha & E).
       destruct act as [?|c d]; [discriminate|]. apply act_eqb_equated in E as [-> ->].
-      destruct (M k Hk) as [_ P]. assert (Hj'k : In j' (chain s k)) by exact (proj1 (proj2 F) k g Hj j' Hj').
+      destruct (M k Hk) as [_ P]. set (j' := g). assert (Hj'k : In j' (chain s k)) by exact Hj.
       destruct (in_combine_nth _ _ _ _ Hq) as (i & Hp & Hq').
       apply (joined_incl _ _ Qp); [exact I|].
       destruct Or as [[-> ->]|[-> ->]].
@@ -1364,7 +1370,11 @@ Proof.
   - apply universe_has. now left.
   - apply universe_has. right. now left.
   - exact I.
-  - unfold meeting_depth. fold U. pose proof (classes_left_bound U s). nia.
+  - unfold meeting_depth. fold U. pose proof (classes_left_bound U s) as B.
+    assert (B2 : length (groups s) * length U <= S (length U) * S (length (groups s)))
+      by (rewrite (Nat.mul_comm (length (groups s))); apply Nat.mul_le_mono; lia).
+    rewrite <- Nat.mul_assoc. set (P := S (length U) * S (length (groups s))) in *.
+    set (P' := length (groups s) * length U) in *. lia.
   - exact M.
   - split; [exact R|split; [exact D'|split; [exact N'|exact G]]].
 Qed.
