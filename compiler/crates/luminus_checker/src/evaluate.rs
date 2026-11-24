@@ -97,6 +97,17 @@ impl<R: Copy> std::fmt::Debug for Reader<'_, '_, R> {
 }
 
 impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// This reader, reading in `context`: its variables, their types and
+    /// what the branches around learned of them.
+    pub fn in_context(self, context: Context) -> Self {
+        Reader {
+            refinements: self.world.refinements(context),
+            context,
+            depth: self.world.depth(context),
+            ..self
+        }
+    }
+
     /// This reader, reading a form as a value written back as a term is
     /// read (`Reading::Folded`).
     pub fn folded(self) -> Self {

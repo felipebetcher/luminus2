@@ -301,15 +301,23 @@ fn unified<'w, 'b>(
                     Some(solved) => filled = filled.with((pruned_hole, solved), checker),
                     // No hole can be made over the variables kept: the pair
                     // waits on the hole and on `flexible`, and goes on
-                    // through them once told.
+                    // through them once told; where both are told, at once,
+                    // the hole being waited on now.
                     None => {
                         waited = waited.with(pruned_hole, checker);
-                        let holes = Array::of([pruned_hole], checker);
-                        let holes = match flexible != pruned_hole {
-                            true => holes.with(flexible, checker),
-                            false => holes,
-                        };
-                        told = read_told((holes, told), absence, world).await;
+                        let holes = Array::of(
+                            [
+                                Some(pruned_hole),
+                                (flexible != pruned_hole).then_some(flexible),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .filter(|cell| !told.read(checker).contains(cell)),
+                            checker,
+                        );
+                        if !holes.read(checker).is_empty() {
+                            told = read_told((holes, told), absence, world).await;
+                        }
                     }
                 }
             }
@@ -333,9 +341,22 @@ fn unified<'w, 'b>(
                 post(Taught(question)).await;
                 told = read_told((Array::of([hole], checker), told), absence, world).await;
             }
-            // A solution the store cannot write yet is a form not built,
-            // counted apart, and no fault of the program.
+            // A solution the store cannot write yet tells nothing: the pair
+            // waits on the holes at its heads, and goes on through them once
+            // told. Where every one is told, it is a form not built, counted
+            // apart, and no fault of the program.
             Unification::Unwritten(form) => {
+                let heads = Array::of(
+                    heads_as_met(question, world)
+                        .into_iter()
+                        .flatten()
+                        .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell)),
+                    checker,
+                );
+                if !heads.read(checker).is_empty() {
+                    told = read_told((heads, told), absence, world).await;
+                    continue;
+                }
                 let member = checker.unify_member(question);
                 let refused = checker.member_fault(member, Wrong::Unwritten(form));
                 return Err(placed(met_at(question, world).await, refused, world));
