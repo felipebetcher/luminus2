@@ -10,4 +10,6 @@ Definition sound_decide : Prop := local L is_decide.
 Definition grows_decide : Prop := grows L is_decide.
 Definition closed_decide (s0 : state) : Prop := closed L s0 is_decide.
 Definition rises_decide : Prop := rises L is_decide.
+Theorem sound_decide_holds : sound_decide.
+Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. exact (decide_beside L s i t s' A Hp HA TA Hs). Qed.
 End Decide.

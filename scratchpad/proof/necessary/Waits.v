@@ -1,0 +1,215 @@
+(* `waits_on_is_enough` (Barrier.v), proved from one premise.
+
+   A task that cannot step reads, to find so, only what `waits_on` lists
+   for it, but for a tell of a block's own fact: that reads where the
+   tell is taken (`takes_tell`), which is the kinds of the groups on the
+   task's chain. Those stay while the chain does, in every state a run
+   reaches, and that is the premise `takes_tell_stays`. Every other verb
+   is read off its step: a read by threshold reads its target as
+   `target_unchanged` names it; a read by head waits while its class
+   holds no one head, which is a property of the class as a set; a tell
+   or a decision waits on a hole made nowhere around; the rest step
+   always, or never. *)
+From Stdlib Require Import List Arith Bool PeanoNat Lia.
+From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.lemmas.Classes necessary.Barrier.
+Import ListNotations.
+
+(* ------------------------------------------------------------ the heads of a set *)
+
+Section Heads.
+Variable L : language.
+
+Definition head_step (acc : list (head * nat)) (v : value) : list (head * nat) :=
+  match shape_of L v with
+  | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h) acc then acc else acc ++ [(h, length ps)]
+  | _ => acc
+  end.
+
+Lemma heads_in_fold vs : heads_in L vs = fold_left head_step vs [].
+Proof. reflexivity. Qed.
+
+Lemma head_eqb_true a b : head_eqb a b = true -> a = b.
+Proof. destruct a, b; cbn; intros H; apply Nat.eqb_eq in H; now subst. Qed.
+
+Lemma head_eqb_refl a : head_eqb a a = true.
+Proof. destruct a; apply Nat.eqb_refl. Qed.
+
+(* What the fold holds came from the start or from a value of the list. *)
+Lemma heads_fold_from vs acc h n :
+  In (h, n) (fold_left head_step vs acc) ->
+  In (h, n) acc \/ exists v ps, In v vs /\ shape_of L v = HeadOver h ps /\ n = length ps.
+Proof.
+  revert acc. induction vs as [|v vs IH]; intros acc H; [now left|].
+  cbn in H. destruct (IH _ H) as [K|(w & ps & Hw & Hs & Hn)].
+  - unfold head_step in K. destruct (shape_of L v) as [x|k ps| |] eqn:Hs; try now left.
+    destruct (existsb _ acc); [now left|].
+    apply in_app_or in K as [K|[K|[]]]; [now left|]. injection K as <- <-.
+    right. exists v, ps. repeat split; [now left|exact Hs].
+  - right. exists w, ps. repeat split; [now right|exact Hs|exact Hn].
+Qed.
+
+(* Every head of the list, or of the start, is in the fold. *)
+Lemma heads_fold_has vs acc h :
+  ((exists n, In (h, n) acc) \/ exists v ps, In v vs /\ shape_of L v = HeadOver h ps) ->
+  exists n, In (h, n) (fold_left head_step vs acc).
+Proof.
+  revert acc. induction vs as [|v vs IH]; intros acc H.
+  - destruct H as [H|(v & ps & [] & _)]. exact H.
+  - cbn. apply IH. destruct H as [(n & Hn)|(w & ps & [<-|Hw] & Hs)].
+    + left. exists n. unfold head_step. destruct (shape_of L v); try exact Hn.
+      destruct (existsb _ acc); [exact Hn|apply in_or_app; now left].
+    + left. unfold head_step. rewrite Hs.
+      destruct (existsb (fun e => head_eqb (fst e) h) acc) eqn:E.
+      * apply existsb_exists in E as ([k m] & Hk & E). cbn in E. apply head_eqb_true in E as ->. now exists m.
+      * exists (length ps). apply in_or_app. right. now left.
+    + right. now exists w, ps.
+Qed.
+
+(* Each head once. *)
+Lemma heads_fold_apart vs acc : NoDup (map fst acc) -> NoDup (map fst (fold_left head_step vs acc)).
+Proof.
+  revert acc. induction vs as [|v vs IH]; intros acc H; [exact H|]. cbn. apply IH.
+  unfold head_step. destruct (shape_of L v) as [|h ps| |]; try exact H.
+  destruct (existsb (fun e => head_eqb (fst e) h) acc) eqn:E; [exact H|].
+  rewrite map_app. cbn. apply NoDup_app; [exact H|constructor; [intros []|constructor]|].
+  intros k Hk [->|[]]. apply in_map_iff in Hk as ([k' m] & Hk & Hin). cbn in Hk. subst k'.
+  assert (existsb (fun e => head_eqb (fst e) k) acc = true) by (apply existsb_exists; exists (k, m); split; [exact Hin|apply head_eqb_refl]).
+  congruence.
+Qed.
+
+(* The heads of a list: those of its values, each once. *)
+Definition heads_of_values (vs : list value) (h : head) : Prop := exists v ps, In v vs /\ shape_of L v = HeadOver h ps.
+
+Lemma heads_in_iff vs h : In h (map fst (heads_in L vs)) <-> heads_of_values vs h.
+Proof.
+  rewrite heads_in_fold. split.
+  - intros H. apply in_map_iff in H as ([k n] & Hk & H). cbn in Hk. subst k.
+    destruct (heads_fold_from _ _ _ _ H) as [[]|(v & ps & Hv & Hs & _)]. now exists v, ps.
+  - intros H. destruct (heads_fold_has vs [] h (or_intror H)) as (n & Hn).
+    apply in_map_iff. now exists (h, n).
+Qed.
+
+Lemma heads_in_apart vs : NoDup (map fst (heads_in L vs)).
+Proof. rewrite heads_in_fold. apply heads_fold_apart. constructor. Qed.
+
+(* Two lists of the same values have as many heads. *)
+Lemma heads_in_same_length vs ws :
+  (forall v, In v vs <-> In v ws) -> length (heads_in L vs) = length (heads_in L ws).
+Proof.
+  intros H. rewrite <- (length_map fst (heads_in L vs)), <- (length_map fst (heads_in L ws)).
+  assert (I : forall h, In h (map fst (heads_in L vs)) <-> In h (map fst (heads_in L ws))).
+  { intros h. rewrite !heads_in_iff. unfold heads_of_values. split; intros (v & ps & Hv & Hs); exists v, ps; split; try exact Hs; apply H; exact Hv. }
+  apply Nat.le_antisymm; apply NoDup_incl_length; try apply heads_in_apart; intros h; apply I.
+Qed.
+
+Lemma the_head_length vs : the_head L vs = None <-> length (heads_in L vs) <> 1.
+Proof.
+  unfold the_head. destruct (heads_in L vs) as [|e [|e' rest]]; cbn; split; congruence || lia.
+Qed.
+
+(* Whether a list holds one head is a property of its values as a set. *)
+Lemma the_head_none_same vs ws :
+  (forall v, In v vs <-> In v ws) -> the_head L vs = None -> the_head L ws = None.
+Proof. intros H. rewrite !the_head_length, (heads_in_same_length vs ws H). auto. Qed.
+
+End Heads.
+
+(* ------------------------------------------------------------ the statement *)
+
+Section Waits.
+Variable L : language.
+
+(* Where a tell of a block's fact is taken stays, while the chain of the
+   group it is told in stays and that group has not failed: the kinds of
+   the groups of a chain do not change in a step, and no try of a block
+   opens around a group that already holds a task. *)
+Definition takes_tell_stays : Prop :=
+  forall s s2 g f, laws L -> reached L s -> step L s s2 ->
+    failed_at s g = false -> failed_at s2 g = false -> chain s g = chain s2 g ->
+    takes_tell L s g f = false -> takes_tell L s2 g f = false.
+
+Lemma holes_of_has s g x : laws L -> In (OnHole x) (map OnHole (holes_of L (class_of s g (of_hole L x)))).
+Proof.
+  intros ((Hhole & _) & _). apply in_map. unfold holes_of. apply in_flat_map.
+  exists (of_hole L x). split; [apply class_has|]. rewrite Hhole. now left.
+Qed.
+
+Lemma values_in_same s1 s2 g v :
+  same_set (class_of s1 g v) (class_of s2 g v) ->
+  forall u, In u (values_in L (class_of s1 g v)) <-> In u (values_in L (class_of s2 g v)).
+Proof.
+  intros [H1 H2] u. unfold values_in. rewrite !filter_In. split; intros [Hu Hs]; split; auto.
+Qed.
+
+Theorem waits_on_is_enough_given : takes_tell_stays -> waits_on_is_enough L.
+Proof.
+  intros Hstays s s2 i t i2 Hl Hr Hi Hnone Hf Hstep Hi2 Hf2 Hchain Hun.
+  unfold step_task in *. rewrite Hf in Hnone. rewrite Hf2.
+  unfold waits_on in Hun.
+  destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k] eqn:Hp;
+    try discriminate Hnone; try reflexivity.
+  - (* Ret *) destruct (stack t) as [|[] rest]; first [discriminate | reflexivity | idtac].
+    destruct (same_path (group_of t) g); [discriminate|reflexivity].
+  - (* AtLeast *)
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (Hc & Hheld & Hgone).
+    unfold read in *. rewrite Hp in *. rewrite <- Hc.
+    destruct (conflicting_in L s (group_of t) (OnFact f)); [reflexivity|].
+    unfold seen in *. rewrite <- Hgone.
+    destruct (block_eqb (owner L f) (works_for t) || gone s (owner L f)).
+    + destruct (held L s (group_of t) f) as [w|], (held L s2 (group_of t) f) as [w2|]; cbn in Hheld; try discriminate.
+      * injection Hheld as Hw. rewrite <- Hw. destruct (join L f v (holds w)); [|reflexivity].
+        destruct (value_eqb v0 (holds w)); [discriminate|reflexivity].
+      * reflexivity.
+    + reflexivity.
+  - (* FinalValue *)
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (Hc & Hheld & Hgone).
+    unfold read in *. rewrite Hp in *. rewrite <- Hc.
+    destruct (conflicting_in L s (group_of t) (OnFact f)); [reflexivity|].
+    unfold seen in *. rewrite <- Hgone.
+    destruct (block_eqb (owner L f) (works_for t) || gone s (owner L f)).
+    + destruct (held L s (group_of t) f) as [w|], (held L s2 (group_of t) f) as [w2|]; cbn in Hheld; try discriminate.
+      * injection Hheld as Hw. rewrite <- Hw. destruct (is_final L f (holds w)); [discriminate|reflexivity].
+      * reflexivity.
+    + reflexivity.
+  - (* HeadOf *)
+    destruct (Hun (OnHole x) (holes_of_has s _ x Hl)) as (Hc & Hsame & _ & _).
+    unfold read in *. rewrite Hp in *. rewrite <- Hc.
+    destruct (conflicting_in L s (group_of t) (OnHole x)); [reflexivity|].
+    unfold class_head in *. unfold class_values in *.
+    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh; [destruct (same_class _ _ _ _); discriminate|].
+    rewrite (the_head_none_same L _ _ (values_in_same _ _ _ _ Hsame) Eh). reflexivity.
+  - (* Bound *)
+    destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (Hc & _ & _ & Hdec).
+    unfold read in *. rewrite Hp in *. rewrite <- Hc, <- Hdec.
+    destruct (conflicting_in L s (group_of t) (OnHole (decided_hole x))); [reflexivity|].
+    destruct (decision_of L s (group_of t) (decided_hole x)); [discriminate|reflexivity].
+  - (* Tell *)
+    destruct (stack t) as [|[] rest]; try discriminate.
+    all: destruct (holes_in L (S (depth L v)) v) as [hs|]; try discriminate.
+    all: destruct (forallb (made_around s (group_of t)) (x :: hs)) eqn:E; try discriminate.
+    all: replace (forallb (made_around s2 (group_of t)) (x :: hs)) with false; [reflexivity|].
+    all: symmetry; apply not_true_iff_false; intros K; apply not_true_iff_false in E; apply E;
+         apply forallb_forall; intros y Hy; apply forallb_forall with (x := y) in K; [|exact Hy];
+         destruct (made_around s (group_of t) y) eqn:My; [reflexivity|];
+         destruct (Hun (OnHole y)) as (_ & _ & Hm & _); [apply in_map, filter_In; split; [exact Hy|now rewrite My]|congruence].
+  - (* TellFact *)
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & Hheld & _).
+    destruct (takes_tell L s (group_of t) f) eqn:Et.
+    + destruct (told_in L s (group_of t) f _); discriminate.
+    + rewrite (Hstays s s2 (group_of t) f Hl Hr Hstep Hf Hf2 Hchain Et).
+      destruct (negb (block_eqb (owner L f) (works_for t))); [discriminate|].
+      destruct (held L s (group_of t) f) as [w|], (held L s2 (group_of t) f) as [w2|]; cbn in Hheld; try discriminate.
+      * injection Hheld as Hw. rewrite <- Hw. destruct (join L f (holds w) v); [|discriminate].
+        destruct (value_eqb v0 (holds w)); [discriminate|reflexivity].
+      * reflexivity.
+  - (* Decide *)
+    destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (_ & _ & Hm & _).
+    rewrite <- Hm. destruct (made_around s (group_of t) (decided_hole x)); [discriminate|reflexivity].
+  - (* Post *)
+    destruct (posted_around s (group_of t) (Performed a)); [discriminate|].
+    destruct (stage L a =? 0); discriminate.
+  - (* Attempt *)
+    destruct (choosing L t); [reflexivity|discriminate].
+Qed.
+
+End Waits.

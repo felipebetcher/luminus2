@@ -189,8 +189,8 @@ how soundness, completeness and the frontier give the end.
 | `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
-| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | all three open, in the set; `meeting_grows` over what is covered; without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
-| the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other six open (C1) |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state; for `meeting_reads_groups`, one mode (`meeting_reads_groups_given`) | **proved** (fixpoint/lemmas/Equate.v: the meeting only grows each group, and adds no decision but the one it tells); without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, `meeting_reads_groups_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
+| the four of `Tell` and of `Ret` | Tell.v, Ret.v | `steps_within` (fixpoint/lemmas/Reads.v): a step alike on the state and on its items, but the tasks it may drop | `rises_ret`, `sound_tell`, `sound_ret` **proved**; the other four open (C1) |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), **proved**, the second where nothing on the less's chain of the task's group has failed in the more (`chain_unfailed`, fixpoint/findings/rises_at_least-reads.md) | `rises_attempt` **proved**; the other fifteen open, in the set but the `closed_*` |
 | `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
@@ -288,13 +288,10 @@ their own, keeps its name.
 conflicts through the store), `read` (it names what it read), `decision_of`
 and `fault_now`. The proofs that followed the old steps were removed, not
 admitted; each track re-proves those of its row of `TRACKS.md`:
-- tell: `meeting_reads_groups_holds` (Meeting.v), over `meeting_alike`
-  (equate keeps everything but the groups and the tasks);
 - heads: `sound_attempt`, over `local_of_alike` (fixpoint/lemmas/Reads.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
-Lemmas left with no user are kept for that work: `fold_alike`
-(fixpoint/lemmas/Foundations.v), `some_eq` and
+Lemmas left with no user are kept for that work: `some_eq` and
 `split_on` (fixpoint/lemmas/Assembly.v).
 
 **Layer 2: barriers.**
@@ -308,7 +305,7 @@ Lemmas left with no user are kept for that work: `fold_alike`
 | `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
 | `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
 | `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every program of `holes.sh` | prove |
-| `reads_see_the_closure` | easy: `canonical` and `least_by` read a list only as a set | what a read sees is the closure's | every program ends with one state | prove |
+| `reads_see_the_closure` | moderate: `canonical` and `least_by` read a list only as a set; `class_head` takes a head's number of parts from the first value of it, and `value_settled` a fuel from every group's values | what a read sees is the closure's | every program ends with one state; the premises on every view of every state | false for every language that keeps its laws (fixpoint/findings/reads_see_the_closure-waits.md); **proved** where the class holds each head at one number of parts and the walk down from the hole ends (necessary/Closure.v) |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
 | `two_heads_end_alike` (fixpoint/lemmas/Assembly.v) | moderate once the fixed point holds: two heads are a fact of the closure, the same both ways; the barrier refuses what is stuck, which reads the groups alone | the case `propagation_ends_alike` leaves out: two heads at rest are met in every order and end in the same refusal | the programs of `holes.sh` that rest with two heads | prove, as the step of `every_order_ends_alike`'s induction at a rest with two heads |
@@ -327,10 +324,10 @@ Lemmas left with no user are kept for that work: `fold_alike`
 | Statement | Hard | Guards | Search today | Choice |
 |---|---|---|---|---|
 | `explanation_is_the_run` | easy | the explanation explains this run, up to the sources it keeps beside it | | prove |
-| `roots_order_free` | hard: what a decision after a conflict rests on, and reads that wait for ever on what met one | the error is the program's | every end of every named program explaining, 130 | search; prove after the Rust |
+| `roots_order_free` | by construction: the explanation takes one order (`explaining_step`) | the error is the program's | every named program explaining | holds by the definition of `steps` |
 | `error_order_free` | easy from `roots_order_free` | the same | | prove, once the above is |
 | `explains_every_refusal`, `explains_only_refusals` (necessary/Explanation.v) | moderate to hard: the explanation can leave more groups stuck than the run | the explanation reports an error exactly where the run refuses | every end of every named program explaining | the set (`NECESSARY.md`) |
-| `sources_commute` (necessary/Explanation.v) | moderate: no step copies another thing's sources | what a binding keeps | every pair of task steps, explaining | the set |
+| `sources_commute` (necessary/Explanation.v) | moderate: no step copies another thing's sources | what a binding keeps | every pair of task steps, explaining | left out: the explanation takes one order (`explaining_step`) |
 
 **Necessity.v**, the small models: all eleven are **proved**, each as
 `name_holds` beside its statement, with no assumption. An order is

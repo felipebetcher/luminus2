@@ -206,8 +206,10 @@ Definition frozen_stays : Prop :=
     frozen_now L s (gid h) x <> Some v -> fault_now L s <> None.
 
 (* A step is taken alike from alike states. *)
+(* Running: the explanation takes one order, by names, and is no run
+   the search merges. *)
 Definition alike_steps_alike : Prop :=
-  forall s1 s2 s1', laws L -> reached s1 -> alike s1 s2 -> step s1 s1' ->
+  forall s1 s2 s1', laws L -> reached s1 -> mode_of s1 = Running -> alike s1 s2 -> step s1 s1' ->
     exists s2', step s2 s2' /\ alike s1' s2'.
 
 (* No class a view of [s] holds has two heads. A state at rest can hold two
