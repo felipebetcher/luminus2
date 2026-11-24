@@ -79,7 +79,7 @@ break it, and a document cannot say that for a machine.
 | `grows_attempt` | heads | `grows Attempt` |
 | `covered_refl` | heads | `covered_refl` |
 | `frozen_stays` | barrier | `frozen_stays` |
-| `barrier_stays` | barrier | `barrier_stays: still ready`, `barrier_stays and own steps: the same decision` |
+| `barrier_stays` | barrier | `barrier_stays: still ready`, `barrier_stays and own steps: the same decision`, `beside_keeps_reads`, `block_still_beside_barrier` |
 | `waits_on_is_enough` | waits | `waits_on_is_enough` |
 | `reads_see_the_closure` | waits | `reads_see_the_closure (every list reversed)` |
 | `alike_steps_alike` | order | `alike_steps_alike (every list reversed)` |
@@ -107,15 +107,12 @@ run of `search/holes.sh`.
 
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
-| `ends_grow` (`fixpoint/Ends.v`) | every `grows_*` proved: `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Tell`, `Decide`, `TellFact`, `Attempt` | lemma | `ends_grow`, 142,957 |
-| `covered_refl` (`fixpoint/Information.v`) | the same `grows_*` | contract: false as stated (`covered_refl-heads.md`); proved as `covered_refl_given` (`fixpoint/lemmas/Covering.v`), whose premise is the next row | `covered_refl`, 65,135 |
-| `keeps_no_conflict` (`fixpoint/lemmas/Covering.v`): no group keeps a conflict | `covered_refl_given` | contract: `covered_refl` takes `mode_of s = Running`, and `well_formed` that a running state keeps no conflict | `keeps_no_conflict`, 65,135 |
-| `wf_clash_free` (`fixpoint/Information.v`) | the same `grows_*` | lemma | `wf_clash_free`, 65,135 |
+| `mode_of s = Running` | `covered_running` (`fixpoint/lemmas/KeepsNone.v`), the form `covered_refl` is proved in, over `covered_refl_given` (`fixpoint/lemmas/Covering.v`) | contract: a premise of `covered_refl`, false without it (`covered_refl-heads.md`) | `covered_refl`, 65,135, on running states |
 | `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in, its proof on the re-prove list of `README.md` | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
 | `chain_unfailed` (`fixpoint/lemmas/Reads.v`): nothing on the less's chain of the task's group has failed in the more | `rises_given` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | contract: `rises` takes it in place of `failed_at (state_of J) (group_of t) = false` (`rises_at_least-reads.md`) | `chain_unfailed`, 127,459 |
 | `mode_of s1 = mode_of s2` | `meeting_reads_groups_given` (`fixpoint/Meeting.v`) | contract: a premise of `meeting_reads_groups` (`meeting_reads_groups-tell.md`) | none needed: it is no fact of a state, and its one use, `meeting_alike` through `same_but_tasks`, proves it |
-| `beside_keeps_reads` (`necessary/BarrierStays.v`) | `barrier_stays_given` | reached | `beside_keeps_reads`, 584: every step beside a barrier's decision whose state has no fault and holds the barrier unfailed, running and explaining |
-| `decision_reads_kept` (`necessary/BarrierStays.v`) | `barrier_stays_given` | lemma: the locality of a barrier's decision (`necessary/DecisionReads.v` proves what every verb meets of it); its proof would rest on three facts of reached states, each checked on 30,084 states, running and explaining: `no task in Root`, `no other block's group inside a frame`, `a block that has left holds no group` | `decision_reads_kept`, 17,058: each barrier's decision against every state its program reaches, running and explaining, that keeps what it read |
+| `beside_keeps_reads` (`necessary/BarrierStays.v`) | `barrier_stays_given` | reached; proved (`beside_keeps_reads_given`) from `block_still_beside_barrier`, checked on 523 barrier decisions, and `another_block_keeps_reads` | `beside_keeps_reads`, 686: every step beside a barrier's decision whose state has no fault and holds the barrier unfailed, running and explaining |
+| `decision_reads_kept` (`necessary/BarrierStays.v`) | `barrier_stays_given` | lemma: the locality of a barrier's decision (`necessary/DecisionReads.v` proves what every verb meets of it); its proof would rest on three facts of reached states, each checked on 30,851 states, running and explaining: `no task in Root`, `no other block's group inside a frame`, `a block that has left holds no group` | `decision_reads_kept`, 17,934: each barrier's decision against every state its program reaches, running and explaining, that keeps what it read |
 | `reached_structured` (`necessary/TakesTell.v`): no two groups share a name, every parent is a group, every chain ends at Root, Root is a group and its own parent, every task is in a group | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `reached_structured`, 25,841 |
 | `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 173,552 |
 | `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
@@ -179,17 +176,21 @@ state the search reaches, which is where its engine findings came from.
   (`barrier_stays_given`, `necessary/BarrierStays.v`) from two lemmas
   over what the decision reads (`reads_kept`), `beside_keeps_reads` and
   `decision_reads_kept`, which rest on the search ("What the set rests
-  on", above). It holds itself on 515 checks still ready and 3,797
-  deciding alike, running, and 69 and 202 explaining (the second with a
-  group's own steps). The programs that reach a barrier beside other
-  blocks' work: X1, X6, X10 and X12, a barrier deciding while another
-  block tells and leaves; B1, three blocks each with a barrier; B2, a
-  barrier beside a read of another block's fact that waits until that
-  block leaves; B3, a trial open in a block's frame while another
-  block's barrier decides; B4, a cycle refused at another block's step's
-  end; B5, a read of another block's fact that met a conflict. Each check
-  of the two lemmas and of the three facts under the second fails when
-  broken on purpose (`BREAK`, `search/README.md`).
+  on", above). `beside_keeps_reads` is proved (`beside_keeps_reads_given`)
+  from two lemmas, both open: `block_still_beside_barrier`, that nothing
+  of the barrier's block steps beside it, and `another_block_keeps_reads`,
+  that a step of another block keeps what the decision reads.
+  `barrier_stays` holds itself on 603 checks still ready and 4,146
+  deciding alike, running, and 83 and 253 explaining (the second
+  with a group's own steps). The programs that reach a barrier beside
+  other blocks' work: X1, X6, X10, X12 and BS1 to BS3, a barrier deciding
+  while another block tells and leaves; B1, three blocks each with a
+  barrier; B2, a barrier beside a read of another block's fact that waits
+  until that block leaves; B3, a trial open in a block's frame while
+  another block's barrier decides; B4, a cycle refused at another block's
+  step's end; B5, a read of another block's fact that met a conflict.
+  Each check of `decision_reads_kept` and of the three facts under it
+  fails when broken on purpose (`BREAK`, `search/README.md`).
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
   stays so until a target it waits on changes. This is the Rust's index
   of readers. The model tries every task at every step, so no other

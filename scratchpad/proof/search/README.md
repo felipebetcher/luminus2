@@ -60,6 +60,10 @@ first step answers what the try comes to (`try_`). The programs:
   each block, and X5 reads a fact whose value held a hole as its block
   settled it; X8, two blocks that each read the other's fact, ends with
   neither;
+- BS1 to BS3: a barrier in a trial, with a check of its block stuck
+  beside the trial's frame and a second block that tells, attempts and
+  leaves beside it; in BS2 the frame is the block's group, in BS3 a
+  trial opens inside the trial;
 - B1 to B5: a barrier beside other blocks' work. B1 has three blocks,
   each with a barrier; in B2 a barrier waits beside a read of another
   block's fact until that block leaves; in B3 a block's default opens a
@@ -152,6 +156,7 @@ On every state of the named programs, running, it checks
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, with `beside_keeps_reads` on each step beside a barrier's decision
 whose state has no fault and holds the barrier unfailed,
+and `block_still_beside_barrier` at each barrier's decision,
 `waits_on_is_enough`, its premise `takes_tell_stays` and the two that
 prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
@@ -207,7 +212,7 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 66,205 states, and 47,187 pairs of steps checked to
+state is well formed: 66,875 states, and 47,760 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
