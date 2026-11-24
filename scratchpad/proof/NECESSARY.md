@@ -202,11 +202,24 @@ state the search reaches, which is where its engine findings came from.
   evidence rests on this statement too. A failure changes a step, as TH1
   and A7 did. Every list reversed, it holds on every state; on pairs of
   reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
-  (`fixpoint/findings/alike_steps_alike-kept-marks.md`).
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`), at a step of
+  `Ret` and at a group's own step. It is proved from its cases, of two
+  states each reached (`alike_steps_alike_from_cases`,
+  `necessary/AlikeAssembly.v`): a step of a task by its verb, a group's
+  own step, the barrier's step and the fault.
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart
-  or what the store keeps.
+  or what the store keeps. `one_head_parts_one` takes three premises
+  (`one_head_parts_one_given`, `necessary/Classes.v`: the view has not
+  failed, the class met no conflict, its values with a head have one head
+  over one number of parts). It is proved from `reached_met`, open: every
+  view of every state a run reaches is met, its values of one head having
+  their parts in one class, and so is every pair a meeting posted. It
+  holds on 86,759 checks, every state of the search, equation tasks
+  running or not. Its case for the tell, `equated_meets`, is proved: the
+  meeting keeps every view met, and `meeting_depth` lets every meeting it
+  leads to run. What is left is that every other step keeps it.
 
 **What it cannot.** Equal closures held by different equations, which
 reversing does not reach.
