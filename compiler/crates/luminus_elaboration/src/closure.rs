@@ -29,9 +29,10 @@
 //!   proof found stays found.
 //! - **The proof.** Each step of the explanation is a term: an equation
 //!   given is its hypothesis, a symmetry and a transitivity are calls of
-//!   the lemmas the library plays those roles with, a congruence is a call
-//!   of `congruence` over the function of one argument that differs, in
-//!   turn where several do, and a field of an equation of two calls of one
+//!   the lemmas the library plays those roles with, a congruence is one call
+//!   of `congruence` over the function of the tuple of all the arguments,
+//!   which captures nothing, along the tuple of a proof of each argument
+//!   (the row of `Equal` at a tuple type), and a field of an equation of two calls of one
 //!   constructor is that field of its proof, which the row of `Equal` at
 //!   constructors gives. Two constructors of one type made equal are
 //!   refuted by the `match` with no branch on the proof of their equation,
@@ -40,9 +41,21 @@
 //!   the proof of its value equal to that call. A goal of another form than
 //!   `Empty` is the `match` with no branch on the refutation. Each value
 //!   is written back at the hole's scope through the walks of `rename.rs`.
+//! - **The two procedures** (`language/proofs.md`, Decided equality, Two
+//!   procedures): where the arithmetic does not decide a goal, the closure
+//!   reads the atoms the arithmetic reads (`luminus_checker::atoms_read`)
+//!   and the numbers each operation is made of, and gives each number of a
+//!   class back, equal to the first of its class, as a hypothesis written
+//!   with its proof (`decided.rs`, `Hypothesis::Given`); the arithmetic is
+//!   asked again with them. A number is a call only of a member that is no
+//!   operation of a number system, so `size(m)` is congruent to `size(l)`
+//!   where `m` is `l`.
+//! - **A tuple** at a tuple type is a constructor of one case of a kind of
+//!   its own, taken apart field by field.
 //! - **Not written yet**: a value its own part (`Conflict::Cycle`), an
-//!   argument whose type a later argument reads (cast positions), and the
-//!   equations the closure and the arithmetic share.
+//!   argument whose type a later argument reads (cast positions), a field
+//!   of a value as a call, and what the arithmetic decides given back to
+//!   the closure.
 //! - **What the checker checks** is that term at the hole's type: the
 //!   rules of a call, a projection, a function and a `match`. Nothing of
 //!   the search is trusted.
@@ -53,17 +66,18 @@
 
 use luminus_checker::{
     Closure as ValueClosure, Comparison, Elimination, Global, Head, Instance, Node, NumberType,
-    Reader, Value, Wrong,
+    Reader, Value, Wrong, atoms_read, value_at,
 };
 use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, HeadForm, Node as ClosureNode, Position,
 };
 use luminus_elaborator::Role;
 use luminus_rules::{Array, Dictionary, Refusal, indices, region, waits};
-use luminus_structures::Identified;
+use luminus_structures::{Identified, Map};
 use luminus_terms::{Binder, Declaration, Default, Form, Known, Target, Term};
 
 use crate::Elaborating;
+use crate::decided::Hypothesis;
 use crate::holes::Hole;
 use crate::rename::{Inversion, Unifying};
 
@@ -83,6 +97,8 @@ struct Entry {
     written: Value,
     written_type: Value,
     called: Option<Called>,
+    /// Whether it is a number, which the arithmetic reads.
+    number: bool,
 }
 
 /// A call: its head, and the place of its arguments among those read.
@@ -98,10 +114,19 @@ struct Called {
 /// `type`, its number and how many of its arguments are parameters.
 #[derive(Clone, Copy, Debug)]
 struct HeadRead {
-    mention: Value,
+    callee: Callee,
     start: u32,
     count: u32,
     constructor: Option<(u32, u32, u32)>,
+}
+
+/// What a head calls.
+#[derive(Clone, Copy, Debug)]
+enum Callee {
+    /// A member: the value of its mention.
+    Member(Value),
+    /// The tuple of its arguments.
+    Tuple,
 }
 
 /// What congruence does at one argument of a head (`Position`), with
@@ -221,10 +246,9 @@ fn refuting<'w, 'b>(
             return Ok((reading, None));
         }
     }
-    let left = inside.holes_read(left).await.map_err(fault)?;
     for at in indices(0..count - 1) {
         if inside
-            .names_variable(left, reader.depth + at as u32)
+            .names_variable_told(left, reader.depth + at as u32)
             .await
             .map_err(fault)?
         {
@@ -289,6 +313,9 @@ enum Found {
         by_steps: bool,
     },
     Empty(Term),
+    /// Not the goal: equations of numbers of one class, each by the step
+    /// at that place, of the first entry of its class and another.
+    Shared(Array<(u32, u32, u32)>),
 }
 
 /// What is read for the closure.
@@ -304,20 +331,40 @@ struct Reading {
     /// The leaves, in order: a value is the leaf of one that converts
     /// with it at a type that converts.
     leaf_list: Array<u32>,
+    /// The numbers an operation read is made of, each to be read at the
+    /// type of the operation's.
+    aside: Array<(Value, Value)>,
     formers: Dictionary<Global, u32>,
+    /// The head of each tuple type read, by its value.
+    tuples: Dictionary<Identified<Value>, u32>,
+    /// How many `type`s and tuple types the constructors read are of.
+    kinds: u32,
     given: Array<Given>,
 }
 
-/// The proof of the goal `goal` of `hole` by the closure of the equations
-/// and differences in scope, written at the hole's scope; none where the
-/// closure does not decide it.
+/// What the closure gives a decided hole.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Closing {
+    /// The proof of its goal, written at its scope.
+    Proof(Term),
+    /// Not its goal: the equations of numbers it proves, each written at
+    /// the hole's scope with its type, which the arithmetic reads.
+    Shared(Array<Hypothesis>),
+    /// Nothing.
+    Nothing,
+}
+
+/// The proof of the goal `goal` of `hole` by the closure of the equations,
+/// differences and exclusions in scope, written at the hole's scope; or
+/// where it does not decide it and `share` asks, the equations of numbers
+/// it proves (`language/proofs.md`, Decided equality, Two procedures).
 #[waits]
 pub(crate) fn proved<'w, 'b>(
     world: &'w Elaborating<'b>,
     (cell, hole): (luminus_rules::Cell, Hole),
-    goal: Value,
+    (goal, share): (Value, Option<luminus_checker::Asked>),
     refined: Array<bool>,
-) -> Result<Option<Term>, Refusal> {
+) -> Result<Closing, Refusal> {
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
     let fault = move |wrong| checker.member_fault(member, wrong);
@@ -365,7 +412,10 @@ pub(crate) fn proved<'w, 'b>(
         calls: Dictionary::new(),
         by_member: Dictionary::new(),
         leaf_list: Array::new(),
+        aside: Array::new(),
         formers: Dictionary::new(),
+        tuples: Dictionary::new(),
+        kinds: 0,
         given: Array::new(),
     };
     let head = reader.weak_head(proved).await.map_err(fault)?;
@@ -444,12 +494,36 @@ pub(crate) fn proved<'w, 'b>(
             }
         }
     }
+    // Where the closure shares with the arithmetic, the numbers the
+    // arithmetic reads, as the closure's leaves.
+    let share = match share {
+        Some(asked) if base == depth => {
+            let types = Array::of(in_scope.read(world).iter().map(|&(_, type_)| type_), world);
+            let atoms = atoms_read(asked, (goal, types), checker).await?;
+            if let Some(atoms) = atoms {
+                for at in indices(0..atoms.len()) {
+                    let atom = atoms.read(world)[at];
+                    if let Some(type_) = called_type(reader, atom).await.map_err(fault)? {
+                        reading.aside = reading.aside.with((atom, type_), world);
+                    }
+                }
+            }
+            true
+        }
+        _ => false,
+    };
+    // The numbers the operations read are made of, each read in turn.
+    while let Some(&(value, type_)) = reading.aside.read(world).last() {
+        reading.aside = reading.aside.prefix(reading.aside.len() - 1);
+        let (next, _) = read(world, (reader, member), reading, (value, type_)).await?;
+        reading = next;
+    }
     let found = match empty {
         Some(term) => Some((Found::Empty(term), Array::new(), Array::new())),
-        None => closed(world, reading, asks).map_err(|Stopped| fault(Wrong::Bound))?,
+        None => closed(world, reading, (asks, share)).map_err(|Stopped| fault(Wrong::Bound))?,
     };
     let Some((found, steps, pairs)) = found else {
-        return Ok(None);
+        return Ok(Closing::Nothing);
     };
     // The writing of the proof.
     let variables = reader.region.freeze(
@@ -464,10 +538,10 @@ pub(crate) fn proved<'w, 'b>(
     );
     let writing = Unifying::writing(reader, world);
     let Some(inversion) = writing.invert((variables, refined), base, cell) else {
-        return Ok(None);
+        return Ok(Closing::Nothing);
     };
     let Some(lemmas) = Lemmas::of(world, hole) else {
-        return Ok(None);
+        return Ok(Closing::Nothing);
     };
     let writer = Writer {
         world,
@@ -480,8 +554,30 @@ pub(crate) fn proved<'w, 'b>(
         base,
     };
     let Some(written) = writer.steps().await.map_err(fault)? else {
-        return Ok(None);
+        return Ok(Closing::Nothing);
     };
+    if let Found::Shared(shares) = found {
+        let mut given: Array<Hypothesis> = Array::new();
+        for at in indices(0..shares.len()) {
+            let (step, left, right) = shares.read(world)[at];
+            let proof = written.read(world)[step as usize];
+            let (left, right) = (writer.entry(left), writer.entry(right));
+            let (Some(type_), Some(left), Some(right)) = (
+                writer.value(left.written_type, 0).await.map_err(fault)?,
+                writer.value(left.written, 0).await.map_err(fault)?,
+                writer.value(right.written, 0).await.map_err(fault)?,
+            ) else {
+                continue;
+            };
+            let equation = checker
+                .growing()
+                .application(writer.lemmas.equal, &[type_, left, right]);
+            let asked = checker.asked_at(hole.scope, equation);
+            let equation = value_at(asked, equation, checker).await?;
+            given = given.with(Hypothesis::Given(proof, equation), world);
+        }
+        return Ok(Closing::Shared(given));
+    }
     let last = |written: Array<Term>| written.read(world).last().copied();
     let body = match (found, asks) {
         (Found::Equal { by_steps: true }, _) => last(written),
@@ -528,7 +624,7 @@ pub(crate) fn proved<'w, 'b>(
                     }
                     Given::Equation(..) | Given::Difference(..) => None,
                 },
-                Found::Equal { .. } | Found::Disjoint => None,
+                Found::Equal { .. } | Found::Disjoint | Found::Shared(_) => None,
             };
             match (empty, asks) {
                 (Some(empty), Asks::Empty) => Some(empty),
@@ -538,7 +634,7 @@ pub(crate) fn proved<'w, 'b>(
         }
     };
     let Some(mut body) = body else {
-        return Ok(None);
+        return Ok(Closing::Nothing);
     };
     // The function of the binders opened, innermost last.
     if !opened.is_empty() {
@@ -550,14 +646,50 @@ pub(crate) fn proved<'w, 'b>(
                 .await
                 .map_err(fault)?
             else {
-                return Ok(None);
+                return Ok(Closing::Nothing);
             };
             binders = binders.with(binder(type_), world);
         }
         let kind = opened.read(world)[0].1;
         body = checker.growing().function(kind, binders.read(world), body);
     }
-    Ok(Some(body))
+    Ok(Closing::Proof(body))
+}
+
+/// The type of a variable, or of a call of a member given all its
+/// arguments, read off the context or the member's type; none for any
+/// other value.
+#[waits]
+fn called_type<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<Option<Value>, Wrong> {
+    let store = reader.store();
+    let value = reader.holes_read(value).await?;
+    if let Some(level) = store.variable_level(value) {
+        return Ok(reader
+            .world
+            .types_of(reader.context)
+            .get(level as usize)
+            .copied());
+    }
+    let Node::Waits {
+        head: Head::Global(global, instance),
+        spine,
+    } = store.node(value)
+    else {
+        return Ok(None);
+    };
+    let [Elimination::Apply(arguments)] = store.eliminations(spine)[..] else {
+        return Ok(None);
+    };
+    let declared = reader.declared_type(global, instance).await?;
+    let declared = reader.weak_head(declared).await?;
+    let Node::FunctionType { closure, .. } = store.node(declared) else {
+        return Ok(None);
+    };
+    let arguments = reader.region.freeze(store.list(arguments));
+    if reader.binders(closure) != arguments.len() {
+        return Ok(None);
+    }
+    Ok(Some(reader.result(closure, arguments).await?))
 }
 
 /// A binder of `type_`, with no name.
@@ -632,12 +764,12 @@ fn read<'w, 'b>(
     // Each frame: a value at a type, and once its arguments are pushed, its
     // head and how many they are.
     #[allow(clippy::type_complexity)]
-    let mut stack: Array<((Value, Value), (Value, Value), Option<(u32, u32)>)> =
+    let mut stack: Array<((Value, Value), (Value, Value), Option<(u32, u32, bool)>)> =
         Array::of([((value, type_), (value, type_), None)], world);
     let mut done: Array<u32> = Array::new();
     while let Some(&((written, written_type), (value, type_), pushed)) = stack.read(world).last() {
         stack = stack.prefix(stack.len() - 1);
-        if let Some((head, count)) = pushed {
+        if let Some((head, count, number)) = pushed {
             let arguments = &done.read(world)[done.len() - count as usize..];
             let start = reading.arguments.len() as u32;
             for &argument in arguments {
@@ -652,6 +784,7 @@ fn read<'w, 'b>(
                     written,
                     written_type,
                     called: Some(Called { head, start, count }),
+                    number,
                 },
                 world,
             );
@@ -716,7 +849,13 @@ fn read<'w, 'b>(
             },
             _ => None,
         };
-        let applied = match called.filter(|_| !number) {
+        // A number is a call only of a member that is no operation of a
+        // number system.
+        let called = called.filter(|&(global, _, _)| {
+            let operation = matches!(reader.known(global), Some(Known::Operation { .. }));
+            !number || (matches!(store.node(value), Node::Waits { .. }) && !operation)
+        });
+        let applied = match called {
             Some((global, instance, arguments)) => {
                 let arguments = reader.region.freeze(store.list(arguments));
                 let (next, read) =
@@ -735,7 +874,35 @@ fn read<'w, 'b>(
             }
             None => None,
         };
+        // A tuple at a tuple type is the tuple type's head applied.
+        let applied = match (applied, store.node(value), store.node(type_)) {
+            (None, Node::Tuple(fields), Node::TupleType(closure)) if !number => {
+                let fields = reader.region.freeze(store.list(fields));
+                let (next, head) =
+                    tuple_head(world, (reader, member), reading, (type_, closure)).await?;
+                reading = next;
+                match reading.heads.read(world)[head as usize].count as usize == fields.len() {
+                    true => Some((head, closure, fields)),
+                    false => None,
+                }
+            }
+            (applied, _, _) => applied,
+        };
         let Some((head, closure, arguments)) = applied else {
+            // A number an operation makes is one leaf, and the numbers it
+            // is made of are read beside it: the arithmetic reads them.
+            if number
+                && let Node::Waits {
+                    head: Head::Global(global, _),
+                    spine,
+                } = store.node(value)
+                && matches!(reader.known(global), Some(Known::Operation { .. }))
+                && let [Elimination::Apply(operands)] = store.eliminations(spine)[..]
+            {
+                for &operand in store.list(operands) {
+                    reading.aside = reading.aside.with((operand, type_), world);
+                }
+            }
             let mut met: Option<u32> = None;
             for at in indices(0..reading.leaf_list.len()) {
                 let leaf = reading.leaf_list.read(world)[at];
@@ -786,6 +953,7 @@ fn read<'w, 'b>(
                     written,
                     written_type,
                     called: None,
+                    number,
                 },
                 world,
             );
@@ -800,7 +968,7 @@ fn read<'w, 'b>(
             (
                 (written, written_type),
                 (value, type_),
-                Some((head, arguments.len() as u32)),
+                Some((head, arguments.len() as u32, number)),
             ),
             world,
         );
@@ -845,6 +1013,66 @@ fn head_read<'w, 'b>(
     if let Some(head) = reading.by_member.get(&global, world) {
         return Ok((reading, Some((head, closure))));
     }
+    let (constructor, quotient) = match reader.declaration(global).await.map_err(fault)? {
+        Some((Declaration::Constructor { former, number, .. }, _)) => {
+            let parameters = reader
+                .parameters_of_constructor(global)
+                .await
+                .map_err(fault)?;
+            let former = Global {
+                source: global.source,
+                member: former,
+            };
+            let of = match reading.formers.get(&former, world) {
+                Some(of) => of,
+                None => {
+                    reading.kinds += 1;
+                    reading.formers = reading.formers.insert(former, reading.kinds - 1, world);
+                    reading.kinds - 1
+                }
+            };
+            // `.Class` of a quotient is taken apart by no equation
+            // (`language/theory.md`, Conversion and equality).
+            let quotient = matches!(reader.known(former), Some(Known::Quotient { .. }));
+            (Some((of, number, parameters)), quotient)
+        }
+        _ => (None, false),
+    };
+    let start = reading.places.len() as u32;
+    let places = places(world, (reader, member), closure, (constructor, quotient)).await?;
+    for at in indices(0..places.len()) {
+        reading.places = reading.places.with(places.read(world)[at], world);
+    }
+    let mention = reader.mention(global, instance).await.map_err(fault)?;
+    let head = reading.heads.len() as u32;
+    reading.heads = reading.heads.with(
+        HeadRead {
+            callee: Callee::Member(mention),
+            start,
+            count: places.len() as u32,
+            constructor,
+        },
+        world,
+    );
+    reading.by_member = reading.by_member.insert(global, head, world);
+    Ok((reading, Some((head, closure))))
+}
+
+/// What congruence does at each binder of `closure`, a function type or a
+/// tuple type: a binder the result or a later binder reads is fixed; a
+/// proposition is skipped; any other compared, and taken apart where the
+/// head is a constructor (`constructor`, `quotient`), the binder is a
+/// field and its type reads no other field.
+#[waits]
+fn places<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    (reader, member): (Reader<'w, 'b>, luminus_terms::Member),
+    closure: ValueClosure,
+    (constructor, quotient): (Option<(u32, u32, u32)>, bool),
+) -> Result<Array<Place>, Refusal> {
+    let checker = &world.world;
+    let fault = move |wrong| checker.member_fault(member, wrong);
+    let store = reader.store();
     let count = reader.binders(closure);
     // The binders, each a new variable, and their types.
     let mut inside = reader;
@@ -862,42 +1090,27 @@ fn head_read<'w, 'b>(
         };
     }
     let all = reader.region.freeze(variables.read(world));
-    let result = inside.result(closure, all).await.map_err(fault)?;
-    let (constructor, quotient) = match reader.declaration(global).await.map_err(fault)? {
-        Some((Declaration::Constructor { former, number, .. }, _)) => {
-            let parameters = reader
-                .parameters_of_constructor(global)
-                .await
-                .map_err(fault)?;
-            let former = Global {
-                source: global.source,
-                member: former,
-            };
-            let next = reading.formers.len() as u32;
-            let of = reading.formers.get(&former, world).unwrap_or(next);
-            reading.formers = reading.formers.insert(former, of, world);
-            // `.Class` of a quotient is taken apart by no equation
-            // (`language/theory.md`, Conversion and equality).
-            let quotient = matches!(reader.known(former), Some(Known::Quotient { .. }));
-            (Some((of, number, parameters)), quotient)
-        }
-        _ => (None, false),
+    let result = match checker.source(closure.source).form(closure.term) {
+        Form::FunctionType { .. } => Some(inside.result(closure, all).await.map_err(fault)?),
+        _ => None,
     };
-    // A binder the result reads, or a later binder, is fixed; a
-    // proposition is skipped; any other compared, and taken apart where
-    // the head is a constructor, the binder is a field and its type reads
-    // no other field.
-    let start = reading.places.len() as u32;
+    let mut places: Array<Place> = Array::new();
     for at in indices(0..count) {
         let level = reader.depth + at as u32;
-        let mut read_after = inside.names_variable(result, level).await.map_err(fault)?;
+        let mut read_after = match result {
+            Some(result) => inside
+                .names_variable_told(result, level)
+                .await
+                .map_err(fault)?,
+            None => false,
+        };
         for later in indices(at + 1..count) {
             if read_after {
                 break;
             }
             let later_type = types.read(world)[later];
             read_after = inside
-                .names_variable(later_type, level)
+                .names_variable_told(later_type, level)
                 .await
                 .map_err(fault)?;
         }
@@ -918,7 +1131,7 @@ fn head_read<'w, 'b>(
                             break;
                         }
                         reads_field = inside
-                            .names_variable(types.read(world)[at], reader.depth + field as u32)
+                            .names_variable_told(types.read(world)[at], reader.depth + field as u32)
                             .await
                             .map_err(fault)?;
                     }
@@ -928,21 +1141,42 @@ fn head_read<'w, 'b>(
             };
             Place::Compared { apart }
         };
-        reading.places = reading.places.with(place, world);
+        places = places.with(place, world);
     }
-    let mention = reader.mention(global, instance).await.map_err(fault)?;
+    Ok(places)
+}
+
+/// The head of the tuples of a tuple type, read once: a constructor of one
+/// case, of a kind of its own, whose fields are its arguments.
+#[waits]
+fn tuple_head<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    (reader, member): (Reader<'w, 'b>, luminus_terms::Member),
+    mut reading: Reading,
+    (type_, closure): (Value, ValueClosure),
+) -> Result<(Reading, u32), Refusal> {
+    if let Some(head) = reading.tuples.get(&Identified(type_), world) {
+        return Ok((reading, head));
+    }
+    reading.kinds += 1;
+    let constructor = Some((reading.kinds - 1, 0, 0));
+    let start = reading.places.len() as u32;
+    let places = places(world, (reader, member), closure, (constructor, false)).await?;
+    for at in indices(0..places.len()) {
+        reading.places = reading.places.with(places.read(world)[at], world);
+    }
     let head = reading.heads.len() as u32;
     reading.heads = reading.heads.with(
         HeadRead {
-            mention,
+            callee: Callee::Tuple,
             start,
-            count: count as u32,
+            count: places.len() as u32,
             constructor,
         },
         world,
     );
-    reading.by_member = reading.by_member.insert(global, head, world);
-    Ok((reading, Some((head, closure))))
+    reading.tuples = reading.tuples.insert(Identified(type_), head, world);
+    Ok((reading, head))
 }
 
 /// The closure spent its merges: it says nothing, and the goal is refused
@@ -955,7 +1189,7 @@ struct Stopped;
 fn closed(
     world: &Elaborating<'_>,
     reading: Reading,
-    asks: Asks,
+    (asks, share): (Asks, bool),
 ) -> Result<Option<(Found, Array<Step>, Array<(u32, u32)>)>, Stopped> {
     let entries = reading.entries.read(world);
     let mut closure = Closure::new();
@@ -1102,36 +1336,95 @@ fn closed(
             }
         }
         Closed::Contradiction(Conflict::Cycle(_)) => return Ok(None),
-        Closed::Consistent => match asks {
-            Asks::Equal(left, right) => {
-                let (left, right) = (node_of[left as usize], node_of[right as usize]);
-                match explained(left, right) {
-                    Some((steps, _)) => (Found::Equal { by_steps: true }, Some(steps)),
-                    None if left == right => (Found::Equal { by_steps: false }, None),
-                    None => return Ok(None),
+        Closed::Consistent => {
+            let proved = match asks {
+                Asks::Equal(left, right) => {
+                    let (left, right) = (node_of[left as usize], node_of[right as usize]);
+                    match explained(left, right) {
+                        Some((steps, _)) => Some((Found::Equal { by_steps: true }, Some(steps))),
+                        None if left == right => Some((Found::Equal { by_steps: false }, None)),
+                        None => None,
+                    }
+                }
+                Asks::Empty | Asks::Other => None,
+            };
+            match (proved, share) {
+                (Some(proved), _) => proved,
+                (None, false) => return Ok(None),
+                // Each number of a class, equal to the first of its class,
+                // each explanation after the one before.
+                (None, true) => {
+                    let mut firsts: Map<ClosureNode, (u32, ClosureNode)> = Map::default();
+                    let mut steps: Array<Step> = Array::new();
+                    let mut pairs: Array<(u32, u32)> = Array::new();
+                    let mut shares: Array<(u32, u32, u32)> = Array::new();
+                    for (at, entry) in entries.iter().enumerate() {
+                        if !entry.number {
+                            continue;
+                        }
+                        let node = node_of[at];
+                        let class = closure.class_name(node);
+                        let Some(&(first, first_node)) = firsts.get(&class) else {
+                            firsts.insert(class, (at as u32, node));
+                            continue;
+                        };
+                        if first_node == node {
+                            continue;
+                        }
+                        let Some((explanation, _)) = explained(first_node, node) else {
+                            continue;
+                        };
+                        (steps, pairs) =
+                            kept(world, (steps, pairs), &explanation, (&equations, &entry_of));
+                        shares = shares.with((steps.len() as u32 - 1, first, at as u32), world);
+                    }
+                    return Ok(Some((Found::Shared(shares), steps, pairs)));
                 }
             }
-            Asks::Empty | Asks::Other => return Ok(None),
-        },
+        }
     };
-    let mut steps: Array<Step> = Array::new();
-    let mut pairs: Array<(u32, u32)> = Array::new();
-    for step in explanation.unwrap_or_default() {
+    let (steps, pairs) = kept(
+        world,
+        (Array::new(), Array::new()),
+        &explanation.unwrap_or_default(),
+        (&equations, &entry_of),
+    );
+    Ok(Some((found, steps, pairs)))
+}
+
+/// The steps of `explanation` after `steps`, each naming the steps before
+/// it by their place among all, its nodes as the entries read: the
+/// equations given by their place among the given, the pairs of each
+/// congruence after `pairs`.
+#[allow(clippy::type_complexity)]
+fn kept(
+    world: &Elaborating<'_>,
+    (mut steps, mut pairs): (Array<Step>, Array<(u32, u32)>),
+    explanation: &[luminus_decide::closure::Step],
+    (equations, entry_of): (&[u32], &[u32]),
+) -> (Array<Step>, Array<(u32, u32)>) {
+    let offset = steps.len() as u32;
+    for step in explanation {
         let by = match step.by {
             By::Given(place) => StepBy::Given(equations[place as usize]),
-            By::Symmetry(step) => StepBy::Symmetry(step),
-            By::Transitivity(first, second) => StepBy::Transitivity(first, second),
+            By::Symmetry(of) => StepBy::Symmetry(of + offset),
+            By::Transitivity(first, second) => {
+                StepBy::Transitivity(first + offset, second + offset)
+            }
             By::Congruence(ref proved) => {
                 let start = pairs.len() as u32;
-                for &pair in proved {
-                    pairs = pairs.with(pair, world);
+                for &(position, by) in proved {
+                    pairs = pairs.with((position, by + offset), world);
                 }
                 StepBy::Congruence {
                     start,
                     count: proved.len() as u32,
                 }
             }
-            By::Field { step, position } => StepBy::Field { step, position },
+            By::Field { step: of, position } => StepBy::Field {
+                step: of + offset,
+                position,
+            },
         };
         steps = steps.with(
             Step {
@@ -1142,7 +1435,7 @@ fn closed(
             world,
         );
     }
-    Ok(Some((found, steps, pairs)))
+    (steps, pairs)
 }
 
 /// The lemmas a proof is written with, each a mention at the hole's node.
@@ -1152,6 +1445,7 @@ struct Lemmas {
     transitivity: Term,
     congruence: Term,
     reflexivity: Term,
+    equal: Term,
 }
 
 impl Lemmas {
@@ -1176,6 +1470,7 @@ impl Lemmas {
                 Target::Imported(written.import(equal_block, reflexivity)),
                 place,
             ),
+            equal: written.mention(Target::Imported(written.import(equal_block, equal)), place),
         })
     }
 }
@@ -1309,10 +1604,15 @@ impl<'w, 'b> Writer<'w, 'b> {
         )))
     }
 
-    /// The congruence of the two calls of `step` along its pairs: for each
-    /// argument that differs, in order, `congruence` over the function of
-    /// that argument, with the arguments before it the right side's and
-    /// those after it the left's, chained by transitivity.
+    /// The congruence of the two calls of `step` along its pairs, at once:
+    /// `congruence` over the function of the tuple of the arguments, which
+    /// captures nothing (`language/syntax.md`, What no lambda captures),
+    /// at the tuples of the two calls' arguments, along the tuple of a
+    /// proof for each argument, the pair's where they differ and
+    /// `.Reflexivity` where they are one node, which the row of `Equal`
+    /// at a tuple type reads. The tuple type is of the left call's
+    /// argument types, which read no compared argument; two calls of a
+    /// tuple type are that tuple of proofs.
     #[waits]
     fn congruence(
         self,
@@ -1329,84 +1629,74 @@ impl<'w, 'b> Writer<'w, 'b> {
         };
         let left_entry = self.entry(step.left);
         let head = self.reading.heads.read(world)[left.head as usize];
-        let Some(callee) = self.value(head.mention, 1).await? else {
-            return Ok(None);
-        };
-        let Some(result_type) = self.value(left_entry.written_type, 0).await? else {
-            return Ok(None);
-        };
         let argument = move |entry: Called, at: u32| {
             self.reading.arguments.read(world)[(entry.start + at) as usize]
         };
-        let Some(first) = self.value(left_entry.written, 0).await? else {
-            return Ok(None);
-        };
-        // The proof that the left side equals the call reached so far, and
-        // its arguments and its term.
-        let mut proof: Option<Term> = None;
-        let mut reached: Array<u32> =
-            Array::of((0..left.count).map(|at| argument(left, at)), world);
-        let mut reached_term = first;
-        for pair in indices(0..count as usize) {
-            let (position, by) = self.pairs.read(world)[start as usize + pair];
-            let (from, to) = (argument(left, position), argument(right, position));
-            // The body: the callee at each argument reached, the one that
-            // differs a new variable.
-            let mut arguments: Array<Term> = Array::new();
-            for at in indices(0..left.count as usize) {
-                let term = match at as u32 == position {
-                    true => written.variable(self.base + 1, 0).ok(),
-                    false => {
-                        let entry = reached.read(world)[at];
-                        self.value(self.entry(entry).written, 1).await?
-                    }
-                };
-                let Some(term) = term else {
-                    return Ok(None);
-                };
-                arguments = arguments.with(term, world);
-            }
-            let body = written.application(callee, arguments.read(world));
+        // For each argument: its type at the left call, under the fields
+        // before it, the two values and the proof.
+        let mut types: Array<Term> = Array::new();
+        let mut froms: Array<Term> = Array::new();
+        let mut tos: Array<Term> = Array::new();
+        let mut proofs: Array<Term> = Array::new();
+        for at in indices(0..left.count as usize) {
+            let (from, to) = (argument(left, at as u32), argument(right, at as u32));
             let from_entry = self.entry(from);
-            let (Some(argument_type), Some(from_term), Some(to_term)) = (
+            let (Some(type_), Some(here), Some(from_term), Some(to_term)) = (
+                self.value(from_entry.written_type, at as u32).await?,
                 self.value(from_entry.written_type, 0).await?,
                 self.value(from_entry.written, 0).await?,
                 self.value(self.entry(to).written, 0).await?,
             ) else {
                 return Ok(None);
             };
-            let function =
-                written.function(luminus_terms::Kind::Erased, &[binder(argument_type)], body);
-            let moved = written.application(
-                self.lemmas.congruence,
-                &[
-                    argument_type,
-                    result_type,
-                    function,
-                    from_term,
-                    to_term,
-                    terms.read(world)[by as usize],
-                ],
-            );
-            reached = Array::of(
-                reached
-                    .read(world)
-                    .iter()
-                    .enumerate()
-                    .map(|(at, &entry)| if at as u32 == position { to } else { entry }),
-                world,
-            );
-            let now = written.application(function, &[to_term]);
-            proof = Some(match proof {
-                None => moved,
-                Some(before) => written.application(
-                    self.lemmas.transitivity,
-                    &[result_type, first, reached_term, now, before, moved],
-                ),
-            });
-            reached_term = now;
+            let pair = self.pairs.read(world)[start as usize..(start + count) as usize]
+                .iter()
+                .find(|&&(position, _)| position == at as u32)
+                .map(|&(_, by)| terms.read(world)[by as usize]);
+            let proof = match pair {
+                Some(proof) => proof,
+                None => written.application(self.lemmas.reflexivity, &[here, from_term]),
+            };
+            types = types.with(type_, world);
+            froms = froms.with(from_term, world);
+            tos = tos.with(to_term, world);
+            proofs = proofs.with(proof, world);
         }
-        Ok(proof)
+        let proofs = written.tuple(proofs.read(world));
+        let Callee::Member(mention) = head.callee else {
+            return Ok(Some(proofs));
+        };
+        let (Some(callee), Some(result_type)) = (
+            self.value(mention, 1).await?,
+            self.value(left_entry.written_type, 0).await?,
+        ) else {
+            return Ok(None);
+        };
+        let binders: Vec<Binder> = types
+            .read(world)
+            .iter()
+            .map(|&type_| binder(type_))
+            .collect();
+        let tuple_type = written.tuple_type(&binders);
+        let Ok(whole) = written.variable(self.base + 1, 0) else {
+            return Ok(None);
+        };
+        let fields: Vec<Term> = (0..left.count)
+            .map(|field| written.projection(whole, field))
+            .collect();
+        let body = written.application(callee, &fields);
+        let function = written.function(luminus_terms::Kind::Erased, &[binder(tuple_type)], body);
+        Ok(Some(written.application(
+            self.lemmas.congruence,
+            &[
+                tuple_type,
+                result_type,
+                function,
+                written.tuple(froms.read(world)),
+                written.tuple(tos.read(world)),
+                proofs,
+            ],
+        )))
     }
 
     /// `.Reflexivity` of the value of one of two entries of one node, at

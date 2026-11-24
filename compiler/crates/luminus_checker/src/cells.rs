@@ -565,14 +565,26 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// Whether `value`, with definitions folded, names the variable at
-    /// `level`: nothing is opened.
+    /// `level`: nothing is opened. A hole names what its scope names.
     #[waits]
     pub fn names_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
-        self.names_variable_at(value, level).await
+        self.names_variable_at(value, level, false).await
+    }
+
+    /// Whether `value`, with definitions folded and each hole read
+    /// through once told, names the variable at `level`: a decision that
+    /// waits on the holes it reads (`luminus_elaboration`, `closure.rs`).
+    #[waits]
+    pub fn names_variable_told(self, value: Value, level: u32) -> Result<bool, Wrong> {
+        self.names_variable_at(value, level, true).await
     }
 
     #[waits]
-    fn names_variable_at(self, value: Value, level: u32) -> Result<bool, Wrong> {
+    fn names_variable_at(self, value: Value, level: u32, told: bool) -> Result<bool, Wrong> {
+        let value = match told {
+            true => self.holes_read(value).await?,
+            false => value,
+        };
         let store = self.store();
         let parts = {
             let mut parts: Vec<Value> = Vec::new();
@@ -634,7 +646,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.freeze(&parts)
         };
         for &part in parts {
-            if self.names_variable(part, level).await? {
+            if self.names_variable_at(part, level, told).await? {
                 return Ok(true);
             }
         }

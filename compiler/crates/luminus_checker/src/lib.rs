@@ -96,7 +96,7 @@ pub use crate::features::block::{
     levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
-pub use crate::features::decided::{Arithmetic, GoalRead, goal_read, reads_a_goal};
+pub use crate::features::decided::{Arithmetic, GoalRead, atoms_read, goal_read, reads_a_goal};
 pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives};

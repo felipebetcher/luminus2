@@ -2616,6 +2616,26 @@ hole that write a proof term, not a certificate.
   site").
 - **The hypotheses are walked once**, by the walk the hypothesis stage
   tries its candidates in (`hypothesis.rs`, `in_scope`).
+- **A hypothesis of a `decided` term is a place of the scope or a proof
+  another decision wrote** (`decided.rs`, `Hypothesis`): the closure's
+  equations of numbers are given to the arithmetic so, each written with
+  its proof and read at its type, and the term is applied to the proof.
+  The checker reads the binder as any hypothesis. The same carries the
+  facts today's elaborator adds (views, ranges, lengths): one way to give
+  the arithmetic a fact, whoever finds it.
+- **A congruence captures nothing**: it is one `congruence` over
+  `function (w: (A1, .., An)) { f(w.0, .., w.n) }`, at the tuples of the
+  two calls' arguments, along the tuple of a proof of each, which the row
+  of `Equal` at a tuple type reads. The lambda of one argument that
+  differs, which today's elaborator writes, captures the other arguments,
+  and a capture of a value whose type is not objective is LUS4028
+  (`language/syntax.md`, What no lambda captures): `tuples` in
+  `tests/equality/decided.lus`, at `external Map: ghost Type`. Today's
+  kernel takes that lambda; the checker refuses it.
+- **What a value names is read through its holes** (`luminus_checker`,
+  `names_variable_told`): a hole names what its scope names until it is
+  told, so a field type written as a hole read as reading every binder
+  before it, and every position of a tuple was fixed.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
   within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
   where the reading of the arithmetic, which opens a step at a time and
