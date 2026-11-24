@@ -3521,10 +3521,12 @@ that unification leaves open". At `one-store` 9c88fa47 these were 322
 and 110 definitions, 370 of them standing today. Each was sorted by
 what solves the hole today (a log of the phase that solved each unknown
 in today's elaborator) and by what the core's pairs did with it (a log
-of each `Unify` step). The causes, the largest first:
+of each `Unify` step). The causes, the largest first, each with the
+definitions standing today that it took out of the two rows:
 
-1. **Two calls of an `external` former waited on their holes** (92 of
-   the 370: `FixedInteger`, `Float`, `Pointer`, `At`). `Fixed(?s)`
+1. **Two calls of an `external` former waited on their holes** (123:
+   92 at the pair itself, `FixedInteger`, `Float`, `Pointer`, `At`, the
+   rest behind it). `Fixed(?s)`
    against `Fixed(s)` went to the shortcut that compares two calls of
    one definition as written, which tests where a side mentions a hole
    and waits until the hole is told; nothing else told `?s`. A declared
@@ -3532,10 +3534,9 @@ of each `Unify` step). The causes, the largest first:
    comparison of heads takes two calls apart by their arguments, giving
    each pair met at a hole to `Unify`. The shortcut is now taken only for
    a call that would open, of a `Definition` (`convert.rs`,
-   `written_same`). The library: 391 counted apart to 283, 101 of them
-   now the same, none worse, no difference between orders.
+   `written_same`).
 2. **A comparison that waited on a hole in one part held the others**
-   (22 more over the measure). `Pair(plus(?n, 1), .Successor(?n))`
+   (23). `Pair(plus(?n, 1), .Successor(?n))`
    against `Pair(plus(m, 1), .Successor(m))`: the first arguments are two
    calls of one definition, whose test waits until `?n` is told, and the
    second, which tells it, was never compared. Today's conversion goes on
@@ -3548,7 +3549,7 @@ of each `Unify` step). The causes, the largest first:
    than a value are taken apart as the constructors they stand for
    (`successors_peeled`): `1 + ?n` against `1 + m` is `?n` against `m`,
    where the linear reading waited on `?n`.
-3. **A comparison read the type of its second operand too** (32 more).
+3. **A comparison read the type of its second operand too** (25).
    `take(count, xs) == replicate(count, .Uninitialized)`: the form read
    the type of each operand to say that two numbers of two systems meet
    by a view, and the type of `replicate(…)` is found only once its
@@ -3557,8 +3558,8 @@ of each `Unify` step). The causes, the largest first:
    operand's: a cycle. The second operand's type is now read only where
    the first is a number (`forms/operators.rs`, `comparison`); elsewhere
    the call the comparison writes checks it against the first's.
-4. **An operand with no type of its own waited on its own check** (21
-   more, 17 of them `0 < n` at a fixed integer, whose keys were left
+4. **An operand with no type of its own waited on its own check** (18,
+   17 of them `0 < n` at a fixed integer, whose keys were left
    open). `0`, checked against the binder `a: FixedInteger(sign, width)`
    of the comparison's call, waits until the keys are told, and the call
    checks its arguments in order, so `n`, which tells them, was never
