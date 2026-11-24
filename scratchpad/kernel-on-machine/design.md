@@ -2834,54 +2834,73 @@ search catch it.
         one action for each of 60,407 holes where 22,016 pairs of a hole
         and a head are ever imitated, and leaves a group waiting on a hole
         nothing tells (IMd), which refused three library definitions that
-        were counted apart. The join that tells a hole a value of a rigid
-        head tells it first that head over its named parts, and the value
-        after, which the equation of the two takes apart into the parts:
-        the hole's lead is then its imitation, the same in every order, so
-        a read of the lead, a step's or `is_proposition`'s, reads parts
-        that are holes and never a value told first. Modelled in the
-        search's language (`lang.ml`, `told_hole`, and the producers'
-        `tell_im`; `./run.sh wide join`), it holds: IMJ1 to IMJ4 alike in
-        every order in 732, 86, 5,661 and 3,497 states where the action
-        took 147,162 to 221,876, IMJ1 locally confluent where IM1 was not,
-        and IMJd, a hole nothing tells, answers. Every program of holes
-        run with it on ends alike, as expected (181,417 states). Two
-        machines alike end with the same classes read as a reader reads
-        them: each value through its holes, a hole in it standing for its
-        own class (`classes_read`); the search compared them as told, and
-        44 pairs ended apart where one class held `List(?d)` beside
-        `List(3)`, `?d` being `3`, and the other did not. Read so, none
-        ends apart (147,288 pairs). What still sees the difference reads a
-        class as told: a read of a hole as it is (its lead), a read of
-        every value of a class (each value as told), and the value a hole
-        is settled at before its holes are read through (the least by its
-        text); a program that counts a class's values reads it as told
-        (I1 and I2). Its cost follows the rigid
-        tells: the imitations once each, 14,377 part holes, one equation
-        for each of 39,028 rigid values told. It is the engine's: Machine.v's
-        `equated` binds a hole told a rigid value to the language's
-        imitation of it, which needs of the language whether a head is
-        imitated, the value of a head over parts, and the description of a
-        part. Not built.
-      - *A class with a rigid head equated through its imitation alone.*
-        The engine posts an equation for every pair of two classes'
-        values (`equation_posted`), so that a value meets every value of a
-        class and not the first told (S4). With the imitation as the
-        class's lead, each value meets the imitation, named by its
-        content, the same in every order, and two values meet through its
-        parts: an equation for each value, where the pairs grow with the
-        square of the class. In the search, the join's programs take 26%
-        fewer states and 25% fewer equations so, each alike (`THROUGH=1`).
-        Over every program of holes it fails 14, all where a producer tells
-        a hole a value directly, which the model imitates only where the
-        language's equation tells (`told_hole`): two values with no
-        imitation then meet nowhere. In the engine every tell imitates, so
-        a class with a rigid head always holds its imitation; proving it
-        needs the join in Machine.v itself. Over the library, the 39,028
-        rigid values stand in 22,016 classes of a hole and a head, 1.8 to
-        a class, so the pairs, with the imitation counted, come to about
-        2.5 equations a class where its values alone come to 1.8: about a
-        quarter fewer. A class with no rigid head keeps every pair.
+        were counted apart. The other place is the engine's tell, built in
+        Machine.v (`told_value`, `equation_one`). The language gives the
+        engine only a value's shape (a hole, a rigid head over its parts,
+        or a neutral value) and how to rebuild a head over parts; the
+        engine imitates, names the parts `(hole, head, i)`, chooses the
+        equations and their order. A hole told a value of a rigid head is
+        bound to that head over its parts, and the value is taken apart
+        against the imitation in the same step, down through rigid heads.
+        Only a pair the engine cannot take apart, two heads apart or a
+        neutral value, is the language's equation, run as a task. Where
+        the value reaches the hole, the hole is bound to it as it is, a
+        cycle the step ends on: imitated, each part would be told a value
+        that reaches it again. A class with an imitation settles at it,
+        each part read through. The tell is one recursion on fuel; at its
+        end the pair goes to the language's equation, which tells the
+        same. `next` and `Thr` are neutral in the search: their equations
+        compute or make a hole, so their parts are not one exactly where
+        the values are.
+      - *What the search proves of it* (`./run.sh wide join`; each of the
+        122 programs of holes run alone, in seconds, IMb, IM1 and IM3 under
+        `CAP=100000`). Every tell of a rigid value imitates: a hole no
+        rule decides that a layer binds to a rigid value is bound to its
+        imitation, in every state reached (the check fails 735 of IMJ's
+        919 states with the imitation off). Every program ends alike in
+        every order and as expected, its classes read alike, and two
+        machines alike end alike (96,933 pairs). A class with an imitation
+        met through it alone (`THROUGH=1`) gives the same in every
+        program, in 164,376 states where every pair takes 165,060; IM3
+        takes 56,192 where it takes 97,676. With the taking apart posted
+        as tasks, one for each pair, the search tried every interleaving
+        of them: E2 took more than 60,000 states, where it takes 1,589, as
+        each order took 38 steps of equations alone where it takes 6. IMJ1
+        to IMJ4 take 93, 86, 546 and 94 states. V2, which reads `?a` as it
+        is, answers alike with the join: `?b`'s part is read through to
+        `?a`'s class, which holds both values. Its store still follows the
+        order, as IMJ1's and IMJ4's do: each reads a hole as it is. Run
+        with the imitation off, the search's quick check holds but one
+        part: `holes, random` checks 435,311 pairs where its share is
+        400,000, all in one program that no engine ends within 40,000
+        states, cut at 5,000, where a tell that binds every part at once
+        wakes more readers in a step (55 pairs a state, 33 before). Every
+        program that ends takes as many states or fewer. Its cost in the
+        library follows the rigid tells: the imitations once each, 14,377
+        part holes, one equation for each of 39,028 rigid values told, and
+        a class met through its imitation, 2.5 equations for each of its
+        22,016 classes of a hole and a head where every pair would come to
+        more. Not built in Rust.
+      - *What a rule can still read as told under that interface.* The
+        language, given only shape and rebuild, reads no class as told. A
+        rule still can, in three ways:
+        - a hole read as it is (its lead). A class with a rigid head leads
+          to an imitation, but where two classes that each hold one meet,
+          each hole keeps its own, and a hole told after they met leads
+          to the other's: which part holes a lead names follows the order
+          (S5). Whether a hole is open or told follows it too (IMJ1, IMJ4,
+          V2). A typed read, the head by threshold and a lead that gives
+          no form, removes it.
+        - every value of a class, each as told (`Each`). It sees the
+          imitation as a value of the class, and a value in two
+          representations (`List(?d)` beside `List(3)`, `?d` being `3`). A
+          typed read keeps it: it is the read the unifier's waiting needs.
+        - the value a class settles at, where its holes are not read
+          through. A class with an imitation settles at it read through,
+          the same in every order. A class with no rigid head settles at
+          its least value by the order of texts, which reads a hole inside
+          a value as written. A typed read, the settled value read through
+          recursively, removes it.
       - *Differences between orders it is to clear.* The measure that reads
         every part of every form (e7a305f4) and the forms-roles sites
         (18f180d3) show five; all freeze a value the order chose.
