@@ -2988,12 +2988,31 @@ hole that write a proof term, not a certificate.
   within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
   where the reading of the arithmetic, which opens a step at a time and
   reads a value once, reads it at once. The closure no longer asks it.
-- **Found: the block in work states nothing it reads.** The frame's
-  block has no rules (`Block::rules`), so the checker's world in the core
-  reads no fraction type, no view, no reader of the number of a fixed
-  integer and no rule of computation (`luminus_checker`, `computation.rs`,
-  `Rules::read`). Of the 85, the 23 of fraction laws, views and rules
-  wait on it.
+- **What the block in work reads in a role is said by its names**
+  (`luminus_checker`, `World::stated`, `Statings`; `luminus_elaboration`,
+  `stated.rs`). Every reader of a role the block states (`Known::stating`:
+  a fraction type and its laws, a view, the reader of the number of a
+  fixed integer, `from_bits`, a word of `rep`, packing, the instance of a
+  judgment at a former) asks `World::stated`: the block's own statement,
+  else what the elaborator's names give (`Names::stated_member`), kept
+  with the mention written. The block frozen states each mention read
+  (`measure.rs`, `freeze`), so the checker of the frozen block reads what
+  the block in work read. A role read is read by a question of the try,
+  a pure function of the names, so the set read is the same in every
+  order; it is read whole once every rule has ended
+  (`Filled::entries_once_ended`), as a fact is read whole at the end.
+  - The rules of computation in force are not stated yet (`rules.on`):
+    `tests/computation/conditional.lus` and `lists.lus` wait on them.
+  - `layout` is not stated yet: read, it refuses a binder with no layout
+    (LUS6002) as `Copied`, asked at the block's end under no node, so the
+    fault has no place (`tests/memory/no_layout.lus`). It waits on the
+    faults placing such a refusal at the binder.
+  - Found: `mark_two` (`tests/traits/judgments.lus`), now decided as a
+    judgment read off a type with the instance stated, is then required
+    to be the instance the table gives (stage 4), and the two values of
+    `Objective(Mark(2))` part (Mismatch): the walk's term and the
+    instance are two values of a judgment, which no proof irrelevance
+    makes one.
 - **Found: the core's default branch states no exclusion.** The
   decision tree writes the default branch with no hypothesis
   (`forms/matches.rs`, `written_up`), where the language gives it, for

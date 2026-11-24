@@ -197,7 +197,21 @@ fn conducted(
     seed: Option<u64>,
 ) -> (Vec<Measured>, Option<Block>) {
     let frame = syntax.frame;
-    let world = Elaborating::new(World::in_work(&frame.block, Order::Any), syntax);
+    // What the block reads in a role, from its names; its mentions written
+    // at the root of its first statement.
+    let first = block.first().copied().unwrap_or(0);
+    let statings = crate::stated::StatedRoles {
+        names: syntax.names,
+        program: syntax.program,
+        place: luminus_terms::SourcePlace {
+            statement: first,
+            node: syntax.statements[first as usize].root().word(),
+        },
+    };
+    let world = Elaborating::new(
+        World::in_work_stating(&frame.block, Order::Any, &statings),
+        syntax,
+    );
     let question = block_question(Order::Any);
     let mut machine = Machine::conduct(language(), &world, &[asked(question)]);
     if let Some(seed) = seed {
@@ -461,6 +475,12 @@ fn freeze(
             }
             _ => {}
         }
+    }
+    // Each member the block read in a role its names said, as the block
+    // in work read it.
+    for mention in world.world().stated_mentions() {
+        let mention = write((&mut builder, &mut sites), mention)?;
+        builder.state_rule(mention);
     }
     let definitions: Vec<(Member, Term, Term, u32)> = declarations
         .iter()

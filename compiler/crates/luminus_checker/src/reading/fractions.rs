@@ -89,10 +89,7 @@ impl State<'_> {
         if let Some(place) = self.fractions.iter().position(|met| met.former == former) {
             return Some(place as u32);
         }
-        let Ok(rules) = reader.world.rules.as_ref() else {
-            return None;
-        };
-        let (fraction, instance) = rules.stated(Stating::Fraction, Some(former))?;
+        let (fraction, instance) = reader.world.stated(Stating::Fraction, Some(former))?;
         let Some(Known::Fraction {
             top,
             bottom,
@@ -105,7 +102,8 @@ impl State<'_> {
         let top = reader.global(fraction.source, instance, top, None);
         let bottom = reader.global(fraction.source, instance, bottom, None);
         let law = |kind| {
-            rules
+            reader
+                .world
                 .stated(Stating::FractionLaw(kind), Some(fraction))
                 .and_then(|(law, _)| match reader.known(law) {
                     Some(Known::FractionLaw { law, .. }) => Some(law),
