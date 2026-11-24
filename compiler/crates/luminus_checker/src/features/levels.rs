@@ -97,6 +97,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
+        reading: crate::evaluate::Reading::Opened,
     };
     let sort = ending_level(reader, (former_source, former_type))
         .await

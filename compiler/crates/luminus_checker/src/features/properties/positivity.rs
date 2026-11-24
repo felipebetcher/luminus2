@@ -221,6 +221,7 @@ impl ConstructorRead {
             refinements: Refinements::NONE,
             context: Context::EMPTY,
             depth: 0,
+            reading: crate::evaluate::Reading::Opened,
         }
     }
 }

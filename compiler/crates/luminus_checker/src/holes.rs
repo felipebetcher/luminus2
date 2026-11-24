@@ -30,11 +30,12 @@
 //!   comparison needs it of the block's end (`convert.rs`,
 //!   `Need::KindIs`).
 //! - **Its head is read** through the hole's `Final`, which waits in
-//!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). A value
-//!   kept for every rule is never one that read a hole, nor one that
-//!   stopped at one: what a hole stands for is told in the space of an
-//!   attempt, and another attempt may tell it another term, while the
-//!   store of values is shared by every attempt (`keeps`).
+//!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). What a
+//!   hole stands for is told in the space of an attempt, and another
+//!   attempt may tell it another term, while the store of values is shared
+//!   by every attempt: a value kept for every rule keeps what each hole it
+//!   read was told, and is another reader's only where that reader reads
+//!   the same (`Reads`).
 //! - **Conversion that meets a hole** with no head read, in the mode that
 //!   requires (`Holes::Require`), needs the pair met to be one
 //!   (`convert.rs`, `Need::Unify`), which the rule that compared requires
@@ -57,7 +58,7 @@ use crate::evaluate::Reader;
 use crate::values::{
     Closure, Environment, FunctionKind, Head, Instance, Node, ReadUnder, Source, Spine, Value,
 };
-use crate::waiting::{Reads, Wanted};
+use crate::waiting::Wanted;
 use crate::world::{Asked, Wrong};
 
 /// What a hole is told (`scratchpad/kernel-on-machine/design.md`, What a
@@ -281,17 +282,6 @@ pub enum Holes {
     /// It reads the hole's head, and waits until the hole is told: the
     /// mode of a comparison that tests, and tells nothing.
     Wait,
-}
-
-/// Whether what a value read lets it be kept for every rule: it read no
-/// hole, and no kind at a site of the block, which a round answers from
-/// what it assumes until it settles (`KindAt`).
-pub(crate) fn keeps(world: &World<'_>, reads: Reads) -> bool {
-    !world
-        .store
-        .reads_of(reads)
-        .iter()
-        .any(|wanted| matches!(wanted, Wanted::Hole(_) | Wanted::Kind(_)))
 }
 
 impl<'w, 'b> Reader<'w, 'b> {

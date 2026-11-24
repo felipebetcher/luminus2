@@ -666,6 +666,7 @@ impl<'w, 'b> Walk<'w, 'b, ()> {
                 refinements: world.refinements(asked.context),
                 context: asked.context,
                 depth: world.depth(asked.context),
+                reading: crate::evaluate::Reading::Opened,
             },
         }
     }

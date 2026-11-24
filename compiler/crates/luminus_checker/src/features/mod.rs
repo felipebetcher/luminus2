@@ -173,6 +173,7 @@ impl<'w, 'b, R: Copy> Here<'w, 'b, R> {
             refinements: self.world.refinements(context),
             context,
             depth: self.world.depth(context),
+            reading: crate::evaluate::Reading::Opened,
         }
     }
 }

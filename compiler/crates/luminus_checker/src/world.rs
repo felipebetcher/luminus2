@@ -1325,7 +1325,7 @@ impl World<'_> {
     /// each hole met is then read through, its solution walked in the
     /// next round. O(the values reached and the holes they reach).
     #[luminus_rules::waits]
-    pub(crate) fn named<'w>(&'w self, value: Value) -> Result<Vec<u32>, Wrong> {
+    pub fn named<'w>(&'w self, value: Value) -> Result<Vec<u32>, Wrong> {
         let world = self;
         let region = luminus_rules::region().await;
         let mut levels: luminus_rules::Array<u32> = luminus_rules::Array::new();
@@ -1362,6 +1362,7 @@ impl World<'_> {
                 refinements: crate::values::Refinements::NONE,
                 context: Context::EMPTY,
                 depth: 0,
+                reading: crate::evaluate::Reading::Opened,
             };
             reader.holes_told(term).await?;
             let closure = Closure {

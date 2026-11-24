@@ -2110,6 +2110,29 @@ R4). What is left of it:
      was made at, read off its node or off the hole it decides; then its
      kind; then what it holds, by the order of solutions. A pair to unify
      is read by the holes at its heads, its member and its comparison.
+   - *Total, and where it is not yet.* Two distinct runs the order finds
+     equal stand at one place, and which goes first, which hole is bound
+     to which, which choice and which stuck space a barrier takes, then
+     follow the order of the steps. The machine notes the first two runs
+     a language's order of runs finds equal, and its audit refuses them
+     (`Machine::order_of_runs`); a language that declares no equation
+     declares no order of runs (`Rules::order_of_runs` gives none), and
+     every run of it stands at one place. Counted over the measure at
+     f7c93ed4, the core's order answered equal for two distinct runs
+     380,894 times: 302,579 between `Decide` and `FromHypothesis`, two
+     kinds `runs.rs` did not list, which fell to the one kind that
+     compares every pair equal; 17,644 between two pairs to unify; 2,590
+     between two equations. Every kind of action the core posts is now a
+     kind of `Run`, placed at the hole it decides and ordered by it; one
+     not listed stops the run at its first comparison outside the tests,
+     where it compared equal to every other before. Two pairs to unify are
+     read by the holes at their heads, their member and their comparison:
+     what else a `Unify` holds, its two values and the clock, refinements,
+     context and depth they are read under, only the checker reads
+     (`luminus_checker`, `ReadUnder`), so the order that makes it total is
+     the checker's: a content order of the pair a `Unify` asks of, which
+     `pairs` ends on. Two equations are read by `order.rs`'s `solutions`,
+     which reads a solution's term and not the scope it is written at.
    - *What it keeps of the order of the text:* choices, faults and stuck
      spaces stand in the order of the nodes their runs are about. A rule
      that walks several nodes in one run (a body's statements, a call's
@@ -2272,45 +2295,180 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
 
 12. **One retry for each hole filled.** Built.
     - The rule for `Unify` waits on any of the holes that block it
-      (`any_filled`, Agda's `UnblockOnAny`) and reads the pair again on
-      the store as it is (`as_it_is`); `Unify` keeps no holes known filled.
-      The read takes an `Absence`, which the engine hands only to the
-      function of an action that declares it reads one (`ReadsAbsence`):
-      `Unify`, and `Taught`, the same rule in its trial.
+      (`any_filled`, Agda's `UnblockOnAny`) and reads them again, all at
+      one instant (`as_they_are`, one step of the engine: no other task
+      steps between two of the reads). The read takes an `Absence`, which
+      the engine hands only to the function of an action that declares it
+      reads one (`ReadsAbsence`): `Unify`, and `Taught`, the same rule in
+      its trial.
     - It prunes an argument of a hole met only where the argument holds
       rigidly a variable the inversion lacks; one that fails only for a
       hole it holds, or for the hole solved, makes the pair wait. A
       conflict stands at the hole at the head of the pair as met.
-    - Three things it needed to end alike in every order, each found as
-      a difference of `rational_negation_twice_is_itself` in 20 drawn
-      orders:
-      - each hole at a head of the pair as met is read once in a
-        reading: two reads of one hole in one reading saw two states;
-      - a side as met at a hole already told is solved all the same,
-        where it has a solution, so its value joins those the hole settles
-        from (`Equate`); read through and compared, it joined none;
-      - a hole told another hole of its scope ends its pair: read as it
-        is, it leads to an open hole, and was solved again without end.
-    - *Measure* (5527 definitions, the engine's order and seeds 7 and
-      1013): no difference between orders, none with no verdict, and one
-      at the bound, `asks` (`traits/instance_errors.lus`), which the
-      barrier put there. The five that reached the bound through the
-      per-set waits end.
 
-13. **A value copied out of a hole is the value it is told first.**
-    - `rename` reads a told hole through where its mention cannot be
-      written, and writes the value it reads into another hole's solution:
-      the value told first, where the hole is told two that convert.
-    - *Settled reads do not serve it.* A settled read made in propagation
-      freezes the hole at a barrier, and a pair that tells it after moves
-      it: the engine stops the run (a fact read whole moved). Measured: 185
-      definitions with no verdict and 39 differences between orders.
-    - *What holds now:* with each head read once and a told side solved,
-      the 20 drawn orders of `rational_negation_twice_is_itself` and the
-      whole measure agree. The copy itself can still follow the order where
-      a hole is told two values that convert before the copy is made; a
-      mention that drops the variables its renaming lacks, checked where
-      the hole is read through, would make no copy.
+13. **What a step tells does not read whether a hole is told.** Built.
+    - *The cause it closes.* A step that tells one thing where it reads a
+      hole open and another where it reads it told is not monotone
+      (LVish, POPL 2014, §3.1, Example 5; the search's R2, R4 and R5).
+      The unifier had that shape: knowing less, it solved or wrote a
+      mention; knowing more, it compared or copied the value told first.
+    - *The structure.* Each step is two parts (`unify.rs`, `rename.rs`).
+      What it tells comes from the pair as it stands, every hole flexible:
+      a hole at a head is solved, and a hole met is written as its mention
+      or pruned, told or not; a hole solved that is told meets its value as
+      an equation (`Equate`). The walks that tell are handed no read of a
+      hole. Only where nothing is told of the pair as it stands does the
+      step go on, through the holes it waits on that its reading
+      (`HolesRead`) has told: those read at one instant, and those its own
+      run filled, read as the run told them.
+    - *What it makes unwritable.* Two reads of one hole in one step: a step
+      reads only its `HolesRead`. A told side compared where it would be
+      solved: no tell reads told-ness. A hole the run filled solved again:
+      the run reads it as it told it, and never solves it.
+    - *The trial of what a branch taught* is posted in every order, and
+      compares with a hole told at its barrier, so it is kept with no
+      change or given up.
+    - *What the pair as it stands waits on is kept.* A step that goes on
+      through told holes says beside what it found the holes the pair as
+      it stands waits on (`Step::standing`). The rule ends only once none
+      of them is left untold, and reads the pair again as it stands each
+      time one is told: a head whose spine held an open hole is solved in
+      every order, not only in one that told that hole first.
+    - *Two holes neither made under the other meet.* Neither is solved as
+      the other: a hole made under a branch's refinement would stand where
+      the refinement is not. Neither is told the other's value: the hole
+      told second would be told the value of the one told first, which
+      follows the order. The pair waits until both are told, and compares
+      them (`Shaped::Meet`). A mention of a hole pruned to the variables
+      the other's renaming has would be the most general solution, as in
+      the elaboration-zoo; it needs a hole made at the scope the two
+      share, under neither refinement, which nothing makes yet. No program
+      of the measure meets the case (0 in the library and in
+      `elaboration/`, `matching/`, `propositions/`).
+    - *A closure is read folded.* The renamer reads each closure it writes
+      with a reader that reads forms folded (`Reading::Folded`,
+      `evaluate.rs`): a projection, a `match` or a field of a value that
+      waits is added to it as it stands. A recursive call in a branch then
+      stays the call its source writes, where evaluation opened it into a
+      new `match` on a field without end.
+    - *A value that read a hole is kept with its answers.* The memory of
+      evaluations and weak heads keeps each question a value read with its
+      answer, and a reader takes the value only where it reads the same
+      answers (`waiting.rs`, `Reads`). A value that read a hole was not
+      kept at all, and the renamer's reading of one head was computed
+      again at every step of a Unify and at every value around it.
+    - *A `match` is written only as the language's rule checks it.* Its
+      branches state the equations the unification of its scrutinee
+      leaves, and a weak head substitutes arguments for parameters, so a
+      variable scrutinee may stand as a value that is none. The renamer's
+      walk keeps its context (`Unifying::walked`) and reads the rule on the
+      written scrutinee (`luminus_checker::branchings`, `enter` read by a
+      reader with no question); a `match` whose branches state other
+      hypotheses is a form not written. A form not written tells nothing:
+      where the value as it stands waits on a hole and only its unfolding
+      is not written, the pair waits; the rule goes on through the told
+      holes at the heads and counts the pair apart only once those are all
+      told; of two holes either of which may be solved as the other, the
+      other is solved where the first is not written.
+    - *Open: the copy.* A step that goes on through a told hole reads it as
+      the value that leads its class (`Final`, answered at the hole's
+      head), which is the value told first, and a step that then tells
+      another hole tells it part of that value: the other hole's class
+      follows the order. `part_of_valid_is_valid` parts so: the pair at
+      statement 15, node 52 solves the hole at node 62 as `Invariant(?)`,
+      a mention of the cast's hole, in the engine's order, and as
+      `Invariant(join(?, b))`, the value that hole was told, in the order
+      drawn from 1013. Reading the hole's settled value in place of its
+      lead (`settled_value`) freezes the hole's class at a barrier, and the
+      rule then tells the same hole again (a told hole is solved too): the
+      engine stops at a fact written after it was frozen. The structure
+      that fits is the one entry 10 gives equations: a step goes on
+      through every value of the told hole's class, each as it joins, so
+      what it tells is the same in every order. It needs a read of the
+      values of a hole's class that waits for the class to grow, which the
+      engine does not have (`luminus_rules`, `luminus_machine`), and the
+      rule to read the pair again for each: an engine piece and a change of
+      the rule's loop.
+    - *A hole told a function, applied, reads as what it reduces to.* A
+      solution writes a hole's mention, so a hole that stands for a
+      `function` is mentioned applied; read through, it was the function
+      applied, which no type is inferred of (`Unread`:
+      `subtraction_of_natural`, the four of `levels/written_back.lus`). The
+      walk that reads a term through writes it as the function's body
+      under a binding of each binder to its argument (`growing.rs`,
+      `told_function_applied`).
+    - *Where nothing can be written, the pair goes on only through a hole
+      its rule decides.* Going on through a hole another step solves copies
+      the value told first with the levels and the sites of its own place:
+      24 definitions counted apart on one-store were refused where today
+      stands. `some` stood by such a copy and is counted apart at a
+      mention under a mention that writes no site (the block's own `Option`
+      under an instance), a form the store does not write.
+    - *A value is renamed once in a walk* (`Renamings`): renaming as it
+      stands and again once opened renamed each level twice, 2^k for k
+      levels.
+    - *A value is unfolded to be renamed only where what fails is rigid*:
+      a variable that escapes, the hole solved met again, a prune. A value
+      that waits on a hole waits as it stands and is written as the source
+      wrote it once the hole is told; unfolded, it was written with the
+      `match` its definition takes apart, which the stage of decided holes
+      reads as another atom (`natural_positive_factor_cancels_from_equality`).
+    - *Open: the copy, read through every value of a class.* With the
+      engine's `every_value`, the rule read a told hole no rule decides
+      at each value of its class, each in a copy of its run, given as the
+      run's own fill. `part_of_valid_is_valid` and
+      `step_keeps_validity_beside_frame` end alike in every order with it
+      and without it (the second counted apart, a binder left open). Over
+      the whole measure against 2247882f it does worse: each copy tells
+      what its value entails, so a class that held one value holds
+      several, and what reads a class's lead reads the one told first.
+      The type of `0` in `outside` (`constants/checker_call_anywhere.lus`)
+      is written `u64` in the order drawn from 7 and the application `u64`
+      names in the engine's. The values the copies tell are read again by
+      other reads: six library definitions reach the bound of steps, and
+      the library's peak grows from 260 MB to 1.9 GB. Taking the copy out
+      of the unifier needs what writes a term to read a class as one value,
+      the value it is settled at, and the copies to tell no value a class
+      already holds in another form.
+    - *Open: the block's own member written under an instance.* The store
+      writes a mention of a member of the block in work only under its own
+      instance (`written.rs`, `mention_written`): a solution that names the
+      block's own `Option` at levels read under another instance is a form
+      not written ("a mention under a mention that writes no site"). `some`
+      (`tests/elaboration/unknowns.lus`) stood on one-store only by copying a
+      told hole's value, and is counted apart there. Writing it needs a site
+      for the path of the block's own instance, as `mention_written` writes
+      one for a member of another block.
+    - *A side that reads through to the hole solved is that hole.* A pair
+      `?S = ?H`, where ?H's mention cannot be written and ?H was told ?S,
+      was refused as an occurrence of ?S, in the orders that told ?H
+      first. A told hole at the head of the side is read through by the
+      pair, where one hole met twice is one hole's two spines
+      (`functions` in `equality/casts_open.lus`, `on_tuples`,
+      `part_of_valid_is_valid`).
+    - *A hole its maker tells at once is decided by its rule.* The type
+      holes of a loop's telescope, and the copy of a type a renaming reads
+      (`holes::told`, `renamable`), are told by the form that makes them,
+      as it makes them (`Stands::Unwritten { told: true }`). Taken as
+      holes a pair may solve, the copy of `witness`'s type in `count`
+      (`loops/telescope.lus`) was solved as `Is(#n)` through the binding
+      `i = n`, where the join point reads it renamed to its own `i`: the
+      call of the join point was checked against `Is` of the `i` outside
+      the loop. Counted among the holes their rule decides, a pair waits
+      on them and reads them through.
+    - *A function whose kind waits on a hole, applied, is its body under
+      the arguments* (`luminus_checker`, `apply`): its kind is no part of
+      what it computes. Applied, it stood as a value waiting on the kind
+      hole, which no pair reads as a hole: `No(x)` in `excluded_middle`
+      (`propositions/classical.lus`), `No` a function of the body whose
+      kind its signature tells, was compared rigidly with `Or(?A, ?B)`, the
+      comparison posted the same pair again, and `?A` was never asked. A
+      side at a kind hole now waits on it, unless it meets a function or
+      a function type, which tells it its kind (`rename.rs`, `kind_met`):
+      a step says `Rigid` only of two heads that are no hole.
+    - *The whole measure* against `explore/one-store` at d1a3f965: 0
+      differences between orders, none with no verdict; of what stood or
+      was the same, only `some` does worse (counted apart by decision).
 
 #### C. The type holes
 
@@ -2710,6 +2868,37 @@ hole that write a proof term, not a certificate.
   site").
 - **The hypotheses are walked once**, by the walk the hypothesis stage
   tries its candidates in (`hypothesis.rs`, `in_scope`).
+- **A hypothesis of a `decided` term is a place of the scope or a proof
+  another decision wrote** (`decided.rs`, `Hypothesis`): the closure's
+  equations of numbers are given to the arithmetic so, each written with
+  its proof and read at its type, and the term is applied to the proof.
+  The checker reads the binder as any hypothesis. The same carries the
+  facts today's elaborator adds (views, ranges, lengths): one way to give
+  the arithmetic a fact, whoever finds it.
+- **A congruence captures only what the call's fixed arguments name**: it
+  is one `congruence` over `function (w: (A1, .., Ak)) { f(.., w.i, ..) }`,
+  each compared argument a field of the tuple and each other argument the
+  left call's, at the tuples of the two calls' compared arguments, along
+  the tuple of a proof of each, which the row of `Equal` at a tuple type
+  reads. A compared argument is read by no other binder, so the tuple
+  type is of their types at the left call; a fixed one is read by a later
+  binder (`natural(width, x)`), and as a field it would make the body
+  ill-typed. The lambda of one argument that
+  differs, which today's elaborator writes, captures the other arguments,
+  and a capture of a value whose type is not objective is LUS4028
+  (`language/syntax.md`, What no lambda captures): `tuples` in
+  `tests/equality/decided.lus`, at `external Map: ghost Type`. Today's
+  kernel takes that lambda; the checker refuses it.
+- **What a value names is the checker's one reading of it**
+  (`luminus_checker`, `World::named`, where a hole names what its solution
+  names), a hole at its head read through first. Read as naming its whole
+  scope, a field type written as a hole fixed every binder before it.
+- **Found: `World::named` reads a solution that mentions another hole as
+  naming that hole's scope**: the renaming of the mention counts as named
+  (`closure_named` takes the term's free range). A field type whose hole
+  is told the mention of the type hole of a node names every variable of
+  that scope (`tests/equality/shared_with_arithmetic.lus`, `of_a_tuple`).
+  The closure reads a hole at the head through before it asks.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
   within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
   where the reading of the arithmetic, which opens a step at a time and

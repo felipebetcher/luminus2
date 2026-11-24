@@ -113,7 +113,7 @@ fn first_in_source(world: &Elaborating<'_>, holes: &[luminus_rules::ValueId]) ->
     let undecided: Vec<luminus_rules::ValueId> = holes
         .iter()
         .copied()
-        .filter(|&hole| !world.decided_by_its_rule(world.described(hole).stands))
+        .filter(|&hole| !world.described(hole).stands.decided_by_its_rule())
         .collect();
     let holes = match undecided.is_empty() {
         true => holes,

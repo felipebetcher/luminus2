@@ -201,7 +201,14 @@ let meaning (m : machine) g =
     if Engine.is_hole v then least v else match Codes.parts v with Some (h, a) -> Codes.make h (List.map full a) | None -> v in
   Some (List.map (fun h -> (h, full h)) holes)
 let exact = Sys.getenv_opt "FINGERPRINT" = Some "exact"
+(* What the search did, counted: the machines it stepped, each a call of
+   the machine's `enabled`, and the fingerprints it took. *)
+let stepped = ref 0 and fingerprinted = ref 0
+let enabled l m =
+  incr stepped;
+  Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m
 let fingerprint ?(log = true) ?(alike = false) (m : machine) =
+  incr fingerprinted;
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
   if exact && not alike then Digest.string (s (m.tasks, m.groups, m.awaiting, m.items, m.aside, m.verdicts, if log then m.said else [])) else
   let sorted f l = List.sort String.compare (List.map (fun x -> s (f x)) l) in
@@ -319,7 +326,7 @@ let labelled l (m : machine) =
 let classes : (string * string * string, (int array * string option array)) Hashtbl.t = Hashtbl.create 64
 let classify l sys (m : machine) =
   let steps = labelled l m in
-  let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m' in
+  let next m' = enabled l m' in
   let fp = fingerprint ~log:false ~alike:true in
   let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
   let arr = Array.of_list (List.combine steps here) in
@@ -345,7 +352,7 @@ let faulted_pairs = ref 0
    machines it steps to, each machine fingerprinted and stepped once. *)
 let check_confluence l sys m kids =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
-  let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
+  let next m = enabled l m in
   let reach (m', found) = match found with
     | Some (a, nexts) -> a :: nexts
     | None -> fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
@@ -993,7 +1000,7 @@ and explore_with l name sys blocks order start =
       | None ->
         Hashtbl.add seen k [];
         check_invariants ~l name m;
-        let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
+        let next = enabled l m in
         let a = fingerprint ~log:false ~alike:true m in
         let kids = List.map (fun m' -> (fingerprint m', m')) next in
         let reached = match next with
@@ -1910,6 +1917,19 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b nat));
       (23, on (fun a b c -> any_filled [ a; b ]
                  (as_it_is a (fun _ -> tell c nat (retn 0)) (tell c bool (retn 0))))) ], Differs;
+    (* The shape the unifier had: what a rule for ?a = List(?b) tells
+       follows whether it reads ?a told. R5 solves ?a where it reads it
+       open, and only compares its head where it reads it told, which
+       tells nothing of ?b; R5b tells the solution whether or not ?a is
+       told, and reads ?a only after. *)
+    "R5. ?a = List(?b) solved where ?a reads open, its head compared where it reads told; ?a = List(Nat) beside: ?b is Nat where the rule read first, open where ?a was told first: the ending follows the order",
+    [ (10, giving 3 [ 20; 22 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> as_it_is a (fun _ -> head a (fun _ -> retn 0)) (tell a (lst b) (retn 0)))) ], Differs;
+    "R5b. ?a = List(?b) solved whether ?a is told or not, and read only after; ?a = List(Nat) beside: Nat in every order",
+    [ (10, giving 3 [ 20; 22 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> tell a (lst b) (as_it_is a (fun _ -> retn 0) (retn 0)))) ], Answers 3;
     (* A read of every value of a hole's class (Machine.v, `Each`), as the
        unifier reads a told hole through: V1, V3 to V5 copy each value,
        V2 the value told first. *)
@@ -2433,21 +2453,48 @@ let firsts () =
   let f (_, _, x) = x in
   List.filter_map Fun.id [ c3.first; cf.first; ch.first; cc.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !alike_steps; f !stays; !first_diff ]
 
-(* One part of the quick check: what it ran, what failed, how long. *)
-(* A part of the quick check; with PART, only the parts whose name starts
-   with it run. *)
+(* The quick check's budget: each part's share of states, and of pairs
+   checked for local confluence. Its cost is counted, never timed, so its
+   bound is the same on a machine at rest and on one under load. A part
+   over its share is the finding, and is made smaller, not given more. *)
+let shares = [
+  ("named programs", 8_000, 22_000);
+  ("witnesses in their own language", 300, 200);
+  ("facts read whole", 2_000, 5_000);
+  ("holes as a store of equations", 150_000, 1_000_000);
+  ("holes, random", 40_000, 400_000);
+  ("holes nested, random", 60_000, 1_200_000);
+  ("holes read by every value, random", 36_000, 400_000);
+  ("holes settled beside defaults, random", 6_000, 17_000);
+  ("family verbs", 38_000, 0);
+  ("family blocks", 200_000, 0);
+  ("family trials", 91_000, 0);
+  ("family nested", 232_000, 0);
+  ("family rounds", 13_000, 0);
+  ("family witness", 102_000, 330_000);
+  ("family bare", 102_000, 205_000);
+  ("random, seed 1", 134_000, 540_000) ]
+
+(* A part of the quick check, with what it counted against its share;
+   with PART, only the parts whose name starts with it run. *)
 let part name (run : unit -> int) =
   match Sys.getenv_opt "PART" with
   | Some p when not (String.length name >= String.length p && String.sub name 0 (String.length p) = p) -> ()
   | _ ->
-  let t0 = Unix.gettimeofday () and before = failures () and s0 = !states and (p0, _, _) = !confluence in
+  let before = failures () and s0 = !states and (p0, _, _) = !confluence and m0 = !stepped and f0 = !fingerprinted in
   let systems = run () in
   let after = failures () in
   let failed = List.filter_map (fun ((k, a), (_, b)) -> if b > a then Some (Printf.sprintf "%s %d" k (b - a)) else None)
       (List.combine before after) in
   let (p1, _, _) = !confluence in
-  Printf.printf "%-34s %6d systems %9d states %9d pairs  %5.1f s  %s\n%!" name systems (!states - s0) (p1 - p0)
-    (Unix.gettimeofday () -. t0) (if failed = [] then "ok" else "FAILED: " ^ String.concat ", " failed)
+  let states = !states - s0 and pairs = p1 - p0 in
+  let over = match List.find_opt (fun (n, _, _) -> n = name) shares with
+    | Some (_, s, p) -> (if states > s then [ Printf.sprintf "states over their share %d" s ] else [])
+                        @ (if pairs > p then [ Printf.sprintf "pairs over their share %d" p ] else [])
+    | None -> [] in
+  Printf.printf "%-38s %5d systems %8d states %8d pairs %8d stepped %8d fingerprints  %s\n%!" name systems states pairs
+    (!stepped - m0) (!fingerprinted - f0)
+    (if failed = [] && over = [] then "ok" else "FAILED: " ^ String.concat ", " (failed @ over))
 
 (* A random program of the whole grammar, of about [size] nodes, with
    [depth] results in scope. *)
@@ -2549,6 +2596,9 @@ let report_holes () =
   Printf.printf "invariants: %d states, %d failures%s\n" r f (match first with Some x -> "; first in: " ^ x | None -> "")
 
 let quick () =
+  (* the bound that stops a run that does not end: no evidence of cost *)
+  ignore (Unix.alarm 1800);
+  Sys.set_signal Sys.sigalrm (Sys.Signal_handle (fun _ -> print_endline "FAILED: stopped at the bound of 1800 s"; exit 1));
   let defaults roles = roles @ List.filter (fun (k, _) -> not (List.mem_assoc k roles))
       [ (block_kind 0, [ PRet (Some 0) ]); (block_kind 1, [ PRet (Some 0) ]); (0, [ PRet (Some 0) ]); (1, [ PRet (Some 0) ]);
         (2, [ PRet (Some 0) ]); (4, [ PRet (Some 0) ]) ] in
@@ -2582,6 +2632,9 @@ let quick () =
   checking := true;
   let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 200 in
   part (Printf.sprintf "random, seed %d" seed) (fun () -> random_search seed count);
+  let budget = List.fold_left (fun (s, p) (_, s', p') -> (s + s', p + p')) (0, 0) shares in
+  Printf.printf "%-38s %5s systems %8d states %8d pairs %8d stepped %8d fingerprints; the budget %d states, %d pairs\n"
+    "in all" "" !states (let (p, _, _) = !confluence in p) !stepped !fingerprinted (fst budget) (snd budget);
   Hashtbl.iter (fun k v -> Printf.printf "invariant broken: %s, first in %s\n" k v) broken_why;
   match firsts () with [] -> () | l -> Printf.printf "\nfirst failures:\n  %s\n" (String.concat "\n  " l)
 

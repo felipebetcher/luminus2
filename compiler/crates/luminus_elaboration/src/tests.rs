@@ -333,7 +333,7 @@ fn pruned_in_attempt<'w, 'b>(
 }
 
 #[test]
-fn a_hole_pruned_again_in_another_space_reads_as_pruned_around() {
+fn a_hole_pruned_again_in_another_space_is_pruned_there() {
     assert_eq!(unified(Scenario::PruneAgain), Some(Ok(0)));
 }
 
@@ -473,10 +473,11 @@ fn scenario_played<'w, 'b>(
             let pruned = pruned_to(a, world).await?;
             let again = attempt(acting, pruned_in_attempt((one, two), (c, acting), world)).await?;
             // The attempt's pair is another `Unify`, which runs there and
-            // prunes `c` again: it makes a hole and fills `c` with it, which
-            // the engine equates with the hole `c` was filled with around;
-            // read through, `c` is that hole.
-            assert_eq!(again, pruned);
+            // prunes `c` again, told or not: it makes a hole of its own and
+            // fills `c` with it, which the engine equates with the hole `c`
+            // was filled with around, and the attempt is kept. Nothing told
+            // `c` is copied into the attempt's solution.
+            assert_ne!(again, pruned);
         }
         Scenario::Escapes => {
             let a = test_hole((one, None), acting, world).await?;

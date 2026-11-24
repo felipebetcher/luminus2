@@ -30,14 +30,14 @@ What a feature is written against, and all it sees of the engine:
   and in each space inside it, a value posted there or in a space around
   running no more; in place where it can, apart where it waits; a
   refusal of it is a conflict), `any_filled` (goes on once one of several
-  holes has a head, and says none; it names one at least), `as_it_is`
-  (a hole's value now, or none, for the unifier alone, which tells only
-  what every later filling keeps), `hole` (made with what its maker
+  holes has a head, and says none; it names one at least), `as_they_are`
+  (which of several holes lead to a value now, read in one step, for the
+  unifier alone, which tells only what every later filling keeps), `hole` (made with what its maker
   says it is, its description, which `description` reads, and which
   lives and dies with the hole), `at_least`, `final_value`,
   `settled_value` (the value a hole is settled at, the same in every
   order, or none where nothing is left to give it one: it takes what
-  acts; it, `as_it_is` and `any_filled` name a `Hole`, a cell that is
+  acts; it, `as_they_are` and `any_filled` name a `Hole`, a cell that is
   one, so none waits on a name), `every_value` (runs a body once for
   each value of a hole's class, past and future, each as it joins, in a
   copy of the run, and goes on at once: it takes what acts, and reads no
