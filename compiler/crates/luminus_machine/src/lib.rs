@@ -20,6 +20,7 @@ mod freezing;
 mod holes;
 mod memory;
 mod names;
+mod reading;
 mod spaces;
 mod task;
 mod tasks;
@@ -134,6 +135,9 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// The holes each pair of values was met at, the pair in the
     /// language's order: where a refusal of its equation stands.
     met_at: Map<(luminus_rules::ValueId, luminus_rules::ValueId), Vec<luminus_rules::Cell>>,
+    /// The reads of every value of a class posted, and the runs taken up
+    /// (`reading.rs`).
+    readers: reading::Readers,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
     /// The spaces that may be stable, by their entries.
@@ -274,6 +278,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             equations: Map::new(),
             equated_by: Map::new(),
             met_at: Map::new(),
+            readers: reading::Readers::default(),
             stable: luminus_structures::LabelSet::new(),
             tries: Map::new(),
             block_spaces: Map::new(),
@@ -296,9 +301,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// What is checked as a step ends: a cycle in a view fails its space
-    /// (Machine.v `step_ends`), and a frozen fact that moved is the fault.
+    /// (Machine.v `step_ends`), each read of a class the step moved is
+    /// taken up at its values (`taken_up`), and a frozen fact that moved is
+    /// the fault.
     fn step_ends(&mut self) {
         self.refute_cycles();
+        self.take_up_readers();
         self.check_frozen();
     }
 
@@ -725,6 +733,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// is off the queue; the index of makers is what the spaces hold; and,
     /// where the queue is empty, a space with no active task is stable.
     pub fn audit(&self) -> Result<(), String> {
+        self.readers_by_scan()?;
         // Every task stands at a place of its own, and every hole was made
         // at a place of its own: the order of the source, and which of two
         // holes is bound to the other, is then a function of what the
@@ -982,6 +991,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn order_of_runs(&self, one: Key, other: Key) -> std::cmp::Ordering {
         if one == other {
             return std::cmp::Ordering::Equal;
+        }
+        if let Some(order) = self.order_of_taken(one, other) {
+            return order;
         }
         let view = |key: Key| -> Vec<luminus_rules::ViewBinding> {
             self.key_view(key)

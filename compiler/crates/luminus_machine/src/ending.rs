@@ -178,6 +178,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let described;
         let met = match *failure {
             Failure::Refused(refusal)
+            | Failure::Untaken {
+                refused: refusal, ..
+            }
             | Failure::Unmet {
                 given: Err(refusal),
                 ..
@@ -269,7 +272,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 return self.conflict(around, Failure::Conflict(fact, told), Open::NONE);
             }
         }
-        for (fact, told) in entries {
+        for (fact, told) in entries.iter().copied() {
             if let crate::Fact::Made(hole) = fact
                 && self.binding_seen(around, hole).is_none()
             {
@@ -277,6 +280,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.bound_in(around, hole, told, Some(space), teller);
             }
         }
+        self.note_joined(&entries);
         self.uncount_script(space);
         let made = std::mem::take(&mut self.space_mut(space).made);
         let made_as = std::mem::take(&mut self.space_mut(space).made_as);

@@ -94,6 +94,9 @@ pub enum Bottom {
     /// The equation of two values, asked of the language's rule: a refusal
     /// fails the attempt its space is in (`holes.rs`).
     Equation { first: ValueId, second: ValueId },
+    /// A run taken up at a value of a hole's class: it ends where its body
+    /// answers, before its frame returns (`reading.rs`).
+    TakenUp,
 }
 
 /// A bracket the top frame is inside.
@@ -360,6 +363,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 // hole (`freezing.rs`).
                 Verb::Ask(Asking::Settled(_, hole)) => {
                     Some(Wait::Fact(self.final_waits(task.space, hole.cell())))
+                }
+                // A read of every value of a class waits for the class to
+                // hold one, as a final read waits for the head.
+                Verb::Ask(Asking::EveryValue(_, hole)) => {
+                    match self.hole_head(task.space, hole.cell()) {
+                        Some(_) => None,
+                        None => Some(Wait::Fact(self.final_waits(task.space, hole.cell()))),
+                    }
                 }
                 Verb::Ask(Asking::AnyFilled) => match self.filled_waits(id) {
                     Some(waits) => waits
@@ -919,6 +930,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.keep(space, ().id());
             }
             Bottom::Equation { first, second } => self.equation_ended(id, first, second, answer),
+            Bottom::TakenUp => unreachable!("a run taken up ends where its body answers"),
             Bottom::Body(round) => {
                 let place = self.task(id).context.place;
                 self.remove_task(id);
@@ -1056,6 +1068,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             Verb::Open(_, order) => self.open(id, order),
             Verb::Close(answer) => self.close(id, answer),
+            Verb::TakenUp(answer) => self.taken_up_ended(id, answer),
         }
     }
 
@@ -1298,6 +1311,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 };
                 self.stays(id, Reply::Read(Ok(read)));
             }
+            Asking::EveryValue(_, hole) => self.read_every_value(id, hole.cell()),
             Asking::AnyFilled => {
                 self.task_mut(id).watching.clear();
                 self.stays(id, Reply::Done);

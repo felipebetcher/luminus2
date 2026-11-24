@@ -477,6 +477,23 @@ R4 tells which of two holes woke it: each ends two ways, which the search
 expects of them (`Differs`), and their pairs that do not meet are no
 failure.
 
+Every value of a hole's class (`Each`), each taken up as a run of its
+own as it joins, past and future: V1 tells `?a` `next(3)` and `4` beside
+a rule that tells `?b` `List` of every value of `?a`, and `?b` settles at
+`List(next(3))` in every order. V2 tells `?b` `List` of the value `?a`
+leads to, the one told first: it ends two ways (`Differs`), and its
+machines alike that end apart are no failure. V3 and V4: a value joined
+in an attempt is taken up there, and goes with the attempt refused or
+kept. V5: the read made in an attempt waits for the first value, so the
+attempt is not kept before; its copy binds `?b`, made outside, which
+nothing around binds, and the attempt is refused as stuck in every
+order. V6: the same with `?b` told around, so the copies only add to its
+class: kept, `List(next(3))`. `./wide copies` draws programs of the
+family the quick check holds 24 of (`SEED`, `DRAWS`): producers tell
+three holes values among `4`, `next(3)`, `Nat` and `List` and `Pair` of
+them, and a copier tells a fourth hole every value of one of them, or
+`List` of it, beside them or in an attempt.
+
 The values a hole's class holds: at the end of every order, each hole
 Root holds and the values the equations posted there hold equal to the
 one it leads to, compared across the orders (`hole_classes`). The

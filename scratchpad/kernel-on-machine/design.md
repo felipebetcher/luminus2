@@ -1978,6 +1978,77 @@ R4). What is left of it:
     `freezing.rs`, `answer_open`), and the settled walk finds a space
     with a step by trying each stable one (E, the settled step).
 
+16. **A read of every value of a hole's class.** Built.
+    - *Design:* a rule reads a hole's class by being taken up once for
+      each value the class holds, past and future, each as it joins, in
+      no order it can observe; the reader goes on at once. This is
+      LVish's handler (Kuper et al., POPL 2014, §3.1), run for every event
+      at or below the state; their Example 5 shows that a callback run for
+      the first event, or the latest, follows the order. It is what entry
+      10 does for equations: a value meets every value of a class, not the
+      first. What a copy tells for its value is entailed by that value
+      and the rule's constraint, so the tells of all the copies together
+      are one set in every order. For the unifier (B.13) the copy of a
+      told hole's value into another hole becomes one tell for each value
+      of the class; those join the other hole's class, and its settled
+      value picks among them by the language's order, the same in every
+      order.
+    - *It reads no absence, and it acts.* A copy reads a value the class
+      holds, and the class only grows, so it needs no `Absence`. It posts
+      and its copies tell, so it takes `Acting`: only an action's function
+      makes it.
+    - *Where a copy runs, and when the read waits.* The read waits until
+      the class holds a value, as `Final` of the hole waits for its head:
+      until then what it will take up is its space's work, and the space
+      is neither stable nor kept. Then it is posted in its space, as an
+      action is, and goes with that space's layer: kept, to the space
+      around; failed, nowhere. A copy is posted in the outermost space
+      whose view holds the read and the value, so it runs once there and
+      in each space inside, as an action does. The search found both
+      rules: V5 parted between orders while a read posted at once let its
+      space be kept before the first value, whose copy then ran outside
+      the attempt in one order and blocked it inside in the other.
+    - *Machine.v:* the role `Each`; the read is posted as `Handles`, named
+      by its place, its continuation kept; `taken_up`, as every step ends,
+      posts `Took` of each read and each value of its class in the view
+      of each group, the groups outermost first, a task that runs the
+      continuation given the value at the place `run_at` gives `Took`.
+      Its refusal is a conflict (`Untaken`).
+    - *Search:* V1, `?a` told `next(3)` and `4` beside a rule that tells
+      `?b` `List` of every value of `?a`: `?b` settled at
+      `List(next(3))` in every order. V2, the rule that waits on `?a` and
+      tells `?b` `List` of the value `?a` leads to, the one told first:
+      the ending follows the order. V3 and V4, a value joined in an
+      attempt is taken up there and goes with it, or is kept with it. V5
+      and V6, the read made in an attempt. A random family of 24 programs
+      in the quick check (`holes read by every value`): producers tell
+      holes values that convert, a copier reads every value of one and
+      tells another, beside or in an attempt; every order ends alike, the
+      classes of every hole compared. A copier that tells a hole of the class it reads a
+      larger value grows the class without end in some orders, as any
+      rule that tells larger values does; the bound refuses it.
+    - *Rust:* `luminus_rules::every_value(acting, hole, body)`, a bracket
+      as `attempt` is: the engine replies `Read(None)` to the run that
+      read, which goes on, and keeps a copy of its top frame (the frames
+      are `Copy`, as a trial copies them); each copy is resumed with
+      `Read(Some(value))`, runs `body(value)`, and ends at
+      `Verb::TakenUp` with its answer (`reading.rs`). A copy stands at
+      the place of its run under the name of its space, after every run
+      of an action or an equation there; two by the places of their
+      reads, then the language's order of values. A step notes the holes
+      it bound, the equations it posted and the spaces it kept, and reads
+      again only the reads whose class reached one of them; for each, the
+      spaces that may hold more of the class than the space around are
+      the holders of the bindings and equations the class reaches. The
+      audit holds it to Machine.v's sweep after every step of the tests.
+      The corpus holds V1, V3 to V6 and the random family, and the Rust
+      agrees in the engine's order and the drawn ones;
+      `tests/every_value.rs` runs it through `#[waits]`, 201 orders.
+    - *Cost:* a read posted, O(its frame); a step that moves a read, O(the
+      bindings and equations its class reaches, with their holders, and
+      the class in the view of each holder among them); a copy, O(its
+      frame). A step that moves no read costs nothing.
+
 #### B. The unifier's waiting and pruning
 
 Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
@@ -2208,7 +2279,7 @@ posted actions. The search checks every change meanwhile.
 #### The order to build them in
 
 Three sessions, which never touch one semantic file at once:
-1. **The barrier (A):** 5, 9, 10, 11, 12a. Machine.v and
+1. **The barrier (A):** 5, 9, 10, 11, 12a, 16. Machine.v and
    the search first in each, then the Rust and the corpus.
 2. **The unifier (B):** its pruning only of rigid arguments at once; its
    waiting once 9 has landed.

@@ -400,6 +400,14 @@ enum Now {
 
 #[derive(Clone, Copy)]
 enum Waiting {
+    /// A read of every value of a hole's class: `then` with the value in a
+    /// run taken up, `otherwise` with 0 in the run that read (lang.ml
+    /// `QEach`, the refusal 0).
+    Each {
+        then: &'static Program,
+        otherwise: &'static Program,
+        results: Results,
+    },
     /// The holes of a read of whether any is filled, watched up to `at`.
     Watching {
         holes: Array<Cell>,
@@ -465,6 +473,8 @@ enum Reads {
 #[derive(Clone, Copy)]
 enum Work {
     AttemptBody,
+    /// The body of a run taken up at a value of a hole's class.
+    TakenBody,
     PutBody {
         then: &'static Program,
         otherwise: &'static Program,
@@ -599,6 +609,10 @@ impl Coroutine<Reply> for Interpreter<'_> {
                         this.now = Now::Wait(Waiting::Closed);
                         return CoroutineState::Yielded(Verb::Close(answer));
                     }
+                    Some(Work::TakenBody) => {
+                        this.now = Now::Wait(Waiting::Closed);
+                        return CoroutineState::Yielded(Verb::TakenUp(answer));
+                    }
                     Some(Work::PutBody {
                         then,
                         otherwise,
@@ -681,6 +695,22 @@ impl Interpreter<'_> {
                 }
             }
             Waiting::Then { next, results } => Now::Run(next, results),
+            Waiting::Each {
+                then,
+                otherwise,
+                results,
+            } => match reply {
+                Reply::Read(Ok(Some(value))) => {
+                    self.push(Work::TakenBody);
+                    Now::Run(then, results.with(Code::of(value), self.kept))
+                }
+                Reply::Read(Ok(None)) => {
+                    Now::Run(otherwise, results.with(Code::number(0), self.kept))
+                }
+                other => {
+                    unreachable!("a read of every value is answered a value or none: {other:?}")
+                }
+            },
             Waiting::Watching {
                 holes,
                 at,
@@ -858,6 +888,20 @@ impl Interpreter<'_> {
                     Reply::Done,
                 );
             }
+            Program::Ask(QuestionName::Each(named), then, otherwise) => {
+                let hole = value(read, named)
+                    .hole()
+                    .and_then(Cell::hole)
+                    .expect("the search reads every value of a hole");
+                (
+                    Verb::Ask(Asking::EveryValue(Acting::raw(), hole)),
+                    Waiting::Each {
+                        then,
+                        otherwise,
+                        results,
+                    },
+                )
+            }
             Program::Ask(question, then, otherwise) => {
                 let (asking, reads) = match question {
                     QuestionName::Final(fact_name) => {
@@ -884,7 +928,9 @@ impl Interpreter<'_> {
                     QuestionName::Depth => (Asking::Depth, Reads::Count),
                     QuestionName::InForce => (Asking::InForce(0), Reads::CodeOf),
                     QuestionName::ValueAt => (Asking::ValueAt(0), Reads::CodeOf),
-                    QuestionName::AnyFilled(_) => unreachable!("read above"),
+                    QuestionName::AnyFilled(_) | QuestionName::Each(_) => {
+                        unreachable!("read above")
+                    }
                     QuestionName::Settled(named) => (
                         Asking::Settled(
                             Acting::raw(),
@@ -1347,6 +1393,11 @@ pub fn run<'w, W: luminus_rules::Runs + 'w, R: Rules<'w, W>>(
                 block,
                 word("cycle"),
                 cell_tree(machine, *hole),
+                tree(machine, Code::of(*value)),
+            ])),
+            Failure::Untaken { value, .. } => met.push(list(vec![
+                block,
+                word("untaken"),
                 tree(machine, Code::of(*value)),
             ])),
         }

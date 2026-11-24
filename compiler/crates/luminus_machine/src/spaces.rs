@@ -121,6 +121,9 @@ pub enum Failure {
     },
     /// A binding whose value reaches its own hole.
     Cycle(Cell, ValueId),
+    /// A run taken up at a value of a hole's class, refused: the value, and
+    /// the refusal (`reading.rs`).
+    Untaken { value: ValueId, refused: Refusal },
 }
 
 /// Each fact's value in a space, and the order the facts came in, with
