@@ -28,7 +28,7 @@ Definition returning (st : list frame) : task :=
 
 (* [s] reads group [1] by its first copy, which has not failed; the state
    its items hold merges the two copies into one that has. *)
-Theorem sound_ret_needs_names_apart : laws L -> ~ sound_ret L.
+Theorem sound_ret_fails : laws L -> ~ sound_ret L.
 Proof.
   intros Hl H.
   set (t := returning []).
@@ -40,7 +40,7 @@ Qed.
 
 (* Editing group [1] sets both copies to the first: a fact of the second is
    lost. *)
-Theorem grows_ret_needs_names_apart : laws L -> ~ grows_ret L.
+Theorem grows_ret_fails : laws L -> ~ grows_ret L.
 Proof.
   intros Hl H.
   set (t := returning [MainOf [1]]).
@@ -65,7 +65,7 @@ Lemma holes_of_x : value_laws L -> forall n, holes_in L (S n) (of_hole L x) = [x
 Proof. intros Hv n. cbn [holes_in]. now rewrite (proj1 Hv). Qed.
 
 (* The same as for a return: the copy read first has not failed. *)
-Theorem sound_tell_needs_names_apart : laws L -> ~ sound_tell L.
+Theorem sound_tell_fails : laws L -> ~ sound_tell L.
 Proof.
   intros Hl H.
   set (s := State [telling] [plain None [x]; plain (Some Failed) []] [] [] [] [] [] None Running).
@@ -96,7 +96,7 @@ Qed.
 Lemma equate_same n s g b k a : equate L n s g b k false a a = s.
 Proof. destruct n; cbn [equate]; now rewrite same_class_same. Qed.
 
-Theorem grows_tell_needs_names_apart : laws L -> ~ grows_tell L.
+Theorem grows_tell_fails : laws L -> ~ grows_tell L.
 Proof.
   intros Hl H.
   set (e := Equality (Value 0) (Value 1) [] false).
@@ -117,7 +117,7 @@ Qed.
 (* [I] reads group [1] as inside [2], which made [x]; [J] holds that group
    and a second of the same name inside [3], read first, around which
    nothing made [x]. *)
-Theorem rises_tell_needs_names_apart : laws L -> ~ rises_tell L.
+Theorem rises_tell_fails : laws L -> ~ rises_tell L.
 Proof.
   intros Hl H.
   set (I := [IGroup [1] [2] Frame None; IGroup [2] [] Frame None; IMade [2] x; ITask telling]).
@@ -141,7 +141,7 @@ Qed.
 (* [s0] rests: the copy of group [1] read first made no [x], so the tell
    waits. Its items hold the group as one, which made [x], and there the
    tell steps to a task no run from [s0] holds. *)
-Theorem closed_tell_needs_names_apart : laws L -> ~ forall s0, closed_tell L s0.
+Theorem closed_tell_fails : laws L -> ~ forall s0, closed_tell L s0.
 Proof.
   intros Hl H.
   set (s0 := State [telling] [plain None []; plain None [x]] [] [] [] [] [] None Running).
