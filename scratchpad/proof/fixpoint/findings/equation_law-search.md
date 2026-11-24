@@ -20,6 +20,22 @@ by itself, not by its class, so its end depends on which member a
 meeting handed it. Both programs end alike in every order: the tell
 the accepted equation makes meets the same conflict.
 
-**Fix proposed.** The search's `equation` reads a hole through its class
-(a hole whose class holds a value is that value), so it keeps the law it
-is assumed to keep. No engine change: the law is the language's.
+**The language cannot keep the law as worded.** A lawful equation of a
+hole and a value compares the value with the hole's class where the
+class holds one, and tells the hole the value where it holds none:
+telling the two apart reads an absence, which no rule may. Reading the
+hole's head first and waiting where it has none is monotone, but then
+the engine's rule for a class left with a value that waits and no head
+(`meet`: the language's equation meets its least hole and tells it the
+value's head) waits for ever: run so, WT1 and WT2 are refused where they
+answer `Nat` and `Bool`.
+
+**Fix proposed.** The law's first clause speaks of members that are values.
+A hole is a member only where the engine hands it one: the class's least
+hole, where the class held no value (`meet`), and that equation is the
+hole told the value's head. So `equation_law` compares the ends of two
+equations whose members are values of the two classes, and
+`holds_task_here` holds an equation task with a hole member only by a
+task of its group with the same hole member. That changes the contract
+(`Engine.v`, `EngineStatements.v`) and no step; it waits for a
+decision.
