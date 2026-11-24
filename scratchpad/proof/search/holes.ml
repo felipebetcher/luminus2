@@ -1288,6 +1288,30 @@ let task_in t key l = match index_of (fun u -> u == t) 0 l with
   | Some x -> Some x
   | None -> let k = Lazy.force key in index_of (fun u -> task_key u = k) 0 l
 
+(* Layer 2: the premises of `reads_see_the_closure_given`
+   (../necessary/Closure.v), where a read reads: in each view that has
+   not failed, the class of each hole its equalities name, where it met
+   no conflict, holds each head at one number of parts, and the walk
+   down the parts of its values meets no value again. *)
+let closure_premises = tally "reads_see_the_closure_given: one arity, a walk that ends"
+let parts_of_value v = match language.shape_of v with HeadOver (_, ps) -> ps | _ -> []
+let rec holes_below v = match language.shape_of v with
+  | IsHole y -> [ y ] | HeadOver (_, ps) -> List.concat_map holes_below ps | _ -> []
+let one_arity cl =
+  let heads = List.filter_map (fun u -> match language.shape_of u with HeadOver (h, ps) -> Some (h, List.length ps) | _ -> None) cl in
+  List.for_all (fun (h, n) -> List.for_all (fun (k, m) -> k <> h || m = n) heads) heads
+let walk_ends s g v =
+  let finished = Hashtbl.create 16 in
+  let rec go path v =
+    Hashtbl.mem finished v
+    || (not (List.mem v path)
+        && List.for_all (fun u -> List.for_all (go (v :: path)) (parts_of_value u)) (class_of s g v)
+        && (Hashtbl.replace finished v (); true)) in
+  go [] v
+(* `takes_tell_stays` (../necessary/Waits.v): where a tell of a block's
+   fact is taken stays while its group's chain does. *)
+let takes_tell_stays = tally "takes_tell_stays"
+
 (* Layer 3: nothing of a trial's frame outside the trial moves while the
    trial is open. *)
 let frame_untouched = tally "frame_untouched"
@@ -1334,6 +1358,26 @@ let checks_of_a_state s next =
                 | _ -> ())
             next
         end) s.tasks;
+    List.iter (fun h ->
+        let g = h.gid in
+        if not (failed_at s g) then
+          let ys = List.sort_uniq compare (List.concat_map (fun e -> holes_below e.one @ holes_below e.other) (store_at s g)) in
+          List.iter (fun y ->
+              if not (conflicting_in language s g (OnHole y)) then
+                note closure_premises (one_arity (class_of s g (hv y)) && walk_ends s g (hv y)) (fun () ->
+                    Printf.printf "  group %s, hole ?%s, in:\n" (ints g) (hole_text y); show_state s))
+            ys) s.groups;
+    List.iter (fun t ->
+        match t.program with
+        | TellFact (f, _, _) ->
+            let g = t.group_of in
+            if not (failed_at s g) && not (takes_tell language s g f) then
+              List.iter (fun s2 ->
+                  if s2.faulted = None && not (failed_at s2 g) && chain s g = chain s2 g then
+                    note takes_tell_stays (not (takes_tell language s2 g f)) (fun () ->
+                        Printf.printf "  group %s, in:\n" (ints g); show_state s; Printf.printf "  takes the tell after:\n"; show_state s2))
+                next
+        | _ -> ()) s.tasks;
     List.iter (fun h ->
         match h.kind_of_group with
         | Trial _ ->
