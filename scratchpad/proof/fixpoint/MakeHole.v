@@ -12,4 +12,8 @@ Definition closed_make_hole (s0 : state) : Prop := closed L s0 is_make_hole.
 Definition rises_make_hole : Prop := rises L is_make_hole.
 Theorem rises_make_hole_holds : rises_make_hole.
 Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf. taken Hp Hf. Qed.
+Theorem sound_make_hole_holds : sound_make_hole.
+Proof. apply local_of_alike, make_hole_alike. Qed.
+Theorem grows_make_hole_holds : ends_grow L -> grows_make_hole.
+Proof. apply grows_of_kept. intros s i t s' Hwf Ht Hp. now apply make_hole_kept. Qed.
 End MakeHole.

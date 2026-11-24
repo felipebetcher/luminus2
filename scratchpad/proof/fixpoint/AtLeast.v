@@ -12,4 +12,6 @@ Definition closed_at_least (s0 : state) : Prop := closed L s0 is_at_least.
 Definition rises_at_least : Prop := rises L is_at_least.
 Theorem grows_at_least_holds : ends_grow L -> grows_at_least.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now left. Qed.
+Theorem sound_at_least_holds : sound_at_least.
+Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now left. Qed.
 End AtLeast.
