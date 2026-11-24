@@ -55,8 +55,10 @@ pub enum NumberType {
     Part,
     /// A `Rational`: a number there is a fraction.
     Rational,
-    /// A float: a number there is the float of it.
-    Float,
+    /// A float: a number there is the float of it, of the precision of
+    /// double where `double`, of single where not, and of a precision not
+    /// closed where none.
+    Float { double: Option<bool> },
     /// No type of numbers.
     Other,
 }
@@ -163,7 +165,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(Known::Former {
                 table: Some(luminus_terms::Table::Float),
                 ..
-            }) => NumberType::Float,
+            }) if arguments.len() == 1 => NumberType::Float {
+                double: match self.head_constructor_number(arguments[0]).await? {
+                    Some(0) => Some(false),
+                    Some(1) => Some(true),
+                    _ => None,
+                },
+            },
             Some(Known::FixedInteger { sign, width }) if arguments.len() == 2 => {
                 let mut numbers = [None; 2];
                 for position in 0..2 {

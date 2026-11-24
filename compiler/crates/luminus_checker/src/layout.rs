@@ -1790,7 +1790,7 @@ impl Reader<'_, '_> {
 
     /// The number of the constructor `value` is of, read at its weak head.
     #[waits]
-    fn head_constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
+    pub(crate) fn head_constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
         let head = self.weak_head(value).await?;
         self.constructor_number(head.value()).await
     }
