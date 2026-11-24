@@ -1128,7 +1128,7 @@ pub(crate) fn record_binders<'w, 'b>(
     former: Global,
     instance: Instance,
     arguments: ValueList,
-) -> Result<(Closure, Vec<Value>), Refusal> {
+) -> Result<(Option<Closure>, Vec<Value>), Refusal> {
     let world = here.world;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
@@ -1149,14 +1149,15 @@ pub(crate) fn record_binders<'w, 'b>(
 }
 
 /// The binders of a constructor read under `instance`, and the
-/// parameters of its type among `arguments`, which start with them.
+/// parameters of its type among `arguments`, which start with them: those
+/// of its function type, or none, where its type is no function type.
 #[waits]
 pub(crate) fn constructor_binders<'w, 'b, 'a>(
     here: Here<'w, 'b>,
     constructor: Global,
     instance: Instance,
     arguments: &'a [Value],
-) -> Result<(Closure, Vec<Value>), Refusal> {
+) -> Result<(Option<Closure>, Vec<Value>), Refusal> {
     let world = here.world;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
@@ -1177,8 +1178,8 @@ pub(crate) fn constructor_binders<'w, 'b, 'a>(
         .await
         .map_err(refuse)?;
     match world.store.node(declared) {
-        Node::FunctionType { closure, .. } => Ok((closure, parameters.to_vec())),
-        _ => Err(refuse(Wrong::Malformed)),
+        Node::FunctionType { closure, .. } => Ok((Some(closure), parameters.to_vec())),
+        _ => Ok((None, parameters.to_vec())),
     }
 }
 

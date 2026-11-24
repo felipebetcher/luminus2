@@ -181,7 +181,10 @@ pub(crate) fn infer_projection<'w, 'b>(
     let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();
     let whole = evaluated(asked, (asked.context, value), world).await?;
-    let Fielded::Fields(Fields { closure, before }) = fielded(asked, (whole, type_), world).await?
+    let Fielded::Fields(Fields {
+        closure: Some(closure),
+        before,
+    }) = fielded(asked, (whole, type_), world).await?
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -209,20 +212,27 @@ pub(crate) fn infer_projection<'w, 'b>(
 /// first field.
 #[derive(Clone, Copy, Debug)]
 pub struct Fields {
-    closure: Closure,
+    /// None where the constructor has no binder: a record of no field.
+    closure: Option<Closure>,
     before: Array<Value>,
 }
 
 impl Fields {
     /// The name of each field, in order, as its binder writes it.
     pub fn names<'w>(self, world: &'w World<'_>) -> impl Iterator<Item = Option<&'w str>> + 'w {
-        let block = world.source(self.closure.source);
-        let binders = match block.form(self.closure.term) {
-            Form::FunctionType { binders, .. } | Form::TupleType { binders } => binders,
-            _ => unreachable!("the fields of a value are read from binders"),
-        };
-        (self.before.len()..binders.len())
-            .map(move |index| binders.get(index).name.map(|name| block.text(name)))
+        let written = self.closure.map(|closure| {
+            let block = world.source(closure.source);
+            let binders = match block.form(closure.term) {
+                Form::FunctionType { binders, .. } | Form::TupleType { binders } => binders,
+                _ => unreachable!("the fields of a value are read from binders"),
+            };
+            (block, binders)
+        });
+        let count = written.map_or(0, |(_, binders)| binders.len());
+        (self.before.len().min(count)..count).map(move |index| {
+            let (block, binders) = written.expect("a field is read from a binder");
+            binders.get(index).name.map(|name| block.text(name))
+        })
     }
 }
 
@@ -261,6 +271,7 @@ pub fn fielded<'w, 'b>(
     let (global, instance, arguments) = match world.store.node(type_) {
         Node::TupleType(closure) => {
             let before = Array::new();
+            let closure = Some(closure);
             return Ok(Fielded::Fields(Fields { closure, before }));
         }
         Node::Rigid {
@@ -387,7 +398,7 @@ fn whole_binders<'w, 'b>(
     reader: Reader<'w, 'b>,
     head: Value,
     (global, instance, arguments): (Global, Instance, ValueList),
-) -> Result<Option<(Closure, Vec<Value>)>, Refusal> {
+) -> Result<Option<(Option<Closure>, Vec<Value>)>, Refusal> {
     let constructor = reader
         .rigid_parts(head)
         .map(|(constructor, _, _)| constructor);

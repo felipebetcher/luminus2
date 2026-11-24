@@ -1688,9 +1688,12 @@ fn fields_of<'w, 'b>(
             .len()
             == 1 =>
         {
-            let (closure, parameters) = record_binders(here, global, instance, arguments)
-                .await
-                .map(|(closure, parameters)| (closure, here.freeze(&parameters)))?;
+            let (closure, parameters) = record_binders(here, global, instance, arguments).await?;
+            // A constructor of no binder builds a record of no field.
+            let Some(closure) = closure else {
+                return Ok(Some(Vec::new()));
+            };
+            let parameters = here.freeze(&parameters);
             let skip = parameters.len();
             (closure, parameters, skip)
         }

@@ -716,17 +716,19 @@ fn opened<'w, 'b>(
                 source: global.source,
                 member,
             };
-            // A constructor whose type is no function type has no fields.
-            if reader.declared_binders(constructor).await.map_err(refuse)? == Some(0) {
+            let (closure, parameters) = record_binders(here, global, instance, arguments).await?;
+            // A constructor of no binder has no fields.
+            let Some(closure) = closure else {
                 return match names {
                     0 => Ok(here.asked.context),
                     _ => Err(refuse(Wrong::Malformed)),
                 };
-            }
-            let (closure, parameters) = record_binders(here, global, instance, arguments)
-                .await
-                .map(|(closure, parameters)| (closure, here.freeze(&parameters)))?;
-            (closure, parameters, Some((constructor, instance)))
+            };
+            (
+                closure,
+                here.freeze(&parameters),
+                Some((constructor, instance)),
+            )
         }
         _ => return Err(refuse(Wrong::Malformed)),
     };
