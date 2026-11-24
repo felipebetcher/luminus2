@@ -790,6 +790,9 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "X11. block 0 tells its fact 5 = 1 and then 2, a conflict of its try, refused; block 1's try reads ?y settled, not proved, then tells its fact 15 = 1 and then 2: refused",
   [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (retn 0)))));
     (11, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (tell_fact 15 (atom 1) (tell_fact 15 (atom 2) (retn 2)))))))], Refuses;
+  "X12. block 0's try reads ?y settled, not proved; block 1 tells its fact 10 = 3 and leaves beside it: 2",
+  [ (10, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))))], Answers 2;
   ]
 
 (* ------------------------------------------------------------ random programs *)
@@ -1381,6 +1384,32 @@ let heads_parts s =
             Printf.printf "  group %s, in:\n" (ints g); show_state s))
       s.groups
 
+(* What a barrier's decision reads, kept by a step beside it
+   (`reads_kept`, ../necessary/Barrier.v): everything inside the barrier's
+   frame, each with its chain; the groups around the frame; and Root but
+   the facts of a block that left by the step. *)
+let beside_keeps_reads = tally "beside_keeps_reads"
+let reads_kept s s2 g =
+  let home = frame_of s g in
+  let inside st x = within st x home in
+  let same f l l2 = ms (List.filter (fun e -> inside s2 (f e)) l2) = ms (List.filter (fun e -> inside s (f e)) l) in
+  let root = match find_group s [], find_group s2 [] with
+    | Some h, Some h2 ->
+        ms { h2 with facts = h.facts } = ms h
+        && List.for_all (fun f -> gone s (language.owner f) <> gone s2 (language.owner f)
+                                  || ms (List.assoc_opt f h.facts) = ms (List.assoc_opt f h2.facts))
+             (List.map fst h.facts @ List.map fst h2.facts)
+    | _ -> false in
+  same (fun t -> t.group_of) s.tasks s2.tasks
+  && same (fun h -> h.gid) s.groups s2.groups
+  && same fst s.choices s2.choices
+  && same (fun ((a, _), _) -> a) s.awaiting s2.awaiting
+  && same (fun (Aside (n, _)) -> n) s.aside s2.aside
+  && List.for_all (fun h -> not (inside s h.gid) || chain s2 h.gid = chain s h.gid) s.groups
+  && List.for_all (fun y -> y = [] || ms (find_group s2 y) = ms (find_group s y)) (chain s home)
+  && root && s2.mode_of = s.mode_of
+  && List.for_all (fun (b, _) -> gone s2 b) s.verdicts
+
 (* A group's decision against every other step of [s]: still ready, and
    the same inside the group. *)
 let decisions_stay settled_stays own_settled_stays decision_stays s next =
@@ -1397,6 +1426,9 @@ let decisions_stay settled_stays own_settled_stays decision_stays s next =
                   | None -> note (if own_step language s g = None then settled_stays else own_settled_stays) false (fun () ->
                         Printf.printf "  group %s, ready in:\n" (ints g); show_state s; Printf.printf "  not after:\n"; show_state s2)
                   | Some d2 ->
+                      if own_step language s g = None then
+                        note beside_keeps_reads (reads_kept s s2 g) (fun () ->
+                            Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s; Printf.printf "  beside it:\n"; show_state s2);
                       note (if own_step language s g = None then settled_stays else own_settled_stays) true (fun () -> ());
                       note decision_stays (inside_key mine g = inside_key (step_ends language d2) g) (fun () ->
                           Printf.printf "  group %s decides in:\n" (ints g); show_state s; Printf.printf "  otherwise after:\n"; show_state s2;
