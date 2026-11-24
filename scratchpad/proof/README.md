@@ -147,7 +147,7 @@ runs, and named where a theorem uses it.
 | `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
 | `frozen_stays` | easy: `fault_now` checks every freeze | what a barrier froze is what every order holds | the seven programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
-| `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove, in the lemmas below |
+| `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | **false** as stated (`propagation_ends_alike_fails`, fixpoint/lemmas/AssemblyCounterexamples.v): `alike` reads a fact's sources as a set, and a tell that does not raise the value leaves the first teller's sources, so two actions telling one value from two places end apart |
 
 **Layer 1: the end of propagation as a least fixed point.** As LVars and
 Datalog are proved: the end of propagation is the least fixed point of
@@ -185,10 +185,10 @@ how soundness, completeness and the frontier give the end.
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `local`, the rule `by_step` | **proved**: induction on the run |
-| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow` | moderate: `covered` carried along a run |
-| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | **proved** where it can be decided whether a task is in a list (`completeness_from_closed_deciding_tasks`): induction on `derivable` |
+| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow` | `start_kept` is **false** at a reached, well-formed state at rest (`start_kept_fails`): a fact told in a round is an item, but `held` leaves out a round's layers for a fact made outside it, so the state does not cover it; carried along a run it needs `wf_steps`, `covered_transitive` and quiet states besides |
+| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | **proved** where it can be decided whether a task is in a list (`completeness_from_closed_deciding_tasks`): induction on `derivable`; `completeness` itself is **false** at the state of `start_kept_fails` (`completeness_fails`) |
 | `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
-| `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks as multisets, equation tasks by their classes) |
+| `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks as multisets, equation tasks by their classes); with soundness, completeness and the frontier it cannot hold at the start of `propagation_ends_alike_fails` (`alike_from_the_fixed_point_fails_here`): `covered` reads a fact by its value, `alike` by its sources too |
 | `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest`, `wf_reached` | **proved** (fixpoint/lemmas/Assembly.v) |
 | `wf_start`, `wf_steps`, `wf_reached` | Information.v | `well_formed` (Engine.v) | `wf_start` easy; `wf_steps` large: every step keeps names apart, ends empty where nothing ended, the groups a task would open fresh, Root free of a cycle and every refuted group failed (`holes.sh` checks `well_formed` on every state); `wf_reached` easy from the two |
 | `run_covers` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive` | moderate |
@@ -219,7 +219,8 @@ the closure alone (`covered`).
 
 A run that rests where a class holds two heads is left out
 (`one_head_each`): a read by head waits there, and `TwoHeads` waits for an
-equation of the class still running, which may yet refuse.
+equation of the class still running, which may yet refuse. That case is
+layer 2's (`two_heads_end_alike`).
 
 The contract is frozen at the tag `engine-model-contract`: `Engine.v`,
 `EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
@@ -245,6 +246,7 @@ their own, keeps its name.
 | `reads_see_the_closure` | easy: `canonical` and `least_by` read a list only as a set | what a read sees is the closure's | every program ends with one state | prove |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
+| `two_heads_end_alike` (fixpoint/lemmas/Assembly.v) | moderate once the fixed point holds: two heads are a fact of the closure, the same both ways; the barrier refuses what is stuck, which reads the groups alone | the case `propagation_ends_alike` leaves out: two heads at rest are met in every order and end in the same refusal | the programs of `holes.sh` that rest with two heads | prove, as the step of `every_order_ends_alike`'s induction at a rest with two heads |
 
 **Layer 3: trials.**
 
