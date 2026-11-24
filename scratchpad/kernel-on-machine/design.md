@@ -1837,12 +1837,24 @@ mechanism of 8.4, `forms/joins.rs`).
     writes it as `{ f: function (x: T) -> motive(x) = function (x: T) {
     match x {..} }; f(value) }` (`luminus_kernel`, `writer/quote.rs`,
     `match_over_variable`).
+  - **Loops the core now refuses where today stands**, each a finding:
+    `tests/loops/written_fuel.lus`, `walk_list`, a written fuel, refused
+    with a mismatch inside the turn, at the fuel's binding; and a number
+    in a loop's turn whose type nothing decides before the body waits on
+    it (`after_a_jump.lus`, `written`; `in_an_expression.lus`), which
+    looks like the machine's rule of choosing again (a default whose hole
+    the body's own check waits on).
   - **Unification grows without bound** on a type with calls nested in it
     (`tests/elaboration/leaving_a_scope.lus`, `nested`): a parameter of type
     `function (y: Natural) -> Same(Next(Next(Next(Next(y)))))` passed where
     `function (y: Natural) -> T` is asked takes more than 1 GB, with no
     join point; three `Next` take 9000 steps, two 2200. A function inside a
-    body lets `nested` reach it, so the program is stopped.
+    body lets `nested` reach it, so the program is stopped. `rename` renames
+    a call as it stands, its arguments first; where a variable escapes it
+    opens the call and renames the opened value, whose arguments are the
+    same values, renamed again: each level of `Next` doubles the walk. The
+    renaming of a value is a function of the value, how deep it stands and
+    the inversion, so it is done once for each within one walk.
 
 ### Nothing reads what is not known yet
 
