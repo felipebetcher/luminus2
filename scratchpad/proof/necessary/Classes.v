@@ -1139,5 +1139,169 @@ Proof.
       assert (Ep : owed_pair g x y = []) by (unfold owed_pair; now rewrite Txy).
       rewrite Ep, app_nil_r in M. exact M.
 Qed.
+
+Lemma meet_step m : meet_one_ok m -> meet_ok (S m).
+Proof.
+  intros HO s g by_ c1 c2 Qv Qp F Hg H1 H2 I Fu M. cbn [meet].
+  assert (A1 : after s (match canonical L (values_in L c1), canonical L (values_in L c2) with
+                        | Some x, Some y => meet_one L m s g by_ x y | _, _ => s end) Qv Qp).
+  { rewrite owed_meeting_pair in M.
+    destruct (canonical L (values_in L c1)) as [x|] eqn:Cx, (canonical L (values_in L c2)) as [y|] eqn:Cy;
+      try (apply after_refl; [exact F|rewrite app_nil_r in M; exact M]).
+    apply HO; try assumption; [| |lia].
+    - apply H1. apply canonical_in in Cx. now apply values_in_iff in Cx.
+    - apply H2. apply canonical_in in Cy. now apply values_in_iff in Cy. }
+  revert A1. generalize (match canonical L (values_in L c1), canonical L (values_in L c2) with
+                         | Some x, Some y => meet_one L m s g by_ x y | _, _ => s end). intros s1 A1.
+  apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+  repeat match goal with |- context [match ?z with _ => _ end] => destruct z eqn:? end;
+    try (apply after_refl; assumption).
+  apply equation_task_after; [exact F1| |exact M1].
+  match goal with H : least_by _ (filter _ (c1 ++ c2)) = Some ?x |- taken_apart L ?x _ = None =>
+    apply least_by_in, filter_In in H as [_ Sx]; unfold taken_apart; destruct (shape_of L x); try discriminate; reflexivity end.
+Qed.
+
+(* The condition on which `equate` meets the two classes in a group inside. *)
+Definition inner_cond (s s1 : state) g (a b : value) (h : group) : bool :=
+  strictly s1 (gid h) g && negb (same_class s (gid h) a b) && negb (absorbed_by s a b (gid h))
+  && (holds_more L s (gid h) (class_of s g a) a || holds_more L s (gid h) (class_of s g b) b).
+
+Lemma owed_inside_cond s s1 g a b h : owed_inside s s1 g a b h =
+  if inner_cond s s1 g a b h then owed_meeting (gid h) (class_of s (gid h) a) (class_of s (gid h) b) else [].
+Proof. reflexivity. Qed.
+
+(* The meetings in the groups inside, one by one. *)
+Lemma inner_fold m (HM : meet_ok m) s s1 g a b (Fn : state -> group -> state) Qv Qp l :
+  incl Qp Qv -> store_in s -> In a U -> In b U ->
+  (forall s' h, In h l -> inner_cond s s1 g a b h = false -> Fn s' h = s') ->
+  (forall s' h, In h l -> inner_cond s s1 g a b h = true ->
+     exists by_, Fn s' h = meet L m s' (gid h) by_ (class_of s (gid h) a) (class_of s (gid h) b)) ->
+  (forall h, In h l -> In (gid h) (map gid (groups s1))) ->
+  (forall h, In h l -> inner_cond s s1 g a b h = true -> 3 * classes_left s1 + 3 <= m) ->
+  forall s', fit s' -> map gid (groups s') = map gid (groups s1) -> classes_left s' <= classes_left s1 ->
+  met2 s' (Qv ++ flat_map (owed_inside s s1 g a b) l) Qp -> after s' (fold_left Fn l s') Qv Qp.
+Proof.
+  intros I S Ha Hb Hf Ht Hl Hu. induction l as [|h l IH]; intros s' F Gs Cs M; cbn [fold_left].
+  - cbn in M. rewrite app_nil_r in M. now apply after_refl.
+  - cbn [flat_map] in M.
+    assert (A1 : after s' (Fn s' h) (Qv ++ flat_map (owed_inside s s1 g a b) l) Qp).
+    { rewrite owed_inside_cond in M. destruct (inner_cond s s1 g a b h) eqn:C.
+      - destruct (Ht s' h (or_introl eq_refl) C) as (by_ & ->).
+        apply HM; [exact F|rewrite Gs; apply Hl; now left| | |intros z Hz; apply in_or_app; left; now apply I| |].
+        + intros u Hu'. exact (class_in_U s _ a u S Ha Hu').
+        + intros u Hu'. exact (class_in_U s _ b u S Hb Hu').
+        + pose proof (Hu h (or_introl eq_refl) C). lia.
+        + refine (met2_incl _ _ _ _ _ _ (incl_refl _) M). intros z Hz.
+          rewrite !in_app_iff in *. tauto.
+      - rewrite (Hf s' h (or_introl eq_refl) C). apply after_refl; [exact F|exact M]. }
+    apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+    apply IH; [intros; apply Hf; [now right|assumption]|intros; apply Ht; [now right|assumption]|intros; apply Hl; now right
+              |intros h0 Hh0 C0; exact (Hu h0 (or_intror Hh0) C0)|exact F1|rewrite (gids_grown _ _ _ (proj1 G1)); exact Gs|lia|exact M1].
+Qed.
+
+Lemma no_inner s s1 g a b h : nested s -> (forall k, chain s1 k = chain s k) -> same_class s g a b = true ->
+  inner_cond s s1 g a b h = false.
+Proof.
+  intros N C Sab. unfold inner_cond, strictly, within.
+  destruct (existsb (same_path g) (chain s1 (gid h))) eqn:W; [|reflexivity].
+  apply existsb_exists in W as (x & Hx & Ex). apply same_path_eq in Ex; subst x. rewrite C in Hx.
+  rewrite (same_class_nested s (gid h) g a b N Hx Sab). cbn. destruct (negb (same_path (gid h) g)); reflexivity.
+Qed.
+
+Lemma flat_map_nil {X Y} (f : X -> list Y) l : (forall x, In x l -> f x = []) -> flat_map f l = [].
+Proof. induction l as [|x l IH]; intros H; cbn; [reflexivity|]. rewrite (H x (or_introl eq_refl)), IH; [reflexivity|]. intros; apply H; now right. Qed.
+
+Lemma added_after s g a b f br Q' Qp : fit s -> In a U -> In b U -> met2 (add_equation s g (Equality a b f br)) Q' Qp ->
+  after s (add_equation s g (Equality a b f br)) Q' Qp.
+Proof.
+  intros (D & N & S) Ha Hb M. pose proof (add_grown s g (Equality a b f br) D) as G.
+  split; [exact G|split; [|split; [exact (classes_left_grown _ _ _ (proj1 G))|exact M]]].
+  split; [exact (names_apart_grown _ _ _ (proj1 G) D)|split; [exact (nested_grown _ _ _ (proj1 G) N)|now apply store_in_add]].
+Qed.
+
+(* A tell of two values one class holds already, by rule: added, and no
+   meeting. *)
+Lemma added_idle s g a b f br Qv Qp : fit s -> In g (map gid (groups s)) -> In a U -> In b U -> same_class s g a b = true ->
+  met2 s ((g, a, b) :: Qv) ((g, a, b) :: Qp) -> after s (add_equation s g (Equality a b f br)) Qv Qp.
+Proof.
+  intros F Hg Ha Hb Sab M. apply added_after; [exact F|exact Ha|exact Hb|].
+  pose proof (tell_owes s g a b f br Qv Qp (proj1 F) (proj1 (proj2 F)) Hg M) as T.
+  assert (E1 : owed_at_tell s g a b = []) by (unfold owed_at_tell; now rewrite Sab).
+  assert (E2 : flat_map (owed_inside s (add_equation s g (Equality a b f br)) g a b) (groups (add_equation s g (Equality a b f br))) = []).
+  { apply flat_map_nil. intros h _. rewrite owed_inside_cond, no_inner; [reflexivity|exact (proj1 (proj2 F))| |exact Sab].
+    exact (chain_grown _ _ _ (proj1 (add_grown s g _ (proj1 F)))). }
+  rewrite E1, E2, !app_nil_r in T. exact T.
+Qed.
+
+Lemma joins_after_add s g a b f br : In g (map gid (groups s)) -> same_class (add_equation s g (Equality a b f br)) g a b = true.
+Proof.
+  intros Hg. apply (added_joins s g (Equality a b f br)). apply in_map_iff in Hg as (h & E & Hh).
+  intros F. unfold find_group in F. apply (find_none _ _ F) in Hh. rewrite E, same_path_refl in Hh. discriminate.
+Qed.
+
+Lemma equate_step m : meet_ok m -> equate_ok (S m).
+Proof.
+  intros HM s g by0 kept br a b Qv Qp F Hg Ha Hb I Fu M. cbn [equate].
+  destruct (same_class s g a b && negb br) eqn:E1.
+  - apply andb_prop in E1 as [Sab _]. destruct (mode_of s).
+    + apply after_refl; [exact F|]. apply (met2_discharge s [(g, a, b)]); [exact (proj1 (proj2 F))| |exact M].
+      intros j a' b' [E|[]]. injection E as <- <- <-. exact Sab.
+    + now apply added_idle.
+  - pose proof (tell_owes s g a b (told_from (meeting L s g by0 a b)) br Qv Qp (proj1 F) (proj1 (proj2 F)) Hg M) as T.
+    set (s1 := add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) br)) in *.
+    assert (Ch : forall k, chain s1 k = chain s k) by exact (chain_grown _ _ _ (proj1 (add_grown s g _ (proj1 F)))).
+    assert (A1 : after s s1 (Qv ++ owed_at_tell s g a b ++ flat_map (owed_inside s s1 g a b) (groups s1)) Qp)
+      by (apply added_after; assumption).
+    assert (Gs1 : map gid (groups s1) = map gid (groups s)) by exact (after_gids _ _ _ _ A1).
+    apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+    set (Mf := flat_map (owed_inside s s1 g a b) (groups s1)) in *.
+    assert (Inner : forall s2, after s1 s2 (Qv ++ Mf) Qp ->
+              (forall h, In h (groups s1) -> inner_cond s s1 g a b h = true -> 3 * classes_left s1 + 3 <= m) ->
+              after s1 (fold_left (fun s' h =>
+                   if strictly s1 (gid h) g && negb (same_class s (gid h) a b) && negb (absorbed_by s a b (gid h))
+                      && (holds_more L s (gid h) (class_of s g a) a || holds_more L s (gid h) (class_of s g b) b) then
+                     meet L m s' (gid h)
+                       (match match kept with
+                              | Some c => find (fun x => is_opened x && made_inside L s1 c (OnHole x) && made_inside L s1 (gid h) (OnHole x)
+                                                         && negb (within s1 (gid h) c)) (holes_of L [a; b])
+                              | None => None end with
+                        | Some x => Teller (told_from (meeting L s g by0 a b)) (Some x)
+                        | None => meeting L s g by0 a b end)
+                       (class_of s (gid h) a) (class_of s (gid h) b)
+                   else s') (groups s1) s2) Qv Qp).
+    { intros s2 A2 Fh. apply (after_trans _ _ _ _ _ _ _ A2). destruct A2 as (G2 & F2 & C2 & M2).
+      apply (inner_fold m HM s s1 g a b); try assumption.
+      - exact (proj2 (proj2 F)).
+      - intros s' h _ C. unfold inner_cond in C. now rewrite C.
+      - intros s' h _ C. unfold inner_cond in C. rewrite C. eexists; reflexivity.
+      - intros h Hh. now apply in_map.
+      - exact (gids_grown _ _ _ (proj1 G2)). }
+    destruct (same_class s g a b) eqn:Sab.
+    + apply Inner; [|intros h _ C; rewrite no_inner in C; [discriminate|exact (proj1 (proj2 F))|exact Ch|exact Sab]].
+      apply after_refl; [exact F1|]. refine (met2_incl _ _ _ _ _ _ (incl_refl _) M1). intros z Hz.
+      unfold owed_at_tell in Hz. rewrite Sab in Hz. exact Hz.
+    + assert (Drop : classes_left s1 < classes_left s)
+        by (apply (classes_left_drop _ s s1 g a b (proj1 G1) Hg Ha Hb Sab); apply joins_after_add, Hg).
+      apply Inner; [|intros; lia]. cbn [orb].
+      change (marked_as s g is_unequal (OfValue a) || marked_as s g is_unequal (OfValue b)) with (absorbed_by s a b g).
+      destruct (absorbed_by s a b g) eqn:Ab.
+      * apply after_refl; [exact F1|]. unfold owed_at_tell in M1. rewrite Sab, Ab in M1. exact M1.
+      * apply HM; try assumption.
+        -- rewrite Gs1; exact Hg.
+        -- intros u Hu. exact (class_in_U s _ a u (proj2 (proj2 F)) Ha Hu).
+        -- intros u Hu. exact (class_in_U s _ b u (proj2 (proj2 F)) Hb Hu).
+        -- intros z Hz. apply in_or_app. left. now apply I.
+        -- lia.
+        -- unfold owed_at_tell in M1. rewrite Sab, Ab in M1. cbn [orb] in M1.
+           refine (met2_incl _ _ _ _ _ _ (incl_refl _) M1). intros z Hz.
+           rewrite !in_app_iff in *. tauto.
+Qed.
+
+Lemma meets_all n : equate_ok n /\ meet_ok n /\ meet_one_ok n.
+Proof.
+  induction n as [|m (HE & HM & HO)].
+  - unfold equate_ok, meet_ok, meet_one_ok. split; [|split]; intros; lia.
+  - split; [exact (equate_step m HM)|split; [exact (meet_step m HO)|exact (meet_one_step m HE)]].
+Qed.
 End Reach.
 End Classes.
