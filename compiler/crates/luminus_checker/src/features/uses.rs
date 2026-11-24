@@ -174,22 +174,22 @@ pub enum Times {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Count {
     times: Times,
-    first: Term,
-    second: Option<Term>,
+    first: Site,
+    second: Option<Site>,
     /// Where it flowed into a binder held `free`.
-    copied: Option<Term>,
+    copied: Option<Site>,
     /// Where it stood where a value of the program runs.
-    runs: Option<Term>,
+    runs: Option<Site>,
     /// Where it stood where a value must exist.
-    valued: Option<Term>,
+    valued: Option<Site>,
     /// Where it was taken other than at the binder of a `Frame` of the
     /// end of a cell: a value that holds a mark may be taken nowhere
     /// else (LUS4031).
-    misplaced: Option<Term>,
+    misplaced: Option<Site>,
 }
 
 impl Count {
-    fn once(site: Term) -> Count {
+    fn once(site: Site) -> Count {
         Count {
             times: Times::One,
             first: site,
@@ -247,11 +247,71 @@ impl Count {
     }
 }
 
+/// Where a use is written: a term a rule read, or the node of the source
+/// a hole the core wrote stands for. The count of such a hole places each
+/// site of the term written there at its node (`World::placed_uses`), so
+/// a fault the count finds later, around it, names the node of the use.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Site {
+    Term(Term),
+    Node(luminus_terms::SourcePlace),
+}
+
+impl Site {
+    fn placed(self, place: luminus_terms::SourcePlace) -> Site {
+        match self {
+            Site::Term(_) => Site::Node(place),
+            Site::Node(_) => self,
+        }
+    }
+}
+
+impl World<'_> {
+    /// The fault `wrong` at `site`, in the member `asked` reads.
+    pub(crate) fn site_fault(&self, asked: Asked, site: Site, wrong: Wrong) -> Refusal {
+        match site {
+            Site::Term(term) => self.fault(Asked { term, ..asked }, wrong),
+            Site::Node(place) => self.node_fault(asked.member, place, wrong),
+        }
+    }
+
+    /// What `uses` says, each site not placed at a node placed at
+    /// `place`: the count of a hole that stands for that node. O(the
+    /// counts and flows of `uses`).
+    pub fn placed_uses(&self, uses: Uses, place: luminus_terms::SourcePlace) -> Uses {
+        let Some(node) = self.uses_node(uses) else {
+            return uses;
+        };
+        let at = |site: Option<Site>| site.map(|site| site.placed(place));
+        let counts = node.counts.iter().map(|&(path, count)| {
+            let count = Count {
+                first: count.first.placed(place),
+                second: at(count.second),
+                copied: at(count.copied),
+                runs: at(count.runs),
+                valued: at(count.valued),
+                misplaced: at(count.misplaced),
+                ..count
+            };
+            (path, count)
+        });
+        let flows = node.flows.iter().map(|&flow| Flow {
+            site: flow.site.placed(place),
+            ..flow
+        });
+        Uses(Some(self.uses.intern(UsesNode {
+            counts: counts.collect(),
+            flows: flows.collect(),
+            diverges: node.diverges,
+        })))
+    }
+}
+
 /// What flows out of a term.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Flow {
     what: Flowing,
-    site: Term,
+    site: Site,
     /// How the value built around it holds it, where it is a field of
     /// one, which field, and whether that value is a tuple.
     slot: Option<Hold>,
@@ -383,7 +443,7 @@ impl Uses {
     /// Each variable a term used or whose value flows out of it, by its
     /// level, with where it was first written: what a part the checker
     /// computes mentions (`constants.rs`).
-    pub(crate) fn variables(self, world: &World<'_>) -> Vec<(u32, Term)> {
+    pub(crate) fn variables(self, world: &World<'_>) -> Vec<(u32, Site)> {
         let Some(node) = world.uses_node(self) else {
             return Vec::new();
         };
@@ -468,7 +528,7 @@ impl World<'_> {
     pub(crate) fn variable_uses(&self, level: u32, site: Term) -> Uses {
         self.flowing(Flow {
             what: Flowing::Path(self.use_path(level, &[])),
-            site,
+            site: Site::Term(site),
             slot: None,
             field: 0,
             tuple: false,
@@ -479,7 +539,7 @@ impl World<'_> {
     pub(crate) fn erased_function_uses(&self, site: Term) -> Uses {
         self.flowing(Flow {
             what: Flowing::ErasedFunction,
-            site,
+            site: Site::Term(site),
             slot: None,
             field: 0,
             tuple: false,
@@ -490,7 +550,7 @@ impl World<'_> {
     pub(crate) fn looks_at_nothing(&self, site: Term) -> Uses {
         self.flowing(Flow {
             what: Flowing::LooksAtNothing,
-            site,
+            site: Site::Term(site),
             slot: None,
             field: 0,
             tuple: false,
@@ -665,13 +725,7 @@ impl Counting {
                     self.counts = self.counts.insert(path, count, world);
                 }
                 Flowing::ErasedFunction if count.valued.is_some() => {
-                    return Err(world.fault(
-                        Asked {
-                            term: site,
-                            ..here.asked
-                        },
-                        Wrong::ErasedRuns,
-                    ));
+                    return Err(world.site_fault(here.asked, site, Wrong::ErasedRuns));
                 }
                 Flowing::ErasedFunction => {}
                 Flowing::Closed { path, hold } => {
@@ -682,11 +736,9 @@ impl Counting {
                         _ => None,
                     };
                     if let Some(usage) = usage {
-                        return Err(world.fault(
-                            Asked {
-                                term: site,
-                                ..here.asked
-                            },
+                        return Err(world.site_fault(
+                            here.asked,
+                            site,
                             Wrong::Usage {
                                 usage,
                                 path,
@@ -698,13 +750,7 @@ impl Counting {
                 // Something keeps the value of a `match` that has
                 // nothing to look at.
                 Flowing::LooksAtNothing => {
-                    return Err(world.fault(
-                        Asked {
-                            term: site,
-                            ..here.asked
-                        },
-                        Wrong::NothingToLookAt,
-                    ));
+                    return Err(world.site_fault(here.asked, site, Wrong::NothingToLookAt));
                 }
             }
         }
@@ -759,13 +805,7 @@ impl Counting {
                     ..flow
                 }),
                 (_, Some(slot)) if flow.field != field && slot.once() => {
-                    return Err(world.fault(
-                        Asked {
-                            term: flow.site,
-                            ..here.asked
-                        },
-                        Wrong::PartLeft,
-                    ));
+                    return Err(world.site_fault(here.asked, flow.site, Wrong::PartLeft));
                 }
                 (_, Some(slot)) => {
                     let unslotted = Flow {
@@ -1832,12 +1872,10 @@ pub(crate) fn close<'w, 'b>(
         )
         .in_run(region().await);
         let variable = world.store.variable(binder.level);
-        let fault = move |usage, fields: &[u32], site: Term, other: Option<Term>| {
-            world.fault(
-                Asked {
-                    term: site,
-                    ..asked
-                },
+        let fault = move |usage, fields: &[u32], site: Site, other: Option<Site>| {
+            world.site_fault(
+                asked,
+                site,
                 Wrong::Usage {
                     usage,
                     path: world.use_path(binder.level, fields),
@@ -1884,11 +1922,9 @@ pub(crate) fn close<'w, 'b>(
             if let (true, Some(site)) = (hold.once(), count.misplaced)
                 && holds_mark(inside.asked, (type_, binder.context), world).await?
             {
-                return Err(world.fault(
-                    Asked {
-                        term: site,
-                        ..asked
-                    },
+                return Err(world.site_fault(
+                    asked,
+                    site,
                     Wrong::FrameMarkOutOfPlace {
                         path: world.use_path(binder.level, fields),
                     },
@@ -1960,7 +1996,12 @@ pub(crate) fn close<'w, 'b>(
             });
             if !below {
                 if hold.once() {
-                    return Err(fault(Usage::NeverUsed, fields, binder.site, None));
+                    return Err(fault(
+                        Usage::NeverUsed,
+                        fields,
+                        Site::Term(binder.site),
+                        None,
+                    ));
                 }
                 continue;
             }
@@ -2017,13 +2058,7 @@ pub(crate) fn captures<'w, 'b>(
             false => hold != Hold::Ghost,
         };
         if refused {
-            return Err(world.fault(
-                Asked {
-                    term: site,
-                    ..asked
-                },
-                Wrong::Captured { path, join },
-            ));
+            return Err(world.site_fault(asked, site, Wrong::Captured { path, join }));
         }
     }
     Ok(())
@@ -2050,7 +2085,7 @@ fn around<'w, 'b>(
     asked: Asked,
     counting: Counting,
     world: &'w World<'b>,
-) -> Result<Vec<(Path, Term, Hold)>, Refusal> {
+) -> Result<Vec<(Path, Site, Hold)>, Refusal> {
     let depth = world.depth(asked.context);
     let mut seen: Array<u32> = Array::new();
     let mut around = Array::new();
@@ -2101,11 +2136,9 @@ pub(crate) fn objective_captures<'w, 'b>(
             continue;
         };
         if !judged(asked, (Judgment::Capturable, type_), world).await? {
-            return Err(world.fault(
-                Asked {
-                    term: site,
-                    ..asked
-                },
+            return Err(world.site_fault(
+                asked,
+                Site::Term(site),
                 Wrong::CapturedFact {
                     path: world.use_path(level, &[]),
                 },

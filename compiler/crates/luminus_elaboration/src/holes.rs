@@ -44,7 +44,9 @@
 //! - **The count of a hole** (`Count` of its mention) is asked where the
 //!   hole stands, once its typing holds. A hole that stands for a node is
 //!   counted through the term written there, at the same standing, and a
-//!   refusal is placed at the node. What the source leaves out is refused
+//!   refusal is placed at the node, as is each use the count answers that
+//!   no hole inside it placed: a fault found around it, as a path used
+//!   twice where its scope closes, names the node of the use. What the source leaves out is refused
 //!   where it is held at a class that runs, as the checker holds a value
 //!   of its type where it stands (`held_at`): a written binder that runs
 //!   is never left out, nor is a value of the program written `_`
@@ -697,7 +699,8 @@ fn hole_read<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Read, R
 
 /// What the count of uses asks of a term that is a hole (`Count`): of a
 /// hole that stands for a node, the count of the term written there, at
-/// the same standing, whose fault is placed at the node; any other hole
+/// the same standing, whose fault is placed at the node, and each use in
+/// it placed there too, for a fault the count finds around it; any other hole
 /// uses nothing, and what the source leaves out is held where nothing
 /// runs (`left_out_held`).
 #[waits]
@@ -727,9 +730,10 @@ pub(crate) fn count_hole<'w, 'b>(
     };
     let written = written_question((asked, read), (cell, entry, type_), world).await?;
     // The hole's typing answered what the term written there answers.
-    ask(checker.count(written, typed, standing))
+    let uses = ask(checker.count(written, typed, standing))
         .await
-        .map_err(|refused| checker.placed_at_node(refused, place))
+        .map_err(|refused| checker.placed_at_node(refused, place))?;
+    Ok(checker.placed_uses(uses, place))
 }
 
 /// The question of the term written for the hole `cell`, of the type

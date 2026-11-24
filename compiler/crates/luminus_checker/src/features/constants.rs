@@ -136,13 +136,7 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
         )
         .await?;
         if hold != Hold::Ghost {
-            return Err(world.fault(
-                Asked {
-                    term: site,
-                    ..asked
-                },
-                Wrong::NotClosed,
-            ));
+            return Err(world.site_fault(asked, site, Wrong::NotClosed));
         }
     }
     Ok(())

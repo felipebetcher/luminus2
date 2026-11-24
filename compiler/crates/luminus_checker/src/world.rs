@@ -1335,7 +1335,7 @@ pub enum Wrong {
     Usage {
         usage: Usage,
         path: Path,
-        other: Option<Term>,
+        other: Option<crate::features::uses::Site>,
     },
     /// A function that runs, written inside another, uses a variable of
     /// the program around it; or the function of a join point one used
