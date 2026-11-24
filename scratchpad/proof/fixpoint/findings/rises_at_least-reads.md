@@ -1,7 +1,9 @@
 # The reads' `rises` ask that nothing on the less's chain has failed in the more
 
-**Statement.** `rises_at_least` (fixpoint/AtLeast.v); `rises_final_value`
-(FinalValue.v) and `rises_bound` (Bound.v) by the same pair.
+**Statement.** `rises_at_least` (fixpoint/AtLeast.v); by the same pair,
+`rises_final_value` (FinalValue.v), `rises_bound` (Bound.v),
+`rises_head_of` (HeadOf.v) and `rises_tell_fact` (TellFact.v): each reads
+its group's view through the layers of the chain.
 
 **Counterexample.** `rises_at_least_fails`
 (fixpoint/lemmas/ReadsCounterexamples.v): for every language that keeps
@@ -22,13 +24,12 @@ reaches such a pair: a group's parent never moves in propagation.
 failed in the more (`chain_unfailed`, Reads.v). The search checks it on
 the pairs `rises` runs on (`chain_unfailed_checks`, search/Checks.v): it
 holds on all 122,671 where `rises`'s premises hold. With it,
-`rises_at_least_given_holds`, `rises_final_value_given_holds` and
-`rises_bound_given_holds` prove the three (`rises_given`, Reads.v), and
-`chains_rise_holds` proves the chain of the less on the chain of the
-more.
+`rises_at_least_given_holds`, `rises_final_value_given_holds`,
+`rises_bound_given_holds`, `rises_head_of_given_holds` and
+`rises_tell_fact_given_holds` prove the five (`rises_given`, Reads.v):
+the less's chain of the task's group is the more's, each group on it of
+the same kind (`chains_same`, `kinds_same`).
 
 **Fix proposed.** No step changes. `rises` takes `chain_unfailed` in place
-of `failed_at (state_of J) (group_of t) = false`, which it implies. A
-verb whose step reads its group's view through its layers (`HeadOf`,
-`Decide`, `TellFact`) can meet the same pair; `chains_rise` gives it the
-chain under the premise.
+of `failed_at (state_of J) (group_of t) = false`, which it implies.
+`Decide` reads its group's view too and can meet the same pair.

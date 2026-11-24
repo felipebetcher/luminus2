@@ -2,7 +2,8 @@
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.Reads.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.Meeting fixpoint.lemmas.Foundations fixpoint.lemmas.Equate
+  fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
 Import ListNotations.
 
 Section Tell.
@@ -63,4 +64,62 @@ Qed.
 
 Theorem sound_tell_holds : sound_tell.
 Proof. apply local_of_within, tell_within. Qed.
+
+(* A tell that decides nothing keeps the names apart and what is covered
+   (`meeting_grows`). *)
+Lemma tell_grows x g by0 kept a b j : laws L -> names_apart x -> covered L x j ->
+  names_apart (equated L x g by0 kept false a b) /\ covered L (equated L x g by0 kept false a b) j.
+Proof.
+  intros Hl D Hj. unfold equated. split.
+  - destruct (proj1 (meeting_grown L (meeting_depth L x a b)) x g by0 kept false a b D) as [Gr|[E _]];
+      [exact (names_apart_grown _ _ _ (proj1 Gr) D)|discriminate E].
+  - apply (meeting_grows_holds L); [exact Hl|exact D|intros E; discriminate E|exact Hj].
+Qed.
+
+(* A fault ends the run: no step past it keeps anything. *)
+Lemma faulted_ends x f : faulted (step_ends L (with_fault x f)) = Some f.
+Proof.
+  destruct (ends_read_groups_holds L (with_fault x f) (with_fault x f) eq_refl eq_refl eq_refl) as (_ & _ & _ & _ & _ & _ & _ & F).
+  exact F.
+Qed.
+
+Theorem grows_tell_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_tell.
+Proof.
+  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
+  pose proof (wf_names_apart L s Hwf) as D.
+  unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  assert (Other : match holes_in L (S (depth L v)) v with
+                  | Some hs => if forallb (made_around s (group_of t)) (x :: hs)
+                               then let about := match origin_of t with Equating _ _ x' => x' | _ => None end in
+                                    Some (equated L (replace s i [goes_on t k]) (group_of t) (Teller (sources_of L s t) about) None false (of_hole L x) v)
+                               else None
+                  | None => Some (with_fault s (Unmeasured v))
+                  end = Some s' -> covered L (step_ends L s') j).
+  { intros H1. destruct (holes_in L (S (depth L v)) v) as [hs|].
+    - destruct (forallb _ _); [|discriminate]. cbv zeta in H1.
+      match type of H1 with Some ?X = Some _ => assert (E1 : s' = X) by congruence end. subst s'.
+      destruct (tell_grows (replace s i [goes_on t k]) (group_of t)
+                  (Teller (sources_of L s t) (match origin_of t with Equating _ _ x' => x' | _ => None end)) None
+                  (of_hole L x) v j Hl D (covered_replace L s i t _ j Hl Hwf Hrefl Hcf Ht Hj Hne)) as [D' C].
+      now apply Hends.
+    - injection H1 as <-. now rewrite faulted_ends in Hf. }
+  destruct (stack t) as [|[] rest]; try exact (Other Hs).
+  injection Hs as <-. apply Hends; [exact Hl|exact D|]. now apply (covered_replace L s i t).
+Qed.
+
+(* A tell waits only until every hole it names is made around its group,
+   which more information holds too (`made_around_rises`). *)
+Theorem rises_tell_given_holds : rises_given L is_tell.
+Proof.
+  intros I J t s' Hl (x & v & k & Hp) Hcov Hf Hun WI WJ _ _ Hs.
+  unfold step_task in Hs |- *.
+  rewrite (failed_at_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl), Hf.
+  destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
+  destruct (stack t) as [|[] rest]; try (eexists; reflexivity);
+    (destruct (holes_in L (S (depth L v)) v) as [hs|]; [|eexists; reflexivity]);
+    (destruct (forallb (made_around (with_tasks (state_of I) [t]) (group_of t)) (x :: hs)) eqn:E; [|discriminate]);
+    (replace (forallb (made_around (with_tasks (state_of J) [t]) (group_of t)) (x :: hs)) with true; [eexists; reflexivity|]);
+    symmetry; apply forallb_forall; intros y Hy; rewrite forallb_forall in E;
+    exact (made_around_rises L I J t y Hcov Hun WI WJ (E y Hy)).
+Qed.
 End Tell.

@@ -151,3 +151,16 @@ A revision removes the entries it resolves.
     parts of a hole its frame made in the frame (C1L). A read makes parts
     no further out than the innermost trial around it (`make_parts`);
     kept, the trial gives them to its frame.
+21. **The engine's refusal reached a verdict with no why** (EX3 to
+    EX5). It is made where an attempt fails or is stuck, a question is
+    asked inside itself with nothing assumed, or a rule writes it, and a
+    rule passes it on. A block that answers it meets the conflict
+    `GivenUp`, from what its run read and resting on what the block met
+    before (`given_up`).
+22. **A conflict rested on what was told after it** (EX6). A conflict
+    takes in what is told of it later, and is read through the store at
+    the end, so a tell from a run that read past the conflict made it
+    rest on itself. Whether a conflict rests on another is read from
+    what it carried when met: reading through the store adds places
+    alone (`places_in`), and the entries of one conflict rest on another
+    only where each of them does (`merged_entries`).
