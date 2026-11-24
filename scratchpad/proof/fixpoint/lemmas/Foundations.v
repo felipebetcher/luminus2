@@ -3,7 +3,7 @@
    two states with the same groups read alike. `equate` adds equation tasks
    in front of the tasks and changes nothing else but the groups;
    `step_ends` changes the groups and, in the explanation, the conflicts. *)
-From Stdlib Require Import List Bool.
+From Stdlib Require Import List Bool Lia.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information.
 Import ListNotations.
 
@@ -41,6 +41,22 @@ Proof. intros H; unfold within; now rewrite (chain_groups _ _ _ H). Qed.
 
 Lemma strictly_groups s1 s2 g a : groups s1 = groups s2 -> strictly s1 g a = strictly s2 g a.
 Proof. intros H; unfold strictly; now rewrite (within_groups _ _ _ _ H). Qed.
+
+Lemma climb_length n s g : length (climb n s g) <= S n.
+Proof.
+  revert g; induction n as [|n IH]; intros g; cbn [climb]; [cbn; lia|].
+  destruct (same_path (up_of s g) g); cbn; [lia|]. specialize (IH (up_of s g)). lia.
+Qed.
+
+(* Every group of the list is walked, and nothing else. *)
+Lemma outside_in_iff s l h : In h (outside_in s l) <-> In h l.
+Proof.
+  unfold outside_in. rewrite in_flat_map. split.
+  - intros (d & _ & Hh). now apply filter_In in Hh.
+  - intros Hh. exists (length (chain s (gid h))). split.
+    + apply in_seq. pose proof (climb_length (length (groups s)) s (gid h)). unfold chain. lia.
+    + apply filter_In. split; [exact Hh|]. apply PeanoNat.Nat.eqb_refl.
+Qed.
 
 Lemma outside_in_groups s1 s2 l : groups s1 = groups s2 -> outside_in s1 l = outside_in s2 l.
 Proof.
