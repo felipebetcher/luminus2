@@ -189,7 +189,7 @@ impl<'w> Reader<'w, '_> {
     /// one, a tuple type of them, and any type whose sort is `proposition
     /// Type`.
     #[waits]
-    pub(crate) fn is_proposition(self, type_: Value) -> Result<bool, Wrong> {
+    pub fn is_proposition(self, type_: Value) -> Result<bool, Wrong> {
         let store = self.store();
         // A call that waits has the sort its head's declared type ends in,
         // as it does at each step it is opened.

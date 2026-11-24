@@ -97,23 +97,35 @@ pub(crate) fn infer_decided<'w, 'b>(
     if !certificate.is_empty() {
         return Err(here.refuse(Wrong::Unrefuted));
     }
+    let judged = judged(here, opened, (judgment, part)).await?;
+    if !judged.holds() || judged.read().count() != world.store.list(opened.hypotheses).len() {
+        return Err(here.refuse(Wrong::Unrefuted));
+    }
+    answer(asked, (parts, goal), world).await
+}
+
+/// Whether `judgment` holds of `part`, walked with the hypotheses of the
+/// opened goal as its facts, and the facts it read.
+#[waits]
+fn judged<'w, 'b>(
+    here: Here<'w, 'b>,
+    opened: Opened,
+    (judgment, part): (Judgment, Value),
+) -> Result<Judged, Refusal> {
+    let world = here.world;
     let judged = ask(world.property_asked(PropertyAsked {
         property: Property::Judgment(judgment),
         type_: part,
         context: opened.context,
-        clock: asked.clock,
+        clock: here.asked.clock,
         facts: opened.hypotheses,
         standing: Standing::NONE,
         inside: None,
         matching: Matching::NONE,
     }))
     .await
-    .map_err(|refusal| world.placed(asked, refusal))?;
-    let judged = Judged::of_word(judged.0);
-    if !judged.holds() || judged.read().count() != world.store.list(opened.hypotheses).len() {
-        return Err(here.refuse(Wrong::Unrefuted));
-    }
-    answer(asked, (parts, goal), world).await
+    .map_err(|refusal| world.placed(here.asked, refusal))?;
+    Ok(Judged::of_word(judged.0))
 }
 
 /// A closed goal with its binders opened, each a new variable: the
@@ -243,12 +255,23 @@ fn read_opened<'w, 'b>(
         .await
 }
 
-/// The problem a decided goal of arithmetic reads, read as the check of
-/// its `decided` term reads it (`infer_decided`), so a certificate found
-/// for it is over the one reading: the elaborator searches it.
-pub struct GoalRead(Reading);
+/// What a closed goal reads, read as the check of its `decided` term
+/// reads it (`infer_decided`): what the elaborator decides it by, so what
+/// it writes is over the one reading.
+pub enum GoalRead {
+    /// A goal of arithmetic: the problem it reads, which the elaborator
+    /// searches for a certificate.
+    Arithmetic(Arithmetic),
+    /// A judgment read off a type: whether its walk holds with the
+    /// hypotheses as its facts, and the places of those it read. The walk
+    /// is its decision: it holds with no certificate.
+    Judgment { holds: bool, read: Vec<usize> },
+}
 
-impl GoalRead {
+/// The problem a goal of arithmetic reads.
+pub struct Arithmetic(Box<Reading>);
+
+impl Arithmetic {
     pub fn problem(&self) -> &Problem {
         &self.0.problem
     }
@@ -262,8 +285,8 @@ impl GoalRead {
 
 /// What the goal `goal` reads, asked where `asked` stands: a closed
 /// function type whose first `locals` binders are locals and whose other
-/// binders are hypotheses, as in a `decided` term. None where it states a
-/// judgment or is no goal form.
+/// binders are hypotheses, as in a `decided` term. None where it is no
+/// goal form.
 #[waits]
 pub fn goal_read<'w, 'b>(
     asked: crate::world::Asked,
@@ -277,15 +300,22 @@ pub fn goal_read<'w, 'b>(
     let (_, opened, judgment) = goal_opened(here, reader, (goal_type, goal), locals)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    if judgment.is_some() {
-        return Ok(None);
+    if let Some(judgment) = judgment {
+        let judged = judged(here, opened, judgment).await?;
+        return Ok(Some(GoalRead::Judgment {
+            holds: judged.holds(),
+            read: judged.read().collect(),
+        }));
     }
-    Ok(read_goal(here, reader, opened).await?.map(GoalRead))
+    Ok(read_goal(here, reader, opened)
+        .await?
+        .map(|reading| GoalRead::Arithmetic(Arithmetic(Box::new(reading)))))
 }
 
-/// Whether `goal`, a type read where `asked` stands, is a goal form of
-/// decided arithmetic: a proposition, as data is never searched
-/// (`language/syntax.md`, A proposition left out), read with no
+/// Whether `goal`, a type read where `asked` stands, is a goal a decided
+/// term proves: a proposition, as data is never searched
+/// (`language/syntax.md`, A proposition left out), that states a judgment
+/// read off a type or is a goal form of decided arithmetic, read with no
 /// hypothesis as the check of a `decided` term reads its result
 /// (`read_goal`).
 #[waits]
@@ -296,17 +326,17 @@ pub fn reads_a_goal<'w, 'b>(
 ) -> Result<bool, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let reader = here.reader_in(asked.context);
-    if !reader
-        .is_proposition(goal)
-        .await
-        .map_err(|wrong| here.refuse(wrong))?
-    {
-        return Ok(false);
-    }
     if judgment_goal(reader, goal)
         .await
         .map_err(|wrong| here.refuse(wrong))?
         .is_some()
+    {
+        return Ok(true);
+    }
+    if !reader
+        .is_proposition(goal)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
     {
         return Ok(false);
     }

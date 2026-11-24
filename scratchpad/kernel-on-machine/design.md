@@ -2292,8 +2292,11 @@ them):
 - none: 193 binders and 2 `_` today's unification decides alone, which
   are the unifier's.
 
-**Decided holes** (`luminus_elaboration`, `decided.rs`), the arithmetic
-first, by that count.
+**Decided holes** (`luminus_elaboration`, `decided.rs`): the goals a
+`decided` term proves, the arithmetic and the judgments read off a type,
+first, by that count. A judgment has no certificate: the checker's walk
+of the type, with the hypotheses as its facts, is its decision, and
+says which facts it read; the elaborator keeps those.
 - **Posted by the question that asks for the hole at a type**, not where
   the hole is made. A hole the source leaves out has a type hole that
   only its question tells: a binder no rule asks a question of (the type
@@ -2326,10 +2329,17 @@ first, by that count.
   value is a proof nothing opens (`Node::Proof`), which no walk writes
   back as a term. A hole decided otherwise as well meets the term as an
   equation, and two proofs of one proposition convert.
+- **A proof is a hypothesis whatever its value**, as the language reads
+  it by its type alone: a proof a binding gives (`rest: ones(w1, half(n))
+  <= w1 = self(..)`) stays a binder, where any other place a binding
+  gives a value is written through.
 - **Not proved is read through the settled read.** Only a goal the
-  search does not refute reads its hole's settled value: where it leads
-  to no value, the goal is refused (LUS3001, `Wrong::DoesNotFollow`; past
-  the budget, `Wrong::Bound`). A settled read of a hole that has a value
+  search does not refute reads its hole's settled value. Where it leads
+  to no value: past the budget, it is refused as stopped (`Wrong::Bound`);
+  else it is counted apart, not refused with LUS3001. The language tries
+  the closure of equalities, a contradiction and cases before it says a
+  goal does not follow, and those are not written: a refusal now would
+  be the verdict of a part of the rule. A settled read of a hole that has a value
   freezes it, and what propagates after the freeze may still tell it a
   value of its class, a fault of the run (`tests/meetings/used_once.lus`,
   `never_one`, when every hole the source leaves out read its own first):

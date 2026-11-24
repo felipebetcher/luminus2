@@ -1235,11 +1235,6 @@ pub enum Wrong {
     /// its only solution would hold itself (LUS2002, `language/syntax.md`,
     /// What is left out). The elaborator's.
     Undecided,
-    /// A decided hole of arithmetic whose goal does not follow from the
-    /// hypotheses in scope: they hold and it does not at some values
-    /// (LUS3001, `language/proofs.md`, Decided arithmetic). The
-    /// elaborator's.
-    DoesNotFollow,
 }
 
 /// What a form needs of a feature the checker does not have yet.

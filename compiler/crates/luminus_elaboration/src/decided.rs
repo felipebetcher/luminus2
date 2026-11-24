@@ -10,27 +10,34 @@
 //!   it runs once nothing else in its attempt can move.
 //! - **It reads, and waits.** It reads the hole's type with the checker's
 //!   reader, which waits on every hole the type holds until it is told. A
-//!   type the checker does not read as a goal of decided arithmetic is
-//!   none of this stage's (`luminus_checker::reads_a_goal`).
+//!   type the checker does not read as a goal a `decided` term proves, of
+//!   decided arithmetic or a judgment read off a type, is none of this
+//!   stage's (`luminus_checker::reads_a_goal`).
 //! - **It writes what it found.** The goal is closed over the locals it
 //!   reads as a `decided` term holds it (`closed`): a function type of a
 //!   binder for each local, then one for each hypothesis, to the type.
 //!   Every variable of the scope that stands for itself is a hypothesis
-//!   at first. The checker reads that goal into a problem
-//!   (`luminus_checker::goal_read`), the one reading its check of the term
-//!   reads, `luminus_decide` searches it, and the hypotheses the
-//!   certificate names are kept and the goal written and searched again
-//!   until each kept one is named, as the check requires. The term is the
+//!   at first. The checker reads that goal (`luminus_checker::goal_read`)
+//!   as its check of the term reads it: into a problem, which
+//!   `luminus_decide` searches for a certificate, or, for a judgment, by
+//!   the walk of the type with the hypotheses as its facts, which is its
+//!   decision and needs no certificate. The hypotheses the certificate or
+//!   the walk names are kept, and the goal written and read again until
+//!   each kept one is named, as the check requires. The term is the
 //!   `decided` term applied to the locals and the hypotheses; the checker
 //!   checks it at the hole's type, which checks the certificate by
-//!   lookups, and the hole is told it. A proof's value is one nothing
-//!   opens, so the hole is told the term and not required to equal it:
-//!   where something else decided it too, two proofs of one proposition
-//!   convert.
+//!   lookups, and the hole is told it, in a trial. A proof's value is one
+//!   nothing opens, which no walk writes back as a term, so the hole is
+//!   told the term and not required to equal it: where something else
+//!   decided it too, the trial is kept where the two are one, as two
+//!   proofs of one proposition are, and given up where they part, as two
+//!   values of a judgment may.
 //! - **Not proved.** A goal the search does not refute reads the hole's
 //!   settled value: where it leads to no value once nothing is left to
-//!   choose or freeze, the goal is refused at the node it was left out
-//!   at; past the search's budget, as stopped.
+//!   choose or freeze, it is said at the node it was left out at. Past the
+//!   search's budget, the goal is refused as stopped; one the search
+//!   refutes not is counted apart while the other decisions of a decided
+//!   hole are not written (`UNPROVED`).
 //!
 //! Time: the writing of the goal, the hypotheses and the types of the
 //! locals twice, their reading and the search, again for each round that
@@ -38,11 +45,11 @@
 //! written.
 
 use luminus_checker::certificate::refutes;
-use luminus_checker::{Reader, Solution, Wrong, goal_read, reads_a_goal, value_at};
+use luminus_checker::{GoalRead, Reader, Solution, Wrong, goal_read, reads_a_goal, value_at};
 use luminus_decide::{Answer, decide};
 use luminus_rules::{
-    Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, fill, indices, region,
-    settled_value, waits,
+    Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, attempt, fill, indices,
+    region, settled_value, waits,
 };
 use luminus_terms::{Binder, Default, Form, Kind, Term};
 
@@ -58,6 +65,12 @@ pub(crate) const DECIDED: Stage = Stage(3);
 /// makes (`luminus_decide`, `simplex.rs`, `Tableau::operations`), the
 /// default of today's limits: past it, the goal is refused as stopped.
 const OPERATIONS: u64 = 1 << 26;
+
+/// What a goal the search does not refute, or a judgment whose walk does
+/// not hold, is counted apart as: the other decisions of a decided hole
+/// (the closure of equalities, a contradiction, cases) are not written, so
+/// it is no verdict of the language yet.
+const UNPROVED: &str = "a goal not decided where the other decisions are not written";
 
 /// That a hole the source leaves out is decided where its type is a goal:
 /// an action of the third stage, posted by the question that asks for it
@@ -82,7 +95,7 @@ impl Action for Decide {
 }
 
 /// The hole of `action` decided, where its type is a goal of decided
-/// arithmetic the search refutes.
+/// arithmetic the search refutes, or a judgment whose walk holds.
 #[waits]
 pub(crate) fn decided<'w, 'b>(
     action: Decide,
@@ -124,17 +137,27 @@ pub(crate) fn decided<'w, 'b>(
             let Some(read) = goal_read(asked, (closed, locals.len() as u32), checker).await? else {
                 return Ok(());
             };
-            let mut budget = OPERATIONS;
-            match decide(read.problem(), &mut budget) {
-                Answer::Refuted(certificate) => match refutes(read.problem(), &certificate) {
-                    Ok(named) => Ok((
-                        Array::of(read.named(&named), world),
-                        Array::of(certificate.to_words(), world),
-                    )),
-                    Err(_) => Err(Wrong::Malformed),
-                },
-                Answer::Holds(_) => Err(Wrong::DoesNotFollow),
-                Answer::Stopped => Err(Wrong::Bound),
+            match read {
+                GoalRead::Arithmetic(read) => {
+                    let mut budget = OPERATIONS;
+                    match decide(read.problem(), &mut budget) {
+                        Answer::Refuted(certificate) => {
+                            match refutes(read.problem(), &certificate) {
+                                Ok(named) => Ok((
+                                    Array::of(read.named(&named), world),
+                                    Array::of(certificate.to_words(), world),
+                                )),
+                                Err(_) => Err(Wrong::Malformed),
+                            }
+                        }
+                        Answer::Holds(_) => Err(Wrong::Unwritten(UNPROVED)),
+                        Answer::Stopped => Err(Wrong::Bound),
+                    }
+                }
+                GoalRead::Judgment { holds: true, read } => {
+                    Ok((Array::of(read, world), Array::new()))
+                }
+                GoalRead::Judgment { holds: false, .. } => Err(Wrong::Unwritten(UNPROVED)),
             }
         };
         let (named, words) = match searched {
@@ -155,12 +178,21 @@ pub(crate) fn decided<'w, 'b>(
     let term = applied(world, (closed, depth, words.read(world)), (locals, used)).map_err(fault)?;
     let at = checker.asked_at(hole.scope, term).expecting(Some(goal));
     ask(checker.check(at)).await?;
-    fill(
-        acting,
-        cell,
-        checker.solved(Solution::Scoped(term, hole.scope)),
-    )
-    .await;
+    // Where something else decided the hole too, the trial is kept where
+    // the two are one, and given up where they part.
+    let _ = attempt(acting, told((cell, hole.scope, term), acting, world)).await;
+    Ok(())
+}
+
+/// The hole `cell` told `term`, written at `scope`.
+#[waits]
+fn told<'w, 'b>(
+    (cell, scope, term): (Cell, luminus_checker::Scope, Term),
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    fill(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
     Ok(())
 }
 
@@ -199,28 +231,29 @@ fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result<Term, ()> 
         .map_err(|_| ())
 }
 
-/// Which places of the scope of `hole` stand for a value other than
-/// their variable where the hole stands: one a binding gives, or one the
-/// refinements of the scope decide. Each is read at its weak head, which
-/// waits on the hole of what a binding gives until the binding is
-/// checked. O(the scope).
+/// Which places of the scope of `hole` are written through: those that
+/// stand for a value other than their variable where the hole stands,
+/// one a binding gives or one the refinements of the scope decide, but a
+/// proof, which is read by its type alone whatever its value. Each is
+/// read at its weak head, which waits on the hole of what a binding gives
+/// until the binding is checked. O(the scope).
 #[waits]
 fn written_out<'w, 'b>(world: &'w Elaborating<'b>, hole: Hole) -> Result<Array<bool>, Refusal> {
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
     let reader = Reader::of(checker, under).in_run(region().await);
+    let fault = move |wrong| checker.member_fault(member, wrong);
     let values = reader.region.freeze(
         &reader
             .store()
             .environment_values(checker.scope_environment(hole.scope)),
     );
+    let types = reader.region.freeze(&checker.types_of(reader.context));
     let mut left_out = Array::new();
     for place in indices(0..values.len()) {
-        let value = reader
-            .weak_head(values[place])
-            .await
-            .map_err(|wrong| checker.member_fault(member, wrong))?;
-        let kept = reader.store().variable_level(value) == Some(place as u32);
+        let value = reader.weak_head(values[place]).await.map_err(fault)?;
+        let kept = reader.store().variable_level(value) == Some(place as u32)
+            || reader.is_proposition(types[place]).await.map_err(fault)?;
         left_out = left_out.with(!kept, world);
     }
     Ok(left_out)
