@@ -66,7 +66,15 @@ first step answers what the try comes to (`try_`). The programs:
 - EX1, EX2: refused runs whose explanation can end with no root
   (`../fixpoint/findings/explains_every_refusal-explanation.md`): in EX1
   two conflicts each rest on the other, and EX2's rule refuses with the
-  value of the engine's own refusal.
+  value of the engine's own refusal;
+- C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
+  two decisions of one hole over parts, in the block and in an attempt;
+- HM1: a value `wrap(v)`, which no head takes apart and which the
+  language's equation computes to `v`, stands for conversion with
+  computation; a class's values in a frame are `wrap(List(List(Nat)))`,
+  named twice on the frame's line, and an attempt inside holds
+  `List(List(?r))` in the class
+  (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`).
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -130,8 +138,9 @@ On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, `waits_on_is_enough` and `frame_untouched`; on every state, running
-and explaining, `one_head_parts_one` of every group's view, on a class
-that met no conflict. It runs each named
+and explaining, `one_head_parts_one` of every group's view that has not
+failed, on a class that met no conflict and whose values with a head
+have one head over one number of parts. It runs each named
 program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
@@ -147,22 +156,27 @@ failure. The drawn programs run without these checks.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 62,885 states, and 44,291 pairs of steps checked to
+state is well formed: 64,558 states, and 45,823 pairs of steps checked to
 meet again. Every statement of `../necessary/` holds on everything it
-runs on but three. `explains_every_refusal`: EX1 and EX2 break it.
+runs on but four. `explains_every_refusal`: EX1 and EX2 break it.
 `roots_order_free`: EX1 breaks it. `frame_untouched`: C1L breaks it, the
 frame's reader of `?a`, moved into the trial, reading `?a`'s head there,
 where `make_parts` makes the part in the frame group, which made `?a`
-(`../fixpoint/findings/frame_untouched-classes.md`). `one_head_parts_one`
-holds on every check; without the premise that the class met no
-conflict, D2L breaks it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
+(`../fixpoint/findings/frame_untouched-classes.md`). `one_head_parts_one`,
+checked with its three premises (the view has not failed, the class met
+no conflict, its values with a head have one head over one number of
+parts; `../fixpoint/findings/one_head_parts_one-classes.md`, where D2L
+and D2La break it without them): HM1 breaks it, a tell missing a group
+inside that holds more of a class, and with it `propagation_ends_alike`,
+`completeness` and `sources_commute`
+(`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`). The one outside
 the set that does not hold, a group's own step coming undone beside
 another step (M6, M6b, M6c, 11: 18 of 2,206), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
-drawn programs and 600 more drawn (`SEED=11 DRAWS=600`): a table at the
+drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on HM1,
+where `propagation_ends_alike` and `completeness` break: a table at the
 end of each run gives, per statement and per verb, how often it ran, how
 often its premises held, how often it held. `covered` reads a hole made
 and an action posted by the view, and `alike` compares views, not

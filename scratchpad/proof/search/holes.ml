@@ -31,9 +31,11 @@ open Engine
    small ones are numbers too), a head over parts, a hole, and three that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
-   whose equation goes through a hole it makes; and [sel(?y)], whose head
-   waits on ?y: Nat where ?y is Bool, else Bool. *)
-type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Sel of int
+   whose equation goes through a hole it makes; [sel(?y)], whose head
+   waits on ?y: Nat where ?y is Bool, else Bool; and [wrap(v)], which
+   computes to [v], so the language's equation takes it as one with a
+   head over parts. *)
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Sel of int | Wrap of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
 let intern t = match Hashtbl.find_opt terms t with
@@ -49,6 +51,7 @@ let lst x = node list_ [ x ]
 let pr a b = node pair [ a; b ]
 let next x = intern (Next x)
 let thr xs = intern (Thr xs)
+let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
 let is_hole_v v = match term v with HoleT _ -> true | _ -> false
@@ -70,6 +73,7 @@ let rec content v = match term v with
   | Next x -> "(next " ^ content x ^ ")"
   | Thr xs -> "(thr" ^ String.concat "" (List.map (fun p -> " " ^ content p) xs) ^ ")"
   | Sel y -> "(sel " ^ content y ^ ")"
+  | Wrap x -> "(wrap " ^ content x ^ ")"
 and datum_text w = let (c, args) = undatum w in
   Printf.sprintf "[%d%s]" c (String.concat "" (List.map (fun a -> " " ^ content a) args))
 and hole_text = function
@@ -81,7 +85,7 @@ and hole_text = function
 
 let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
-  | Next _ | Thr _ -> Other | Sel _ -> Waits
+  | Next _ | Thr _ | Wrap _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
@@ -103,6 +107,9 @@ let equation a b =
   let rec go = function
     | [] -> Ret (Ok (atom 0))
     | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when (match term a with Wrap _ -> true | _ -> false) || (match term b with Wrap _ -> true | _ -> false) ->
+        let x, o = match term a with Wrap x -> (x, b) | _ -> (match term b with Wrap x -> (x, a) | _ -> assert false) in
+        go ((x, o) :: rest)
     | (a, b) :: rest when (match term a with Sel _ -> true | _ -> false) || (match term b with Sel _ -> true | _ -> false) ->
         let s, o = match term a with Sel y -> (y, b) | _ -> (match term b with Sel y -> (y, a) | _ -> assert false) in
         HeadOf (as_hole s, fun yv -> go ((sel yv, o) :: rest))
@@ -310,6 +317,15 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst nat) (retn 0))));
     (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst bool) (retn 0))))], Refuses;
+  "D2La. the same inside an attempt: the attempt fails, 99",
+  [ (10, fixed (giving 1 [] (fun hs -> or_99 (checks [ 20; 21 ] hs (made_decided [ List.hd hs ] (fun d -> head (dv d) ret))))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst nat) (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst bool) (retn 0))))], Answers 99;
+  "HM1. an attempt holds List(List(?r)) in a class whose values in its frame are wrap(List(List(Nat))), named twice on the frame's line; List(List(?s)) told into the class in the frame meets ?r's head in some orders and not in others; the frame tells ?s, which the block never entails: refused as stuck, 99",
+  [ (10, fixed (giving 4 [ 60 ] (fun hs -> or_99 (check 61 hs (or_99 (holes 600 [] 1 (fun rs ->
+         let a = List.hd hs in tell a (wrap (lst (lst nat))) (tell a (lst (lst (List.hd rs))) (retn 0)))))))));
+    (60, four (fun _ p b s -> tell p (wrap (lst (lst nat))) (tell b (lst (lst s)) (retn 0))));
+    (61, four (fun a p b _ -> tell p (wrap (lst (lst nat))) (tell a p (tell a b (retn 0)))))], Answers 99;
   "D3. ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused",
   [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
@@ -1312,20 +1328,30 @@ let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group wi
 
 (* Layer 2: two values of one head in one class have their parts in one
    class, part by part, where no equation task runs, in every group's
-   view, of a class that met no conflict (`one_head_parts_one`): a class
-   that met one takes in what is told of it and meets it no more. *)
+   view that has not failed, of a class that met no conflict and whose
+   values with a head have one head over one number of parts
+   (`one_head_parts_one`): a class that met a conflict, and
+   explaining a group that failed, take in what is told of them and meet
+   it no more. *)
 let one_head_parts_one = tally "one_head_parts_one"
 let heads_parts s =
   if List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks then
     List.iter (fun h ->
         let g = h.gid in
+        if not (failed_at s g) then
         let sides = List.sort_uniq compare (List.concat_map (fun e -> [ e.one; e.other ]) (store_at s g)) in
         let broken = List.exists (fun v ->
-            not (marked s g (OfValue v)) && List.exists (fun w ->
-                match language.shape_of v, language.shape_of w with
-                | HeadOver (k, ps), HeadOver (k', qs) when k = k' && List.length ps = List.length qs ->
-                    List.exists2 (fun p q -> not (same_class s g p q)) ps qs
-                | _ -> false) (class_of s g v)) sides in
+            match language.shape_of v with
+            | HeadOver (k, ps) ->
+                let cl = class_of s g v in
+                not (marked s g (OfValue v))
+                && List.for_all (fun u -> match language.shape_of u with
+                                          | HeadOver (k', us) -> k' = k && List.length us = List.length ps
+                                          | _ -> true) cl
+                && List.exists (fun w -> match language.shape_of w with
+                                         | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
+                                         | _ -> false) cl
+            | _ -> false) sides in
         note one_head_parts_one (not broken) (fun () ->
             Printf.printf "  group %s, in:\n" (ints g); show_state s))
       s.groups
