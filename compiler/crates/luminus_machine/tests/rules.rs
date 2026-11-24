@@ -450,8 +450,8 @@ fn read(question: Read, _: &Kept) -> Result<u32, Refusal> {
 #[waits]
 fn trials(_: Block, _: &Kept) -> Result<u32, Refusal> {
     let holes = Holes {
-        h: hole(Acting::raw(), ()).await,
-        g: hole(Acting::raw(), ()).await,
+        h: hole(Acting::raw(), 0u32).await,
+        g: hole(Acting::raw(), 1u32).await,
     };
     require(Opens(holes), &[], 0).await;
     luminus_rules::post(FirstTry(holes)).await;
@@ -677,7 +677,10 @@ fn reads_in_attempt<'w>(question: ReadsInAttempt, world: &'w Kept) -> Result<u32
 /// and moves out, the second conflicts.
 #[waits]
 fn requires_before_filling(question: Block, _: &Kept) -> Result<u32, Refusal> {
-    let [first, second] = [hole(Acting::raw(), ()).await, hole(Acting::raw(), ()).await];
+    let [first, second] = [
+        hole(Acting::raw(), 0u32).await,
+        hole(Acting::raw(), 1u32).await,
+    ];
     require(ReadsInAttempt(first), &[], 5).await;
     require(ReadsInAttempt(second), &[], 6).await;
     fill(Acting::raw(), first, 5u32).await;
@@ -995,11 +998,8 @@ fn an_action_posted_here_or_around_runs_no_more() {
 #[waits]
 fn describes_and_fails(_: &Kept) -> Result<u32, Refusal> {
     let cell = hole(Acting::raw(), 9u32).await;
-    let read: Option<u32> = luminus_rules::description(cell).await;
-    Err(luminus_rules::refusal(Described {
-        cell,
-        read: read.unwrap_or(0),
-    }))
+    let read: u32 = luminus_rules::description(cell).await;
+    Err(luminus_rules::refusal(Described { cell, read }))
 }
 
 /// A hole, and the description read of it.
@@ -1010,9 +1010,9 @@ struct Described {
 }
 interned!(Described);
 
-/// A hole made with its description, and one made in an attempt that
-/// fails: outside it, the first's description is read, and the second's
-/// is gone with it.
+/// A hole described 7, and one described 9 made in an attempt that fails:
+/// outside the attempt, each description is read off its hole, and the
+/// hole described 9 made again is the one the attempt made.
 #[waits]
 fn descriptions<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
     let outer = hole(Acting::raw(), 7u32).await;
@@ -1025,13 +1025,14 @@ fn descriptions<'w>(_: Block, world: &'w Kept) -> Result<u32, Refusal> {
         cell: inner,
         read: read_inside,
     } = Described::of(failed);
-    let outside: Option<u32> = luminus_rules::description(outer).await;
-    let gone: Option<u32> = luminus_rules::description(inner).await;
-    Ok(read_inside * 100 + outside.unwrap_or(0) * 10 + gone.map_or(0, |_| 1))
+    let outside: u32 = luminus_rules::description(outer).await;
+    let again = hole(Acting::raw(), 9u32).await;
+    let read_again: u32 = luminus_rules::description(inner).await;
+    Ok(read_inside * 1000 + outside * 100 + read_again * 10 + u32::from(again == inner))
 }
 
 #[test]
-fn a_description_lives_and_dies_with_its_hole() {
+fn a_hole_is_named_by_its_description() {
     let language = luminus_rules::Nothing.answer(descriptions);
     let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(Block(7))]);
@@ -1039,7 +1040,7 @@ fn a_description_lives_and_dies_with_its_hole() {
         machine.run_checking(10_000, Machine::audit),
         Ok(Ending::Done)
     );
-    assert_eq!(machine.verdict(asked(Block(7))), Some(Ok(970u32.id())));
+    assert_eq!(machine.verdict(asked(Block(7))), Some(Ok(9791u32.id())));
 }
 
 /// An action whose run requires what refuses.
@@ -1065,7 +1066,7 @@ macro_rules! ordered_by {
                 self,
                 _: &[luminus_rules::ViewBinding],
                 _: &Kept,
-                _: &dyn Fn(Cell) -> Option<ValueId>,
+                _: &dyn Fn(Cell) -> ValueId,
             ) -> Option<u64> {
                 None
             }
@@ -1073,7 +1074,7 @@ macro_rules! ordered_by {
                 (first, _): (Self, &[luminus_rules::ViewBinding]),
                 (second, _): (Self, &[luminus_rules::ViewBinding]),
                 _: &Kept,
-                _: &dyn Fn(Cell) -> Option<ValueId>,
+                _: &dyn Fn(Cell) -> ValueId,
             ) -> std::cmp::Ordering {
                 let key = |$run: $kind| $key;
                 key(first).cmp(&key(second))

@@ -20,14 +20,6 @@ use crate::names::{Key, Place};
 use crate::{Machine, SpaceId, TaskId};
 use luminus_structures::Label;
 
-/// How a hole was made: what its maker said it is, and the place it was
-/// made at, which no other live hole was made at (`Machine::audit`).
-#[derive(Clone, Copy, Debug)]
-pub struct Made {
-    pub description: ValueId,
-    pub at: Place,
-}
-
 /// A fact as the store holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Fact {
@@ -110,11 +102,10 @@ pub enum Failure {
     },
     /// An equation of two values that the language's rule found apart,
     /// with the refusal it gave: of the holes the pair was met at, the one
-    /// the language's order puts first, and what its maker said it is,
-    /// read while it lives.
+    /// the language's order puts first, and what its maker said it is.
     Unequal {
         hole: Cell,
-        described: Option<ValueId>,
+        described: ValueId,
         first: ValueId,
         second: ValueId,
         refused: Refusal,
@@ -231,11 +222,11 @@ pub struct Space {
     pub nearest: Nearest,
     pub kind: SpaceKind,
     pub layer: Layer,
-    /// The holes made in it, and how each was made: a description lives
-    /// and dies with its hole, so a name given again after a space failed
-    /// finds its own.
+    /// The holes made in it, each once, and the place each was first made
+    /// at in it, which no other hole of it was made at (`Machine::audit`).
+    /// A hole stands in every space that made it (Machine.v `made_in`).
     pub made: Vec<Cell>,
-    pub made_as: Map<Cell, Made>,
+    pub made_at: Map<Cell, Place>,
     /// What its body answered, and where it ended.
     pub answer: Option<Answer>,
     pub ended_at: Place,
@@ -279,7 +270,7 @@ impl Space {
             kind,
             layer: Layer::new(),
             made: Vec::new(),
-            made_as: Map::new(),
+            made_at: Map::new(),
             answer: None,
             ended_at: Place::EMPTY,
             waiter: None,
@@ -846,53 +837,48 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// The spaces `cell` was made in: one on each line.
+    /// The spaces `cell` was made in.
     pub(crate) fn makers_of(&self, cell: Cell) -> &[SpaceId] {
         self.makers.get(&cell).map_or(&[], Vec::as_slice)
     }
 
-    /// The space around `id`, or `id`, that made `cell`.
+    /// The innermost space around `id`, or `id`, that made `cell`
+    /// (Machine.v `depth_of`): the makers around `id` stand on its line,
+    /// so the innermost is inside each other.
     pub(crate) fn maker_around(&self, id: SpaceId, cell: Cell) -> Option<SpaceId> {
         self.makers_of(cell)
             .iter()
             .copied()
-            .find(|maker| self.within(id, *maker))
+            .filter(|maker| self.within(id, *maker))
+            .reduce(|inner, maker| {
+                if self.within(maker, inner) {
+                    maker
+                } else {
+                    inner
+                }
+            })
     }
 
-    /// Hole `cell` made in `id`, as `made` says: a space inside `id` that
-    /// made it, by a run of the same action, gives it up, so a hole stands
-    /// in one space of each line, the outermost that made it (Machine.v
-    /// `made_out`).
-    pub(crate) fn made_out(&mut self, id: SpaceId, cell: Cell, made: Made) {
-        let inside: Vec<SpaceId> = self
-            .makers_of(cell)
-            .iter()
-            .copied()
-            .filter(|maker| *maker != id && self.within(*maker, id))
-            .collect();
-        for maker in &inside {
-            let space = self.space_mut(*maker);
-            space.made.retain(|made| *made != cell);
-            space.made_as.remove(&cell);
-        }
+    /// Hole `cell` made in `id`, once (Machine.v `made_in`). A hole stands
+    /// in every space that made it, each deciding it in its own layer, and
+    /// no space gives one up. A space on `id`'s line that binds it binds a
+    /// hole made inside it now, which leaves its script.
+    pub(crate) fn made_in(&mut self, id: SpaceId, cell: Cell, at: Place) {
         let makers = self.makers.entry(cell).or_default();
-        makers.retain(|maker| !inside.contains(maker));
-        if !makers.contains(&id) {
-            makers.push(id);
-            let space = self.space_mut(id);
-            space.made.push(cell);
-            space.made_as.insert(cell, made);
+        if makers.contains(&id) {
+            return;
         }
-        // A space inside `id` that binds the hole binds a hole made
-        // outside it now: its script, where the view around leaves the
-        // hole unbound. Only this hole moved, so only it is read again.
+        makers.push(id);
+        let space = self.space_mut(id);
+        space.made.push(cell);
+        space.made_at.insert(cell, at);
         let binders: Vec<SpaceId> = self
             .holders
             .get(&Fact::Made(cell))
             .into_iter()
             .flatten()
             .copied()
-            .filter(|binder| *binder != id && self.within(*binder, id))
+            .filter(|binder| self.within(id, *binder))
             .collect();
         for binder in binders {
             if self.script_again(binder, cell) {

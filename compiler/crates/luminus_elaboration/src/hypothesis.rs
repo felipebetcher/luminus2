@@ -80,9 +80,7 @@ pub(crate) fn from_hypothesis<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let cell = action.0;
-    let Some(hole) = entry(cell, world).await else {
-        return Ok(());
-    };
+    let hole = entry(cell, world).await;
     let Some(type_) = hole.type_ else {
         return Ok(());
     };

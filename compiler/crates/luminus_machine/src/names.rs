@@ -1,14 +1,20 @@
 //! Names: places, scopes, the contexts in force, the questions open,
 //! question keys and cells (Design.v: `advance`, `view_of`, `key_of`,
-//! `cell_name`; Machine.v: `hole_of`).
+//! `cell_name`; Machine.v: `hole_of`, `described`).
 //!
-//! A hole made in a block's own work is named by the block and its place
-//! there. One made in the run of an action, an equation among them, is
-//! named by the action, as it is posted, and its place inside the run:
-//! which poster runs an action first, and which equations a space holds,
-//! follow the order of the steps, so a place given to the run would name
-//! its holes otherwise in another order, and two equations of one space
-//! would name theirs alike. A place keeps the order of the text.
+//! A hole is named by its block and what its maker says it is, its
+//! description (Machine.v `described`): every maker in the block that
+//! says the same of a hole makes that hole, wherever and in whatever
+//! order it runs, as a store of terms keeps one node for each shape. So
+//! the name holds nothing of the order of the steps, and what is read of
+//! a hole by its description is read off its name.
+//!
+//! A hole the search's programs make where they stand (Machine.v
+//! `NewCell Hole`) is named as Machine.v's `hole_of` names it: in a
+//! block's own work by the block and its place there; in the run of an
+//! action, an equation among them, by the action, as it is posted, and
+//! its place inside the run. Its name is its description. A place keeps
+//! the order of the text.
 //!
 //! A run stands at a place of its own: one step under the name of the
 //! space it is posted in, the step that is the run (`run_place`), whoever
@@ -75,19 +81,27 @@ pub type Key = Id<KeyName>;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NamedPlace(List<u32>);
 
-/// What names a cell (Design.v `cell_name`, Machine.v `hole_of`): a hole
-/// of a block's own work by its block and its place in the block; a hole
-/// of the run of an action by the action and its place inside the run; a
-/// name by the question it was made in and its step there.
+/// What names a cell (Design.v `cell_name`, Machine.v `hole_of` and
+/// `described`): a hole by its block and its description; a hole made
+/// where it stands, of a block's own work, by its block and its place in
+/// the block, and of the run of an action by the action and its place
+/// inside the run; a name by the question it was made in and its step
+/// there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CellName {
+    Described {
+        block: Option<Key>,
+        description: ValueId,
+    },
     Hole {
         block: Option<Key>,
         place: NamedPlace,
+        description: ValueId,
     },
     Ran {
         action: Key,
         place: NamedPlace,
+        description: ValueId,
     },
     Name {
         question: Option<Key>,
@@ -474,26 +488,67 @@ impl Names {
         self.keys.get(key)
     }
 
-    /// A cell made at `place` with the questions `open`, in `run`:
-    /// Design.v `cell_name`, Machine.v `hole_of`.
-    pub fn cell(&mut self, kind: CellKind, open: Open, place: Place, run: Option<Run>) -> Cell {
-        let name = match (kind, run) {
-            (CellKind::Hole, Some(run)) => CellName::Ran {
+    /// The hole `description` names in the block of the questions `open`
+    /// (Machine.v `described`).
+    pub fn described(&mut self, open: Open, description: ValueId) -> Cell {
+        let name = CellName::Described {
+            block: self.outermost(open),
+            description,
+        };
+        Cell::new(
+            self.cell_numbering.number(self.cells.intern(name).index()),
+            CellKind::Hole,
+        )
+    }
+
+    /// What the maker of a hole said it is.
+    pub fn description(&self, hole: Cell) -> ValueId {
+        match self.cell_name(hole) {
+            CellName::Described { description, .. }
+            | CellName::Hole { description, .. }
+            | CellName::Ran { description, .. } => description,
+            CellName::Name { .. } => panic!("a name is no hole"),
+        }
+    }
+
+    /// A hole made at `place` with the questions `open`, in `run`, with
+    /// what its maker says of it: Design.v `cell_name`, Machine.v
+    /// `hole_of`.
+    pub fn hole_here(
+        &mut self,
+        open: Open,
+        place: Place,
+        run: Option<Run>,
+        description: ValueId,
+    ) -> Cell {
+        let name = match run {
+            Some(run) => CellName::Ran {
                 action: run.action,
                 place: self.place_inside(place, run.outside),
+                description,
             },
-            (CellKind::Hole, None) => CellName::Hole {
+            None => CellName::Hole {
                 block: self.outermost(open),
                 place: self.block_place(place),
-            },
-            (CellKind::Name, _) => CellName::Name {
-                question: self.innermost(open),
-                step: self.here(place),
+                description,
             },
         };
         Cell::new(
             self.cell_numbering.number(self.cells.intern(name).index()),
-            kind,
+            CellKind::Hole,
+        )
+    }
+
+    /// A name made at `place` with the questions `open`: Design.v
+    /// `cell_name`.
+    pub fn name(&mut self, open: Open, place: Place) -> Cell {
+        let name = CellName::Name {
+            question: self.innermost(open),
+            step: self.here(place),
+        };
+        Cell::new(
+            self.cell_numbering.number(self.cells.intern(name).index()),
+            CellKind::Name,
         )
     }
 

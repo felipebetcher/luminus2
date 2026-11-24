@@ -40,7 +40,7 @@ use crate::holes::{Elaborate, Left, Stands};
 /// the stages after unification that would find it are not written.
 fn left_open(left: Left) -> &'static str {
     match left {
-        Left::Binder(_) | Left::Key(_) => "a binder left out that unification leaves open",
+        Left::Binder { .. } | Left::Key { .. } => "a binder left out that unification leaves open",
         Left::Hole => "a `_` that unification leaves open",
     }
 }
@@ -86,18 +86,16 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met<'_>, under: &[Asked])
             None => at(node, Wrong::Undecided),
         },
         Met::Unequal(refusal, described) => {
-            let made =
-                described.and_then(|described| world.made_at(world.described(described).stands).1);
+            let made = world.made_at(world.described(described).stands).1;
             match made.or(node) {
                 Some(place) => checker.placed_at_node(refusal, place),
                 None => refusal,
             }
         }
-        Met::Cycle(Some(described)) => {
+        Met::Cycle(described) => {
             let stands = world.described(described).stands;
             at(world.made_at(stands).1.or(node), Wrong::Undecided)
         }
-        Met::Cycle(None) => at(node, Wrong::Undecided),
         Met::Unmet(_) | Met::Clash => at(node, Wrong::Malformed),
     };
     checker.of_member(refusal, member)

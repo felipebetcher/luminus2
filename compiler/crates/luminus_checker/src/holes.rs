@@ -604,7 +604,7 @@ mod tests {
             self,
             _: &[luminus_rules::ViewBinding],
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> Option<u64> {
             None
         }
@@ -612,7 +612,7 @@ mod tests {
             (first, _): (Self, &[luminus_rules::ViewBinding]),
             (second, _): (Self, &[luminus_rules::ViewBinding]),
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> std::cmp::Ordering {
             first.0.cmp(&second.0)
         }
@@ -623,7 +623,7 @@ mod tests {
             self,
             _: &[luminus_rules::ViewBinding],
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> Option<u64> {
             None
         }
@@ -631,7 +631,7 @@ mod tests {
             (first, _): (Self, &[luminus_rules::ViewBinding]),
             (second, _): (Self, &[luminus_rules::ViewBinding]),
             world: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
         ) -> std::cmp::Ordering {
             let key = |pair| {
                 (

@@ -521,8 +521,32 @@ equation posted only against the first value told, each ends `next(3)`
 in some orders and `4` in others; with every pair of the two classes
 posted (`equation_posted`), one way.
 
-At random, two kinds, each with no verdict asked but one in every order,
-and with every check above:
+Holes named by what their makers say (`Makes`, codes 74 to 77: the
+code and the values it is asked on describe the hole, `QMade`; Machine.v
+`described`). The language's equation describes the hole it takes two
+values of `through` apart through by the pair, so E1's two equations make
+two holes and E2's runs in an attempt and its frame make one. Each ends
+alike in every order, with the verdict given:
+- M1: two rules each make the element of `?a`, one tells `?a = List(?e)`,
+  the other `?e = Nat`: `Nat`.
+- M2: a trial makes the hole its frame made and decides it: `Nat`.
+- M3: a trial that made the hole and told it `Bool` is refused by a check
+  of the frame; the next makes it again and tells `Nat`: `Nat`.
+- M4: an attempt makes the hole and tells it `Nat` while a check of its
+  frame made it and waits on its head: `Nat`.
+- M5: two attempts beside each other make the hole and tell it `Nat`:
+  `Nat`.
+- M7: two descriptions of one value make two holes: `Bool`.
+M6, two attempts beside each other that make the hole and tell it `Nat`
+and `Bool`, ends two ways (`Differs`): a description that leaves out what
+tells two unknowns apart. With a hole kept in the outermost group that
+made it alone (the run's holes' rule before), M4 and M5 end two ways too:
+in one order the attempt decides the hole as its own and is kept, in the
+other the frame made it first and the attempt waits for ever on the store
+around to entail what it told.
+
+At random, three kinds, each with no verdict asked but one in every
+order, and with every check above:
 - `DRAWS` (400, seed 7): three holes, two producers of one or two
   equations of atoms, `List`, `Pair` and the holes; half read a head
   after them, against a reference unifier; half add a hole made in an
@@ -534,6 +558,14 @@ and with every check above:
   around a level inside. A round's first run is that level; its next
   run, from what the first answered, may tell equations of its own. A
   failure is shrunk to its smallest program.
+- the same levels, seed 13, each making the elements of up to two holes
+  by their description and telling each hole the `List` of its element, as
+  every maker of the element tells it, and reading a hole or its element:
+  the quick check holds 20 (`holes described, nested, random`). 300 drawn
+  end alike in every order, every class alike, with local confluence on
+  29,013,512 pairs; `settled_stays` fails on 3 steps of one program, where
+  a step outside a round binds a hole the round made and bound alike, and
+  posts into it an equation it entails: no ending differs.
 
 The rounds, q25 asking itself from 0, each run of it on the holes the
 try made:

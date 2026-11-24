@@ -403,8 +403,14 @@ fn arguments_written<'w, 'b>(
             .each(&world.world)
             .enumerate()
             .map(|(index, (binder, _))| match binder.constant {
-                true => crate::holes::Left::Key(index as u32),
-                false => crate::holes::Left::Binder(index as u32),
+                true => crate::holes::Left::Key {
+                    index: index as u32,
+                    within: at.hole,
+                },
+                false => crate::holes::Left::Binder {
+                    index: index as u32,
+                    within: at.hole,
+                },
             }),
         world,
     );

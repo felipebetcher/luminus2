@@ -1387,10 +1387,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// shape, by what its maker said it is.
     #[waits]
     fn decided(self, cell: Cell) -> bool {
-        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+        let described: luminus_structures::Handle<crate::holes::Hole> =
             luminus_rules::description(cell).await;
-        described
-            .is_some_and(|described| self.described.get(described).stands.decided_by_its_rule())
+        self.described.get(described).stands.decided_by_its_rule()
     }
 }
 
@@ -1977,48 +1976,33 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// None is left out of a hole the space does not describe. O(the
     /// scope).
     /// Whether the pair is read under no refinement the scope of `hole`
-    /// lacks: what holds where the hole stands. A hole the space does not
-    /// describe sees every pair.
+    /// lacks: what holds where the hole stands.
     #[waits]
     fn sees(self, hole: Cell) -> bool {
-        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+        let described: luminus_structures::Handle<crate::holes::Hole> =
             luminus_rules::description(hole).await;
-        match described {
-            Some(described) => {
-                let own = self.described.get(described).under;
-                self.world.refinements_extend(own, self.reader.refinements)
-            }
-            None => true,
-        }
+        let own = self.described.get(described).under;
+        self.world.refinements_extend(own, self.reader.refinements)
     }
 
     /// Whether the hole `inner` is made under the hole `outer`: its scope
     /// at least as deep, and every refinement the other was made under in
-    /// force where it was (`Hole::under`); a hole the space does not describe is
-    /// under every other, as its scope is not known to lack anything.
+    /// force where it was (`Hole::under`).
     #[waits]
     fn made_under(self, inner: Cell, outer: Cell) -> bool {
-        let inner: Option<luminus_structures::Handle<crate::holes::Hole>> =
+        let inner: luminus_structures::Handle<crate::holes::Hole> =
             luminus_rules::description(inner).await;
-        let outer: Option<luminus_structures::Handle<crate::holes::Hole>> =
+        let outer: luminus_structures::Handle<crate::holes::Hole> =
             luminus_rules::description(outer).await;
-        let hole = |described| *self.described.get(described);
-        match (inner.map(hole), outer.map(hole)) {
-            (Some(inner), Some(outer)) => {
-                self.world.scope_depth(inner.scope) >= self.world.scope_depth(outer.scope)
-                    && self.world.refinements_extend(inner.under, outer.under)
-            }
-            _ => true,
-        }
+        let (inner, outer) = (*self.described.get(inner), *self.described.get(outer));
+        self.world.scope_depth(inner.scope) >= self.world.scope_depth(outer.scope)
+            && self.world.refinements_extend(inner.under, outer.under)
     }
 
     #[waits]
     pub(crate) fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
-        let described: Option<luminus_structures::Handle<crate::holes::Hole>> =
+        let described: luminus_structures::Handle<crate::holes::Hole> =
             luminus_rules::description(cell).await;
-        let Some(described) = described else {
-            return Ok(&[]);
-        };
         let scope = self.described.get(described).scope;
         let store = self.store();
         let values = self

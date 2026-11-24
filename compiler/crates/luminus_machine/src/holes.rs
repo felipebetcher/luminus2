@@ -232,11 +232,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         .expect("a hole a space sees is made around it")
                 };
                 let (made_a, made_b) = (maker(a), maker(b));
-                // Of two made in one space, the one made at the later place;
-                // no two live holes were made at one place.
+                // Of two made in one space, the later by the language's order
+                // of holes, which reads what their makers said they are; of
+                // two it finds equal, which only holes made where they stand
+                // reach, the one first made at the later place.
                 let a_deeper = if made_a == made_b {
-                    let at = |space: SpaceId, hole| self.space(space).made_as[&hole].at;
-                    self.earlier(at(made_b, b), at(made_a, a))
+                    let described = |hole: Cell| self.names.description(hole);
+                    let value = |hole| self.rules.hole_value(hole, self.world);
+                    let at = |hole| self.space(made_a).made_at[&hole];
+                    match self
+                        .rules
+                        .order_of_values((value(a), value(b)), self.world, &described)
+                    {
+                        std::cmp::Ordering::Equal => self.earlier(at(b), at(a)),
+                        order => order.is_gt(),
+                    }
                 } else {
                     self.within(made_a, made_b)
                 };
@@ -375,11 +385,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         equal
     }
 
-    /// The pair `first`, `second`, in the language's order, as the
-    /// space's view reads a hole a value holds: one pair for either
-    /// orientation. Two values the order finds equal stay as met.
-    fn ordered_pair(&self, space: SpaceId, first: ValueId, second: ValueId) -> (ValueId, ValueId) {
-        let described = |hole: Cell| self.description_seen(space, hole);
+    /// The pair `first`, `second`, in the language's order: one pair for
+    /// either orientation. Two values the order finds equal stay as met.
+    fn ordered_pair(&self, first: ValueId, second: ValueId) -> (ValueId, ValueId) {
+        let described = |hole: Cell| self.names.description(hole);
         match self
             .rules
             .order_of_values((first, second), self.world, &described)
@@ -406,7 +415,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         (first, second): (ValueId, ValueId),
         teller: Teller,
     ) {
-        let (first, second) = self.ordered_pair(space, first, second);
+        let (first, second) = self.ordered_pair(first, second);
         let met = self.met_at.entry((first, second)).or_default();
         if !met.contains(&hole) {
             met.push(hole);
@@ -501,12 +510,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let (space, under) = (self.task(id).space, self.task(id).context.open);
         self.remove_task(id);
         if let Err(refused) = answer {
-            let hole = self.first_met(space, (first, second));
+            let hole = self.first_met((first, second));
             self.conflict(
                 space,
                 Failure::Unequal {
                     hole,
-                    described: self.description_seen(space, hole),
+                    described: self.names.description(hole),
                     first,
                     second,
                     refused,
@@ -517,10 +526,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// Of the holes the pair was met at, the one the language's order of
-    /// values puts first, each read as a value that refers to it, as
-    /// `space`'s view reads a hole's description.
-    fn first_met(&self, space: SpaceId, pair: (ValueId, ValueId)) -> Cell {
-        let described = |hole: Cell| self.description_seen(space, hole);
+    /// values puts first, each read as a value that refers to it.
+    fn first_met(&self, pair: (ValueId, ValueId)) -> Cell {
+        let described = |hole: Cell| self.names.description(hole);
         self.met_at[&pair]
             .iter()
             .copied()
@@ -795,7 +803,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let equal = self.class_of(space, lead);
         // A value that refers to a hole is read as that hole is: where it
         // leads.
-        let described = |hole: Cell| self.description_seen(space, hole);
+        let described = |hole: Cell| self.names.description(hole);
         let mut least = lead;
         for value in equal {
             let Lead::Term(value) = self.lead_value(space, value) else {

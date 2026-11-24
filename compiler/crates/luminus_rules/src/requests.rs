@@ -323,8 +323,9 @@ pub fn tells<Fa: Fact<Owner = crate::Unowned>>() -> Tells<Fa> {
     Tells::given()
 }
 
-/// A hole, made with `description`, what it is: read by `description`, it
-/// lives and dies with the hole. Only an action's function makes one, with
+/// The hole `description` names, what it is: two makers in one block that
+/// say the same of a hole make one hole, so a description says all that
+/// tells two unknowns apart. Only an action's function makes one, with
 /// what the engine handed it (`Acting`).
 pub fn hole<D: Value>(acting: Acting, description: D) -> Once<Cell> {
     once(
@@ -333,11 +334,12 @@ pub fn hole<D: Value>(acting: Acting, description: D) -> Once<Cell> {
     )
 }
 
-/// What the maker of `hole` said it is (`hole`): none where the hole is no
-/// hole made in the space or one around it.
-pub fn description<D: Value>(hole: Cell) -> Once<Option<D>> {
+/// What the maker of `hole` said it is (`hole`).
+pub fn description<D: Value>(hole: Cell) -> Once<D> {
     once(Verb::Ask(Asking::Description(hole)), |reply| {
-        read::<D>(reply).expect("a description is read")
+        read::<D>(reply)
+            .expect("a description is read")
+            .expect("a hole is made with a description")
     })
 }
 

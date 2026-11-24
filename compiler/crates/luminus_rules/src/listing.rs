@@ -525,7 +525,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         &self,
         pair: (ValueId, ValueId),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering;
     /// The order of runs each kind of action performed states
     /// (`OrderOfRuns`): the place in the source, then the kind, by where
@@ -535,7 +535,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         &self,
         pair: (ActionOnView<'_>, ActionOnView<'_>),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Option<Ordering>;
 
     /// The listing as a `Language`, to which a rule, a fact or the equation
@@ -1314,7 +1314,7 @@ impl<'w> Rules<'w, Kept> for Nothing {
         &self,
         _: (ValueId, ValueId),
         _: &'w Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         Ordering::Equal
     }
@@ -1322,7 +1322,7 @@ impl<'w> Rules<'w, Kept> for Nothing {
         &self,
         _: (ActionOnView<'_>, ActionOnView<'_>),
         _: &'w Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> Option<Ordering> {
         None
     }
@@ -1382,7 +1382,7 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
         &self,
         _: (ValueId, ValueId),
         _: &'w W,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         Ordering::Equal
     }
@@ -1390,7 +1390,7 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
         &self,
         _: (ActionOnView<'_>, ActionOnView<'_>),
         _: &'w W,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> Option<Ordering> {
         None
     }
@@ -1519,8 +1519,8 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 /// #[waits]
 /// fn tick(_: Tick, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
 /// impl OrderOfRuns<Kept> for Tick {
-///     fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> Option<ValueId>) -> Option<u64> { None }
-///     fn order(_: (Tick, &[ViewBinding]), _: (Tick, &[ViewBinding]), _: &Kept, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
+///     fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> ValueId) -> Option<u64> { None }
+///     fn order(_: (Tick, &[ViewBinding]), _: (Tick, &[ViewBinding]), _: &Kept, _: &dyn Fn(Cell) -> ValueId) -> std::cmp::Ordering {
 ///         std::cmp::Ordering::Equal
 ///     }
 /// }
@@ -1570,7 +1570,7 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 ///     fn equating(_: ValueId, _: ValueId, _: &W) -> Equate { Equate }
 ///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
 ///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
-///     fn order(_: ValueId, _: ValueId, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
+///     fn order(_: ValueId, _: ValueId, _: &W, _: &dyn Fn(Cell) -> ValueId) -> std::cmp::Ordering {
 ///         std::cmp::Ordering::Equal
 ///     }
 /// }
@@ -1661,7 +1661,7 @@ trait EquationEntry<'w, W>: 'w {
         &self,
         pair: (ValueId, ValueId),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering;
 }
 
@@ -1673,14 +1673,14 @@ trait RunsEntry<'w, W>: 'w {
         action: ValueId,
         view: &[ViewBinding],
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Option<u64>;
     fn order(
         &self,
         first: (ValueId, &[ViewBinding]),
         second: (ValueId, &[ViewBinding]),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering;
 }
 
@@ -1693,7 +1693,7 @@ impl<'w, W: 'w, A: OrderOfRuns<W>> RunsEntry<'w, W> for RunsOf<A> {
         action: ValueId,
         view: &[ViewBinding],
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Option<u64> {
         A::of(action).place(view, world, described)
     }
@@ -1702,7 +1702,7 @@ impl<'w, W: 'w, A: OrderOfRuns<W>> RunsEntry<'w, W> for RunsOf<A> {
         (first, first_view): (ValueId, &[ViewBinding]),
         (second, second_view): (ValueId, &[ViewBinding]),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         A::order(
             (A::of(first), first_view),
@@ -1721,7 +1721,7 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RunsEntry<'w, Whole>
         action: ValueId,
         view: &[ViewBinding],
         world: &'w Whole,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Option<u64> {
         self.entry.place(action, view, world.as_ref(), described)
     }
@@ -1730,7 +1730,7 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RunsEntry<'w, Whole>
         first: (ValueId, &[ViewBinding]),
         second: (ValueId, &[ViewBinding]),
         world: &'w Whole,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         self.entry.order(first, second, world.as_ref(), described)
     }
@@ -1894,7 +1894,7 @@ impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
         &self,
         (first, second): (ValueId, ValueId),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         E::order(first, second, world, described)
     }
@@ -2001,7 +2001,7 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
         &self,
         pair: (ValueId, ValueId),
         world: &'w Whole,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         self.entry.order(pair, world.as_ref(), described)
     }
@@ -2238,7 +2238,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         &self,
         pair: (ValueId, ValueId),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         self.equation.as_ref().map_or(Ordering::Equal, |equation| {
             equation.order(pair, world, described)
@@ -2248,7 +2248,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         &self,
         pair: (ActionOnView<'_>, ActionOnView<'_>),
         world: &'w W,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> Option<Ordering> {
         let (first, second) = pair;
         let (first_at, first_runs) = self.runs.get(&first.action.question)?;

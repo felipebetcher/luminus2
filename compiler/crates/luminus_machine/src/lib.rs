@@ -123,7 +123,7 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// How many tasks were made: each is born with the count.
     tasks_born: u64,
     memory: memory::Memory,
-    /// The spaces each hole was made in, one on each line (`made_out`),
+    /// The spaces each hole was made in (`made_in`),
     /// each block's try, and each block's space: an index of what the
     /// spaces hold (`made`, their kinds).
     makers: Map<luminus_rules::Cell, Vec<SpaceId>>,
@@ -744,10 +744,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.key_name(other).question
             ));
         }
-        // Every task stands at a place of its own, and every hole was made
-        // at a place of its own: the order of the source, and which of two
-        // holes is bound to the other, is then a function of what the
-        // machine holds.
+        // Every task stands at a place of its own, and no two holes of a
+        // space were first made in it at one place: the order of the
+        // source, and which of two holes is bound to the other, is then a
+        // function of what the machine holds.
         let mut places: Map<Vec<u32>, TaskId> = Map::new();
         for id in self.tasks.ids() {
             let steps = self.names.steps(self.task(id).context.place);
@@ -757,15 +757,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 ));
             }
         }
-        let mut made_at: Map<Vec<u32>, luminus_rules::Cell> = Map::new();
         for space in self.spaces.ids() {
-            for (cell, made) in self.space(space).made_as.iter() {
-                let steps = self.names.steps(made.at);
-                if let Some(other) = made_at.insert(steps.clone(), *cell)
-                    && other != *cell
-                {
+            let mut made_at: Map<Vec<u32>, luminus_rules::Cell> = Map::new();
+            for (cell, at) in self.space(space).made_at.iter() {
+                let steps = self.names.steps(*at);
+                if let Some(other) = made_at.insert(steps.clone(), *cell) {
                     return Err(format!(
-                        "holes {other:?} and {cell:?} were made at one place {steps:?}"
+                        "holes {other:?} and {cell:?} were first made in {space:?} at one place {steps:?}"
                     ));
                 }
             }
@@ -910,12 +908,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         "the index has hole {cell:?} made elsewhere than {space:?}"
                     ));
                 }
-                if let Some(other) = self.makers_of(*cell).iter().find(|other| {
-                    **other != space && (self.within(space, **other) || self.within(**other, space))
-                }) {
-                    return Err(format!(
-                        "hole {cell:?} is made in {space:?} and in {other:?}, on one line"
-                    ));
+                if self
+                    .space(space)
+                    .made
+                    .iter()
+                    .filter(|made| *made == cell)
+                    .count()
+                    > 1
+                {
+                    return Err(format!("hole {cell:?} is listed twice in {space:?}"));
                 }
             }
             match self.space(space).kind {
@@ -979,14 +980,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// What the run did, counted.
-    /// What the maker of `hole` said it is, where the hole is in a space
-    /// that stands: a hole of a space that failed has none.
-    pub fn description(&self, hole: luminus_rules::Cell) -> Option<luminus_rules::ValueId> {
-        let maker = *self.makers_of(hole).first()?;
-        self.space(maker)
-            .made_as
-            .get(&hole)
-            .map(|made| made.description)
+    /// What the maker of `hole` said it is, read off its name.
+    pub fn description(&self, hole: luminus_rules::Cell) -> luminus_rules::ValueId {
+        self.names.description(hole)
     }
 
     /// Whether place `a` comes before `b` in the text, two runs by the

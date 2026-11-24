@@ -450,7 +450,7 @@ impl luminus_rules::OrderOfRuns<Kept> for Member {
         self,
         _: &[luminus_rules::ViewBinding],
         _: &Kept,
-        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        _: &dyn Fn(luminus_rules::Cell) -> ValueId,
     ) -> Option<u64> {
         Some(u64::from(self.0))
     }
@@ -458,7 +458,7 @@ impl luminus_rules::OrderOfRuns<Kept> for Member {
         _: (Self, &[luminus_rules::ViewBinding]),
         _: (Self, &[luminus_rules::ViewBinding]),
         _: &Kept,
-        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        _: &dyn Fn(luminus_rules::Cell) -> ValueId,
     ) -> std::cmp::Ordering {
         std::cmp::Ordering::Equal
     }

@@ -168,12 +168,19 @@ pub enum Asking {
     KnownAt(u32),
     /// The context in force in a slot, if any.
     InForce(u32),
-    /// A hole, fresh at every ask, made with what its maker says it is.
+    /// The hole its description names in the block (Machine.v `Makes`):
+    /// every maker in the block that says the same of a hole makes that
+    /// hole, and the space that asks makes it too.
     NewHole(Acting, ValueId),
+    /// A hole named by where it is made (Machine.v `NewCell Hole`,
+    /// `hole_of`), fresh at every place, with what its maker says of it.
+    /// No language makes one; the search's programs do, as Machine.v runs
+    /// them.
+    NewHoleHere(Acting, ValueId),
     /// A name, one for each question.
     NewName,
-    /// What the maker of a hole said it is, where the hole is made in the
-    /// space or one around it.
+    /// What the maker of a hole said it is: read off the hole's name, so
+    /// it is the same wherever and whenever it is read.
     Description(crate::Cell),
     /// Go on once any hole watched since the last such ask has a head
     /// (`Verb::Watch`); it says none.

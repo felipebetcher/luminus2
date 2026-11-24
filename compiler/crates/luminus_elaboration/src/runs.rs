@@ -57,7 +57,7 @@ macro_rules! runs_of {
                 self,
                 _: &[ViewBinding],
                 world: &Elaborating<'b>,
-                described: &dyn Fn(Cell) -> Option<ValueId>,
+                described: &dyn Fn(Cell) -> ValueId,
             ) -> Option<u64> {
                 let ($run, $at) = (self, Ordered { world, described });
                 $place.map(number)
@@ -66,7 +66,7 @@ macro_rules! runs_of {
                 (first, _): (Self, &[ViewBinding]),
                 (second, _): (Self, &[ViewBinding]),
                 world: &Elaborating<'b>,
-                described: &dyn Fn(Cell) -> Option<ValueId>,
+                described: &dyn Fn(Cell) -> ValueId,
             ) -> Ordering {
                 let ($first, $second, $ordered) = (first, second, Ordered { world, described });
                 $order
@@ -231,7 +231,7 @@ fn first_place(holes: [Option<Cell>; 2], ordered: Ordered<'_, '_>) -> Option<Sou
 
 /// The node a hole stands for or was made at, by what its maker said it is.
 fn hole_place(hole: Cell, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
-    let described = (ordered.described)(hole)?;
+    let described = (ordered.described)(hole);
     let entry: Hole = *ordered.world.described.get(Handle::of(described));
     ordered.world.made_at(entry.stands).1
 }

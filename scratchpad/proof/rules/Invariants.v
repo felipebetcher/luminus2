@@ -288,14 +288,17 @@ Definition only_blocks_under_root (m : machine) :=
 Theorem reached_only_blocks_under_root m : reached m -> only_blocks_under_root m.
 Admitted.
 
-(* A value a round's read sees, of a fact made inside the round, stands on
-   a group on the layer's way out that is inside the round and makes the
-   fact: a tell in the round is of a fact made on its way, and a kept
-   group brings its cells with its layer. So a drop beside the layer
-   leaves what the read sees. The search checks it on every state
-   reached. *)
+(* A value a round's read sees, of a block's fact made inside the round,
+   stands on a group on the layer's way out that is inside the round and
+   makes the fact: a tell in the round is of a fact made on its way, and
+   a kept group brings its cells with its layer. So a drop beside the
+   layer leaves what the read sees. A hole is read through the bindings
+   of the reader's chain (`store_at`), never through `held`, and stands
+   in every group that made it, on the reader's way or beside it. The
+   search checks it on every state reached. *)
 Definition inner_makers_on_way (m : machine) :=
-  forall h f v r, In h (groups m) -> find (layer h) f = Some v -> round_around m (gid h) = Some r -> made_inside m r f = true ->
+  forall h f v r b n, In h (groups m) -> find (layer h) f = Some v -> fact_of_code f = Owned b n ->
+  round_around m (gid h) = Some r -> made_inside m r f = true ->
   existsb (fun x => within m x r && match find_group m x with Some y => makes y f | None => false end) (chain m (gid h)) = true.
 
 Theorem reached_inner_makers_on_way m : reached m -> inner_makers_on_way m.

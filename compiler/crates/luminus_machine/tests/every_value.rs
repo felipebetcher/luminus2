@@ -121,7 +121,7 @@ impl<W> Equation<W> for Equate {
         first: ValueId,
         second: ValueId,
         _: &W,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
+        _: &dyn Fn(Cell) -> ValueId,
     ) -> std::cmp::Ordering {
         Term::of(first).key().cmp(&Term::of(second).key())
     }
@@ -135,7 +135,7 @@ macro_rules! ordered_by {
                 self,
                 _: &[luminus_rules::ViewBinding],
                 _: &Kept,
-                _: &dyn Fn(Cell) -> Option<ValueId>,
+                _: &dyn Fn(Cell) -> ValueId,
             ) -> Option<u64> {
                 None
             }
@@ -143,7 +143,7 @@ macro_rules! ordered_by {
                 (first, _): (Self, &[luminus_rules::ViewBinding]),
                 (second, _): (Self, &[luminus_rules::ViewBinding]),
                 _: &Kept,
-                _: &dyn Fn(Cell) -> Option<ValueId>,
+                _: &dyn Fn(Cell) -> ValueId,
             ) -> std::cmp::Ordering {
                 let key = |$run: $kind| $key;
                 key(first).cmp(&key(second))
@@ -265,19 +265,14 @@ ordered_by!(Setup, |run| run.0);
 
 /// Two equations by their values, each by the language's order.
 impl OrderOfRuns<Kept> for Equate {
-    fn place(
-        self,
-        _: &[ViewBinding],
-        _: &Kept,
-        _: &dyn Fn(Cell) -> Option<ValueId>,
-    ) -> Option<u64> {
+    fn place(self, _: &[ViewBinding], _: &Kept, _: &dyn Fn(Cell) -> ValueId) -> Option<u64> {
         None
     }
     fn order(
         (Equate(a, b), _): (Self, &[ViewBinding]),
         (Equate(c, d), _): (Self, &[ViewBinding]),
         world: &Kept,
-        described: &dyn Fn(Cell) -> Option<ValueId>,
+        described: &dyn Fn(Cell) -> ValueId,
     ) -> std::cmp::Ordering {
         let order =
             |x: Term, y: Term| <Equate as Equation<Kept>>::order(x.id(), y.id(), world, described);
@@ -287,8 +282,8 @@ impl OrderOfRuns<Kept> for Equate {
 
 #[waits]
 fn setup(Setup(every): Setup, acting: Acting, _: &Kept) -> Result<(), Refusal> {
-    let a = hole(acting, ()).await;
-    let b = hole(acting, ()).await;
+    let a = hole(acting, 0u32).await;
+    let b = hole(acting, 1u32).await;
     let index = |cell: Cell| cell.index() as u32;
     post(TellNumber {
         hole: index(a),
