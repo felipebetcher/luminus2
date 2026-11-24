@@ -341,7 +341,7 @@ fn refused_where(
 /// source where it fails, and a conflict there is a refusal, as a member's
 /// is (`faults.rs`). It tells `Ended` of its round.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct EndBlock(Handle<(ElaborateBlock, BlockEnds, u32)>);
+pub struct EndBlock(pub(crate) Handle<(ElaborateBlock, BlockEnds, u32)>);
 
 impl Value for EndBlock {
     fn id(self) -> ValueId {

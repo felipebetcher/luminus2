@@ -126,9 +126,6 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// each block's try, and each block's space: an index of what the
     /// spaces hold (`made`, their kinds).
     makers: Map<luminus_rules::Cell, Vec<SpaceId>>,
-    /// How many equations were made: each stands at a place of its own
-    /// numbered by the count (`Names::equation_place`).
-    equations_made: u32,
     /// The two values of each equation posted, by the key it is posted
     /// at, and the equations posted of each value: what the equations a
     /// space sees hold equal (`settled_value`).
@@ -274,7 +271,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             tasks_born: 0,
             memory: memory::Memory::new(),
             makers: Map::new(),
-            equations_made: 0,
             equations: Map::new(),
             equated_by: Map::new(),
             met_at: Map::new(),
@@ -399,7 +395,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .filter(|(space, born)| self.spaces.get(*space).is_some_and(|it| it.born == *born))
             .collect();
         self.in_order = live;
-        self.by_place.take_up(&mut self.tasks, &self.names);
+        let written = self.tasks.take_written();
+        let mut by_place = std::mem::take(&mut self.by_place);
+        by_place.take_up(written, &self.tasks, &self.names, &|a, b| {
+            self.earlier(a, b)
+        });
+        self.by_place = by_place;
         let held: Vec<(SpaceId, Place)> = self
             .in_order
             .iter()
@@ -416,17 +417,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 continue;
             }
             let holder = held.iter().find(|(space, from)| {
-                self.within(task.space, *space) && !self.names.earlier(place, *from)
+                self.within(task.space, *space) && !self.earlier(place, *from)
             });
             match holder {
                 None => {
-                    if earliest.is_none_or(|(_, before)| self.names.earlier(place, before)) {
+                    if earliest.is_none_or(|(_, before)| self.earlier(place, before)) {
                         earliest = Some((index, place));
                     }
                 }
                 Some((_, from)) => {
-                    if earliest_held.is_none_or(|(_, _, before)| self.names.earlier(place, before))
-                    {
+                    if earliest_held.is_none_or(|(_, _, before)| self.earlier(place, before)) {
                         earliest_held = Some((index, *from, place));
                     }
                 }
@@ -491,8 +491,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for (ordered, _) in self.in_order.clone() {
             for space in self.subtree(ordered) {
                 let name = self.space(space).name;
-                if self.names.earlier(name, before)
-                    && earliest.is_none_or(|(_, first)| self.names.earlier(name, first))
+                if self.earlier(name, before)
+                    && earliest.is_none_or(|(_, first)| self.earlier(name, first))
                     && self.may_step_beside_queue(space)
                 {
                     earliest = Some((space, name));
@@ -549,7 +549,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// Whether `space` is inside a space opened in the order of the source.
-    fn stands_in_order(&self, space: SpaceId) -> bool {
+    pub(crate) fn stands_in_order(&self, space: SpaceId) -> bool {
         self.in_order.iter().any(|(ordered, born)| {
             self.spaces.get(*ordered).is_some_and(|it| it.born == *born)
                 && self.within(space, *ordered)
@@ -968,6 +968,47 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .made_as
             .get(&hole)
             .map(|made| made.description)
+    }
+
+    /// Whether place `a` comes before `b` in the text, two runs by the
+    /// language's order of their values (`order_of_runs`).
+    pub(crate) fn earlier(&self, a: Place, b: Place) -> bool {
+        self.names
+            .earlier(a, b, &|one, other| self.order_of_runs(one, other))
+    }
+
+    /// The language's order of two runs, each on the view it is posted on,
+    /// a hole read by what its maker said it is.
+    fn order_of_runs(&self, one: Key, other: Key) -> std::cmp::Ordering {
+        if one == other {
+            return std::cmp::Ordering::Equal;
+        }
+        let view = |key: Key| -> Vec<luminus_rules::ViewBinding> {
+            self.key_view(key)
+                .into_iter()
+                .map(|binding| luminus_rules::ViewBinding {
+                    kind: binding.kind,
+                    value: binding.value,
+                    known: binding.known,
+                })
+                .collect()
+        };
+        let (first, second) = (view(one), view(other));
+        let described = |hole| self.description(hole);
+        self.rules.order_of_runs(
+            (
+                luminus_rules::ActionOnView {
+                    action: self.key_name(one).question,
+                    view: &first,
+                },
+                luminus_rules::ActionOnView {
+                    action: self.key_name(other).question,
+                    view: &second,
+                },
+            ),
+            self.world,
+            &described,
+        )
     }
 
     pub fn counts(&self) -> Counts {

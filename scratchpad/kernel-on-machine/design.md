@@ -391,9 +391,11 @@ in the run, and not from the log after it.
 
 **Where a posted action runs**: at whichever of its posters posts it
 first in the space, in place on that poster's run, or as a task beside
-it where it waits. A later-stage action is a choice at its poster's
-place, so choices stay in the order of the text. The machine's
-equation is posted by the same rule. The search says the rule holds:
+it where it waits; it stands at the place the language gives its value,
+under the space's name, whoever posted it (entry 5). A later-stage
+action is a choice there, so choices stand in the language's order of
+their values, the place in the source first. The machine's equation is
+posted by the same rule. The search says the rule holds:
 every order ends alike, and two steps meet again, the one order taking
 the action's steps at its second poster where the other took them at
 its first, so within more steps than a pair of questions takes (up to
@@ -1864,21 +1866,54 @@ from it, and a read of a hole as it is for the unifier
 (`../proof/search/README.md`, the programs C1 to C6, N1, N2, P1, R1 to
 R4). What is left of it:
 
-5. **The place of an equation's run.** A choice made in an action's run
-   stands, at a barrier, under the least place of the run's posters. An
-   equation's run does not yet: Machine.v stands it under the tell that
-   made it, the second of the two that met, and the machine numbers its
-   place by a count of the equations made (`names.rs`,
-   `equation_place`; `holes.rs`, `add_equation`). The least of the tells
-   that met is the same mechanism as the posters'; a name for the
-   equation that follows no order rests on 9. Which stuck space is
-   refused first still reads the raw place of a space opened in a run.
-   *Who:* `Unify` posts `Taught` from an equation's run.
-   *What the Rust needs to follow Machine.v:* Machine.v stands the task at
-   `0 :: code(Equated lo hi) :: at`, a step named by the pair's content;
-   the machine's steps are numbers given in the order they are made
-   (`names.rs`), so a step named by content needs the places to take a
-   step of that kind, ordered by the language's order of values.
+5. **A run's place, from its value.** Built.
+   - *Design:* a run of an action or of an equation stands at the place
+     the language gives its value, under the name of the space it is
+     posted in, whoever posted it: given once, as the run starts. Its
+     choices, the spaces it opens and its tasks stand there, so a
+     barrier's choice, the stuck space refused first and the task an
+     attempt in the order of the source takes read a place off the task.
+   - *Machine.v:* `run_at` gives the place of a run's value; the search's
+     language writes it as the run's text, a hole read as `?`, then the
+     run's code, which only keeps two runs apart. Every order of every
+     program of the quick check ends alike. Design.v takes items in the
+     order of the text, so where two items of a later stage may be chosen
+     the two may differ: B3 does, and the search counts it apart.
+   - *Rust:* a place's step that is a run carries the run's key under the
+     space's name (`Names::run_place`); `earlier` compares two runs by
+     `Equation::order_of_runs`, a step of the text before a run's. The
+     tasks in the order of their places are a list kept sorted by that
+     comparison (`tasks.rs`). An equation is posted as an action is, at
+     its run's place; a language with no equation has the pair asked of
+     no rule. In an attempt in the order of the source a requirement runs
+     as a task of its own: there the earliest task steps, and a
+     requirement run in place on its requirer would step before tasks
+     whose places come first.
+   - *What the language gives:* `Equation::order_of_runs`, a total order
+     of two actions, each on its view, by what they hold, the place in the
+     source first. The core's (`runs.rs`): the node an action stands for or
+     was made at, read off its node or off the hole it decides; then its
+     kind; then what it holds, by the order of solutions. A pair to unify
+     is read by the holes at its heads, its member and its comparison.
+   - *What it keeps of the order of the text:* choices, faults and stuck
+     spaces stand in the order of the nodes their runs are about. A rule
+     that walks several nodes in one run (a body's statements, a call's
+     postfixes) does their work at the run's node: its later steps come
+     before the run of an earlier node it posted, so the fault it names
+     first may be a later node's. `tests/memory/locals.lus`, `written`,
+     names the write of its third statement, where the address of a place
+     in its second is the first in the text. The first fault in the
+     source holds where each node's work runs in its own node's run.
+   - *Measure*, against `explore/one-store` at a4047f0d: no difference
+     between orders, none with no verdict, none that stood or was the same
+     doing worse. Two move better (`computed.lus`, `integer_sum_of`, now
+     stands; `no_roles`, `summed`, at the place today's compiler names);
+     four move from "today stands, the core refuses" to "counted apart"
+     (`atomic.lus`, `read_modify_write` and
+     `sequential_read_modify_write`; `bytes.lus`,
+     `cells_read_alike_from_same_bytes`; `logical.lus`,
+     `equal_positives_give_equal_integers`): the construct not yet written
+     is met before the mismatch, by the order above.
 
 9. **A total order on the values an equation holds equal.**
    - *Design:* decision 2 freezes the holes' settled values: the least of
@@ -1898,18 +1933,23 @@ R4). What is left of it:
      settles at `(?b, Type)`, `?b` made at the earlier node
      (`luminus_elaboration`, `tests.rs`).
 
-10. **One equation for one pair.** Machine.v posts the equation by the
-    pair, as `(lo, hi)`: one task for two holes and either orientation
-    (`Equated`). The Rust's `Equation::equating(hole, first, second)`
-    names the hole and the orientation met, so one pair met at two
-    holes, or both ways, runs twice, with holes of two names. *Changes:*
-    the Rust follows Machine.v; a conflict is placed at the hole whose
-    node comes first (question Q10). Rests on 9.
-    *What the Rust needs:* `Equation::equating` drops the hole and takes
-    the pair in the language's order (`Equation::order`, built), so its
-    value is one for either orientation; the hole a conflict stands at
-    comes from the holes the machine met the pair at, the least by node,
-    which the machine keeps beside the equation (`Failure::Unequal`).
+10. **One equation for one pair.** Built.
+    - `Equation::equating(first, second)` names no hole; the engine hands
+      it the pair in the language's order, so the pair met at several
+      holes, or either way, is one action. The machine keeps the holes it
+      met each pair at (`met_at`): a refusal stands at the one the
+      language's order puts first, with what its maker said of it
+      (`Met::Unequal`), and the core places the fault at that hole's node.
+    - Where two values meet, every value the space's view holds equal to
+      one is equated with every value it holds equal to the other, in
+      Machine.v (`equation_posted`) and the Rust (`add_equation`): a class's
+      equations are all its pairs. The language's equation may take two
+      values as one and tell their parts nothing (`next(3)` and `4`), so a
+      value equated with the first value of a class alone left a part one
+      with that value's part only, and the hole settled at another value
+      in another order. The search compares the values each hole's class
+      holds across the orders; S4 and S5 end two ways with an equation
+      against the first value alone, one way with every pair.
 
 11. **A trial kept once its frame has no choice left.**
     - *Design:* not covered by Instants. A hypothesis for a type that
@@ -2111,10 +2151,9 @@ than what it reads or writes:
   is the whole map;
 - in an attempt in the order of the source, each step scans the queue
   against every such attempt;
-- a barrier's choice reads where each run stands from every post ever
-  made inside it, to as many levels as the deepest choice's place has
-  steps, each level building every run's place anew (`run_places`): a
-  run whose runs nest without end pays it at every choice;
+- a barrier's choice compares every choice inside it at its place, and
+  the tasks in the order of their places move a list at each task
+  written: each a comparison of places, two runs by the language's order;
 - a read of a hole follows every link with no compression, and a read
   of a fact filters every space that held it; `waits` is computed five
   to eight times for one wake;
@@ -2124,10 +2163,10 @@ than what it reads or writes:
 Sampled on the library in the engine's order (`measure.py library
 --seeds=`, about 7 s), the core's run is about 3.5 times today's
 elaborator and kernel on the same blocks. Of the core: rule steps 68%;
-a barrier's `run_places` 19%; the order of the source 5%; `waits` 6%,
-with the walk of a hole's links 4%. A memory hit is under 1%. In
-`traits/instance_errors.lus`, `asks` runs to the bound of steps, and
-`run_places` is 99% of its 35 s.
+the order of the source 5%; `waits` 6%, with the walk of a hole's links
+4%. A memory hit is under 1%. In `traits/instance_errors.lus`, `asks`
+runs to the bound of steps, 131,072, in 26 s for its three orders; its
+time is the checker's rule steps.
 
 #### F. The proofs
 
@@ -2198,17 +2237,16 @@ stops a form or changes an answer and each is measured where it bites.
   try. (a) keeps an attempt that tries alternatives in order, and a
   member's run in the order of the source, deciding themselves. **Pick
   (a).**
-- **Q5 (entry 5). Which place does a choice made in an action's run, or
-  in an equation's, stand at?** (a) At the barrier, the least place
-  among the action's posters, or the tells that met, then its place in
-  the run: each post keeps its poster's place, a set that only grows,
-  the same in every order at a barrier. The same order says which stuck
-  space is refused first. (b) Items by stage, then by their content in
-  the language's order: every action ordered by content. (c) An action
-  posted from one place only: the dedup goes. **Pick (a).**
-- **Q10 (entry 10). One equation for a pair, or one for each hole?** (a)
-  For the pair, in the language's order, as Machine.v. (b) For each
-  hole, and Machine.v takes the hole. **Pick (a).**
+- **Q5 (entry 5). Where does a run stand?** At the place the language
+  gives its value, under the name of the space it is posted in (entry 5).
+  The least place of its posters is the same in every order too, but it
+  is a function of every post ever made, which grows with each, and a run
+  whose runs nest pays it again at every choice; a place from the value
+  is given once. What the least poster kept and the value does not, a
+  later node's work done in an earlier node's run, is the language's to
+  give: each node's work in its own node's run.
+- **Q10 (entry 10).** One equation for a pair, in the language's order,
+  as Machine.v (entry 10).
 - **Q11 (entry 11). How is a trial kept to the end of its frame?** (a)
   Its opener says so (`attempt_in` with a kind of trial), and it is kept
   only once its frame has no choice left. (b) Every trial is so: each

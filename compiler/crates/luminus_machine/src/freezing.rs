@@ -217,11 +217,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         });
         let Some(earliest) = open.reduce(|least, other| {
             let (a, b) = (self.task(other), self.task(least));
-            let earlier = self.names.earlier(a.context.place, b.context.place)
+            let earlier = self.earlier(a.context.place, b.context.place)
                 || (self.names.same_place(a.context.place, b.context.place)
-                    && self
-                        .names
-                        .earlier(self.space(a.space).name, self.space(b.space).name));
+                    && self.earlier(self.space(a.space).name, self.space(b.space).name));
             if earlier { other } else { least }
         }) else {
             return false;

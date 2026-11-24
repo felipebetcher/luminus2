@@ -177,13 +177,11 @@ impl State {
     }
 }
 
-/// Where a choice stands in its attempt's order: the least stage, then
-/// the earliest place, its steps outermost first (Machine.v
-/// `before_item`), then the order it was made in.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+/// A choice: its stage, and its number, by which its task is kept. The
+/// barrier reads its place off its task (`choose`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct ChoiceKey {
     pub stage: Stage,
-    pub place: Vec<u32>,
     pub number: u64,
 }
 
@@ -1084,7 +1082,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     own: None,
                     under: context.open,
                 },
-                context,
+                Context {
+                    place: self.choice_place(space, question, uses, context),
+                    ..context
+                },
                 space,
             );
             self.add_choice(space, stage, checking);
@@ -1104,8 +1105,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         task.state = State::Perform(ask);
         // An order drawn may take the requirer's next step first, as where
         // the requirement had waited; else the question is asked in this
-        // step.
-        if self.draw(2) == Some(1) {
+        // step. In an attempt in the order of the source the earliest task
+        // steps, so a requirement runs as a task of its own, at its place.
+        if self.stands_in_order(space) || self.draw(2) == Some(1) {
             self.set_apart(id);
         } else {
             self.ask(id, Asking::Ruled(question, uses));
@@ -1161,7 +1163,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 under: context.open,
             },
             Context {
-                place: self.names.child(context.place, nth),
+                place: if stage > Stage::PROPAGATION {
+                    self.choice_place(space, action, uses, context)
+                } else {
+                    self.names.child(context.place, nth)
+                },
                 ..context
             },
             space,
@@ -1171,6 +1177,29 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         } else {
             let requiring = self.add_task(requiring);
             self.ready(requiring);
+        }
+    }
+
+    /// Where a choice of `question`, on the view `uses` names from the scope
+    /// of `context`, stands in `space`: an action's, where its run is
+    /// placed (Machine.v `run_at`); any other, where it was made.
+    fn choice_place(
+        &mut self,
+        space: SpaceId,
+        question: Asked,
+        uses: luminus_rules::Uses,
+        context: Context,
+    ) -> crate::Place {
+        let action = self
+            .rules
+            .declared(question)
+            .is_some_and(|declared| declared.action);
+        match self.names.view_of(context.scope, uses.levels()) {
+            Some(view) if action => {
+                let key = self.names.key(question, view);
+                self.names.run_place(self.space(space).name, key)
+            }
+            _ => context.place,
         }
     }
 
@@ -1187,7 +1216,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let scope = self.task(id).context.scope;
         let view = self.names.view_of(scope, uses.levels()).unwrap_or(None);
         let run = self.names.key(action, view);
-        self.record_poster(id, space, run);
         let posted = Fact::Posted(run);
         if self.innermost_holder(space, posted).is_some() {
             return false;
@@ -1398,14 +1426,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let space = self.task(id).space;
         let recording = (!action && !block).then(|| self.start_recording(space));
         // An action's rule runs as a run of its own, which names the holes
-        // made in it: the action, and the steps of its place inside it.
-        let run = if action {
-            Some(crate::Run {
+        // made in it: the action, and the steps of its place inside it. It
+        // stands where its value is placed, under the name of the space it
+        // runs in, whoever posted it (Machine.v `run_at`).
+        let (place, run) = if action {
+            let base = self.names.run_place(self.space(space).name, key);
+            let run = crate::Run {
                 action: key,
-                outside: self.names.depth_of_place(context.place),
-            })
+                outside: self.names.depth_of_place(base),
+            };
+            (self.names.enter(base), Some(run))
         } else {
-            context.run
+            (place, context.run)
         };
         let task = self.task_mut(id);
         task.frames.push(Frame {
@@ -1488,7 +1520,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             let context = self.task(id).context;
             let teller = crate::holes::Teller {
                 open: Some(context.open),
-                place: context.place,
             };
             self.equated(space, hole, value, teller);
             return true;

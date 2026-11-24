@@ -46,9 +46,7 @@ it is, and says where it replaces a scan of the machine by a structure
   restarts a round from what it answered, or keeps itself. The others are
   a barrier's, a block's try, its space where it has none, or a trial,
   one decision at a time: the least choice inside it runs, whatever the
-  bodies inside wait on (a choice made in an action's run stands at its
-  place in the run under the least place of the run's posters, which a
-  space keeps, `Poster`, so not under whichever poster ran it first); else every total its tasks wait to read is
+  bodies inside wait on; else every total its tasks wait to read is
   frozen at once (`freezing.rs`); else the earliest read of a hole's
   settled value whose hole leads to no value answers that it is open,
   "not proved" to a decider; else the stuck space earliest in the
@@ -105,11 +103,11 @@ it is, and says where it replaces a scan of the machine by a structure
   kept, so the wait ends by work outside or not at all, and a later task
   steps only where nothing outside can. It is a choice of the next step,
   so it changes no verdict, only which conflict is met first. No two
-  tasks stand at one place, which the audit checks: an equation stands
-  under the place of the tell that made it, or the name of the space
-  whose keep made it, numbered by the count of equations made
-  (`Names::equation_place`); and of two holes made in one space, the one
-  made at the later place is bound to the other. Inside such an attempt
+  tasks stand at one place, which the audit checks; and of two holes made
+  in one space, the one made at the later place is bound to the other.
+  There a requirement runs as a task of its own, never in place on its
+  requirer: the earliest task steps, and which that is is the order of
+  places alone. Inside such an attempt
   the memory takes only a record made inside it, so its steps follow
   what it holds, not the order the work outside it ran in (`memory.rs`).
   Such an attempt logs the conflict that fails it, under the block whose
@@ -150,6 +148,16 @@ it is, and says where it replaces a scan of the machine by a structure
 - A trial gives its frame back by a trail (`trail.rs`), and the memory
   takes an answer again where what its run read still holds
   (`memory.rs`).
+- A run of an action or of an equation stands at a place of its own: the
+  step that is the run, under the name of the space it is posted in
+  (`Names::run_place`, Machine.v `run_at`), given once, as the run starts,
+  whoever posted it. Two runs are ordered by the language's order of runs
+  (`Equation::order_of_runs`), a step of the text before a run's: that
+  orders which choice a barrier takes, which stuck space it refuses first,
+  and which task an attempt in the order of the source takes. So a
+  choice's place, and every task's, is read off the task, and no place is
+  built again at a barrier. Two runs of one value run in two spaces, under
+  two names, so every task stands at a place of its own.
 - Names: places, scopes, keys and cells as Design.v makes them
   (`names.rs`), but a hole made in the run of an action, an equation
   among them: it is named by the action, as it is posted, and its place
