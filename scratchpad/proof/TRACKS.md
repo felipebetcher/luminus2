@@ -52,10 +52,32 @@ A counterexample only on a state no run reaches is a premise missing.
   go on. Nothing else is affected: the contract takes these premises
   once the tracks are done.
 - **Anything else: the engine is wrong.** This is what the set exists to
-  find. Write the finding, land the counterexample, and end your turn
-  with the report at once, saying it changes the engine. The owner of
-  the contract revises the engine, and you are told what changed before
-  you go on.
+  find, and you fix it, whatever its size: you know the defect better
+  than any session that would read about it. See below.
+
+## A fix of the engine
+
+1. **Find the cause.** Name it as a fault of the structure, not of the
+   place where it showed. Read the causes of `fixpoint/FINDINGS.md` and
+   the open entries of `fixpoint/findings/`: a finding of the same cause
+   is the same fix.
+2. **Claim it before you start.** Push a file
+   `fixpoint/findings/fixing-<cause>.md` that names your track and the
+   findings it covers. If a claim of the same cause is there already,
+   don't fix it: go on with your list, and take that fix when it lands.
+   Two sessions that fix one cause apart write two mechanisms for it.
+3. **Fix the cause, so the whole kind cannot be written again**: one
+   general mechanism, not a case beside the others. Add the search
+   programs that show the defect, and if the search missed it, say why
+   and close that gap too.
+4. **Land it** when `check.sh` builds and the whole search passes with
+   every check. A proof the change breaks is repaired where the repair is
+   mechanical; otherwise it is removed, not admitted, and listed with its
+   track in the re-prove list of `README.md`. Merge
+   `origin/explore/engine-model` and run both again before you push. In
+   the same commit, remove your claim and the findings the fix resolves,
+   and add the cause to `FINDINGS.md`.
+5. **Go on with your list.** Say what the fix changed in your report.
 
 ## A proof that is stuck while the statement holds
 
@@ -66,23 +88,23 @@ with its list.
 
 ## The report
 
-A track ends its turn with a report when its list is done, when a
-finding changes the engine, or when a lemma is left to another session.
-The report gives:
+A track ends its turn with a report when its list is done, or when a
+lemma is left to another session. The report gives:
 - each statement proved, and the commit that landed it;
 - each finding, its file, and whether it changes the engine;
+- each fix of the engine it landed, its cause, and the proofs it sent
+  back to their tracks;
 - each lemma left as a premise, and who owns it;
 - what kept going wrong while it worked.
 
-## The owner of the contract
+## The contract
 
-The session that made revision 6 owns `Engine.v`, `EngineStatements.v`,
-`fixpoint/Information.v` and the statements of the verbs' files; no track
-edits them. On a finding that changes the engine it revises, runs the
-search, tags `engine-model-contract-7` (and so on), and names the
-statements that read a changed step. Those tracks merge the tag and check
-again; the others go on. Once every statement is proved, it takes the
-premises the tracks added, in one pass.
+No session owns the contract. `explore/engine-model` is the contract:
+`Engine.v`, `EngineStatements.v`, `fixpoint/Information.v` and the
+statements of the verbs' files change only by a fix of the engine, above.
+After each merge, read the re-prove list of `README.md`: a proof of your
+row there is yours again. Once every statement is proved, one session
+takes the premises the tracks added, in one pass.
 
 ## When the proving stops
 

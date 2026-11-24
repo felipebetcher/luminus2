@@ -219,12 +219,92 @@ Proof.
   split; repeat split; reflexivity.
 Qed.
 
+Lemma alike_meeting_mode s1 s2 r1 r2 : alike_meeting s1 s2 r1 r2 -> mode_of r1 = mode_of s1 /\ mode_of r2 = mode_of s2.
+Proof. intros [_ [a [_ [A1 A2]]]]; split; [apply A1|apply A2]. Qed.
+
 Lemma fold_alike {A} (l : list A) (F1 F2 : state -> A -> state) s1 s2 a1 a2 :
-  (forall x b1 b2, groups b1 = groups b2 -> alike_meeting b1 b2 (F1 b1 x) (F2 b2 x)) ->
-  alike_meeting s1 s2 a1 a2 -> alike_meeting s1 s2 (fold_left F1 l a1) (fold_left F2 l a2).
+  (forall x b1 b2, groups b1 = groups b2 -> mode_of b1 = mode_of b2 -> alike_meeting b1 b2 (F1 b1 x) (F2 b2 x)) ->
+  mode_of s1 = mode_of s2 -> alike_meeting s1 s2 a1 a2 -> alike_meeting s1 s2 (fold_left F1 l a1) (fold_left F2 l a2).
 Proof.
-  intros HF; revert a1 a2; induction l as [|x l IH]; intros a1 a2 Ha; [exact Ha|].
-  cbn; apply IH. eapply alike_meeting_trans; [exact Ha|]. apply HF, Ha.
+  intros HF Hm; revert a1 a2; induction l as [|x l IH]; intros a1 a2 Ha; [exact Ha|].
+  cbn; apply IH. eapply alike_meeting_trans; [exact Ha|].
+  destruct (alike_meeting_mode _ _ _ _ Ha) as [M1 M2]. apply HF; [apply Ha|congruence].
+Qed.
+
+(* The meeting reads the groups and the mode: explaining, a tell the view
+   holds already is added for where it comes from. *)
+Lemma meeting_alike n :
+  (forall s1 s2 g by0 kept br a b, groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+     alike_meeting s1 s2 (equate L n s1 g by0 kept br a b) (equate L n s2 g by0 kept br a b)) /\
+  (forall s1 s2 g by_ c1 c2, groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+     alike_meeting s1 s2 (meet L n s1 g by_ c1 c2) (meet L n s2 g by_ c1 c2)) /\
+  (forall s1 s2 g by_ a b, groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+     alike_meeting s1 s2 (meet_one L n s1 g by_ a b) (meet_one L n s2 g by_ a b)).
+Proof.
+  induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
+  - intros s1 s2 g by0 kept br a b H Hm; cbn [equate].
+    rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm.
+    destruct (_ && _); [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
+    now apply equation_task_alike.
+  - intros s1 s2 g by_ c1 c2 H _; cbn [meet].
+    destruct (canonical L (values_in L c1)), (canonical L (values_in L c2));
+      first [now apply equation_task_alike | now apply alike_meeting_refl].
+  - intros s1 s2 g by_ a b H _; cbn [meet_one]; now apply equation_task_alike.
+  - intros s1 s2 g by0 kept br a b H Hm; cbn [equate].
+    rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm.
+    set (by_ := meeting L s2 g by0 a b).
+    destruct (same_class s2 g a b && negb br) eqn:E;
+      [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
+    set (e := Equality a b (told_from by_) br).
+    pose proof (edit_group_alike s1 s2 g (fun h => with_equations h (e :: equations h)) H) as Hadd.
+    fold (add_equation s1 g e) (add_equation s2 g e) in Hadd.
+    pose proof (proj1 Hadd) as Hg1.
+    rewrite Hg1. apply fold_alike; [|exact Hm|].
+    + intros h b1 b2 Hb Hbm.
+      rewrite (strictly_groups (add_equation s1 g e) (add_equation s2 g e) _ _ Hg1),
+              (same_class_groups _ _ _ _ _ H), !(marked_as_groups _ _ _ _ _ H).
+      repeat rewrite (holds_more_groups s1 s2 _ _ _ H). repeat rewrite (class_of_groups s1 s2 _ _ H).
+      destruct (_ && _ && _ && _); [|now apply alike_meeting_refl].
+      replace (match kept with
+               | Some c => find (fun x => is_opened x && made_inside L (add_equation s1 g e) c (OnHole x)
+                                         && made_inside L (add_equation s1 g e) (gid h) (OnHole x)
+                                         && negb (within (add_equation s1 g e) (gid h) c)) (holes_of L [a; b])
+               | None => None end)
+        with (match kept with
+              | Some c => find (fun x => is_opened x && made_inside L (add_equation s2 g e) c (OnHole x)
+                                        && made_inside L (add_equation s2 g e) (gid h) (OnHole x)
+                                        && negb (within (add_equation s2 g e) (gid h) c)) (holes_of L [a; b])
+              | None => None end).
+      * now apply IHm.
+      * destruct kept as [c|]; [|reflexivity]. symmetry; apply find_ext; intros x.
+        now rewrite (made_inside_groups _ _ _ _ Hg1), (made_inside_groups _ _ _ _ Hg1), (within_groups _ _ _ _ Hg1).
+    + rewrite !(marked_as_groups _ _ _ _ _ H).
+      destruct (same_class s2 g a b || _).
+      * now apply alike_meeting_trans with (add_equation s1 g e) (add_equation s2 g e);
+          [|apply alike_meeting_refl].
+      * repeat rewrite (class_of_groups s1 s2 _ _ H).
+        eapply alike_meeting_trans; [exact Hadd|]. apply IHm; [apply Hadd|].
+        destruct (alike_meeting_mode _ _ _ _ Hadd) as [M1 M2]; congruence.
+  - intros s1 s2 g by_ c1 c2 H Hm; cbn [meet].
+    destruct (canonical L (values_in L c1)) as [x|], (canonical L (values_in L c2)) as [y|];
+      [pose proof (IHo s1 s2 g by_ x y H Hm) as Hs|pose proof (alike_meeting_refl _ _ H) as Hs ..];
+      repeat match goal with |- context [match ?z with _ => _ end] => destruct z end;
+      try exact Hs; (eapply alike_meeting_trans; [exact Hs|]; apply equation_task_alike, Hs).
+  - intros s1 s2 g by_ a b H Hm; cbn [meet_one].
+    destruct (oriented L a b) as [x y].
+    rewrite (posted_around_groups _ _ _ _ H).
+    destruct (_ || _); [now apply alike_meeting_refl|].
+    destruct (taken_apart L x y); [|now apply equation_task_alike].
+    apply fold_alike; [intros p b1 b2 Hb Hbm; now apply IHe|exact Hm|]. now apply edit_group_alike.
+Qed.
+
+(* The meeting at the depth `equated` gives it, which reads the groups. *)
+Lemma equated_alike s1 s2 g by0 kept br a b : groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+  alike_meeting s1 s2 (equated L s1 g by0 kept br a b) (equated L s2 g by0 kept br a b).
+Proof.
+  intros H Hm. unfold equated.
+  replace (meeting_depth L s1 a b) with (meeting_depth L s2 a b) by (unfold meeting_depth, universe, store_values; now rewrite H).
+  now apply (proj1 (meeting_alike _)).
 Qed.
 
 (* ------------------------------------------------------------ the end of a step *)

@@ -16,3 +16,20 @@ Proof.
   replace (S (length l1) - length l1) with 1 by lia. rewrite app_nil_r. cbn.
   apply Permutation_sym, Permutation_middle.
 Qed.
+
+(* A list that holds what another holds has a member where the other does. *)
+Lemma existsb_incl {A} (f : A -> bool) l1 l2 : incl l1 l2 -> existsb f l1 = true -> existsb f l2 = true.
+Proof.
+  intros I H. apply existsb_exists in H as (x & Hx & E). apply existsb_exists. exists x. split; [now apply I|exact E].
+Qed.
+
+Lemma flat_map_nil_on {A B} (f : A -> list B) l : (forall x, In x l -> f x = []) -> flat_map f l = [].
+Proof. intros H; induction l as [|a l IH]; cbn; [reflexivity|]. rewrite H by now left. apply IH; intros; apply H; now right. Qed.
+
+(* The first of a list joined to another: the first's, else the other's. *)
+Lemma find_app {A} (p : A -> bool) l1 l2 :
+  find p (l1 ++ l2) = match find p l1 with Some x => Some x | None => find p l2 end.
+Proof. induction l1 as [|a l1 IH]; cbn; [reflexivity|]. now destruct (p a). Qed.
+
+Lemma find_ext_in {A} (f g : A -> bool) l : (forall x, In x l -> f x = g x) -> find f l = find g l.
+Proof. intros H; induction l as [|a l IH]; cbn; [reflexivity|]. rewrite H by now left. now rewrite IH by (intros; apply H; now right). Qed.

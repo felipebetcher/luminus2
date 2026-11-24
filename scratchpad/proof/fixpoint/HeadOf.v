@@ -10,4 +10,6 @@ Definition sound_head_of : Prop := local L is_head_of.
 Definition grows_head_of : Prop := grows L is_head_of.
 Definition closed_head_of (s0 : state) : Prop := closed L s0 is_head_of.
 Definition rises_head_of : Prop := rises L is_head_of.
+Theorem sound_head_of_holds : sound_head_of.
+Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. exact (head_of_beside L s i t s' A Hp HA TA Hs). Qed.
 End HeadOf.
