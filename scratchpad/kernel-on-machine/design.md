@@ -2308,20 +2308,29 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       told hole's value, and is counted apart there. Writing it needs a site
       for the path of the block's own instance, as `mention_written` writes
       one for a member of another block.
-    - *Open: functions inside a body meet the renamer.* Since the join
-      points elaborate a function inside a body or a signature, four
-      definitions that were counted apart reach the renamer and go wrong:
-      `on_tuples` (`equality/casts.lus`), `count` (`loops/telescope.lus`)
-      and `functions` (`equality/casts_open.lus`, refused in the order drawn
-      from 7 only) are refused (`Mismatch`); `excluded_middle`
-      (`propositions/classical.lus`) leaves a hole open. Each passes a
-      `function` as an argument (`Family = function ..`, `Yes = function
-      ..`). Not the read-through of a function applied: they part alike
-      without it. Not found yet.
-    - *The whole measure* against `explore/one-store` at d1a3f965: 3
-      differences between orders (`part_of_valid_is_valid` in both drawn
-      orders, `functions` in one); 6 that stood or were the same do worse:
-      `part_of_valid_is_valid`, `some`, and the four above.
+    - *A side that reads through to the hole solved is that hole.* A pair
+      `?S = ?H`, where ?H's mention cannot be written and ?H was told ?S,
+      was refused as an occurrence of ?S, in the orders that told ?H
+      first. A told hole at the head of the side is read through by the
+      pair, where one hole met twice is one hole's two spines
+      (`functions` in `equality/casts_open.lus`, `on_tuples`,
+      `part_of_valid_is_valid`).
+    - *Open: functions inside a body.* `count` (`loops/telescope.lus`) is
+      refused: the call of a loop's join point passes the current values
+      of its written variables, and `witness`'s value is checked against
+      `Is(i)` of the `i` outside the loop, `Is(v0)` where `Is(p)` is asked.
+      Before that, a type hole the loop makes for its telescope was solved
+      as `Is(p)`, `p` past its scope: no pattern, as `mutable i = p` gives
+      `i` a value, yet refused as an escape. Taking an escape through a
+      place left out for a wait removes the refusal there and writes a
+      mention whose two variables are one (`?X[1, 1]`), so it is not the
+      cause. `excluded_middle` (`propositions/classical.lus`) leaves the
+      type of `.Right(proof)` open inside `function (p) { .Right(proof) }`,
+      the body of `joined: Equal(Yes, No) = function (x) {..}`, with `Yes`
+      and `No` functions of the body: no pair is ever asked of that hole.
+    - *The whole measure* against `explore/one-store` at d1a3f965: 0
+      differences between orders; 3 that stood or were the same do worse:
+      `some` (counted apart by decision), `count` and `excluded_middle`.
 
 #### C. The type holes
 
