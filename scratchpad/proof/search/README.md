@@ -153,7 +153,9 @@ stated too: each two states one program reaches that `alike_b` takes as
 alike, each step of one against the steps of the other; it costs a
 comparison per pair, so run it on one program. It runs each named
 program again explaining and checks on every end `roots_order_free`,
-`explains_every_refusal` and `explains_only_refusals`, and on every state
+`explains_every_refusal` and `explains_only_refusals`, with
+`quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
+which they are proved from, and on every state `explaining_keeps_a_root`,
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
 counterpart for a group's own step, with `beside_keeps_reads`. The explaining run as a
