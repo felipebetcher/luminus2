@@ -1844,6 +1844,19 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (20, eq (fun a _ _ -> tell a nat)); (21, eq (fun _ b _ -> tell b nat));
       (23, on (fun a b c -> any_filled [ a; b ]
                  (as_it_is a (fun _ -> tell c nat (retn 0)) (tell c bool (retn 0))))) ], Differs;
+    (* The shape the unifier had: what a rule for ?a = List(?b) tells
+       follows whether it reads ?a told. R5 solves ?a where it reads it
+       open, and only compares its head where it reads it told, which
+       tells nothing of ?b; R5b tells the solution whether or not ?a is
+       told, and reads ?a only after. *)
+    "R5. ?a = List(?b) solved where ?a reads open, its head compared where it reads told; ?a = List(Nat) beside: ?b is Nat where the rule read first, open where ?a was told first: the ending follows the order",
+    [ (10, giving 3 [ 20; 22 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> as_it_is a (fun _ -> head a (fun _ -> retn 0)) (tell a (lst b) (retn 0)))) ], Differs;
+    "R5b. ?a = List(?b) solved whether ?a is told or not, and read only after; ?a = List(Nat) beside: Nat in every order",
+    [ (10, giving 3 [ 20; 22 ] (fun hs -> head (List.nth hs 1) ret));
+      (20, eq (fun a _ _ -> tell a (lst nat)));
+      (22, on (fun a b _ -> tell a (lst b) (as_it_is a (fun _ -> retn 0) (retn 0)))) ], Answers 3;
     (* "Not proved" (Machine.v, `reads_open`): a settled read of a hole
        that leads to no value answers that it is open, once no freeze is
        left. *)
