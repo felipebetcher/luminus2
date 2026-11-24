@@ -95,8 +95,13 @@ nothing.
   which a name, `self` or a label finds and a call reads the type of off
   the scope. A function inside a body is a function of its signature,
   checked and never inferred; one that calls itself is a function over a
-  join point of its body. The list a join point goes down by is the
-  search of the recursion's lists, which the core does not run.
+  join point of its body. A row two leaves that are code take is a join
+  point bound around its `match`, which is walked again under it
+  (`forms/matches.rs`). A `loop` is a join point of its written variables,
+  its body read with its ends as ends (`Reading::End`); a write binds its
+  name again at the type of the variable it hides, which a scope's value
+  keeps. The list a join point goes down by is the search of the
+  recursion's lists, which the core does not run: the frame gives it.
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/matches.rs`),
   walked whole as one decision before a term is written; a binding is

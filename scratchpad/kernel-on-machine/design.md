@@ -1772,30 +1772,41 @@ mechanism of 8.4, `forms/joins.rs`).
   a key's argument where code runs, and the elaborator's rule of what is
   left out refused it as a binder that runs.
 
-- **A `loop`, as the mechanism will write it** (not built). A loop that is
-  a statement of a block, or its last expression, is a join point bound
-  where it stands and called with the current value of each written
-  variable (`language/values.md`, The translation); what it writes is a
-  variable of the scope found by the variable it stands for, not by its
-  name: a scope's value says the level of the variable it rebinds
-  (`Local::Value`, with the type hole of the binding), so a write
-  `mutable x = e` is a binding of `x` at the type of the variable it
-  hides, read over the current value of each other written variable, and
-  a call passes the current one. The body is read with its ends as ends
-  (a `Reading` of its own): a block's last expression and each branch of a
-  `match` that is an end are ends; a call of the loop is the call of its
-  join point, `name.break(e)` and any other value the tuple of the current
-  written variables and the value. The value's type is the type of the
-  loop's hole, which the type expected tells, as a row's join point's
-  result is. After the loop the result is opened, and the names it binds
-  must stand in the elaborator's scopes as the checker binds them: new
-  values where the call is no term, else the projections of the call,
-  which only the checker's answer says; so, as a binding's value posts
-  what it gives (`Give`), the question of the opened value posts what each
-  name is. Counted apart until a session takes them: invariants (binders a
-  decider or the search for tokens finds), tokens a loop carries, a jump
-  that is no end (a label, below), and a call that comes back where
-  nothing runs; and most loops go down by a measure.
+- **A `loop`.** A loop that is its block's value, whose written variables
+  nothing after it reads, is a join point bound where it stands, entered
+  with the current value of each written variable, and is the value its
+  result holds (`language/values.md`, The translation). A written variable
+  is a variable of the scope a write in the body names, the innermost of
+  its name; a scope's value keeps the hole of its type (`Local::Value`),
+  so each binder's type is that hole read over the written variables
+  before it, a telescope, and a write `mutable x = e` is a binding of `x`
+  at the type of the variable it hides, read over the current value of
+  each other variable the statement writes. The body is read with its ends
+  as ends (`Reading::End`): a block's last expression and each branch of a
+  `match` are ends; a call of the loop is the call of its join point with
+  the current written variables, and `name.break(e)` and any other value
+  the tuple of them and the value, whose type is the loop's hole's, as a
+  row's join point's result is. A join point's name stands only as a
+  callee, which the checker reads where it stands, so the operand form
+  writes it there itself and no hole stands for it. A node's hole stands
+  only where it is mentioned in place, so a variable's type is mentioned
+  again under a renaming through a hole of its own, told its mention
+  where it stands (`renamable`), made only where a renaming needs it.
+  - **Where a definition holds what may not end** is stated with its list,
+    found by the same search: the frame takes today's, as it takes the
+    lists, so an `unbounded` loop stands where today does.
+  - **Not built, each counted apart by its name**: a loop whose written
+    variables are read after it, whose result is opened and whose names
+    must stand in the elaborator's scopes as the checker binds them (new
+    values where the call is no term, else the projections of the call,
+    which only the checker's answer says: as a binding's value posts what
+    it gives, `Give`, the question of the opened value would post what
+    each name is); a loop that is a statement, which gives no value, as a
+    block with no value; invariants, binders a decider or the search for
+    tokens finds; a value used once a loop carries; a call of a loop that
+    is no end of its body, or comes back where nothing runs; a jump of a
+    loop around another; a binding by a pattern or a shared row at an end;
+    and most loops go down by a measure.
 - **A label** (`Ends::Rest`), not built: the rest of a block after a part
   whose ends jump, or after a binding whose or-pattern's sides meet, is a
   join point whose body is the rest of the sequence, its entry the part.
