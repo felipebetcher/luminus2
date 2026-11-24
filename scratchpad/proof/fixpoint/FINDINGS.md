@@ -158,6 +158,39 @@ An entry gives:
   view's decisions of a hole agree: every by-rule equality of the store
   that names the hole names the same value.
 
+### `covered_transitive` (fixpoint/Information.v): a decision that names no hole
+
+- Counterexample: `covered_transitive_fails_where_a_decision_names_no_hole`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root holds an equality
+  decided by rule between two values of different heads. `covered` reads
+  it as covered by anything, so a state that holds nothing covers it, but
+  it joins its two sides in the closure, so it covers their equality.
+- Cause: 5. `covered` reads a decided equality by `decided_side` only, and
+  where it names no hole reads `True`, though the equality is in the
+  closure all the same.
+- Fix proposed: where `decided_side` names no hole, `covered` reads the
+  equality by the closure, as one not decided; or `wf` says every
+  equality decided by rule names a hole (`decided_in` and `kept_equation`
+  write only such).
+
+### `covered_transitive` (fixpoint/Information.v): Root, and the tasks of a step
+
+- Counterexample: none; the proof needs them.
+  `covered_transitive_given` (fixpoint/lemmas/Transitive.v) proves the
+  statement with the premises the two entries above propose, and with
+  both states `rooted`: Root is a group and its own parent.
+- Cause: 1 and new. `wf` lets Root be missing or have a parent, and then
+  a chain need not end where it stops, so the chain of a group on it is
+  not in it. And `below s1 s2` asks every task of `s1` covered, which a
+  run's step does not give: the task that stepped is gone, so
+  `run_covers` and `start_kept_from_grows` cannot use the statement.
+- Fix proposed: `well_formed` says Root is a group and its own parent
+  (the start holds it so, and no step moves Root). `covered_transitive`
+  asks every item of `s1` but its tasks covered, and concludes for every
+  item but a task, as `covered_moves` (fixpoint/lemmas/Transitive.v)
+  does; a task is carried by `holds_task` where the tasks are covered
+  too (`task_moves`).
+
 ### `covered_refl` (fixpoint/Information.v): an older entry of a fact
 
 - Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
