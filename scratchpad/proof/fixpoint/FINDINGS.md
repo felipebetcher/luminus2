@@ -83,10 +83,52 @@ An entry gives:
   decides it.
 - Cause: new. A point a run passed is read by a task's equality.
 - Fix proposed: read "a point the run passed" by the task's name, which
-  is decidable and unique (`tasks_apart`). It needs every step of a task
-  to advance its name, where `stays` and `reading` keep it, and a lemma
-  that two derivable tasks of one name are one task. The second is the
-  substance: a step's continuation depends only on reads by threshold.
+  is decidable and unique (`tasks_apart`). It needs two things, which the
+  search measured with a check, now gone, that across all the states of a
+  program one name and group hold one task:
+  - every step of a task advances its name. `stays`, `reading` and an
+    equation's kept tell keep it, so one name holds a task before and
+    after such a step: on contract-4, 311 of the 313 programs hold some
+    name for two tasks. With those three advancing it, 51 do, and every
+    program still ends as before.
+  - a lemma that a derivable task is fixed by its name, stated where it
+    holds. The 51 that remain are of two kinds, and neither is one the
+    fixed point reads: a read answered two ways in a region that fails or
+    faults later (`ret 3 | ret 4` in M6, D2, D3, TH1), which `covered_by_run`
+    covers by the failure and the statements exclude by `fault_free`; and
+    a name used again after a barrier, by a round started again or a
+    second candidate (9h, 9f, K1, H1b), where the fixed point runs from a
+    start to the next barrier alone. So the lemma is: from one start, in
+    one propagation, two derivable tasks of one name and group, outside a
+    group failed at rest, are one task.
+
+### `wf_steps` (fixpoint/Information.v): a step from a state no run reaches
+
+- Counterexample: `wf_steps_fails`, fixpoint/lemmas/WellFormedCounterexamples.v.
+  Two tasks of one group at the points [2;1] and [4;1] of one line: the
+  state is well formed, and the first, making a hole, goes on to [4;1].
+- Cause: new. `well_formed` is not kept by a step from every state it
+  holds of; a run never puts two tasks on one line, one ahead, but
+  nothing in `well_formed` says so.
+- Fix proposed: an invariant a step keeps, and `well_formed` read from
+  it. Each holder of a name, a task or a waiter, owns its point, the
+  later points of its line, and every name under them; no two own a name
+  in common, and no group is named in what a task owns. `wf_steps` then
+  becomes "the invariant is kept", with `wf_reached` from it; the search
+  checks the invariant on every state first.
+
+### `wf_steps`, `wf_reached` (fixpoint/Information.v): an explaining run
+
+- Counterexample: program 4 of `search/holes.sh` (a cycle, refused) run from
+  a start in `Explaining` mode (the start `check` builds, with `Running`
+  replaced): 71 of its 111 states are not well formed.
+- Cause: new. In an explaining run a conflict outside a trial is listed
+  and its group goes on (`met_conflict`), so a refuted group need not
+  have failed, and `refuted_failed` does not hold. The same run reaches
+  two ends from 28 of its states.
+- Fix proposed: `wf_steps` and `wf_reached` of a run from a start in
+  `Running` mode, which is all the fixed point reads; `wf_reached` with
+  `laws L`, which `wf_steps` takes. The explaining run is layer 4's.
 
 ### Layer 4: sources in the explanation
 

@@ -14,4 +14,6 @@ Theorem rises_make_decided_holds : rises_make_decided.
 Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf. taken Hp Hf. Qed.
 Theorem sound_make_decided_holds : sound_make_decided.
 Proof. apply local_of_alike, make_decided_alike. Qed.
+Theorem grows_make_decided_holds : ends_grow L -> grows_make_decided.
+Proof. apply grows_of_kept. intros s i t s' Hwf Ht Hp. now apply make_decided_kept. Qed.
 End MakeDecided.
