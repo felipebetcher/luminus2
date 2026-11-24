@@ -2571,8 +2571,22 @@ search catch it.
         rest of the run again. A head that is a variable or a stuck
         elimination is imitated the same way; one that cannot be written
         with new holes for its parts (a `match`, a closure read folded)
-        waits, as a form not written does now. Not built: it is the
-        unifier's, and wants the measure of what it moves.
+        waits, as a form not written does now.
+      - *What imitation rests on.* In the library the unifier goes on
+        through a told hole about 390,000 times, read by read: to a
+        variable with eliminations about 175,000, a stuck call 83,000, a
+        rigid application with arguments 60,000, a head with no part
+        (a variable, a call or a rigid value with nothing applied) 78,000,
+        and sorts, function types, tuple types and numbers the rest. A
+        head with no part is the whole value, the same in every order, so
+        it needs no new hole. Every other is read by many runs of `Unify`:
+        an imitation each run makes for itself fills the hole with a value
+        of its own, new holes and all, so the class grows by one value for
+        each run that goes through it, as it grew by one for each copy of
+        `every_value`. The imitation of a hole is one, whoever makes it,
+        only where its parts are named by what their maker says they are:
+        part `i` of the hole `h` at its head, the same hole in every run
+        (Machine.v `hole_of`). It waits on that naming.
     - **`identical` and `==` on a value not read through.**
       `Identity` is given to every `Eq + Hash`, and `#[derive(Identity)]`
       writes `PartialEq`, so `Sides`, `Expected`, `Node` and `TypedNode`
@@ -3023,6 +3037,24 @@ hole that write a proof term, not a certificate.
   its value the binder after the scope. A mention of the hole's type hole
   under another renaming is no node the hole questions read (a type hole
   of a hole left out has no node to place a sort at).
+- **What is left of the 85** (31, at 9c88fa47): the default branch's
+  exclusions (6, `forms/matches.rs` above); a value its own part
+  (`Conflict::Cycle`, 3); a `match` stuck on a value that is no variable,
+  taken over by a new one (3); the rules of computation in force
+  (`rules.on`, 4); numbers split only after the bounds of each atom and a
+  `type` with indices (4); a contradiction at a judgment (2); `depth`
+  facts of a function hypothesis (2); `NoSize` (2); an argument whose
+  type a later one reads (cast positions, 1); and 4 not read yet.
+- **Found: a contradiction at a goal of a judgment costs where it is
+  asked of every such goal.** Running the closure at a judgment's goal
+  and the arithmetic at `Empty` decides `at_judgment` and
+  `constructors_at_judgment`, but the closure then reads `IsChain(c)`'s
+  values through a record that holds itself (`tests/elaboration/eta.lus`,
+  `of_chain`, refused as stopped), and three goals of `library/bytes.lus`
+  and `logical.lus` pass the bound of steps. The closure must not open a
+  value of a record that reaches itself by its fields, as the row of
+  `Equal` does not (`equality.rs`); and what each search costs at a goal
+  it does not decide wants measuring before it is asked of every goal.
 - **A constructor of no argument is a head**, not a leaf, so the closure
   reads `.Red` and `.Green` as disjoint.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
