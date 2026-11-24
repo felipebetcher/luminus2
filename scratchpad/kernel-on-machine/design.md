@@ -3447,10 +3447,10 @@ typing, interned, beside the uses node of each count.
    and `unified` are refused, `missing` and `asked` are measured, no
    difference between orders. What is left of them is the elaborator's:
    - `unified` (`tests/elaboration/call_errors.lus`): the core writes
-     `a = _` as the binder asked for at the call, as the language reads
-     it ("`_` in the place of a binder asks the checker for it ... as `= _`
-     would"), and refuses a binder that runs left out (LUS2008) at the
-     call; the test marks LUS2021 at the `_`. The language decides which.
+     `a = _` as the binder asked for at the call and refuses a binder
+     that runs left out (LUS2008) at the call. The language says `_` in
+     the place of a binder that runs is LUS2021 at the `_`, with the value
+     unification finds (`language/syntax.md`, "`_` at a call").
    - `passes` is refused at the node of the signature the core infers,
      the whole definition, where today places LUS4024 at its body.
    - The two `runs` (`numbers_errors.lus`, `propositions_errors.lus`): a
