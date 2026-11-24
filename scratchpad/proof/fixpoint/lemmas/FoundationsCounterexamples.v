@@ -1,5 +1,7 @@
-(* Three statements of the foundations are false as stated, for every
-   language that keeps its laws.
+(* Why `ends_grow`, `meeting_grows` and `meeting_joins` ask a well-formed
+   state (`wf`), and the last a group of the state: without those
+   premises, as first stated, they are false for every language that
+   keeps its laws.
    - `ends_grow` and `meeting_grows` ask every item a state holds to be
      covered after the step. Over a state whose groups share a name,
      `covered` is not reflexive: the equations of the second group of a
@@ -35,13 +37,23 @@ Proof. reflexivity. Qed.
 Lemma two_roots_meet_as_they_are n : equate L n two_roots [] (Teller [] None) None false (Value 0) (Value 0) = two_roots.
 Proof. destruct n; reflexivity. Qed.
 
-Theorem ends_grow_fails : laws L -> ~ ends_grow L.
+(* The three as they were stated without the premises. *)
+Definition ends_grow_alone : Prop :=
+  forall s j, laws L -> In j (items_of s) -> covered L (step_ends L s) j.
+Definition meeting_grows_alone : Prop :=
+  forall n s g by_ kept by_rule a b j, laws L ->
+    In j (items_of s) -> covered L (equate L n s g by_ kept by_rule a b) j.
+Definition meeting_joins_alone : Prop :=
+  forall s g by_ kept by_rule a b, laws L ->
+    same_class (equate L tell_fuel s g by_ kept by_rule a b) g a b = true.
+
+Theorem ends_grow_fails : laws L -> ~ ends_grow_alone.
 Proof.
   intros Hl H. apply two_roots_do_not_cover_it.
   rewrite <- two_roots_end_as_they_are. exact (H _ _ Hl two_roots_hold_it).
 Qed.
 
-Theorem meeting_grows_fails : laws L -> ~ meeting_grows L.
+Theorem meeting_grows_fails : laws L -> ~ meeting_grows_alone.
 Proof.
   intros Hl H. apply two_roots_do_not_cover_it.
   rewrite <- (two_roots_meet_as_they_are 0). exact (H 0 _ _ _ _ _ _ _ _ Hl two_roots_hold_it).
@@ -79,7 +91,7 @@ Proof.
     cbn; apply IH; now apply IHe.
 Qed.
 
-Theorem meeting_joins_fails : laws L -> ~ meeting_joins L.
+Theorem meeting_joins_fails : laws L -> ~ meeting_joins_alone.
 Proof.
   intros Hl H. specialize (H no_groups [] (Teller [] None) None false (Value 0) (Value 1) Hl).
   pose proof (proj1 (no_groups_stay tell_fuel) no_groups [] (Teller [] None) None false (Value 0) (Value 1) eq_refl) as G.

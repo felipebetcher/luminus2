@@ -218,6 +218,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (24, fun args -> on (fun _ b c -> head b (fun _ -> check 60 args (tell c nat (retn 0)))) args);
     (25, eq (fun _ b _ -> tell b nat));
     (60, on (fun a _ _ -> holes 600 [ a ] 1 (fun hs -> tell a (lst (List.hd hs)) (retn 0))))], Answers 1;
+  "A6. two actions posted in one group, each opening an attempt and asking a question that asks itself: each run opens its groups under a name of its own",
+  [ (10, fixed (giving 1 [ 60; 61 ] (fun hs -> head (List.hd hs) ret)));
+    (60, on (fun a _ _ -> tell a nat (attempt (retn 0) (fun _ -> asks 40 [] (fun _ -> retn 0)) (fun _ -> retn 0))));
+    (61, on (fun a _ _ -> tell a nat (attempt (retn 0) (fun _ -> asks 40 [] (fun _ -> retn 0)) (fun _ -> retn 0))));
+    (40, fixed (asks 41 [] (fun k -> same k (atom 0) (retn 1) (retn 1))));
+    (41, fixed (asks 40 [] (fun c -> same c (atom 0) (retn 0) (retn 1))))], Answers 3;
   "E1. two equations of one group, each through a hole it makes: thr(?x,Nat) = thr(Nat,?x) and thr(?u,Bool) = thr(Bool,?u): ?x = Nat",
   [ (10, fixed (giving 4 [ 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
     (20, four (fun a _ x _ -> tell a (thr [ x; nat ]) (tell a (thr [ nat; x ]) (retn 0))));
@@ -727,6 +733,7 @@ let trace s0 =
   go s0 0
 
 let cap = ref (try int_of_string (Sys.getenv "CAP") with Not_found -> 200_000)
+let ill_formed = ref 0
 let total_states = ref 0 and total_pairs = ref 0 and failures = ref 0 and cut_short = ref 0
 
 (* Every ending of every order; then local confluence over what it
@@ -747,6 +754,9 @@ let explore s0 =
     if not (Hashtbl.mem seen fp) then begin
       Hashtbl.replace states fp s;
       if Hashtbl.length seen >= !cap then cut := true else begin
+        if not (well_formed language s) then begin
+          incr ill_formed;
+          if !ill_formed = 1 then (Printf.printf "  ILL FORMED:\n"; show_state s) end;
         let next = steps language s in
         let faulty = s.faulted <> None in
         if next = [] then begin
@@ -806,7 +816,7 @@ let check (name, rs, expected) =
     | AnswersV x -> v = "answer " ^ content x
     | Refuses -> v = "refused"
     | Faults -> String.length v > 5 && String.sub v 0 5 = "fault" in
-  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut in
+  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = 0 in
   if not ok then incr failures;
   let show = Sys.getenv_opt "SHOW" <> None in
   if not ok || show then begin
@@ -824,5 +834,5 @@ let () =
   cap := min !cap 20_000;
   for _ = 1 to draws do check (random_program st) done;
   cap := saved;
-  Printf.printf "%d programs, %d drawn: %d failures, %d cut short; %d states, %d pairs checked for local confluence\n"
-    (List.length chosen) draws !failures !cut_short !total_states !total_pairs
+  Printf.printf "%d programs, %d drawn: %d failures, %d cut short, %d states ill formed; %d states, %d pairs checked for local confluence\n"
+    (List.length chosen) draws !failures !cut_short !ill_formed !total_states !total_pairs

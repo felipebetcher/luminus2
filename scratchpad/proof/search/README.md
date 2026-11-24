@@ -14,7 +14,8 @@ left out, as no read sees them. Each program must:
   and the value each hole Root made settles at;
 - from every state it reaches, reach one end, but where it faults:
   every two steps meet again, at the latest at the end, which for a run
-  that ends is local confluence (Newman).
+  that ends is local confluence (Newman);
+- be well formed in every state it reaches (`well_formed`, Engine.v).
 `SHOW` prints every ending, `PATHTO=fault` the path to the first ending
 that starts so, `UNMET=1` the first state that reaches two ends, `TRACE`
 one order step by step. The whole run takes a few seconds.
@@ -37,9 +38,10 @@ expectation follows Engine.v and the program says so:
 
 ### What it finds
 
-Every one of the 108 named programs and of the 200 random ones ends as
-expected and alike in every order, and every state reaches one end: 49,164
-states, 44,361 of them with two steps or more. 600 more random programs
+Every one of the 109 named programs and of the 200 random ones ends as
+expected and alike in every order, every state reaches one end and every
+state is well formed: 66,061 states, and 46,373 pairs of steps checked to
+meet again. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 Evidence, not proof. Every program up to a size, over a small alphabet,

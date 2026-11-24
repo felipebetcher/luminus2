@@ -178,18 +178,22 @@ how soundness, completeness and the frontier give the end.
 | `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
-| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | nothing | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); `meeting_grows` and `meeting_joins` are **false** as stated (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
-| the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; `sound_ret`, `grows_ret`, `sound_tell`, `grows_tell`, `rises_tell` and `closed_tell` are **false** as stated (`…_fails`, fixpoint/lemmas/TellAndRetCounterexamples.v): two groups of one name; `closed_ret` open |
-| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; `sound_attempt`, `grows_attempt`, `closed_attempt`, `grows_tell_fact` and `rises_decide` are **false** as stated (`…_fails`, fixpoint/lemmas/HeadsCounterexamples.v): two groups of one name; a fact told in a layer inside a round, which `covered` does not cover where every name is its group's own; information that leaves out a failure; information whose chain of a group differs from the chain where more is known. The other ten are open, and each meets one of these |
-| `ends_read_groups`, `ends_grow` | Ends.v | nothing | `ends_read_groups` **proved**; `ends_grow` is **false** as stated (`ends_grow_fails`): two groups of one name |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); without their premises the other two are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
+| the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other seven open |
+| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; `grows_attempt`, `closed_attempt` and `rises_decide` are **false** as stated, on well-formed states (`…_fails`, fixpoint/lemmas/HeadsCounterexamples.v): a fact told in a layer inside a round, which `covered` does not cover; information that leaves out a failure; information whose chain of a group differs from the chain where more is known. The other twelve are open |
+| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; without its premise `ends_grow` is false (`ends_grow_fails`) |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
-| `soundness_from_local` | Assembly.v | `local`, the rule `by_step` | moderate: induction on the run |
+| `soundness_from_local` | Assembly.v | `wf_steps`, `local`, the rule `by_step` | **proved**: induction on the run |
 | `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow` | moderate: `covered` carried along a run |
-| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | moderate: induction on `derivable` |
+| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | **proved** where it can be decided whether a task is in a list (`completeness_from_closed_deciding_tasks`): induction on `derivable` |
 | `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
 | `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks as multisets, equation tasks by their classes) |
-| `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest` | easy |
+| `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest`, `wf_reached` | **proved** (fixpoint/lemmas/Assembly.v) |
+| `wf_start`, `wf_steps`, `wf_reached` | Information.v | `well_formed` (Engine.v) | `wf_start` easy; `wf_steps` large: every step keeps names apart, ends empty where nothing ended, the groups a task would open fresh, Root free of a cycle and every refuted group failed (`holes.sh` checks `well_formed` on every state); `wf_reached` easy from the two |
+| `run_covers` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive` | moderate |
+| `covered_transitive` (track D) | Information.v | `wf`, `quiet` of the state covering | moderate |
+| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | moderate |
 
 No proof needs a diamond of propagation: `propagation_ends_alike` is the
 fixed point; `every_order_ends_alike` and `trial_ends_alike` are the
@@ -198,6 +202,20 @@ induction over barriers with the fixed point between two of them;
 and no longer what propagation does. `steps_diamond` and
 `decision_waits_for_no_one` are diamonds of the barriers, kept until the
 same argument is written for layer 2.
+
+What a statement may assume of a state is named once, in
+`fixpoint/Information.v`:
+- `wf`, well-formed (`well_formed`, Engine.v): what every reached state
+  keeps (`wf_start`, `wf_steps`), and what `local`, `grows`, `rises`
+  and every statement of a run assume of its start;
+- `names_apart`, its part that no two groups share a name, which is all
+  `ends_grow`, `meeting_grows` and `meeting_joins` read (`wf_names_apart`);
+- `quiet`: no conflict mark, and no two layers of a view holding a fact
+  two values its join refuses, outside a failed group, which `rises` and
+  `covered_transitive` assume of the state covering.
+
+An equality its rule decided is covered only by the same decision, not by
+the closure alone (`covered`).
 
 A run that rests where a class holds two heads is left out
 (`one_head_each`): a read by head waits there, and `TwoHeads` waits for an

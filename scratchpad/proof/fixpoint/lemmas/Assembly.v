@@ -1,11 +1,26 @@
 (* What the assembly of the fixed point rests on, of the engine itself: a
    run of propagation is a `path`, a state no task steps in is `at_rest`,
-   a task's place in the list is its index, and no step of a task changes
-   the mode. With them,
+   a task's place in the list is its index, no step of a task changes
+   the mode, and a value is in its own class. With them,
    `ends_from_the_fixed_point` of Information.v, which is frozen. *)
 From Stdlib Require Import List Arith Lia Relations.
-From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations.
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations EngineLayer1.
 Import ListNotations.
+
+(* ------------------------------------------------------------ classes *)
+
+Lemma through_keeps fuel eqs seen v : In v seen -> In v (equal_through fuel eqs seen).
+Proof.
+  revert seen. induction fuel as [|n IH]; intros seen Hv; [exact Hv|].
+  cbn [equal_through]. destruct (flat_map _ eqs); [exact Hv|].
+  apply IH. apply in_or_app. now right.
+Qed.
+
+Lemma same_class_same s g a : same_class s g a a = true.
+Proof.
+  apply existsb_exists. exists a. split; [|apply value_eqb_refl].
+  apply through_keeps. now left.
+Qed.
 
 (* ------------------------------------------------------------ indices *)
 
@@ -220,8 +235,9 @@ End Mode.
 
 Theorem ends_from_the_fixed_point_holds L : ends_from_the_fixed_point L.
 Proof.
-  intros Hfix s s1 s2 Hl Hr Hm Hp1 Hn1 Hf1 Ho1 Hp2 Hn2 Hf2 Ho2.
+  intros Hwf Hfix s s1 s2 Hl Hr Hm Hp1 Hn1 Hf1 Ho1 Hp2 Hn2 Hf2 Ho2.
   destruct (path_of_propagates L s s1 Hp1) as [H1 Hpath1].
   destruct (path_of_propagates L s s2 Hp2) as [H2 Hpath2].
-  apply (Hfix s Hr Hm H1 s1 H2 s2); try assumption; apply at_rest_of_no_step; assumption.
+  apply (Hfix s Hr Hm H1 s1 H2 s2);
+    first [ assumption | apply Hwf; assumption | apply at_rest_of_no_step; assumption ].
 Qed.

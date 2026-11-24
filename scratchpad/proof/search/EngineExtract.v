@@ -16,4 +16,4 @@ Extract Inlined Constant Nat.max => "Stdlib.max".
 Extract Inlined Constant Nat.min => "Stdlib.min".
 
 Extraction "engine.ml" steps propagation_steps decision_steps fault_now start settled_value held store_at class_values
-  find_group chain.
+  find_group chain well_formed.

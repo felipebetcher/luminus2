@@ -22,12 +22,12 @@ Definition meeting_reads_groups : Prop :=
       verdicts r1 = verdicts s1 /\ conflicts r1 = conflicts s1 /\ faulted r1 = faulted s1.
 
 Definition meeting_grows : Prop :=
-  forall n s g by_ kept by_rule a b j, laws L ->
+  forall n s g by_ kept by_rule a b j, laws L -> names_apart s ->
     In j (items_of s) -> covered L (equate L n s g by_ kept by_rule a b) j.
 
 (* Where the meeting is done, the two values are one in [g]'s view. *)
 Definition meeting_joins : Prop :=
-  forall s g by_ kept by_rule a b, laws L ->
+  forall s g by_ kept by_rule a b, laws L -> names_apart s -> find_group s g <> None ->
     same_class (equate L tell_fuel s g by_ kept by_rule a b) g a b = true.
 
 Theorem meeting_reads_groups_holds : meeting_reads_groups.
