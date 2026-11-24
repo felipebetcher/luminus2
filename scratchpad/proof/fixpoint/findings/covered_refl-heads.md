@@ -11,10 +11,11 @@ with the conflict they met kept on the hole's class, covers neither.
 marked. An explaining run keeps such a conflict in a block's own work,
 and a decision told after it is kept beside it (`decided_in`).
 
-**Cause.** New: the order reads a class a conflict was kept on as any
-other class, though nothing a running state holds is ever such a class.
-Only an explaining run keeps a conflict (`met_conflict`), and the search
-checks the layer-1 statements on running states alone.
+**Cause.** 5, a premise missing; it comes from 17: a class that met a
+conflict takes in what is told of it (`kept_too`), and `covered` reads
+it as any other class. Only an explaining run keeps a conflict
+(`met_conflict`), and the search checks the layer-1 statements on running
+states alone. `one_head_parts_one-classes.md` is the same cause.
 
 **The premise.** No group keeps a conflict (`keeps_no_conflict`,
 Covering.v). The search checks it on every state it reaches
