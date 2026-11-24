@@ -475,6 +475,19 @@ R4 tells which of two holes woke it: each ends two ways, which the search
 expects of them (`Differs`), and their pairs that do not meet are no
 failure.
 
+The values a hole's class holds: at the end of every order, each hole
+Root holds and the values the equations posted there hold equal to the
+one it leads to, compared across the orders (`hole_classes`). The
+language's equation takes `next(3)` and `4` as one number and tells
+their parts nothing, so a value met with the first value of a hole's
+class alone would make a part one with that value's part only. S4 tells
+`?a` `Pair(next(3), Nat)`, `Pair(4, Nat)` and `Pair(?c, Nat)` beside each
+other; S5 tells `?a` `List(next(3))`, `?b` `List(4)` and `List(?c)`,
+then `?a = ?b`. Each settles `?c` at `next(3)` in every order. With an
+equation posted only against the first value told, each ends `next(3)`
+in some orders and `4` in others; with every pair of the two classes
+posted (`equation_posted`), one way.
+
 At random, two kinds, each with no verdict asked but one in every order,
 and with every check above:
 - `DRAWS` (400, seed 7): three holes, two producers of one or two

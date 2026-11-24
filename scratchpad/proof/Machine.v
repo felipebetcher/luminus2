@@ -921,12 +921,24 @@ Definition equating (m : machine) g (a b : nat) : task :=
   let at_ := run_at r ++ g in
   Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g (0 :: at_) 0 (Some (r, length at_)).
 
-(* The equation [a = b] posted in [g], as an action is: a task takes it
+(* One equation [a = b] posted in [g], as an action is: a task takes it
    apart, where it is posted neither in [g] nor in a group around. *)
-Definition equation_posted (m : machine) g (a b : nat) : machine :=
+Definition equation_one (m : machine) g (a b : nat) : machine :=
   let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
-  if posted_around m g (Equated lo hi) then m
+  if Nat.eqb lo hi || posted_around m g (Equated lo hi) then m
   else let m1 := posting m g (Equated lo hi) in with_tasks m1 (equating m1 g lo hi :: tasks m1).
+(* The equation [a = b] posted in [g]: the values [g]'s view holds equal
+   to [a] are one with those it holds equal to [b], so every pair of the
+   two is posted. A value told a hole meets every value of the hole's
+   class, not the first told alone, so which values a class holds, and
+   what their parts are told, is the same in every order: the language's
+   equation may take two values as one and tell their parts nothing, and a
+   part met only with the first value told would be one with that value's
+   part alone (the holes' program S4). *)
+Definition equation_posted (m : machine) g (a b : nat) : machine :=
+  let eqs := equations_of m g in
+  let class v := equal_through (S (length eqs)) eqs [v] in
+  fold_left (fun m' a' => fold_left (fun m'' b' => equation_one m'' g a' b') (class b) m') (class a) m.
 
 (* [x] bound to [v] in [g]'s layer. Each group inside [g] but those [skip]
    says that binds [x] too is posted the equation of the two values: what

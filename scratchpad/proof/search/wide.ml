@@ -73,7 +73,7 @@ let show_sys sys = String.concat "; " (List.map (fun (k, w) -> Printf.sprintf "%
 
 (* How a run ended: each block's verdict, the blocks' facts, and the log. *)
 type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list;
-                fault : bool }
+                fault : bool; classes : string list }
 (* A run that ended at a fault of the rules: a write moved a fact a group
    froze (Machine.v, `faulted`). *)
 let is_faulted (m : machine) = List.exists (fun (_, w) -> match w with FedBack _ -> true | _ -> false) m.said
@@ -109,10 +109,21 @@ let run_a sys blocks order start : ending option =
           (* a conflict stops the block, which ends refused *)
           | Some (Stops (Conflict _), _) -> Refusal
           | _ -> Open in
-      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = []; fault = false }
+      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = []; fault = false; classes = [] }
 
 (* ------------------------------------------------------------ M, every order *)
 
+(* Each hole Root holds at the end, with its class: the values the
+   equations posted there hold equal to the one it leads to, each as
+   told, or that it leads to none. *)
+let hole_classes (m : machine) =
+  let s = Engine.store_at m [] and eqs = Engine.equations_of m [] in
+  List.map (fun x ->
+      let values = match Engine.resolve shape_of s (Of_hole x) with
+        | At_hole c -> [ "open ?" ^ content c ]
+        | At_term (w, _, _) -> List.sort_uniq compare (List.map content (Engine.equal_through (List.length eqs + 1) eqs [ w ])) in
+      content x ^ " = {" ^ String.concat ", " values ^ "}")
+    (List.sort_uniq compare (Engine.made_of m []))
 let ending_of blocks (m : machine) =
   let block_of_key k = List.find_opt (fun b -> block_key b = k) blocks in
   let log f = List.sort compare (List.filter_map (fun (k, w) -> match block_of_key k, f w with
@@ -126,7 +137,7 @@ let ending_of blocks (m : machine) =
                           | Unmet (q, a) -> Some (Printf.sprintf "check q%d %d" q a) | Gave d -> Some (Printf.sprintf "gave %d" d)
                           | Unequal (a, b) -> Some (Printf.sprintf "unequal %d %d" a b) | Cycle (x, v) -> Some (Printf.sprintf "cycle ?%d %d" x v)
                           | Waited _ | FedBack _ -> None);
-    fault = is_faulted m }
+    fault = is_faulted m; classes = hole_classes m }
 
 (* A state's fingerprint: its parts as bytes, closures with what they
    hold, each list sorted, each layer read as the latest value of each
@@ -1001,6 +1012,7 @@ type tally = { mutable runs : int; mutable fails : int; mutable first : string o
 let tally () = { runs = 0; fails = 0; first = None }
 let note t ok m = t.runs <- t.runs + 1; if not ok then begin t.fails <- t.fails + 1; if t.first = None then t.first <- Some (Lazy.force m) end
 let cf = tally ()
+let cc = tally ()
 let ch = tally ()
 let c3 = tally () and c7w = tally () and c7c = tally () and c4 = tally () and c5 = tally () and c5a = tally ()
 let cut = ref 0 and states = ref 0 and most = ref 0
@@ -1570,6 +1582,17 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
       (21, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
+    "S4. ?a told Pair(next(3), Nat), Pair(4, Nat) and Pair(?c, Nat) beside each other: ?c is one with both numbers, settled at next(3) in every order",
+    [ (10, giving 3 [ 20; 21; 22 ] (fun hs -> settled_at (List.nth hs 2) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (t pair [ t next [ lit 3 ]; nat ])));
+      (21, eq (fun a _ _ -> tell a (t pair [ lit 4; nat ])));
+      (22, eq (fun a _ c -> tell a (t pair [ c; nat ]))) ], Answers 1;
+    "S5. ?a told List(next(3)), ?b told List(4) and List(?c), then ?a = ?b: the two classes are one, and ?c is one with both numbers, next(3) in every order",
+    [ (10, giving 3 [ 20; 21; 22; 23 ] (fun hs -> settled_at (List.nth hs 2) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
+      (20, eq (fun a _ _ -> tell a (lst (t next [ lit 3 ]))));
+      (21, eq (fun _ b _ -> tell b (lst (lit 4))));
+      (22, eq (fun _ b c -> tell b (lst c)));
+      (23, eq (fun a b _ -> tell a b)) ], Answers 1;
     "S2. the same in an attempt, whose group settles the hole it made",
     [ (10, attempt (giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))))
              ret (fun _ -> retn 99));
@@ -1991,6 +2014,9 @@ and check_holes_opt (name, rules, expected) =
   if Sys.getenv_opt "SHOW" <> None then Printf.printf "%s (%d states)\n      %s\n%!" name n (String.concat "\n      " (List.map show_ending ends));
   let alike = match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false in
   note c3 (if expected = Some Differs then not alike else alike) all;
+  if expected <> Some Differs then
+    note cc (match ends with e :: rest -> List.for_all (fun e' -> e'.classes = e.classes) rest | [] -> true)
+      (lazy (name ^ "\n      " ^ String.concat "\n      " (List.map (fun e -> String.concat "; " e.classes) ends)));
   note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   note ch (ends <> [] && List.for_all (fun e -> match expected, List.assoc 0 e.verdicts with
       | None, _ -> true
@@ -2109,6 +2135,8 @@ let check_nest l = let (name, rules, _) = nest_program l in
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
   note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false) all;
+  note cc (match ends with e :: rest -> List.for_all (fun e' -> e'.classes = e.classes) rest | [] -> true)
+    (lazy (name ^ "\n      " ^ String.concat "\n      " (List.map (fun e -> String.concat "; " e.classes) ends)));
   note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   nest_failures () > before
 let random_nest_part seed count =
@@ -2283,11 +2311,11 @@ let rec product = function
 let failures () =
   let f (_, x, _) = x in
   [ ("3 every order", c3.fails); ("4 more facts", c4.fails); ("5 undecided", c5.fails); ("7 stuck log", c7w.fails);
-    ("freezing as expected", cf.fails); ("holes as expected", ch.fails); ("invariants", f !broken); ("local confluence", f !confluence); ("alike steps", f !alike_steps); ("settled stays", f !stays);
+    ("freezing as expected", cf.fails); ("holes as expected", ch.fails); ("a hole's class alike", cc.fails); ("invariants", f !broken); ("local confluence", f !confluence); ("alike steps", f !alike_steps); ("settled stays", f !stays);
     ("A and M differ", !differ); ("cut short", !cut) ]
 let firsts () =
   let f (_, _, x) = x in
-  List.filter_map Fun.id [ c3.first; cf.first; ch.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !alike_steps; f !stays; !first_diff ]
+  List.filter_map Fun.id [ c3.first; cf.first; ch.first; cc.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !alike_steps; f !stays; !first_diff ]
 
 (* One part of the quick check: what it ran, what failed, how long. *)
 let part name (run : unit -> int) =
