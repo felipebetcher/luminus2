@@ -116,10 +116,12 @@ pub enum Failure {
     Cycle(Cell, ValueId),
 }
 
-/// Each fact's value in a space, and the order the facts came in.
+/// Each fact's value in a space, and the order the facts came in, with
+/// each fact's place in it: a fact is never taken out, so its place does
+/// not move.
 #[derive(Clone)]
 pub struct Layer {
-    values: Map<Fact, ValueId>,
+    values: Map<Fact, (ValueId, usize)>,
     order: Vec<Fact>,
 }
 
@@ -132,12 +134,24 @@ impl Layer {
     }
 
     pub fn get(&self, fact: Fact) -> Option<ValueId> {
-        self.values.get(&fact).copied()
+        self.values.get(&fact).map(|(value, _)| *value)
+    }
+
+    /// Where the fact came in the order of the layer.
+    pub fn position(&self, fact: Fact) -> Option<usize> {
+        self.values.get(&fact).map(|(_, at)| *at)
     }
 
     pub fn set(&mut self, fact: Fact, value: ValueId) {
-        if self.values.insert(fact, value).is_none() {
-            self.order.push(fact);
+        let at = self.order.len();
+        match self.values.get(&fact).map(|(_, at)| *at) {
+            Some(at) => {
+                self.values.insert(fact, (value, at));
+            }
+            None => {
+                self.values.insert(fact, (value, at));
+                self.order.push(fact);
+            }
         }
     }
 
@@ -149,7 +163,7 @@ impl Layer {
                     *fact,
                     self.values
                         .get(fact)
-                        .copied()
+                        .map(|(value, _)| *value)
                         .expect("each fact in order has a value"),
                 )
             })
@@ -865,8 +879,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         // A space inside `id` that binds the hole binds a hole made
         // outside it now: its script, where the view around leaves the
-        // hole unbound. It happens only where a hole moves out, so the
-        // script is read again from the layer.
+        // hole unbound. Only this hole moved, so only it is read again.
         let binders: Vec<SpaceId> = self
             .holders
             .get(&Fact::Made(cell))
@@ -876,9 +889,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .filter(|binder| *binder != id && self.within(*binder, id))
             .collect();
         for binder in binders {
-            let script = self.script_by_scan(binder);
-            if self.space(binder).script != script {
-                self.space_mut(binder).script = script;
+            if self.script_again(binder, cell) {
                 self.recount_script(binder);
             }
         }

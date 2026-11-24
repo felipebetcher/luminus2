@@ -452,6 +452,42 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .collect()
     }
 
+    /// `space`'s script with `hole`, a fact of its layer, read again, as
+    /// `script_by_scan` reads it, the rest as it stands: what changes it
+    /// where only where `hole` is made has. The script keeps the order of
+    /// the layer, so `hole` goes where its place in the layer puts it.
+    /// True where the script changed. Time: O(the script), with no read
+    /// of the layer but `hole`'s.
+    pub(crate) fn script_again(&mut self, space: SpaceId, hole: Cell) -> bool {
+        let Some(around) = self.space(space).around else {
+            return false;
+        };
+        let layer = &self.space(space).layer;
+        let Some(at) = layer.position(Fact::Made(hole)) else {
+            return false;
+        };
+        let belongs =
+            !self.made_inside(space, Fact::Made(hole)) && self.binding_seen(around, hole).is_none();
+        let script = &self.space(space).script;
+        let index = script.partition_point(|other| {
+            layer
+                .position(Fact::Made(*other))
+                .expect("a hole of the script is a fact of the layer")
+                < at
+        });
+        let holds = script.get(index) == Some(&hole);
+        if belongs == holds {
+            return false;
+        }
+        let script = &mut self.space_mut(space).script;
+        if belongs {
+            script.insert(index, hole);
+        } else {
+            script.remove(index);
+        }
+        true
+    }
+
     /// The spaces `space`'s script keeps from being stable, from its own
     /// out: those whose frame does not hold the maker of a hole it names.
     fn script_active_in(&self, space: SpaceId) -> Vec<SpaceId> {
