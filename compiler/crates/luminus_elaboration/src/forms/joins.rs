@@ -61,11 +61,12 @@ pub(crate) fn inner<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
+    let first = world.locals(at.locals).len() as u32;
     let (binders, holes, scope, locals) =
         binders_holed((at, acting), inner.binders, (at.scope, at.locals), world).await?;
     let (result_hole, result) = part(
         (at, acting),
-        (inner.result, Reading::Value),
+        (inner.result, Reading::Result(first)),
         (scope, locals, TypeOfHole::None),
         world,
     )

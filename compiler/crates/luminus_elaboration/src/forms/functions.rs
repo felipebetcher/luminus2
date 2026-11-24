@@ -536,11 +536,12 @@ fn signature<'w, 'b>(
     let Some(result) = result else {
         return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
     };
+    let first = world.locals(at.locals).len() as u32;
     let (binders, scope, locals) =
         binders((at, acting), nodes, (at.scope, at.locals), world).await?;
     let (_, result) = part(
         (at, acting),
-        (result, Reading::Value),
+        (result, Reading::Result(first)),
         (scope, locals, TypeOfHole::None),
         world,
     )

@@ -181,9 +181,15 @@ pub enum KindOf {
 /// on, at its place among the block's (`Rest`), and a lambda's body after
 /// its parameters that are patterns, each with the level of its binder
 /// (`Patterned`).
+///
+/// The result of a function or a function type is read as a value too,
+/// with the level of its first parameter (`Result`): a bare name in its
+/// tuple type is the parameter of that name given back
+/// (`language/syntax.md`, Functions, The result).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Reading {
     Value,
+    Result(u32),
     Signature,
     Inferred,
     Subject,

@@ -71,7 +71,9 @@ impl Read {
     /// found from it is a value to its form.
     fn of(reading: Reading) -> Read {
         match reading {
-            Reading::Value | Reading::Inferred | Reading::Subject => Read::Value,
+            Reading::Value | Reading::Result(_) | Reading::Inferred | Reading::Subject => {
+                Read::Value
+            }
             Reading::Signature => Read::Signature,
             Reading::Rest(_) => Read::Rest,
             Reading::End(_) => Read::End,
@@ -324,6 +326,7 @@ pub(crate) fn expected<'w, 'b>(
     let (
         Some(type_),
         Reading::Value
+        | Reading::Result(_)
         | Reading::Signature
         | Reading::Rest(_)
         | Reading::Patterned(_)
@@ -474,26 +477,33 @@ pub(crate) fn binders_holed<'w, 'b>(
     let (mut scope, mut locals) = (scope, locals);
     for index in luminus_rules::indices(0..nodes.len()) {
         let node = nodes.read(world)[index];
-        let (name, declared_type, default) = match at.statement.binder(node) {
+        let (name, mark, constant, (type_hole, type_), default) = match at.statement.binder(node) {
             luminus_syntax::BinderForm::Binder {
                 name,
                 declared_type,
                 default,
-            } => (name, declared_type, default),
+            } => {
+                let (mark, constant, declared_type) =
+                    marking(at.statement, declared_type).of_binder(declared_type);
+                let typed = part(
+                    (at, acting),
+                    (declared_type, Reading::Value),
+                    (scope, locals, TypeOfHole::None),
+                    world,
+                )
+                .await?;
+                (name, mark, constant, typed, default)
+            }
+            luminus_syntax::BinderForm::Given { name, default } => {
+                let at = At { locals, ..at };
+                let (mark, typed) = given_back((at, acting), (node, name), scope, world).await?;
+                (name, mark, false, typed, default)
+            }
             // `...` is no binder: the declaration of an `external` says
             // where it stands, the one place the syntax lets it stand.
             luminus_syntax::BinderForm::Variadic => continue,
-            _ => return Err(at.fault(world, Wrong::Unwritten("a binder given back"))),
+            luminus_syntax::BinderForm::Error => return Err(at.fault(world, Wrong::Malformed)),
         };
-        let (mark, constant, declared_type) =
-            marking(at.statement, declared_type).of_binder(declared_type);
-        let (type_hole, type_) = part(
-            (at, acting),
-            (declared_type, Reading::Value),
-            (scope, locals, TypeOfHole::None),
-            world,
-        )
-        .await?;
         let (default, default_hole) = match default {
             None => (luminus_terms::Default::Written, None),
             Some(default) => match at.statement.expression(default) {
@@ -539,6 +549,61 @@ pub(crate) fn binders_holed<'w, 'b>(
         locals = world.locals_then(locals, &[local]);
     }
     Ok((written, holes, scope, locals))
+}
+
+/// The binder `node` of a result, the bare `name` of a parameter given
+/// back (`language/syntax.md`, Functions, The result), at `scope` with the
+/// names of `at`: the mark the parameter's binder writes, and a hole of
+/// `scope` told the parameter's type, with its mention. A name that names
+/// no parameter of the function, or a bare name in any other tuple type,
+/// is LUS2036.
+#[waits]
+fn given_back<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (node, name): (Node, Token),
+    scope: Scope,
+    world: &'w Elaborating<'b>,
+) -> Result<(Option<luminus_terms::Class>, (Cell, Term)), Refusal> {
+    let text = at.statement.token_text(name);
+    let locals = world.locals(at.locals);
+    let innermost = (0..locals.len()).rev().find(|&level| {
+        locals[level]
+            .name()
+            .is_some_and(|named| at.statement.token_text(named) == text)
+    });
+    let (level, parameter) = match (at.reading, innermost) {
+        (Reading::Result(first), Some(level)) if level as u32 >= first => (level, locals[level]),
+        _ => return Err(at.fault_at_token(world, name, Wrong::TupleWhereATypeGoes)),
+    };
+    let Local::Value {
+        type_: Some(parameter_type),
+        ..
+    } = parameter
+    else {
+        return Err(at.fault_at_token(world, name, Wrong::Malformed));
+    };
+    let checker = &world.world;
+    // The parameter's type hole is of the scope before it: mentioned again
+    // under the binders after it, through a hole of its own scope.
+    let renamable = crate::holes::renamable(acting, parameter_type, world).await?;
+    let type_ = {
+        let depth = world.locals(at.locals).len() as u32;
+        let renaming: Vec<u32> = (0..level as u32).map(|before| depth - 1 - before).collect();
+        checker
+            .growing()
+            .unknown(depth, renamable, &renaming)
+            .map_err(|_| at.fault(world, Wrong::Malformed))?
+    };
+    let of = Stands::Node {
+        statement: at.index,
+        node,
+        reading: Reading::Value,
+        locals: at.locals,
+    };
+    let place = crate::holes::place_of(at.index, node);
+    let type_hole = crate::holes::told(acting, (of, place), (scope, type_), world).await?;
+    let mark = checker.scope_mark(scope, level as u32);
+    Ok((mark, (type_hole, at.mention(world, type_hole)?)))
 }
 
 /// A kind hole: the kind of the function or function type `at` writes
