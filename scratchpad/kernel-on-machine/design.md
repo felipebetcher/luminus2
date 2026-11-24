@@ -2762,7 +2762,10 @@ search catch it.
       (`Ord`, `word`, `index`), `Site` and `Import` (`Ord`, `index`) are
       public; `Dictionary::entries` iterates by such an order. A hole's
       name holds none (Holes, above), and `told_order` reads a kind's site
-      by the node it was written at. Read still, where a number of the
+      by what it is, the node it was written at and the scope it was
+      written in (`World::scope_order`): one node's function type written
+      under two clocks makes two sites, which a number alone told apart
+      and the node alone tied. Read still, where a number of the
       block in work is one the store that grows gave as it was written:
       the checker's order of instances and of a level's atoms
       (`instance_order`, `at_order`, `values.rs`), which compare two sites
@@ -2780,7 +2783,9 @@ search catch it.
       (the same `ReadUnder`), and two `FromTable` in their scope and
       callee: 155,944 runs and 387 solutions over the measure (entry 5).
       A value is a handle of the store, whose number is the order it was
-      made in, and the checker orders none by what it holds. *The order of
+      made in, and the checker orders none by what it holds; a scope it
+      orders by all it holds but the values of its refinements and of its
+      variables' types (`World::scope_order`). *The order of
       runs, and so which choice, stuck space and task of a member run again
       in the order of the source goes first.* *Type:* an order of the
       store's values by what they hold, in the checker, given the
@@ -3467,10 +3472,10 @@ typing, interned, beside the uses node of each count.
    and `unified` are refused, `missing` and `asked` are measured, no
    difference between orders. What is left of them is the elaborator's:
    - `unified` (`tests/elaboration/call_errors.lus`): the core writes
-     `a = _` as the binder asked for at the call, as the language reads
-     it ("`_` in the place of a binder asks the checker for it ... as `= _`
-     would"), and refuses a binder that runs left out (LUS2008) at the
-     call; the test marks LUS2021 at the `_`. The language decides which.
+     `a = _` as the binder asked for at the call and refuses a binder
+     that runs left out (LUS2008) at the call. The language says `_` in
+     the place of a binder that runs is LUS2021 at the `_`, with the value
+     unification finds (`language/syntax.md`, "`_` at a call").
    - `passes` is refused at the node of the signature the core infers,
      the whole definition, where today places LUS4024 at its body.
    - The two `runs` (`numbers_errors.lus`, `propositions_errors.lus`): a

@@ -16,7 +16,8 @@
 //!   in the source it stands at or was made at, then what it stands for
 //!   there, through each hole it was pruned from or is the type of; then
 //!   where it is read, by how many variables its scope binds and the
-//!   member whose question made it, then its type hole and the hole of
+//!   member whose question made it, then the rest of its scope by what it
+//!   holds (`World::scope_order`), then its type hole and the hole of
 //!   what it gives, each read so.
 //! - **A site** is read by where it was made (`SiteMade`), not by its
 //!   number: at a place in the source, by a hole told at levels of its
@@ -282,7 +283,8 @@ pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Orde
         let ((one_key, one_cells), (other_key, other_cells)) = (stands(one), stands(other));
         let order = one_key
             .cmp(&other_key)
-            .then_with(|| scope(one).cmp(&scope(other)));
+            .then_with(|| scope(one).cmp(&scope(other)))
+            .then_with(|| checker.scope_order(one.scope, other.scope));
         if order.is_ne() {
             return order;
         }
