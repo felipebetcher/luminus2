@@ -380,3 +380,16 @@ An entry gives:
   run, which changes no group. Every verb's `grows` fails the same way.
 - Cause: 1, as that entry.
 - Fix proposed: that entry's.
+
+### `grows_attempt`, `grows_tell_fact` (Attempt.v, TellFact.v): an older entry of a fact
+
+- Counterexample: `grows_attempt_fails` and `grows_tell_fact_fails`
+  (fixpoint/lemmas/HeadsCounterexamples.v), for every language that keeps
+  its laws: the falling Root of `ends_grow_fails_on_a_falling_layer`, with
+  an attempt in it, or a tell by the fact's own block of the value Root
+  holds first. Neither step fails a group or touches the layer, and the
+  older entry is covered neither before nor after. `grows_decide` and
+  `grows_head_of` fail the same way, argued: a decision and a read by head
+  change no fact.
+- Cause: 1, as "`ends_grow`: an older entry of a fact".
+- Fix proposed: that entry's.
