@@ -178,8 +178,8 @@ how soundness, completeness and the frontier give the end.
 | `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
-| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | nothing | moderate: a mutual recursion on fuel |
-| `ends_read_groups`, `ends_grow` | Ends.v | nothing | easy to moderate |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | nothing | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); `meeting_grows` and `meeting_joins` are **false** as stated (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
+| `ends_read_groups`, `ends_grow` | Ends.v | nothing | `ends_read_groups` **proved**; `ends_grow` is **false** as stated (`ends_grow_fails`): two groups of one name |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `local`, the rule `by_step` | moderate: induction on the run |
