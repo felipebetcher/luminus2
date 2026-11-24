@@ -38,8 +38,7 @@
 //! field of its instance costs.
 
 use luminus_checker::{
-    Asked, Compared, Global, NumberType, Solution, Value, Wrong, compared_at, is_sort_at,
-    number_type_at, type_former, value_at,
+    Asked, Global, NumberType, Played, Solution, Value, Wrong, played_at, type_former, value_at,
 };
 use luminus_elaborator::Role;
 use luminus_rules::{
@@ -52,7 +51,7 @@ use crate::holes::{decided_solution, entry};
 
 use crate::Elaborating;
 use crate::forms::entries::{applied_to, called};
-use crate::forms::roles::role_written;
+use crate::forms::roles::{missing_role, role_applied, role_written};
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole, place_of};
 use crate::table::{held_written, holds, instance_at};
@@ -148,14 +147,24 @@ pub(crate) fn arithmetic<'w, 'b>(
             (asked, value_at(asked, mention, checker).await?)
         }
     };
-    match number_type_at(asked, type_, checker).await? {
-        NumberType::Natural(_) | NumberType::Integer { .. } | NumberType::Fraction => {}
-        NumberType::Fixed { .. } | NumberType::Float | NumberType::Open => {
+    match played_at(asked, type_, checker).await? {
+        Played::Number(
+            NumberType::Natural(_)
+            | NumberType::Integer { .. }
+            | NumberType::Part
+            | NumberType::Rational,
+        ) => {}
+        Played::Number(NumberType::Fixed { .. } | NumberType::Float | NumberType::Open) => {
             let wrong =
                 Wrong::Unwritten("an operator of the machine, bound in front of its statement");
             return Err(at.fault(world, wrong));
         }
-        NumberType::Other => {
+        Played::Number(NumberType::Other)
+        | Played::List
+        | Played::Array
+        | Played::Address
+        | Played::Sort
+        | Played::Other => {
             let wrong = Wrong::Unwritten("an operator of arithmetic at a type that is no number");
             return Err(at.fault(world, wrong));
         }
@@ -258,21 +267,6 @@ fn operation_written<'w, 'b>(
     ))
 }
 
-/// The member that plays `role` for the file, applied to `given`, for the
-/// node of `at`.
-#[waits]
-fn role_applied<'w, 'b>(
-    (at, acting): (At<'b>, Acting),
-    role: Role,
-    given: Array<(&'static str, Term)>,
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    let callee = role_written(at, role, world)
-        .ok_or_else(|| at.fault(world, Wrong::Unwritten(missing_role(role))))?;
-    let called = called(at, callee, world).await?;
-    applied_to((at, acting), (called, given), world).await
-}
-
 /// What a comparison says, once `>` and `>=` have swapped its operands.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Relation {
@@ -317,7 +311,7 @@ pub(crate) fn comparison<'w, 'b>(
         (Some(_), None) => false,
         (Some(_), Some(expected)) => {
             let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
-            is_sort_at(asked, expected, checker).await?
+            played_at(asked, expected, checker).await? == Played::Sort
         }
     };
     // Each operand, a hole of a type of its own; the type compared is that
@@ -328,7 +322,7 @@ pub(crate) fn comparison<'w, 'b>(
     // constructor whose type a binder of its call fixes.
     let mut sides = [None; 2];
     let mut untyped: Array<Cell> = Array::new();
-    let mut compared: Option<(Compared, Asked, Value)> = None;
+    let mut compared: Option<(Played, Asked, Value)> = None;
     let nodes = [left, right];
     for index in 0..2 {
         let node = nodes[index];
@@ -344,16 +338,31 @@ pub(crate) fn comparison<'w, 'b>(
             untyped = untyped.with(cell, world);
             continue;
         }
-        if !matches!(compared, None | Some((Compared::Number(_), ..))) {
+        // Only the systems of two numbers that are no floats are read.
+        if !matches!(
+            compared,
+            None | Some((
+                Played::Number(
+                    NumberType::Natural(_)
+                        | NumberType::Integer { .. }
+                        | NumberType::Fixed { .. }
+                        | NumberType::Open
+                        | NumberType::Part
+                        | NumberType::Rational
+                        | NumberType::Other
+                ),
+                ..
+            ))
+        ) {
             continue;
         }
         let (asked, type_) = type_of_part(at, (cell, node), world).await?;
-        let this = compared_at(asked, type_, checker).await?;
+        let this = played_at(asked, type_, checker).await?;
         match compared {
             None => compared = Some((this, asked, type_)),
-            Some((Compared::Number(one), ..)) => match this {
-                Compared::Number(other) if same_system(one, other) => {}
-                Compared::Number(_) => {
+            Some((Played::Number(one), ..)) => match this {
+                Played::Number(other) if same_system(one, other) => {}
+                Played::Number(other) if other != NumberType::Float => {
                     let wrong =
                         Wrong::Unwritten("two numbers of two systems, which meet by a view");
                     return Err(at.fault(world, wrong));
@@ -383,7 +392,7 @@ pub(crate) fn comparison<'w, 'b>(
     // Over numbers, the operands meet in the `Integer` where one is below
     // zero, and an operator of arithmetic in a proposition is read at the
     // `Natural` or the `Integer`: any other meeting reads a view.
-    if matches!(kind, Some(Compared::Number(NumberType::Natural(_)))) && negative {
+    if matches!(kind, Some(Played::Number(NumberType::Natural(_)))) && negative {
         return Err(views());
     }
     let arithmetic = nodes.iter().any(|&node| is_arithmetic(at, node));
@@ -391,18 +400,21 @@ pub(crate) fn comparison<'w, 'b>(
         && arithmetic
         && !matches!(
             kind,
-            None | Some(Compared::Number(
-                NumberType::Natural(_) | NumberType::Integer { .. } | NumberType::Fraction
+            None | Some(Played::Number(
+                NumberType::Natural(_)
+                    | NumberType::Integer { .. }
+                    | NumberType::Part
+                    | NumberType::Rational
             ))
         )
     {
         return Err(views());
     }
-    if kind == Some(Compared::Address) {
+    if kind == Some(Played::Address) {
         let wrong = Wrong::Unwritten("a comparison of two addresses");
         return Err(at.fault(world, wrong));
     }
-    let float = kind == Some(Compared::Float);
+    let float = kind == Some(Played::Number(NumberType::Float));
     let term = match (proposition, relation) {
         (true, Relation::Equal | Relation::NotEqual) => {
             let role = if float { Role::Same } else { Role::Equal };
@@ -523,7 +535,8 @@ fn same_system(one: NumberType, other: NumberType) -> bool {
         (one, other),
         (NumberType::Natural(_), NumberType::Natural(_))
             | (NumberType::Integer { .. }, NumberType::Integer { .. })
-            | (NumberType::Fraction, NumberType::Fraction)
+            | (NumberType::Part, NumberType::Part)
+            | (NumberType::Rational, NumberType::Rational)
     ) || matches!(
         (one, other),
         (
@@ -531,17 +544,6 @@ fn same_system(one: NumberType, other: NumberType) -> bool {
             NumberType::Fixed { signed: other_signed, bits: other_bits },
         ) if signed == other_signed && bits == other_bits
     )
-}
-
-/// What a form that reads a role no declaration of the run plays for the
-/// file is counted as.
-fn missing_role(role: Role) -> &'static str {
-    match role {
-        Role::Equal => "a comparison where no Equal is played",
-        Role::Same => "a comparison where no Same is played",
-        Role::Not => "a comparison where no Not is played",
-        _ => "a form whose role is not played",
-    }
 }
 
 /// The node an operand is written by: past what only stands around it, a

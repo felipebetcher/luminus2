@@ -51,8 +51,10 @@ pub enum NumberType {
     Open,
     /// The `Integer`, whose constructors hold a number of `natural`.
     Integer { integer: Global, natural: Global },
-    /// A `Part` or a `Rational`: a number there is a fraction.
-    Fraction,
+    /// A `Part`: a number there is a fraction above zero.
+    Part,
+    /// A `Rational`: a number there is a fraction.
+    Rational,
     /// A float: a number there is the float of it.
     Float,
     /// No type of numbers.
@@ -156,7 +158,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 integer: global,
                 natural: self.global(global.source, instance, natural, None).0,
             },
-            Some(Known::Part | Known::Rational) => NumberType::Fraction,
+            Some(Known::Part) => NumberType::Part,
+            Some(Known::Rational) => NumberType::Rational,
             Some(Known::Former {
                 table: Some(luminus_terms::Table::Float),
                 ..
