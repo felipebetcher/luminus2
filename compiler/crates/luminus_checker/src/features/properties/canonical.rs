@@ -215,6 +215,15 @@ impl<'w, 'b> Walk<'w, 'b> {
         value: Value,
         visitor: Visitor<'w>,
     ) -> Result<(Value, Visitor<'w>), Wrong> {
+        // A visitor that answers whether it met something reads a hole as
+        // what it was told, waited on until then; one that writes the
+        // value again keeps the hole and its scope.
+        let value = match visitor {
+            Visitor::Above { .. } | Visitor::Names { .. } | Visitor::Declared { .. } => {
+                self.reader.holes_read(value).await?
+            }
+            Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => value,
+        };
         let store = self.store();
         let mut visitor = visitor;
         let node = match store.node_as_it_stands(value) {

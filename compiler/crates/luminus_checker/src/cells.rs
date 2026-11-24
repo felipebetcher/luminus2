@@ -562,7 +562,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// Whether `value`, with definitions folded, names the variable at
-    /// `level`: nothing is opened.
+    /// `level`: no definition is opened, and a hole is read as what it was
+    /// told, waited on until then, so what a value names does not follow
+    /// whether its holes were read yet.
     #[waits]
     pub(crate) fn names_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
         self.names_variable_at(value, level).await
@@ -570,6 +572,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     #[waits]
     fn names_variable_at(self, value: Value, level: u32) -> Result<bool, Wrong> {
+        let value = self.holes_read(value).await?;
         let store = self.store();
         let parts = {
             let mut parts: Vec<Value> = Vec::new();
