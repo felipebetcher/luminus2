@@ -18,4 +18,6 @@ Proof.
 Qed.
 Theorem rises_require_holds : rises_require.
 Proof. apply rises_of_unread. intros s i t (q & a & k & Hp) Hf. taken Hp Hf. Qed.
+Theorem sound_require_holds : sound_require.
+Proof. apply local_of_alike, require_alike. Qed.
 End Require.

@@ -192,7 +192,7 @@ how soundness, completeness and the frontier give the end.
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | all three open, in the set; `meeting_grows` over what is covered; without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other six open (C1) |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), which `wf` now holds the means of: Root a group and its own parent | `rises_attempt` **proved**; the other fifteen open, in the set but the `closed_*` |
-| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` open, in the set; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
+| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | open: an induction on the run, over `mode_along` (fixpoint/lemmas/Assembly.v, to re-prove) |
@@ -288,20 +288,13 @@ their own, keeps its name.
 conflicts through the store), `read` (it names what it read), `decision_of`
 and `fault_now`. The proofs that followed the old steps were removed, not
 admitted; each track re-proves those of its row of `TRACKS.md`:
-- reads: `ends_read_groups_holds` (Ends.v), over the lemmas
-  `met_conflict_reads_groups` and `refuted_reads_groups` (the end of a
-  step reads only the groups and conflicts) and `local_of_alike`
-  (fixpoint/lemmas/Reads.v); then `sound_ask`, `sound_at_least`,
-  `sound_final_value`, `sound_bound`, `sound_require`,
-  `sound_make_hole`, `sound_make_decided` and `sound_post`, which were
-  each one line over `local_of_alike`;
 - tell: `meeting_reads_groups_holds` (Meeting.v), over `meeting_alike`
   (equate keeps everything but the groups and the tasks);
-- heads: `sound_attempt`, over `local_of_alike` too;
+- heads: `sound_attempt`, over `local_of_alike` (fixpoint/lemmas/Reads.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
-Lemmas left with no user are kept for that work: `fold_alike` and
-`keeps_but_groups` (fixpoint/lemmas/Foundations.v), `some_eq` and
+Lemmas left with no user are kept for that work: `fold_alike`
+(fixpoint/lemmas/Foundations.v), `some_eq` and
 `split_on` (fixpoint/lemmas/Assembly.v).
 
 **Layer 2: barriers.**

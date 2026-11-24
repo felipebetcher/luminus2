@@ -143,8 +143,9 @@ on 2,688 checks.
 ## Layer 4, the explanation
 
 **The set** (`necessary/Explanation.v`):
-- `explains_every_refusal`: a refused run explains with a root. It holds
-  on 29 checks.
+- `explains_every_refusal`: a refused run explains with a root. The
+  search breaks it on EX1 and EX2
+  (`fixpoint/findings/explains_every_refusal-explanation.md`).
 - `explains_only_refusals`: a run that answers explains with no root,
   where each block that opens its try answers what the try comes to
   (`blocks_give_their_try`): a block that catches its try's refusal
