@@ -113,7 +113,7 @@ Qed.
 
 (* What the start holds, a run keeps. *)
 Definition start_kept_from_grows : Prop :=
-  forall s0, grows L (fun _ => True) -> start_kept L s0.
+  wf_steps L -> forall s0, grows L (fun _ => True) -> start_kept L s0.
 
 (* Completeness, by induction on the fixed point: the start is kept, and a
    state at rest is closed under every step. *)

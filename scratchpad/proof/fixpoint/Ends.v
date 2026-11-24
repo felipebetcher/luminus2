@@ -1,6 +1,6 @@
 (* The end of every step (`step_ends`): every group whose view holds a
    cycle its group around does not is failed. What it reads is the groups;
-   it changes no task; and it keeps everything the state held. *)
+   it changes no task; and it keeps everything the state covered. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
@@ -16,7 +16,7 @@ Definition ends_read_groups : Prop :=
     verdicts (step_ends L s1) = verdicts s1 /\ faulted (step_ends L s1) = faulted s1.
 
 Definition ends_grow : Prop :=
-  forall s j, laws L -> names_apart s -> In j (items_of s) -> covered L (step_ends L s) j.
+  forall s j, laws L -> names_apart s -> covered L s j -> covered L (step_ends L s) j.
 
 Theorem ends_read_groups_holds : ends_read_groups.
 Proof.

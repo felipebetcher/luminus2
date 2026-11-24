@@ -83,14 +83,25 @@ Definition holds_task (s : state) (t : task) : Prop :=
   | None => exists u, In u (tasks s) /\ task_alike t u
   end.
 
-(* Two states alike: the same parts; tasks each held by the other; the
-   groups as a multiset, a layer's equations by their closure; waiters and
-   choices as sets, no two of them sharing a group in a well-formed state;
-   and where something came from read as a set. *)
+(* A failed group is the top of its lattice: of it, its name, place, kind
+   and failure; nothing inside it is read. *)
+Definition group_alike_top (h k : group) : Prop :=
+  match main h with
+  | Some Failed => gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ main h = main k
+  | _ => group_alike h k
+  end.
+(* Two states alike: the same parts outside a failed group; tasks each held
+   by the other; the groups as a multiset, a layer's equations by their
+   closure; waiters and choices as sets, no two of them sharing a group in
+   a well-formed state; and where something came from read as a set. *)
 Definition alike (s1 s2 : state) : Prop :=
-  (forall t, In t (tasks s1) -> holds_task s2 t) /\ (forall t, In t (tasks s2) -> holds_task s1 t) /\
-  alike_lists group_alike (groups s1) (groups s2) /\
-  same_set (awaiting s1) (awaiting s2) /\ same_set (choices s1) (choices s2) /\
+  (forall t, In t (tasks s1) -> failed_at s1 (group_of t) = false -> holds_task s2 t) /\
+  (forall t, In t (tasks s2) -> failed_at s2 (group_of t) = false -> holds_task s1 t) /\
+  alike_lists group_alike_top (filter (fun h => negb (failed_above s1 (gid h))) (groups s1))
+                              (filter (fun h => negb (failed_above s2 (gid h))) (groups s2)) /\
+  same_set (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
+           (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) /\
+  same_set (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) /\
   Permutation (aside s1) (aside s2) /\ Permutation (verdicts s1) (verdicts s2) /\
   same_set (conflicts s1) (conflicts s2) /\ faulted s1 = faulted s2 /\ mode_of s1 = mode_of s2.
 

@@ -74,6 +74,10 @@ let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
   | Next _ | Thr _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
+(* How deep a value goes: one more than its deepest part. *)
+let rec depth v = match term v with
+  | Node (_, ps) -> 1 + List.fold_left (fun m p -> max m (depth p)) 0 ps
+  | _ -> 0
 
 (* The atoms 20 and 21 are one number to the equation: a class may hold
    both heads, as `Natural` beside `Offset` does. *)
@@ -119,7 +123,7 @@ let action_before a b =
   c < d || (c = d && String.compare (String.concat " " (List.map content xs)) (String.concat " " (List.map content ys)) < 0)
 
 let language : language = {
-  shape_of; rebuild; of_hole = hv;
+  shape_of; depth; rebuild; of_hole = hv;
   join = (fun _ a b -> if a = b then Some a else None);
   is_final = (fun _ _ -> true); whole = (fun _ -> None); owner = (fun _ -> 0);
   rule = rule_of;
@@ -297,6 +301,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 2 [ 20 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> tell (dv d) bool (
        attempt (decide d bool (retn 0)) (fun _ -> head (dv d) ret) (fun _ -> retn 99))))));
     (20, on (fun a b _ -> settled_or b (fun _ -> retn 0) (made_decided [ a ] (fun d -> decide d nat (retn 0)))))], Refuses;
+  "L1. a value 300 deep told beside two holes told one, in either order: the tell steps, by the value's own depth",
+  [ (10, fixed (giving 3 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       tell a (List.fold_left (fun v _ -> lst v) nat (List.init 300 Fun.id)) (head a ret))));
+    (20, eq (fun _ b c -> tell b c))], Answers 7;
   "D5. a decided hole bound to next(3) and to 4: two decisions in one group, refused",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d n3 (retn 0))));
@@ -704,6 +712,7 @@ let fingerprint s =
 
 let fault_text = function
   | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns" | Twice _ -> "Twice"
+  | Unmeasured _ -> "Unmeasured"
 (* How a run ended: the block's verdict or the fault, and each hole Root
    made settled. *)
 let ending s =

@@ -82,23 +82,32 @@ Proof.
   now rewrite (find_ext _ (two_makers s2 g)) by (intros; now apply two_makers_groups).
 Qed.
 
-Lemma reaches_groups n s1 s2 g v t : groups s1 = groups s2 -> reaches L n s1 g v t = reaches L n s2 g v t.
+Lemma grown_groups n s1 s2 g seen : groups s1 = groups s2 -> grown L n s1 g seen = grown L n s2 g seen.
 Proof.
-  intros H; revert v; induction n as [|n IH]; intros v; [reflexivity|].
-  cbn [reaches]; rewrite (class_of_groups _ _ _ _ H); f_equal.
-  apply existsb_ext; intros u; destruct (shape_of L u); try reflexivity.
-  apply existsb_ext; intros p; apply IH.
+  intros H; revert seen; induction n as [|n IH]; intros seen; [reflexivity|].
+  cbn [grown].
+  replace (flat_map (fun u => class_of s1 g u ++ flat_map (parts_of L) (class_of s1 g u)) seen)
+    with (flat_map (fun u => class_of s2 g u ++ flat_map (parts_of L) (class_of s2 g u)) seen)
+    by (apply flat_map_ext; intros u; now rewrite (class_of_groups _ _ _ _ H)).
+  destruct (filter _ _); [reflexivity|]. apply IH.
+Qed.
+
+Lemma reached_from_groups s1 s2 g vs : groups s1 = groups s2 -> reached_from L s1 g vs = reached_from L s2 g vs.
+Proof.
+  intros H; unfold reached_from, universe, store_values. rewrite H. now apply grown_groups.
 Qed.
 
 Lemma cycle_in_groups s1 s2 g : groups s1 = groups s2 -> cycle_in L s1 g = cycle_in L s2 g.
 Proof.
   intros H; unfold cycle_in; rewrite (store_at_groups _ _ _ H).
-  rewrite (find_ext _ (fun v => match shape_of L v with
-                                 | HeadOver _ ps => existsb (fun p => reaches L tell_fuel s2 g p (class_of s2 g v)) ps
-                                 | _ => false end)).
+  rewrite (find_ext _ (fun v => let cl := class_of s2 g v in
+                                existsb (fun u => match shape_of L u with IsHole _ => true | _ => false end) cl &&
+                                match shape_of L v with
+                                | HeadOver _ ps => existsb (fun u => existsb (value_eqb u) cl) (reached_from L s2 g ps)
+                                | _ => false end)).
   - destruct (find _ _); [|reflexivity]. now rewrite (class_of_groups _ _ _ _ H).
-  - intros v; destruct (shape_of L v); try reflexivity.
-    rewrite (class_of_groups _ _ _ _ H); apply existsb_ext; intros p; now apply reaches_groups.
+  - intros v. cbv zeta. rewrite (class_of_groups _ _ _ _ H). destruct (shape_of L v); try reflexivity.
+    now rewrite (reached_from_groups _ _ _ _ H).
 Qed.
 
 Lemma failed_at_of_groups s1 s2 g : groups s1 = groups s2 -> failed_at s1 g = failed_at s2 g.
@@ -185,7 +194,9 @@ Proof.
   - intros s1 s2 g by0 kept br a b H; cbn [equate].
     rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H).
     destruct (_ && _); [now apply alike_meeting_refl|]. now apply equation_task_alike.
-  - intros; cbn [meet]; now apply alike_meeting_refl.
+  - intros s1 s2 g by_ c1 c2 H; cbn [meet].
+    destruct (canonical L (values_in L c1)), (canonical L (values_in L c2));
+      first [now apply equation_task_alike | now apply alike_meeting_refl].
   - intros; cbn [meet_one]; now apply equation_task_alike.
   - intros s1 s2 g by0 kept br a b H; cbn [equate].
     rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H).
@@ -373,8 +384,9 @@ Proof.
     destruct H as [H|(t' & a' & b' & H1 & H2 & H3 & H4)]; [left; now rewrite (same_class_kept s s' _ _ _ K)|right].
     exists t', a', b'; rewrite Kt, !(same_class_kept s s' _ _ _ K); now repeat split.
   - right; now rewrite (held_kept _ _ _ _ K).
-  - right; destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]; [|exact I]|].
+  - right; destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|].
     + rewrite (decision_of_kept _ _ _ _ K); exact H.
+    + rewrite (same_class_kept _ _ _ _ _ K); exact H.
     + rewrite (same_class_kept _ _ _ _ _ K); exact H.
   - destruct a; [apply Hin; exact H|now right].
 Qed.

@@ -160,7 +160,10 @@ Definition covered (s : state) (i : item) : Prop :=
   (* an equality its rule decided: only by the same decision; any other by
      the closure *)
   | IEquality g e =>
-      if by_rule e then match decided_side L e with Some (x, v) => decision_of L s g x = Some v | None => True end
+      if by_rule e then match decided_side L e with
+                        | Some (x, v) => decision_of L s g x = Some v
+                        | None => same_class s g (one e) (other e) = true
+                        end
       else same_class s g (one e) (other e) = true
   | IFact g f v => exists w, held L s g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)
   | IPosted _ (Equated _ _) => True
@@ -216,12 +219,13 @@ Inductive inside_derivably : list nat -> list nat -> Prop :=
 
 (* What a state a run rests in holds of an item: as [covered]; an item of
    a group inside one failed at rest, which a run that failed it first
-   never opened; a task at a point the run passed, gone from the end. *)
+   never opened; a task at a point the run passed, by its name, which no
+   task of the end holds. *)
 Definition covered_by_run (H : list state) (s : state) (i : item) : Prop :=
   covered s i \/
   (exists g x, item_group i = Some g /\ inside_derivably g x /\ failed_at s x = true) \/
   match i with
-  | ITask t => exists a, In a (s0 :: H) /\ In t (tasks a) /\ ~ In t (tasks s)
+  | ITask t => exists a, In a (s0 :: H) /\ In t (tasks a) /\ ~ (exists u, In u (tasks s) /\ name u = name t)
   | _ => False
   end.
 
@@ -256,10 +260,16 @@ Definition closed (P : prog -> Prop) : Prop :=
    failed group, where both are well formed, the more is quiet and no class
    holds two heads: every read is by threshold. Both well formed, the
    chain of the task's group is the same in both: every group on it is in
-   the less, and so in the more under the same parent. *)
+   the less, and so in the more under the same parent. The more covers
+   what the less holds but its tasks, which the step reads none of but its
+   own, and what lies inside a group the more has failed, which no step
+   outside reads. *)
 Definition rises (P : prog -> Prop) : Prop :=
   forall I J t s', laws L -> P (program t) ->
-    (forall j, In j I -> covered (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
+    (forall j, In j I -> (forall u, j <> ITask u) ->
+       (forall g x, item_group j = Some g -> In x (chain (state_of I) g) -> failed_at (state_of J) x = false) ->
+       covered (state_of J) j) ->
+    failed_at (state_of J) (group_of t) = false ->
     wf (with_tasks (state_of I) [t]) -> wf (with_tasks (state_of J) [t]) -> quiet (state_of J) -> one_head_each L (state_of J) ->
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
     exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
@@ -308,29 +318,54 @@ Definition covered_refl : Prop :=
 
 (* Covering is transitive, between well-formed states, into one with no
    clash outside a failed group: then each group on a chain of the first
-   is in the second under the same parent. *)
+   is in the second under the same parent. Of what is not a task: a
+   task is carried by `holds_task` where the tasks are covered too. *)
 Definition covered_transitive : Prop :=
-  forall s1 s2 j, laws L -> wf s1 -> wf s2 -> clash_free s2 -> below s1 s2 -> covered s1 j -> covered s2 j.
+  forall s1 s2 j, laws L -> wf s1 -> wf s2 -> clash_free s2 ->
+    (forall i, In i (items_of s1) -> (forall t, i <> ITask t) -> covered s2 i) ->
+    covered s1 j -> (forall t, j <> ITask t) -> covered s2 j.
+
+(* A task a state of a run holds and the end does not, outside a group
+   failed at the end, left the run by its own step. *)
+Definition left_by_its_step : Prop :=
+  forall H s a t, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H s -> at_rest s -> fault_free L s ->
+    In a (s0 :: H) -> In t (tasks a) -> ~ In t (tasks s) -> failed_at s (group_of t) = false ->
+    exists b i b', In b (s0 :: H) /\ nth_error (tasks b) i = Some t /\ step_task L b i t = Some b' /\
+      In (step_ends L b') (s0 :: H).
+
+(* A name is a point: from one start, a derivable task and a task a run
+   rests with, of one name, outside a group failed at rest, are one task,
+   as `holds_task` reads it. *)
+Definition names_are_points : Prop :=
+  forall H s t u, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H s -> at_rest s -> fault_free L s ->
+    derivable (ITask t) -> In u (tasks s) -> name u = name t -> failed_at s (group_of u) = false -> holds_task s t.
 
 (* The end of a step: a state a run rests in, well formed (so every group
-   whose view holds a cycle has failed), that covers some items covers
-   what `step_ends` adds to them. *)
+   whose view holds a cycle has failed), that covers some items of a
+   running state covers what `step_ends` adds to them. *)
 Definition ends_covered : Prop :=
   forall H s r, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s -> wf s ->
+    mode_of r = Running ->
     (forall j, In j (items_of r) -> covered s j) -> forall j, In j (items_of (step_ends L r)) -> covered s j.
 
 End Information.
 
 (* ------------------------------------------------------------ well-formed, kept *)
 
-(* The start is well formed, and every step keeps it. *)
+(* The start is well formed, and every step of a run that is not
+   explaining keeps it; an explaining run lists a conflict outside a
+   trial and goes on, so a refuted group need not have failed. *)
 Definition wf_start (L : language) : Prop :=
   forall m bs given, wf L (start L m bs given).
 Definition wf_steps (L : language) : Prop :=
-  forall s s', laws L -> wf L s -> step L s s' -> wf L s'.
-(* So every reached state is. *)
+  forall s s', laws L -> mode_of s = Running -> wf L s -> step L s s' -> wf L s'.
+(* So every state a running run reaches is. *)
 Definition wf_reached (L : language) : Prop :=
-  forall s, reached L s -> wf L s.
+  forall s, laws L -> reached L s -> mode_of s = Running -> wf L s.
+(* A well-formed state has no clash outside a failed group: its views'
+   values join (`views_bounded`), and the join is associative. *)
+Definition wf_clash_free (L : language) : Prop :=
+  forall s, laws L -> wf L s -> clash_free L s.
 
 (* The information a well-formed state holds is well formed, with any one
    of its tasks: `state_of` gives its groups back as they were. *)
