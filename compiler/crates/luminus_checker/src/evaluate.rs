@@ -51,6 +51,25 @@ use crate::values::{
 use crate::waiting::caught;
 use crate::world::{Clock, Context, Wrong};
 
+/// How a reader reads a form that projects, matches or takes the field
+/// of a value that waits: opened, as evaluation reads a glued value in the
+/// elaboration-zoo, or as it stands, as its `quote` does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reading {
+    /// The value opened to its weak head, which the elimination reduces,
+    /// or is added to where that waits.
+    Opened,
+    /// Where a value is read to be written back as a term (`folded`):
+    /// the elimination is added to the value as it stands, nothing opened,
+    /// as the source writes it. A term written so need not be reduced, and
+    /// its writer opens a head only where it cannot write it as it stands.
+    /// So a closure read under new variables meets a recursive call folded,
+    /// writing it never unfolds the call again, and the reading costs the
+    /// form, not what its calls compute. A head is always opened as
+    /// `Opened` reads.
+    Folded,
+}
+
 /// Where a computation reads: the world, the clock of the block in
 /// work, what the branches around it learned of its variables, the
 /// context that gives their types, and how many variables are bound
@@ -68,11 +87,23 @@ pub struct Reader<'w, 'b, R = Region<'w>> {
     pub refinements: Refinements,
     pub context: Context,
     pub depth: u32,
+    pub reading: Reading,
 }
 
 impl<R: Copy> std::fmt::Debug for Reader<'_, '_, R> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "Reader({:?})", self.under(()))
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// This reader, reading a form as a value written back as a term is
+    /// read (`Reading::Folded`).
+    pub fn folded(self) -> Self {
+        Reader {
+            reading: Reading::Folded,
+            ..self
+        }
     }
 }
 
@@ -86,6 +117,7 @@ impl<'w, 'b> Reader<'w, 'b, ()> {
             refinements: read.refinements,
             context: read.context,
             depth: read.depth,
+            reading: Reading::Opened,
         }
     }
 }
@@ -109,6 +141,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             refinements: self.refinements,
             context: self.context,
             depth: self.depth,
+            reading: Reading::Opened,
         }
     }
 
@@ -147,7 +180,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             term,
             environment,
         };
-        let Some(key) = self.kept(closure) else {
+        // What a folded reading gives is read once, by its writer.
+        let Some(key) = self
+            .kept(closure)
+            .filter(|_| self.reading == Reading::Opened)
+        else {
             return self.evaluate_form(closure).await;
         };
         let store = self.store();
@@ -428,6 +465,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The field `field` of `value`.
     #[waits]
     pub fn project(self, value: Value, field: u32) -> Result<Value, Wrong> {
+        if let Some(kept) = self.as_it_stands(value, Elimination::Project(field)) {
+            return Ok(kept);
+        }
         let store = self.store();
         let value = self.weak_head(value).await?;
         Ok(match store.node(value) {
@@ -458,11 +498,27 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
+    /// `value` taken further by `elimination` as it stands, where it waits
+    /// and the reader reads it folded: nothing is opened.
+    fn as_it_stands(self, value: Value, elimination: Elimination) -> Option<Value> {
+        let store = self.store();
+        match (self.reading, store.node(value)) {
+            (Reading::Folded, Node::Waits { head, spine }) => Some(store.value(Node::Waits {
+                head,
+                spine: store.extend(spine, elimination),
+            })),
+            _ => None,
+        }
+    }
+
     /// The address of the field `field` of the record in the cell at
     /// `at`, of the type `type_`: a step nothing opens, on an address
     /// that waits (`language/memory.md`, A record in a cell).
     #[waits]
     pub fn field_address(self, at: Value, type_: Value, field: u32) -> Result<Value, Wrong> {
+        if let Some(kept) = self.as_it_stands(at, Elimination::Field { type_, field }) {
+            return Ok(kept);
+        }
         let store = self.store();
         let at = self.weak_head(at).await?;
         match store.node(at) {
@@ -528,6 +584,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// waits where it waits.
     #[waits]
     pub fn match_value(self, scrutinee: Value, closure: Closure) -> Result<Value, Wrong> {
+        if let Some(kept) = self.as_it_stands(scrutinee, Elimination::Match(closure)) {
+            return Ok(kept);
+        }
         let store = self.store();
         let scrutinee = self.weak_head(scrutinee).await?;
         let parts = self
@@ -890,6 +949,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// reads none stopping at one where the other goes through.
     #[waits]
     pub fn weak_head_where(self, value: Value, holes: Holes) -> Result<Value, Wrong> {
+        if self.reading == Reading::Folded {
+            let opening = Reader {
+                reading: Reading::Opened,
+                ..self
+            };
+            return opening.weak_head_where(value, holes).await;
+        }
         let store = self.store();
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);

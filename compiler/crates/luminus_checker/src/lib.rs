@@ -88,7 +88,7 @@ use crate::questions::{
 use crate::table::LevelsTold;
 
 pub use crate::convert::Comparison;
-pub use crate::evaluate::Reader;
+pub use crate::evaluate::{Reader, Reading};
 pub use crate::features::actions::{ActionTold, ActionsToldSet, actions_told};
 pub use crate::features::answers::{Hold, held_where_asked};
 pub use crate::features::block::{

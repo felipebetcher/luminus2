@@ -94,6 +94,7 @@ impl World<'_> {
             refinements: Refinements::NONE,
             context: crate::world::Context::EMPTY,
             depth: 0,
+            reading: crate::evaluate::Reading::Opened,
         };
         let source = |source: Source| self.written_source(source);
         match self.store.node(value) {

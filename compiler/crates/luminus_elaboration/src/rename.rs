@@ -21,7 +21,11 @@
 //!   checked.
 //! - **What is written is folded**: a definition that waits is written as
 //!   its mention, applied. A closure is read by evaluating its form under
-//!   new variables, binder by binder, and writing what that gives.
+//!   new variables, binder by binder, and writing what that gives, read as
+//!   a value written back is (`Reader::folded`): a projection or a `match`
+//!   of a value that waits is taken as it stands, nothing opened. So a
+//!   recursive call in a branch stays the call its source writes, and
+//!   writing a `match` never unfolds it into another `match` without end.
 //! - **A variable the inversion lacks** where it stands rigid is a
 //!   conflict (`Unrenamed::Escapes`), and so is **the hole solved, met
 //!   again** (`Occurs`). Each is said only once the value at the head of
@@ -633,6 +637,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             let binder = binders.get(position);
             let under = inner + position as u32;
             let type_ = self
+                .folded()
                 .evaluate(closure.source, closure.instance, environment, binder.type_)
                 .await?;
             let type_ = match self.renamed(type_, inversion, under).await? {
@@ -642,6 +647,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             let default = match binder.default {
                 Default::Given(default) => {
                     let value = self
+                        .folded()
                         .evaluate(closure.source, closure.instance, environment, default)
                         .await?;
                     match self.renamed(value, inversion, under).await? {
@@ -664,6 +670,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let inside = match inside {
             Some(inside) => {
                 let value = self
+                    .folded()
                     .evaluate(closure.source, closure.instance, environment, inside)
                     .await?;
                 let inside = match widened {
@@ -793,6 +800,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             let under = inner + position as u32;
             if position >= fields {
                 let type_ = self
+                    .folded()
                     .evaluate(
                         closure.source,
                         closure.instance,
@@ -808,6 +816,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             environment = store.push(environment, store.variable(inversion.around + under));
         }
         let body = self
+            .folded()
             .evaluate(closure.source, closure.instance, environment, form.body)
             .await?;
         let body = match self
@@ -1992,6 +2001,7 @@ mod tests {
             refinements,
             context,
             depth: around,
+            reading: luminus_checker::Reading::Opened,
         }
     }
 
