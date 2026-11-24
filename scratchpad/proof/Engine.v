@@ -2102,9 +2102,11 @@ Definition fault_now (s : state) : option fault :=
                        (flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
                         flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s)) in
       (* two heads the language took as one: none of the class's equations
-         still runs, which may yet refuse *)
+         still runs, which may yet refuse; one in a failed group runs no
+         more *)
       let settling g x := let members := class_of s g (of_hole L x) in
-                          existsb (fun t => match stack t with
+                          existsb (fun t => negb (failed_at s (group_of t)) &&
+                                            match stack t with
                                             | EquationOf a b _ _ :: _ => existsb (value_eqb a) members || existsb (value_eqb b) members
                                             | _ => false end) (tasks s) in
       match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))
