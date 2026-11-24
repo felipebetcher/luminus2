@@ -101,9 +101,11 @@ use luminus_checker::{
     Closure, Comparison, Context, Elimination, Environment, Global, Head, Holes, Instance, Node,
     Reader, Refinements, Scope, Solution, Solved, Source, Spine, Unify, Value, Wrong, passed,
 };
-use luminus_rules::{Array, Cell, region, waits};
+use luminus_rules::{Array, Cell, indices, region, waits};
 use luminus_structures::{Identity as _, Interned};
-use luminus_terms::{Binder, Declaration, Default, Form, Kind, Kinded, Target, Term, Unwritten};
+use luminus_terms::{
+    Binder, Branch, Declaration, Default, Form, Kind, Kinded, Target, Term, Unwritten,
+};
 
 use crate::Elaborating;
 
@@ -184,6 +186,14 @@ pub(crate) struct Unifying<'w, 'b> {
     /// What the step has read of the holes beside their shape: nothing,
     /// for a unit test of the walks.
     pub(crate) reading: HolesRead<'w>,
+    /// Whether the value is one a call was unfolded to (`renamed`): a
+    /// `match` it is stuck on is written with its branches as they stand,
+    /// no call in them unfolded, so a recursive definition on a variable
+    /// unfolds once.
+    pub(crate) unfolded: bool,
+    /// Whether the value is inside a branch of such a `match`: a call in it
+    /// is never unfolded.
+    pub(crate) folded: bool,
 }
 
 /// What a step of the rule for `Unify` knows of the holes beside their
@@ -411,6 +421,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
+        if self.folded {
+            return Ok(written);
+        }
         if !matches!(
             written,
             Err(Unrenamed::Escapes
@@ -422,7 +435,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
         let opened = self.weak_head_where(value, Holes::Require).await?;
         if !opened.identical(&value) {
-            let again = self.renamed(opened, inversion, inner).await?;
+            let unfolding = Unifying {
+                unfolded: true,
+                ..self
+            };
+            let again = unfolding.renamed(opened, inversion, inner).await?;
             // A call whose unfolding is stuck where no hole blocks it, on a
             // variable, is rigid (Agda, `hasBadRigid`, a neutral `Def`): a
             // prune met in it stands, though the unfolding cannot be
@@ -689,6 +706,131 @@ impl<'w, 'b> Unifying<'w, 'b> {
         })
     }
 
+    /// `scrutinee`, written, taken apart by the `match` whose whole form
+    /// `closure` holds, `inner` binders inside the solution: its motive,
+    /// each branch, its default and what it respects written as `binding`
+    /// writes a closure, each name a new variable.
+    #[waits]
+    fn match_written(
+        self,
+        scrutinee: Term,
+        closure: Closure,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Renamed, Wrong> {
+        let source = self.world.source(closure.source);
+        let Form::Match {
+            motive,
+            branches,
+            default,
+            respects,
+            ..
+        } = source.form(closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let motive = match self
+            .branch_written(closure, motive, inversion, inner)
+            .await?
+        {
+            Ok(motive) => motive,
+            Err(unrenamed) => return Ok(Err(unrenamed)),
+        };
+        let numbered = self
+            .region
+            .freeze(&branches.iter().collect::<Vec<(u32, Branch)>>());
+        let mut written: Array<(u32, Branch)> = Array::new();
+        for index in indices(0..numbered.len()) {
+            let (number, branch) = numbered[index];
+            match self
+                .branch_written(closure, branch, inversion, inner)
+                .await?
+            {
+                Ok(branch) => written = written.with((number, branch), self.world),
+                Err(unrenamed) => return Ok(Err(unrenamed)),
+            }
+        }
+        let mut others: [Option<Branch>; 2] = [None, None];
+        for (index, branch) in [(0, default), (1, respects)] {
+            if let Some(branch) = branch {
+                match self
+                    .branch_written(closure, branch, inversion, inner)
+                    .await?
+                {
+                    Ok(branch) => others[index] = Some(branch),
+                    Err(unrenamed) => return Ok(Err(unrenamed)),
+                }
+            }
+        }
+        Ok(Ok(self.world.growing().match_(
+            scrutinee,
+            motive,
+            written.read(self.world),
+            others[0],
+            others[1],
+        )))
+    }
+
+    /// The branch `branch` of the `match` `closure` holds, `inner` binders
+    /// inside the solution: each name a new variable, the type of each
+    /// hypothesis and the body evaluated under those before it and renamed.
+    #[waits]
+    fn branch_written(
+        self,
+        closure: Closure,
+        branch: Branch,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Result<Branch, Unrenamed>, Wrong> {
+        let store = self.store();
+        let source = self.world.source(closure.source);
+        let written = self.world.growing();
+        let form = source.branch_form(branch);
+        let fields = form.fields();
+        let mut environment = closure.environment;
+        let mut hypotheses: Array<Term> = Array::new();
+        for position in indices(0..form.names.len()) {
+            let under = inner + position as u32;
+            if position >= fields {
+                let type_ = self
+                    .evaluate(
+                        closure.source,
+                        closure.instance,
+                        environment,
+                        form.hypotheses.get(position - fields),
+                    )
+                    .await?;
+                match self.renamed(type_, inversion, under).await? {
+                    Ok(type_) => hypotheses = hypotheses.with(type_, self.world),
+                    Err(unrenamed) => return Ok(Err(unrenamed)),
+                }
+            }
+            environment = store.push(environment, store.variable(inversion.around + under));
+        }
+        let body = self
+            .evaluate(closure.source, closure.instance, environment, form.body)
+            .await?;
+        let body = match self
+            .renamed(body, inversion, inner + form.names.len() as u32)
+            .await?
+        {
+            Ok(body) => body,
+            Err(unrenamed) => return Ok(Err(unrenamed)),
+        };
+        let names: Vec<Option<luminus_terms::Name>> = (0..form.names.len())
+            .map(|index| {
+                form.names
+                    .get(index)
+                    .map(|name| written.name(source.text(name)))
+            })
+            .collect();
+        Ok(Ok(written.branch(
+            &names,
+            hypotheses.read(self.world),
+            body,
+        )))
+    }
+
     /// `at` written, applied to the eliminations of `spine` renamed.
     #[waits]
     fn applied_written(
@@ -710,8 +852,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     }
                 }
                 Elimination::Project(field) => written.projection(at, field),
-                Elimination::Match(_) => {
-                    return Ok(Err(Unrenamed::Unwritable("an elimination by a `match`")));
+                Elimination::Match(closure) => {
+                    let writing = Unifying {
+                        folded: self.folded || self.unfolded,
+                        ..self
+                    };
+                    match writing.match_written(at, closure, inversion, inner).await? {
+                        Ok(taken) => taken,
+                        Err(unrenamed) => return Ok(Err(unrenamed)),
+                    }
                 }
                 Elimination::Take(_) => {
                     return Ok(Err(Unrenamed::Unwritable(
@@ -1043,6 +1192,8 @@ pub(crate) fn pruned_scope<'w, 'b>(
         described: &world.described,
         taught: false,
         reading,
+        unfolded: false,
+        folded: false,
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -1272,6 +1423,8 @@ pub(crate) fn unification<'w, 'b>(
         described: &world.described,
         taught,
         reading,
+        unfolded: false,
+        folded: false,
     };
     let sides = pair.subject().pair();
     let said = passed(unifying.unification_of(sides, comparison).await)?;
@@ -1871,6 +2024,8 @@ mod tests {
                 described: &described,
                 taught: false,
                 reading: super::HolesRead::default(),
+                unfolded: false,
+                folded: false,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -2085,6 +2240,8 @@ mod tests {
                 described: &described,
                 taught: false,
                 reading: super::HolesRead::default(),
+                unfolded: false,
+                folded: false,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())
