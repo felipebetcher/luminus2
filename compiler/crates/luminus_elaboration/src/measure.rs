@@ -105,7 +105,11 @@ pub fn measure(
             .iter()
             .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
             .and_then(|index| today.termination(Member::of_index(index)))
-            .map(|termination| (termination.order.to_vec(), termination.holds.clone()))
+            .map(|termination| Stated {
+                order: termination.order.to_vec(),
+                holds: termination.holds.clone(),
+                from: Some(Arc::clone(today)),
+            })
             .unwrap_or_default()
     };
     // So is the list of each join point that calls itself.
@@ -472,10 +476,11 @@ fn freeze(
         })
         .collect();
     let stated: Vec<Stated> = definitions.iter().map(|d| order(d.3)).collect();
-    let ending = |at: usize| {
-        let (order, holds) = &stated[at];
-        (definitions[at].0, &order[..], holds.clone())
-    };
+    let holds: Vec<Box<[luminus_terms::Holds]>> = stated
+        .iter()
+        .map(|stated| stated.holds_in(&mut builder))
+        .collect();
+    let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
     match definitions.len() {
         0 => {}
         1 => {

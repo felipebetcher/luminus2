@@ -37,8 +37,36 @@ use crate::marks::{Marking, marking};
 
 /// What termination states of a definition, which a search finds from
 /// the calls its body makes: the list it goes down by, and where it holds
-/// what may not end.
-pub type Stated = (Vec<Measure>, Box<[luminus_terms::Holds]>);
+/// what may not end, as the block `from` states it, whose imports its
+/// places name.
+#[derive(Clone, Default)]
+pub struct Stated {
+    pub order: Vec<Measure>,
+    pub holds: Box<[luminus_terms::Holds]>,
+    pub from: Option<std::sync::Arc<Block>>,
+}
+
+impl Stated {
+    /// The places it holds what may not end, each member of another block
+    /// named by an import of `builder`.
+    pub fn holds_in(&self, builder: &mut TermBuilder) -> Box<[luminus_terms::Holds]> {
+        let Some(from) = &self.from else {
+            return Box::default();
+        };
+        self.holds
+            .iter()
+            .map(|holds| {
+                holds.renamed(&mut |target| match target {
+                    luminus_terms::Target::Imported(import) => {
+                        let (block, member) = from.imported(import);
+                        builder.import(&std::sync::Arc::clone(block), member)
+                    }
+                    own => own,
+                })
+            })
+            .collect()
+    }
+}
 
 /// What the frame of a block holds.
 pub struct Frame {
@@ -290,10 +318,11 @@ impl Frame {
             .iter()
             .map(|&(_, statement)| order(statement))
             .collect();
-        let ending = |at: usize| {
-            let (order, holds) = &stated[at];
-            (definitions[at].0, &order[..], holds.clone())
-        };
+        let holds: Vec<Box<[luminus_terms::Holds]>> = stated
+            .iter()
+            .map(|stated| stated.holds_in(&mut builder))
+            .collect();
+        let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
         match definitions.len() {
             0 => {}
             1 => {
