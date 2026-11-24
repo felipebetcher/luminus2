@@ -300,7 +300,10 @@ impl luminus_rules::Value for Uses {
 /// written around it captures (LUS4028). Where a term stands changes
 /// nothing of it, so it is the typing's.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Mentions(Option<Handle<Box<[(u32, Term)]>>>);
+pub struct Mentions(Option<Handle<Box<[Mention]>>>);
+
+/// A variable mentioned, by its level, with where it is first mentioned.
+pub(crate) type Mention = (u32, Term);
 
 impl World<'_> {
     /// The variables `mentions` names, each with where it is first

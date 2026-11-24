@@ -502,7 +502,7 @@ mod tests {
     use crate::values::FunctionKind;
     use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
     use crate::waiting::passed;
-    use crate::world::{Asked, Clock, Context, Standing};
+    use crate::world::{Asked, Clock, Context};
 
     fn binder(type_: Term) -> Binder {
         Binder {

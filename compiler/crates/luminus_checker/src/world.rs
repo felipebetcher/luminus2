@@ -88,7 +88,7 @@ pub struct World<'b> {
     pub(crate) orders: Interned<Box<[u32]>>,
     /// The variables an answer of typing mentions (`features/uses.rs`,
     /// `Mentions`).
-    pub(crate) mentions: Interned<Box<[(u32, luminus_terms::Term)]>>,
+    pub(crate) mentions: Interned<Box<[crate::features::uses::Mention]>>,
     /// The members a block's ends are asked over (`features/block.rs`).
     pub(crate) stood: Interned<Box<[Member]>>,
     /// The members with the declarations their questions check
