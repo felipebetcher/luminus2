@@ -276,3 +276,12 @@ An entry gives:
   (`MakeHole`, `MakeDecided`, `Require`) are closed from `run_covers`
   and `ends_covered`; the reads also need the read on the information to
   answer as it did in the run, which `rises` gives.
+
+### `grows_tell` (fixpoint/Tell.v): an older entry of a fact
+
+- Counterexample: `grows_tell_fails`
+  (fixpoint/lemmas/TellAndRetCounterexamples.v): the falling layer of
+  "`ends_grow`: an older entry of a fact", with a tell of an equation's
+  run, which changes no group. Every verb's `grows` fails the same way.
+- Cause: 1, as that entry.
+- Fix proposed: that entry's.
