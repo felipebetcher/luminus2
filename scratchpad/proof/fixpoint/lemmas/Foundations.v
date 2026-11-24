@@ -264,6 +264,15 @@ Proof.
     apply fold_alike; [intros p b1 b2 Hb Hbm; now apply IHe|exact Hm|]. now apply edit_group_alike.
 Qed.
 
+(* The meeting at the depth `equated` gives it, which reads the groups. *)
+Lemma equated_alike s1 s2 g by0 kept br a b : groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+  alike_meeting s1 s2 (equated L s1 g by0 kept br a b) (equated L s2 g by0 kept br a b).
+Proof.
+  intros H Hm. unfold equated.
+  replace (meeting_depth L s1 a b) with (meeting_depth L s2 a b) by (unfold meeting_depth, universe, store_values; now rewrite H).
+  now apply (proj1 (meeting_alike _)).
+Qed.
+
 (* ------------------------------------------------------------ the end of a step *)
 
 (* What [r] keeps of [s]: everything but the groups and the conflicts. *)

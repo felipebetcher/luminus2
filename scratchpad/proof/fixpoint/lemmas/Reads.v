@@ -385,7 +385,22 @@ Definition steps_alike (P : prog -> Prop) : Prop :=
     exists s'' new, step_task L A 0 t = Some s'' /\ same_but_tasks s' s'' /\
       tasks s' = new ++ without i (tasks s) /\ tasks s'' = new.
 
-Lemma local_of_alike P : steps_alike P -> local L P.
+(* The same, where the step may leave fewer of the other tasks: a step
+   that faults leaves none. *)
+Definition steps_within (P : prog -> Prop) : Prop :=
+  forall s i t s' A, mode_of s = Running -> nth_error (tasks s) i = Some t -> P (program t) ->
+    same_but_tasks s A -> tasks A = [t] -> step_task L s i t = Some s' ->
+    exists s'' new, step_task L A 0 t = Some s'' /\ same_but_tasks s' s'' /\
+      incl (tasks s') (new ++ without i (tasks s)) /\ tasks s'' = new.
+
+Lemma within_of_alike P : steps_alike P -> steps_within P.
+Proof.
+  intros Hal s i t s' A Hm Ht Hp HA TA Hs.
+  destruct (Hal s i t s' A Hm Ht Hp HA TA Hs) as (s'' & new & H1 & H2 & T1 & T2).
+  exists s'', new. split; [exact H1|]. split; [exact H2|]. split; [rewrite T1; apply incl_refl|exact T2].
+Qed.
+
+Lemma local_of_within P : steps_within P -> local L P.
 Proof.
   intros Hal s i t s' Hl Hm Hwf Ht Hp Hs.
   destruct (alone_alike L s t Hwf Hm) as [HA TA].
@@ -398,11 +413,37 @@ Proof.
   rewrite <- W, <- C, <- X, <- V.
   apply in_app_or in Hj as [Hj|Hj]; [right; now apply in_or_app; left|].
   apply in_app_or in Hj as [Hj|Hj].
-  - apply in_map_iff in Hj as (u & <- & Hu). rewrite T1 in Hu. apply in_app_or in Hu as [Hu|Hu].
+  - apply in_map_iff in Hj as (u & <- & Hu). apply T1, in_app_or in Hu as [Hu|Hu].
     + right. apply in_or_app; right; apply in_or_app; left. apply in_map. now rewrite T2.
     + left. apply in_or_app; right; apply in_or_app; left. apply in_map. exact (in_of_without _ _ _ Hu).
   - right. apply in_or_app; right; apply in_or_app; right. exact Hj.
 Qed.
+
+Lemma local_of_alike P : steps_alike P -> local L P.
+Proof. intros H. apply local_of_within, within_of_alike, H. Qed.
+
+(* Two states alike but their tasks stay so through a meeting, which adds
+   the same tasks to both; through a conflict met, which adds none; and
+   through a fault, which leaves none. *)
+Lemma meeting_same x1 x2 r1 r2 : same_but_tasks x1 x2 -> alike_meeting x1 x2 r1 r2 ->
+  exists added, same_but_tasks r1 r2 /\ tasks r1 = added ++ tasks x1 /\ tasks r2 = added ++ tasks x2.
+Proof.
+  intros (G & W & C & X & V & K & M) [Gr [added [_ [(T1 & W1 & C1 & X1 & V1 & K1 & _ & M1) (T2 & W2 & C2 & X2 & V2 & K2 & _ & M2)]]]].
+  exists added. split; [|split; assumption]. repeat split; congruence.
+Qed.
+
+Lemma met_conflict_same x1 x2 g c on : same_but_tasks x1 x2 ->
+  same_but_tasks (met_conflict x1 g c on) (met_conflict x2 g c on) /\ tasks (met_conflict x1 g c on) = tasks x1 /\
+  tasks (met_conflict x2 g c on) = tasks x2.
+Proof.
+  intros (G & W & C & X & V & K & M).
+  destruct (met_conflict_reads_groups x1 x2 g c on G M) as (G1 & K1 & T1 & W1 & C1 & X1 & V1 & _ & M1).
+  destruct (met_conflict_reads_groups x2 x1 g c on (eq_sym G) (eq_sym M)) as (_ & K2 & T2 & W2 & C2 & X2 & V2 & _ & M2).
+  split; [repeat split; congruence|split; assumption].
+Qed.
+
+Lemma with_fault_same x1 x2 f : same_but_tasks x1 x2 -> same_but_tasks (with_fault x1 f) (with_fault x2 f) /\ tasks (with_fault x1 f) = [].
+Proof. intros (G & W & C & X & V & K & M). split; [repeat split; cbn; assumption|reflexivity]. Qed.
 
 Lemma same_sym a b : same_but_tasks a b -> same_but_tasks b a.
 Proof. intros (G & W & C & X & V & K & M); repeat split; symmetry; assumption. Qed.
