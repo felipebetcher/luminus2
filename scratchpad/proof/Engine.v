@@ -51,6 +51,13 @@
    the least settled read of an open hole answers "not proved"; else the
    stuck groups at the least place are refused, at once.
 
+   Blocks. Each block's question runs in a group of its own under Root. A
+   block reads another's fact once that block has left (`seen`), and
+   nothing else of it: a block leaves with its facts, each read through
+   its store, and its holes and what it posted end with it (`leave`). So
+   a barrier inside a block reads nothing another block writes but the
+   facts it waits for.
+
    Faults of the rules end the run, in no order a rule can catch: a
    frozen fact moved (`FedBack`), a class read by head that holds two
    heads the language took as one (`TwoHeads`), two decisions of one
@@ -58,13 +65,18 @@
    two makers side by side each made and told (`OneHoleTwoUnknowns`): a
    description that leaves out what tells two unknowns apart; and a value
    whose parts do not lie below it by the language's own measure
-   (`Unmeasured`), where a walk down it cannot end.
+   (`Unmeasured`), where a walk down it cannot end. Of several faults
+   a state holds, the least by structure is named.
 
-   Explanation. A run in `Explaining` mode is the same `steps` with a
-   conflict kept beside the run in place of failing its attempt: the
-   conflict is listed with the sources of both sides, the fact or class
-   it met is marked, and a read of it waits for ever. A conflict in a
-   trial fails the trial as it does in `Running`.
+   Explanation. A run in `Explaining` mode is the same `steps`, keeping
+   where each tell comes from: the place of its run and the names of what
+   that run read (`source`), never a copy of another's sources. A
+   conflict in an attempt or a trial fails it as in `Running`. A conflict
+   of a block's own work, its try or its group, is kept on the class or
+   fact it met instead (`explained`): a read of that waits for ever, and
+   what is told of it after is taken in. Where that work's store is
+   discarded, the conflict is read through it (`resolved_here`), and the
+   roots of the explanation are the conflicts that rest on no other.
 
    Groups are named by the place their body starts in the run (`gid`), as
    Machine.v names them; that name is the engine's and no decision reads

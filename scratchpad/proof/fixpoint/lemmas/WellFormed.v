@@ -53,7 +53,9 @@ Proof. unfold chains_reach_root. rewrite Hg. apply forallb_ext. intros h. now re
 Lemma decisions_agree_groups : decisions_agree L s1 = decisions_agree L s2.
 Proof.
   unfold decisions_agree. rewrite Hg. apply forallb_ext. intros h.
-  now rewrite (failed_at_of_groups s1 s2 _ Hg), (store_at_groups s1 s2 _ Hg).
+  rewrite (failed_at_of_groups s1 s2 _ Hg), (store_at_groups s1 s2 _ Hg). cbv zeta. f_equal.
+  apply forallb_ext; intros d1. apply forallb_ext; intros d2.
+  unfold conflicting_in, marked. now rewrite (marked_as_groups _ _ _ _ _ Hg).
 Qed.
 Lemma views_bounded_groups : views_bounded L s1 = views_bounded L s2.
 Proof.
@@ -95,7 +97,7 @@ Proof. intros H; induction l as [|x l IH]; simpl; [reflexivity|]. now rewrite H,
 Definition part_of (i : item) : option (list nat) :=
   match i with
   | IGroup g _ _ _ | IFact g _ _ | IEquality g _ | IMade g _ | IPosted g _ | IMain g _ _
-  | IFrozen g _ _ | IHeadRead g _ | IConflicting g _ | IMark g _ => Some g
+  | IFrozen g _ _ | IHeadRead g _ | IKept g _ | IMark g _ => Some g
   | _ => None
   end.
 

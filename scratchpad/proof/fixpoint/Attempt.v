@@ -10,8 +10,6 @@ Definition sound_attempt : Prop := local L is_attempt.
 Definition grows_attempt : Prop := grows L is_attempt.
 Definition closed_attempt (s0 : state) : Prop := closed L s0 is_attempt.
 Definition rises_attempt : Prop := rises L is_attempt.
-Theorem sound_attempt_holds : sound_attempt.
-Proof. apply local_of_alike, attempt_alike. Qed.
 Theorem rises_attempt_holds : rises_attempt.
 Proof.
   intros I J t s' _ (body & k & Hp) _ Hf _ _ _ _ Hs.

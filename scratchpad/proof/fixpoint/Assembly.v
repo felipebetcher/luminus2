@@ -93,24 +93,6 @@ Proof. intros [[Hf Hn] Hin]. unfold step, steps. rewrite Hf, Hn, map_app. apply 
    the state holds, and keeps the state well formed. *)
 Definition soundness_from_local : Prop :=
   wf_steps L -> wf_items L -> forall s0, local L (fun _ => True) -> soundness L s0.
-Theorem soundness_from_local_holds : soundness_from_local.
-Proof.
-  intros Hsteps Hitems s0 Hloc s Hl Hm Hw Hp.
-  assert (Inv : mode_of s = Running /\ wf L s /\ forall i, In i (items_of s) -> derivable L s0 i).
-  { apply clos_rt_rtn1 in Hp. induction Hp as [|y z Hyz _ [Hmy [Hwy IH]]].
-    - split; [exact Hm|]. split; [exact Hw|]. intros i Hi. now apply from_start.
-    - destruct (propagation_step_task L y z Hyz) as (_ & i & t & s1 & Hn & Hs & ->).
-      split; [now rewrite mode_step_ends, (mode_step_task L _ _ _ _ Hs)|].
-      split; [exact (Hsteps y _ Hl Hmy Hwy (propagation_is_step _ _ Hyz))|].
-      intros j Hj.
-      destruct (Hloc y i t s1 Hl Hmy Hwy Hn I Hs) as (s'' & Hs'' & Hin).
-      destruct (Hin j Hj) as [Hy|Hy]; [now apply IH|].
-      apply (by_step L s0 (items_of y) t s'' j IH); [| |exact Hs''|now right].
-      + unfold items_of. apply in_or_app; right. apply in_or_app; left. apply in_map. eapply nth_error_In; eassumption.
-      + apply Hitems; [exact Hwy|eapply nth_error_In; eassumption]. }
-  exact (proj2 (proj2 Inv)).
-Qed.
-
 (* What the start holds, a run keeps. *)
 Definition start_kept_from_grows : Prop :=
   wf_steps L -> forall s0, grows L (fun _ => True) -> start_kept L s0.

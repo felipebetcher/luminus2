@@ -4,9 +4,7 @@
    running.
 
    - `barrier_stays`: a barrier's decision reads an absence, so nothing
-     that steps beside it may make it unready or change it. False today:
-     X1, where another block's keep into Root joins a class the barrier
-     froze, through a value that holds no hole.
+     that steps beside it may make it unready or change it.
    - `waits_on_is_enough`: a task that cannot step stays so while nothing
      it waits on changes. This is what an index of readers needs: the
      Rust wakes a task only when a target in `waits_on` changes, and the
@@ -20,9 +18,9 @@ Section Barrier.
 Variable L : language.
 
 (* The decision a settled barrier takes, where it has one and no step of
-   its own comes first (`decision_steps`). *)
+   its own comes first (`group_decision`). *)
 Definition barrier_decision (s : state) (g : list nat) : option state :=
-  if same_path g [] || negb (settled L s g && ready_barrier L s g) then None else barrier_step L s g.
+  if ready_barrier L s g then group_decision L s g else None.
 
 (* A barrier's decision stays ready, and does the same inside its group,
    whatever else steps, until the decision is taken or the group fails. *)

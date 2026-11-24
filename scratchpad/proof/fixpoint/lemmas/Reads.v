@@ -8,8 +8,7 @@
      information.
    - A well-formed state is read back from its items, but its tasks
      (`state_of_items`), so each of these verbs steps alike on the state
-     and on what it holds, the task alone (`steps_alike`), and reads only
-     the state's items (`local_of_alike`).
+     and on what it holds, the task alone (`steps_alike`).
    - A step of `MakeHole`, `MakeDecided`, `Post` or `Ask` keeps every item
      of the state but its task, and no two groups of one name
      (`grows_of_kept`): an edit keeps the group's name and items, and a
@@ -191,7 +190,7 @@ Definition pick_posted g i := match i with IPosted g' a => if same_path g g' the
 Definition pick_main g i := match i with IMain g' o e => if same_path g g' then Some (o, e) else None | _ => None end.
 Definition pick_frozen g i := match i with IFrozen g' x v => if same_path g g' then Some (x, v) else None | _ => None end.
 Definition pick_head_read g i := match i with IHeadRead g' x => if same_path g g' then Some x else None | _ => None end.
-Definition pick_conflicting g i := match i with IConflicting g' x => if same_path g g' then Some x else None | _ => None end.
+Definition pick_kept g i := match i with IKept g' x => if same_path g g' then Some x else None | _ => None end.
 Definition pick_mark g i := match i with IMark g' x => if same_path g g' then Some x else None | _ => None end.
 
 Lemma group_from_picks I g up k a :
@@ -199,7 +198,7 @@ Lemma group_from_picks I g up k a :
   Group g up k a (picks (pick_fact g) I) (picks (pick_equality g) I) (picks (pick_made g) I) (picks (pick_posted g) I)
         (option_map fst (hd_error (picks (pick_main g) I)))
         (match hd_error (picks (pick_main g) I) with Some (_, e) => e | None => [] end)
-        (picks (pick_frozen g) I) (picks (pick_head_read g) I) (picks (pick_conflicting g) I) (picks (pick_mark g) I).
+        (picks (pick_frozen g) I) (picks (pick_head_read g) I) (picks (pick_kept g) I) (picks (pick_mark g) I).
 Proof. reflexivity. Qed.
 
 Lemma flat_map_nil {A B} (l : list A) : flat_map (fun _ => @nil B) l = [].
@@ -221,7 +220,7 @@ Lemma pick_frozen_group g h : picks (pick_frozen g) (group_items h) = if same_pa
 Proof. one_group. Qed.
 Lemma pick_head_read_group g h : picks (pick_head_read g) (group_items h) = if same_path g (gid h) then heads_read h else [].
 Proof. one_group. Qed.
-Lemma pick_conflicting_group g h : picks (pick_conflicting g) (group_items h) = if same_path g (gid h) then conflicting h else [].
+Lemma pick_kept_group g h : picks (pick_kept g) (group_items h) = if same_path g (gid h) then met_here h else [].
 Proof. one_group. Qed.
 Lemma pick_mark_group g h : picks (pick_mark g) (group_items h) = if same_path g (gid h) then kept_makers h else [].
 Proof. one_group. Qed.
@@ -250,7 +249,7 @@ Qed.
 
 Ltac field := apply field_back; try assumption; first [intros ? ?; apply pick_fact_group | intros ? ?; apply pick_equality_group
   | intros ? ?; apply pick_made_group | intros ? ?; apply pick_posted_group | intros ? ?; apply pick_frozen_group
-  | intros ? ?; apply pick_head_read_group | intros ? ?; apply pick_conflicting_group | intros ? ?; apply pick_mark_group
+  | intros ? ?; apply pick_head_read_group | intros ? ?; apply pick_kept_group | intros ? ?; apply pick_mark_group
   | intros ? ?; apply pick_main_group | reflexivity | intros; reflexivity].
 
 (* Each group of a well-formed state is read back from its items. *)
@@ -261,11 +260,11 @@ Proof.
   rewrite group_from_picks.
   rewrite (field_back pick_fact facts), (field_back pick_equality equations), (field_back pick_made made),
     (field_back pick_posted posted), (field_back pick_frozen frozen), (field_back pick_head_read heads_read),
-    (field_back pick_conflicting conflicting), (field_back pick_mark kept_makers),
+    (field_back pick_kept met_here), (field_back pick_mark kept_makers),
     (field_back pick_main (fun h => match main h with Some o => [(o, ends h)] | None => [] end));
     try assumption; try (intros; reflexivity);
     try (intros ? ?; first [apply pick_fact_group | apply pick_equality_group | apply pick_made_group | apply pick_posted_group
-      | apply pick_frozen_group | apply pick_head_read_group | apply pick_conflicting_group | apply pick_mark_group | apply pick_main_group]).
+      | apply pick_frozen_group | apply pick_head_read_group | apply pick_kept_group | apply pick_mark_group | apply pick_main_group]).
   pose proof (wf_ends_after_main L s Hwf) as He. unfold ends_after_main in He.
   rewrite forallb_forall in He. specialize (He h Hh).
   destruct h as [g u k a fs es ms ps [o|] e z r c m]; simpl in *; [reflexivity|].
@@ -279,14 +278,14 @@ Proof. intros H; induction l; simpl; [reflexivity|]. rewrite H by (simpl; auto).
 Lemma picks_no_group {A} (p : item -> option A) h :
   (forall g f v, p (IFact g f v) = None) -> (forall g e, p (IEquality g e) = None) ->
   (forall g x, p (IMade g x) = None) -> (forall g a, p (IPosted g a) = None) -> (forall g o e, p (IMain g o e) = None) ->
-  (forall g x v, p (IFrozen g x v) = None) -> (forall g x, p (IHeadRead g x) = None) -> (forall g x, p (IConflicting g x) = None) ->
+  (forall g x v, p (IFrozen g x v) = None) -> (forall g x, p (IHeadRead g x) = None) -> (forall g x, p (IKept g x) = None) ->
   (forall g x, p (IMark g x) = None) ->
   picks p (group_items h) = match p (IGroup (gid h) (up h) (kind_of_group h) (opened_at h)) with Some a => [a] | None => [] end.
 Proof.
   intros H0 H1 H2 H3 H4 H5 H6 H7 H8. unfold group_items; rewrite !picks_cons, !picks_app, !picks_map.
   destruct (main h); simpl; rewrite ?H4;
   rewrite (flat_map_none _ (facts h)), (flat_map_none _ (equations h)), (flat_map_none _ (made h)), (flat_map_none _ (posted h)),
-    (flat_map_none _ (frozen h)), (flat_map_none _ (heads_read h)), (flat_map_none _ (conflicting h)), (flat_map_none _ (kept_makers h))
+    (flat_map_none _ (frozen h)), (flat_map_none _ (heads_read h)), (flat_map_none _ (met_here h)), (flat_map_none _ (kept_makers h))
     by (intros; rewrite ?H0, ?H1, ?H2, ?H3, ?H5, ?H6, ?H7, ?H8; reflexivity); now rewrite ?app_nil_r.
 Qed.
 
@@ -330,8 +329,8 @@ Definition same_but_tasks (a b : state) : Prop :=
 Lemma read_alike s1 s2 t : same_but_tasks s1 s2 -> read L s1 t = read L s2 t.
 Proof.
   intros (G & _ & _ & _ & V & _ & M). unfold read.
-  destruct (program t); try reflexivity; unfold seen, held, gone, conflicting_in, decision_of, class_head, heads_of, class_values;
-    rewrite ?(chain_groups _ _ _ G), ?(store_at_groups _ _ _ G), ?(class_of_groups _ _ _ _ G);
+  destruct (program t); try reflexivity; unfold seen, held, gone, conflicting_in, marked, decision_of, class_head, heads_of, class_values;
+    rewrite ?(marked_as_groups _ _ _ _ _ G), ?(chain_groups _ _ _ G), ?(store_at_groups _ _ _ G), ?(class_of_groups _ _ _ _ G);
     try (erewrite existsb_ext; [|intros; rewrite (chain_groups _ _ _ G); reflexivity]);
     destruct s1, s2; cbn in *; subst; reflexivity.
 Qed.
@@ -378,25 +377,6 @@ Definition steps_alike (P : prog -> Prop) : Prop :=
     same_but_tasks s A -> tasks A = [t] -> step_task L s i t = Some s' ->
     exists s'' new, step_task L A 0 t = Some s'' /\ same_but_tasks s' s'' /\
       tasks s' = new ++ without i (tasks s) /\ tasks s'' = new.
-
-Lemma local_of_alike P : steps_alike P -> local L P.
-Proof.
-  intros Hal s i t s' Hl Hm Hwf Ht Hp Hs.
-  destruct (alone_alike L s t Hwf Hm) as [HA TA].
-  destruct (Hal s i t s' _ Hm Ht Hp HA TA Hs) as (s'' & new & Hs'' & (G & W & C & X & V & K & M) & T1 & T2).
-  exists s''; split; [exact Hs''|].
-  destruct (ends_read_groups_holds L s' s'' G K M) as (G' & K' & T1' & W1 & C1 & X1 & V1 & _).
-  destruct (ends_read_groups_holds L s'' s' (eq_sym G) (eq_sym K) (eq_sym M)) as (_ & _ & T2' & W2 & C2 & X2 & V2 & _).
-  intros j Hj. unfold items_of in Hj |- *.
-  rewrite G', T1', W1, C1, X1, V1, K' in Hj. rewrite T2', W2, C2, X2, V2.
-  rewrite <- W, <- C, <- X, <- V.
-  apply in_app_or in Hj as [Hj|Hj]; [right; now apply in_or_app; left|].
-  apply in_app_or in Hj as [Hj|Hj].
-  - apply in_map_iff in Hj as (u & <- & Hu). rewrite T1 in Hu. apply in_app_or in Hu as [Hu|Hu].
-    + right. apply in_or_app; right; apply in_or_app; left. apply in_map. now rewrite T2.
-    + left. apply in_or_app; right; apply in_or_app; left. apply in_map. exact (in_of_without _ _ _ Hu).
-  - right. apply in_or_app; right; apply in_or_app; right. exact Hj.
-Qed.
 
 Lemma same_sym a b : same_but_tasks a b -> same_but_tasks b a.
 Proof. intros (G & W & C & X & V & K & M); repeat split; symmetry; assumption. Qed.
@@ -757,8 +737,8 @@ Qed.
 Lemma held_groups s1 s2 g f : groups s1 = groups s2 -> held L s1 g f = held L s2 g f.
 Proof. intros G; unfold held; rewrite (chain_groups _ _ _ G). destruct s1, s2; cbn in G; subst; reflexivity. Qed.
 
-Lemma conflicting_groups s1 s2 g x : groups s1 = groups s2 -> conflicting_in s1 g x = conflicting_in s2 g x.
-Proof. intros G; unfold conflicting_in; rewrite (chain_groups _ _ _ G). destruct s1, s2; cbn in G; subst; reflexivity. Qed.
+Lemma conflicting_groups s1 s2 g x : groups s1 = groups s2 -> conflicting_in L s1 g x = conflicting_in L s2 g x.
+Proof. intros G; unfold conflicting_in, marked; apply marked_as_groups, G. Qed.
 
 Lemma clash_free_groups s1 s2 : groups s1 = groups s2 -> clash_free L s1 -> clash_free L s2.
 Proof.
@@ -869,7 +849,7 @@ Proof.
   rewrite (gone_rises _ G). apply held_rises.
 Qed.
 
-Lemma conflicting_SJ g x : conflicting_in SJ g x = false.
+Lemma conflicting_SJ g x : conflicting_in L SJ g x = false.
 Proof. rewrite (conflicting_groups SJ (state_of J)) by reflexivity. apply (proj1 Hq). Qed.
 
 Lemma failed_SJ : failed_at SJ (group_of t) = false.

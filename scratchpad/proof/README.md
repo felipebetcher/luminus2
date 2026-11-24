@@ -34,8 +34,10 @@ extracts to OCaml as it stands.
   opens its trial; else what is read whole is frozen; else the least
   settled read of an open hole answers "not proved"; else the stuck
   groups at the least place are refused, at once.
-- A failed definition runs again in an explanation, which keeps every
-  conflict with its sources; the error is a root at the least place.
+- A failed definition runs again in an explanation, which keeps each
+  conflict on the class or fact it met, and each tell's place and the
+  names of what its run read; read through the store at its end, the
+  error is a root at the least place.
 
 ## The engine in numbers
 
@@ -46,8 +48,8 @@ extracts to OCaml as it stands.
 | shapes of a value | 4: a hole, a head over parts, `Other`, `Waits` |
 | kinds of hole | 2: a hole a maker describes (open or decided, by type), a part of an imitation |
 | kinds of group | 6: Root, a block's work, its try, an attempt, a choice's trial, a round |
-| parts of the state | 9: tasks, groups, attempts waiting, choices not taken, what trials set aside, verdicts, conflicts (the explanation's), a fault, the mode |
-| faults of the rules | 4: `FedBack`, `TwoHeads`, `Twice`, `OneHoleTwoUnknowns` |
+| parts of the state | 9: tasks, groups, attempts waiting, choices not taken, what trials set aside, verdicts, conflicts (the explanation's, read through the store they were kept in), a fault, the mode |
+| faults of the rules | 5: `FedBack`, `TwoHeads`, `Twice`, `OneHoleTwoUnknowns`, `Unmeasured`; of several, the least by structure is named |
 
 ## Each part, and how far it is forced
 
@@ -103,7 +105,8 @@ the engine too.
 | every step that reads a settled group's stability or moves a layer is a decision: a group's own step (keep, give its refusal or its failure, start a round again, open a candidate, a block's answer, a round kept as it answers) | determinism: propagation only adds, so its end is a least fixed point | relative | without it, propagation takes information away and no operator of what the rules add describes it (`fixpoint/Information.v`) | |
 | an action posted runs once in its group and in each inside | an action does its work once | relative | argued; the search's A1 to A5, E2 | |
 | a conflict is the top of its attempt's lattice: the attempt is failed, nothing in it steps any more, and it ends by its own step, its waiter answered `Refused` | a failed try leaves nothing; determinism | over every design (lower bound) for taking back; relative for the top | `undo_restores` (DCore), `restoring_writes_every_change` (Lower); without the top, a conflict takes information away in a step of propagation | |
-| the error from an explanation: the roots at the least place | determinism: the error is the program's, not the order's | over every design (abstract) | `told_first_follows_the_order` (Necessity): the first conflict a run meets follows the order; `blame_follows_the_order` (boundary); over the engine `roots_order_free`, `error_order_free`, `explanation_finds_the_conflict` | only a definition that fails pays: 4 bytes per binding and fact value |
+| blocks share facts alone: a block reads another's fact once it has left, and a block leaves with its facts, each value read through its store; its holes and posts end with it (`leave`) | determinism; runtime performance (no block waits on another but for a fact it reads) | relative | the search's X1, X6, X10: a barrier froze a class another block then joined through a value with no hole; X4: a block skipped an action another had posted | none: a block's store is its own |
+| the error from an explanation: the roots at the least place; a source is a run's place or a name of what it read, never a copy; a conflict is kept on what it met and read through the store at its end | determinism: the error is the program's, not the order's | over every design (abstract) | `told_first_follows_the_order` (Necessity): the first conflict a run meets follows the order; `blame_follows_the_order` (boundary); over the engine `roots_order_free`, `error_order_free`, `explanation_finds_the_conflict` | only a definition that fails pays: 4 bytes per binding and fact value |
 | a limit only refuses: the tell's depth (`tell_fuel`), `run`'s fuel | a limit only refuses | relative | `budget_only_refuses` (DBounds): to restate over `run` | |
 | the language's laws, checked by the net | determinism | assumption | `laws` in Engine.v ("What is assumed") | twice the joins, in the net only |
 | an equation task is read by the two classes it joins, under the equation's law (`equation_law`) | determinism: which pair a meeting handed the language's equation follows the order | relative | without it, the tasks a run reaches follow the order (`fixpoint/Information.v`, `covered`) | the net runs each equation again, below |
@@ -230,7 +233,7 @@ A run that rests where a class holds two heads is left out
 equation of the class still running, which may yet refuse. That case is
 layer 2's (`two_heads_end_alike`).
 
-The contract is frozen at the tag `engine-model-contract-5`: `Engine.v`,
+The contract is frozen at the tag `engine-model-contract-6`: `Engine.v`,
 `EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
 files. A lemma is proved in the file its statement is in, beside it,
 against the tagged statements.
@@ -306,10 +309,11 @@ their own, keeps its name.
 
 | Statement | Hard | Guards | Search today | Choice |
 |---|---|---|---|---|
-| `explanation_is_the_run` | easy | the explanation explains this run | | prove |
-| `roots_order_free` | hard: what a decision after a conflict rests on, and reads that wait for ever on what met one | the error is the program's | nothing yet: `engine-interface.md` §10 asks the search first | search first, on two conflicts in two groups side by side, a conflict that rests on another, and one in a trial; then prove |
+| `explanation_is_the_run` | easy | the explanation explains this run, up to the sources it keeps beside it | | prove |
+| `roots_order_free` | hard: what a decision after a conflict rests on, and reads that wait for ever on what met one | the error is the program's | every end of every named program explaining, 130 | search; prove after the Rust |
 | `error_order_free` | easy from `roots_order_free` | the same | | prove, once the above is |
-| `explanation_finds_the_conflict` | moderate to hard: the explanation can leave more groups stuck than the run | the explanation reports an error exactly where the run refuses | | search: stated assumption |
+| `explains_every_refusal`, `explains_only_refusals` (necessary/Explanation.v) | moderate to hard: the explanation can leave more groups stuck than the run | the explanation reports an error exactly where the run refuses | every end of every named program explaining | the set (`NECESSARY.md`) |
+| `sources_commute` (necessary/Explanation.v) | moderate: no step copies another thing's sources | what a binding keeps | every pair of task steps, explaining | the set |
 
 **Necessity.v**, the small models: all eleven are **proved**, each as
 `name_holds` beside its statement, with no assumption. An order is

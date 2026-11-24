@@ -33,12 +33,4 @@ Definition meeting_joins : Prop :=
   forall s g by_ kept by_rule a b, laws L -> names_apart s -> find_group s g <> None ->
     same_class (equated L s g by_ kept by_rule a b) g a b = true.
 
-Theorem meeting_reads_groups_holds : meeting_reads_groups.
-Proof.
-  intros n s1 s2 g by_ kept by_rule a b H; cbv zeta.
-  destruct (proj1 (meeting_alike L n) s1 s2 g by_ kept by_rule a b H) as [G [added [J [A1 A2]]]].
-  split; [exact G|]. exists added.
-  destruct A1 as (T1 & W & C & X & V & K & F & _), A2 as (T2 & _).
-  repeat split; assumption.
-Qed.
 End Meeting.

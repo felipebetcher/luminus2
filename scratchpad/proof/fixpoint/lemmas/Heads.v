@@ -4,8 +4,7 @@
      the information the state holds, beside the task alone (`beside`):
      the two ends hold the same groups, and every task the first holds is
      one the state held or the second holds. A decision at Root that meets
-     another faults, and then neither keeps a task. With the end of a
-     step (`ends_read_groups`), that is `local` (`local_of_beside`).
+     another faults, and then neither keeps a task.
    - An attempt replaces its task and adds a group, a task and a waiter, so
      it keeps what the state held where the end of a step does
      (`ends_grow`); it is taken wherever its group has not failed and its
@@ -84,17 +83,6 @@ Proof.
 Qed.
 
 
-(* A met conflict keeps two states alike but their tasks, and their tasks. *)
-Lemma met_conflict_same a b g c x : same_but_tasks a b ->
-  same_but_tasks (met_conflict a g c x) (met_conflict b g c x) /\
-  tasks (met_conflict a g c x) = tasks a /\ tasks (met_conflict b g c x) = tasks b.
-Proof.
-  intros (G & W & C & X & V & K & M).
-  destruct (met_conflict_reads_groups a b g c x G K M) as (G' & K' & (T1 & W1 & C1 & X1 & V1 & _ & M1)).
-  destruct (met_conflict_reads_groups b a g c x (eq_sym G) (eq_sym K) (eq_sym M)) as (_ & _ & (T2 & W2 & C2 & X2 & V2 & _ & M2)).
-  repeat split; congruence.
-Qed.
-
 
 Lemma frame_of_groups s1 s2 g : groups s1 = groups s2 -> frame_of s1 g = frame_of s2 g.
 Proof. intros H. unfold frame_of, through, kind_at, find_group. rewrite (chain_groups _ _ _ H). now rewrite H. Qed.
@@ -118,30 +106,6 @@ Proof. intros (_ & _ & _ & _ & _ & _ & M). unfold sources_of, kept_sources. now 
 Definition beside (s x y : state) : Prop :=
   same_but_tasks x y /\ forall u, In u (tasks x) -> In u (tasks s) \/ In u (tasks y).
 
-(* A verb whose step on a state and on what it holds, beside the task
-   alone, ends beside it reads only what the state holds. *)
-Lemma local_of_beside (P : prog -> Prop) :
-  (forall s i t s' A, mode_of s = Running -> nth_error (tasks s) i = Some t -> P (program t) ->
-     same_but_tasks s A -> tasks A = [t] -> step_task L s i t = Some s' ->
-     exists s'', step_task L A 0 t = Some s'' /\ beside s s' s'') -> local L P.
-Proof.
-  intros Hal s i t s' Hl Hm Hwf Ht Hp Hs.
-  destruct (alone_alike L s t Hwf Hm) as [HA TA].
-  destruct (Hal s i t s' _ Hm Ht Hp HA TA Hs) as (s'' & Hs'' & (G & W & C & X & V & K & M) & T).
-  exists s''; split; [exact Hs''|].
-  destruct (ends_read_groups_holds L s' s'' G K M) as (G' & K' & T1' & W1 & C1 & X1 & V1 & _).
-  destruct (ends_read_groups_holds L s'' s' (eq_sym G) (eq_sym K) (eq_sym M)) as (_ & _ & T2' & W2 & C2 & X2 & V2 & _).
-  intros j Hj. unfold items_of in Hj |- *.
-  rewrite G', T1', W1, C1, X1, V1, K' in Hj. rewrite T2', W2, C2, X2, V2.
-  rewrite <- W, <- C, <- X, <- V.
-  apply in_app_or in Hj as [Hj|Hj]; [right; now apply in_or_app; left|].
-  apply in_app_or in Hj as [Hj|Hj].
-  - apply in_map_iff in Hj as (u & <- & Hu). destruct (T u Hu) as [Hs1|Hs2].
-    + left. apply in_or_app; right; apply in_or_app; left. now apply in_map.
-    + right. apply in_or_app; right; apply in_or_app; left. now apply in_map.
-  - right. apply in_or_app; right; apply in_or_app; right. exact Hj.
-Qed.
-
 Lemma beside_start s i t A ts : same_but_tasks s A -> tasks A = [t] -> beside s (replace s i ts) (replace A 0 ts).
 Proof.
   intros HA TA. split; [now apply replace_alike|]. intros u Hu. cbn in Hu.
@@ -152,12 +116,6 @@ Qed.
 Lemma beside_edit s x y g e : beside s x y -> beside s (edit_group x g e) (edit_group y g e).
 Proof.
   intros (H & T). destruct (edit_group_same x y g e H) as (H' & T1 & T2).
-  split; [exact H'|]. rewrite T1, T2. exact T.
-Qed.
-
-Lemma beside_conflict s x y g c on : beside s x y -> beside s (met_conflict x g c on) (met_conflict y g c on).
-Proof.
-  intros (H & T). destruct (met_conflict_same x y g c on H) as (H' & T1 & T2).
   split; [exact H'|]. rewrite T1, T2. exact T.
 Qed.
 
@@ -179,21 +137,10 @@ Qed.
 (* ------------------------------------------------------------ a decision *)
 
 Lemma decision_of_groups s1 s2 g x : groups s1 = groups s2 -> decision_of L s1 g x = decision_of L s2 g x.
-Proof. intros H. unfold decision_of. now rewrite (store_at_groups _ _ _ H). Qed.
+Proof. intros H. unfold decision_of. rewrite (chain_groups _ _ _ H). same_groups; reflexivity. Qed.
 
 Lemma own_decision_groups s1 s2 g x : groups s1 = groups s2 -> own_decision L s1 g x = own_decision L s2 g x.
 Proof. intros H. unfold own_decision, layer_equations, find_group. now rewrite H. Qed.
-
-Lemma two_decisions_beside s x y g xd w v from : beside s x y ->
-  beside s (two_decisions x g xd w v from) (two_decisions y g xd w v from).
-Proof. intros H. unfold two_decisions. destruct (same_path g []); [now apply beside_fault|now apply beside_conflict]. Qed.
-
-Lemma fold_two_decisions_beside s l xd v from (W1 W2 : group -> value) x y : (forall h, W1 h = W2 h) -> beside s x y ->
-  beside s (fold_left (fun s' h => two_decisions s' (gid h) xd (W1 h) v from) l x)
-           (fold_left (fun s' h => two_decisions s' (gid h) xd (W2 h) v from) l y).
-Proof.
-  intros HW. revert x y. induction l as [|h l IH]; intros x y H; [exact H|]. cbn. apply IH. rewrite HW. now apply two_decisions_beside.
-Qed.
 
 
 Lemma made_around_groups s1 s2 g x : groups s1 = groups s2 -> made_around s1 g x = made_around s2 g x.

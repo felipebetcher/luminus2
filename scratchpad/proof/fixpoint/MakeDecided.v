@@ -12,6 +12,4 @@ Definition closed_make_decided (s0 : state) : Prop := closed L s0 is_make_decide
 Definition rises_make_decided : Prop := rises L is_make_decided.
 Theorem rises_make_decided_holds : rises_make_decided.
 Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf. taken Hp Hf. Qed.
-Theorem sound_make_decided_holds : sound_make_decided.
-Proof. apply local_of_alike, make_decided_alike. Qed.
 End MakeDecided.

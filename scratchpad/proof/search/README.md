@@ -4,14 +4,18 @@
 
 `./holes.sh [PREFIX]` extracts `../Engine.v` (`EngineExtract.v`), builds
 `holes.ml` against it and runs every named program of the holes, the
-imitation, the barrier, trials, rounds, decided holes, M1 to M7, E1 and
-E2 in every order, then 200 random programs of three holes checked
-against an independent unifier (`DRAWS`, `SEED`). States alike are
-merged by a fingerprint: lists as multisets, a layer by its latest value
-of each fact and its equations by their closure, the pairs a tell met
-left out, as no read sees them. Each program must:
-- end as expected, and alike in every order: the verdict or the fault,
-  and the value each hole Root made settles at;
+imitation, the barrier, trials, rounds, decided holes, facts, two and
+three blocks, M1 to M7, E1 and E2 in every order, then 200 random
+programs of three holes checked against an independent unifier (`DRAWS`,
+`SEED`). States alike are merged by a fingerprint: lists as multisets, a
+layer by its latest value of each fact and its equations by their
+closure, the pairs a tell met left out, as no read sees them. Each
+program must:
+- end as expected, and alike in every order: block 0's verdict or the
+  fault, every other block's verdict, and each fact Root holds;
+- leave each block that answers with one store in every order: each
+  hole its group made, settled, at the step it leaves (a refused block's
+  store is the top of its lattice and is not read);
 - from every state it reaches, reach one end, but where it faults:
   every two steps meet again, at the latest at the end, which for a run
   that ends is local confluence (Newman);
@@ -19,7 +23,7 @@ left out, as no read sees them. Each program must:
 `SHOW` prints every ending, `PATHTO=fault` the path to the first ending
 that starts so, `UNMET=1` the first state that reaches two ends, `TRACE`
 one order step by step. The search alone takes about 6 seconds; with
-every statement below, about 35.
+every statement below, about 40.
 
 The programs that read a hole as it is (R1 to R5), every value of a
 class (V1 to V6, IM1, IM1x, I2), whether any hole is filled (F1, F2, C4)
@@ -40,6 +44,25 @@ expectation follows Engine.v and the program says so:
   D5), and a frame's decision fails an attempt that decided otherwise,
   whether the attempt decided first, the frame did, or the attempt was
   kept first (D9 to D9d).
+
+The language of the programs gives facts: fact `f` is block `f / 10`'s;
+by its last digit it rises over the atoms 0 to 9 by the greatest, final
+at 9 (0 to 4), is told once (5 to 7), or is read whole, a set joined by
+the greatest from 0 (8, 9). A block's rule that opens its try as its
+first step answers what the try comes to (`try_`). The programs:
+- F1 to F11: a block's facts told, read at least a value, read final,
+  read whole and frozen (F7 faults `FedBack`), told twice and three
+  times once (a conflict), asked from an attempt inside the try, told of
+  another block (a conflict);
+- X1 to X10: two blocks and three. A block reads another's fact once it
+  has left; a block's holes and posts end with it, so X1, X6 and X10
+  answer `next(3)` whatever another block tells, X4 runs its action in
+  each block, and X5 reads a fact whose value held a hole as its block
+  settled it; X8, two blocks that each read the other's fact, ends with
+  neither;
+- P2 to P6: tells and reads from actions, each at a place of its own, so
+  that where each thing comes from is seen: a run of a question has no
+  place.
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -90,8 +113,8 @@ stand for it: a counterexample to `completeness`, `closed`,
 items and of what the step checked adds; a derivable group no state
 holds is not read, so a failure there may be the stand-in's.
 
-No program holds a `TellFact`, `AtLeast`, `FinalValue` or `Bound` task,
-so the templates of those verbs run on nothing.
+The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
+`FinalValue` tasks, and the D programs `Bound`.
 
 ### The statements of `../necessary/`
 
@@ -101,18 +124,24 @@ up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, `waits_on_is_enough` and `frame_untouched`. It runs each named
 program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
-`sources_commute` (two steps of tasks in either order). A program that
-gives the rule 11 runs a second block (X1). Each statement prints how
-often its premises held and how often it failed, and the first failure.
-The drawn programs run without these checks. What they find is in
-`../NECESSARY.md`.
+`sources_commute` (two steps of tasks in either order, the two ends
+compared by `alike_b`, the boolean of `alike`). The explaining run as a
+whole is not compared across orders: past a conflict, a read answers in
+one order and waits for ever in another, and only its roots are the same
+(`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
+runs a second block, and one that gives 12 a third. Each statement prints
+how often its premises held and how often it failed, and the first
+failure. The drawn programs run without these checks.
 
 ### What it finds
 
-Every named program but X1, and every one of the 200 random ones, ends
-as expected and alike in every order, every state reaches one end and
-every state is well formed: 60,710 states, and 42,827 pairs of steps
-checked to meet again. X1 ends three ways (`../NECESSARY.md`, layer 2). 600 more random programs
+Every named program, and every one of the 200 random ones, ends as
+expected and alike in every order, every state reaches one end and every
+state is well formed: 62,711 states, and 44,190 pairs of steps checked to
+meet again. Every statement of `../necessary/` holds on everything it
+runs on; the one that does not, a group's own step coming undone beside
+another step (M6, M6b, M6c, 11: 18 of 2,206), is no statement of the set,
+and those programs end alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and

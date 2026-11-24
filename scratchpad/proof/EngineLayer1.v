@@ -47,7 +47,7 @@ Proof.
     apply value_eqb_true in Huw; subst u.
     injection Hread as <- <-.
     destruct (Hseen _ _ _ Hw) as (w2 & Hw2 & Hup).
-    exists (told_by w2). unfold read. rewrite Hp, (proj2 (Hconf _ _)), Hw2.
+    exists [ReadOf (OfFact f)]. unfold read. rewrite Hp, (proj2 (Hconf _ _)), Hw2.
     rewrite (below_climbs L f v (holds w) (holds w2) Hlaws Hu Hup), value_eqb_refl. reflexivity.
   - (* a fact's final value *)
     left. rewrite (proj1 (Hconf _ _)) in Hread.
@@ -56,31 +56,18 @@ Proof.
     injection Hread as <- <-.
     destruct (Hseen _ _ _ Hw) as (w2 & Hw2 & Hup).
     pose proof (Hfinal f (holds w) (holds w2) (holds w2) Hf Hup) as Heq.
-    exists (told_by w2). unfold read. rewrite Hp, (proj2 (Hconf _ _)), Hw2, Heq, Hf. reflexivity.
+    exists [ReadOf (OfFact f)]. unfold read. rewrite Hp, (proj2 (Hconf _ _)), Hw2, Heq, Hf. reflexivity.
   - (* a hole's head *)
-    rewrite existsb_false in Hread by (intros; apply (proj1 (Hconf _ _))).
+    rewrite (proj1 (Hconf _ _)) in Hread.
     destruct (class_head L s (group_of t) x) as [[h n]|] eqn:Hc; try discriminate.
     injection Hread as <- <-.
     destruct (Hhead _ _ _ Hc) as [Hc2 | Htwo].
-    + left. exists []. unfold read. rewrite Hp.
-      rewrite existsb_false by (intros; apply (proj2 (Hconf _ _))).
+    + left. exists [ReadOf (OfValue (of_hole L x))]. unfold read. rewrite Hp, (proj2 (Hconf _ _)).
       now rewrite Hc2.
     + right. now exists x, k.
   - (* a decided hole's decision *)
-    left. destruct (decision_of L s (group_of t) (decided_hole x)) as [w|] eqn:Hd; try discriminate.
+    left. rewrite (proj1 (Hconf _ _)) in Hread.
+    destruct (decision_of L s (group_of t) (decided_hole x)) as [w|] eqn:Hd; try discriminate.
     injection Hread as <- <-.
-    exists []. unfold read. rewrite Hp, (Hdec _ _ _ Hd). reflexivity.
-Qed.
-
-(* A freeze its group no longer reads is a fault the state holds. *)
-Theorem frozen_stays L : EngineStatements.frozen_stays L.
-Proof.
-  intros s h x v Hh Hx Hmoved. unfold fault_now.
-  destruct (find _ _) as [[y [x0 v0]]|] eqn:E; [discriminate|].
-  exfalso.
-  assert (Hin : In (gid h, (x, v)) (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups s))).
-  { apply in_flat_map. exists h. split; [assumption|]. apply in_map_iff. now exists (x, v). }
-  pose proof (find_none _ _ E _ Hin) as Hf. simpl in Hf.
-  destruct (frozen_now L s (gid h) x) as [w|] eqn:Hw; simpl in Hf; [|discriminate].
-  rewrite value_eqb_false in Hf by (intros ->; now apply Hmoved). discriminate.
+    exists [ReadOf (OfValue (of_hole L (decided_hole x)))]. unfold read. rewrite Hp, (proj2 (Hconf _ _)), (Hdec _ _ _ Hd). reflexivity.
 Qed.

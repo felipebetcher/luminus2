@@ -50,10 +50,15 @@ A revision removes the entries it resolves.
    information quiet, a clash being an upper bound missing
    (`clash_free`); an equality its rule decided is covered by the same
    decision.
-6. **Sources follow the order.** A tell that does not raise a value keeps
-   the first teller's sources, so two orders end apart where sources are
-   kept. A run that is not explaining keeps none (`kept_sources`,
-   Engine.v).
+6. **Sources follow the order.** A copy of what a thing was told by,
+   taken where it is read or met, holds what was told by then, and a
+   tell that does not raise a value dropped its own: both follow the
+   order (the search's P2, a read beside a second tell of what it read).
+   A source is the place of the run that told, a name of what that run
+   read (`ReadOf`), or the kind of a conflict a decision came after; no
+   step copies another thing's sources, and a tell that does not raise a
+   value adds its own. A run that is not explaining keeps none
+   (`kept_sources`, Engine.v).
 7. **Lists compared as multisets.** A multiset needs its items unique to
    be read as a set, and an equation task read by the members it holds
    follows the order. `alike` reads tasks by `holds_task`, as `covered`
@@ -107,3 +112,22 @@ A revision removes the entries it resolves.
 14. **What a step reads.** `rises` asks cover of what a step reads: no
     task but its own, and nothing inside a group the more information
     has failed (`takes_tell` skips failed groups).
+15. **A block's store read by another.** A block that left kept its layer
+    into Root, which every other block's view reads: a class made inside
+    a barrier grew through a value with no hole after the barrier had
+    frozen it (X1), and a block skipped an action another had posted
+    (X4). A block leaves with its facts alone, each value read through
+    its store; its holes and what it posted end with it (`leave`).
+16. **A fault or a conflict named by what came first.** Which two heads
+    a class holds, which side closes a cycle, which of two values met:
+    each was read in the order told. A fault names the least by
+    structure (`fault_now`), and a conflict names no value
+    (`met`).
+17. **Explaining, a read before a conflict and a wait after it.** Past a
+    conflict the explaining run is not one run: a read of a class answers
+    before the class meets a conflict in one order and waits for ever in
+    another (WT3), and what follows differs. Its roots do not: a conflict
+    is kept on the class or fact it met, takes in what is told of it
+    after (`absorbed`), and is read through the store where the store is
+    discarded (`resolved_here`), one of each kind for each class or fact.
+    An attempt or a trial fails as it does running (`explained`).

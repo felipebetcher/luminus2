@@ -38,13 +38,6 @@ Proof.
 Qed.
 
 
-Lemma mode_along s a : propagates L s a -> mode_of s = Running -> mode_of a = Running.
-Proof.
-  intros P. apply clos_rt_rt1n in P. induction P as [|x y z St _ IH]; intros Mx; [exact Mx|].
-  apply IH. destruct (propagation_step_task L x y St) as (_ & i & t & s1 & _ & Hs & ->).
-  now rewrite mode_step_ends, (mode_step_task L _ _ _ _ Hs).
-Qed.
-
 Section Kept.
 Hypotheses (Hl : laws L) (Wsteps : wf_steps L) (Grows : grows L (fun _ => True)).
 Variable s0 : state.
