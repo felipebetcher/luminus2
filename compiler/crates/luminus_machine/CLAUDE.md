@@ -42,7 +42,9 @@ it is, and says where it replaces a scan of the machine by a structure
   on at any one of several holes waiting so on each (`choosing.rs`).
   Every other step is monotone, and these read absence, innermost first.
   A space's own steps read only its own work: it opens a trial for a task
-  of it waiting to open one, gives its body's refusal, keeps a trial,
+  of it waiting to open one, gives its body's refusal, keeps a trial
+  (one whose opener's action holds it to the end of its frame,
+  `Action::holds_to_end`, only once no choice is left inside it),
   restarts a round from what it answered, or keeps itself. The others are
   a barrier's, a block's try, its space where it has none, or a trial,
   one decision at a time: the least choice inside it runs, whatever the

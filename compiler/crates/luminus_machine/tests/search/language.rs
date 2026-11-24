@@ -236,6 +236,11 @@ impl luminus_rules::Action for Posted {
             _ => Stage(1),
         }
     }
+    /// 52 and 53, the candidates of a hypothesis tried in order (`lang.ml`,
+    /// `to_end`).
+    fn holds_to_end(self) -> bool {
+        matches!(self.kind, 52 | 53)
+    }
 }
 
 /// What a kind, asked or checked, is to the engine: a question, or an

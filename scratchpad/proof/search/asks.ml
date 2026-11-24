@@ -204,7 +204,7 @@ let enabled mode (l : lang) (m : machine) =
   | None ->
       List.concat (List.mapi (fun i t -> Option.to_list (step mode l m i t)) m.tasks)
       @ List.concat_map (fun (h : group) -> if h.gid = [] then [] else
-                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m h.gid)) m.groups
+                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m h.gid)) m.groups
 
 (* A step of one task that no other step can see or touch: the order of
    steps is then reduced to taking it first (`explore`).

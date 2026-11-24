@@ -56,8 +56,12 @@ pub enum SpaceKind {
     /// An attempt's space.
     Attempt,
     /// A trial: an attempt a task of a later stage makes, which takes what
-    /// is in its frame and sets it aside.
-    Trial,
+    /// is in its frame and sets it aside. One that holds to the end of its
+    /// frame (`whole`), as its opener's action says (`Action::holds_to_end`),
+    /// is kept only once no choice is left inside it.
+    Trial {
+        whole: bool,
+    },
     /// A question that assumes something of itself, run in a space of its
     /// own: started again from what it answered, until that moves nothing.
     Round {
@@ -307,7 +311,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The nearest spaces of each kind around a space of `kind` made in
     /// `around`.
     fn nearest_inside(&self, around: SpaceId, kind: SpaceKind) -> Nearest {
-        let through = matches!(kind, SpaceKind::Trial | SpaceKind::Round { .. });
+        let through = matches!(kind, SpaceKind::Trial { .. } | SpaceKind::Round { .. });
         let round = matches!(kind, SpaceKind::Round { .. });
         Nearest {
             frame: through.then(|| self.frame_of(around)),
@@ -356,7 +360,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 changed.trial = Some(between);
             }
             let deeper = (nearest.attempt == Some(attempt))
-                || (nearest.trial == trial && !matches!(self.space(inner).kind, SpaceKind::Trial));
+                || (nearest.trial == trial
+                    && !matches!(self.space(inner).kind, SpaceKind::Trial { .. }));
             self.space_mut(inner).nearest = changed;
             if deeper {
                 pending.extend(self.children_of(inner));
@@ -508,7 +513,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn through(&self, id: SpaceId) -> bool {
         matches!(
             self.space(id).kind,
-            SpaceKind::Trial | SpaceKind::Round { .. }
+            SpaceKind::Trial { .. } | SpaceKind::Round { .. }
         )
     }
 
@@ -540,7 +545,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The innermost trial at or around `id`.
     pub(crate) fn trial_around(&self, id: SpaceId) -> Option<SpaceId> {
         match self.space(id).kind {
-            SpaceKind::Trial => Some(id),
+            SpaceKind::Trial { .. } => Some(id),
             _ => self.space(id).nearest.trial,
         }
     }
@@ -579,7 +584,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn trial_around_by_walk(&self, id: SpaceId) -> Option<SpaceId> {
         self.chain(id)
             .into_iter()
-            .find(|space| matches!(self.space(*space).kind, SpaceKind::Trial))
+            .find(|space| matches!(self.space(*space).kind, SpaceKind::Trial { .. }))
     }
 
     /// The spaces a tell in `id` is judged against, by the walk: from `id`

@@ -135,6 +135,14 @@ pub trait Action: Value {
     fn stage(self) -> Stage {
         Stage::PROPAGATION
     }
+    /// Whether a trial its function opens holds to the end of its frame:
+    /// kept only once no choice is left inside it, so a later choice that
+    /// finds no answer fails it and the function tries its next candidate.
+    /// A hypothesis's candidates are tried so (`language/syntax.md`, a
+    /// proposition left out).
+    fn holds_to_end(self) -> bool {
+        false
+    }
 }
 
 /// An action that reads a hole as it is (`as_it_is`), an absence where no
@@ -180,6 +188,7 @@ impl<Q: Question> Declares for Q {
             stage: Stage::PROPAGATION,
             assumption: self.assumption().map(Value::id),
             action: false,
+            holds_to_end: false,
         }
     }
     fn join(self, first: Q::Answer, second: Q::Answer) -> Option<Q::Answer> {
@@ -201,6 +210,7 @@ impl<A: Action> Declares for Performed<A> {
             stage: self.0.stage(),
             assumption: None,
             action: true,
+            holds_to_end: self.0.holds_to_end(),
         }
     }
     fn join(self, (): (), (): ()) -> Option<()> {
@@ -223,6 +233,9 @@ pub struct Declared {
     /// Whether it is an action: posted, run once in a space, kept by no
     /// memory.
     pub action: bool,
+    /// Whether a trial its function opens holds to the end of its frame
+    /// (`Action::holds_to_end`); a question's never does.
+    pub holds_to_end: bool,
 }
 
 /// What the store of holes reads of a value (Machine.v, `shape`): the

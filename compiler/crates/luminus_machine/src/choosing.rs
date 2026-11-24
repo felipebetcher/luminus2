@@ -393,7 +393,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn is_barrier(&self, space: SpaceId) -> bool {
         matches!(
             self.space(space).kind,
-            SpaceKind::Try(_) | SpaceKind::Block(_) | SpaceKind::Trial
+            SpaceKind::Try(_) | SpaceKind::Block(_) | SpaceKind::Trial { .. }
         )
     }
 
@@ -409,7 +409,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let (answer, kind) = (self.space(space).answer, self.space(space).kind);
         match (answer, kind) {
             (Some(Err(refusal)), _) => Some(Own::Give(refusal)),
-            (Some(Ok(value)), SpaceKind::Trial) => Some(Own::Keep(value)),
+            // A trial that holds to the end of its frame is kept only once no
+            // choice is left inside it: a later choice that finds no answer
+            // fails it, and its opener tries the next candidate.
+            (Some(Ok(value)), SpaceKind::Trial { whole }) => {
+                (!whole || !self.has_choices(space)).then_some(Own::Keep(value))
+            }
             (Some(Ok(value)), SpaceKind::Round { .. }) => Some(Own::Again(value)),
             (Some(Ok(value)), _) => {
                 let blocked = self
@@ -574,7 +579,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let frame_choices = self.space(frame).choices.clone();
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
-        let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial);
+        // It holds to the end of its frame where the action whose rule
+        // opens it says so (Machine.v `holds_to_end`).
+        let whole = self
+            .names
+            .innermost(context.open)
+            .and_then(|key| self.rules.declared(self.names.key_name(key).question))
+            .is_some_and(|declared| declared.holds_to_end);
+        let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial { whole });
         if let State::Perform(luminus_rules::Verb::Open(_, order)) = self.task(opener).state {
             self.opened_in(trial, order);
         }

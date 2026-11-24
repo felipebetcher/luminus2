@@ -230,8 +230,8 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m g in
-  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m g in
+  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m g in
+  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
       let g = g.gid in
@@ -289,11 +289,11 @@ let task_step (m : machine) (t : task0) (m' : machine) =
   | Attempt _ -> "an attempt opened"
 let group_step_kind (m : machine) (h : group) (m' : machine) =
   let after = List.find_opt (fun h' -> h'.gid = h.gid) m'.groups in
-  if List.exists (fun h' -> h'.kind = Trial && h'.up = h.gid && not (List.exists (fun h0 -> h0.gid = h'.gid) m.groups)) m'.groups
+  if List.exists (fun h' -> (match h'.kind with Trial _ -> true | _ -> false) && h'.up = h.gid && not (List.exists (fun h0 -> h0.gid = h'.gid) m.groups)) m'.groups
   then "open a trial"
   else match h.main, h.kind, after with
     | Some (Refused _), _, _ -> "give a refusal"
-    | Some (Ok _), Trial, _ -> "keep a trial"
+    | Some (Ok _), Trial _, _ -> "keep a trial"
     | Some (Ok _), Round _, Some _ -> "start a round again"
     | Some (Ok _), Round _, None -> "keep a round"
     | _, _, Some _ when List.length m'.items < List.length m.items -> "choose an item"
@@ -304,7 +304,7 @@ let labelled l (m : machine) =
       match Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
-      match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m h.gid with
+      match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m h.gid with
       | Some m' -> [ ("group: " ^ group_step_kind m h m', h.gid, m') ] | None -> []) m.groups in
   ts @ gs
 
@@ -314,7 +314,7 @@ let labelled l (m : machine) =
 let classes : (string * string * string, (int array * string option array)) Hashtbl.t = Hashtbl.create 64
 let classify l sys (m : machine) =
   let steps = labelled l m in
-  let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m' in
+  let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m' in
   let fp = fingerprint ~log:false ~alike:true in
   let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
   let arr = Array.of_list (List.combine steps here) in
@@ -337,7 +337,7 @@ let farther = Array.make 14 0
 let faulted_pairs = ref 0
 let check_confluence l sys m es =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
-  let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m in
+  let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
   let reach m' = fingerprint ~log:false ~alike:true m' :: List.map (fingerprint ~log:false ~alike:true) (next m') in
   let reached = List.map reach es in
   (* every machine within [k] steps of [m'], by fingerprint alike;
@@ -431,7 +431,7 @@ let waiter_claim reg (m : machine) ((n, _), (t : task0)) =
   let h = List.find_opt (fun h -> h.gid = n) m.groups in
   let cur = match h with
     | Some h -> (match h.kind with
-        | Trial -> [ reg t.place_of ]
+        | Trial _ -> [ reg t.place_of ]
         | Frame | Try _ -> (match h.main with Some _ -> [ reg h.ends ] | None -> [])
         | _ -> [])
     | None -> [] in
@@ -564,11 +564,11 @@ let rec checks_of ?l (m : machine) =
     && List.for_all (fun (_, t) -> is_group t.group_of) m.items in
   let trials = List.map (fun (Aside (x, _)) -> x) m.aside in
   let aside_once = distinct trials in
-  let aside_live = List.for_all (fun x -> match find x with Some h -> h.kind = Trial | None -> false) trials in
-  let trial_aside = List.for_all (fun h -> h.kind <> Trial || List.mem h.gid trials) m.groups in
+  let aside_live = List.for_all (fun x -> match find x with Some h -> (match h.kind with Trial _ -> true | _ -> false) | None -> false) trials in
+  let trial_aside = List.for_all (fun h -> (match h.kind with Trial _ -> false | _ -> true) || List.mem h.gid trials) m.groups in
   let aside_fresh = List.for_all (fun (Aside (x, Saved (_, _, ws, _, _))) ->
       not (List.exists (fun ((g, _), _) -> g = x) ws)) m.aside in
-  let frame_ok = List.for_all (fun h -> h.kind <> Trial ||
+  let frame_ok = List.for_all (fun h -> (match h.kind with Trial _ -> false | _ -> true) ||
       (not (List.exists (fun t -> t.group_of = h.up) m.tasks)
        && not (List.exists (fun x -> x.up = h.up && x.gid <> h.up && x.gid <> h.gid) m.groups)
        && not (List.exists (fun ((g, _), _) -> g = h.up) m.items))) m.groups in
@@ -622,7 +622,7 @@ let rec checks_of ?l (m : machine) =
   (* every fact in a group's layer, Root's aside, was made inside the
      group's frame (rules/Invariants.v, layers_home) *)
   let rec within_ g a n = g = a || (n > 0 && g <> [] && within_ (up_of g) a (n - 1)) in
-  let through_ g = match find g with Some h -> (match h.kind with Trial | Round _ -> true | _ -> false) | None -> false in
+  let through_ g = match find g with Some h -> (match h.kind with Trial _ | Round _ -> true | _ -> false) | None -> false in
   let rec frame_of_ g n = if n > 0 && through_ g then frame_of_ (up_of g) (n - 1) else g in
   let n_ = List.length ids + 1 in
   let made_inside_ home f = match fact_of_code f with
@@ -736,7 +736,7 @@ let rec checks_of ?l (m : machine) =
       List.for_all (function MainOf g -> within_m t.group_of g | _ -> true) t.stack) all_tasks in
   let waiter_place = List.for_all (fun ((g, _), (u : task0)) -> match find g with
       | Some h -> (match h.kind with
-          | Frame | Try _ | Trial -> u.place_of = Engine.advance g
+          | Frame | Try _ | Trial _ -> u.place_of = Engine.advance g
           | Round _ -> g = 0 :: u.place_of
           | _ -> true)
       | None -> true) m.awaiting in
@@ -766,7 +766,7 @@ let rec checks_of ?l (m : machine) =
         | MainOf g :: _ -> (match find g, p with
             | Some h, j :: rest -> (match h.kind with
                 | Frame | Try _ | Round _ -> (match g with g0 :: grest -> j >= g0 && rest = grest | [] -> false)
-                | Trial -> rest = g
+                | Trial _ -> rest = g
                 | _ -> true)
             | _ -> true)
         | _ -> true in
@@ -785,13 +785,13 @@ let rec checks_of ?l (m : machine) =
   let beside_still = match l with
     | None -> true
     | Some l ->
-        List.for_all (fun h -> h.kind <> Trial ||
+        List.for_all (fun h -> (match h.kind with Trial _ -> false | _ -> true) ||
           (let f = Engine.frame_of m h.gid in
            let beside g = within_ g f n_ && not (within_ g h.up n_) in
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
                not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
-                Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m x.gid = None) m.groups)) m.groups in
+                Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with
     | None -> true
     | Some l ->
@@ -944,7 +944,7 @@ let alike_steps = ref (0, 0, None)
 let show_machine (m : machine) =
   let ints l = "[" ^ String.concat ";" (List.map string_of_int l) ^ "]" in
   let kind = function Root -> "root" | Block q -> "block" ^ string_of_int q | Try b -> "try" ^ string_of_int b
-    | Frame -> "frame" | Trial -> "trial" | Round (q, _, x, _) -> Printf.sprintf "round%d(%d)" q x in
+    | Frame -> "frame" | Trial whole -> if whole then "trial to the end" else "trial" | Round (q, _, x, _) -> Printf.sprintf "round%d(%d)" q x in
   let eqs l = String.concat " " (List.map (fun (f, v) -> match fact_of_code f with
       | Made x -> Printf.sprintf "?%d=%d" x v | Owned (b, n) -> Printf.sprintf "own%d.%d=%d" b n v) l) in
   let res = function Some (Ok v) -> "ok " ^ string_of_int v | Some (Refused d) -> "refused " ^ string_of_int d | None -> "-" in
@@ -978,7 +978,7 @@ and explore_with l name sys blocks order start =
       | None ->
         Hashtbl.add seen k [];
         check_invariants ~l name m;
-        let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at m in
+        let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m in
         let reached = match next with
           | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                   let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped;
@@ -1004,7 +1004,7 @@ and explore_with l name sys blocks order start =
 let run_m sys blocks order start =
   let l = lang sys in
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at 100000 (fun _ -> 0) m0)
+  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end 100000 (fun _ -> 0) m0)
 
 (* ------------------------------------------------------------ the criteria *)
 
@@ -1902,6 +1902,20 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (22, check_at 60 0 (retn 0)); (23, check_at 60 0 (retn 0));
       (60, check_at 50 0 (retn 0));
       (50, default (fun a _ _ -> a) nat); (51, default (fun a _ _ -> a) bool) ], Answers 3;
+    (* A trial that holds to the end of its frame (Machine.v, `to_end`):
+       p: P(?x) = _ and q: Q(?x) = _, with h1: P(1), h2: P(2) and k: Q(2);
+       p tries h1 then h2, q tries k, each a hypothesis whose trial holds
+       to the end (52, 53) or one kept at once (50, 51). *)
+    "H1. hypotheses tried to the end: p takes h1, q finds nothing, so p's trial fails and p takes h2, which q's k fits: ?x = 2",
+    [ (10, giving 1 [ 52; 53 ] (fun hs -> head (List.nth hs 0) ret));
+      (52, on (fun a _ _ -> attempt (tell a (lit 1) (retn 0)) (fun _ -> retn 0)
+                 (fun _ -> attempt (tell a (lit 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))));
+      (53, on (fun a _ _ -> attempt (tell a (lit 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))) ], Answers 2;
+    "H1b. the same, each trial kept once its body has answered: p keeps h1, q finds nothing, refused",
+    [ (10, giving 1 [ 50; 51 ] (fun hs -> head (List.nth hs 0) ret));
+      (50, on (fun a _ _ -> attempt (tell a (lit 1) (retn 0)) (fun _ -> retn 0)
+                 (fun _ -> attempt (tell a (lit 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))));
+      (51, on (fun a _ _ -> attempt (tell a (lit 2) (retn 0)) (fun _ -> retn 0) (fun _ -> refuse 1))) ], Refuses;
     "C6. a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: the body answers its attempt only from it, so it is as if the second never ran, refused as stuck",
     [ (10, giving 2 [ 50; 51 ] (fun hs -> or_99 (head (List.nth hs 0) ret)));
       (50, on (fun _ b _ -> attempt (head b (fun _ -> retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)));

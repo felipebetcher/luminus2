@@ -460,6 +460,8 @@ not fit:
 | N1: a decider of a hole nothing tells | not proved |
 | N2: a decider of `?b`, which a reader of a first freeze tells | `Nat`, at the second freeze |
 | P1: two rules post one action whose run makes a default, a default between them | `Nat`: the run's default stands at the place its value is given, whoever posted it |
+| H1: p tries `h1: P(1)` then `h2: P(2)`, q tries `k: Q(2)`, each a trial that holds to the end of its frame (52, 53) | `2`: q finds nothing under `h1`, so p's trial fails and p takes `h2` |
+| H1b: the same, each trial kept once its body has answered (50, 51) | refused |
 
 On the base rule (a frame chose only once its body answered or read a
 total, and one hole made inside was enough for a wait on any of

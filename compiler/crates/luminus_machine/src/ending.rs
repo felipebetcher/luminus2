@@ -90,7 +90,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let in_order = matches!(kind, SpaceKind::Attempt) && self.opened_in_order(space);
         let logged_under = in_order.then(|| self.block_around(space)).flatten();
         // A trial's frame gets back what the trial took from it.
-        if matches!(kind, SpaceKind::Trial) {
+        if matches!(kind, SpaceKind::Trial { .. }) {
             self.fail_trial(space);
         } else {
             self.clear(space);
@@ -337,7 +337,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.recount_scripts_within(inner);
         }
         // A kept trial's copies go to the trial around it.
-        if matches!(committed.kind, SpaceKind::Trial) {
+        if matches!(committed.kind, SpaceKind::Trial { .. }) {
             self.keep_trail(space);
         }
         self.wake_answering();
