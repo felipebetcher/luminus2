@@ -35,6 +35,7 @@ mod faults;
 mod forms;
 mod frame;
 mod holes;
+mod hypothesis;
 mod marks;
 mod measure;
 mod order;

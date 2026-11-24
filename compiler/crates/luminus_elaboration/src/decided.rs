@@ -128,10 +128,12 @@ pub(crate) fn decided<'w, 'b>(
     let mut used = candidates;
     let mut first = true;
     let found = loop {
-        let Some((closed, locals)) = closed(world, (cell, hole, goal), (refined, used)).await?
+        let Some((closed, locals, kept)) =
+            closed(world, (cell, hole, goal), (refined, used)).await?
         else {
             return Ok(());
         };
+        used = kept;
         let searched = {
             let asked = checker.asked_at(hole.scope, closed);
             let Some(read) = goal_read(asked, (closed, locals.len() as u32), checker).await? else {
@@ -222,7 +224,7 @@ fn not_proved<'w, 'b>(
 }
 
 /// The mention of `hole` at its scope, `depth` variables deep.
-fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result<Term, ()> {
+pub(crate) fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result<Term, ()> {
     let renaming: Vec<u32> = (0..depth).rev().collect();
     world
         .world
@@ -262,8 +264,8 @@ fn written_out<'w, 'b>(world: &'w Elaborating<'b>, hole: Hole) -> Result<Array<b
 /// The goal of the hole `cell`, closed over the variables of its scope
 /// it reads as a `decided` term holds it: a binder for each local, then
 /// one for each of `hypotheses`, places of the scope, each of the type of
-/// its variable, and the type `goal` as the result; and the places of the
-/// locals, in the order of their binders. None where the walks write no
+/// its variable, and the type `goal` as the result; the places of the
+/// locals, in the order of their binders; and of the hypotheses kept. None where the walks write no
 /// term of one of them.
 ///
 /// Each is written as it reads where the hole stands: a place a binding
@@ -280,7 +282,7 @@ fn closed<'w, 'b>(
     world: &'w Elaborating<'b>,
     (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
     (refined, hypotheses): (Array<bool>, Array<u32>),
-) -> Result<Option<(Term, Array<u32>)>, Refusal> {
+) -> Result<Option<(Term, Array<u32>, Array<u32>)>, Refusal> {
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
     let reader = Reader::of(checker, under).in_run(region().await);
@@ -302,25 +304,37 @@ fn closed<'w, 'b>(
     let mut named: Array<bool> = Array::of((0..depth).map(|_| false), world);
     let mut pending: Array<u32> = Array::new();
     let mut before: Array<(u32, u32)> = Array::new();
+    // A hypothesis whose type the walks write no term of is none the
+    // proof can read: it is dropped.
+    let mut kept: Array<u32> = Array::new();
     let mut next = 0;
     let read = hypotheses.len() + 1;
     loop {
-        let (value, of) = match next {
-            at if at < read - 1 => (types[hypotheses.read(world)[at] as usize], None),
-            at if at == read - 1 => (goal, None),
+        let (value, of, hypothesis) = match next {
+            at if at < read - 1 => {
+                let place = hypotheses.read(world)[at];
+                (types[place as usize], None, Some(place))
+            }
+            at if at == read - 1 => (goal, None, None),
             at if at - read < pending.len() => {
                 let place = pending.read(world)[at - read];
-                (types[place as usize], Some(place))
+                (types[place as usize], Some(place), None)
             }
             _ => break,
         };
         next += 1;
-        let Ok(term) = writing
+        let written = writing
             .rename(value, scoped.under(depth))
             .await
-            .map_err(fault)?
-        else {
-            return Ok(None);
+            .map_err(fault)?;
+        let term = match (written, hypothesis) {
+            (Ok(term), Some(place)) => {
+                kept = kept.with(place, world);
+                term
+            }
+            (Ok(term), None) => term,
+            (Err(_), Some(_)) => continue,
+            (Err(_), None) => return Ok(None),
         };
         for place in places_named(world, term, depth) {
             if let Some(of) = of {
@@ -354,11 +368,11 @@ fn closed<'w, 'b>(
         return Ok(None);
     };
     let mut binders: Array<Binder> = Array::new();
-    let count = locals.len() + hypotheses.len();
+    let count = locals.len() + kept.len();
     for at in indices(0..count) {
         let place = match at.checked_sub(locals.len()) {
             None => locals.read(world)[at],
-            Some(hypothesis) => hypotheses.read(world)[hypothesis],
+            Some(hypothesis) => kept.read(world)[hypothesis],
         };
         let under = inversion.under(at as u32);
         let Ok(type_) = writing
@@ -386,7 +400,7 @@ fn closed<'w, 'b>(
     let closed = checker
         .growing()
         .function_type(Kind::Erased, binders.read(world), result);
-    Ok(Some((closed, locals)))
+    Ok(Some((closed, locals, kept)))
 }
 
 /// The places of the scope `term` names, written under `depth` binders,
