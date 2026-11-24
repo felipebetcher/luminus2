@@ -1690,6 +1690,199 @@ the fifth mechanism of 8.4, `forms/matches.rs`).
   - A `match` of a default branch alone keeps its subject's binding,
     where today writes the branch's body.
 
+**Found writing join points** (`explore/core-join-points`, the fourth
+mechanism of 8.4, `forms/joins.rs`).
+- **Its boundary.** A function bound by a statement and called at each
+  end, written once: its binders are the type holes the source's binders
+  made, mentioned again under a renaming, so a node is read once; its name
+  is a variable of the scopes inside it (`Local::Join`), which a name,
+  `self` or a label finds, and a call reads the type of off the scope,
+  since the checker gives a join point's name no type where it is no
+  callee. It serves:
+  - **a function inside a body**: a function of its signature, checked and
+    never inferred (its hole's type is required to be the signature, as a
+    tuple's own type is); its kind is the type expected's, or the
+    language's rule's where none is expected (`language/theory.md`, Three
+    kinds of function). One whose body calls it, by `self` outside a
+    function inside it or by its label, is a function over a join point of
+    its binders, of the function's kind, called with them;
+  - **a row reached on two paths and an or-pattern** in a `match`
+    (`forms/matches.rs`): an or-pattern is a row for each side; where a
+    body is taken at two leaves that are code, the tree is walked again
+    under the join points of such bodies, bound around the `match`, each a
+    function of its row's names and of the values used once its body names,
+    to the type of the `match`'s hole; each such leaf calls it.
+
+  Counted apart, each for what it needs: the hypothesis that the subject is
+  none of the earlier rows made only of constructors, a binder a decider
+  finds (`the hypothesis of a row reached on two paths`); an or-pattern in
+  a binding, and a body several branches after `else` take, where the rest
+  of the block is a label (`an or-pattern in a binding`); a join point
+  whose list a measure's fuel gives (`a join point that goes down by a
+  measure`); a `loop`.
+- **Which of the counted apart are this mechanism's.** `a function inside
+  a body` (62 at `one-store`) is: about 50 are functions that never call
+  themselves, and the rest join points. `Loop` (63) is, with what a loop
+  writes (`a write`, 14, a loop's written variables, beside a part that
+  writes a local outside it, which the moves in front of a statement
+  bind); most loops go down by an inferred measure, which the search of
+  termination finds. `an or-pattern` (19) and `a row reached on two paths`
+  (6) are. `a function with no value` (61) and `a block with no value` (34)
+  are not: a function with no `->` gives `Unit`, and a block with no value
+  where a type is expected is the value of that type with every entry
+  left out (`language/syntax.md`, Blocks), the entries of a call
+  (mechanism 1).
+- **The list a join point goes down by** is found from the calls its body
+  makes, by the search of the recursion's lists, which the core does not
+  run, as for a member. The frame holds the lists of the join points of
+  each statement that call themselves, in the order of the source
+  (`Frame::join_list`), and the measure gives today's, read off today's
+  block by a walk of its terms. A join point whose list names a binder it
+  lacks goes down by a measure's fuel, and is counted apart.
+- **A row's join point is bound around the `match`, and the tree is walked
+  again under it.** Which bodies two leaves that are code take is known
+  only once the tree is walked, the checker saying which constructors fit;
+  the leaves that call a join point stand under its name. So the first
+  walk decides, and where a body is shared the tree is walked again at
+  scopes one variable deeper for each join point; the scrutinee's hole,
+  made before, is mentioned under them (`holes.rs`, `Placed::Under`: a
+  node's term is read in its hole's scope, which the context extends).
+  Cost: the questions of the walk asked twice, only for a `match` with a
+  shared body.
+- **What a join point's statement reads is decided before it.** The
+  sequence checks the join point's statement before the `match` it
+  stands around, and reading the join point's type reads its kind and the
+  class of each binder. So its result is the type of the `match`'s hole,
+  which the type expected tells before the term is read (not the motive,
+  which only the `match` decides), and each binder's type is what the
+  first leaf that is code gives it, a fit the form requires before the
+  statement is read, as the call will (`arguments_fit`).
+- **A join point's kind.** A row's join point runs: it is code of the
+  function around it, and where nothing runs the checker reads its body
+  erased, as any function's. The join point of a function inside a body
+  has the function's kind. A kind found from where the join point stands
+  would be a hole told once, and a definition the core defines is checked
+  at two standings (below).
+- **No solution names a join point.** Inside a join point's function the
+  checker binds its name to the join point, and a hole's scope binds it as
+  a variable, so the inversion met a value that is no variable and waited
+  for ever. A join point's name is no value, so the inversion leaves its
+  place out (`rename.rs`, `invert`).
+- **A key left out is held at no class** (`Left::Key`): the checker computes
+  a key's argument where code runs, and the elaborator's rule of what is
+  left out refused it as a binder that runs.
+
+- **A `loop`.** A loop that is its block's value, whose written variables
+  nothing after it reads, is a join point bound where it stands, entered
+  with the current value of each written variable, and is the value its
+  result holds (`language/values.md`, The translation). A written variable
+  is a variable of the scope a write in the body names, the innermost of
+  its name; a scope's value keeps the hole of its type (`Local::Value`),
+  so each binder's type is that hole read over the written variables
+  before it, a telescope, and a write `mutable x = e` is a binding of `x`
+  at the type of the variable it hides, read over the current value of
+  each other variable the statement writes. The body is read with its ends
+  as ends (`Reading::End`): a block's last expression and each branch of a
+  `match` are ends; a call of the loop is the call of its join point with
+  the current written variables, and `name.break(e)` and any other value
+  the tuple of them and the value, whose type is the loop's hole's, as a
+  row's join point's result is. A join point's name stands only as a
+  callee, which the checker reads where it stands, so the operand form
+  writes it there itself and no hole stands for it. A node's hole stands
+  only where it is mentioned in place, so a variable's type is mentioned
+  again under a renaming through a hole of its own, told its mention
+  where it stands (`renamable`), made only where a renaming needs it.
+  - **Where a definition holds what may not end** is stated with its list,
+    found by the same search: the frame takes today's, as it takes the
+    lists, so an `unbounded` loop stands where today does.
+  - **Not built, each counted apart by its name**: a loop whose written
+    variables are read after it, whose result is opened and whose names
+    must stand in the elaborator's scopes as the checker binds them (new
+    values where the call is no term, else the projections of the call,
+    which only the checker's answer says: as a binding's value posts what
+    it gives, `Give`, the question of the opened value would post what
+    each name is); a loop that is a statement, which gives no value, as a
+    block with no value; invariants, binders a decider or the search for
+    tokens finds; a value used once a loop carries; a call of a loop that
+    is no end of its body, or comes back where nothing runs; a jump of a
+    loop around another; a binding by a pattern or a shared row at an end;
+    and most loops go down by a measure.
+- **A label** (`Ends::Rest`), not built: the rest of a block after a part
+  whose ends jump, or after a binding whose or-pattern's sides meet, is a
+  join point whose body is the rest of the sequence, its entry the part.
+  The same scopes serve: the rest is read under the label's name and
+  parameters.
+
+  Found by it, and left:
+  - **A definition's body is checked where nothing runs first.** The
+    checker decides that the value of a definition of a `free` type that is
+    no function is computed, nothing counted in it, by the form of the
+    body as written (`block.rs`, `body_asked`), and the core writes a body
+    as a hole: every function the core defines is checked first where
+    nothing runs, then again where it runs at the block's end. Reading the
+    form through the hole is the fix. It is not in: with it, bodies are
+    checked where code runs, and three definitions that stood are stuck.
+    On the engine of `one-store` (18963dd3) the member's attempt is stable
+    when it is refused, and the barrier chooses in it: the stage-4 choices
+    of the table and the stage-7 default each run, and the default's trial
+    is kept. What stays stuck is a cycle inside the checker's rule of a
+    call (`functions.rs`, `infer_application`): where code runs it reads,
+    for each argument in order, how its binder holds the value (the class
+    of the binder's type) and computes a key's argument, before it checks
+    the later arguments; and the binder's type is a binder the call leaves
+    out, which only a later argument's check tells.
+    - `tests/elaboration/order.lus`, `made`: `keep(value = (word = word, n
+      = zero))`, `keep = function (T: Type = _, value: T) -> T`. The rule
+      waits on the class of `T` to hold `value`; `T` is told only when the
+      tuple is checked against it, whose own type the stage-7 default gave.
+      Then `pair`'s type hole and what its binding gives wait on the call.
+    - `tests/traits/instances.lus`, `shows`: `display(item = f)`, whose key
+      binder `show: constant Show(T) = _` stands before `item`. The rule
+      computes the key's argument where code runs (`constants.rs`,
+      `computed`), which waits on the instance the table gives; the table
+      reads the head of `T`, which only `item`'s check tells.
+
+    So the cause is the rule's order: a call says what it knows of each
+    argument (each argument's fit to its binder) before it reads how a
+    binder holds or computes a key. Where nothing runs it reads neither,
+    which is why the body checked there stood. The fix of `body_asked`
+    waits on that change of the checker's rule of a call. And the
+    checker's `World::named` reads a hole's whole scope where the hole is
+    told (`tests/constants/keys.lus`, `named`, `NotClosed` once bodies are
+    checked where code runs).
+  - **`rename` writes a function applied** where a stuck call of a function
+    value is met: `(function (h: Natural) { match h {..} })(half(n))`,
+    which the checker cannot infer, since a function is checked and never
+    has its type found (`tests/equality/written_back.lus`). Today's quote
+    writes it as `{ f: function (x: T) -> motive(x) = function (x: T) {
+    match x {..} }; f(value) }` (`luminus_kernel`, `writer/quote.rs`,
+    `match_over_variable`).
+  - **Loops the core now refuses where today stands**, each a finding:
+    `tests/loops/written_fuel.lus`, `walk_list`, a written fuel, refused
+    with a mismatch inside the turn, at the fuel's binding; and a number
+    in a loop's turn whose type nothing decides before the body waits on
+    it (`after_a_jump.lus`, `written`; `in_an_expression.lus`), which
+    looks like the machine's rule of choosing again (a default whose hole
+    the body's own check waits on).
+  - **Unification grew without bound** on a type with calls nested in it
+    (`tests/elaboration/leaving_a_scope.lus`, `nested`): a parameter of type
+    `function (y: Natural) -> Same(Next(Next(Next(Next(y)))))` passed where
+    `function (y: Natural) -> T` is asked took more than 1 GB, with no
+    join point; three `Next` took 9000 steps, two 2200. A function inside a
+    body let `nested` reach it. `rename` renamed a call as it stands, its
+    arguments first; where a variable escaped it opened the call and
+    renamed the opened value, whose arguments are the same values: each
+    level of `Next` doubled the walk. What a walk finds it cannot write,
+    an escape or the solved hole met again, is now kept, once for each
+    value (`Renamings`): thirty `Next` take 11486 steps and 67 MB, four 2906
+    steps and 62 MB. It is kept in the state of the run, which a copy a
+    trial sets aside takes with it, and it is only what no later telling
+    and no place in the walk changes: kept in the world, or keeping what a
+    value is written as, it changed the verdict of the prelude's
+    `negative_product_distributes_over_difference`, since a told hole is
+    read through at the head of a side and the decided holes' walks wait
+    on each hole they meet.
+
 ### Nothing reads what is not known yet
 
 Today 26 places of the elaborator read whether an unknown is solved, open

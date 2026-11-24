@@ -340,39 +340,33 @@ const SORT: &str = "a sort at a level no site writes";
 /// where a mention on the way writes no site.
 const MENTION: &str = "a mention under a mention that writes no site";
 
-/// What each value was written as in one walk of the renamer, by the
-/// walk, the value and where it was met. A value is renamed as it stands,
-/// and where that fails, opened and renamed again: the opened value holds
-/// the values it held, so without this each level of a value renames all
-/// below it twice, 2^k renamings for k levels. In a walk, the inversion
-/// and the reading are one, so what a value is written as is a function of
-/// the key, and the memory changes no answer.
+/// What the renamer found it cannot write in one walk, by the walk, the
+/// value and how many binders inside the solution it was met under. A
+/// value is renamed as it stands, and where a variable escapes, opened and
+/// renamed again: the opened value holds the values it held, so without
+/// this each level of a value renames all below it twice, 2^k renamings
+/// for k levels. A value that escapes, or holds the hole solved, once its
+/// head is unfolded where it can be, does so wherever it stands in the
+/// walk and whatever is told after: no hole blocked it. So only that is
+/// kept, and in the state of the run (`luminus_checker`, `Renaming`),
+/// which a copy of a paused run takes with it: a trial reads more told
+/// holes than the copy set aside for it, which goes on where the trial
+/// fails. The memory changes no answer.
 #[derive(Default)]
 pub(crate) struct Renamings {
-    written: luminus_structures::Filled<RenamingKey, luminus_structures::Handle<Renamed>>,
-    /// What each was written as, which `written` names.
+    /// Each value met in a walk: the walk, the value, the binders inside
+    /// the solution it stands under, by their ids, and whether it is in a
+    /// branch of an unfolding, where nothing is unfolded again: a value that
+    /// escapes there may not where it is unfolded.
+    keys: Interned<(luminus_rules::ValueId, luminus_rules::ValueId, u32, bool)>,
+    /// What each was written as, which the run's state names.
     results: luminus_structures::Arena<Renamed>,
     /// One for each walk begun: its handle names the walk.
     walks: luminus_structures::Arena<()>,
 }
 
-/// A walk of the renamer: one inversion, read in one step.
+/// A walk of the renamer: one renaming, by one reader, of one inversion.
 type Walk = luminus_structures::Handle<()>;
-
-/// A value met in a walk: the walk, the value, the binders it stands
-/// under, whether it is an unfolding or in a branch of one, and the
-/// context the walk stands in there.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
-struct RenamingKey {
-    walk: Walk,
-    value: Value,
-    /// The binders of the solution, which `Inversion::under` changes.
-    binders: u32,
-    inner: u32,
-    unfolded: bool,
-    folded: bool,
-    walked: Option<Context>,
-}
 
 impl Renamings {
     /// A walk begun, named new.
@@ -439,7 +433,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
         for (place, &value) in values.iter().enumerate() {
-            if left_out.get(place) == Some(&true) {
+            // A join point's name is no value, so no solution names it.
+            let joined = matches!(
+                store.node(value),
+                Node::Waits {
+                    head: Head::Join(_),
+                    ..
+                }
+            );
+            if left_out.get(place) == Some(&true) || joined {
                 continue;
             }
             let level = store.variable_level(value)?;
@@ -462,7 +464,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// for.
     #[waits]
     pub(crate) fn rename(self, value: Value, inversion: Inversion<'w>) -> Result<Renamed, Wrong> {
-        self.renamed(value, inversion, 0).await
+        self.renamed(value, self.walking(inversion), 0).await
     }
 
     /// `value` written under the binders of the solution `inversion` is
@@ -470,7 +472,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// most general solution of a hole met by `fits` (`widened_at`).
     #[waits]
     pub(crate) fn widened(self, value: Value, inversion: Inversion<'w>) -> Result<Renamed, Wrong> {
-        self.widened_at(value, inversion, 0).await
+        self.widened_at(value, self.walking(inversion), 0).await
+    }
+
+    /// `inversion`, in a walk begun now: a walk is one renaming, by one
+    /// reader, of one inversion under its binders.
+    fn walking(self, inversion: Inversion<'w>) -> Inversion<'w> {
+        Inversion {
+            walk: self.renamings.walk(),
+            ..inversion
+        }
     }
 
     /// `value` written `inner` binders inside the solution, at a new level
@@ -550,16 +561,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// `hole_met` says.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
-        let key = RenamingKey {
-            walk: inversion.walk,
-            value,
-            binders: inversion.binders,
-            inner,
-            unfolded: self.unfolded,
-            folded: self.folded,
-            walked: self.walked,
-        };
-        if let Some(renamed) = self.renamings.written.get(&key) {
+        use luminus_rules::Value as _;
+        let key = self
+            .renamings
+            .keys
+            .intern((inversion.walk.id(), value.id(), inner, self.folded))
+            .id();
+        if let Some(renamed) = self.world.renaming_kept(self.region, key) {
+            let renamed: luminus_structures::Handle<Renamed> =
+                luminus_structures::Handle::of(renamed);
             return Ok(*self.renamings.results.get(renamed));
         }
         // A walk that waits on each hole it meets writes none.
@@ -568,10 +578,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
             false => value,
         };
         let renamed = self.renamed_once(read, inversion, inner).await?;
-        // A run taken up twice, as a trial copies it, computes it twice.
-        if self.renamings.written.get(&key).is_none() {
+        // Only what neither where the value stands nor a later telling
+        // changes is kept: a value that cannot be written at all. What is
+        // written, a wait and a prune follow where the value stands (a hole
+        // told is read through at the head of a side) and what is told.
+        if matches!(renamed, Err(Unrenamed::Escapes | Unrenamed::Occurs)) {
             let kept = self.renamings.results.push(renamed);
-            self.renamings.written.fill(key, kept);
+            self.world.renaming_keep(self.region, key, kept.id());
         }
         Ok(renamed)
     }
@@ -2269,7 +2282,6 @@ mod tests {
     //! where two or three variables stand, and renames one by the
     //! inversion of some of them.
 
-    use super::Renamings;
     use luminus_checker::{
         Clock, Closure, Context, Environment, Global, Head, Instance, Node, Reader, Refinements,
         Source, Spine, Store, Value, Values, World, Wrong, for_words,
@@ -2358,8 +2370,8 @@ mod tests {
         let reader = reader(world, (Refinements::NONE, Context::EMPTY, around));
         let values = store(world).values(scope);
         let prunings = Interned::new();
-        let renamings = Renamings::default();
         let described = Interned::new();
+        let renamings = crate::rename::Renamings::default();
         for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),
@@ -2577,8 +2589,8 @@ mod tests {
         let four = world.refine(four, known);
         let reader = reader(&world, (known, four, 4));
         let prunings = Interned::new();
-        let renamings = Renamings::default();
         let described = Interned::new();
+        let renamings = crate::rename::Renamings::default();
         let pruned = for_words(|root| {
             let unifying = Unifying {
                 reader: reader.in_run(root.region()),

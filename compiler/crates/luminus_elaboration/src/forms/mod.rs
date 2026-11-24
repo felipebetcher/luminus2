@@ -24,13 +24,14 @@ use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::holes::{
-    Elaborate, Hole, KindOf, Left, Locals, Reading, Stands, TypeOfHole, entry, made,
+    Elaborate, Hole, KindOf, Left, Local, Locals, Reading, Stands, TypeOfHole, entry, made,
 };
 use crate::marks::marking;
 
 pub(crate) mod calls;
 pub(crate) mod entries;
 pub(crate) mod functions;
+pub(crate) mod joins;
 pub(crate) mod matches;
 pub(crate) mod mentions;
 pub(crate) mod operators;
@@ -53,10 +54,17 @@ pub enum Read {
     Signature,
     Rest,
     Patterned,
+    End,
 }
 
 impl Read {
-    const ALL: [Read; 4] = [Read::Value, Read::Signature, Read::Rest, Read::Patterned];
+    const ALL: [Read; 5] = [
+        Read::Value,
+        Read::Signature,
+        Read::Rest,
+        Read::Patterned,
+        Read::End,
+    ];
 
     /// How a form reads a node read as `reading`: a value whose type is
     /// found from it is a value to its form.
@@ -65,6 +73,7 @@ impl Read {
             Reading::Value | Reading::Inferred | Reading::Subject => Read::Value,
             Reading::Signature => Read::Signature,
             Reading::Rest(_) => Read::Rest,
+            Reading::End(_) => Read::End,
             Reading::Patterned(_) => Read::Patterned,
         }
     }
@@ -72,20 +81,20 @@ impl Read {
 
 impl NodeForm {
     pub(crate) fn word(self) -> u32 {
-        u32::from(self.kind as u8) * 4 + self.read as u32
+        u32::from(self.kind as u8) * 5 + self.read as u32
     }
 
     pub(crate) fn of_word(word: u32) -> NodeForm {
         NodeForm {
-            kind: NodeKind::ALL[(word / 4) as usize],
-            read: Read::ALL[(word % 4) as usize],
+            kind: NodeKind::ALL[(word / 5) as usize],
+            read: Read::ALL[(word % 5) as usize],
         }
     }
 
     /// The name a definition counted apart is reported by.
     pub fn name(self) -> &'static str {
         match self.read {
-            Read::Value | Read::Rest | Read::Patterned => self.kind.name(),
+            Read::Value | Read::Rest | Read::Patterned | Read::End => self.kind.name(),
             Read::Signature => match self.kind {
                 NodeKind::Function => "Function as a signature",
                 NodeKind::Type => "Type as a signature",
@@ -108,6 +117,10 @@ impl NodeForm {
             (K::Marked, Read::Value) => TypeId::of::<functions::MarkedValue>(),
             (K::Block, Read::Value) => TypeId::of::<functions::BlockForm>(),
             (K::Block, Read::Rest) => TypeId::of::<functions::BlockRestForm>(),
+            (K::Block, Read::End) => TypeId::of::<functions::BlockEndForm>(),
+            (K::Match, Read::End) => TypeId::of::<matches::MatchEndForm>(),
+            (K::Loop, Read::Value) => TypeId::of::<joins::LoopForm>(),
+            (_, Read::End) => TypeId::of::<joins::EndForm>(),
             (K::Lambda, Read::Value) => TypeId::of::<functions::LambdaForm>(),
             (K::Lambda, Read::Patterned) => TypeId::of::<functions::LambdaBodyForm>(),
             (K::Name, Read::Value) => TypeId::of::<mentions::NameForm>(),
@@ -168,6 +181,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<roles::Roles, _>(roles::listed)
         .feature::<operators::Operators, _>(operators::listed)
         .feature::<tuples::Tuples, _>(tuples::listed)
+        .feature::<joins::Joins, _>(joins::listed)
 }
 
 /// A form no function reads yet: refused with its name.
@@ -299,7 +313,11 @@ pub(crate) fn expected<'w, 'b>(
 ) -> Result<Option<Value>, Refusal> {
     let (
         Some(type_),
-        Reading::Value | Reading::Signature | Reading::Rest(_) | Reading::Patterned(_),
+        Reading::Value
+        | Reading::Signature
+        | Reading::Rest(_)
+        | Reading::Patterned(_)
+        | Reading::End(_),
     ) = (at.type_, at.reading)
     else {
         return Ok(None);
@@ -349,13 +367,22 @@ impl<'b> Elaborating<'b> {
         }
     }
 
-    /// The names of the variables of a scope.
-    pub(crate) fn locals(&self, locals: Locals) -> &[Option<Token>] {
+    /// The variables of a scope, as the source names them.
+    pub(crate) fn locals(&self, locals: Locals) -> &[Local] {
         self.locals.get(locals.0)
     }
 
-    /// The names `locals`, with `more` after them.
+    /// The names `locals`, with values of the names `more` after them.
     pub(crate) fn locals_with(&self, locals: Locals, more: &[Option<Token>]) -> Locals {
+        let more: Vec<Local> = more
+            .iter()
+            .map(|&name| Local::Value { name, type_: None })
+            .collect();
+        self.locals_then(locals, &more)
+    }
+
+    /// The names `locals`, with `more` after them.
+    pub(crate) fn locals_then(&self, locals: Locals, more: &[Local]) -> Locals {
         let mut all = self.locals(locals).to_vec();
         all.extend_from_slice(more);
         Locals(self.locals.intern(all.into()))
@@ -400,8 +427,40 @@ pub(crate) fn binders<'w, 'b>(
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
 ) -> Result<(luminus_rules::Array<luminus_terms::Binder>, Scope, Locals), Refusal> {
+    let (written, _, scope, locals) =
+        binders_holed((at, acting), nodes, (scope, locals), world).await?;
+    Ok((written, scope, locals))
+}
+
+/// The holes a binder is written of: its type's, and its default's where
+/// it is a value `= e`, each over the scope of the binders before it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BinderHoles {
+    pub type_: Cell,
+    pub default: Option<Cell>,
+}
+
+/// `binders`, with the holes each binder is written of, so that a binder
+/// may be written again elsewhere, its holes mentioned under another
+/// renaming (`joins.rs`).
+#[waits]
+pub(crate) fn binders_holed<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    nodes: luminus_rules::Array<Node>,
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<
+    (
+        luminus_rules::Array<luminus_terms::Binder>,
+        luminus_rules::Array<BinderHoles>,
+        Scope,
+        Locals,
+    ),
+    Refusal,
+> {
     let checker = &world.world;
     let mut written = luminus_rules::Array::new();
+    let mut holes = luminus_rules::Array::new();
     let (mut scope, mut locals) = (scope, locals);
     for index in luminus_rules::indices(0..nodes.len()) {
         let node = nodes.read(world)[index];
@@ -425,23 +484,30 @@ pub(crate) fn binders<'w, 'b>(
             world,
         )
         .await?;
-        let default = match default {
-            None => luminus_terms::Default::Written,
+        let (default, default_hole) = match default {
+            None => (luminus_terms::Default::Written, None),
             Some(default) => match at.statement.expression(default) {
-                luminus_syntax::Expression::Hole => luminus_terms::Default::Found,
+                luminus_syntax::Expression::Hole => (luminus_terms::Default::Found, None),
                 _ => {
                     let typed = TypeOfHole::Given(type_hole);
-                    let (_, value) = part(
+                    let (cell, value) = part(
                         (at, acting),
                         (default, Reading::Value),
                         (scope, locals, typed),
                         world,
                     )
                     .await?;
-                    luminus_terms::Default::Given(value)
+                    (luminus_terms::Default::Given(value), Some(cell))
                 }
             },
         };
+        holes = holes.with(
+            BinderHoles {
+                type_: type_hole,
+                default: default_hole,
+            },
+            world,
+        );
         let value =
             luminus_checker::value_at(checker.asked_at(scope, type_), type_, checker).await?;
         let text = at.statement.token_text(name);
@@ -456,9 +522,13 @@ pub(crate) fn binders<'w, 'b>(
             world,
         );
         scope = checker.scope_bound(scope, value, mark);
-        locals = world.locals_with(locals, &[Some(name)]);
+        let local = Local::Value {
+            name: Some(name),
+            type_: Some(type_hole),
+        };
+        locals = world.locals_then(locals, &[local]);
     }
-    Ok((written, scope, locals))
+    Ok((written, holes, scope, locals))
 }
 
 /// A kind hole: the kind of the function or function type `at` writes
@@ -483,21 +553,21 @@ pub(crate) fn kind_hole<'w, 'b>(
     Ok(luminus_rules::hole(acting, world.described.intern(kind)).await)
 }
 
-/// A hole for the binder `binder` a call written by `call` of `at`'s
+/// A hole for the binder `left` a call written by `call` of `at`'s
 /// statement leaves out, at `scope` with the names `locals`, with a type
 /// hole made with it; and its mention where it stands. Unification
 /// decides it, or a later stage (`entries.rs`).
 #[waits]
 pub(crate) fn left_out<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (call, binder): (Node, u32),
+    (call, left): (Node, Left),
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let stands = Stands::LeftOut {
         statement: at.index,
         node: call,
-        left: Left::Binder(binder),
+        left,
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
     At { locals, ..at }.mention(world, cell)

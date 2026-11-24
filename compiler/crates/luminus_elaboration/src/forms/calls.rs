@@ -185,6 +185,20 @@ fn primary_written<'w, 'b>(
             let written = world.world.growing();
             Ok((written.mention_at(Target::Own(former), None), 0))
         }
+        // A join point's name stands only as the callee of a call, which
+        // the checker reads where it stands: it is written as the callee,
+        // and no hole stands for it.
+        (NodeKind::Name | NodeKind::SelfValue, Some(_))
+            if joined_name(at, primary, world).is_some() =>
+        {
+            let term = joined_name(at, primary, world)
+                .ok_or_else(|| at.fault(world, Wrong::Malformed))??;
+            if crate::forms::entries::of_a_loop(at, term, world) {
+                let wrong = Wrong::Unwritten("a call of a loop that is no end of its body");
+                return Err(at.fault(world, wrong));
+            }
+            Ok((term, 0))
+        }
         (_, call) => {
             if call.is_some_and(|entries| two_entries(entries))
                 && of_an_operation(at, primary, world)
@@ -208,6 +222,38 @@ fn primary_written<'w, 'b>(
             Ok((term, 0))
         }
     }
+}
+
+/// The term of the join point the name or `self` `primary` names in the
+/// scope of `at`; none where it names no join point.
+fn joined_name(
+    at: At<'_>,
+    primary: Node,
+    world: &Elaborating<'_>,
+) -> Option<Result<Term, luminus_rules::Refusal>> {
+    let term = match at.statement.kind(primary) {
+        NodeKind::SelfValue => world.self_written(At {
+            node: primary,
+            ..at
+        }),
+        _ => world.name_written(
+            At {
+                node: primary,
+                ..at
+            },
+            at.statement.node_text(primary),
+        ),
+    };
+    let term = match term {
+        Ok(term) => term,
+        Err(refused) => return Some(Err(refused)),
+    };
+    let luminus_terms::Form::Variable(index) = world.world.growing().form(term) else {
+        return None;
+    };
+    let locals = world.locals(at.locals);
+    let level = locals.len().checked_sub(index as usize + 1)?;
+    matches!(locals[level], crate::holes::Local::Join { .. }).then_some(Ok(term))
 }
 
 /// The entries a call or a constructor of the node of `at` writes.

@@ -25,10 +25,10 @@ use luminus_machine::{Ending, Machine};
 use luminus_rules::{Order, Refusal, Value as _, asked};
 use luminus_syntax::Statement;
 use luminus_terms::{
-    Block, Declaration, Form, Measure, Member, Read, Target, Term, TermBuilder, WrittenSites,
+    Block, Declaration, Form, Member, Read, Target, Term, TermBuilder, WrittenSites,
 };
 
-use crate::frame::{Frame, Laying};
+use crate::frame::{Frame, Laying, Stated};
 use crate::{Elaborating, Syntax, block_question, language};
 
 /// What the core says of a definition.
@@ -92,8 +92,28 @@ pub fn measure(
 ) -> Vec<Measured> {
     // The list each definition goes down by is found by a search the core
     // does not run yet: it is today's.
-    let today_frame = today.map(|_| Frame::of(statements, block, &|_| Vec::new()));
-    let order = |statement: u32| -> Vec<Measure> {
+    let today_frame = today.map(|_| Frame::of(statements, block, &|_| Default::default()));
+    let order = |statement: u32| -> Stated {
+        let (Some(today), Some(frame)) = (today, &today_frame) else {
+            return Default::default();
+        };
+        if frame.members.len() != today.members().count() {
+            return Default::default();
+        }
+        frame
+            .members
+            .iter()
+            .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
+            .and_then(|index| today.termination(Member::of_index(index)))
+            .map(|termination| Stated {
+                order: termination.order.to_vec(),
+                holds: termination.holds.clone(),
+                from: Some(Arc::clone(today)),
+            })
+            .unwrap_or_default()
+    };
+    // So is the list of each join point that calls itself.
+    let joins = |statement: u32| -> Vec<Box<[u32]>> {
         let (Some(today), Some(frame)) = (today, &today_frame) else {
             return Vec::new();
         };
@@ -104,11 +124,14 @@ pub fn measure(
             .members
             .iter()
             .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
-            .and_then(|index| today.termination(Member::of_index(index)))
-            .map(|termination| termination.order.to_vec())
+            .and_then(|index| today.declaration(Member::of_index(index)))
+            .map(|declaration| match declaration {
+                Declaration::Definition { body, .. } => join_lists(today, body),
+                _ => Vec::new(),
+            })
             .unwrap_or_default()
     };
-    let frame = Frame::of(statements, block, &order);
+    let frame = Frame::of(statements, block, &order).with_joins(block, &joins);
     let syntax = Syntax {
         statements,
         frame: &frame,
@@ -170,7 +193,7 @@ fn conducted(
     syntax: Syntax<'_>,
     block: &[u32],
     today: Option<&Arc<Block>>,
-    order: &dyn Fn(u32) -> Vec<Measure>,
+    order: &dyn Fn(u32) -> Stated,
     seed: Option<u64>,
 ) -> (Vec<Measured>, Option<Block>) {
     let frame = syntax.frame;
@@ -388,7 +411,7 @@ fn freeze(
         &KindsFound,
         luminus_checker::Elaborated,
     ),
-    order: &dyn Fn(u32) -> Vec<Measure>,
+    order: &dyn Fn(u32) -> Stated,
 ) -> Option<Block> {
     let growing = world.world().growing();
     let mut builder = TermBuilder::new();
@@ -452,9 +475,12 @@ fn freeze(
             _ => None,
         })
         .collect();
-    let orders: Vec<Vec<Measure>> = definitions.iter().map(|d| order(d.3)).collect();
-    let holds = Box::default();
-    let ending = |at: usize| (definitions[at].0, &orders[at][..], Box::clone(&holds));
+    let stated: Vec<Stated> = definitions.iter().map(|d| order(d.3)).collect();
+    let holds: Vec<Box<[luminus_terms::Holds]>> = stated
+        .iter()
+        .map(|stated| stated.holds_in(&mut builder))
+        .collect();
+    let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
     match definitions.len() {
         0 => {}
         1 => {
@@ -709,4 +735,80 @@ fn head(block: &Block, term: Term, named: Named<'_>) -> (String, Vec<Term>) {
             (written[..end].to_owned(), Vec::new())
         }
     }
+}
+
+/// The list each join point of `body`, a term of `block`, that calls
+/// itself goes down by, in the order a walk of the term from its root
+/// meets them, which is the order of the source: a join point that does
+/// not call itself, or is `unbounded`, has none. O(the nodes of the term).
+fn join_lists(block: &Block, body: Term) -> Vec<Box<[u32]>> {
+    use luminus_terms::{Ends, Form, SequenceStatement};
+    /// What the walk has left: a term, or a join point's list, taken where
+    /// its statement stands, before what its function holds.
+    enum Work {
+        Term(Term),
+        List(Box<[u32]>),
+    }
+    let mut lists = Vec::new();
+    let mut work = vec![Work::Term(body)];
+    while let Some(next) = work.pop() {
+        let term = match next {
+            Work::List(list) => {
+                lists.push(list);
+                continue;
+            }
+            Work::Term(term) => term,
+        };
+        let mut parts = Vec::new();
+        let branch = |parts: &mut Vec<Work>, branch| {
+            for (term, _) in block.branch_form(branch).parts() {
+                parts.push(Work::Term(term));
+            }
+        };
+        match block.form(term) {
+            Form::Sequence { statements, result } => {
+                for statement in statements.iter() {
+                    match statement {
+                        SequenceStatement::Bind { type_, value, .. } => {
+                            parts.extend([Work::Term(type_), Work::Term(value)]);
+                        }
+                        SequenceStatement::Open { value, .. } => parts.push(Work::Term(value)),
+                        SequenceStatement::Take {
+                            value,
+                            type_,
+                            hypotheses,
+                            others,
+                            default,
+                            ..
+                        } => {
+                            parts.extend([Work::Term(value), Work::Term(type_)]);
+                            parts.extend(hypotheses.iter().map(Work::Term));
+                            for (_, other) in others.iter() {
+                                branch(&mut parts, other);
+                            }
+                            if let Some(default) = default {
+                                branch(&mut parts, default);
+                            }
+                        }
+                        SequenceStatement::Join {
+                            type_, value, ends, ..
+                        } => {
+                            if let Ends::Order(order) = ends
+                                && !order.is_empty()
+                            {
+                                parts.push(Work::List(order.into()));
+                            }
+                            parts.extend([Work::Term(type_), Work::Term(value)]);
+                        }
+                    }
+                }
+                parts.push(Work::Term(result));
+            }
+            form => form.parts(|branch| block.branch_form(branch), &mut |term, _| {
+                parts.push(Work::Term(term));
+            }),
+        }
+        work.extend(parts.into_iter().rev());
+    }
+    lists
 }

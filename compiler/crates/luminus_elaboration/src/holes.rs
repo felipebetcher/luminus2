@@ -124,6 +124,10 @@ pub enum Left {
     /// The binder of this place that the call at the node leaves out, or
     /// asks for with `_`.
     Binder(u32),
+    /// The key of this place that the call at the node leaves out, or asks
+    /// for with `_`: chosen at compile time, the checker computes it, and
+    /// it is held at no class (`language/values.md`, Constants and keys).
+    Key(u32),
     /// The `_` at the node, written where a value goes
     /// (`language/syntax.md`, Holes).
     Hole,
@@ -163,12 +167,55 @@ pub enum Reading {
     Subject,
     Rest(u32),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
+    /// An end of the body of a loop (`forms/joins.rs`): a call of the loop
+    /// is the call of its join point, and `name.break(e)` and any other
+    /// value the tuple of the current written variables and the value.
+    End(Handle<Looping>),
 }
 
-/// The names of the variables of a scope, by level: a name the source
-/// gives, or none where it gives none. Interned in the world.
+/// A loop whose body is read: its node, the level of its join point's
+/// name, the names of its written variables in the order of the scope,
+/// interned in the world, and the hole of the type of its value.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Option<luminus_syntax::Token>]>>);
+pub struct Looping {
+    pub node: luminus_syntax::Node,
+    pub level: u32,
+    pub written: Handle<Box<[luminus_syntax::Token]>>,
+    pub value: Cell,
+}
+
+/// What the source names each variable of a scope, by level. Interned in
+/// the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Local]>>);
+
+/// A variable of a scope, as the source names it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Local {
+    /// A value, by the name the source gives it, or none, and the hole of
+    /// its type where the elaborator made one, over the scope before it.
+    Value {
+        name: Option<luminus_syntax::Token>,
+        type_: Option<Cell>,
+    },
+    /// A join point (`forms/joins.rs`): the node of the function or the
+    /// `loop` whose join point it is, and the name it goes by there, a
+    /// label or a loop's name. The join point of a function is what `self`
+    /// names in its body.
+    Join {
+        node: luminus_syntax::Node,
+        name: Option<luminus_syntax::Token>,
+    },
+}
+
+impl Local {
+    /// The name the source gives the variable.
+    pub(crate) fn name(self) -> Option<luminus_syntax::Token> {
+        match self {
+            Local::Value { name, .. } | Local::Join { name, .. } => name,
+        }
+    }
+}
 
 /// What a hole is, as its maker says: the description it is made with
 /// (`luminus_rules::hole`), which lives and dies with it.
@@ -379,6 +426,69 @@ pub(crate) fn made_under<'w, 'b>(
     .await
 }
 
+/// A hole of `scope` told `term`, a term written there, that stands for
+/// the type of `of`, at `place`: what a scope keeps of a variable's type
+/// and a join point mentions again under a renaming (`forms/joins.rs`),
+/// where the term is a node's hole, which stands only where it is
+/// mentioned in place.
+#[waits]
+pub(crate) fn told<'w, 'b>(
+    acting: Acting,
+    (of, place): (Stands, SourcePlace),
+    (scope, term): (Scope, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let of = world.stands.intern(of);
+    let cell = made(
+        acting,
+        Stands::Unwritten { of, place },
+        (scope, TypeOfHole::None),
+        world,
+    )
+    .await?;
+    let checker = &world.world;
+    fill(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
+    Ok(cell)
+}
+
+/// `hole`, or where it stands for a node, a hole of its own scope told its
+/// mention there: a node's hole stands only where it is mentioned in place,
+/// and a join point mentions a variable's type again under a renaming.
+#[waits]
+pub(crate) fn renamable<'w, 'b>(
+    acting: Acting,
+    hole: Cell,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let Some(described) = entry(hole, world).await else {
+        return Ok(hole);
+    };
+    let Stands::Node {
+        statement, node, ..
+    } = described.stands
+    else {
+        return Ok(hole);
+    };
+    let checker = &world.world;
+    let depth = checker.scope_depth(described.scope);
+    let mention = {
+        let renaming: Vec<u32> = (0..depth).map(|level| depth - 1 - level).collect();
+        checker
+            .growing()
+            .unknown(depth, hole, &renaming)
+            .map_err(|_| {
+                checker.member_fault(checker.scope_member(described.scope), Wrong::Malformed)
+            })?
+    };
+    told(
+        acting,
+        (described.stands, place_of(statement, node)),
+        (described.scope, mention),
+        world,
+    )
+    .await
+}
+
 /// A hole that stands for `stands`, the value of a binding of a sequence,
 /// at `scope`, of the type `type_`, a hole made before it; `gives` the
 /// hole of what the binding gives its name, which the question of this
@@ -462,12 +572,21 @@ pub(crate) fn check_hole<'w, 'b>(
 #[waits]
 fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let Some((cell, entry, type_term, in_place)) = mention(asked, world).await else {
+    let Some((cell, entry, type_term, placed)) = mention(asked, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
-    if matches!(entry.stands, Stands::Node { .. }) && !in_place {
-        return Err(checker.fault(asked, Wrong::Malformed));
-    }
+    // A node's term is read where its hole's scope is: where it stands, or
+    // under variables after its scope that it does not see.
+    let read = match (entry.stands, placed) {
+        (_, Placed::InPlace) => asked,
+        (Stands::Node { .. }, Placed::Under) => {
+            asked.within(checker.asked_at(entry.scope, asked.term()).context())
+        }
+        (Stands::Node { .. }, Placed::Elsewhere) => {
+            return Err(checker.fault(asked, Wrong::Malformed));
+        }
+        (_, Placed::Under | Placed::Elsewhere) => asked,
+    };
     let type_ = match type_term {
         Some(term) => {
             let at = asked.of_term(term, Source::Written).expecting(None);
@@ -487,7 +606,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         }
     }
     let answered = match node_of(entry) {
-        Some(place) => written_typed(asked, (cell, place, type_), world).await?,
+        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
         None => alone_typed(asked, (entry, type_), world).await?,
     };
     // The value of a binding: what the binding gives its name follows from
@@ -510,21 +629,23 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
 /// asked as `asked` is.
 #[waits]
 fn written_typed<'w, 'b>(
-    asked: Asked,
+    (asked, read): (Asked, Asked),
     (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    // In place, the hole's scope is the question's context: the term
-    // written there reads as it stands.
+    // The term written there reads in the hole's scope, which `read` is:
+    // the question's context where the hole stands in place.
     let Solution::Scoped(term, _) = checker.solution(final_value(FactRef::Made(cell)).await) else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
-    let at = asked.of_term(term, Source::Written);
-    // A tuple is checked, never inferred: its type is the type expected or
-    // the one its form makes (`forms/tuples.rs`), the hole's type.
+    let at = read.of_term(term, Source::Written);
+    // A tuple and a function are checked, never inferred: the type of a
+    // tuple is the type expected or the one its form makes
+    // (`forms/tuples.rs`), and a function's its signature
+    // (`forms/joins.rs`), the hole's type.
     let expected = match (asked.expected(), checker.growing().form(term)) {
-        (None, Form::Tuple { .. }) => type_,
+        (None, Form::Tuple { .. } | Form::Function { .. }) => type_,
         (expected, _) => expected,
     };
     let answered = match expected {
@@ -558,7 +679,8 @@ fn alone_typed<'w, 'b>(
         // type a definition does not write is of the sort written at the
         // definition, where no sort of its value stands, so the sort is no
         // level its value holds; a `_` where a type goes, of the sort
-        // written at it.
+        // written at it; the type of a node, which a join point's type
+        // names (`forms/joins.rs`), of the sort written at the node.
         (None, None, stands) => {
             let place = match stands {
                 Stands::Unwritten { place, .. } => place,
@@ -567,6 +689,10 @@ fn alone_typed<'w, 'b>(
                     node,
                     left: Left::Hole,
                 } => place_of(statement, node),
+                Stands::TypeOf(of) => match world.made_at(*world.stands.get(of)) {
+                    (Stands::Node { .. }, Some(place)) => place,
+                    _ => return Err(checker.fault(asked, Wrong::Malformed)),
+                },
                 _ => return Err(checker.fault(asked, Wrong::Malformed)),
             };
             let sort = checker.growing().sort(None, place);
@@ -588,6 +714,7 @@ fn alone_typed<'w, 'b>(
         };
         let wrong = match (hold, left) {
             (Hold::Ghost, _) => None,
+            (_, Left::Key(_)) => None,
             (Hold::Free | Hold::Linear, Left::Binder(_)) => {
                 Some(Wrong::Entries(EntriesWrong::Count))
             }
@@ -609,7 +736,7 @@ fn alone_typed<'w, 'b>(
 fn mention<'w, 'b>(
     asked: Asked,
     world: &'w Elaborating<'b>,
-) -> Option<(Cell, Hole, Option<Term>, bool)> {
+) -> Option<(Cell, Hole, Option<Term>, Placed)> {
     let checker = &world.world;
     let written = checker.growing();
     let Form::Unknown {
@@ -622,16 +749,32 @@ fn mention<'w, 'b>(
     let entry = entry(cell, world).await?;
     let depth = checker.depth_of(asked.context());
     let indices: Vec<u32> = renaming.iter().collect();
-    let in_place = indices.len() as u32 == depth
-        && indices
-            .iter()
-            .enumerate()
-            .all(|(level, &index)| index == depth - 1 - level as u32);
+    let identity = indices
+        .iter()
+        .enumerate()
+        .all(|(level, &index)| index == depth - 1 - level as u32);
+    let placed = match (identity, indices.len() as u32 == depth) {
+        (true, true) => Placed::InPlace,
+        (true, false) if checker.scope_depth(entry.scope) == indices.len() as u32 => Placed::Under,
+        _ => Placed::Elsewhere,
+    };
     let type_term = match entry.type_ {
         Some(type_) => Some(written.unknown(depth, type_, &indices).ok()?),
         None => None,
     };
-    Some((cell, entry, type_term, in_place))
+    Some((cell, entry, type_term, placed))
+}
+
+/// Where a hole is mentioned, against its scope: where it stands, its
+/// mention the variables of its scope in order; under variables after
+/// its scope that it does not see, which a form binds around a part
+/// written before it (`forms/matches.rs`, a join point bound around a
+/// `match` whose scrutinee is written first); or elsewhere.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Placed {
+    InPlace,
+    Under,
+    Elsewhere,
 }
 
 impl Stands {

@@ -39,9 +39,12 @@
 //!   part of its own (`Reading::Patterned`, `lambda_body`), written once
 //!   the lambda is checked and its binders' types told.
 //!
-//! A function inside a body binds `self` to itself, so it is no value of
-//! a sequence's binding: it is counted apart, with a function that writes
-//! no result, which gives `Unit`, and a block with no value.
+//! - **A function inside a body** is a function of its signature, and one
+//!   that calls itself is a function over a join point of its body
+//!   (`joins.rs`).
+//!
+//! A function that writes no result, which gives `Unit`, and a block with
+//! no value are counted apart.
 //!
 //! Time: O(the binders, or the statements), a hole for each part.
 
@@ -55,8 +58,10 @@ use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, at, binders, kind_hole, matches, node_kinds, part, written};
-use crate::holes::{Elaborate, KindOf, Locals, Reading, Stands, TypeOfHole, made, made_giving};
+use crate::forms::{At, at, binders, joins, kind_hole, matches, node_kinds, part, written};
+use crate::holes::{
+    Elaborate, KindOf, Local, Locals, Reading, Stands, TypeOfHole, made, made_giving,
+};
 use crate::marks::{Marking, marking};
 
 pub struct Functions;
@@ -69,6 +74,7 @@ node_kinds!(
     MarkedValue,
     BlockForm,
     BlockRestForm,
+    BlockEndForm,
     LambdaForm,
     LambdaBodyForm
 );
@@ -83,6 +89,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<MarkedValue, _, _, _>(marked_value)
         .perform_for::<BlockForm, _, _, _>(block)
         .perform_for::<BlockRestForm, _, _, _>(block)
+        .perform_for::<BlockEndForm, _, _, _>(block)
         .perform_for::<LambdaForm, _, _, _>(lambda)
         .perform_for::<LambdaBodyForm, _, _, _>(lambda_body)
         .perform(find_kind)
@@ -483,6 +490,7 @@ fn kind_of<'w, 'b>(
 
 /// The parts of a function as written.
 struct Parts {
+    label: Option<luminus_syntax::Token>,
     binders: Array<Node>,
     result: Option<Node>,
     body: Option<Node>,
@@ -499,10 +507,8 @@ fn function_of(at: At<'_>, function: Node, world: &Elaborating<'_>) -> Result<Pa
     else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    if name.is_some() {
-        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
-    }
     Ok(Parts {
+        label: name,
         binders: Array::of(binders, world),
         result,
         body,
@@ -559,6 +565,7 @@ fn value<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let Parts {
+        label,
         binders: nodes,
         result,
         body,
@@ -566,11 +573,19 @@ fn value<'w, 'b>(
     let Some(body) = body else {
         return signature((at, acting), (function, marked), world).await;
     };
-    if !whole {
-        return Err(at.fault(world, Wrong::Unwritten("a function inside a body")));
-    }
-    if result.is_none() {
+    let Some(result) = result else {
         return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
+    };
+    if !whole {
+        let inner = joins::Inner {
+            function,
+            label,
+            binders: nodes,
+            result,
+            body,
+            marked,
+        };
+        return joins::inner((at, acting), inner, world).await;
     }
     let (binders, scope, locals) =
         binders((at, acting), nodes, (at.scope, at.locals), world).await?;
@@ -654,6 +669,10 @@ fn block_written<'w, 'b>(
             // The statements from a binding by a pattern on are a part of
             // their own, written once those before are checked: what the
             // pattern takes apart may wait on them.
+            if matches!(at.reading, Reading::End(_)) {
+                let wrong = Wrong::Unwritten("a binding by a pattern at an end of a loop");
+                return Err(at.fault(world, wrong));
+            }
             if index != from || at.reading != Reading::Rest(from as u32) {
                 let reading = Reading::Rest(index as u32);
                 let (_, part) = part(
@@ -679,19 +698,24 @@ fn block_written<'w, 'b>(
             names = names.extended(texts, world);
             continue;
         }
-        let (binding, name, after) = statement((at, acting), item, (scope, locals), world).await?;
+        let (binding, local, after) = statement((at, acting), item, (scope, locals), world).await?;
         scope = after;
-        locals = world.locals_with(locals, &[name]);
+        locals = world.locals_then(locals, &[local]);
         bindings = bindings.with(Sequenced::Bind(binding), world);
-        names = names.with(text(at, name, world), world);
+        names = names.with(text(at, local.name(), world), world);
     }
     let result = match rest {
         Some(rest) => rest,
         None => {
             let last = items.read(world)[count];
+            // The last expression of an end of a loop is an end.
+            let reading = match at.reading {
+                Reading::End(looping) => Reading::End(looping),
+                _ => Reading::Value,
+            };
             let (_, result) = part(
                 (at, acting),
-                (last, Reading::Value),
+                (last, reading),
                 (scope, locals, TypeOfHole::Made),
                 world,
             )
@@ -726,8 +750,17 @@ fn statement<'w, 'b>(
     item: Node,
     (scope, locals): (Scope, Locals),
     world: &'w Elaborating<'b>,
-) -> Result<(Binding, Option<luminus_syntax::Token>, Scope), Refusal> {
+) -> Result<(Binding, Local, Scope), Refusal> {
     let source = at.statement;
+    if let StatementForm::Write { name, steps, value } = source.statement(item) {
+        return write(
+            (at, acting),
+            (item, name, steps, value),
+            (scope, locals),
+            world,
+        )
+        .await;
+    }
     let (name, declared, value) = match source.statement(item) {
         StatementForm::Definition {
             name,
@@ -749,7 +782,6 @@ fn statement<'w, 'b>(
             return Err(at.fault(world, Wrong::Unwritten("a binding by a pattern")));
         }
         StatementForm::Expression(value) => (None, None, value),
-        StatementForm::Write { .. } => return Err(at.fault(world, Wrong::Unwritten("a write"))),
         _ => return Err(at.fault(world, Wrong::Malformed)),
     };
     // A binding with a written type is of a hole for that type; one with
@@ -780,6 +812,137 @@ fn statement<'w, 'b>(
             (Reading::Inferred, None, false, type_cell)
         }
     };
+    let local = Local::Value {
+        name,
+        type_: Some(type_cell),
+    };
+    bound_as(
+        (at, acting),
+        (item, value, reading),
+        (mark, constant, type_cell),
+        (scope, locals),
+        local,
+        world,
+    )
+    .await
+}
+
+/// A write `mutable name = value`, the statement `item` (`language/syntax.md`,
+/// Blocks): a binding of `name` again, at the type of the variable it hides,
+/// whose type hole the scope keeps, written where the write stands. A write
+/// through a path, of a variable whose type is no hole, or whose type reads
+/// a variable written since, is counted apart.
+#[waits]
+fn write<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (item, name, steps, value): (
+        Node,
+        luminus_syntax::Token,
+        luminus_syntax::Children<'b>,
+        Node,
+    ),
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<(Binding, Local, Scope), Refusal> {
+    let source = at.statement;
+    if steps.count() != 0 {
+        return Err(at.fault(world, Wrong::Unwritten("a write through a path")));
+    }
+    let names = world.locals(locals);
+    let text = source.token_text(name);
+    let Some(level) = names.iter().rposition(|local| {
+        local
+            .name()
+            .is_some_and(|name| source.token_text(name) == text)
+    }) else {
+        return Err(at.fault(world, Wrong::Unwritten("a write of what is no local")));
+    };
+    let Local::Value {
+        type_: Some(hidden),
+        ..
+    } = names[level]
+    else {
+        return Err(at.fault(
+            world,
+            Wrong::Unwritten("a write of a variable of no type hole"),
+        ));
+    };
+    // The type reads the current value of each other variable written
+    // (`language/syntax.md`, Writes): a variable of its scope that a write
+    // of the statement hides since is read as the innermost of its name.
+    let hidden = crate::holes::renamable(acting, hidden, world).await?;
+    let checker = &world.world;
+    let depth = names.len() as u32;
+    let type_term = {
+        let renaming: Vec<u32> = (0..level)
+            .map(|before| {
+                let current = names[before].name().and_then(|before_name| {
+                    let text = source.token_text(before_name);
+                    let innermost = names.iter().rposition(|later| {
+                        later
+                            .name()
+                            .is_some_and(|later| source.token_text(later) == text)
+                    })?;
+                    (innermost > before && writes(source, text)).then_some(innermost)
+                });
+                depth - 1 - current.unwrap_or(before) as u32
+            })
+            .collect();
+        checker
+            .growing()
+            .unknown(depth, hidden, &renaming)
+            .map_err(|_| at.fault(world, Wrong::Malformed))?
+    };
+    // A type hole of the write's own scope, told the hidden variable's type.
+    let place = SourcePlace {
+        statement: at.index,
+        node: item.word(),
+    };
+    let of = value_stands(at, (value, Reading::Value), locals);
+    let type_cell = crate::holes::told(acting, (of, place), (scope, type_term), world).await?;
+    let mark = checker.scope_mark(scope, level as u32);
+    let local = Local::Value {
+        name: Some(name),
+        type_: Some(type_cell),
+    };
+    bound_as(
+        (at, acting),
+        (item, value, Reading::Value),
+        (mark, false, type_cell),
+        (scope, locals),
+        local,
+        world,
+    )
+    .await
+}
+
+/// Whether the statement writes the name `text` anywhere.
+fn writes(statement: luminus_syntax::Statement<'_>, text: &str) -> bool {
+    let mut work = vec![statement.root()];
+    while let Some(node) = work.pop() {
+        if let StatementForm::Write { name, .. } = statement.statement(node)
+            && statement.token_text(name) == text
+        {
+            return true;
+        }
+        work.extend(statement.children(node));
+    }
+    false
+}
+
+/// The binding of `local`, the statement `item`, of the value `value` read
+/// as `reading`, marked `mark`, a key where `constant`, of the type
+/// `type_cell`, a hole of `scope`, with the names `locals`.
+#[waits]
+#[allow(clippy::too_many_arguments)]
+fn bound_as<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (item, value, reading): (Node, Node, Reading),
+    (mark, constant, type_cell): (Option<Class>, bool, Cell),
+    (scope, locals): (Scope, Locals),
+    local: Local,
+    world: &'w Elaborating<'b>,
+) -> Result<(Binding, Local, Scope), Refusal> {
     let checker = &world.world;
     let type_ = At { locals, ..at }.mention(world, type_cell)?;
     let type_value = value_at(checker.asked_at(scope, type_), type_, checker).await?;
@@ -794,7 +957,7 @@ fn statement<'w, 'b>(
     let value_cell = made_giving(acting, stands, (scope, type_cell, gives), world).await?;
     let value = At { locals, ..at }.mention(world, value_cell)?;
     let after = checker.scope_given(scope, (type_value, mark), gives);
-    Ok(((type_, mark, constant, value), name, after))
+    Ok(((type_, mark, constant, value), local, after))
 }
 
 /// What the hole of the value `node` of a binding of `at`'s statement,

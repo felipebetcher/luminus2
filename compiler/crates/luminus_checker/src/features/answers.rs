@@ -513,6 +513,19 @@ pub fn held_where_asked<'w, 'b>(
     hold_of(asked, (type_, asked.context, None, asked.standing), world).await
 }
 
+/// How a value of `type_`, read where `asked` stands, is held where code
+/// runs, whatever the standing of `asked`: for the elaborator, which
+/// hands a join point each value used once that its body names
+/// (`luminus_elaboration`, `forms/joins.rs`).
+#[waits]
+pub fn held_where_it_runs<'w, 'b>(
+    asked: Asked,
+    type_: Value,
+    world: &'w World<'b>,
+) -> Result<Hold, Refusal> {
+    hold_of(asked, (type_, asked.context, None, Standing::Runs), world).await
+}
+
 /// How a binder of `type_`, read in `context`, written with `mark`,
 /// holds a value where `standing` says.
 #[waits]

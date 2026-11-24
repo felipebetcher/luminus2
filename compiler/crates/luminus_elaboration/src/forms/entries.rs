@@ -113,13 +113,52 @@ pub(crate) fn called<'w, 'b>(
     callee: Term,
     world: &'w Elaborating<'b>,
 ) -> Result<Called, Refusal> {
+    if of_a_loop(at, callee, world) {
+        let wrong = Wrong::Unwritten("a call of a loop that is no end of its body");
+        return Err(at.fault(world, wrong));
+    }
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, callee);
-    let typed = ask(checker.infer(asked)).await?;
-    let type_ = callee_type(asked, checker.type_found(typed), checker).await?;
+    // A join point's name is no value, and the checker gives it no type
+    // where it is no callee: its type is the scope's (`joins.rs`).
+    let found = match joined_at(at, callee, world) {
+        Some(index) => checker
+            .type_of(asked.context(), index)
+            .ok_or_else(|| at.fault(world, Wrong::Malformed))?,
+        None => {
+            let typed = ask(checker.infer(asked)).await?;
+            checker.type_found(typed)
+        }
+    };
+    let type_ = callee_type(asked, found, checker).await?;
     Ok(Called {
         term: callee,
         type_,
+    })
+}
+
+/// The index of the variable `callee` is where it names a join point of
+/// the scope of `at`.
+fn joined_at(at: At<'_>, callee: Term, world: &Elaborating<'_>) -> Option<u32> {
+    let luminus_terms::Form::Variable(index) = world.world.growing().form(callee) else {
+        return None;
+    };
+    let locals = world.locals(at.locals);
+    let level = (locals.len() as u32).checked_sub(index + 1)?;
+    match locals.get(level as usize)? {
+        crate::holes::Local::Join { .. } => Some(index),
+        crate::holes::Local::Value { .. } => None,
+    }
+}
+
+/// Whether `callee` names the join point of a loop, which is called only at
+/// an end of its body (`joins.rs`, `end_form`).
+pub(crate) fn of_a_loop(at: At<'_>, callee: Term, world: &Elaborating<'_>) -> bool {
+    joined_at(at, callee, world).is_some_and(|index| {
+        let locals = world.locals(at.locals);
+        let level = locals.len() - 1 - index as usize;
+        matches!(locals[level], crate::holes::Local::Join { node, .. }
+            if at.statement.kind(node) == luminus_syntax::NodeKind::Loop)
     })
 }
 
@@ -358,6 +397,17 @@ fn arguments_written<'w, 'b>(
             .map(|(binder, _)| matches!(binder.default, Default::Given(_))),
         world,
     );
+    // A key left out is one: the checker computes it.
+    let lefts = Array::of(
+        binders
+            .each(&world.world)
+            .enumerate()
+            .map(|(index, (binder, _))| match binder.constant {
+                true => crate::holes::Left::Key(index as u32),
+                false => crate::holes::Left::Binder(index as u32),
+            }),
+        world,
+    );
     let mut arguments: Array<Term> = Array::new();
     for index in indices(0..defaults.len()) {
         // `_` in the place of a binder asks for it at this call, as `= _`
@@ -369,7 +419,7 @@ fn arguments_written<'w, 'b>(
             {
                 let hole = left_out(
                     (at, acting),
-                    (at.node, index as u32),
+                    (at.node, lefts.read(world)[index]),
                     (at.scope, at.locals),
                     world,
                 )
@@ -391,7 +441,7 @@ fn arguments_written<'w, 'b>(
             None => {
                 let hole = left_out(
                     (at, acting),
-                    (at.node, index as u32),
+                    (at.node, lefts.read(world)[index]),
                     (at.scope, at.locals),
                     world,
                 )

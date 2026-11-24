@@ -14,7 +14,10 @@
 //!   closes their one cycle.
 //! - **Termination.** The list each definition of a cycle goes down by is
 //!   given by whoever makes the frame: it is found from the calls the
-//!   bodies make, which the syntax does not say.
+//!   bodies make, which the syntax does not say, and so is where it holds
+//!   what may not end. So is the list of each
+//!   join point of a statement that calls itself (`forms/joins.rs`), in the
+//!   order of the source (`with_joins`).
 //!
 //! The terms the frame holds are placeholders that nothing reads: each
 //! declaration is told by the try. The members of other blocks the terms
@@ -32,6 +35,39 @@ use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
 
 use crate::marks::{Marking, marking};
 
+/// What termination states of a definition, which a search finds from
+/// the calls its body makes: the list it goes down by, and where it holds
+/// what may not end, as the block `from` states it, whose imports its
+/// places name.
+#[derive(Clone, Default)]
+pub struct Stated {
+    pub order: Vec<Measure>,
+    pub holds: Box<[luminus_terms::Holds]>,
+    pub from: Option<std::sync::Arc<Block>>,
+}
+
+impl Stated {
+    /// The places it holds what may not end, each member of another block
+    /// named by an import of `builder`.
+    pub fn holds_in(&self, builder: &mut TermBuilder) -> Box<[luminus_terms::Holds]> {
+        let Some(from) = &self.from else {
+            return Box::default();
+        };
+        self.holds
+            .iter()
+            .map(|holds| {
+                holds.renamed(&mut |target| match target {
+                    luminus_terms::Target::Imported(import) => {
+                        let (block, member) = from.imported(import);
+                        builder.import(&std::sync::Arc::clone(block), member)
+                    }
+                    own => own,
+                })
+            })
+            .collect()
+    }
+}
+
 /// What the frame of a block holds.
 pub struct Frame {
     /// The frame itself: the members, their clocks, the imports and the
@@ -44,6 +80,10 @@ pub struct Frame {
     /// The constructors of each former of the block, by name; the one
     /// with no name by none.
     constructors: Map<Member, Map<Option<Box<str>>, Member>>,
+    /// The list each join point of a statement that calls itself goes
+    /// down by, in the order of the source, where whoever made the frame
+    /// gave them.
+    joins: Map<u32, Box<[Box<[u32]>]>>,
 }
 
 /// A member of the block in work, as the syntax gives it.
@@ -213,12 +253,8 @@ fn stated_parameters(
 
 impl Frame {
     /// The frame of the block of `block`'s statements, among `statements`,
-    /// `order` gives the list each definition goes down by.
-    pub fn of(
-        statements: &[Statement<'_>],
-        block: &[u32],
-        order: &dyn Fn(u32) -> Vec<Measure>,
-    ) -> Frame {
+    /// `order` gives what termination states of each definition.
+    pub fn of(statements: &[Statement<'_>], block: &[u32], order: &dyn Fn(u32) -> Stated) -> Frame {
         let mut builder = TermBuilder::new();
         let mut members = Vec::new();
         for &index in block {
@@ -278,12 +314,15 @@ impl Frame {
             .filter(|(_, laid)| laid.kind == Laying::Definition)
             .map(|(index, laid)| (Member::of_index(index), laid.statement))
             .collect();
-        let orders: Vec<Vec<Measure>> = definitions
+        let stated: Vec<Stated> = definitions
             .iter()
             .map(|&(_, statement)| order(statement))
             .collect();
-        let holds = Box::default();
-        let ending = |at: usize| (definitions[at].0, &orders[at][..], Box::clone(&holds));
+        let holds: Vec<Box<[luminus_terms::Holds]>> = stated
+            .iter()
+            .map(|stated| stated.holds_in(&mut builder))
+            .collect();
+        let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
         match definitions.len() {
             0 => {}
             1 => {
@@ -336,7 +375,27 @@ impl Frame {
             members,
             named,
             constructors,
+            joins: Map::new(),
         }
+    }
+
+    /// The frame, `lists` giving the lists the join points of each of the
+    /// statements `block` go down by, in the order of the source.
+    pub fn with_joins(mut self, block: &[u32], lists: &dyn Fn(u32) -> Vec<Box<[u32]>>) -> Frame {
+        for &statement in block {
+            self.joins.insert(statement, lists(statement).into());
+        }
+        self
+    }
+
+    /// The list the join point that calls itself at `place` among those of
+    /// the statement `statement`, in the order of the source, goes down
+    /// by; none where the frame was given none.
+    pub fn join_list(&self, statement: u32, place: usize) -> Option<&[u32]> {
+        self.joins
+            .get(&statement)
+            .and_then(|lists| lists.get(place))
+            .map(|list| &list[..])
     }
 
     /// The member of the block a statement gives its name, where it gives
