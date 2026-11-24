@@ -37,6 +37,6 @@ Definition sources_commute : Prop :=
     step_task L s i t = Some s1 -> step_task L s j u = Some s2 ->
     nth_error (tasks (step_ends L s1)) j' = Some u -> step_task L (step_ends L s1) j' u = Some s12 ->
     nth_error (tasks (step_ends L s2)) i' = Some t -> step_task L (step_ends L s2) i' t = Some s21 ->
-    alike (step_ends L s12) (step_ends L s21).
+    alike L (step_ends L s12) (step_ends L s21).
 
 End Explanation.

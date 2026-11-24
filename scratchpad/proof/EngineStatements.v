@@ -53,16 +53,27 @@ Definition task_alike (t u : task) : Prop :=
 Definition group_alike (h k : group) : Prop :=
   gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ opened_at h = opened_at k /\
   (forall f, option_rel told_alike (assoc fact_eqb (facts h) f) (assoc fact_eqb (facts k) f)) /\
-  (* a layer's equations by their closure, whichever was told first *)
-  (forall v w, In w (class_in (equations h) v) <-> In w (class_in (equations k) v)) /\
-  same_set (map (fun e => (one e, other e)) (filter by_rule (equations h)))
-           (map (fun e => (one e, other e)) (filter by_rule (equations k))) /\
-  same_set (kept_makers h) (kept_makers k) /\
-  (* the actions posted; which pairs a tell met, no read sees *)
-  same_set (made h) (made k) /\
-  same_set (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
-           (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted k)) /\ main h = main k /\ ends h = ends k /\
-  same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k) /\ same_set (conflicting h) (conflicting k).
+  same_set (kept_makers h) (kept_makers k) /\ main h = main k /\ ends h = ends k /\
+  same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k).
+(* What a group's view holds of what is told, made and posted: its classes,
+   its decisions, the holes made and the actions posted on its chain. A
+   layer's own share follows the order (a tell, a hole or an action the
+   view around already holds adds nothing to the layer), the view does
+   not. Which pairs a tell met no read sees. *)
+(* A conflict a group keeps, as its view reads it: what it met, a class
+   by any of its values, and each source, whichever entry holds it. *)
+Definition kept_in (s : state) (g : list nat) (w : met) (x : option subject) (src : option source) : Prop :=
+  exists from y, (match find_group s g with Some h => In (Conflict w from, y) (met_here h) | None => False end) /\
+    match x, y with Some a, Some b => same_subject s g a b = true | None, None => True | _, _ => False end /\
+    match src with Some u => In u from | None => True end.
+Definition views_alike (s1 s2 : state) (g : list nat) : Prop :=
+  (forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)) /\
+  (* where each class comes from, every equation of it told *)
+  (forall v src, In src (subject_sources L s1 g (OfValue v)) <-> In src (subject_sources L s2 g (OfValue v))) /\
+  (forall w x src, kept_in s1 g w x src <-> kept_in s2 g w x src) /\
+  (forall x, decision_of L s1 g x = decision_of L s2 g x) /\
+  (forall x, made_around s1 g x = made_around s2 g x) /\
+  (forall a, posted_around s1 g (Performed a) = posted_around s2 g (Performed a)).
 (* The two values an equation task joins. *)
 Definition joined_by (t : task) : option (value * value) :=
   match stack t with EquationOf a b _ _ :: _ => Some (a, b) | _ => None end.
@@ -71,8 +82,12 @@ Definition joined_by (t : task) : option (value * value) :=
    the two classes it joins, in its group's view: a task of the group
    joining the same two classes, either way round, or the two classes one,
    which is what it runs for. Which members a meeting handed it no read
-   sees. Any other task is held as a task alike. `alike` and the
-   information order (fixpoint/Information.v) both read a task so. *)
+   sees. An action's run is held by the run around where the action is
+   posted around its group: a post finds it there and runs no second.
+   Any other task is held as a task alike. `alike` and the information
+   order (fixpoint/Information.v) both read a task so. *)
+Definition posted_above (s : state) (g : list nat) (a : action) : bool :=
+  existsb (fun h => negb (same_path h g) && existsb (act_eqb (Performed a)) (posted_of s h)) (chain s g).
 Definition holds_task (s : state) (t : task) : Prop :=
   match joined_by t with
   | Some (a, b) =>
@@ -80,7 +95,9 @@ Definition holds_task (s : state) (t : task) : Prop :=
       same_class s g a b = true \/
       exists t' a' b', In t' (tasks s) /\ joined_by t' = Some (a', b') /\ group_of t' = g /\
         ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a')) = true
-  | None => exists u, In u (tasks s) /\ task_alike t u
+  | None =>
+      (exists u, In u (tasks s) /\ task_alike t u) \/
+      match stack t with ActionOf a :: _ => posted_above s (group_of t) a = true | _ => False end
   end.
 
 (* A failed group is the top of its lattice: of it, its name, place, kind
@@ -90,20 +107,33 @@ Definition group_alike_top (h k : group) : Prop :=
   | Some Failed => gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ main h = main k
   | _ => group_alike h k
   end.
+(* What a trial set aside, its lists read as multisets, as the state's
+   own are. *)
+Inductive saved_alike : saved -> saved -> Prop :=
+  | saved_alike_lists ts gs ws cs xs ts' gs' ws' cs' xs' :
+      Permutation ts ts' -> Permutation gs gs' -> Permutation ws ws' -> Permutation cs cs' ->
+      (exists ys, Permutation xs' ys /\ Forall2 aside_alike xs ys) ->
+      saved_alike (Saved ts gs ws cs xs) (Saved ts' gs' ws' cs' xs')
+with aside_alike : set_aside -> set_aside -> Prop :=
+  | aside_alike_same n w w' : saved_alike w w' -> aside_alike (Aside n w) (Aside n w').
 (* Two states alike: the same parts outside a failed group; tasks each held
-   by the other; the groups as a multiset, a layer's equations by their
-   closure; waiters and choices as sets, no two of them sharing a group in
-   a well-formed state; and where something came from read as a set. *)
+   by the other; the groups as a multiset, and the view of each by what it
+   holds, not by which layer holds it; waiters and choices as sets, no two
+   of them sharing a group in a well-formed state; and where something
+   came from read as a set. *)
 Definition alike (s1 s2 : state) : Prop :=
   (forall t, In t (tasks s1) -> failed_at s1 (group_of t) = false -> holds_task s2 t) /\
   (forall t, In t (tasks s2) -> failed_at s2 (group_of t) = false -> holds_task s1 t) /\
   alike_lists group_alike_top (filter (fun h => negb (failed_above s1 (gid h))) (groups s1))
                               (filter (fun h => negb (failed_above s2 (gid h))) (groups s2)) /\
+  (forall h, In h (groups s1) -> failed_at s1 (gid h) = false -> views_alike s1 s2 (gid h)) /\
   same_set (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
            (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) /\
   same_set (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) /\
-  Permutation (aside s1) (aside s2) /\ Permutation (verdicts s1) (verdicts s2) /\
-  same_set (conflicts s1) (conflicts s2) /\ faulted s1 = faulted s2 /\ mode_of s1 = mode_of s2.
+  alike_lists aside_alike (aside s1) (aside s2) /\ Permutation (verdicts s1) (verdicts s2) /\
+  (forall c, In c (conflicts s1) -> exists d, In d (conflicts s2) /\ what_of c = what_of d /\ same_set (from_of c) (from_of d)) /\
+  (forall d, In d (conflicts s2) -> exists c, In c (conflicts s1) /\ what_of c = what_of d /\ same_set (from_of c) (from_of d)) /\
+  faulted s1 = faulted s2 /\ mode_of s1 = mode_of s2.
 
 (* What a run is for: each block's verdict, and what Root holds. *)
 Definition verdict_of (s : state) (b : block) : option result := assoc block_eqb (verdicts s) b.
@@ -146,7 +176,7 @@ Definition finitely_many (s0 : state) : Prop :=
    comes back. *)
 Definition grows (s s2 : state) : Prop :=
   (forall g, find_group s g <> None -> chain s g = chain s2 g) /\
-  (forall g x, conflicting_in s g x = false /\ conflicting_in s2 g x = false) /\
+  (forall g x, conflicting_in L s g x = false /\ conflicting_in L s2 g x = false) /\
   (forall b, gone s b = true -> gone s2 b = true) /\
   (forall t f w, seen L s t f = Some w ->
      exists w2, seen L s2 t f = Some w2 /\ join L f (holds w) (holds w2) = Some (holds w2)) /\
@@ -301,15 +331,15 @@ Definition holds_to_end_kept_last : Prop :=
 (* ------------------------------------------------------------ layer 4: the explanation *)
 
 Definition places_of (l : list source) : list (option place) :=
-  flat_map (fun x => match x with FromRun p => [p] | AfterConflict _ => [] end) l.
+  flat_map (fun x => match x with FromRun p => [p] | _ => [] end) l.
 Definition rests_on_a_conflict (l : list source) : bool :=
-  existsb (fun x => match x with AfterConflict _ => true | FromRun _ => false end) l.
+  existsb (fun x => match x with AfterConflict _ => true | _ => false end) l.
 (* A root: a conflict that rests on no other. *)
-Definition is_root (c : conflict) : bool :=
-  match c with Conflict _ one other => negb (rests_on_a_conflict (one ++ other)) end.
-Definition roots (s : state) : list conflict := filter is_root (conflicts s).
+Definition is_root (c : conflict) : bool := negb (rests_on_a_conflict (from_of c)).
+(* The explanation read through the store (`explanation`, Engine.v). *)
+Definition roots (s : state) : list conflict := filter is_root (explanation L s).
 Definition first_place (c : conflict) : option place :=
-  match c with Conflict _ one other => match least placed_lt (places_of (one ++ other)) with Some p => p | None => None end end.
+  match least placed_lt (places_of (from_of c)) with Some p => p | None => None end.
 (* The roots at the least first place: the definition's error is one of
    them, by the order by structure of what met. *)
 Definition least_roots (s : state) : list conflict :=
@@ -318,7 +348,7 @@ Definition least_roots (s : state) : list conflict :=
   | None => []
   end.
 Definition conflict_alike (c d : conflict) : Prop :=
-  match c, d with Conflict w a b, Conflict w' a' b' => w = w' /\ same_set (places_of (a ++ b)) (places_of (a' ++ b')) end.
+  what_of c = what_of d /\ same_set (places_of (from_of c)) (places_of (from_of d)).
 Definition same_conflicts (a b : list conflict) : Prop :=
   (forall c, In c a -> exists d, In d b /\ conflict_alike c d) /\ (forall d, In d b -> exists c, In c a /\ conflict_alike c d).
 
@@ -335,19 +365,33 @@ Definition error_order_free : Prop :=
     runs (start L Explaining bs given) s2 -> at_end s2 -> faulted s2 = None ->
     same_conflicts (least_roots s1) (least_roots s2).
 
-(* The explanation finds a root exactly where the run meets a conflict:
-   a block refused by a conflict or as stuck in the run, a root in the
-   explanation. *)
-Definition explanation_finds_the_conflict : Prop :=
-  forall bs given s e, laws L ->
-    runs (start L Running bs given) s -> at_end s -> faulted s = None ->
-    runs (start L Explaining bs given) e -> at_end e -> faulted e = None ->
-    (exists b, verdict_of s b = Some (Refused taken_back)) <-> roots e <> [].
+(* A state with what the explanation keeps beside the run left out: every
+   source, and the mode. *)
+Definition task_without_sources (t : task) : task :=
+  Task (program t) (stack t) (asked t) (group_of t) (name t) (works_for t) (origin_of t) [].
+Definition group_without_sources (h : group) : group :=
+  Group (gid h) (up h) (kind_of_group h) (opened_at h) (map (fun e => (fst e, Told (holds (snd e)) [])) (facts h))
+        (map (fun e => Equality (one e) (other e) [] (by_rule e)) (equations h)) (made h) (posted h) (main h) (ends h)
+        (frozen h) (heads_read h) (met_here h) (kept_makers h).
+Definition waiter_without_sources (e : waiter) : waiter := let '(a, k, t) := e in (a, k, task_without_sources t).
+Fixpoint saved_without_sources (x : saved) : saved :=
+  match x with
+  | Saved ts gs ws cs xs =>
+      Saved (map task_without_sources ts) (map group_without_sources gs) (map waiter_without_sources ws) cs
+            ((fix asides (l : list set_aside) : list set_aside :=
+                match l with [] => [] | Aside n w :: rest => Aside n (saved_without_sources w) :: asides rest end) xs)
+  end.
+Definition as_run (s : state) : state :=
+  State (map task_without_sources (tasks s)) (map group_without_sources (groups s)) (map waiter_without_sources (awaiting s))
+        (choices s) (map (fun e => match e with Aside n w => Aside n (saved_without_sources w) end) (aside s))
+        (verdicts s) [] (faulted s) Running.
 
-(* Until its first conflict, the explanation is the run. *)
+(* Until its first conflict, the explanation is the run, but for what it
+   keeps beside it: a step of the explanation is one of the run, up to
+   the tells the explaining run keeps for where they come from, which add
+   nothing to a closure. *)
 Definition explanation_is_the_run : Prop :=
-  forall s s', conflicts s = [] -> mode_of s = Explaining -> step s s' -> conflicts s' = [] ->
-    step (State (tasks s) (groups s) (awaiting s) (choices s) (aside s) (verdicts s) [] (faulted s) Running)
-         (State (tasks s') (groups s') (awaiting s') (choices s') (aside s') (verdicts s') [] (faulted s') Running).
+  forall s s', explanation L s = [] -> mode_of s = Explaining -> step s s' -> explanation L s' = [] ->
+    exists r, step (as_run s) r /\ alike r (as_run s').
 
 End Statements.

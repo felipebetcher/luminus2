@@ -9,8 +9,10 @@
    The order (`covered`). A state holds an item where it holds the same, or
    more: a fact at least as high by its lattice, in the group's view; an
    equality by the closure of the group's view, and one its rule decided by
-   the same decision; a task as `holds_task` reads it (EngineStatements.v),
-   an equation task by the two classes it joins; the pairs a tell met not
+   the same decision; a hole made and an action posted by the view; a
+   task as `holds_task` reads it (EngineStatements.v), an equation task by
+   the two classes it joins, an action's run by the run around where the
+   action is posted around; the pairs a tell met not
    at all; and everything inside a group that failed, a conflict being the
    top of the group's lattice. `below s s'`: everything [s] holds, [s']
    holds.
@@ -54,7 +56,7 @@ Inductive item :=
   | IMain (g : list nat) (o : outcome) (ends : list nat)
   | IFrozen (g : list nat) (x : target) (v : value)
   | IHeadRead (g : list nat) (x : hole)
-  | IConflicting (g : list nat) (x : target)
+  | IKept (g : list nat) (e : conflict * option subject)
   | IMark (g : list nat) (x : hole)
   | IAside (e : set_aside)
   | IConflict (c : conflict).
@@ -68,7 +70,7 @@ Definition group_items (h : group) : list item :=
   (match main h with Some o => [IMain (gid h) o (ends h)] | None => [] end) ++
   map (fun e => IFrozen (gid h) (fst e) (snd e)) (frozen h) ++
   map (IHeadRead (gid h)) (heads_read h) ++
-  map (IConflicting (gid h)) (conflicting h) ++
+  map (IKept (gid h)) (met_here h) ++
   map (IMark (gid h)) (kept_makers h).
 
 Definition items_of (s : state) : list item :=
@@ -88,7 +90,7 @@ Definition group_from (I : list item) (g up : list nat) (k : kind) (at_ : option
         (match hd_error main_end with Some (_, e) => e | None => [] end)
         (mine (fun i => match i with IFrozen g' x v => if same_path g g' then Some (x, v) else None | _ => None end))
         (mine (fun i => match i with IHeadRead g' x => if same_path g g' then Some x else None | _ => None end))
-        (mine (fun i => match i with IConflicting g' x => if same_path g g' then Some x else None | _ => None end))
+        (mine (fun i => match i with IKept g' e => if same_path g g' then Some e else None | _ => None end))
         (mine (fun i => match i with IMark g' x => if same_path g g' then Some x else None | _ => None end)).
 
 (* The state the items [I] hold, running. *)
@@ -146,7 +148,7 @@ Proof. exact (wf_groups_apart s). Qed.
 Definition clash_free (s : state) : Prop :=
   forall g f, failed_at s g = false ->
     exists w, forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v -> join L f (holds v) w = Some w.
-Definition quiet (s : state) : Prop := (forall g x, conflicting_in s g x = false) /\ clash_free s.
+Definition quiet (s : state) : Prop := (forall g x, conflicting_in L s g x = false) /\ clash_free s.
 
 (* ------------------------------------------------------------ the order *)
 
@@ -154,7 +156,7 @@ Definition quiet (s : state) : Prop := (forall g x, conflicting_in s g x = false
 Definition item_group (i : item) : option (list nat) :=
   match i with
   | IGroup g _ _ _ | IFact g _ _ | IEquality g _ | IMade g _ | IPosted g _ | IMain g _ _
-  | IFrozen g _ _ | IHeadRead g _ | IConflicting g _ | IMark g _ => Some g
+  | IFrozen g _ _ | IHeadRead g _ | IKept g _ | IMark g _ => Some g
   | ITask t | IStepped t => Some (group_of t)
   | IWaiter w => Some (group_of (snd w))
   | IChoice c => Some (fst c)
@@ -174,6 +176,10 @@ Definition covered (s : state) (i : item) : Prop :=
       else same_class s g (one e) (other e) = true
   | IFact g f v => exists w, held L s g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)
   | IPosted _ (Equated _ _) => True
+  (* a hole made and an action posted, by the view: what is made or posted
+     around a group, a step inside it does not make or post again *)
+  | IMade g x => made_around s g x = true
+  | IPosted g (Performed a) => posted_around s g (Performed a) = true
   | IStepped _ => True
   | ITask t => holds_task s t
   | _ => In i (items_of s)
@@ -308,7 +314,7 @@ Definition rest_is_frontier : Prop :=
 Definition fixed_point_alike : Prop :=
   forall H1 s1 H2 s2, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H1 s1 -> path s0 H2 s2 ->
     at_rest s1 -> at_rest s2 -> fault_free L s1 -> fault_free L s2 -> one_head_each L s1 -> one_head_each L s2 ->
-    alike s1 s2.
+    alike L s1 s2.
 
 (* ------------------------------------------------------------ the lemmas `closed` rests on *)
 

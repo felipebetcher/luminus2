@@ -12,13 +12,6 @@ Definition closed_attempt (s0 : state) : Prop := closed L s0 is_attempt.
 Definition rises_attempt : Prop := rises L is_attempt.
 Theorem sound_attempt_holds : sound_attempt.
 Proof. apply local_of_alike, attempt_alike. Qed.
-Theorem grows_attempt_holds : ends_grow L -> grows_attempt.
-Proof.
-  intros Hends s i t s' Hl _ Hwf Ht (body & k & Hp) Hs _ j Hj Hne.
-  destruct (attempt_step L s i t body k s' Hp Hs) as (_ & _ & ->).
-  apply Hends; [assumption | exact (attempted_names_apart L s i t body k Hwf Ht Hp) |].
-  apply items_opened. now apply (items_replace _ _ t).
-Qed.
 Theorem rises_attempt_holds : rises_attempt.
 Proof.
   intros I J t s' _ (body & k & Hp) _ Hf _ _ _ _ Hs.

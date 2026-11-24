@@ -37,7 +37,7 @@ Definition barrier_stays : Prop :=
    around the group, and its decision; either by whether it met a
    conflict. *)
 Definition target_unchanged (s s2 : state) (g : list nat) (x : target) : Prop :=
-  conflicting_in s g x = conflicting_in s2 g x /\
+  conflicting_in L s g x = conflicting_in L s2 g x /\
   match x with
   | OnFact f => option_map holds (held L s g f) = option_map holds (held L s2 g f) /\
                 gone s (owner L f) = gone s2 (owner L f)

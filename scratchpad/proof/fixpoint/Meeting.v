@@ -21,8 +21,11 @@ Definition meeting_reads_groups : Prop :=
       awaiting r1 = awaiting s1 /\ choices r1 = choices s1 /\ aside r1 = aside s1 /\
       verdicts r1 = verdicts s1 /\ conflicts r1 = conflicts s1 /\ faulted r1 = faulted s1.
 
+(* A meeting by rule is of a hole the view has not decided, as
+   `decided_in` asks one. *)
 Definition meeting_grows : Prop :=
   forall n s g by_ kept by_rule a b j, laws L -> names_apart s ->
+    (by_rule = true -> forall x v, decided_side L (Equality a b [] true) = Some (x, v) -> decision_of L s g x = None) ->
     covered L s j -> covered L (equate L n s g by_ kept by_rule a b) j.
 
 (* Where the meeting is done, the two values are one in [g]'s view. *)

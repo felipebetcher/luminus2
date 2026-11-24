@@ -128,12 +128,6 @@ Proof.
   apply (joins_moved e e' _ _ (of_hole L x') v'); apply is_side_joins; assumption.
 Qed.
 
-Lemma decision_found s g x v : decision_of L s g x = Some v ->
-  exists e, In e (store_at s g) /\ by_rule e = true /\ is_side L x e = Some v.
-Proof.
-  unfold decision_of. destruct (find _ (store_at s g)) as [e|] eqn:F; [|discriminate].
-  intros H. apply find_some in F as [He P]. apply andb_prop in P as [Hb _]. eauto.
-Qed.
 
 (* ------------------------------------------------------------ facts: what `held` joins *)
 
@@ -316,34 +310,7 @@ Proof.
     exfalso. apply (Holes h e Hh Heh Br D).
 Qed.
 
-Lemma edge_kept e : In e (store_at s1 g) -> In (other e) (class_in (store_at s2 g) (one e)).
-Proof.
-  intros He. destruct (equality_kept e He) as (y & Hy & C & D).
-  destruct C as [(z & Ez & Fz)|C]; [injection Ez as <-; rewrite (failed_below L s2 g y W2 R2 Hy Fz) in F2; discriminate|].
-  cbn beta iota in C. destruct (by_rule e) eqn:Br.
-  - destruct (D eq_refl) as (x & v & Dx). rewrite Dx in C.
-    destruct (decision_found s2 y x v C) as (e' & He' & _ & Se').
-    pose proof (in_class_in _ e' (store_below L s2 g y W2 R2 Hy e' He')) as K.
-    rewrite class_iff in K |- *.
-    pose proof (is_side_joins _ _ _ Se') as J'. pose proof (is_side_joins _ _ _ (decided_is_side L e x v Hl Dx)) as J.
-    unfold joins in J, J'.
-    destruct J as [[A1 A2]|[A1 A2]], J' as [[B1 B2]|[B1 B2]]; rewrite A1, A2; rewrite B1, B2 in K;
-      first [exact K | apply connected_sym, K].
-  - apply in_class_same in C. unfold class_of in C.
-    apply (classes_grow (store_at s2 y)); [|exact C].
-    intros e' He'. apply in_class_in, (store_below L s2 g y W2 R2 Hy e' He').
-Qed.
 
-Lemma decision_kept x v : decisions_agree L s2 -> decision_of L s1 g x = Some v -> decision_of L s2 g x = Some v.
-Proof.
-  intros Ag D1. destruct (decision_found s1 g x v D1) as (e & He & Br & Se).
-  destruct (equality_kept e He) as (y & Hy & C & D).
-  destruct C as [(z & Ez & Fz)|C]; [injection Ez as <-; rewrite (failed_below L s2 g y W2 R2 Hy Fz) in F2; discriminate|].
-  cbn beta iota in C. rewrite Br in C. destruct (D Br) as (x' & v' & Dx). rewrite Dx in C.
-  destruct (decision_found s2 y x' v' C) as (e' & He' & Br' & Se').
-  apply (decision_read L s2 g x e' v Ag F2 (store_below L s2 g y W2 R2 Hy e' He') Br').
-  exact (decision_moved x x' e e' v v' Se (decided_is_side L e x' v' Hl Dx) Se').
-Qed.
 
 (* A fact [s1]'s view holds, [s2]'s view holds as high, where [s2] has no
    clash. *)
@@ -379,32 +346,7 @@ Proof.
 Qed.
 End Kept.
 
-Lemma class_moves g a b : laws L -> decisions_name_holes s1 -> failed_at s2 g = false ->
-  same_class s1 g a b = true -> same_class s2 g a b = true.
-Proof.
-  intros Hl Holes F2 C. apply in_class_same. unfold class_of. apply (classes_grow (store_at s1 g)).
-  - intros e' He'. eapply edge_kept; eassumption.
-  - apply in_class_same in C. exact C.
-Qed.
 
-(* What [s1] covers, but a task, [s2] covers. *)
-Theorem covered_moves j : laws L -> clash_free L s2 -> decisions_agree L s2 -> decisions_name_holes s1 ->
-  (forall t, j <> ITask t) -> covered L s1 j -> covered L s2 j.
-Proof.
-  intros Hl Cf Ag Holes Nt [(g & Gj & F1)|C].
-  - left. exists g. split; [exact Gj|]. exact (failed_kept g F1).
-  - destruct j as [g up k a|t|t|w|c|b r|g f v|g e|g x|g [a|a b]|g o e|g x v|g x|g x|g x|e|c];
-      try (apply B; [exact C|exact Nt]); try (right; exact I).
-    + exfalso. exact (Nt t eq_refl).
-    + destruct (failed_at s2 g) eqn:F2; [left; exists g; split; [reflexivity|exact F2]|right].
-      eapply fact_kept; eassumption.
-    + destruct (failed_at s2 g) eqn:F2; [left; exists g; split; [reflexivity|exact F2]|right].
-      cbn beta iota in C |- *. destruct (by_rule e).
-      * destruct (decided_side L e) as [[x v]|]; [|exact I]. eapply decision_kept; eassumption.
-      * apply in_class_same. unfold class_of. apply (classes_grow (store_at s1 g)).
-        -- intros e' He'. eapply edge_kept; eassumption.
-        -- apply in_class_same in C. exact C.
-Qed.
 
 Lemma task_alike_trans t u w : task_alike t u -> task_alike u w -> task_alike t w.
 Proof.
@@ -436,49 +378,7 @@ Proof.
   - apply (same_class_trans _ _ _ b'); [exact H1|]. apply (same_class_trans _ _ _ a'); [now apply same_class_sym|]. now apply same_class_sym.
 Qed.
 
-Lemma matched_moves g a b a' b' : laws L -> decisions_name_holes s1 -> failed_at s2 g = false ->
-  matched s1 g a b a' b' = true -> matched s2 g a b a' b' = true.
-Proof.
-  intros Hl Holes F2. unfold matched. intros H.
-  apply orb_true_iff in H as [H|H]; apply andb_prop in H as [H1 H2]; apply orb_true_iff; [left|right];
-    apply andb_true_intro; split; eapply class_moves; eassumption.
-Qed.
 
-(* A task [s1] holds, [s2] holds, where [s2] covers each task of [s1]. *)
-Lemma task_moves t : laws L -> decisions_name_holes s1 ->
-  (forall u, In u (tasks s1) -> covered L s2 (ITask u)) -> holds_task s1 t -> covered L s2 (ITask t).
-Proof.
-  intros Hl Holes Bt H. destruct (failed_at s2 (group_of t)) eqn:F2; [left; exists (group_of t); split; [reflexivity|exact F2]|right].
-  cbn beta iota. unfold holds_task in H |- *. destruct (joined_by t) as [[a b]|] eqn:J.
-  - destruct H as [E|(t' & a' & b' & Ht' & J' & G' & M)]; [left; eapply class_moves; eassumption|].
-    fold (matched s1 (group_of t) a b a' b') in M. apply (matched_moves _ _ _ _ _ Hl Holes F2) in M.
-    destruct (Bt t' Ht') as [(z & Ez & Fz)|C]; [injection Ez as <-; rewrite G', F2 in Fz; discriminate|].
-    cbn beta iota in C. unfold holds_task in C. rewrite J', G' in C.
-    destruct C as [E|(t'' & a'' & b'' & Ht'' & J'' & G'' & M')].
-    + left. exact (matched_one _ _ _ _ _ _ M E).
-    + right. exists t'', a'', b''. split; [exact Ht''|]. split; [exact J''|]. split; [exact G''|].
-      exact (matched_trans _ _ _ _ _ _ _ _ M M').
-  - destruct H as (u & Hu & A).
-    destruct (Bt u Hu) as [(z & Ez & Fz)|C].
-    + injection Ez as <-. destruct A as (_ & _ & _ & G & _). rewrite <- G, F2 in Fz. discriminate.
-    + cbn beta iota in C. unfold holds_task in C. destruct A as (P & S & A' & G & N & Wf & O & D).
-      unfold joined_by in J, C. rewrite <- S, J in C. destruct C as (u' & Hu' & A2).
-      exists u'. split; [exact Hu'|]. exact (task_alike_trans t u u' (conj P (conj S (conj A' (conj G (conj N (conj Wf (conj O D))))))) A2).
-Qed.
 End Two.
 
-(* `covered_transitive`, with the premises it lacks: both states rooted,
-   the second's decisions agree, and the first's decided equalities name
-   a hole. *)
-Theorem covered_transitive_given s1 s2 j : laws L -> wf L s1 -> wf L s2 -> rooted s1 -> rooted s2 ->
-  clash_free L s2 -> decisions_agree L s2 -> decisions_name_holes s1 -> below L s1 s2 -> covered L s1 j -> covered L s2 j.
-Proof.
-  intros Hl W1 W2 R1 R2 Cf Ag Holes B C.
-  assert (Bt : below_but_tasks s1 s2) by (intros i Hi _; exact (B i Hi)).
-  destruct j as [g up k a|t|t|w|c|b r|g f v|g e|g x|g [a|a b]|g o e|g x v|g x|g x|g x|e|c];
-    try (eapply covered_moves; solve [eassumption | discriminate]).
-  destruct C as [(z & Gj & F1)|C]; [left; exists z; split; [exact Gj|eapply failed_kept; eassumption]|].
-  eapply task_moves; try eassumption.
-  intros u Hu. apply B. unfold items_of. apply in_or_app; right. apply in_or_app; left. now apply in_map.
-Qed.
 End Transitive.

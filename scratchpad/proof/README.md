@@ -162,7 +162,7 @@ them are alike. `fixpoint/Information.v` is the contract:
   task at its point; each attempt waiting, each choice;
 - the order (`covered`, `below`): a fact by its lattice in the group's
   view, an equality by the closure and one its rule decided by the same
-  decision, a task as `holds_task` reads it (an equation task by the two
+  decision, a hole made and an action posted by the view, a task as `holds_task` reads it (an equation task by the two
   classes it joins), the pairs a tell met not at all, everything inside a
   failed group;
 - the operator (`operator`): every task's step, Engine.v's own
@@ -183,25 +183,25 @@ how soundness, completeness and the frontier give the end.
 | Statement | File | Rests on | Hard |
 |---|---|---|---|
 | `sound_<verb>`: what a step reads is the state's items (`local`) | each verb's file | `ends_read_groups`; through `equate`, `meeting_reads_groups` | easy for the reads, `MakeHole`, `MakeDecided`, `Require`, `Post`; moderate for `Tell`, `HeadOf`, `Decide`, `Ret` (an equation's acceptance tells), `Ask` (a round), `Attempt` |
-| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate |
+| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
-| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); without their premises the other two are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
-| the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` and `sound_tell` **proved**; `rises_tell`, `grows_tell`, `sound_ret` and `grows_ret` **false** as stated (fixpoint/lemmas/TellAndRetCounterexamples.v, FINDINGS.md); `closed_tell` and `closed_ret` open |
-| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `sound_head_of`, `sound_decide`, `sound_tell_fact`, `sound_attempt` and `rises_attempt` **proved** (fixpoint/lemmas/Heads.v: each step beside the task alone, `beside`); `rises_decide` **proved** from `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v); `grows_attempt` proved from `ends_grow`; `grows_attempt` and `grows_tell_fact` **false** as stated (fixpoint/lemmas/HeadsCounterexamples.v, FINDINGS.md); the other seven open |
-| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` is **false** with its premise too (`ends_grow_fails_on_a_falling_layer`, FINDINGS.md); over what is covered it is **proved** (`ends_keep_covered`, fixpoint/lemmas/Foundations.v) |
+| `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); `meeting_grows` over what is covered, `meeting_joins` open; without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
+| the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other six open (C1) |
+| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), which `wf` now holds the means of: Root a group and its own parent | `sound_attempt` and `rises_attempt` **proved**; the other fourteen open (C2) |
+| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | **proved**: induction on the run |
-| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow`, `wf_steps`, `covered_transitive` | moderate: `covered` carried along a run |
-| `completeness_from_closed` | Assembly.v | `closed`, `start_kept` | **proved** where it can be decided whether a task is in a list (`completeness_from_closed_deciding_tasks`): induction on `derivable` |
+| `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow`, `wf_steps`, `covered_transitive` | moderate: `covered` carried along a run (D) |
+| `completeness_from_closed` | Assembly.v | `closed`, `start_kept`, `names_are_points` | moderate: induction on `derivable`; a point passed is read by its name, which `names_are_points` makes one task (D) |
 | `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
 | `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks each held by the other as `holds_task` reads them) |
 | `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest`, `wf_reached` | **proved** (fixpoint/lemmas/Assembly.v) |
-| `wf_start`, `wf_steps`, `wf_reached`, `wf_items` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` and `wf_items` **proved** (fixpoint/lemmas/WellFormed.v); `wf_steps` is **false** as stated (`wf_steps_fails`, fixpoint/lemmas/WellFormedCounterexamples.v): `well_formed` holds of states no run reaches, from which a step breaks it, so `wf_reached` needs an invariant a step keeps (fixpoint/FINDINGS.md) |
-| `run_covers` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive` | moderate |
-| `covered_refl`, `covered_transitive` (track D) | Information.v | the laws, `wf` of each state, no clash in the state covering (`clash_free`) | moderate |
-| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | **false** as stated (`ends_covered_fails`, FINDINGS.md) |
+| `wf_start`, `wf_steps`, `wf_reached`, `wf_items`, `wf_clash_free` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` and `wf_items` **proved** (fixpoint/lemmas/WellFormed.v); `wf_steps` large: every step keeps each part, `names_owned` making the names it takes free; `wf_reached` easy from the two; `wf_clash_free` easy from `views_bounded` and the join's laws |
+| `run_covers`, `left_by_its_step`, `names_are_points` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive`; for the second, that a propagation step takes a task away only by stepping it; for the third, that a step's continuation reads only by threshold | moderate |
+| `covered_refl`, `covered_transitive` (track D) | Information.v | the laws, `wf` of each state (Root, decisions that name a hole and agree, one entry of a fact), no clash in the state covering (`clash_free`) | moderate |
+| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle, no round has failed; a running state | moderate |
 
 No proof needs a diamond of propagation: `propagation_ends_alike` is the
 fixed point; `every_order_ends_alike` and `trial_ends_alike` are the
@@ -221,23 +221,27 @@ What a statement may assume of a state is named once, in
 - `names_apart`, its part that no two groups share a name, which is all
   `ends_grow`, `meeting_grows` and `meeting_joins` read (`wf_names_apart`);
 - `clash_free`: outside a failed group, what the layers of a view hold of
-  a fact has an upper bound; `quiet`: that, and no conflict mark, which
-  `rises` assumes of the more information.
+  a fact has an upper bound, which a well-formed state has
+  (`wf_clash_free`); `quiet`: that, and no conflict mark, which `rises`
+  assumes of the more information.
 
 A run that rests where a class holds two heads is left out
 (`one_head_each`): a read by head waits there, and `TwoHeads` waits for an
 equation of the class still running, which may yet refuse. That case is
 layer 2's (`two_heads_end_alike`).
 
-The contract is frozen at the tag `engine-model-contract-4`: `Engine.v`,
+The contract is frozen at the tag `engine-model-contract-5`: `Engine.v`,
 `EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
 files. A lemma is proved in the file its statement is in, beside it,
 against the tagged statements.
 
-**Findings.** A track that finds a statement false, or a statement
-missing, adds an entry to `fixpoint/FINDINGS.md`, with the
-counterexample proved in a file of `fixpoint/lemmas/`. The contract
-changes only in a revision that takes the entries there grouped by cause.
+**Findings.** A statement goes to a track only once the search has
+failed to break it. A track that finds a statement false all the same,
+or a statement missing, writes an entry, one file in `fixpoint/findings/`
+with the counterexample proved in a file of `fixpoint/lemmas/`;
+`fixpoint/FINDINGS.md` says how, and holds the causes found so far. The
+contract changes only in a revision that takes the entries grouped by
+cause.
 
 **Building.** `sh check.sh` builds what a change reaches and stops at the
 first file that fails: every `.v` at the root and under `fixpoint/` (a new

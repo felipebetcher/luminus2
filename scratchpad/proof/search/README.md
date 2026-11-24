@@ -18,7 +18,8 @@ left out, as no read sees them. Each program must:
 - be well formed in every state it reaches (`well_formed`, Engine.v).
 `SHOW` prints every ending, `PATHTO=fault` the path to the first ending
 that starts so, `UNMET=1` the first state that reaches two ends, `TRACE`
-one order step by step. The whole run takes a few seconds.
+one order step by step. The search alone takes about 6 seconds; with
+every statement below, about 35.
 
 The programs that read a hole as it is (R1 to R5), every value of a
 class (V1 to V6, IM1, IM1x, I2), whether any hole is filled (F1, F2, C4)
@@ -40,6 +41,58 @@ expectation follows Engine.v and the program says so:
   whether the attempt decided first, the frame did, or the attempt was
   kept first (D9 to D9d).
 
+### The statements of layer 1 (`Checks.v`)
+
+`Checks.v` writes each statement of `../fixpoint/Information.v`,
+`Ends.v`, `Meeting.v` and `propagation_ends_alike` as a boolean of its
+premises and its conclusion, over Engine.v's own functions; the
+booleans of `covered`, `holds_task`, `covered_by_run`, `clash_free`,
+`quiet`, `one_head_each` and `alike` are written there once. It is
+extracted with the engine. Two things come from the search: task
+equality, as the same bytes (a continuation is a function), and
+`well_formed`, kept once for each state reached. Each check answers that
+a premise fails, which is no counterexample, or that the statement held
+or broke. The run prints, for each statement and for each verb of a
+template, how many it ran on, how many met the premises and how many
+held, and the first counterexample with its program and the states it
+reads. `CHECKS=0` runs the search alone; `COST=1` prints the work of
+each program, and of each check, in words allocated.
+
+The checks run on every program, named and drawn, running. A run is the
+parent chain of a state, kept state for state, back to the last state
+no task's step reached (a decision, a fault, the start): that state is
+the run's `s0`. What each reads:
+
+| Statement | Run on | Leaves out |
+|---|---|---|
+| `wf_start` | each program's start | |
+| `wf_reached`, `wf_clash_free`, `wf_items`, `covered_refl` | every state | `clash_free` tries as the bound each value and their join, every candidate where a join is one of its values, as here |
+| `wf_steps` | every step | |
+| `local`, `grows`, per verb | every step of a task | |
+| `ends_grow` | every step of a task before its end, of the items it covers | other states before an end |
+| `ends_read_groups` (proved) | the step that first reached each state, against the state of its groups and conflicts alone | the other steps |
+| `meeting_grows`, `meeting_joins`, `meeting_reads_groups` (proved) | every state, the meeting each Tell or Decide task names, in the task's group, from no source and no kept group, at the depth `equated` gives | other depths, tellers and kept groups; meetings no task names |
+| `start_kept` | every state, from its `s0` | |
+| `rises`, per verb | each task of a state's parent, on the parent's items and on the state's; a state at rest also on its `s0`'s | other pairs of one run |
+| `covered_transitive` | the same pairs, of the items of the first's parent | other pairs and items |
+| `run_covers`, `left_by_its_step` | every state at rest, its whole run | |
+| `completeness`, `names_are_points` | every state at rest, of the items of every state whose run starts at its `s0` | what is derivable and no state of the search holds |
+| `closed`, per verb | every state at rest, the step of each task on the items of its run's states 0, 1, 2, 4, ... before the end, and of its `s0` | the other states of the run, and information no state holds |
+| `rest_is_frontier` | every state at rest, each of its tasks, on the items of each state of its run that holds it | information no state holds |
+| `ends_covered` | every state at rest, the steps into the states sampled for `closed` | other steps |
+| `propagation_ends_alike` (and `fixed_point_alike`) | the states at rest one `s0` reaches by propagation, each against the first | pairs of two others |
+
+`derivable` has no finite form. The items of a state reached by
+propagation from `s0` are derivable (soundness, from `local`), and they
+stand for it: a counterexample to `completeness`, `closed`,
+`rest_is_frontier` or `names_are_points` is one where `local` holds.
+`covered_by_run` reads `inside_derivably` through the groups of those
+items and of what the step checked adds; a derivable group no state
+holds is not read, so a failure there may be the stand-in's.
+
+No program holds a `TellFact`, `AtLeast`, `FinalValue` or `Bound` task,
+so the templates of those verbs run on nothing.
+
 ### The statements of `../necessary/`
 
 On every state of the named programs, running, it checks
@@ -51,8 +104,8 @@ program again explaining and checks on every end `roots_order_free`,
 `sources_commute` (two steps of tasks in either order). A program that
 gives the rule 11 runs a second block (X1). Each statement prints how
 often its premises held and how often it failed, and the first failure.
-The drawn programs run without these checks; with them the run takes
-about 16 seconds. What they find is in `../NECESSARY.md`.
+The drawn programs run without these checks. What they find is in
+`../NECESSARY.md`.
 
 ### What it finds
 
@@ -61,6 +114,15 @@ as expected and alike in every order, every state reaches one end and
 every state is well formed: 60,710 states, and 42,827 pairs of steps
 checked to meet again. X1 ends three ways (`../NECESSARY.md`, layer 2). 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
+
+The statements of layer 1 hold on everything they run on, the named and
+drawn programs and 600 more drawn (`SEED=11 DRAWS=600`): a table at the
+end of each run gives, per statement and per verb, how often it ran, how
+often its premises held, how often it held. `covered` reads a hole made
+and an action posted by the view, and `alike` compares views, not
+layers, since which layer holds an item follows the order where a group
+inside finds it done around it; a meeting by rule is of a hole the view
+has not decided, as `decided_in` makes one.
 
 Evidence, not proof. Every program up to a size, over a small alphabet,
 is run by the design's own evaluator, and checked against the statements
