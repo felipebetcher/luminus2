@@ -2899,6 +2899,21 @@ hole that write a proof term, not a certificate.
   is told the mention of the type hole of a node names every variable of
   that scope (`tests/equality/shared_with_arithmetic.lus`, `of_a_tuple`).
   The closure reads a hole at the head through before it asks.
+- **Cases make a hole for each branch** (`cases.rs`, `Stands::Case`), a
+  decided hole as what the source leaves out is: the check of the `match`
+  asks each at the motive at its constructor, which posts its `Decide`.
+  So a branch is decided by the one stage of decided holes, cases among
+  it, waits on what it reads as any hole does, and the deciders are not
+  run again by hand in each branch. The `match` and its holes are told in
+  one trial; given up, the holes go with it. A field a split gives is
+  split again only at another former, read off the chain of `Case`s.
+- **The motive is the goal written with the variable as the scrutinee**,
+  through the walks of `rename.rs` with the variable's place left out and
+  its value the binder after the scope. A mention of the hole's type hole
+  under another renaming is no node the hole questions read (a type hole
+  of a hole left out has no node to place a sort at).
+- **A constructor of no argument is a head**, not a leaf, so the closure
+  reads `.Red` and `.Green` as disjoint.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
   within the bound of steps** (`tests/arithmetic/shared_terms.lus`, `f`),
   where the reading of the arithmetic, which opens a step at a time and

@@ -131,8 +131,15 @@ nothing.
   term over the lemmas of the library's roles (`symmetry`,
   `transitivity`, `congruence`, `.Reflexivity`), a projection of an
   equation of constructors, and the `match` with no branch; the checker
-  checks it as any term. A number is a leaf, read through its holes
-  alone: the arithmetic reads numbers.
+    checks it as any term. A number is a leaf, read through its holes
+  alone: the arithmetic reads numbers; the equations of numbers the
+  closure proves are given back to the arithmetic, each a hypothesis
+  written with its proof.
+- **Cases** (`cases.rs`): where neither decides, a goal whose values wait
+  on a `match` on a variable is that `match`, each branch a hole of its
+  own (`Stands::Case`) that the check of the `match` asks at the motive
+  at its constructor, which posts its decided hole: the deciders of a
+  branch are those of any hole.
 - **A hypothesis** (`hypothesis.rs`) is an item of the sixth stage,
   posted beside a decided hole: each variable of the scope whose type is
   a proposition, then its fields of records and tuples at any depth, the
