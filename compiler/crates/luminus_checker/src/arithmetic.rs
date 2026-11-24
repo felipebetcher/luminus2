@@ -177,12 +177,14 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The operation a value is a call of, with the member of the system
     /// it is stated of and its operands, where it is called with every
-    /// argument.
+    /// argument: each hole at its head read through, no definition
+    /// unfolded.
     #[waits]
     pub(crate) fn operation_of(
         self,
         value: Value,
     ) -> Result<Option<(Operation, Global, Vec<Value>)>, Wrong> {
+        let value = self.holes_read(value).await?;
         let Node::Waits {
             head: Head::Global(global, instance),
             ..
@@ -204,11 +206,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(Some((operation, system, arguments)))
     }
 
-    /// Whether a value is a number by its head as it stands: a number of
-    /// the `Natural`, a constructor of the `Integer`, or a call of an
-    /// operation that gives a number.
+    /// Whether a value is a number by its head, each hole there read
+    /// through and no definition unfolded: a number of the `Natural`, a
+    /// constructor of the `Integer`, or a call of an operation that gives a
+    /// number.
     #[waits]
     pub fn is_number(self, value: Value) -> Result<bool, Wrong> {
+        let value = self.holes_read(value).await?;
         Ok(match self.store().node_as_it_stands(value) {
             Node::Natural { .. } | Node::Offset { .. } => true,
             Node::Rigid { .. } => self.integer_constructor(value).await?.is_some(),

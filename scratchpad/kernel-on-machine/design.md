@@ -2621,6 +2621,28 @@ search catch it.
       that asks for a weak head says so only in its words:
       `Reader::number_type` reads "a type at its weak head", and the rule
       of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *Built of the node.* What a value is is read at its weak head: the
+      reader alone makes a `WeakHead` (`Reader::weak_head`), a hole at its
+      head read through, and `Store::node` reads one; a read of a value as
+      written says so (`Store::node_as_it_stands`). Of 189 such reads, 100
+      took a weak head their function or its caller had just read, 49
+      write or wait, 27 handle holes by design (conversion that requires,
+      the unifier's `HolesRead`), and 9 decided by a hole they had not
+      read. Seven of those now read the holes at their head through, no
+      definition opened: an operation (`operation_of`), a number
+      (`is_number`), a value's type and whether it is a proof (`type_of`),
+      what a value names (`names_variable`), whether a call goes down on a
+      piece (`goes_down_on_a_piece`), and the canonical walk's visitors
+      that answer whether they met something. Four library definitions
+      then stand as today does (`lookup_*` in `logical.lus`); the measure
+      0.8% more instructions, no difference between orders more. One is
+      the decider's and was read through already (`called_type`). One is
+      not a local read: whether an answer's share is erased reads the
+      answer's type as it stands (`Acting::answer`), and reading it at its
+      weak head would make a typing wait on its own type hole; what is
+      erased is the count's to say where it replays the share, once the
+      type is known. Four reads are not judged yet (`applied`,
+      `variable_level`, `copied`, `declared_closure_in`).
     - *The type of these two.* A value read at its weak head is not
       enough to have identity or a node read whole: its head is the same
       in every order, but its arguments are parts of the term evaluated,
@@ -3620,6 +3642,61 @@ other blocks read (`ReadOf::part`). And `Names::add` takes today's
 its names (the frame's members by their statements and what each
 statement that makes no member binds), the constructors of its `type`s,
 its roles and its instances.
+
+### What unification leaves open
+
+A binder left out or a `_` that no step of the core tells is counted
+apart as "a binder left out that unification leaves open" or "a `_`
+that unification leaves open". At `one-store` 9c88fa47 these were 322
+and 110 definitions, 370 of them standing today. Each was sorted by
+what solves the hole today (a log of the phase that solved each unknown
+in today's elaborator) and by what the core's pairs did with it (a log
+of each `Unify` step). The causes, the largest first, each with the
+definitions standing today that it took out of the two rows:
+
+1. **Two calls of an `external` former waited on their holes** (123:
+   92 at the pair itself, `FixedInteger`, `Float`, `Pointer`, `At`, the
+   rest behind it). `Fixed(?s)`
+   against `Fixed(s)` went to the shortcut that compares two calls of
+   one definition as written, which tests where a side mentions a hole
+   and waits until the hole is told; nothing else told `?s`. A declared
+   former is injective (`language/theory.md`, Declared formers), and the
+   comparison of heads takes two calls apart by their arguments, giving
+   each pair met at a hole to `Unify`. The shortcut is now taken only for
+   a call that would open, of a `Definition` (`convert.rs`,
+   `written_same`).
+2. **A comparison that waited on a hole in one part held the others**
+   (23). `Pair(plus(?n, 1), .Successor(?n))`
+   against `Pair(plus(m, 1), .Successor(m))`: the first arguments are two
+   calls of one definition, whose test waits until `?n` is told, and the
+   second, which tells it, was never compared. Today's conversion goes on
+   with the other parts, as Agda postpones each blocked argument apart.
+   A comparison that requires now gives a pair that mentions a hole to
+   `Unify` whole, but the pair the rule for `Unify` compares in its own
+   task (`convert.rs`, `same`, `Comparing::own`): that rule takes it
+   apart one layer, and each part that mentions a hole is a `Unify` of
+   its own, which waits alone. With it, two numbers of one `Natural` more
+   than a value are taken apart as the constructors they stand for
+   (`successors_peeled`): `1 + ?n` against `1 + m` is `?n` against `m`,
+   where the linear reading waited on `?n`.
+3. **A comparison read the type of its second operand too** (25).
+   `take(count, xs) == replicate(count, .Uninitialized)`: the form read
+   the type of each operand to say that two numbers of two systems meet
+   by a view, and the type of `replicate(…)` is found only once its
+   arguments are checked, of which `.Uninitialized` takes its type from
+   the binder `T` the call's result type fixes against the first
+   operand's: a cycle. The second operand's type is now read only where
+   the first is a number (`forms/operators.rs`, `comparison`); elsewhere
+   the call the comparison writes checks it against the first's.
+4. **An operand with no type of its own waited on its own check** (18,
+   17 of them `0 < n` at a fixed integer, whose keys were left
+   open). `0`, checked against the binder `a: FixedInteger(sign, width)`
+   of the comparison's call, waits until the keys are told, and the call
+   checks its arguments in order, so `n`, which tells them, was never
+   checked. The language gives such an operand the type of the other
+   (`language/values.md`, Operators): its type hole is now required to
+   be that type as soon as it is found (`forms/operators.rs`,
+   `typed_as`), in the comparison and in arithmetic alike.
 
 ## The order of the work
 

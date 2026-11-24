@@ -48,9 +48,12 @@ impl<'w> Reader<'w, '_> {
     }
 
     /// The type of a value, where it is known with no type inferred: a
-    /// value that waits, a member applied, a proof.
+    /// value that waits, a member applied, a proof; each hole at its head
+    /// read through, no definition unfolded, so a hole told a proof is
+    /// read as the proof.
     #[waits]
     pub(crate) fn type_of(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let value = self.holes_read(value).await?;
         let store = self.store();
         let (head, spine) = match store.node_as_it_stands(value) {
             Node::Waits { head, spine } => (head, spine),

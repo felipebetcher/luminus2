@@ -160,7 +160,8 @@ pub fn unify_rigid<'w, 'b>(
     let comparison = world.unify_comparison(question);
     let levels = world.unifies.get(question.0).levels;
     let reader = Reader::of(world, pair).in_run(region().await);
-    let holds = held(reader, pair.depth, (left, right), (comparison, levels)).await;
+    let comparing = Comparing::new(reader, levels, Holes::Require).of_own((left, right));
+    let holds = held(comparing, pair.depth, (left, right), comparison).await;
     let needs = passed(holds)?
         .map_err(|wrong| world.member_fault(member, wrong))?
         .ok_or_else(|| {
@@ -291,7 +292,8 @@ fn compared<'w, 'b>(
     let here = Here::new(world, asked).in_run(region().await);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    let holds = held(reader, depth, (found, expected), (comparison, levels))
+    let comparing = Comparing::new(reader, levels, Holes::Require);
+    let holds = held(comparing, depth, (found, expected), comparison)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     holds.ok_or_else(|| {
@@ -302,15 +304,16 @@ fn compared<'w, 'b>(
     })
 }
 
-/// What the comparison of `found` with `expected` needs, where it holds.
+/// What the comparison `comparing` of `found` with `expected` needs,
+/// where it holds.
 #[waits]
 fn held<'w, 'b>(
-    reader: Reader<'w, 'b>,
+    comparing: Comparing<'w, 'b>,
     depth: u32,
     (found, expected): (Valued, Valued),
-    (comparison, levels): (Comparison, Levels),
+    comparison: Comparison,
 ) -> Result<Option<Array<Need>>, Wrong> {
-    Comparing::new(reader, levels, Holes::Require)
+    comparing
         .same(Array::new(), &[], depth, (found, expected), comparison)
         .await
 }
