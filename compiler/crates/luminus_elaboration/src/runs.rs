@@ -44,7 +44,7 @@ use crate::holes::{Elaborate, Give, Hole};
 use crate::hypothesis::FromHypothesis;
 use crate::order::{Ordered, holes, solutions, terms};
 use crate::table::FromTable;
-use crate::unify::{Equate, Taught};
+use crate::unify::{Equate, Taught, Through};
 
 /// The order of the runs of `$kind`: the place its run stands at, read
 /// off `$run`, and two of its runs, `$first` and `$second`, by what they
@@ -205,6 +205,18 @@ runs_of!(
     Unify,
     |run, at| first_place(crate::rename::heads_as_met(run, at.world), at),
     |a, b, o| pairs(a, b, o)
+);
+
+runs_of!(
+    Through,
+    |run, at| first_place(
+        crate::rename::heads_as_met(at.world.throughs.get(run.0).0, at.world),
+        at
+    ),
+    |a, b, o| {
+        let (x, y) = (o.world.throughs.get(a.0), o.world.throughs.get(b.0));
+        pairs(x.0, y.0, o).then_with(|| holes(x.4, y.4, o))
+    }
 );
 
 runs_of!(

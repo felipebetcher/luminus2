@@ -21,6 +21,7 @@ mod numbering;
 mod order;
 mod persistent;
 mod persistent_maps;
+pub mod prototype;
 mod queue;
 mod sets;
 mod shareable;

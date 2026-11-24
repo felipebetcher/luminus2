@@ -91,6 +91,8 @@ pub struct Elaborating<'b> {
     renamings: rename::Renamings,
     /// What each `Equate` equates, and of which hole (`unify.rs`).
     equations: Interned<(luminus_checker::Solved, luminus_checker::Solved)>,
+    /// What each `Through` goes on with (`unify.rs`).
+    throughs: Interned<unify::Going>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
     /// the member whose work it is (`holes.rs`).
     elaborations: Interned<(Cell, luminus_terms::SourcePlace, luminus_terms::Member)>,
@@ -156,6 +158,7 @@ impl<'b> Elaborating<'b> {
             prunings: Interned::new(),
             renamings: rename::Renamings::default(),
             equations: Interned::new(),
+            throughs: Interned::new(),
             elaborations: Interned::new(),
             defaults: Interned::new(),
             term_defaults: Interned::new(),
@@ -262,6 +265,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::KindFound>()
         .equation::<Equate>()
         .perform(unify::equate)
+        .perform(unify::through)
         .perform_reading_absence(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)

@@ -107,6 +107,13 @@ pub fn run(filters: &[String], measure: &Measure) -> ExitCode {
                 .err()
         })
     });
+    if let Some(directory) = std::env::var_os("LUMINUS_PROTOTYPE") {
+        let path =
+            std::path::Path::new(&directory).join(format!("prototype-{}.txt", std::process::id()));
+        if let Err(error) = std::fs::write(&path, luminus_structures::prototype::lines()) {
+            eprintln!("the prototype's counts are not written: {error}");
+        }
+    }
     let held = format!("# heap {}\n", counting::HEAP.most());
     let written = std::fs::OpenOptions::new()
         .append(true)

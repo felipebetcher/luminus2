@@ -361,7 +361,16 @@ pub(crate) fn answer_of<'w, 'b>(
         // (`holes.rs`, `Solution`).
         Wanted::Hole(cell) => {
             let hole = cell.hole().ok_or(Refusal::Reason(Reason::NoEntry))?;
-            lead::<crate::holes::Lead>(hole).await.id()
+            let lead = lead::<crate::holes::Lead>(hole).await.id();
+            if luminus_structures::prototype::in_run() {
+                let solved = <crate::holes::Solved as luminus_rules::Value>::of(lead);
+                crate::prototype::record_shape(solved, world).await?;
+                luminus_structures::prototype::read(
+                    <u64 as luminus_rules::Value>::of(lead),
+                    "the checker's reader",
+                );
+            }
+            lead
         }
         Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
         Wanted::Member(fact) => final_value(world.member_fact(fact)).await.id(),

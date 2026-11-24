@@ -267,10 +267,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     let described = |hole: Cell| self.names.description(hole);
                     let value = |hole| self.rules.hole_value(hole, self.world);
                     let at = |hole| self.space(made_a).made_at[&hole];
-                    match self
-                        .rules
-                        .order_of_values((value(a), value(b)), self.world, &described)
-                    {
+                    match self.order_counted(
+                        "which of two holes is bound to the other",
+                        (value(a), value(b)),
+                        &described,
+                    ) {
                         std::cmp::Ordering::Equal => self.earlier(at(b), at(a)),
                         order => order.is_gt(),
                     }
@@ -475,14 +476,35 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         equal
     }
 
+    /// The language's order of two values, counted for the prototype's
+    /// census under `what`.
+    pub(crate) fn order_counted(
+        &self,
+        what: &'static str,
+        (first, second): (ValueId, ValueId),
+        described: &dyn Fn(Cell) -> ValueId,
+    ) -> std::cmp::Ordering {
+        let before = luminus_structures::prototype::walked();
+        let order = self
+            .rules
+            .order_of_values((first, second), self.world, described);
+        if luminus_structures::prototype::in_run() {
+            let word = <u64 as luminus_rules::Value>::of;
+            luminus_structures::prototype::ordered(
+                what,
+                (word(first), word(second)),
+                luminus_structures::prototype::walked() - before,
+                order.is_eq() && first != second,
+            );
+        }
+        order
+    }
+
     /// The pair `first`, `second`, in the language's order: one pair for
     /// either orientation. Two values the order finds equal stay as met.
     fn ordered_pair(&self, first: ValueId, second: ValueId) -> (ValueId, ValueId) {
         let described = |hole: Cell| self.names.description(hole);
-        match self
-            .rules
-            .order_of_values((first, second), self.world, &described)
-        {
+        match self.order_counted("the sides of a pair", (first, second), &described) {
             std::cmp::Ordering::Greater => (second, first),
             _ => (first, second),
         }
@@ -624,9 +646,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .copied()
             .reduce(|least, other| {
                 let value = |hole| self.rules.hole_value(hole, self.world);
-                match self.rules.order_of_values(
+                match self.order_counted(
+                    "the hole a refused pair stands at",
                     (value(other), value(least)),
-                    self.world,
                     &described,
                 ) {
                     std::cmp::Ordering::Less => other,
@@ -900,8 +922,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 continue;
             };
             if self
-                .rules
-                .order_of_values((value, least), self.world, &described)
+                .order_counted("the value a class settles at", (value, least), &described)
                 .is_lt()
             {
                 least = value;

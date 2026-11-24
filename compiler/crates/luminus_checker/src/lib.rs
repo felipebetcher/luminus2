@@ -58,6 +58,7 @@ mod measure;
 mod member_facts;
 mod number_values;
 mod propositions;
+pub mod prototype;
 mod questions;
 mod reading;
 mod rep;

@@ -1690,6 +1690,8 @@ trait RunsEntry<'w, W>: 'w {
         world: &'w W,
         described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering;
+    /// The name of the kind of action, for the prototype's census.
+    fn name(&self) -> &'static str;
 }
 
 /// The order of the runs of the action `A`.
@@ -1719,6 +1721,9 @@ impl<'w, W: 'w, A: OrderOfRuns<W>> RunsEntry<'w, W> for RunsOf<A> {
             described,
         )
     }
+    fn name(&self) -> &'static str {
+        std::any::type_name::<A>()
+    }
 }
 
 impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RunsEntry<'w, Whole>
@@ -1741,6 +1746,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RunsEntry<'w, Whole>
         described: &dyn Fn(Cell) -> ValueId,
     ) -> Ordering {
         self.entry.order(first, second, world.as_ref(), described)
+    }
+    fn name(&self) -> &'static str {
+        self.entry.name()
     }
 }
 
@@ -2282,12 +2290,35 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             (None, None) => Ordering::Equal,
         };
         Some(places.then(first_at.cmp(second_at)).then_with(|| {
-            first_runs.order(
+            let before = luminus_structures::prototype::walked();
+            let order = first_runs.order(
                 (first.action.value, first.view),
                 (second.action.value, second.view),
                 world,
                 described,
-            )
+            );
+            if luminus_structures::prototype::in_run() {
+                let stage = self
+                    .declared(first.action)
+                    .map_or(crate::Stage::PROPAGATION, |declared| declared.stage);
+                let kind = if stage == crate::Stage::PROPAGATION {
+                    "a propagating action"
+                } else {
+                    "a choice"
+                };
+                let name = first_runs.name().rsplit("::").next().unwrap_or("");
+                let cost = luminus_structures::prototype::walked() - before;
+                let tie = format!("3 ties of runs at one place, {kind}, {name}");
+                luminus_structures::prototype::count(format!("{tie}: comparisons"), 1);
+                luminus_structures::prototype::count(format!("{tie}: nodes walked"), cost);
+                if order.is_eq() && first.action.value != second.action.value {
+                    luminus_structures::prototype::count(
+                        format!("{tie}: two runs the language's order finds equal"),
+                        1,
+                    );
+                }
+            }
+            order
         }))
     }
 

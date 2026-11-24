@@ -237,7 +237,11 @@ fn conducted(
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
+    if seed.is_none() {
+        luminus_structures::prototype::begin_run();
+    }
     let ending = machine.run(STEPS);
+    luminus_structures::prototype::end_run();
     let line = |statement, core| Measured {
         statement,
         seed,

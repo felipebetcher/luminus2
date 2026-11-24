@@ -407,8 +407,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 };
                 let described = |hole| self.description(hole);
                 Some(places.then_with(|| {
-                    self.rules
-                        .order_of_values((first.value, second.value), self.world, &described)
+                    self.order_counted(
+                        "two runs taken up at values of a class",
+                        (first.value, second.value),
+                        &described,
+                    )
                 }))
             }
         }

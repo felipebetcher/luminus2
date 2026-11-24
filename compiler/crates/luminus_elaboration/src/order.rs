@@ -79,6 +79,7 @@ pub(crate) fn terms(first: Term, second: Term, ordered: Ordered<'_, '_>) -> Orde
     let written = ordered.world.world.growing();
     let mut pending = vec![(first, second)];
     while let Some((one, other)) = pending.pop() {
+        luminus_structures::prototype::walk();
         if one == other {
             continue;
         }
@@ -209,6 +210,7 @@ fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) ->
     // parents below it are one.
     let mut inner = Vec::new();
     let parents = loop {
+        luminus_structures::prototype::walk();
         if first == second {
             break Ordering::Equal;
         }
@@ -276,6 +278,7 @@ pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Orde
             Err(Ordering::Equal) => continue,
             Err(order) => return order,
         };
+        luminus_structures::prototype::walk();
         if one == other {
             continue;
         }

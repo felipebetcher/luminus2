@@ -1045,7 +1045,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `value` opened one step, as `open` opens it, a hole at its head
     /// read as `holes` says.
     #[waits]
-    fn open_where(self, value: Value, holes: Holes) -> Result<Option<Value>, Wrong> {
+    pub(crate) fn open_where(self, value: Value, holes: Holes) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Node::Waits { head, spine } = store.node_as_it_stands(value) else {
             return Ok(None);

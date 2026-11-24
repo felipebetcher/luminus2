@@ -79,7 +79,7 @@ impl World<'_> {
     /// `value` written, `fuel` levels deep. Each type it computes is a
     /// computation of its own (`waiting.rs`, `for_words`): one that
     /// would wait for an answer, or faults, is written `?`.
-    fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
+    pub(crate) fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
         if fuel == 0 {
             return "…".to_owned();
         }

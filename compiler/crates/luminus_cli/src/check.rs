@@ -1002,6 +1002,11 @@ fn check_file(
                         format!("{} at {}..{}", diagnostic.code, at.start, at.end)
                     })
             };
+            luminus_structures::prototype::label(format!(
+                "{} {}",
+                sources.path(file),
+                named(block.statements[0]).0
+            ));
             let core = luminus_elaboration::measure(
                 &statements,
                 &block.statements,
