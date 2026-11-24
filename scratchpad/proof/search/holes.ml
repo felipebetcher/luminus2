@@ -331,7 +331,7 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [] (fun hs -> or_99 (checks [ 20; 21 ] hs (made_decided [ List.hd hs ] (fun d -> head (dv d) ret))))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst nat) (retn 0))));
     (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d (lst bool) (retn 0))))], Answers 99;
-  "HM1. an attempt holds List(List(?r)) in a class whose values in its frame are wrap(List(List(Nat))), named twice on the frame's line; List(List(?s)) told into the class in the frame meets ?r's head in some orders and not in others; the frame tells ?s, which the block never entails: refused as stuck, 99",
+  "HM1. an attempt holds List(List(?r)) in a class whose values in its frame are wrap(List(List(Nat))), named twice on the frame's line; List(List(?s)) told into the class in the frame meets ?r's head inside in every order; the frame tells ?s, which the block never entails: refused as stuck, 99",
   [ (10, fixed (giving 4 [ 60 ] (fun hs -> or_99 (check 61 hs (or_99 (holes 600 [] 1 (fun rs ->
          let a = List.hd hs in tell a (wrap (lst (lst nat))) (tell a (lst (lst (List.hd rs))) (retn 0)))))))));
     (60, four (fun _ p b s -> tell p (wrap (lst (lst nat))) (tell b (lst (lst s)) (retn 0))));

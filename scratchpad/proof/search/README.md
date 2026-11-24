@@ -78,8 +78,8 @@ first step answers what the try comes to (`try_`). The programs:
   language's equation computes to `v`, stands for conversion with
   computation; a class's values in a frame are `wrap(List(List(Nat)))`,
   named twice on the frame's line, and an attempt inside holds
-  `List(List(?r))` in the class
-  (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`).
+  `List(List(?r))` in the class, which a tell in the frame meets there
+  (`../fixpoint/FINDINGS.md`, cause 23).
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -171,26 +171,24 @@ failure. The drawn programs run without these checks.
 ### What it finds
 
 Every named program but A7
-(`../fixpoint/findings/alike_steps_alike-order.md`), and every one of
+(`../fixpoint/findings/alike_steps_alike-order.md`) and SC1
+(`../fixpoint/findings/fixing-a-script-entailed-around.md`), and every one of
 the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 65,233 states,
-and 46,370 pairs of steps checked to meet again. Every statement of
-`../necessary/` holds on everything it runs on but `one_head_parts_one`,
-checked with its three premises (the view has not failed, the class met
-no conflict, its values with a head have one head over one number of
-parts; `../fixpoint/findings/one_head_parts_one-classes.md`, where D2L
-and D2La break it without them): HM1 breaks it, a tell missing a group
-inside that holds more of a class, and with it `propagation_ends_alike`
-and `completeness` (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`). The one
+state reaches one end and every state is well formed: 65,148 states,
+and 46,287 pairs of steps checked to meet again. Every statement of
+`../necessary/` holds on everything it runs on. `one_head_parts_one`
+holds with its three premises: the view has not failed, the class met no
+conflict, and its values with a head have one head over one number of
+parts; without them, D2L and D2La break it explaining
+(`../fixpoint/findings/one_head_parts_one-classes.md`). The one
 outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11 among them: 32 of 2,416 running, 4 of
-127 explaining), ends alike. 600 more random programs
+beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,395 running, 4
+of 126 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
 drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on A7,
-where `propagation_ends_alike` breaks, and on HM1, where it and
-`completeness` break: a table at the
+where `propagation_ends_alike` breaks: a table at the
 end of each run gives, per statement and per verb, how often it ran, how
 often its premises held, how often it held. `covered` reads a hole made
 and an action posted by the view, and `alike` compares views, not
