@@ -22,6 +22,7 @@ mod memory;
 mod names;
 mod spaces;
 mod task;
+mod tasks;
 mod trail;
 
 pub use freezing::Fault;
@@ -64,7 +65,9 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     world: &'w W,
     frames: R::Frames,
     names: Names,
-    tasks: Slots<Task>,
+    tasks: tasks::Tasks,
+    /// The tasks in the order of their places (`tasks.rs`).
+    by_place: tasks::ByPlace,
     spaces: Slots<Space>,
     /// The entries and exits of the spaces, in order: where each stands.
     order: OrderList,
@@ -240,7 +243,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             world,
             frames: R::Frames::default(),
             names,
-            tasks,
+            tasks: tasks::Tasks::of(tasks),
+            by_place: tasks::ByPlace::default(),
             spaces,
             order,
             holders: Map::new(),
@@ -391,6 +395,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .filter(|(space, born)| self.spaces.get(*space).is_some_and(|it| it.born == *born))
             .collect();
         self.in_order = live;
+        self.by_place.take_up(&mut self.tasks, &self.names);
         let held: Vec<(SpaceId, Place)> = self
             .in_order
             .iter()
@@ -432,22 +437,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// Where the earliest task inside `ordered`, a space opened in the
     /// order of the source, waits on facts all made outside it: its place.
+    /// The tasks are read in the order of their places, as of the last
+    /// `take_up` (`tasks.rs`).
     fn held_from(&self, ordered: SpaceId) -> Option<Place> {
         let earliest = self
-            .tasks_within(ordered)
-            .into_iter()
-            .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
-            .reduce(|first, other| {
-                let (one, two) = (
-                    self.task(other).context.place,
-                    self.task(first).context.place,
-                );
-                if self.names.earlier(one, two) {
-                    other
-                } else {
-                    first
-                }
-            })?;
+            .by_place
+            .first(|id| self.within(self.task(id).space, ordered))?;
         self.waits(earliest)?;
         let facts = self.wait_facts(earliest);
         (!facts.is_empty() && facts.iter().all(|fact| !self.made_inside(ordered, *fact)))
