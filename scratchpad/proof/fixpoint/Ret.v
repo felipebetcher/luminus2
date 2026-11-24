@@ -56,7 +56,7 @@ Proof.
     exists []. split; [unfold same_but_tasks, set_group, with_groups in *; cbn in *; rewrite G; repeat split; assumption|].
     cbn. rewrite TA. split; [apply incl_refl|reflexivity].
   - destruct (agrees L q a r); [apply Rep|apply Met].
-  - destruct r as [v|d]; [|destruct about as [x|]; [|apply Met]].
+  - destruct r as [v|d|]; [|destruct about as [x|]; [|apply Met]|destruct about as [x|]; [|apply Met]].
     + unfold tell.
       pose proof (fold_alike told
                     (fun s' e => equated L s' (group_of t) (Teller (sources_of L s t) about) None false (fst e) (snd e))
@@ -67,6 +67,8 @@ Proof.
                        G M)) as F.
       destruct (meeting_same _ _ _ _ R F) as (added & S & T1 & T2).
       exists added. split; [exact S|]. rewrite T1, T2, TR, app_nil_r. split; [apply incl_refl|reflexivity].
+    + exists []. destruct (with_fault_same _ _ (OneHoleTwoUnknowns x) R) as [S T]. split; [exact S|].
+      rewrite T. split; [intros u []|reflexivity].
     + exists []. destruct (with_fault_same _ _ (OneHoleTwoUnknowns x) R) as [S T]. split; [exact S|].
       rewrite T. split; [intros u []|reflexivity].
   - exfalso. exact (NB b rest eq_refl).
