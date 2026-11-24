@@ -310,6 +310,10 @@ pub(crate) struct Inversion<'w> {
     /// The level of each variable of the scope and the spine, with the
     /// binder of the solution it is, by level: sorted by the first.
     levels: &'w [(u32, u32)],
+    /// Each place of the scope the inversion leaves out, a binding's
+    /// (`left_out`), with the value the scope holds there, by place: the
+    /// binder of the solution at that place stands for that value.
+    bound: &'w [(u32, Value)],
     /// The binders the solution stands under: the hole's scope, then one
     /// for each argument of its spine.
     binders: u32,
@@ -432,6 +436,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     ) -> Option<Inversion<'w>> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
+        let mut bound = Vec::new();
         for (place, &value) in values.iter().enumerate() {
             // A join point's name is no value, so no solution names it.
             let joined = matches!(
@@ -441,7 +446,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     ..
                 }
             );
-            if left_out.get(place) == Some(&true) || joined {
+            if left_out.get(place) == Some(&true) {
+                bound.push((place as u32, value));
+                continue;
+            }
+            if joined {
                 continue;
             }
             let level = store.variable_level(value)?;
@@ -453,6 +462,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
         Some(Inversion {
             levels: self.region.freeze(&levels),
+            bound: self.region.freeze(&bound),
             binders: values.len() as u32,
             around,
             solved,
@@ -1131,6 +1141,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             return self.renamed(opened, inversion, inner).await;
         }
         let depth = inversion.binders + inner;
+        let held = scope;
         let scope = self.scope_through(scope).await?;
         let told = self.reading.told(cell);
         // What a branch taught is written of the final values of the holes
@@ -1140,7 +1151,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.taught && !told {
             return Ok(Err(Unrenamed::Waits(self.waiting_on(cell, scope))));
         }
-        let written_spine = match self.scope_kept(scope, inversion, inner) {
+        let written_spine = match self.scope_kept((held, scope), inversion, inner) {
             None => Err(Unrenamed::Waits(self.waiting_on(cell, scope))),
             Some((scope_kept, indices)) => {
                 let mention = written(self.world.growing().unknown(depth, cell, indices))?;
@@ -1193,13 +1204,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
         Ok(written_spine)
     }
 
-    /// Whether each variable of the hole's scope `scope` is kept by the
-    /// inversion, and the index each kept is written as; none where a
-    /// value of it is no variable. O(the scope, each a search of the
-    /// inversion).
+    /// Whether each variable of the hole's scope `scope`, its told holes
+    /// read through, is kept by the inversion, and the index each kept is
+    /// written as. A place whose value is no variable is kept where the
+    /// scope as it is held, `held`, holds there the value of a place the
+    /// inversion leaves out, a binding the solution's scope binds too, as
+    /// Lean's `checkAssignment` reads a let-variable; none where another
+    /// is no variable. O(the scope, each a search of the inversion).
     fn scope_kept(
         self,
-        scope: Environment,
+        (held, scope): (Environment, Environment),
         inversion: Inversion<'w>,
         inner: u32,
     ) -> Option<(&'w [bool], &'w [u32])> {
@@ -1207,8 +1221,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let depth = inversion.binders + inner;
         let mut kept = Vec::new();
         let mut indices = Vec::new();
-        for value in store.environment_values(scope) {
-            let binder = binder_of(store.variable_level(value)?, inversion, inner);
+        let mut held_values: Option<Vec<Value>> = None;
+        for (place, value) in store.environment_values(scope).into_iter().enumerate() {
+            let binder = match store.variable_level(value) {
+                Some(level) => binder_of(level, inversion, inner),
+                None => {
+                    let held = held_values.get_or_insert_with(|| store.environment_values(held));
+                    bound_place(place, held.get(place)?, inversion)?
+                }
+            };
             kept.push(binder.is_some());
             indices.extend(binder.map(|binder| depth - 1 - binder));
         }
@@ -2255,6 +2276,21 @@ fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
 /// binders inside it: one the inversion maps it to, or one bound inside
 /// the value; always one of the binders the walk writes under, and none,
 /// an escape, where the variable is past them. O(log n).
+/// Where the inversion leaves `place` out and its scope holds `value`
+/// there, the binder of the solution at it, none where it is past those
+/// the inversion is written under; else nothing is kept.
+fn bound_place(place: usize, value: &Value, inversion: Inversion<'_>) -> Option<Option<u32>> {
+    let place = u32::try_from(place).ok()?;
+    let at = inversion
+        .bound
+        .binary_search_by_key(&place, |&(place, _)| place)
+        .ok()?;
+    inversion.bound[at]
+        .1
+        .identical(value)
+        .then_some((place < inversion.binders).then_some(place))
+}
+
 fn binder_of(level: u32, inversion: Inversion<'_>, inner: u32) -> Option<u32> {
     match level.checked_sub(inversion.around) {
         Some(inside) => (inside < inner).then_some(inversion.binders + inside),
