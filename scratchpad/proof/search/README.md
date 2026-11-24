@@ -492,7 +492,12 @@ class: kept, `List(next(3))`. `./wide copies` draws programs of the
 family the quick check holds 24 of (`SEED`, `DRAWS`): producers tell
 three holes values among `4`, `next(3)`, `Nat` and `List` and `Pair` of
 them, and a copier tells a fourth hole every value of one of them, or
-`List` of it, beside them or in an attempt.
+`Wrapped` of it, a head no producer tells, beside them or in an
+attempt. A copier that tells `List` of each value, where a producer
+tells `List` too, may tell a value that the class it reads holds a part
+of: where that class is one that will fail, the copies grow it without
+end in the orders that put off the equation that fails it, as any rule
+that tells larger values does.
 
 The values a hole's class holds: at the end of every order, each hole
 Root holds and the values the equations posted there hold equal to the

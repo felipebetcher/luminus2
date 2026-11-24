@@ -2063,10 +2063,14 @@ let random_totals st =
    `Each`): producers tell holes values among 4, next(3) (which is 4), Nat
    and List and Pair of them, so a class holds values that are not one
    term; a copier reads every value of one of their holes and tells a
-   fourth, which no producer names, the value or List of it, beside the
-   producers or in an attempt; the block reads a hole settled. A copier
-   that tells a hole of the class it reads a larger value grows the class
-   for ever in some orders, as any rule that tells larger values does. *)
+   fourth, which no producer names, the value or Wrapped of it, a head
+   no producer tells, beside the producers or in an attempt; the block
+   reads a hole settled. A copier that tells a larger value that a class
+   it reads holds a part of (List of a value, where a producer tells
+   List) grows that class without end in some orders, before the
+   conflict that ends it is met, as any rule that tells larger values
+   does. *)
+let wrapped = 12
 let random_copies st =
   let n = 3 in
   let rec spec depth = match Random.State.int st (if depth = 0 then 4 else 6) with
@@ -2083,13 +2087,13 @@ let random_copies st =
   let from = Random.State.int st n and into = n and wrap = Random.State.bool st
   and inside = Random.State.int st 3 = 0 and target = Random.State.int st (n + 1) in
   let copier = (60, given (n + 1) (fun hs -> each_value (List.nth hs from)
-                                         (fun v -> tell (List.nth hs into) (if wrap then lst v else v) (retn 0)) (retn 0))) in
+                                         (fun v -> tell (List.nth hs into) (if wrap then t wrapped [ v ] else v) (retn 0)) (retn 0))) in
   let answer r = same r (lit 4) (retn 1) (same r (t next [ lit 3 ]) (retn 2) (same r (lit nat) (retn 3) (retn 4))) in
   let body hs = if inside then attempt (check_at 60 0 (retn 0)) (fun _ -> settled_at (List.nth hs target) answer) (fun _ -> retn 99)
                 else settled_at (List.nth hs target) answer in
   let name = Printf.sprintf "%s; every value of %s told %s%s%s; settled %s"
       (String.concat " | " (List.map (fun eqs -> String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ shown x) eqs)) producers))
-      (show_spec (Hole_ from)) (show_spec (Hole_ into)) (if wrap then " as List" else "") (if inside then " in an attempt" else "")
+      (show_spec (Hole_ from)) (show_spec (Hole_ into)) (if wrap then " as Wrapped" else "") (if inside then " in an attempt" else "")
       (show_spec (Hole_ target)) in
   (name, (10, giving (n + 1) (List.map fst rules @ (if inside then [] else [ 60 ])) body) :: copier :: rules)
 
