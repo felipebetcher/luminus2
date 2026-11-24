@@ -7,7 +7,7 @@ still open at the tag `engine-model-contract-6`: who proves which is in
 
 | Layer | Open |
 |---|---|
-| 1, propagation | LAYER1_COUNT |
+| 1, propagation | 37 |
 | 2, the barrier | 5 |
 | 3, trials | 1 |
 | 4, the explanation | 3 |
@@ -35,7 +35,23 @@ whole runs are left to the search, and the assembly to after the Rust.
 
 **The set.** Every one-step statement of `fixpoint/` and `EngineLayer1.v`
 with no proof at the tag:
-LAYER1_LIST
+- reads: `sound_ask`, `grows_ask`, `sound_make_hole`, `grows_make_hole`,
+  `sound_make_decided`, `grows_make_decided`, `sound_post`, `grows_post`,
+  `sound_require`, `sound_at_least`, `rises_at_least`,
+  `sound_final_value`, `rises_final_value`, `sound_bound`,
+  `rises_bound`, and `ends_read_groups` (`fixpoint/Ends.v`), which the
+  `sound_*` of every verb rest on;
+- tell: `sound_tell`, `grows_tell`, `rises_tell`, `sound_ret`,
+  `grows_ret`, `meeting_grows`, `meeting_joins`,
+  `meeting_reads_groups`;
+- heads: `sound_head_of`, `grows_head_of`, `rises_head_of`,
+  `sound_decide`, `grows_decide`, `rises_decide`, `sound_tell_fact`,
+  `grows_tell_fact`, `rises_tell_fact`, `sound_attempt`,
+  `grows_attempt`, `covered_refl`;
+- barrier: `frozen_stays` (`EngineLayer1.v`).
+
+The lemmas the `sound_*` proofs stood on, which revision 6 broke, are in
+the README ("What revision 6 left to re-prove").
 
 What each guards:
 - `sound_*`: what a step reads is the state's items. A failure is a step
@@ -44,7 +60,7 @@ What each guards:
 - `grows_*`, `meeting_grows`, `meeting_joins`: a step of propagation only
   adds. A failure is a propagation step that takes something away, which
   must then become a decision.
-- `rises_*`, `reads_are_thresholds`: a step enabled on less information
+- `rises_*`: a step enabled on less information
   is enabled on more. This is the kind of statement that found the limit.
 - `covered_refl`: every item a state holds is visible to the reads, so
   what is kept is what is read. It found three read defects.
@@ -132,12 +148,12 @@ on 2,688 checks.
   (`blocks_give_their_try`): a block that catches its try's refusal
   answers in the run while the explanation keeps the try's conflict. A
   failure changes which conflicts the explanation keeps (`explained`).
-  It holds on 106 checks.
+  It holds on 107 checks.
 - `sources_commute`: two steps in either order keep alike sources. A
   failure changes what each binding keeps, which is the data layout of
   every binding in the Rust: the place of the run that told it and the
   names of what that run read, never a copy of another's sources. It
-  holds on 62,270 checks, compared by `alike`.
+  holds on 61,705 checks, compared by `alike`.
 
 **What the search covers.** Every named program, run explaining, on
 every end and every pair of steps; P2 to P6 tell and read from places of

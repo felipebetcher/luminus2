@@ -15,10 +15,10 @@ open at the tag, in the order that unlocks the most of the rest.
 
 | Track | Branch | Statements |
 |---|---|---|
-| reads | `explore/necessary-reads` | the open `sound_`, `grows_` and `rises_` of `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Require`, `AtLeast`, `FinalValue`, `Bound`; it owns `chains_nest` and `chains_rise` |
-| tell | `explore/necessary-tell` | those of `Tell` and `Ret`; `meeting_grows`, `meeting_joins` |
+| reads | `explore/necessary-reads` | the open `sound_`, `grows_` and `rises_` of `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Require`, `AtLeast`, `FinalValue`, `Bound`, and `ends_read_groups`; it owns `chains_nest` and `chains_rise` |
+| tell | `explore/necessary-tell` | those of `Tell` and `Ret`; `meeting_grows`, `meeting_joins`, `meeting_reads_groups` |
 | heads | `explore/necessary-heads` | those of `HeadOf`, `Decide`, `TellFact`, `Attempt`; it owns `covered_refl` |
-| barrier | `explore/necessary-barrier` | `barrier_stays` |
+| barrier | `explore/necessary-barrier` | `barrier_stays`, `frozen_stays` |
 | order | `explore/necessary-order` | `alike_steps_alike` |
 | waits | `explore/necessary-waits` | `waits_on_is_enough`, `reads_see_the_closure` |
 | classes | `explore/necessary-classes` | `one_head_parts_one`, `frame_untouched` |
