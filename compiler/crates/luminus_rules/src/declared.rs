@@ -243,14 +243,11 @@ pub enum Shape {
 /// that declares none reads every value as a head of its own, so two
 /// values that are not one conflict.
 pub trait Equation<W: ?Sized>: Action {
-    /// The action `first = second`, two values told of `hole`: the hole
-    /// names where the equation stands, for a fault to be placed.
-    fn equating(
-        hole: crate::values::Cell,
-        first: crate::ValueId,
-        second: crate::ValueId,
-        world: &W,
-    ) -> Self;
+    /// The action `first = second`, the two in the language's order
+    /// (`order`), so the pair met either way is one action. It names no
+    /// hole: the pair met at several holes runs once, and a refusal of it
+    /// stands at the hole the engine met it at that comes first.
+    fn equating(first: crate::ValueId, second: crate::ValueId, world: &W) -> Self;
     /// The value that refers to `hole`, made in the world: a value that
     /// refers to a hole is that hole.
     fn hole(hole: crate::values::Cell, world: &W) -> crate::ValueId;

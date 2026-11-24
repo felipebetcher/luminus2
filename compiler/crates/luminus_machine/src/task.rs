@@ -93,11 +93,7 @@ pub enum Bottom {
     Body(SpaceId),
     /// The equation of two values, asked of the language's rule: a refusal
     /// fails the attempt its space is in (`holes.rs`).
-    Equation {
-        hole: Cell,
-        first: ValueId,
-        second: ValueId,
-    },
+    Equation { first: ValueId, second: ValueId },
 }
 
 /// A bracket the top frame is inside.
@@ -924,11 +920,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.wake_block(self.block_key_of(block));
                 self.keep(space, ().id());
             }
-            Bottom::Equation {
-                hole,
-                first,
-                second,
-            } => self.equation_ended(id, hole, first, second, answer),
+            Bottom::Equation { first, second } => self.equation_ended(id, first, second, answer),
             Bottom::Body(round) => {
                 let place = self.task(id).context.place;
                 self.remove_task(id);

@@ -131,6 +131,14 @@ it is, and says where it replaces a scan of the machine by a structure
   an action), and a
   refusal fails the attempt it is in; a language that declares none
   reads each value as a head of its own, so two values conflict. The
+  equation is of a pair, in the language's order, not of a hole: where
+  two values meet, every value the space's view holds equal to one is
+  equated with every value it holds equal to the other, so a class's
+  equations are all its pairs, the same in every order, and the pair met
+  at several holes, or either way, runs once. The machine keeps the holes
+  each pair was met at, and a refusal of it is logged at the one the
+  language's order puts first, with what its maker said of it
+  (`Failure::Unequal`, `Met::Unequal`). The
   task works for the block whose work the space is, so it reads that
   block's facts as every task in the space does. What a
   space binds of holes made outside it that the view around leaves
