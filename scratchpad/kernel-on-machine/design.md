@@ -2571,33 +2571,71 @@ search catch it.
         rest of the run again. A head that is a variable or a stuck
         elimination is imitated the same way; one that cannot be written
         with new holes for its parts (a `match`, a closure read folded)
-        waits, as a form not written does now. Not built: it is the
-        unifier's, and wants the measure of what it moves.
+        waits, as a form not written does now.
+      - *What imitation rests on.* In the library the unifier goes on
+        through a told hole about 390,000 times, read by read: to a
+        variable with eliminations about 175,000, a stuck call 83,000, a
+        rigid application with arguments 60,000, a head with no part
+        (a variable, a call or a rigid value with nothing applied) 78,000,
+        and sorts, function types, tuple types and numbers the rest. A
+        head with no part is the whole value, the same in every order, so
+        it needs no new hole. Every other is read by many runs of `Unify`:
+        an imitation each run makes for itself fills the hole with a value
+        of its own, new holes and all, so the class grows by one value for
+        each run that goes through it, as it grew by one for each copy of
+        `every_value`. The imitation of a hole is one, whoever makes it,
+        only where its parts are named by what their maker says they are:
+        part `i` of the hole `h` at its head, the same hole in every run
+        (Machine.v `hole_of`). It waits on that naming.
     - **`identical` and `==` on a value not read through.**
       `Identity` is given to every `Eq + Hash`, and `#[derive(Identity)]`
       writes `PartialEq`, so `Sides`, `Expected`, `Node` and `TypedNode`
       have `==`; `Infer` and `Check` join their answers by handle. A "no"
       changes the outcome in `equality.rs` (a cast written),
       `properties/mod.rs`, `properties/stated.rs`, `world.rs`
-      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.* *Type:* a
-      value has no identity; a value read at its weak head (made by
-      `weak_head` or `settled_value`) has it, and the derive writes no
-      `==`.
+      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.*
     - **A node of a value not read through.** `Store::node` is public,
       with about 256 uses, and `Head::Hole` is matched in about 26: a
-      branch on a hole sees whether it was read yet. *Verdict.* *Type:*
-      `node` only on a value read at its weak head.
-    - **A fact read whole read with no `Acting`.** The settled read and
-      the read of a hole as it is take `Acting`; `final_value` of a fact
-      read whole, a total too, does not, since a `FactRef` does not say
-      whether its fact is told or read whole. *Type:* a reference to a
-      fact typed by its law.
+      branch on a hole sees whether it was read yet. *Verdict.* A reader
+      that asks for a weak head says so only in its words:
+      `Reader::number_type` reads "a type at its weak head", and the rule
+      of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *The type of these two.* A value read at its weak head is not
+      enough to have identity or a node read whole: its head is the same
+      in every order, but its arguments are parts of the term evaluated,
+      and where a hole was read through, that term is the lead's, the
+      value told first. Two values of one class have one weak head and
+      need not have one form, so two weak heads read through a hole may
+      differ as they stand and be one. What is the same in every order is
+      the head alone: which global, constructor, variable, sort, and how
+      many arguments. The type: a weak head gives its head kind, which a
+      rule may compare and branch on, and its arguments as values, which
+      have no identity and are compared by conversion; a value outside
+      the store has no identity and no node; the memos keep identity for
+      their keys, through a key only a map compares, since a memo may
+      save work and never change an answer. The derive then writes
+      `Identity` alone, and the stores (`Interned`, `Filled`, `Map`) key
+      by it, not by `Eq + Hash`: in the checker alone that is 126 places
+      that do not compile, first the stores, which the old kernel shares
+      (its types keep `Eq + Hash`, which gives them identity). Not built.
+    - **A fact read whole read with no `Acting`.** Built. How a fact is
+      read is in its type (`Fact::Read`: `ReadAsTold`, or `ReadWhole`),
+      and `Join` and `Union` each require theirs, so a fact is listed one
+      way. `owned` names a block's fact typed by its kind (`BlockFact<F>`):
+      `final_value` reads one read as it is told, `whole_value` one read
+      whole, with what acts, `at_least` either. A block's try is handed
+      what acts there, and the three whole reads of the rules (the levels
+      in the checker's try and the core's, the actions told in the
+      core's) take it. A guard reads a fact as it is told.
     - **The bound follows the memory.** A run's fuel counts the calls it
       begins (`runs.rs`, `FUEL` in `driving.rs`), and the checker's memos
       (`evaluations`, `heads` in `evaluate.rs`, `Filled::get`) skip calls
       another rule paid for. Near the bound a run is `Spent` in one order
       and passes in another; `layout.rs` and `number_values.rs` turn
-      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* *Type:* a
+      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* The count
+      of calls moves the bound with how a rule is cut, too: `call_opened`
+      written as two waiting calls ran `length([0; 100000])` out of fuel.
+      *Type:* the fuel counts the work done, not the calls begun; a
       memo's entry keeps the cost of what it stands for, and a hit spends
       it; `Filled` shows no reader whether it was filled.
     - **A value forged from a word.** `ValueId(word)` is public, `u64::of`
@@ -2999,6 +3037,24 @@ hole that write a proof term, not a certificate.
   its value the binder after the scope. A mention of the hole's type hole
   under another renaming is no node the hole questions read (a type hole
   of a hole left out has no node to place a sort at).
+- **What is left of the 85** (31, at 9c88fa47): the default branch's
+  exclusions (6, `forms/matches.rs` above); a value its own part
+  (`Conflict::Cycle`, 3); a `match` stuck on a value that is no variable,
+  taken over by a new one (3); the rules of computation in force
+  (`rules.on`, 4); numbers split only after the bounds of each atom and a
+  `type` with indices (4); a contradiction at a judgment (2); `depth`
+  facts of a function hypothesis (2); `NoSize` (2); an argument whose
+  type a later one reads (cast positions, 1); and 4 not read yet.
+- **Found: a contradiction at a goal of a judgment costs where it is
+  asked of every such goal.** Running the closure at a judgment's goal
+  and the arithmetic at `Empty` decides `at_judgment` and
+  `constructors_at_judgment`, but the closure then reads `IsChain(c)`'s
+  values through a record that holds itself (`tests/elaboration/eta.lus`,
+  `of_chain`, refused as stopped), and three goals of `library/bytes.lus`
+  and `logical.lus` pass the bound of steps. The closure must not open a
+  value of a record that reaches itself by its fields, as the row of
+  `Equal` does not (`equality.rs`); and what each search costs at a goal
+  it does not decide wants measuring before it is asked of every goal.
 - **A constructor of no argument is a head**, not a leaf, so the closure
   reads `.Red` and `.Green` as disjoint.
 - **Found: the checker's weak head of `power_of_two(64 + x)` does not end
@@ -3018,6 +3074,14 @@ hole that write a proof term, not a certificate.
   a pure function of the names, so the set read is the same in every
   order; it is read whole once every rule has ended
   (`Filled::entries_once_ended`), as a fact is read whole at the end.
+    - What a view says (`views.rs`): where the arithmetic does not decide
+    a goal, each atom that is the number of a value through the view the
+    table holds at its type's former is stated in its range, and each
+    equation, difference and negated difference in scope of two values
+    of a type with a view of their numbers, each a lemma of the prelude
+    over the view written with its proof (`Hypothesis::Given`), its type
+    read off the lemma's at the values. A view's former is a `type` or a
+    declared former applied (`FixedInteger` is declared).
   - The rules of computation in force are not stated yet (`rules.on`):
     `tests/computation/conditional.lus` and `lists.lus` wait on them.
   - `layout` is not stated yet: read, it refuses a binder with no layout

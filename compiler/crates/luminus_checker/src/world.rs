@@ -362,7 +362,7 @@ impl<'b> World<'b> {
 
     /// The fact of the block's levels, which its rules tell and its try
     /// reads whole: the block's question's.
-    pub(crate) fn levels_fact(&self) -> luminus_rules::Owned {
+    pub(crate) fn levels_fact(&self) -> luminus_rules::BlockFact<crate::table::LevelsTold> {
         use crate::features::block::{ElaborateBlock, levels_told};
         match self.elaborating() {
             true => levels_told(ElaborateBlock(self.order)),

@@ -301,11 +301,11 @@ fn telling(large: bool, _: &Kept) -> Result<u32, Refusal> {
     ask(Size(Piece::Leaf(3))).await
 }
 #[waits]
-fn large_run<'w>(_: Run, world: &'w Kept) -> Result<u32, Refusal> {
+fn large_run<'w>(_: Run, _: luminus_rules::Acting, world: &'w Kept) -> Result<u32, Refusal> {
     telling(true, world).await
 }
 #[waits]
-fn small_run<'w>(_: Run, world: &'w Kept) -> Result<u32, Refusal> {
+fn small_run<'w>(_: Run, _: luminus_rules::Acting, world: &'w Kept) -> Result<u32, Refusal> {
     telling(false, world).await
 }
 

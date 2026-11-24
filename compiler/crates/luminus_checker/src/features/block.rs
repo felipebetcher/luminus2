@@ -23,8 +23,8 @@
 //! from it, or the fault that refuses it, is the block's answer.
 
 use luminus_rules::{
-    Array, Feature, Half, Order, Question, Refusal, Value, ValueId, ask, final_value, indices,
-    owned, region, waits,
+    Acting, Array, Feature, Half, Order, Question, Refusal, Value, ValueId, ask, indices, owned,
+    region, waits, whole_value,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member};
@@ -369,6 +369,7 @@ impl Question for Define {
 #[waits]
 pub(crate) fn admit_block<'w, 'b>(
     question: AdmitBlock,
+    acting: Acting,
     world: &'w World<'b>,
 ) -> Result<Settled, Refusal> {
     if let Err(wrong) = world.rules {
@@ -388,7 +389,7 @@ pub(crate) fn admit_block<'w, 'b>(
     }
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>(), &[]);
     ask(ends).await?;
-    let told: ToldSet = final_value(world.levels_fact()).await;
+    let told: ToldSet = whole_value(acting, world.levels_fact()).await;
     match question.proposes {
         true => settle(world, told).await,
         false => checked(world, told).await,
@@ -582,15 +583,17 @@ impl World<'_> {
 }
 
 /// The fact of `block`'s levels, which its try reads whole.
-pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::Owned {
+pub(crate) fn levels_told<B: Question>(
+    block: B,
+) -> luminus_rules::BlockFact<crate::table::LevelsTold> {
     owned(block, LevelsTold)
 }
 
 /// The table of the block's levels, read whole once its try settles: what
-/// a block's rule reads after its ends.
+/// a block's try reads after its ends, with what acts there.
 #[waits]
-pub fn levels_settled<'w, 'b>(world: &'w World<'b>) -> Result<Settled, Refusal> {
-    let told: ToldSet = final_value(world.levels_fact()).await;
+pub fn levels_settled<'w, 'b>(acting: Acting, world: &'w World<'b>) -> Result<Settled, Refusal> {
+    let told: ToldSet = whole_value(acting, world.levels_fact()).await;
     settle(world, told).await
 }
 
