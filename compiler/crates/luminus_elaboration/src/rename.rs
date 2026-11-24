@@ -588,12 +588,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.folded {
             return Ok(written);
         }
+        // Only what is rigid is said once the head is unfolded: what an
+        // unfolding drops is no conflict and no prune. A value that waits
+        // on a hole waits, as it stands, and is written as it stands once
+        // the hole is told, as the source wrote it (Agda unfolds a `Def`
+        // only where a rigid occurrence fails, `MetaVars/Occurs.hs`).
         if !matches!(
             written,
-            Err(Unrenamed::Escapes
-                | Unrenamed::Occurs
-                | Unrenamed::Waits(_)
-                | Unrenamed::Pruned(_))
+            Err(Unrenamed::Escapes | Unrenamed::Occurs | Unrenamed::Pruned(_))
         ) {
             return Ok(written);
         }
@@ -604,17 +606,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 ..self
             };
             let again = unfolding.renamed(opened, inversion, inner).await?;
-            // An unfolding the store cannot write says no more than the
-            // value as it stands: a pair that waits on a hole of it still
-            // waits, and the hole once told may let it be written; a call
-            // whose unfolding is stuck where no hole blocks it, on a
-            // variable, is rigid (Agda, `hasBadRigid`, a neutral `Def`), so
-            // a prune met in it stands.
-            if let (
-                Err(Unrenamed::Waits(_) | Unrenamed::Pruned(_)),
-                Err(Unrenamed::Unwritable(_)),
-            ) = (written, again)
-            {
+            // A call whose unfolding is stuck where no hole blocks it, on a
+            // variable, is rigid (Agda, `hasBadRigid`, a neutral `Def`): a
+            // prune met in it stands, though the unfolding cannot be
+            // written.
+            if let (Err(Unrenamed::Pruned(_)), Err(Unrenamed::Unwritable(_))) = (written, again) {
                 return Ok(written);
             }
             return Ok(again);
