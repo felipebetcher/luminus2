@@ -3404,6 +3404,28 @@ the run.
     `tests/elaboration/forward_typed.lus`) are of the frame.
   - The warnings LUS2053 and LUS2057: the core reports none yet.
 
+### What unification leaves open
+
+A binder left out or a `_` that no step of the core tells is counted
+apart as "a binder left out that unification leaves open" or "a `_`
+that unification leaves open". At `one-store` 9c88fa47 these were 322
+and 110 definitions, 370 of them standing today. Each was sorted by
+what solves the hole today (a log of the phase that solved each unknown
+in today's elaborator) and by what the core's pairs did with it (a log
+of each `Unify` step). The causes, the largest first:
+
+1. **Two calls of an `external` former waited on their holes** (92 of
+   the 370: `FixedInteger`, `Float`, `Pointer`, `At`). `Fixed(?s)`
+   against `Fixed(s)` went to the shortcut that compares two calls of
+   one definition as written, which tests where a side mentions a hole
+   and waits until the hole is told; nothing else told `?s`. A declared
+   former is injective (`language/theory.md`, Declared formers), and the
+   comparison of heads takes two calls apart by their arguments, giving
+   each pair met at a hole to `Unify`. The shortcut is now taken only for
+   a call that would open, of a `Definition` (`convert.rs`,
+   `written_same`). The library: 391 counted apart to 283, 101 of them
+   now the same, none worse, no difference between orders.
+
 ## The order of the work
 
 Each step is judged by the blocks it lets the checker read, against the

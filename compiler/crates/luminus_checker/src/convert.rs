@@ -543,6 +543,17 @@ impl<'w, 'b> Comparing<'w, 'b> {
         if left_global != right_global {
             return Ok(None);
         }
+        // A call that never opens, of an `external`, is compared by its
+        // arguments where heads are compared, which gives a pair met at a
+        // hole to `Unify`: a declared former is injective
+        // (`language/theory.md`, Declared formers). The shortcut is for a
+        // call that would open, and would wait on such a hole.
+        if !matches!(
+            self.reader.declaration_whole(left_global).await?,
+            Some((Declaration::Definition { .. }, _))
+        ) {
+            return Ok(None);
+        }
         // The shortcut never decides a hole (`holes.rs`): where a side
         // mentions one, it tests, reading each hole it meets once told.
         let world = self.reader.world;
