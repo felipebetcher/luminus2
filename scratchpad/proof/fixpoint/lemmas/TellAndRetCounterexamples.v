@@ -1,10 +1,13 @@
-(* Three statements of `Tell` and `Ret` are false as stated, for every
+(* Four statements of `Tell` and `Ret` are false as stated, for every
    language that keeps its laws, on well-formed states.
    - `rises_tell`: a tell walks its value for the holes it names, and
      waits where the walk is cut short; the walk's limit grows with the
      equations of the view. More information may hold the same classes by
      fewer equations, so a value the less information walks whole, the
      more cuts short, and the tell waits there.
+   - `grows_tell`: as `ends_grow` (FoundationsCounterexamples.v), a layer
+     that keeps an older entry of a fact below its first holds an item
+     `held` does not read; a tell in an equation's run changes no group.
    - `sound_ret`, `grows_ret`: a return whose top frame is a block's,
      above another frame, is a task's step (`step_task` waits only on a
      block's frame alone) that keeps the block's group (`keep`). Keeping
@@ -13,7 +16,7 @@
      task moved by the one it was. *)
 From Stdlib Require Import List PeanoNat.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.Ret fixpoint.Tell
-  fixpoint.lemmas.Assembly EngineLayer1.
+  fixpoint.lemmas.Assembly fixpoint.lemmas.FoundationsCounterexamples EngineLayer1.
 Import ListNotations.
 
 Section Counterexamples.
@@ -77,6 +80,29 @@ Proof.
     + now exists x, (deep 100), (Ret (Ok (Value 0))).
     + revert Hs''. unfold step_task. cbn -[holes_in equate deep]. rewrite Hdeep. discriminate.
   - revert Hs. unfold step_task. cbn -[holes_in equate deep]. rewrite Hdeep. discriminate.
+Qed.
+
+(* ------------------------------------------------------------ grows_tell *)
+
+(* A tell of an equation's run, in Root, which holds [latest] of a fact
+   above [older]. *)
+Definition kept_tell : task :=
+  Task (Tell x (Value 0) (Ret (Ok (Value 0)))) [EquationOf (Value 0) (Value 1) None []] [] [] [0] (Block 0) (Own (Block 0)) [].
+Definition falling_tell (latest older : value) : state :=
+  State [kept_tell] [falling_root latest older] [] [] [] [] [] None Running.
+
+Theorem grows_tell_fails : laws L -> ~ grows_tell L.
+Proof.
+  intros Hl H. destruct (one_falls L Hl) as (a & b & N).
+  set (t' := Task (Ret (Ok (Value 0))) [EquationOf (Value 0) (Value 1) None [(of_hole L x, Value 0)]] [] [] [0]
+                  (Block 0) (Own (Block 0)) []).
+  assert (Hc : covered L (step_ends L (replace (falling_tell a b) 0 [t'])) (IFact [] fact_zero (Told b []))).
+  { apply (H (falling_tell a b) 0 kept_tell); try reflexivity; try assumption.
+    - now exists x, (Value 0), (Ret (Ok (Value 0))).
+    - cbn; tauto.
+    - discriminate. }
+  destruct Hc as [[g [Hg Hf]]|[w [Hw J]]]; [injection Hg as <-; discriminate Hf|].
+  cbn in Hw; injection Hw as <-. exact (N J).
 Qed.
 
 (* ------------------------------------------------------------ sound_ret, grows_ret *)
