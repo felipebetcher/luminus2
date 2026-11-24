@@ -679,7 +679,7 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (50, fun args -> check 60 args (retn 0));
     (51, fixed (retn 0));
     (60, on (fun a _ _ -> head a ret))], Answers 0;
-  "FU2. a try makes ?a, ?x, ?h; a frame inside posts 60 and opens a frame that tells ?a = List(?x) and posts choice 50, whose trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?a = List(Nat) in the outer frame",
+  "FU2. a try makes ?a, ?x, ?h; a frame inside posts 60 and opens a frame that tells ?a = List(?x) and posts choice 50, whose trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?a = List(Nat) in the outer frame, which the trial's frame takes in, each layer by its nesting",
   [ (10, fixed (try_ (giving 3 [] (fun hs -> let a = List.nth hs 0 and x = List.nth hs 1 in
        attempt (check 60 hs (attempt (tell a (lst x) (check 50 hs (retn 0))) ret (fun _ -> retn 1))) ret (fun _ -> retn 2)))));
     (50, on (fun _ _ h -> head h ret));
@@ -786,6 +786,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (20, fixed (at_least 0 (atom 2) (tell_fact 1 (atom 9) (retn 0)))); (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 9;
   "F11. an attempt inside the try tells fact 5 = 1, which the try never holds: stuck, refused, 0",
   [ (10, fixed (try_ (attempt (tell_fact 5 (atom 1) (retn 0)) (fun _ -> retn 1) (fun _ -> retn 0))))], Answers 0;
+  "F12. a rule tells fact 0 = 2 beside an attempt and a rule that each tell ?a = 1, in either order, so that two states alike hold the tell in different layers: 0",
+  [ (10, fixed (try_ (giving 1 [ 20; 21 ] (fun hs -> attempt (tell (List.hd hs) (atom 1) (retn 0)) ret (fun _ -> retn 8)))));
+    (20, on (fun a _ _ -> tell a (atom 1) (retn 0)));
+    (21, fixed (tell_fact 0 (atom 2) (retn 0)))], Answers 0;
   (* Sources: a run has a place where it is an action's, so these tell
      from actions, each at a place of its own. *)
   "P2. actions at two places tell fact 0 = 2; a third reads it at least 2 and tells fact 1 = 9: 9",
@@ -1453,7 +1457,7 @@ let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match
    trial is open. *)
 let frame_untouched = tally "frame_untouched"
 let frame_outside s c n =
-  (List.sort compare (List.map (fun h -> ms { h with up = [] }) (List.filter (fun h -> within s h.gid c && not (within s h.gid n)) s.groups)),
+  (List.sort compare (List.map (fun h -> ms h) (List.filter (fun h -> within s h.gid c && not (within s h.gid n)) s.groups)),
    List.sort compare (List.map task_key (List.filter (fun t -> within s t.group_of c && not (within s t.group_of n)) s.tasks)),
    List.sort compare (List.filter (fun (c', _) -> within s c' c && not (within s c' n)) s.choices))
 let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group with Trial _ -> true | _ -> false) | None -> false
@@ -1656,11 +1660,20 @@ let checks_of_a_state s next =
             let n = h.gid in
             let c = up_of s n in
             let before = frame_outside s c n in
+            (* the trial's own steps: of a task inside it, or a decision of
+               a group inside it (`trials_step`, necessary/Trials.v) *)
+            let inside g = within s g n in
+            let own =
+              if s.faulted <> None || fault_now language s <> None then [] else
+              List.filter_map (fun (i, t) -> if inside t.group_of then Option.map (step_ends language) (step_task language s i t) else None)
+                (List.mapi (fun i t -> (i, t)) s.tasks)
+              @ List.filter_map (fun k -> if inside k.gid then Option.map (step_ends language) (group_decision language s k.gid) else None)
+                  s.groups in
             List.iter (fun s2 ->
                 if s2.faulted = None && is_trial s2 n then
                   note frame_untouched (frame_outside s2 c n = before) (fun () ->
                       Printf.printf "  trial %s, in:\n" (ints n); show_state s; Printf.printf "  then:\n"; show_state s2))
-              next
+              own
         | _ -> ()) s.groups
   end
 let () = checks_of_a_state_hook := checks_of_a_state

@@ -50,10 +50,12 @@ by its last digit it rises over the atoms 0 to 9 by the greatest, final
 at 9 (0 to 4), is told once (5 to 7), or is read whole, a set joined by
 the greatest from 0 (8, 9). A block's rule that opens its try as its
 first step answers what the try comes to (`try_`). The programs:
-- F1 to F11: a block's facts told, read at least a value, read final,
+- F1 to F12: a block's facts told, read at least a value, read final,
   read whole and frozen (F7 faults `FedBack`), told twice and three
   times once (a conflict), asked from an attempt inside the try, told of
-  another block (a conflict);
+  another block (a conflict), told beside two tells of one hole in
+  either order, so that two states alike hold the hole's tell in
+  different layers (F12);
 - X1 to X10: two blocks and three. A block reads another's fact once it
   has left; a block's holes and posts end with it, so X1, X6 and X10
   answer `next(3)` whatever another block tells, X4 runs its action in
@@ -218,9 +220,7 @@ in common.
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
 state is well formed: 66,900 states, and 47,749 pairs of steps checked to
-meet again. Every statement of the set holds on everything it runs on
-but `frame_untouched` and `alike_steps_alike`, which FU2 breaks
-(`../fixpoint/findings/frame_untouched-explanation.md`).
+meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
 (`../fixpoint/findings/alike_steps_alike-kept-marks.md`), and on E2 at

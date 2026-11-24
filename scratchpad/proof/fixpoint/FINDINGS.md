@@ -199,3 +199,12 @@ A revision removes the entries it resolves.
     it would write, tells, holes made and heads read, until it accepts
     (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
     matches its step by a run of the other state.
+26. **A meeting's shares followed the list of groups** (FU2). A tell
+    meets the class in each group inside it that holds more of it, and a
+    group inside saw what a group around it took only where the list
+    named that group first, so which layer kept a copy followed the
+    order the groups were listed in. The meeting walks the groups
+    inside a tell outside-in (`outside_in`). What is told around an open
+    trial's frame reaches the frame as it reaches any group: the frame
+    takes it in, and keeps it whether or not the trial is kept.
+    `frame_untouched` reads the trial's own steps (`trials_step`).
