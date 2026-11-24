@@ -2,7 +2,7 @@
    every step (proved here), and soundness, completeness and the frontier
    give the end of propagation (stated, each for a session). *)
 From Stdlib Require Import List Relations.
-From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Assembly
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.Assembly
   fixpoint.Ret fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.HeadOf fixpoint.Bound
   fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt
   fixpoint.AtBarrier.
@@ -101,7 +101,7 @@ Proof.
     - split; [exact Hm|]. split; [exact Hw|]. intros i Hi. now apply from_start.
     - destruct (propagation_step_task L y z Hyz) as (_ & i & t & s1 & Hn & Hs & ->).
       split; [now rewrite mode_step_ends, (mode_step_task L _ _ _ _ Hs)|].
-      split; [exact (Hsteps y _ Hl Hwy (propagation_is_step _ _ Hyz))|].
+      split; [exact (Hsteps y _ Hl Hmy Hwy (propagation_is_step _ _ Hyz))|].
       intros j Hj.
       destruct (Hloc y i t s1 Hl Hmy Hwy Hn I Hs) as (s'' & Hs'' & Hin).
       destruct (Hin j Hj) as [Hy|Hy]; [now apply IH|].
@@ -119,25 +119,6 @@ Definition start_kept_from_grows : Prop :=
    state at rest is closed under every step. *)
 Definition completeness_from_closed : Prop :=
   forall s0, closed L s0 (fun _ => True) -> start_kept L s0 -> completeness L s0.
-(* Proved where it can be decided whether a task is in a list: a task the
-   start holds is either still held at rest, or a point the run passed.
-   A task holds its continuation, a function, so no equality decides it;
-   the premise is the excluded middle for that one question. *)
-Theorem completeness_from_closed_deciding_tasks :
-  (forall (t : task) (l : list task), In t l \/ ~ In t l) -> completeness_from_closed.
-Proof.
-  intros Hdec s0 Hcl Hkept H s Hl Hm Hw Hreach Hp Hr Hf i Hi.
-  induction Hi as [i Hi|Is t s' i HI IH Ht Hwi Hs Hin].
-  - destruct i;
-      try (left; apply (Hkept H s Hl Hm Hw Hp (proj1 Hf) _ Hi); intros t' E; discriminate).
-    destruct (Hdec t (tasks s)) as [Hin|Hout].
-    + left; right; cbn beta iota. unfold holds_task. destruct (joined_by t) as [[a b]|] eqn:J.
-      * right. exists t, a, b. split; [exact Hin|]. split; [exact J|]. split; [reflexivity|].
-        now rewrite !same_class_same.
-      * exists t. split; [exact Hin|]. repeat split; intros x Hx; exact Hx.
-    + right; right. exists s0. split; [now left|]. split; [now apply task_in_items|exact Hout].
-  - exact (Hcl H s Is t s' Hl Hm Hw Hreach Hp Hr Hf HI IH Ht Logic.I Hwi Hs i Hin).
-Qed.
 
 (* The frontier: a task at rest has no step on what the state holds, so,
    steps rising with information, none on what is derivable. *)

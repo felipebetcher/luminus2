@@ -111,18 +111,6 @@ Proof.
      |rewrite (H3 _ _ S2), value_eqb_refl; reflexivity]).
 Qed.
 
-(* Where decisions agree, a view reads the decision any of its by-rule
-   equalities names. *)
-Lemma decision_read s g x e v : decisions_agree s -> failed_at s g = false -> In e (store_at s g) ->
-  by_rule e = true -> is_side L x e = Some v -> decision_of L s g x = Some v.
-Proof.
-  intros Ag F He Hb Hs. unfold decision_of.
-  destruct (find _ (store_at s g)) as [e'|] eqn:Fd.
-  - apply find_some in Fd as [He' P]. apply andb_prop in P as [Hb' P].
-    destruct (is_side L x e') as [v'|] eqn:Hs'; [|discriminate].
-    now rewrite (Ag g x e' e v' v F He' He Hb' Hb Hs' Hs).
-  - apply find_none with (x := e) in Fd; [|exact He]. rewrite Hb, Hs in Fd. discriminate.
-Qed.
 
 Lemma task_alike_refl t : task_alike t t.
 Proof. repeat split; apply incl_refl. Qed.
@@ -157,32 +145,4 @@ Proof.
   intros H. pieces H. apply in_map_iff in H as (e' & E & Hy). injection E as E1 E2. subst. eauto.
 Qed.
 
-(* ------------------------------------------------------------ reflexive *)
-
-Theorem covered_refl_given s j : laws L -> wf L s -> decisions_agree s -> entries_below_first s ->
-  In j (items_of s) -> covered L s j.
-Proof.
-  intros Hl Hw Ag Eb Hj.
-  pose proof (wf_groups_apart L s Hw) as Ap.
-  destruct j as [g up k a|t|t|w|c|b r|g f v|g e|g x|g [a|a b]|g o e|g x v|g x|g x|g x|e|c];
-    try (right; exact Hj); try (right; exact I).
-  - (* a task *)
-    right. apply holds_own_task, task_in_items, Hj.
-  - (* a fact: below the first entry of its layer, below what the view joins *)
-    destruct (fact_item s g f v Hj) as (h & Hh & <- & Hf).
-    destruct (Eb h f v Hh Hf) as (w0 & A & J0).
-    assert (A' : assoc fact_eqb (layer_facts s (gid h)) f = Some w0)
-      by (unfold layer_facts; now rewrite (find_group_named s h Ap Hh)).
-    destruct (held_above_first s (gid h) f w0 Hl A') as (w & Hw' & J).
-    right. exists w. split; [exact Hw'|]. exact (below_climbs L f _ _ _ Hl J0 J).
-  - (* an equality: in its view's closure, or the decision it reads *)
-    destruct (equality_item s g e Hj) as (h & Hh & <- & He).
-    assert (Hs : In e (store_at s (gid h))) by exact (store_has_layer s h (find_group_named s h Ap Hh) e He).
-    destruct (failed_at s (gid h)) eqn:F; [left; exists (gid h); split; [reflexivity|exact F]|right].
-    cbn beta iota. destruct (by_rule e) eqn:B.
-    + destruct (decided_side L e) as [[x v]|] eqn:D; [|exact I].
-      exact (decision_read s (gid h) x e v Ag F Hs B (decided_is_side e x v Hl D)).
-    + unfold same_class, class_of. apply existsb_exists. exists (other e).
-      split; [apply in_class_in, Hs|apply value_eqb_refl].
-Qed.
 End Covering.
