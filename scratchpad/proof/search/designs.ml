@@ -389,7 +389,7 @@ module M = struct
                                        | Some (Ok v) -> Decided v | Some (Refused _) -> Decided (-1) | None -> Undecided)) blocks;
       owned = owned_only (match List.find_opt (fun g -> g.gid = []) m.groups with Some g -> g.layer | None -> []);
       report = List.map (fun b -> (b, List.find_map (fun (k, w) -> if k <> block_key b then None else match w with
-                                                       | Clash (f, v) -> Some (f, v) | Unmet (q, a) -> Some (q, a) | Unequal (a, b) -> Some (a, b) | Cycle (x, v) -> Some (x, v)
+                                                       | Clash (f, v) -> Some (f, v) | Unmet (q, a) -> Some (q, a) | Unequal (a, b) -> Some (a, b) | Cycle (x, v) -> Some (x, v) | Untaken (h, v) -> Some (h, v)
                                                        | Gave _ | Waited _ | FedBack _ -> None)
                                        (List.rev m.said))) blocks;
       steps = m.steps; waits = 0 }

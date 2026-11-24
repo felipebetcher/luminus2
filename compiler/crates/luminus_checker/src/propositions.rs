@@ -41,7 +41,7 @@ impl<'w> Reader<'w, '_> {
 
     /// The declared type of a member, read under `instance`.
     #[waits]
-    pub(crate) fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
+    pub fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
         let (declaration, source) = self.declaration(global).await?.ok_or(Wrong::Undeclared)?;
         self.evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await

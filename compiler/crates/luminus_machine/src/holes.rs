@@ -290,6 +290,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.space_mut(space).layer.set(fact, value);
         self.holders.entry(fact).or_default().push(space);
         self.note_settled_written();
+        self.note_bound(hole);
         let closed = self.cycles_closed(space, hole, value);
         self.cycles.extend(closed);
         if unbound_around && !self.made_inside(space, fact) {
@@ -442,6 +443,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.equated_by.entry(second).or_default().push(key);
         }
         self.note_settled_written();
+        self.note_equated(first, second);
         self.space_mut(space)
             .layer
             .set(posted, luminus_rules::Value::id(()));

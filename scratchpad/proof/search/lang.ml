@@ -25,6 +25,7 @@ type question_e =
   | QAnyFilled of value list            (* whether any of the holes is filled (Machine.v, `AnyFilled`) *)
   | QSettled of value                   (* the value a hole is settled at (Machine.v, `Settled`) *)
   | QAsItIs of value                    (* what a hole leads to now, or that it is open (Machine.v, `AsItIs`) *)
+  | QEach of value                      (* every value of a hole's class, each taken up as it joins (Machine.v, `Each`) *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -56,14 +57,15 @@ let block_key i = key_of (block_kind i) []
    every code of a later stage, as only an action has one (1, 4, 30 and
    50 to 59, `declare` in wide.ml); 70 reads whether any of the holes it
    names is filled; 71 the value a hole is settled at; 72 what a hole
-   leads to now, or that it is open. *)
+   leads to now, or that it is open; 73 every value of a hole's class. *)
 let any_filled = 70
 let settled = 71
 let as_it_is = 72
+let each = 73
 let role_of k =
   if (k >= 50 && k < 70) || k = 1 || k = 4 || k = 30 then Action
   else if k = any_filled then AnyFilled else if k = settled then Settled
-  else if k = as_it_is then AsItIs else Question
+  else if k = as_it_is then AsItIs else if k = each then Each else Question
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
@@ -157,6 +159,9 @@ let run_text r =
   match Codes.of_nat r with
   | (0, x) -> let (key, answer) = Codes.of_nat x in let (q, view) = Codes.of_nat key in
       Printf.sprintf "(p 0 (p (p %d %s) %s))" q (path_text binding_text view) (value_text answer)
+  (* a read of every value of a hole's class taken up at a value: the
+     read, named by its place, then the value *)
+  | (2, x) -> let (h, v) = Codes.of_nat x in Printf.sprintf "(p 2 (p %s %s))" (value_text h) (value_text v)
   | (_, x) -> let (a, b) = Codes.of_nat x in let a = value_text a and b = value_text b in
       Printf.sprintf "(p 1 (p %s %s))" (min a b) (max a b)
 (* The place of the run of an action or an equation (Machine.v, `run_at`):
@@ -193,6 +198,7 @@ let question env = function
   | QAnyFilled xs -> Ruled (any_filled, List.map (value env) xs)
   | QSettled x -> Ruled (settled, [ value env x ])
   | QAsItIs x -> Ruled (as_it_is, [ value env x ])
+  | QEach x -> Ruled (each, [ value env x ])
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -241,6 +247,7 @@ let pq = function
   | QAnyFilled xs -> Printf.sprintf "AnyFilled [%s]" (String.concat ", " (List.map pv xs))
   | QSettled x -> "Settled " ^ pv x
   | QAsItIs x -> "AsItIs " ^ pv x
+  | QEach x -> "Each " ^ pv x
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"

@@ -116,6 +116,30 @@
      rigid argument). The search runs such a rule, which ends alike in
      every order, and one that tells what it read, which does not (the
      holes' programs R1 to R4).
+   - A code the language reads as `Each` is a read of every value of a
+     hole's class: the values the equations on the reader's line hold
+     equal to the one the hole leads to (`class_values`), past and future,
+     as LVish's handlers are run for every event at or below the state
+     (Kuper et al., POPL 2014, §3.1). It is posted, as an action is
+     (`Handles`), named by the read's place, and the reader goes on past
+     it. As every step ends, each such read a group's view holds is taken
+     up at each value of the class in that view (`taken_up`): its
+     continuation, given the value, runs as a run of its own (`Took`),
+     posted in the outermost group whose view holds the read and the
+     value, so it runs once there and in each group inside, as an action
+     does. Its refusal is a conflict. Which value joins first follows the
+     order, and so would a run taken up only for the first or the latest
+     (Example 5 there); one taken up for each tells, for all of them
+     together, the same in every order, where what it tells for each is
+     entailed by the value it is given (the holes' programs V1 to V4).
+     The read steps once the class holds a value, as a final read of
+     the hole waits for its head: what it takes up is its group's work,
+     so the group is neither stable nor kept before then. After that it
+     waits on nothing: a read made in a group kept goes with its layer to
+     the group around, and a value that joins there is taken up there
+     (the holes' program V5). A read that tells a hole of the class it reads a
+     larger value grows the class without end in some orders, as any
+     rule that tells larger values does; the bound refuses it.
    - A check is a task of its own, beside the rule that made it. A check
      of a later stage is an item, chosen later by the barrier around the
      group it was made in.
@@ -301,6 +325,9 @@ Inductive frame :=
   | CheckOf (q a : nat)
   (* where the task that takes the equation [a = b] apart ends *)
   | EquateOf (a b : nat)
+  (* where the read [h] of every value of a hole's class, taken up at
+     value [v], ends *)
+  | TookOf (h v : nat)
   | BlockOf (b : nat).
 
 Record task := Task {
@@ -324,12 +351,16 @@ Inductive gkind := Root | Block (q : nat) | Try (block : nat) | Frame | Trial (w
 
 (* What is posted in a group: an action, by the key of its question on
    its view and the answer its check requires, or the equation of two values the machine posts where they
-   meet at a hole. *)
-Inductive act := Acted (key a : nat) | Equated (a b : nat).
+   meet at a hole; a read of every value of hole [x]'s class, named [h],
+   with the task that made it, whose continuation each value takes up;
+   and that read taken up at value [v]. *)
+Inductive act := Acted (key a : nat) | Equated (a b : nat) | Handles (h x : nat) (reader : task) | Took (h v : nat).
 Definition act_eqb (x y : act) : bool :=
   match x, y with
   | Acted k a, Acted k' a' => Nat.eqb k k' && Nat.eqb a a'
   | Equated a b, Equated a' b' => Nat.eqb a a' && Nat.eqb b b'
+  | Handles h _ _, Handles h' _ _ => Nat.eqb h h'
+  | Took h v, Took h' v' => Nat.eqb h h' && Nat.eqb v v'
   | _, _ => false
   end.
 
@@ -339,6 +370,8 @@ Definition act_run (x : act) : nat :=
   match x with
   | Acted k a => Cantor.to_nat (0, Cantor.to_nat (k, a))
   | Equated a b => Cantor.to_nat (1, Cantor.to_nat (a, b))
+  | Took h v => Cantor.to_nat (2, Cantor.to_nat (h, v))
+  | Handles h x _ => Cantor.to_nat (3, Cantor.to_nat (h, x))
   end.
 
 (* A group is named by the place its body starts at; Root by the empty
@@ -363,6 +396,7 @@ Inductive met :=
   | Waited (f : nat)                    (* a read of a group refused as stuck *)
   | Unequal (a b : nat)                 (* an equation whose parts the rule found apart *)
   | Cycle (x v : nat)                   (* a binding whose value reaches its own hole *)
+  | Untaken (h v : nat)                 (* the read [h] taken up at value [v], refused *)
   | FedBack (f : nat) (frozen_in written_in : list nat).  (* a fact a group froze, moved by what a layer holds *)
 
 Definition waiter := (list nat * (result -> prog) * task)%type.  (* a group, the attempt waiting for it *)
@@ -395,9 +429,10 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
    posted in and in each group inside, and keeps no answer; as the read
    whether any of the holes it names is filled, which says none of them;
    as the read of the value a hole is settled at, which the group that
-   made it answers at a barrier with no choice left (`freeze`); or as the
-   read of a hole as it is: what it leads to now, or that it is open. *)
-Inductive role := Question | Action | AnyFilled | Settled | AsItIs.
+   made it answers at a barrier with no choice left (`freeze`); as the
+   read of a hole as it is: what it leads to now, or that it is open; or
+   as the read of every value of a hole's class, past and future (`Each`). *)
+Inductive role := Question | Action | AnyFilled | Settled | AsItIs | Each.
 
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -893,22 +928,31 @@ Fixpoint equal_through (fuel : nat) (eqs : list (nat * nat)) (seen : list nat) :
       match next with [] => seen | _ => equal_through n eqs (nodup Nat.eq_dec (next ++ seen)) end
   end.
 Definition equations_of (m : machine) g : list (nat * nat) :=
-  flat_map (fun h => flat_map (fun a => match a with Equated x y => [(x, y)] | Acted _ _ => [] end) (posted_of m h)) (chain m g).
+  flat_map (fun h => flat_map (fun a => match a with Equated x y => [(x, y)] | _ => [] end) (posted_of m h)) (chain m g).
 (* The value [g] settles hole [x] at: of the values its view holds equal
    to the value [x] leads to, each read where it leads, the least by the
    language's order; none where [x] leads to no value. A value that
    refers to a hole is read as that hole is: the value it leads to, or
    none where it leads to no value. *)
-Definition settled_value (m : machine) g (x : nat) : option nat :=
+Definition class_led (m : machine) g (x : side) : option (nat * list nat) :=
   let s := store_at m g in
-  match resolve s (Of_hole x) with
+  match resolve s x with
   | At_hole _ => None
   | At_term w _ _ =>
       let eqs := equations_of m g in
-      let led := flat_map (fun v => match resolve s (Of_value v) with At_term u _ _ => [u] | At_hole _ => [] end)
-                          (equal_through (S (length eqs)) eqs [w]) in
-      Some (fold_left (fun least u => if before u least then u else least) led w)
+      Some (w, flat_map (fun v => match resolve s (Of_value v) with At_term u _ _ => [u] | At_hole _ => [] end)
+                        (equal_through (S (length eqs)) eqs [w]))
   end.
+Definition settled_value (m : machine) g (x : nat) : option nat :=
+  match class_led m g (Of_hole x) with
+  | Some (w, led) => Some (fold_left (fun least u => if before u least then u else least) led w)
+  | None => None
+  end.
+(* The class of [x] in [g]'s view: the values its view holds equal to the
+   value [x] leads to, each read where it leads; none where [x] leads to
+   no value. *)
+Definition class_values (m : machine) g (x : nat) : list nat :=
+  match class_led m g (if is_hole x then Of_hole x else Of_value x) with Some (_, led) => led | None => [] end.
 
 (* The questions open around a task of [g] that works for no question:
    the question of the block whose work [g] is, assuming nothing; none
@@ -1208,6 +1252,7 @@ Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
       end
   | CheckOf q a :: _ => if agrees declare q a r then replace m i [] else conflict m (group_of t) (Unmet q a)
   | EquateOf a b :: _ => match r with Ok _ => replace m i [] | Refused _ => conflict m (group_of t) (Unequal a b) end
+  | TookOf h v :: _ => match r with Ok _ => replace m i [] | Refused _ => conflict m (group_of t) (Untaken h v) end
   | BlockOf b :: _ =>
       (* the block leaves: its verdict, and its group kept into Root *)
       let m1 := replace m i [] in keep (with_verdicts m1 ((b, r) :: verdicts m1)) (group_of t) 0
@@ -1325,6 +1370,21 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
                    else Some (replace m i [stays t (k (Ok x))])
           | _ => None
           end
+      (* a read of every value of a hole's class, once the class holds
+         one, as a final read of the hole waits for its head: posted, as
+         an action is, where it is not posted in [g] or around; the
+         reader goes on past it, and its continuation is taken up at each
+         value (`taken_up`) *)
+      | Each =>
+          match us with
+          | [x] => match class_values m g x with
+                   | [] => None
+                   | _ => let a := Handles (hole_of t) x t in
+                          let m1 := if posted_around m g a then m else posting m g a in
+                          Some (replace m1 i [goes_on t (k (Refused 0))])
+                   end
+          | _ => None
+          end
       | _ =>
           (* a question of a later stage is not asked, but by its own check *)
           let checking := match stack t with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end in
@@ -1426,7 +1486,7 @@ Definition waits_on (m : machine) (t : task) : list nat :=
   | Ask (Final (Made x)) _ => [final_waits m (group_of t) x]
   | Ask (Ruled q us) _ =>
       match role_of q with
-      | AnyFilled | Settled => map (final_waits m (group_of t)) (filter is_hole us)
+      | AnyFilled | Settled | Each => map (final_waits m (group_of t)) (filter is_hole us)
       | _ => [0]
       end
   | Ask (AtLeast f _) _ | Ask (Final f) _ => [fact_code f]
@@ -1757,7 +1817,47 @@ Fixpoint refuted (fuel : nat) (m : machine) : machine :=
            | None => m
            end
   end.
-Definition step_ends (m : machine) := refuted (all_groups m) m.
+(* The read [h] of a hole's class taken up at value [v] in [g]: posted
+   there, as an action is, its continuation given [v] a run of its own,
+   at the place the language gives its value under [g]'s name, as an
+   equation's run is. *)
+Definition taking (m : machine) g (h v : nat) (reader : task) : machine :=
+  match prog_of reader with
+  | Ask _ k =>
+      let r := act_run (Took h v) in
+      let at_ := run_at r ++ g in
+      let m1 := posting m g (Took h v) in
+      with_tasks m1 (Task (k (Ok v)) [TookOf h v] (scope_of reader) (forces_of reader) (open_of reader) g (0 :: at_)
+                          (stage_of reader) (Some (r, length at_)) :: tasks m1)
+  | _ => m
+  end.
+(* Each read of a class [g]'s view holds taken up at each value of the
+   class in [g]'s view, where it is not posted in [g] or around. *)
+Definition taken_in (m : machine) g : machine :=
+  fold_left (fun m' a => match a with
+                        | Handles h x reader =>
+                            fold_left (fun m'' v => if posted_around m'' g (Took h v) then m'' else taking m'' g h v reader)
+                                      (class_values m' g x) m'
+                        | _ => m'
+                        end)
+            (flat_map (posted_of m) (chain m g)) m.
+(* Every group's reads taken up, the groups outermost first, so a value
+   joined around a read is taken up in the outermost group whose view
+   holds both, and runs no more inside it. Only a group inside one that
+   posted a read can take one up. *)
+Definition reads_posted (m : machine) g : bool :=
+  existsb (fun a => match a with Handles _ _ _ => true | _ => false end) (posted_of m g).
+Definition taken_up (m : machine) : machine :=
+  let readers := filter (reads_posted m) (map gid (groups m)) in
+  match readers with
+  | [] => m
+  | _ =>
+      let reading := filter (fun g => existsb (within m g) readers) (map gid (groups m)) in
+      let depth g := length (chain m g) in
+      fold_left (fun m' d => fold_left taken_in (filter (fun g => Nat.eqb (depth g) d) reading) m')
+                (seq 0 (S (length (groups m)))) m
+  end.
+Definition step_ends (m : machine) := taken_up (refuted (all_groups m) m).
 
 (* A fact a group froze that it no longer sees at the value it froze, or
    a hole it settled that it no longer reads at the value it settled it
