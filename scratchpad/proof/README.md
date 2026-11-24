@@ -197,7 +197,7 @@ how soundness, completeness and the frontier give the end.
 | `wf_start`, `wf_steps`, `wf_reached`, `wf_items` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` and `wf_items` **proved** (fixpoint/lemmas/WellFormed.v); `wf_steps` is **false** as stated (`wf_steps_fails`, fixpoint/lemmas/WellFormedCounterexamples.v): `well_formed` holds of states no run reaches, from which a step breaks it, so `wf_reached` needs an invariant a step keeps (fixpoint/FINDINGS.md) |
 | `run_covers` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive` | moderate |
 | `covered_refl`, `covered_transitive` (track D) | Information.v | the laws, `wf` of each state, no clash in the state covering (`clash_free`) | moderate |
-| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | moderate |
+| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | **false** as stated (`ends_covered_fails`, FINDINGS.md) |
 
 No proof needs a diamond of propagation: `propagation_ends_alike` is the
 fixed point; `every_order_ends_alike` and `trial_ends_alike` are the
