@@ -1620,7 +1620,13 @@ let check_alike_pairs () =
           List.iter (fun s2 ->
               if s1 != s2 && fingerprint s1 <> fingerprint s2 && both s1 s2 then begin
                 let later = reach s2 in
-                let unmatched = List.filter (fun s1' -> not (List.exists (both s1') later)) (steps language s1) in
+                let matched = List.map (fun (lbl, s1') -> (lbl, s1', List.exists (both s1') later)) (labelled_steps language s1) in
+                (* each verb's case, as a lemma of its own states it *)
+                List.iter (fun (lbl, _, ok) -> match lbl with
+                    | ByTask (_, t, _) -> let n = "alike_steps_alike (pairs) " ^ verb t.program in
+                        note n ok (fun () -> ())
+                    | _ -> ()) matched;
+                let unmatched = List.filter_map (fun (_, s1', ok) -> if ok then None else Some s1') matched in
                 note alike_pairs (unmatched = []) (fun () ->
                     if !printed = 0 then begin
                       incr printed;
