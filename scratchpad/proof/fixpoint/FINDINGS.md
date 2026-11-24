@@ -97,3 +97,25 @@ An entry gives:
 - Fix proposed: in the explaining run, a tell adds its sources to a
   fact's as a set, and a read records what it asked (its threshold), the
   same in every order.
+
+### `ends_grow` (fixpoint/Ends.v), `covered_refl` (fixpoint/Information.v): a layer whose older value is not below its latest
+
+- Counterexample: fixpoint/lemmas/FoundationsCounterexamples.v,
+  `ends_grow_fails_on_a_falling_layer` and
+  `covered_refl_fails_on_a_falling_layer`, for every language that keeps
+  its laws. Root alone, its layer holding of one fact a latest value over
+  an older one that is not below it; of two values one is not below the
+  other, so such a layer exists. The state is well formed and has no
+  clash; `held` reads the latest value, so the older value's item is not
+  covered, and `step_ends` leaves the state as it is.
+- Cause: 1. `told_in` writes the join of what the layer held and what is
+  told, so the engine never writes such a layer; `well_formed` does not
+  say so.
+- Fix proposed: a part of `well_formed`, each value a layer holds of a
+  fact below every later one (`facts_rise`, checked with `join` and
+  `value_eqb`); `covered_refl` then holds as stated. And `ends_grow`
+  stated over what is covered, which is proved:
+  `ends_keep_covered : names_apart s -> covered L s j -> covered L (step_ends L s) j`
+  (fixpoint/lemmas/Foundations.v). A user of `ends_grow` gets from an
+  item of the state to its cover by `covered_refl`, so reflexivity is
+  stated once.
