@@ -534,12 +534,7 @@ fn laid_out<'w, 'b>(
 ) -> Result<(), Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let refuse = move |wrong| here.refuse(wrong);
-    let Some(call) = world
-        .rules
-        .as_ref()
-        .ok()
-        .and_then(|rules| rules.stated(Stating::Layout, None))
-    else {
+    let Some(call) = world.stated(Stating::Layout, None) else {
         return Ok(());
     };
     let reader = here.reader_in(context);

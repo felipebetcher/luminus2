@@ -157,9 +157,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let [inner] = *arguments else {
                     return Ok(None);
                 };
-                let Some((unpack, instance)) = self.world.rules.as_ref().ok().and_then(|rules| {
-                    rules.stated(Stating::Packing { packs: false }, Some(former))
-                }) else {
+                let Some((unpack, instance)) = self
+                    .world
+                    .stated(Stating::Packing { packs: false }, Some(former))
+                else {
                     return Ok(None);
                 };
                 let unpack = self.mention(unpack, instance).await?;
@@ -405,13 +406,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         arguments: &'w [Value],
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let Some((read, instance)) = self
-            .world
-            .rules
-            .as_ref()
-            .ok()
-            .and_then(|rules| rules.stated(Stating::RepWord(word), Some(rep)))
-        else {
+        let Some((read, instance)) = self.world.stated(Stating::RepWord(word), Some(rep)) else {
             return Ok(None);
         };
         let declared = self.declared_type(read, instance).await?;

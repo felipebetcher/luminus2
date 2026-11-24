@@ -346,6 +346,21 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
         unsafe { &*self.values.get() }.get(key).copied()
     }
 
+    /// Each key filled and its value, read once every reader has ended:
+    /// what the readers asked, whole. Read while one may still fill a key,
+    /// it would show which were filled first. O(the keys).
+    pub fn entries_once_ended(&self) -> Vec<(K, V)>
+    where
+        K: Clone,
+    {
+        // SAFETY: as `get`: the map is read through a shared reference,
+        // and a key once filled keeps its value.
+        unsafe { &*self.values.get() }
+            .iter()
+            .map(|(key, value)| (key.clone(), *value))
+            .collect()
+    }
+
     /// Keeps `value` for `key`, computed where `get` found none.
     pub fn fill(&self, key: K, value: V) {
         // SAFETY: as in `get_or_compute`: no reference into the map is out.
