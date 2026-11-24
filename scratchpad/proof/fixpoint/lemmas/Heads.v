@@ -669,15 +669,15 @@ Qed.
 (* A read by head keeps what the state held, but its task: outside an
    equation's run it writes the read (`read_head`); inside one it keeps
    the read in the run's frame, and the step replaces the task alone. *)
-Lemma head_of_grows : ends_grow L -> covered_refl L -> wf_clash_free L -> grows L (fun p => exists x k, p = HeadOf x k).
+Lemma head_of_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists x k, p = HeadOf x k).
 Proof.
-  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
   unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   destruct (read L s t) as [[p from]|]; [|discriminate].
   destruct (class_head L s (group_of t) x) as [[hd n]|]; [|discriminate].
   assert (Rep : forall u, kept_apart j (replace s i [u])).
   { intros u. split; [exact (wf_names_apart L s Hwf)|]. destruct j;
-      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
     right. apply holds_task_in, task_item_back. now apply (items_replace s i t). }
   assert (Ends : forall r, kept_apart j r -> covered L (step_ends L r) j) by (intros r (D & C); now apply Hends).
   destruct (stack t) as [|fr rest]; [|destruct fr]; apply some_inj in Hs; subst s'; apply Ends;

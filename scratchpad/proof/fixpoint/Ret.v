@@ -169,9 +169,9 @@ Proof.
   intros g y w Hw. rewrite (decision_of_grown L _ _ _ (proj1 G)); [exact Hw|]. intros e [].
 Qed.
 
-Theorem grows_ret_given_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_ret_given.
+Theorem grows_ret_given_holds : ends_grow L -> wf_clash_free L -> grows_ret_given.
 Proof.
-  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (r & Hp) Once Hs Hf j Hj Hne.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (r & Hp) Once Hs Hf j Hj Hne.
   pose proof (wf_names_apart L s Hwf) as D.
   assert (Rep : forall ts, covered L (replace s i ts) j) by (intros ts; now apply (covered_replace L s i t)).
   assert (D0 : names_apart (replace s i [])) by exact D.

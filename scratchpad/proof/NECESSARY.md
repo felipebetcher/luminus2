@@ -107,11 +107,11 @@ run of `search/holes.sh`.
 
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
-| `ends_grow` (`fixpoint/Ends.v`) | every `grows_*` proved: `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Tell`, `Decide`, `TellFact`, `Attempt` | lemma | `ends_grow`, 142,957 |
-| `covered_refl` (`fixpoint/Information.v`) | the same `grows_*` | contract: false as stated (`covered_refl-heads.md`); proved as `covered_refl_given` (`fixpoint/lemmas/Covering.v`), whose premise is the next row | `covered_refl`, 65,135 |
+| `ends_grow` (`fixpoint/Ends.v`) | every `grows_*` proved: `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Tell`, `Decide`, `TellFact`, `Attempt`, `HeadOf`, and `Ret` given `body_unanswered` | lemma | `ends_grow`, 142,957 |
+| `covered_refl` (`fixpoint/Information.v`) | none: every `grows_*` covers the state's items by `covered_running` (`fixpoint/lemmas/KeepsNone.v`) | contract: false as stated (`covered_refl-heads.md`); proved as `covered_refl_given` (`fixpoint/lemmas/Covering.v`), whose premise is the next row | `covered_refl`, 65,135 |
 | `keeps_no_conflict` (`fixpoint/lemmas/Covering.v`): no group keeps a conflict | `covered_refl_given` | contract: `covered_refl` takes `mode_of s = Running`, and `well_formed` that a running state keeps no conflict | `keeps_no_conflict`, 65,135 |
 | `wf_clash_free` (`fixpoint/Information.v`) | the same `grows_*` | lemma | `wf_clash_free`, 65,135 |
-| `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in, its proof on the re-prove list of `README.md` | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
+| `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
 | `chain_unfailed` (`fixpoint/lemmas/Reads.v`): nothing on the less's chain of the task's group has failed in the more | `rises_given` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | contract: `rises` takes it in place of `failed_at (state_of J) (group_of t) = false` (`rises_at_least-reads.md`) | `chain_unfailed`, 127,459 |
 | `mode_of s1 = mode_of s2` | `meeting_reads_groups_given` (`fixpoint/Meeting.v`) | contract: a premise of `meeting_reads_groups` (`meeting_reads_groups-tell.md`) | none needed: it is no fact of a state, and its one use, `meeting_alike` through `same_but_tasks`, proves it |
 | `beside_keeps_reads` (`necessary/BarrierStays.v`) | `barrier_stays_given` | reached | `beside_keeps_reads`, 77 |
@@ -123,8 +123,7 @@ run of `search/holes.sh`.
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
 
 A statement with no proof yet adds the premises of its proof when it
-lands: `sound_ret`, `grows_ret` and `grows_head_of` (the re-prove list of
-`README.md`); `alike_steps_alike`; `one_head_parts_one`, stated with its
+lands: `alike_steps_alike`; `one_head_parts_one`, stated with its
 premises as `one_head_parts_one_given` (`necessary/Classes.v`);
 `frame_untouched`; `explains_every_refusal` and `explains_only_refusals`.
 
