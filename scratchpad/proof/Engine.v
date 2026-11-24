@@ -1651,15 +1651,18 @@ Definition stuck_inside (s : state) g : list (list nat) :=
 Definition opened_at_of (s : state) g := match find_group s g with Some h => opened_at h | None => None end.
 Definition waited (s : state) g : list target :=
   as_set target_before (flat_map (waits_on s) (filter (fun t => within s (group_of t) g) (tasks s))).
-(* Every stuck group at the least place, refused at once. *)
+(* Every stuck group at the least place, refused at once. In the
+   explanation a stuck group is listed as a conflict is (`explained`):
+   where it is the block's own work, not an attempt or a trial the run
+   gives up on. *)
 Definition refuse_stuck (s : state) (gs : list (list nat)) : state :=
   match least (fun a b => placed_lt (opened_at_of s a) (opened_at_of s b)) gs with
   | None => s
   | Some first =>
       let at_least := filter (fun c => placed_eqb (opened_at_of s c) (opened_at_of s first)) gs in
-      fold_left (fun s' c => let s'' := match mode_of s' with
-                                        | Explaining => with_conflicts s' (Conflict (Stuck (waited s' c)) (map AfterConflict (conflicts s')) [] :: conflicts s')
-                                        | Running => s' end in
+      fold_left (fun s' c => let s'' := if explained s' c
+                                        then with_conflicts s' (Conflict (Stuck (waited s' c)) (map AfterConflict (conflicts s')) [] :: conflicts s')
+                                        else s' in
                              drop s'' c) at_least s
   end.
 
