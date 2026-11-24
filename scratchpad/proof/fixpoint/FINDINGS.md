@@ -140,3 +140,32 @@ An entry gives:
   `decided_side` names it by the side its hole is on.
 - Fix proposed: `decision_of` reads a by-rule equality as a decision of
   the hole `decided_side` gives, and of no other.
+
+### `rises_tell` (fixpoint/Tell.v): the tell's walk is cut by the store's length
+
+- Counterexample: fixpoint/lemmas/TellAndRetCounterexamples.v,
+  `rises_tell_fails`.
+- Cause: new. A limit reads the information: a tell walks its value for
+  the holes it names (`holes_in`) to a depth of
+  `S (length (store_at s g)) * 64`, and waits where the walk is cut
+  short. More information may hold the same classes by fewer equations
+  (an equality is covered by the closure), so it cuts short a value the
+  less information walks whole.
+- Fix proposed: a limit of the value alone, the same in every state:
+  `holes_in tell_fuel v` in `step_task` and `waits_on`. A value deeper
+  than the limit then waits in every state alike.
+
+### `sound_ret`, `grows_ret` (fixpoint/Ret.v): a block's frame over another frame
+
+- Counterexample: fixpoint/lemmas/TellAndRetCounterexamples.v,
+  `sound_ret_fails`, `grows_ret_fails`.
+- Cause: 1. A block's frame is the bottom of its task's stack, and no
+  frame is pushed below one, but `well_formed` does not say so.
+  `step_task` waits on a return only where a block's frame stands alone,
+  so a block's frame above another frame is a task's step that keeps the
+  block's group (`keep`). Keeping moves every other task of the group to
+  the group around: the items' state has no such task, and nothing covers
+  the task moved by the task it was.
+- Fix proposed: a return whose top frame is a block's waits, whatever is
+  below it (`BlockOf _ :: _ => None` in `step_task`): a block answers only
+  by its group's own step. It needs no part of `well_formed`.
