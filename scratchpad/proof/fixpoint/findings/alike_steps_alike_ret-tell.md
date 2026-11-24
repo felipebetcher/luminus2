@@ -28,3 +28,16 @@
   its group joining the same two classes, not by the classes being one,
   and the reversed-lists check keeps the run partway alike one not begun
   only where both hold the task. The engine's steps need not change.
+- The same cause breaks TH1 and WT3 (`PAIRS=1 sh search/holes.sh TH`,
+  `... WT`), at a step of `Ret` in each, where the equation task's two
+  values are one class already, so `holds_task` holds it by nothing in
+  the other state.
+  - WT3: the task `sel(?y) = ?a` at `ret 0` accepts, and writes what its
+    run read by head (`?a = 3`, the imitation at the head of its class).
+    The other state has no such task and never writes it.
+  - TH1: the task `20 = 21` at `ret 0` still runs in one state and has
+    ended in the other. `fault_now` holds `TwoHeads` back while an
+    equation of the class runs (`settling`), so the state without the
+    task can only fault, where the other takes the block's step.
+  Both fixes proposed above meet TH1: run on, the first state faults
+  too.
