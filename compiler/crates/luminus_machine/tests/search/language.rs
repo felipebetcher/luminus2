@@ -472,10 +472,10 @@ enum Reads {
 
 #[derive(Clone, Copy)]
 enum Work {
-    AttemptBody,
+    Attempt,
     /// The body of a run taken up at a value of a hole's class.
-    TakenBody,
-    PutBody {
+    TakenUp,
+    Put {
         then: &'static Program,
         otherwise: &'static Program,
         results: Results,
@@ -605,15 +605,15 @@ impl Coroutine<Reply> for Interpreter<'_> {
                 }
                 Now::Give(answer) => match this.pop() {
                     None => return CoroutineState::Complete(answer.map(Code::of)),
-                    Some(Work::AttemptBody) => {
+                    Some(Work::Attempt) => {
                         this.now = Now::Wait(Waiting::Closed);
                         return CoroutineState::Yielded(Verb::Close(answer));
                     }
-                    Some(Work::TakenBody) => {
+                    Some(Work::TakenUp) => {
                         this.now = Now::Wait(Waiting::Closed);
                         return CoroutineState::Yielded(Verb::TakenUp(answer));
                     }
-                    Some(Work::PutBody {
+                    Some(Work::Put {
                         then,
                         otherwise,
                         results,
@@ -701,7 +701,7 @@ impl Interpreter<'_> {
                 results,
             } => match reply {
                 Reply::Read(Ok(Some(value))) => {
-                    self.push(Work::TakenBody);
+                    self.push(Work::TakenUp);
                     Now::Run(then, results.with(Code::of(value), self.kept))
                 }
                 Reply::Read(Ok(None)) => {
@@ -748,7 +748,7 @@ impl Interpreter<'_> {
                 results,
             } => match reply {
                 Reply::Run => {
-                    self.push(Work::AttemptBody);
+                    self.push(Work::Attempt);
                     Now::Run(body, results)
                 }
                 Reply::Ended(answer) => match answer_code(answer) {
@@ -764,7 +764,7 @@ impl Interpreter<'_> {
                 results,
             } => match reply {
                 Reply::Run => {
-                    self.push(Work::PutBody {
+                    self.push(Work::Put {
                         then,
                         otherwise,
                         results,
@@ -790,7 +790,7 @@ impl Interpreter<'_> {
                     return Some(Verb::Open(Acting::raw(), luminus_rules::Order::Any));
                 }
                 Reply::Run => {
-                    self.push(Work::AttemptBody);
+                    self.push(Work::Attempt);
                     Now::Run(body, Array::new())
                 }
                 Reply::Ended(Ok(value)) => Now::Give(ok(Code::of(value).after())),
