@@ -8,7 +8,8 @@
      information.
    - A well-formed state is read back from its items, but its tasks
      (`state_of_items`), so each of these verbs steps alike on the state
-     and on what it holds, the task alone (`steps_alike`).
+     and on what it holds, the task alone (`steps_alike`), and reads only
+     the state's items (`local_of_alike`).
    - A step of `MakeHole`, `MakeDecided`, `Post` or `Ask` keeps every item
      of the state but its task, and no two groups of one name
      (`grows_of_kept`): an edit keeps the group's name and items, and a
@@ -377,6 +378,25 @@ Definition steps_alike (P : prog -> Prop) : Prop :=
     same_but_tasks s A -> tasks A = [t] -> step_task L s i t = Some s' ->
     exists s'' new, step_task L A 0 t = Some s'' /\ same_but_tasks s' s'' /\
       tasks s' = new ++ without i (tasks s) /\ tasks s'' = new.
+
+Lemma local_of_alike P : steps_alike P -> local L P.
+Proof.
+  intros Hal s i t s' Hl Hm Hwf Ht Hp Hs.
+  destruct (alone_alike L s t Hwf Hm) as [HA TA].
+  destruct (Hal s i t s' _ Hm Ht Hp HA TA Hs) as (s'' & new & Hs'' & (G & W & C & X & V & K & M) & T1 & T2).
+  exists s''; split; [exact Hs''|].
+  destruct (ends_read_groups_holds L s' s'' G K M) as (G' & K' & T1' & W1 & C1 & X1 & V1 & _).
+  destruct (ends_read_groups_holds L s'' s' (eq_sym G) (eq_sym K) (eq_sym M)) as (_ & _ & T2' & W2 & C2 & X2 & V2 & _).
+  intros j Hj. unfold items_of in Hj |- *.
+  rewrite G', T1', W1, C1, X1, V1, K' in Hj. rewrite T2', W2, C2, X2, V2.
+  rewrite <- W, <- C, <- X, <- V.
+  apply in_app_or in Hj as [Hj|Hj]; [right; now apply in_or_app; left|].
+  apply in_app_or in Hj as [Hj|Hj].
+  - apply in_map_iff in Hj as (u & <- & Hu). rewrite T1 in Hu. apply in_app_or in Hu as [Hu|Hu].
+    + right. apply in_or_app; right; apply in_or_app; left. apply in_map. now rewrite T2.
+    + left. apply in_or_app; right; apply in_or_app; left. apply in_map. exact (in_of_without _ _ _ Hu).
+  - right. apply in_or_app; right; apply in_or_app; right. exact Hj.
+Qed.
 
 Lemma same_sym a b : same_but_tasks a b -> same_but_tasks b a.
 Proof. intros (G & W & C & X & V & K & M); repeat split; symmetry; assumption. Qed.
