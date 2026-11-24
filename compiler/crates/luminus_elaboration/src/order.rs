@@ -14,7 +14,10 @@
 //!   an unknown's renaming, and the site of a sort or of a mention.
 //! - **A hole** is read by what its maker said it is (`Hole`): the place
 //!   in the source it stands at or was made at, then what it stands for
-//!   there, through each hole it was pruned from or is the type of.
+//!   there, through each hole it was pruned from or is the type of; then
+//!   where it is read, by how many variables its scope binds and the
+//!   member whose question made it, then its type hole and the hole of
+//!   what it gives, each read so.
 //! - **A site** is read by where it was made (`SiteMade`), not by its
 //!   number: at a place in the source, by a hole told at levels of its
 //!   own, or as the path of a site of another block under one of the
@@ -235,19 +238,46 @@ pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Orde
     if first == second {
         return Ordering::Equal;
     }
-    let key = |hole: Cell| {
+    let entry = |hole: Cell| {
         let described = (ordered.described)(hole)?;
-        let hole: Hole = *ordered.world.described.get(Handle::of(described));
-        let mut key = Vec::new();
-        stands_key(hole.stands, ordered.world, &mut key);
-        Some(key)
+        Some(*ordered.world.described.get(Handle::of(described)))
     };
-    match (key(first), key(second)) {
-        (Some(a), Some(b)) => a.cmp(&b),
+    match (entry(first), entry(second)) {
+        (Some(a), Some(b)) => described_holes(a, b, ordered),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     }
+}
+
+/// Two holes by what their makers said: what each stands for, then where
+/// it is read, by how many variables its scope binds and the member whose
+/// question made it, then the hole that is its type and the hole of what
+/// it gives, each read so.
+fn described_holes(first: Hole, second: Hole, ordered: Ordered<'_, '_>) -> Ordering {
+    let checker = &ordered.world.world;
+    let stands = |hole: Hole| {
+        let mut key = Vec::new();
+        stands_key(hole.stands, ordered.world, &mut key);
+        key
+    };
+    let scope = |hole: Hole| {
+        (
+            checker.scope_depth(hole.scope),
+            checker.scope_member(hole.scope).index(),
+        )
+    };
+    let cell = |a: Option<Cell>, b: Option<Cell>| match (a, b) {
+        (Some(a), Some(b)) => holes(a, b, ordered),
+        (Some(_), None) => Ordering::Greater,
+        (None, Some(_)) => Ordering::Less,
+        (None, None) => Ordering::Equal,
+    };
+    stands(first)
+        .cmp(&stands(second))
+        .then_with(|| scope(first).cmp(&scope(second)))
+        .then_with(|| cell(first.type_, second.type_))
+        .then_with(|| cell(first.gives, second.gives))
 }
 
 /// What a hole stands for as words in the order of the source: the place
