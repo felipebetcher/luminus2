@@ -2627,17 +2627,31 @@ search catch it.
       what acts there, and the three whole reads of the rules (the levels
       in the checker's try and the core's, the actions told in the
       core's) take it. A guard reads a fact as it is told.
-    - **The bound follows the memory.** A run's fuel counts the calls it
-      begins (`runs.rs`, `FUEL` in `driving.rs`), and the checker's memos
-      (`evaluations`, `heads` in `evaluate.rs`, `Filled::get`) skip calls
-      another rule paid for. Near the bound a run is `Spent` in one order
-      and passes in another; `layout.rs` and `number_values.rs` turn
-      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* The count
-      of calls moves the bound with how a rule is cut, too: `call_opened`
-      written as two waiting calls ran `length([0; 100000])` out of fuel.
-      *Type:* the fuel counts the work done, not the calls begun; a
-      memo's entry keeps the cost of what it stands for, and a hit spends
-      it; `Filled` shows no reader whether it was filled.
+    - **The bound follows the memory.** *Verdict, near the bound.*
+      - *The fuel counts work, not calls.* Built. A world says what its
+        runs' fuel counts (`Runs::SPENDS`): the checker and the core count
+        work alone (`Spends::Work`), a node evaluated and a head opened, one
+        each, besides what a rule says it does (`Region::spend`), so how a
+        rule is cut into calls moves nothing (`call_opened` written as two
+        waiting calls ran `length([0; 100000])` out of fuel). The kernel of
+        today counts each call besides (`Spends::Calls`, the default), as
+        its evaluator says no work of its own. The bound is 2^22 steps,
+        about twice the most a run spends that ends within it over the
+        measure: 2.3 million, one block, every other under 71,000. The
+        measure: 0 differences between orders, no row moved;
+        `equality/deep_rows.lus` (`differ`), which today refuses and the
+        core runs to the bound, costs about twice what it did, the
+        `equality` process 2.1 times.
+      - *A memo's hit.* Still free, so a run that reads what another kept
+        spends less than one that computes it, and near the bound one
+        order passes where another is spent (`evaluations`, `heads` in
+        `evaluate.rs`). A hit that spends what its entry cost is the same
+        in every order, but counts shared work once for each way to it: in
+        `literals/computed.lus` (`masked`) one hit came to 7.6 × 10^11.
+        What is the same in every order and linear is a run that pays each
+        distinct computation it reads once: an entry keeps its own work and
+        the entries it read, a run the entries it has paid, and a hit walks
+        what it has not paid. Not built.
     - **A value forged from a word.** `ValueId(word)` is public, `u64::of`
       reads any value's word, `Cell::new` and `Cell::index` are public
       (`Cell::of` of a word in the checker's `values.rs` and the core's

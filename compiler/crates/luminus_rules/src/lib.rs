@@ -51,9 +51,9 @@ pub use requests::{
     whole_value,
 };
 pub use runs::{
-    Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap,
+    Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, Fuel,
     HELD_BUCKETS, HereRegion, HoldsNoRegion, InRun, Mark, Outlives, Paused, Pushed, Region,
-    RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting, begin, drive, held_bucket,
+    RegionMeasure, Root, Run, Spends, Spent, Start, Waitable, Waiting, begin, drive, held_bucket,
     held_of_bucket, region, region_in_use, region_measure, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Half, Hole, Leads, Reason, Refusal, Value, ValueId};

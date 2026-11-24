@@ -40,7 +40,7 @@ impl<'run> Reading<'run> {
 
 fn main() {
     let kept = Kept::new();
-    let _ = drive(&kept, (), u64::MAX, |root| {
+    let _ = drive(&kept, (), luminus_rules::Fuel::calls(u64::MAX), |root| {
         let region = root.region();
         root.begin(Reading { region }.frozen())
     });
