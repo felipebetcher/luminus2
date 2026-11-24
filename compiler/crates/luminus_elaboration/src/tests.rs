@@ -203,7 +203,11 @@ impl<W> Join<W> for Ended {
 /// The try of a scenario: it posts the scenario played, and answers once
 /// it ended.
 #[waits]
-fn scenario_try<'w, 'b>(question: Scenario, _: &'w Elaborating<'b>) -> Result<u32, Refusal> {
+fn scenario_try<'w, 'b>(
+    question: Scenario,
+    _: luminus_rules::Acting,
+    _: &'w Elaborating<'b>,
+) -> Result<u32, Refusal> {
     post(Played(question)).await;
     Ok(final_value(owned(question, Ended)).await)
 }

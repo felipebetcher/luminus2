@@ -133,7 +133,7 @@ fn deeper(question: Nest, _: &Kept) -> Result<u32, Refusal> {
 
 /// The block, in its try: it tells the fact, then nests.
 #[waits]
-fn block(block: Block, _: &Kept) -> Result<u32, Refusal> {
+fn block(block: Block, _: luminus_rules::Acting, _: &Kept) -> Result<u32, Refusal> {
     tells::<Count>().tell(block, Count, 1).await;
     ask(Nest {
         block,

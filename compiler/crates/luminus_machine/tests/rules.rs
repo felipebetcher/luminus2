@@ -825,7 +825,7 @@ impl Question for TellsTwice {
 }
 
 #[waits]
-fn tells_twice(_: TellsTwice, _: &Kept) -> Result<u32, Refusal> {
+fn tells_twice(_: TellsTwice, _: luminus_rules::Acting, _: &Kept) -> Result<u32, Refusal> {
     let cell = hole(Acting::raw(), ()).await;
     fill(Acting::raw(), cell, 2u32).await;
     fill(Acting::raw(), cell, 4u32).await;

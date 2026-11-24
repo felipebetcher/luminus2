@@ -2587,17 +2587,24 @@ search catch it.
       with about 256 uses, and `Head::Hole` is matched in about 26: a
       branch on a hole sees whether it was read yet. *Verdict.* *Type:*
       `node` only on a value read at its weak head.
-    - **A fact read whole read with no `Acting`.** The settled read and
-      the read of a hole as it is take `Acting`; `final_value` of a fact
-      read whole, a total too, does not, since a `FactRef` does not say
-      whether its fact is told or read whole. *Type:* a reference to a
-      fact typed by its law.
+    - **A fact read whole read with no `Acting`.** Built. How a fact is
+      read is in its type (`Fact::Read`: `ReadAsTold`, or `ReadWhole`),
+      and `Join` and `Union` each require theirs, so a fact is listed one
+      way. `owned` names a block's fact typed by its kind (`BlockFact<F>`):
+      `final_value` reads one read as it is told, `whole_value` one read
+      whole, with what acts, `at_least` either. A block's try is handed
+      what acts there, and the three whole reads of the rules (the levels
+      in the checker's try and the core's, the actions told in the
+      core's) take it. A guard reads a fact as it is told.
     - **The bound follows the memory.** A run's fuel counts the calls it
       begins (`runs.rs`, `FUEL` in `driving.rs`), and the checker's memos
       (`evaluations`, `heads` in `evaluate.rs`, `Filled::get`) skip calls
       another rule paid for. Near the bound a run is `Spent` in one order
       and passes in another; `layout.rs` and `number_values.rs` turn
-      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* *Type:* a
+      `Spent` into `Wrong::Bound`. *Verdict, near the bound.* The count
+      of calls moves the bound with how a rule is cut, too: `call_opened`
+      written as two waiting calls ran `length([0; 100000])` out of fuel.
+      *Type:* the fuel counts the work done, not the calls begun; a
       memo's entry keeps the cost of what it stands for, and a hit spends
       it; `Filled` shows no reader whether it was filled.
     - **A value forged from a word.** `ValueId(word)` is public, `u64::of`

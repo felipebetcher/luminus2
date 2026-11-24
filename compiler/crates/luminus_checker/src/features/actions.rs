@@ -80,8 +80,8 @@
 //! type. Space: one value for each answer.
 
 use luminus_rules::{
-    Array, Chain, Fact, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask, final_value,
-    indices, owned, region, tells, waits,
+    Array, Chain, Fact, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask, indices,
+    owned, region, tells, waits, whole_value,
 };
 use luminus_structures::{Handle, InternedSet};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
@@ -1053,6 +1053,7 @@ impl RuleValue for ActionsToldSet {
 
 impl Fact for ActionsTold {
     type Holds = ActionsToldSet;
+    type Read = luminus_rules::ReadWhole;
 }
 
 impl<'b> Union<World<'b>> for ActionsTold {
@@ -1126,7 +1127,7 @@ impl World<'_> {
     }
 
     /// The fact of the elaborator's block that states its actions.
-    pub(crate) fn actions_stated_fact(&self) -> luminus_rules::Owned {
+    pub(crate) fn actions_stated_fact(&self) -> luminus_rules::BlockFact<ActionsStated> {
         owned(ElaborateBlock(self.order), ActionsStated)
     }
 
@@ -1149,8 +1150,8 @@ impl World<'_> {
 }
 
 /// What the members' attempts told of actions, read whole by the
-/// elaborator's try once every attempt has ended.
+/// elaborator's try, with what acts there, once every attempt has ended.
 #[waits]
-pub fn actions_told<'w, 'b>(world: &'w World<'b>) -> ActionsToldSet {
-    final_value(owned(ElaborateBlock(world.order), ActionsTold)).await
+pub fn actions_told<'w, 'b>(acting: luminus_rules::Acting, world: &'w World<'b>) -> ActionsToldSet {
+    whole_value(acting, owned(ElaborateBlock(world.order), ActionsTold)).await
 }

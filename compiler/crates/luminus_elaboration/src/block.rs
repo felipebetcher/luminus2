@@ -73,6 +73,7 @@ pub fn block_question(order: Order) -> ElaborateBlock {
 #[waits]
 pub(crate) fn elaborate_block<'w, 'b>(
     question: ElaborateBlock,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<Elaborated, Refusal> {
     let checker = &world.world;
@@ -97,7 +98,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
     }
     // Which members are actions, found once every member's attempts have
     // ended, and stated for what reads them after.
-    let (actions, again) = actions_found(count, world).await;
+    let (actions, again) = actions_found((count, acting), world).await;
     checker.state_actions(actions.read(checker)).await;
     // What the block asks of the members that stood, in an action of its
     // own (`EndBlock`). A fault there that names a member is the one error
@@ -141,7 +142,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
     kinds_found(question, stood, world).await;
     // The levels of the block, read whole: where they do not settle, the
     // refusal is each member's that stood.
-    let levels = match levels_settled(checker).await {
+    let levels = match levels_settled(acting, checker).await {
         Ok(levels) => Some(levels),
         Err(refusal) => {
             said = refused_where(said, &stood, &|_| true, refusal, world);
@@ -176,11 +177,11 @@ pub(crate) fn elaborate_block<'w, 'b>(
 /// Time: O(members + what was told).
 #[waits]
 fn actions_found<'w, 'b>(
-    count: usize,
+    (count, acting): (usize, Acting),
     world: &'w Elaborating<'b>,
 ) -> (Array<luminus_terms::Acts>, Array<Member>) {
     let checker = &world.world;
-    let told = checker.actions_told_items(luminus_checker::actions_told(checker).await);
+    let told = checker.actions_told_items(luminus_checker::actions_told(acting, checker).await);
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<usize>> = vec![Vec::new(); count];
     let mut reached: Vec<usize> = Vec::new();
