@@ -378,6 +378,8 @@ field of another function type is called as that field declares.
 
 **`_` at a call.** `_` in the place of a binder asks the checker for it at
 this call, as `= _` would: `nth(items, index, _)`, `name = _`. In the place
+of a binder that runs it is a hole where code runs, LUS2021, whose message
+gives the value unification would. In the place
 of a token it is a request to the search
 ([The search for tokens](tokens.md#the-search-for-tokens)), and no hole.
 Anywhere else it is a hole (below), a `_` whose type is a proposition
