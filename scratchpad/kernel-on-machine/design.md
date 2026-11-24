@@ -2276,6 +2276,68 @@ decided holes. The table
 has one candidate for a slot (the orphan rule), so it is an item and not
 a search: it waits on the head of the slot and requires the instance.
 
+**What waits on which stage** (`explore/core-stages`, measured at
+18963dd3 with a log of the stage of today's elaborator that answered
+each unknown, joined to the definitions the core counts apart as a `_`
+or a binder unification leaves open, where today stands; 310 and 361 of
+them):
+- decided holes, alone: 288 of the `_` and 74 of the binders; with
+  others, 390 definitions in all. Of those, 278 need only a certificate
+  (about 237 of arithmetic, at `Equal`, `Empty` or no head of a decider,
+  and 41 of a judgment read off a type), 65 a written proof (`Equal` by
+  the closure, `Full`, `Valid`, `Filled`), 27 a contradiction or cases;
+- a hypothesis: 80, 46 of them alone;
+- a type's one value: 17, 5 alone;
+- tokens: 3;
+- none: 193 binders and 2 `_` today's unification decides alone, which
+  are the unifier's.
+
+**Decided holes** (`luminus_elaboration`, `decided.rs`), the arithmetic
+first, by that count.
+- **Posted by the question that asks for the hole at a type**, not where
+  the hole is made. A hole the source leaves out has a type hole that
+  only its question tells: a binder no rule asks a question of (the type
+  parameter of a constructor, taken from the type expected) has one
+  nothing ever tells, and an item that waited on it made a group stuck
+  that the program is not. A hole no question asks for at a type is no
+  goal to decide.
+- **It reads, and waits.** An item of the third stage: it reads the type
+  with the checker's reader, which waits on each hole the type holds.
+  The checker says whether it is a goal (`reads_a_goal`): a proposition
+  first, since data is never searched and a record that holds itself
+  read as one does not end.
+- **The elaborator writes, the checker reads.** The goal is closed over
+  the locals it reads, as a `decided` term holds it, and the checker
+  reads that closed goal into the problem (`goal_read`) by the rule its
+  check of the term runs. The elaborator searches that problem with
+  `luminus_decide`, so a certificate is over the one reading, and cuts
+  the hypotheses to those it names, again until each is named. Then the
+  checker checks the term at the hole's type, which checks the
+  certificate by lookups.
+- **The closed goal is written as the site reads it.** A place a binding
+  gives a value, or a branch's refinement decides, is written through
+  and is no local. The locals are what the goal, the hypotheses and
+  their types name, each after those its type names: a refinement gives
+  the subject of a `match` the fields bound after it. The walks of
+  `rename.rs` write it, reading each hole through once it is told
+  (`Told::Waited`): a mention of a hole in a closed goal is asked where
+  the hole does not stand, which the hole's question refuses.
+- **The hole is told the term**, not required to equal it: a proof's
+  value is a proof nothing opens (`Node::Proof`), which no walk writes
+  back as a term. A hole decided otherwise as well meets the term as an
+  equation, and two proofs of one proposition convert.
+- **Not proved is read through the settled read.** Only a goal the
+  search does not refute reads its hole's settled value: where it leads
+  to no value, the goal is refused (LUS3001, `Wrong::DoesNotFollow`; past
+  the budget, `Wrong::Bound`). A settled read of a hole that has a value
+  freezes it, and what propagates after the freeze may still tell it a
+  value of its class, a fault of the run (`tests/meetings/used_once.lus`,
+  `never_one`, when every hole the source leaves out read its own first):
+  so no item reads a settled value it can do without.
+- `luminus_decide` cuts a certificate by the checker's `reach`, the rule
+  that checks it. It named it through `luminus_kernel`, which only
+  re-exported it.
+
 ### Moves
 
 A move is a statement the token search writes in front of the statement
