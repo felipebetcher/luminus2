@@ -54,6 +54,7 @@ use luminus_rules::{
 use luminus_terms::{Binder, Default, Form, Kind, Term};
 
 use crate::Elaborating;
+use crate::closure::Closing;
 use crate::holes::{Hole, entry};
 use crate::rename::Unifying;
 
@@ -118,7 +119,7 @@ pub(crate) fn decided<'w, 'b>(
     let goal = value_at(asked, type_term, checker).await?;
     let refined = written_out(world, hole).await?;
     let arithmetic = match reads_a_goal(asked, goal, checker).await? {
-        true => searched(world, (cell, hole, goal), refined).await?,
+        true => searched(world, (cell, hole, goal), (refined, Array::new())).await?,
         false => Searched::NotOfIt,
     };
     let term = match arithmetic {
@@ -131,16 +132,32 @@ pub(crate) fn decided<'w, 'b>(
                 .is_proposition(goal)
                 .await
                 .map_err(|wrong| checker.member_fault(member, wrong))?;
-            let closed = match proposition {
-                true => crate::closure::proved(world, (cell, hole), goal, refined).await?,
-                false => None,
+            let unproved = match arithmetic {
+                Searched::Unproved(wrong) => Some(wrong),
+                _ => None,
             };
-            match (closed, arithmetic) {
-                (Some(term), _) => term,
-                (None, Searched::Unproved(wrong)) => {
+            let closing = match proposition {
+                true => {
+                    let share = unproved.map(|_| asked);
+                    crate::closure::proved(world, (cell, hole), (goal, share), refined).await?
+                }
+                false => Closing::Nothing,
+            };
+            // The arithmetic again, with the equations of numbers the
+            // closure proves.
+            let again = match closing {
+                Closing::Proof(term) => Searched::Proved(term),
+                Closing::Shared(given) if !given.is_empty() => {
+                    searched(world, (cell, hole, goal), (refined, given)).await?
+                }
+                Closing::Shared(_) | Closing::Nothing => arithmetic,
+            };
+            match (again, unproved) {
+                (Searched::Proved(term), _) => term,
+                (Searched::Unproved(wrong), _) | (_, Some(wrong)) => {
                     return not_proved((cell, hole), wrong, acting, world).await;
                 }
-                (None, _) => return Ok(()),
+                (Searched::NoTerm | Searched::NotOfIt, None) => return Ok(()),
             }
         }
     };
@@ -173,7 +190,7 @@ enum Searched {
 fn searched<'w, 'b>(
     world: &'w Elaborating<'b>,
     (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
-    refined: Array<bool>,
+    (refined, given): (Array<bool>, Array<Hypothesis>),
 ) -> Result<Searched, Refusal> {
     let checker = &world.world;
     let member = checker.scope_member(hole.scope);
@@ -181,7 +198,10 @@ fn searched<'w, 'b>(
     let depth = checker.scope_depth(hole.scope);
     // Every variable that stands for itself is a hypothesis at first.
     let candidates = Array::of(
-        (0..depth).filter(|&place| !refined.read(world)[place as usize]),
+        (0..depth)
+            .filter(|&place| !refined.read(world)[place as usize])
+            .map(Hypothesis::Place)
+            .chain(given.read(world).iter().copied()),
         world,
     );
     let mut used = candidates;
@@ -335,8 +355,8 @@ fn written_out<'w, 'b>(world: &'w Elaborating<'b>, hole: Hole) -> Result<Array<b
 fn closed<'w, 'b>(
     world: &'w Elaborating<'b>,
     (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
-    (refined, hypotheses): (Array<bool>, Array<u32>),
-) -> Result<Option<(Term, Array<u32>, Array<u32>)>, Refusal> {
+    (refined, hypotheses): (Array<bool>, Array<Hypothesis>),
+) -> Result<Option<(Term, Array<u32>, Array<Hypothesis>)>, Refusal> {
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
     let reader = Reader::of(checker, under).in_run(region().await);
@@ -360,14 +380,14 @@ fn closed<'w, 'b>(
     let mut before: Array<(u32, u32)> = Array::new();
     // A hypothesis whose type the walks write no term of is none the
     // proof can read: it is dropped.
-    let mut kept: Array<u32> = Array::new();
+    let mut kept: Array<Hypothesis> = Array::new();
     let mut next = 0;
     let read = hypotheses.len() + 1;
     loop {
         let (value, of, hypothesis) = match next {
             at if at < read - 1 => {
-                let place = hypotheses.read(world)[at];
-                (types[place as usize], None, Some(place))
+                let hypothesis = hypotheses.read(world)[at];
+                (hypothesis.type_(types), None, Some(hypothesis))
             }
             at if at == read - 1 => (goal, None, None),
             at if at - read < pending.len() => {
@@ -382,8 +402,8 @@ fn closed<'w, 'b>(
             .await
             .map_err(fault)?;
         let term = match (written, hypothesis) {
-            (Ok(term), Some(place)) => {
-                kept = kept.with(place, world);
+            (Ok(term), Some(hypothesis)) => {
+                kept = kept.with(hypothesis, world);
                 term
             }
             (Ok(term), None) => term,
@@ -424,16 +444,12 @@ fn closed<'w, 'b>(
     let mut binders: Array<Binder> = Array::new();
     let count = locals.len() + kept.len();
     for at in indices(0..count) {
-        let place = match at.checked_sub(locals.len()) {
-            None => locals.read(world)[at],
-            Some(hypothesis) => kept.read(world)[hypothesis],
+        let type_ = match at.checked_sub(locals.len()) {
+            None => types[locals.read(world)[at] as usize],
+            Some(hypothesis) => kept.read(world)[hypothesis].type_(types),
         };
         let under = inversion.under(at as u32);
-        let Ok(type_) = writing
-            .rename(types[place as usize], under)
-            .await
-            .map_err(fault)?
-        else {
+        let Ok(type_) = writing.rename(type_, under).await.map_err(fault)? else {
             return Ok(None);
         };
         binders = binders.with(
@@ -510,20 +526,49 @@ fn ordered(named: &[bool], before: &[(u32, u32)]) -> Option<Vec<u32>> {
 }
 
 /// The `decided` term of `closed` with the certificate `words`, applied to
-/// the variables of `locals` and of `hypotheses`, places of a scope of
-/// `depth` variables.
+/// the variables of `locals`, places of a scope of `depth` variables, and
+/// to the proofs of `hypotheses`.
 fn applied(
     world: &Elaborating<'_>,
     (closed, depth, words): (Term, u32, &[u32]),
-    (locals, hypotheses): (Array<u32>, Array<u32>),
+    (locals, hypotheses): (Array<u32>, Array<Hypothesis>),
 ) -> Result<Term, ()> {
     let written = world.world.growing();
     let decided = written.decided(closed, locals.len() as u32, words);
+    let variable = |place: u32| written.variable(depth, depth - 1 - place).map_err(|_| ());
     let arguments = locals
         .read(world)
         .iter()
-        .chain(hypotheses.read(world))
-        .map(|&place| written.variable(depth, depth - 1 - place).map_err(|_| ()))
+        .map(|&place| variable(place))
+        .chain(
+            hypotheses
+                .read(world)
+                .iter()
+                .map(|hypothesis| match *hypothesis {
+                    Hypothesis::Place(place) => variable(place),
+                    Hypothesis::Given(proof, _) => Ok(proof),
+                }),
+        )
         .collect::<Result<Vec<Term>, ()>>()?;
     Ok(written.application(decided, &arguments))
+}
+
+/// A hypothesis of a goal of arithmetic or of a judgment.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Hypothesis {
+    /// The variable of a place of the scope, of its type.
+    Place(u32),
+    /// A proof another decision wrote at the scope, of the type: an
+    /// equation the closure proves (`closure.rs`, `shared`).
+    Given(Term, luminus_checker::Value),
+}
+
+impl Hypothesis {
+    /// Its type, the types of the places of the scope being `types`.
+    fn type_(self, types: &[luminus_checker::Value]) -> luminus_checker::Value {
+        match self {
+            Hypothesis::Place(place) => types[place as usize],
+            Hypothesis::Given(_, type_) => type_,
+        }
+    }
 }

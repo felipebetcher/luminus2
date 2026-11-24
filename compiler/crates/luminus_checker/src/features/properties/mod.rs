@@ -323,13 +323,17 @@ pub(crate) struct Stand {
 /// What a type is asked to fit: by its class, the mark of a binder, a
 /// mark written inside a type, which must change nothing, a marked sort
 /// the type is given for, or two marks of one binder, written and asked,
-/// which must hold a value of the type alike; or, as the type
+/// which must hold a value of the type alike; the mark of a binder read
+/// at an instance of its type, the type a call gives it, which must take
+/// it as a type not known takes it where it is written (`linear T` asks
+/// `T` to be `free` or `linear` at each instance); or, as the type
 /// of a value in the program, that it holds no function type with
 /// something chosen at compile time (`chooses.rs`): such a value is held
 /// `ghost`, or is a key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Fit {
     Mark(Class),
+    Instance(Class),
     Unchanged(Class),
     Sort(Class),
     Alike(Option<Class>, Option<Class>),
@@ -340,7 +344,9 @@ impl Fit {
     /// The property of the type that says whether it fits.
     fn property(self) -> Property {
         match self {
-            Fit::Mark(_) | Fit::Unchanged(_) | Fit::Sort(_) | Fit::Alike(..) => Property::Class,
+            Fit::Mark(_) | Fit::Instance(_) | Fit::Unchanged(_) | Fit::Sort(_) | Fit::Alike(..) => {
+                Property::Class
+            }
             Fit::InProgram => Property::Chooses,
         }
     }
@@ -1873,6 +1879,7 @@ pub(crate) fn fits<'w, 'b>(question: Fits, world: &'w World<'b>) -> Result<(), R
     let class = TypeClass::of_word(answer);
     let (fits, wrong) = match fitting.fit {
         Fit::Mark(mark) => (class.takes(mark), Wrong::MarkDoesNotFit),
+        Fit::Instance(mark) => (class.takes(mark), Wrong::NotOfSort),
         Fit::Unchanged(mark) => (!class.changed_by(mark), Wrong::MarkDoesNotFit),
         Fit::Sort(sort) => (class.belongs(sort), Wrong::NotOfSort),
         Fit::Alike(written, asked) => (class.alike(written, asked), Wrong::MarksDiffer),

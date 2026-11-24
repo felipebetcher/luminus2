@@ -347,3 +347,26 @@ pub fn reads_a_goal<'w, 'b>(
     };
     Ok(read_goal(here, reader, opened).await?.is_some())
 }
+
+/// The atoms the reading of `goal`, with `hypotheses` its hypotheses,
+/// reads where `asked` stands, each a value there, in the order read: the
+/// numbers decided arithmetic and decided equality both see
+/// (`language/proofs.md`, Decided equality, Two procedures). None where
+/// the goal is no goal form.
+#[waits]
+pub fn atoms_read<'w, 'b>(
+    asked: crate::world::Asked,
+    (goal, hypotheses): (Value, Array<Value>),
+    world: &'w World<'b>,
+) -> Result<Option<Array<Value>>, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let reader = here.reader_in(asked.context);
+    let opened = Opened {
+        context: asked.context,
+        hypotheses: world.store.values(hypotheses.read(world)),
+        proved: goal,
+    };
+    Ok(read_goal(here, reader, opened)
+        .await?
+        .map(|reading| Array::of(reading.atom_unknowns().iter().map(|&(atom, _)| atom), world)))
+}
