@@ -42,7 +42,9 @@ use luminus_checker::{
     number_type_at, type_former, value_at,
 };
 use luminus_elaborator::Role;
-use luminus_rules::{Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, post, waits};
+use luminus_rules::{
+    Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, post, require, waits,
+};
 use luminus_syntax::{Expression, Level, Node, NodeKind, TokenKind};
 use luminus_terms::Term;
 
@@ -98,6 +100,7 @@ pub(crate) fn arithmetic<'w, 'b>(
     // Each operand, a hole of a type of its own; the type of the first
     // with one, read where nothing runs.
     let mut sides: Array<Term> = Array::new();
+    let mut untyped: Array<Cell> = Array::new();
     let mut found: Option<(Asked, Value)> = None;
     for index in luminus_rules::indices(0..operands.len()) {
         let (_, node) = operands.read(world)[index];
@@ -109,10 +112,16 @@ pub(crate) fn arithmetic<'w, 'b>(
         )
         .await?;
         sides = sides.with(mention, world);
-        if found.is_some() || !has_a_type_of_its_own(at, node) {
+        if !has_a_type_of_its_own(at, node) {
+            untyped = untyped.with(cell, world);
             continue;
         }
-        found = Some(type_of_part(at, (cell, node), world).await?);
+        if found.is_none() {
+            found = Some(type_of_part(at, (cell, node), world).await?);
+        }
+    }
+    if let Some(found) = found {
+        typed_as(at, untyped, found, world).await?;
     }
     let (asked, type_) = match found {
         Some(found) => found,
@@ -195,6 +204,37 @@ fn type_of_part<'w, 'b>(
         .await
         .map_err(|refused| checker.placed_at_node(refused, place_of(at.index, node)))?;
     Ok((asked, checker.type_found(typed)))
+}
+
+/// That each operand of `untyped`, a hole of a node with no type of its
+/// own, takes the type of the operands that have one, `type_`, found by
+/// `asked` (`language/values.md`, Operators): its type hole is required to
+/// be it, so what that type tells reaches the operand however its own
+/// check waits, as a number at a type whose keys the other operand fixes.
+#[waits]
+fn typed_as<'w, 'b>(
+    at: At<'b>,
+    untyped: Array<Cell>,
+    (asked, type_): (Asked, Value),
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    for index in luminus_rules::indices(0..untyped.read(world).len()) {
+        let cell = untyped.read(world)[index];
+        let Some(type_hole) = entry(cell, world).await.type_ else {
+            continue;
+        };
+        let mention = at.mention(world, type_hole)?;
+        let own = value_at(asked, mention, checker).await?;
+        let same = (
+            asked.context(),
+            own,
+            type_,
+            luminus_checker::Comparison::Same,
+        );
+        require(checker.converts(asked, same), &[], ()).await;
+    }
+    Ok(())
 }
 
 /// The field `field` of the instance of the trait `trait_` the table gives
@@ -281,8 +321,13 @@ pub(crate) fn comparison<'w, 'b>(
         }
     };
     // Each operand, a hole of a type of its own; the type compared is that
-    // of the operands with one, read where nothing runs.
+    // of the first with one, read where nothing runs. The other's type is
+    // read only where the first is a number, to say that two numbers of
+    // two systems meet by a view: elsewhere the call checks it against the
+    // first's, and its own reading may wait on what that tells it, as a
+    // constructor whose type a binder of its call fixes.
     let mut sides = [None; 2];
+    let mut untyped: Array<Cell> = Array::new();
     let mut compared: Option<(Compared, Asked, Value)> = None;
     let nodes = [left, right];
     for index in 0..2 {
@@ -296,6 +341,10 @@ pub(crate) fn comparison<'w, 'b>(
         .await?;
         sides[index] = Some(mention);
         if !has_a_type_of_its_own(at, node) {
+            untyped = untyped.with(cell, world);
+            continue;
+        }
+        if !matches!(compared, None | Some((Compared::Number(_), ..))) {
             continue;
         }
         let (asked, type_) = type_of_part(at, (cell, node), world).await?;
@@ -313,6 +362,9 @@ pub(crate) fn comparison<'w, 'b>(
             },
             Some(_) => {}
         }
+    }
+    if let Some((_, asked, type_)) = compared {
+        typed_as(at, untyped, (asked, type_), world).await?;
     }
     let [Some(left), Some(right)] = sides else {
         return Err(at.fault(world, Wrong::Malformed));
