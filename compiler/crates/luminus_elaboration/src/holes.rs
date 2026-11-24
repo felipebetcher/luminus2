@@ -137,6 +137,9 @@ pub enum Left {
 pub enum KindOf {
     FunctionType,
     Function,
+    /// The type of a join point: the checker's rule of a join point
+    /// requires it to be the kind of the code it stands in.
+    Join,
 }
 
 /// How a node is read: as the value it writes, or as the type of the
@@ -486,12 +489,21 @@ pub(crate) fn check_hole<'w, 'b>(
 #[waits]
 fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let Some((cell, entry, type_term, in_place)) = mention(asked, world).await else {
+    let Some((cell, entry, type_term, placed)) = mention(asked, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
-    if matches!(entry.stands, Stands::Node { .. }) && !in_place {
-        return Err(checker.fault(asked, Wrong::Malformed));
-    }
+    // A node's term is read where its hole's scope is: where it stands, or
+    // under variables after its scope that it does not see.
+    let read = match (entry.stands, placed) {
+        (_, Placed::InPlace) => asked,
+        (Stands::Node { .. }, Placed::Under) => {
+            asked.within(checker.asked_at(entry.scope, asked.term()).context())
+        }
+        (Stands::Node { .. }, Placed::Elsewhere) => {
+            return Err(checker.fault(asked, Wrong::Malformed));
+        }
+        (_, Placed::Under | Placed::Elsewhere) => asked,
+    };
     let type_ = match type_term {
         Some(term) => {
             let at = asked.of_term(term, Source::Written).expecting(None);
@@ -504,7 +516,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         require(checker.converts(asked, fits), &[], ()).await;
     }
     let answered = match node_of(entry) {
-        Some(place) => written_typed(asked, (cell, place, type_), world).await?,
+        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
         None => alone_typed(asked, (entry, type_), world).await?,
     };
     // The value of a binding: what the binding gives its name follows from
@@ -527,17 +539,17 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
 /// asked as `asked` is.
 #[waits]
 fn written_typed<'w, 'b>(
-    asked: Asked,
+    (asked, read): (Asked, Asked),
     (cell, place, type_): (Cell, SourcePlace, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    // In place, the hole's scope is the question's context: the term
-    // written there reads as it stands.
+    // The term written there reads in the hole's scope, which `read` is:
+    // the question's context where the hole stands in place.
     let Solution::Scoped(term, _) = checker.solution(final_value(FactRef::Made(cell)).await) else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
-    let at = asked.of_term(term, Source::Written);
+    let at = read.of_term(term, Source::Written);
     // A tuple and a function are checked, never inferred: the type of a
     // tuple is the type expected or the one its form makes
     // (`forms/tuples.rs`), and a function's its signature
@@ -577,7 +589,8 @@ fn alone_typed<'w, 'b>(
         // type a definition does not write is of the sort written at the
         // definition, where no sort of its value stands, so the sort is no
         // level its value holds; a `_` where a type goes, of the sort
-        // written at it.
+        // written at it; the type of a node, which a join point's type
+        // names (`forms/joins.rs`), of the sort written at the node.
         (None, None, stands) => {
             let place = match stands {
                 Stands::Unwritten { place, .. } => place,
@@ -586,6 +599,10 @@ fn alone_typed<'w, 'b>(
                     node,
                     left: Left::Hole,
                 } => place_of(statement, node),
+                Stands::TypeOf(of) => match world.made_at(*world.stands.get(of)) {
+                    (Stands::Node { .. }, Some(place)) => place,
+                    _ => return Err(checker.fault(asked, Wrong::Malformed)),
+                },
                 _ => return Err(checker.fault(asked, Wrong::Malformed)),
             };
             let sort = checker.growing().sort(None, place);
@@ -628,7 +645,7 @@ fn alone_typed<'w, 'b>(
 fn mention<'w, 'b>(
     asked: Asked,
     world: &'w Elaborating<'b>,
-) -> Option<(Cell, Hole, Option<Term>, bool)> {
+) -> Option<(Cell, Hole, Option<Term>, Placed)> {
     let checker = &world.world;
     let written = checker.growing();
     let Form::Unknown {
@@ -641,16 +658,32 @@ fn mention<'w, 'b>(
     let entry = entry(cell, world).await?;
     let depth = checker.depth_of(asked.context());
     let indices: Vec<u32> = renaming.iter().collect();
-    let in_place = indices.len() as u32 == depth
-        && indices
-            .iter()
-            .enumerate()
-            .all(|(level, &index)| index == depth - 1 - level as u32);
+    let identity = indices
+        .iter()
+        .enumerate()
+        .all(|(level, &index)| index == depth - 1 - level as u32);
+    let placed = match (identity, indices.len() as u32 == depth) {
+        (true, true) => Placed::InPlace,
+        (true, false) if checker.scope_depth(entry.scope) == indices.len() as u32 => Placed::Under,
+        _ => Placed::Elsewhere,
+    };
     let type_term = match entry.type_ {
         Some(type_) => Some(written.unknown(depth, type_, &indices).ok()?),
         None => None,
     };
-    Some((cell, entry, type_term, in_place))
+    Some((cell, entry, type_term, placed))
+}
+
+/// Where a hole is mentioned, against its scope: where it stands, its
+/// mention the variables of its scope in order; under variables after
+/// its scope that it does not see, which a form binds around a part
+/// written before it (`forms/matches.rs`, a join point bound around a
+/// `match` whose scrutinee is written first); or elsewhere.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Placed {
+    InPlace,
+    Under,
+    Elsewhere,
 }
 
 impl Elaborating<'_> {

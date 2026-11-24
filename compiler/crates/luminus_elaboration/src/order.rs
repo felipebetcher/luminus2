@@ -301,6 +301,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                 let of = match of {
                     KindOf::FunctionType => 0,
                     KindOf::Function => 1,
+                    KindOf::Join => 2,
                 };
                 return key.extend([2, statement, node.word(), of]);
             }

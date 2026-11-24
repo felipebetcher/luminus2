@@ -114,7 +114,6 @@ pub(crate) fn inner<'w, 'b>(
                 holes,
                 binders,
                 result: result_hole,
-                kind,
             };
             joined((at, acting), inner, written_inner, (scope, locals), world).await?
         }
@@ -123,13 +122,12 @@ pub(crate) fn inner<'w, 'b>(
 }
 
 /// What a function inside a body wrote of its signature: the holes of its
-/// binders, the binders, its result's hole, and its kind, its type's too.
+/// binders, the binders and its result's hole.
 #[derive(Clone, Copy)]
 struct Written {
     holes: Array<BinderHoles>,
     binders: Array<Binder>,
     result: Cell,
-    kind: Kinded<Cell>,
 }
 
 /// The body of a function inside a body that calls itself, at `scope` with
@@ -173,7 +171,10 @@ fn joined<'w, 'b>(
         (depth + count, depth, standing(depth)),
         world,
     )?;
-    let join_type = written.function_type(written_inner.kind, type_binders.read(world), result);
+    // The join point is code of the function, of the kind of where it
+    // stands, which the checker's rule of a join point requires.
+    let join_kind = Kinded::Waits(kind_hole((at, acting), KindOf::Join, world).await?);
+    let join_type = written.function_type(join_kind, type_binders.read(world), result);
     let join_value = value_at(checker.asked_at(scope, join_type), join_type, checker).await?;
     // Its function, under its own name, and its binders.
     let mut inside = checker.scope_bound(scope, join_value, None);
@@ -209,7 +210,10 @@ fn joined<'w, 'b>(
         world,
     )
     .await?;
-    let function = written.function(written_inner.kind, function_binders.read(world), body);
+    // A function that writes no kind has the kind of the type it is
+    // checked against: its join point's.
+    let function_kind = Kinded::Waits(kind_hole((at, acting), KindOf::Function, world).await?);
+    let function = written.function(function_kind, function_binders.read(world), body);
     let ends = ending(at, (inner.function, count), world)?;
     // The function calls its join point with its binders.
     let malformed = || at.fault(world, Wrong::Malformed);
@@ -430,4 +434,245 @@ fn calls_itself(statement: Statement<'_>, inner: Inner) -> bool {
         work.extend(statement.children(node).map(|child| (child, inside)));
     }
     false
+}
+
+/// A body that two leaves of a decision tree that are code take
+/// (`matches.rs`): its branch, its body, its pattern, and the names its row
+/// binds, in the order its first leaf binds them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shared {
+    pub branch: u32,
+    pub body: Node,
+    pub pattern: Node,
+    pub names: Array<Token>,
+}
+
+/// The join point of a shared body: its branch, the level of its name, the
+/// names of its row in the order of its binders, the level of each value
+/// used once around it that it carries, in the order of the scope, and the
+/// hole of the type of each binder, over the scope of its name and the
+/// binders before it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowJoin {
+    pub branch: u32,
+    pub level: u32,
+    pub names: Array<Token>,
+    pub carried: Array<u32>,
+    pub holes: Array<Cell>,
+}
+
+/// The join points of the bodies `shared`, bound in that order where `at`
+/// stands, the `match` whose motive is `motive` written under them
+/// (`language/syntax.md`, Rows): each a function of the names of its row,
+/// each of a type hole its calls decide, and of each value used once around
+/// it that its body names, to the type of the `match` (its hole's, or its
+/// motive where its hole has no type), its body checked
+/// once with its names as variables. The type and the function of each,
+/// each join point, and the scope and the names under all of them.
+#[waits]
+pub(crate) fn rows_joined<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (shared, motive): (Array<Shared>, Cell),
+    world: &'w Elaborating<'b>,
+) -> Result<(Array<(Term, Term)>, Array<RowJoin>, Scope, Locals), Refusal> {
+    let checker = &world.world;
+    let written = checker.growing();
+    let outer = world.locals(at.locals).len() as u32;
+    let (mut scope, mut locals) = (at.scope, at.locals);
+    let mut statements = Array::new();
+    let mut joins = Array::new();
+    for index in indices(0..shared.len()) {
+        let one = shared.read(world)[index];
+        let level = outer + index as u32;
+        let carried = carried_by(at, (one.body, one.names), world).await?;
+        // The type of each binder, a hole its calls decide, under the
+        // binders before it.
+        let count = one.names.len() + carried.len();
+        let of = world.stands.intern(crate::holes::Stands::Node {
+            statement: at.index,
+            node: one.body,
+            reading: Reading::Value,
+            locals: at.locals,
+        });
+        let unwritten = crate::holes::Stands::Unwritten {
+            of,
+            place: crate::holes::place_of(at.index, one.pattern),
+        };
+        let mut inside = scope;
+        let mut holes = Array::new();
+        let mut binders = Array::new();
+        for position in indices(0..count) {
+            let hole =
+                crate::holes::made(acting, unwritten, (inside, TypeOfHole::None), world).await?;
+            let depth = level + position as u32;
+            let type_ = rebound(at, hole, (depth, depth, |level| level), world)?;
+            let value = value_at(checker.asked_at(inside, type_), type_, checker).await?;
+            let (name, mark) = match position.checked_sub(one.names.len()) {
+                None => (Some(one.names.read(world)[position]), None),
+                Some(carried_at) => {
+                    let local = carried.read(world)[carried_at];
+                    (
+                        world.locals(at.locals)[local as usize].name(),
+                        checker.scope_mark(at.scope, local),
+                    )
+                }
+            };
+            inside = checker.scope_bound(inside, value, mark);
+            holes = holes.with(hole, world);
+            binders = binders.with(
+                Binder {
+                    type_,
+                    name: name.map(|name| written.name(at.statement.token_text(name))),
+                    mark,
+                    constant: false,
+                    default: Default::Written,
+                },
+                world,
+            );
+        }
+        // The type of the `match`: its hole's, which the type expected
+        // tells before the `match` is read, where one is; the join point's
+        // statement is checked before the `match`, whose motive only the
+        // `match` decides.
+        let result = {
+            let depth = level + count as u32;
+            let renaming: Vec<u32> = (0..outer).map(|level| depth - 1 - level).collect();
+            written
+                .unknown(depth, at.type_.unwrap_or(motive), &renaming)
+                .map_err(|_| at.fault(world, Wrong::Malformed))?
+        };
+        let kind_at = At {
+            node: one.body,
+            scope,
+            locals,
+            ..at
+        };
+        let kind = kind_hole((kind_at, acting), KindOf::Join, world).await?;
+        let join_type = written.function_type(Kinded::Waits(kind), binders.read(world), result);
+        let join_value = value_at(checker.asked_at(scope, join_type), join_type, checker).await?;
+        // Its function, under its name: each binder's type the same hole.
+        let named = Local::Join {
+            node: one.body,
+            name: None,
+        };
+        let joined_scope = checker.scope_bound(scope, join_value, None);
+        let joined_locals = world.locals_then(locals, &[named]);
+        let mut inside = joined_scope;
+        let mut inside_locals = joined_locals;
+        let mut function_binders = Array::new();
+        for position in indices(0..count) {
+            let binder = binders.read(world)[position];
+            let depth = level + 1 + position as u32;
+            let standing = move |at_level: u32| match at_level < level {
+                true => at_level,
+                false => at_level + 1,
+            };
+            let hole = holes.read(world)[position];
+            let type_ = rebound(at, hole, (depth, level + position as u32, standing), world)?;
+            let value = value_at(checker.asked_at(inside, type_), type_, checker).await?;
+            inside = checker.scope_bound(inside, value, binder.mark);
+            let token = match position.checked_sub(one.names.len()) {
+                None => Some(one.names.read(world)[position]),
+                Some(carried_at) => {
+                    let local = carried.read(world)[carried_at];
+                    world.locals(at.locals)[local as usize].name()
+                }
+            };
+            inside_locals = world.locals_with(inside_locals, &[token]);
+            function_binders = function_binders.with(Binder { type_, ..binder }, world);
+        }
+        let (_, body) = part(
+            (at, acting),
+            (one.body, Reading::Value),
+            (inside, inside_locals, TypeOfHole::Made),
+            world,
+        )
+        .await?;
+        // A function that writes no kind has the kind of the type it is
+        // checked against: its join point's.
+        let function_kind = kind_hole((kind_at, acting), KindOf::Function, world).await?;
+        let function = written.function(
+            Kinded::Waits(function_kind),
+            function_binders.read(world),
+            body,
+        );
+        statements = statements.with((join_type, function), world);
+        joins = joins.with(
+            RowJoin {
+                branch: one.branch,
+                level,
+                names: one.names,
+                carried,
+                holes,
+            },
+            world,
+        );
+        scope = joined_scope;
+        locals = joined_locals;
+    }
+    Ok((statements, joins, scope, locals))
+}
+
+/// The values used once around `at` that `body` names, but `names`, which
+/// its row binds: the levels of the variables of its scope whose name a
+/// name of the body writes, the innermost of each name, of a type held
+/// once where code runs. A join point is code of the function around it,
+/// which reads all but these (`luminus_checker`, `uses.rs`, Captures), so
+/// it is handed them. O(the nodes of the body and the variables of the
+/// scope), and a question of the class of each named.
+#[waits]
+fn carried_by<'w, 'b>(
+    at: At<'b>,
+    (body, names): (Node, Array<Token>),
+    world: &'w Elaborating<'b>,
+) -> Result<Array<u32>, Refusal> {
+    let statement = at.statement;
+    let locals = world.locals(at.locals);
+    let found = {
+        let mut texts: Vec<&str> = Vec::new();
+        let mut work = vec![body];
+        while let Some(node) = work.pop() {
+            if statement.kind(node) == NodeKind::Name {
+                texts.push(statement.node_text(node));
+            }
+            work.extend(statement.children(node));
+        }
+        let bound: Vec<&str> = names
+            .read(world)
+            .iter()
+            .map(|&name| statement.token_text(name))
+            .collect();
+        let mut seen: Vec<&str> = Vec::new();
+        let mut found: Vec<u32> = Vec::new();
+        for level in (0..locals.len()).rev() {
+            let Local::Value(Some(name)) = locals[level] else {
+                continue;
+            };
+            let text = statement.token_text(name);
+            if !seen.contains(&text) && !bound.contains(&text) && texts.contains(&text) {
+                found.push(level as u32);
+            }
+            seen.push(text);
+        }
+        found.reverse();
+        Array::of(found, world)
+    };
+    let checker = &world.world;
+    let mut carried = Array::new();
+    let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
+    let depth = locals.len() as u32;
+    for index in indices(0..found.len()) {
+        let level = found.read(world)[index];
+        let Some(type_) = checker.type_of(asked.context(), depth - 1 - level) else {
+            return Err(at.fault(world, Wrong::Malformed));
+        };
+        let hold = luminus_checker::held_where_it_runs(asked, type_, checker).await?;
+        if matches!(
+            hold,
+            luminus_checker::Hold::Linear | luminus_checker::Hold::Tracked
+        ) {
+            carried = carried.with(level, world);
+        }
+    }
+    Ok(carried)
 }

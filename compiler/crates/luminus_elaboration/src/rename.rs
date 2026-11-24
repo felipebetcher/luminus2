@@ -258,7 +258,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
         for (place, &value) in values.iter().enumerate() {
-            if left_out.get(place) == Some(&true) {
+            // A join point's name is no value, so no solution names it.
+            let joined = matches!(
+                store.node(value),
+                Node::Waits {
+                    head: Head::Join(_),
+                    ..
+                }
+            );
+            if left_out.get(place) == Some(&true) || joined {
                 continue;
             }
             let level = store.variable_level(value)?;

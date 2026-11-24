@@ -35,7 +35,9 @@
 //!   rest has the result of its type at them. Each call of a join point
 //!   with an order inside its function goes down by it, one `unbounded`
 //!   may not end, and the body of a label never calls it
-//!   (`termination/`). A join point that calls itself has no key
+//!   (`termination/`). A join point whose kind waits on a hole is of the
+//!   kind of the code it stands in (`join_kind`). A join point that calls
+//!   itself has no key
 //!   (`constants.rs`, `loop_without_key`). A `ghost` binding holds nothing that may not
 //!   end.
 //!
@@ -280,6 +282,10 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
             SequenceStatement::Join {
                 type_, value, ends, ..
             } => {
+                // Its kind is required before its type is read, which reads
+                // the kind.
+                let stated = features::evaluated(inside.asked, (context, type_), world).await?;
+                join_kind(inside.asked, stated, world).await?;
                 let (declared, placed) = a_type(inside.asked, (parts, type_), world).await?;
                 parts = placed;
                 let level = world.depth(context);
@@ -629,6 +635,35 @@ fn record_constructor<'w, 'b>(
         },
         parameters as usize,
     )))
+}
+
+/// That the type of a join point, `declared`, whose kind waits on a hole,
+/// is of the kind of the code it stands in: a join point is code of the
+/// function around it (`language/values.md`, `loop`, The translation), so
+/// it runs where code runs, is tracked in a tracked function and erased
+/// where nothing runs. Unification tells the hole. A kind written is the
+/// kind written. O(1), beside the comparison.
+#[waits]
+fn join_kind<'w, 'b>(asked: Asked, declared: Value, world: &'w World<'b>) -> Result<(), Refusal> {
+    let Node::Waits {
+        head: Head::KindHole { closure, .. },
+        ..
+    } = world.store.node(declared)
+    else {
+        return Ok(());
+    };
+    let kind = match asked.standing {
+        Standing::Runs => luminus_terms::Kind::Runs,
+        Standing::Tracked => luminus_terms::Kind::Tracked,
+        Standing::Erased => luminus_terms::Kind::Erased,
+    };
+    let stated = world.store.value(Node::FunctionType {
+        kind: crate::values::FunctionKind::Is(kind),
+        closure,
+    });
+    let same = (asked.context, declared, stated, Comparison::Same);
+    require(world.converts(asked, same), &[], ()).await;
+    Ok(())
 }
 
 /// The value of `term`, a type, read where `asked` stands, placed into
