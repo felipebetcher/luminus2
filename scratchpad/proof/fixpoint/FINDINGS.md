@@ -243,6 +243,21 @@ An entry gives:
   short. More information may hold the same classes by fewer equations
   (an equality is covered by the closure), so it cuts short a value the
   less information walks whole.
+- The same cause, argued, not proved (each needs a reached run, so a
+  concrete language):
+  - `closed_tell` and `rest_is_frontier`. A block tells `x = y`,
+    `y = z`, `x = z`, and `w` a value of depth 200. Every run stores two
+    of the three equalities (the third finds its sides one), so the
+    tell of `w` walks to 192 and waits at rest. The third is derivable
+    from information without the first two, so the information holds
+    three, walks to 256, and steps the tell: it is not at the frontier,
+    and its next point is covered by no run.
+  - `propagation_ends_alike`. How many equalities a view stores follows
+    the order across groups: an inner group that tells `x = y` before
+    its group around does keeps the equality in both layers, and one
+    that tells it after finds it one and adds nothing. A tell in the
+    inner group of a value of depth between the two limits then steps
+    in one order and waits for ever in the other.
 - Fix proposed: a limit of the value alone, the same in every state:
   `holes_in tell_fuel v` in `step_task` and `waits_on`. A value deeper
   than the limit then waits in every state alike.
