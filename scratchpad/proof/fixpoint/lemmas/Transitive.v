@@ -82,6 +82,59 @@ Proof. intros Hx Fh F. unfold failed_at. apply existsb_exists. exists x. now rew
 Lemma group_named s h : In h (groups s) -> wf L s -> find_group s (gid h) = Some h.
 Proof. intros H W. apply find_group_named; [exact (wf_groups_apart L s W)|exact H]. Qed.
 
+(* ------------------------------------------------------------ equalities and decisions *)
+
+Lemma store_member s g e : In e (store_at s g) ->
+  exists y h, In y (chain s g) /\ find_group s y = Some h /\ In e (equations h).
+Proof.
+  unfold store_at. intros H. apply in_flat_map in H as (y & Hy & He).
+  unfold layer_equations in He. destruct (find_group s y) as [h|] eqn:F; [eauto|contradiction].
+Qed.
+
+(* The two values an equality joins, either way round. *)
+Definition joins (e : equality) (a b : value) : Prop := (one e = a /\ other e = b) \/ (one e = b /\ other e = a).
+
+Lemma is_side_joins x e v : is_side L x e = Some v -> joins e (of_hole L x) v.
+Proof.
+  unfold is_side, joins. destruct (value_eqb (one e) (of_hole L x)) eqn:E1.
+  - intros H; injection H as <-. apply value_eqb_true in E1. now left.
+  - destruct (value_eqb (other e) (of_hole L x)) eqn:E2; [|discriminate].
+    intros H; injection H as <-. apply value_eqb_true in E2. now right.
+Qed.
+
+Lemma joins_is_side x e v : joins e (of_hole L x) v -> is_side L x e = Some v.
+Proof.
+  unfold is_side, joins. intros [[E1 E2]|[E1 E2]].
+  - rewrite E1, value_eqb_refl. now f_equal.
+  - destruct (value_eqb (one e) (of_hole L x)) eqn:E.
+    + apply value_eqb_true in E. f_equal. congruence.
+    + rewrite E2, value_eqb_refl. now f_equal.
+Qed.
+
+Local Ltac solve_joins :=
+  unfold joins in *;
+  repeat match goal with H : _ \/ _ |- _ => destruct H | H : _ /\ _ |- _ => destruct H end;
+  first [left; split; congruence | right; split; congruence].
+
+Lemma joins_moved e e' a b c d : joins e a b -> joins e c d -> joins e' c d -> joins e' a b.
+Proof. intros. solve_joins. Qed.
+
+(* A decision read by [x] in one equality and by [x'] in another that
+   joins the same two values is read by [x] in the second. *)
+Lemma decision_moved x x' e e' v v' :
+  is_side L x e = Some v -> is_side L x' e = Some v' -> is_side L x' e' = Some v' -> is_side L x e' = Some v.
+Proof.
+  intros H1 H2 H3. apply joins_is_side.
+  apply (joins_moved e e' _ _ (of_hole L x') v'); apply is_side_joins; assumption.
+Qed.
+
+Lemma decision_found s g x v : decision_of L s g x = Some v ->
+  exists e, In e (store_at s g) /\ by_rule e = true /\ is_side L x e = Some v.
+Proof.
+  unfold decision_of. destruct (find _ (store_at s g)) as [e|] eqn:F; [|discriminate].
+  intros H. apply find_some in F as [He P]. apply andb_prop in P as [Hb _]. eauto.
+Qed.
+
 Section Two.
 Variables s1 s2 : state.
 Hypotheses (W1 : wf L s1) (W2 : wf L s2) (R1 : rooted s1) (R2 : rooted s2) (B : below_but_tasks s1 s2).
@@ -129,5 +182,55 @@ Proof.
       unfold is_failed. now rewrite Mk. }
     rewrite (failed_below L s2 g x W2 R2 Hx2 Fx) in F2. discriminate.
 Qed.
+
+Section Kept.
+Hypotheses (Hl : laws L) (Holes : decisions_name_holes s1).
+Variable g : list nat.
+Hypothesis F2 : failed_at s2 g = false.
+
+(* An equality of [s1]'s view of [g] is covered in [s2] at a group on
+   [s2]'s chain of [g]. *)
+Lemma equality_kept e : In e (store_at s1 g) ->
+  exists y, In y (chain s2 g) /\ covered L s2 (IEquality y e) /\
+    (by_rule e = true -> exists x v, decided_side L e = Some (x, v)).
+Proof.
+  intros He. destruct (store_member s1 g e He) as (y & h & Hy & Fh & Heh).
+  pose proof (chain_kept g F2 y Hy) as Hy2.
+  apply find_some in Fh as [Hh Ey]. apply same_path_eq in Ey.
+  exists y. split; [exact Hy2|]. split.
+  - rewrite <- Ey. apply B; [apply equality_item_of; assumption|discriminate].
+  - intros Br. destruct (decided_side L e) as [[x v]|] eqn:D; [eauto|].
+    exfalso. apply (Holes h e Hh Heh Br D).
+Qed.
+
+Lemma edge_kept e : In e (store_at s1 g) -> In (other e) (class_in (store_at s2 g) (one e)).
+Proof.
+  intros He. destruct (equality_kept e He) as (y & Hy & C & D).
+  destruct C as [(z & Ez & Fz)|C]; [injection Ez as <-; rewrite (failed_below L s2 g y W2 R2 Hy Fz) in F2; discriminate|].
+  cbn beta iota in C. destruct (by_rule e) eqn:Br.
+  - destruct (D eq_refl) as (x & v & Dx). rewrite Dx in C.
+    destruct (decision_found s2 y x v C) as (e' & He' & _ & Se').
+    pose proof (in_class_in _ e' (store_below L s2 g y W2 R2 Hy e' He')) as K.
+    rewrite class_iff in K |- *.
+    pose proof (is_side_joins _ _ _ Se') as J'. pose proof (is_side_joins _ _ _ (decided_is_side L e x v Hl Dx)) as J.
+    unfold joins in J, J'.
+    destruct J as [[A1 A2]|[A1 A2]], J' as [[B1 B2]|[B1 B2]]; rewrite A1, A2; rewrite B1, B2 in K;
+      first [exact K | apply connected_sym, K].
+  - apply in_class_same in C. unfold class_of in C.
+    apply (classes_grow (store_at s2 y)); [|exact C].
+    intros e' He'. apply in_class_in, (store_below L s2 g y W2 R2 Hy e' He').
+Qed.
+
+Lemma decision_kept x v : decisions_agree L s2 -> decision_of L s1 g x = Some v -> decision_of L s2 g x = Some v.
+Proof.
+  intros Ag D1. destruct (decision_found s1 g x v D1) as (e & He & Br & Se).
+  destruct (equality_kept e He) as (y & Hy & C & D).
+  destruct C as [(z & Ez & Fz)|C]; [injection Ez as <-; rewrite (failed_below L s2 g y W2 R2 Hy Fz) in F2; discriminate|].
+  cbn beta iota in C. rewrite Br in C. destruct (D Br) as (x' & v' & Dx). rewrite Dx in C.
+  destruct (decision_found s2 y x' v' C) as (e' & He' & Br' & Se').
+  apply (decision_read L s2 g x e' v Ag F2 (store_below L s2 g y W2 R2 Hy e' He') Br').
+  exact (decision_moved x x' e e' v v' Se (decided_is_side L e x' v' Hl Dx) Se').
+Qed.
+End Kept.
 End Two.
 End Transitive.
