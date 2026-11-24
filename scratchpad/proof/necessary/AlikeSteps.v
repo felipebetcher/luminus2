@@ -55,7 +55,7 @@ Definition alike_steps_alike_by_given (P : prog -> Prop) : Prop :=
 Lemma partner_task s1 s2 i t : alike L s1 s2 -> nth_error (tasks s1) i = Some t -> failed_at s1 (group_of t) = false ->
   joined_by t = None -> exists j u, nth_error (tasks s2) j = Some u /\ task_alike t u.
 Proof.
-  intros A Ht F J. pose proof (proj1 A t (nth_error_In _ _ Ht) F) as H. unfold holds_task in H. rewrite J in H.
+  intros A Ht F J. pose proof (proj1 A t (nth_error_In _ _ Ht) F) as H. unfold holds_task_here in H. rewrite J in H.
   destruct H as (u & Hu & Tu). destruct (In_nth_error _ _ Hu) as (j & Hj). now exists j, u.
 Qed.
 

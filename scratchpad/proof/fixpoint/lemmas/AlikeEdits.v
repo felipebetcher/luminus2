@@ -302,18 +302,18 @@ Qed.
 Lemma tasks_held_after (a b ra rb : state) i j t u (ns ns' : list task) :
   distinct_paths (map name (tasks a)) = true -> nth_error (tasks a) i = Some t -> nth_error (tasks b) j = Some u ->
   task_alike t u -> joined_by u = None ->
-  (forall w, In w (tasks a) -> failed_at a (group_of w) = false -> holds_task b w) ->
+  (forall w, In w (tasks a) -> failed_at a (group_of w) = false -> holds_task_here b w) ->
   tasks ra = ns ++ without i (tasks a) -> tasks rb = ns' ++ without j (tasks b) ->
   (forall w, In w ns -> exists w', In w' ns' /\ task_alike w w') -> (forall w, In w ns -> joined_by w = None) ->
   (forall g, failed_at ra g = failed_at a g) -> (forall g x y, same_class rb g x y = same_class b g x y) ->
-  forall w, In w (tasks ra) -> failed_at ra (group_of w) = false -> holds_task rb w.
+  forall w, In w (tasks ra) -> failed_at ra (group_of w) = false -> holds_task_here rb w.
 Proof.
   intros D Ht Hu Tu Ju Held Ta Tb New NewJ Fa Sb w Hw Fw. rewrite Ta in Hw. apply in_app_or in Hw as [Hw|Hw].
-  - destruct (New w Hw) as (w' & Hw' & Aw). unfold holds_task. rewrite (NewJ w Hw).
+  - destruct (New w Hw) as (w' & Hw' & Aw). unfold holds_task_here. rewrite (NewJ w Hw).
     exists w'. split; [rewrite Tb; apply in_or_app; now left|exact Aw].
   - pose proof (Held w (fixpoint.lemmas.Reads.in_of_without _ _ _ Hw) ltac:(rewrite <- Fa; exact Fw)) as H.
-    unfold holds_task in H |- *. destruct (joined_by w) as [[x y]|] eqn:Jw.
-    + cbv zeta in H |- *. rewrite !Sb. destruct H as [H|(t' & a' & b' & Ht' & J & G & E)]; [now left|right].
+    unfold holds_task_here in H |- *. destruct (joined_by w) as [[x y]|] eqn:Jw.
+    + cbv zeta in H |- *. destruct H as (t' & a' & b' & Ht' & J & G & E).
       exists t', a', b'. split; [|split; [exact J|split; [exact G|rewrite !Sb; exact E]]].
       rewrite Tb. apply in_or_app; right. apply (fixpoint.lemmas.Reads.in_without _ j u); [exact Hu|exact Ht'|].
       intros ->. congruence.
