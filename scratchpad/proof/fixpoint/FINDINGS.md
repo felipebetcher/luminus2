@@ -156,3 +156,11 @@ A revision removes the entries it resolves.
     what it carried when met: reading through the store adds places
     alone (`places_in`), and the entries of one conflict rest on another
     only where each of them does (`merged_entries`).
+23. **A script counted what the store around entails** (SC1, EX7). A
+    group's script read every equation of its layer on holes made
+    outside it with no value around as pending, even one the store
+    around holds. Then whether a frame settles followed whether it told
+    an equation before its block or after, and the explanation, which
+    keeps a held tell in the layer for where it came from, refused a
+    frame the run keeps. An equation whose sides are one around is
+    entailed (`script_of`).

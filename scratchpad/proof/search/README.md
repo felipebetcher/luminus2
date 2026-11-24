@@ -69,6 +69,9 @@ first step answers what the try comes to (`try_`). The programs:
   engine's refusal, EX4's question asks itself, and EX5 answers what a
   failed frame came to: each block meets `GivenUp`. EX6 tells a fact
   that met a conflict again, after a read that rests on that conflict;
+- EX7, SC1: a frame tells an equation its block holds already, before or
+  after the block tells it, and is kept: a script reads only what the
+  store around does not entail;
 - C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
   two decisions of one hole over parts, in the block and in an attempt;
 - HM1: a value `wrap(v)`, which no head takes apart and which the
@@ -170,8 +173,8 @@ failure. The drawn programs run without these checks.
 Every named program but A7
 (`../fixpoint/findings/alike_steps_alike-order.md`), and every one of
 the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 63,524 states,
-and 44,828 pairs of steps checked to meet again. Every statement of
+state reaches one end and every state is well formed: 65,233 states,
+and 46,370 pairs of steps checked to meet again. Every statement of
 `../necessary/` holds on everything it runs on but `one_head_parts_one`,
 checked with its three premises (the view has not failed, the class met
 no conflict, its values with a head have one head over one number of
@@ -180,8 +183,8 @@ and D2La break it without them): HM1 breaks it, a tell missing a group
 inside that holds more of a class, and with it `propagation_ends_alike`
 and `completeness` (`../fixpoint/findings/one_head_parts_one-holds_more-classes.md`). The one
 outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11: 18 of 2,320 running, 3 of 123
-explaining), ends alike. 600 more random programs
+beside another step (M6, M6b, M6c, 11 among them: 32 of 2,416 running, 4 of
+127 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and

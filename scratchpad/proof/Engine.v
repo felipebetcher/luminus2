@@ -1182,7 +1182,10 @@ Definition equation_law : Prop :=
 
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store
-   around holds no value for. *)
+   around holds no value for. An equation the store around holds
+   already, its two sides one there, is entailed: the store around only
+   grows, so what the script waits on follows what is told, not which
+   of the group and the store around told it first. *)
 Inductive script := Entailed | Pending (xs : list hole).
 Definition script_of (s : state) g : script :=
   match kind_at s g with
@@ -1190,7 +1193,8 @@ Definition script_of (s : state) g : script :=
   | _ =>
       let around := up_of s g in
       match filter (fun x => negb (made_inside s g (OnHole x)) && match class_values s around x with [] => true | _ => false end)
-                   (holes_of (flat_map (fun e => [one e; other e]) (layer_equations s g))) with
+                   (holes_of (flat_map (fun e => [one e; other e])
+                                       (filter (fun e => negb (same_class s around (one e) (other e))) (layer_equations s g)))) with
       | [] => Entailed
       | xs => Pending xs
       end
