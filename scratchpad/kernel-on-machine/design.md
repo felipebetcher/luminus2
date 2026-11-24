@@ -2290,18 +2290,38 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
     - *A value is renamed once in a walk* (`Renamings`): renaming as it
       stands and again once opened renamed each level twice, 2^k for k
       levels.
-    - *Open.* The copy, through the read of every value of a class
+    - *A value is unfolded to be renamed only where what fails is rigid*:
+      a variable that escapes, the hole solved met again, a prune. A value
+      that waits on a hole waits as it stands and is written as the source
+      wrote it once the hole is told; unfolded, it was written with the
+      `match` its definition takes apart, which the stage of decided holes
+      reads as another atom (`natural_positive_factor_cancels_from_equality`).
+    - *Open: the copy*, through the read of every value of a class
       (`explore/engine-handlers`): `part_of_valid_is_valid`, and
       `step_keeps_validity_beside_frame`, refused at the same `cast`.
-      `natural_positive_factor_cancels_from_equality`, the same on
-      one-store by the stage of decided holes, is counted apart: one goal
-      the stage writes holds two `match`es where one-store's renamer, which
-      wrote none, gave the variables, and the search reads them as other
-      atoms. Where the walk opens a value into those is not found.
-    - *The whole measure* against `explore/one-store` at a4366f61: 1
-      difference between orders (`part_of_valid_is_valid`, seed 1013); 3
-      that stood or were the same do worse (`part_of_valid_is_valid`,
-      `some`, `natural_positive_factor_cancels_from_equality`).
+    - *Open: the block's own member written under an instance.* The store
+      writes a mention of a member of the block in work only under its own
+      instance (`written.rs`, `mention_written`): a solution that names the
+      block's own `Option` at levels read under another instance is a form
+      not written ("a mention under a mention that writes no site"). `some`
+      (`tests/elaboration/unknowns.lus`) stood on one-store only by copying a
+      told hole's value, and is counted apart there. Writing it needs a site
+      for the path of the block's own instance, as `mention_written` writes
+      one for a member of another block.
+    - *Open: functions inside a body meet the renamer.* Since the join
+      points elaborate a function inside a body or a signature, four
+      definitions that were counted apart reach the renamer and go wrong:
+      `on_tuples` (`equality/casts.lus`), `count` (`loops/telescope.lus`)
+      and `functions` (`equality/casts_open.lus`, refused in the order drawn
+      from 7 only) are refused (`Mismatch`); `excluded_middle`
+      (`propositions/classical.lus`) leaves a hole open. Each passes a
+      `function` as an argument (`Family = function ..`, `Yes = function
+      ..`). Not the read-through of a function applied: they part alike
+      without it. Not found yet.
+    - *The whole measure* against `explore/one-store` at d1a3f965: 3
+      differences between orders (`part_of_valid_is_valid` in both drawn
+      orders, `functions` in one); 6 that stood or were the same do worse:
+      `part_of_valid_is_valid`, `some`, and the four above.
 
 #### C. The type holes
 
