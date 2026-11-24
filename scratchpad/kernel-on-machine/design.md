@@ -2344,16 +2344,17 @@ says which facts it read; the elaborator keeps those.
   value of its class, a fault of the run (`tests/meetings/used_once.lus`,
   `never_one`, when every hole the source leaves out read its own first):
   so no item reads a settled value it can do without.
-- **Open: a judgment a hypothesis answers, in a constructor's result.**
-  `Equivalent` (`library/prelude.lus`) writes `Step(..): Self(Related,
-  x, y)`, leaving out `objective: Objective(T) = _`. In the language's
-  order, decided holes come before a hypothesis, so the hole gets a
-  `decided` term, and the result is refused (`ConstructorResult`), which
-  asks for the parameter itself. A judgment is no proposition, so the two
-  values do not convert. Today stands, by running the hypotheses before
-  the deciders. Either the order changes for judgments, or a parameter a
-  constructor's result leaves out is the parameter: a question of the
-  language.
+- **A parameter a constructor's result leaves out is the parameter.**
+  The rule of a constructor compares each parameter of its result with
+  its variable (`luminus_checker`, `declarations.rs`, `shape`), so a
+  parameter left out there is told it by unification, before any later
+  stage: `Equivalent` (`library/prelude.lus`) leaves out `objective:
+  Objective(T) = _` in `Self(Related, x, y)`. The rule tested each
+  parameter where it should compare it: a test waits on a hole and never
+  tells it, and the hole then took a `decided` term, which a judgment's
+  parameter is not. The language's order of the stages stays.
+- **A hypothesis whose type no walk writes is dropped**, not the goal:
+  `first: Self(Related, x, y)` in a constructor of the block in work.
 - **Found: the checker unfolds a `#[unfolds_only_when_closed]` call on
   open arguments**, which the kernel keeps shut (`luminus_kernel`,
   `evaluate.rs`, `only_when_closed`). Its reading then proves
