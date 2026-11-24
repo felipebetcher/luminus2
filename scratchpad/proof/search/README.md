@@ -161,14 +161,14 @@ failure. The drawn programs run without these checks.
 Every named program but A7
 (`../fixpoint/findings/alike_steps_alike-order.md`), and every one of
 the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 63,452 states,
-and 44,772 pairs of steps checked to meet again. Every statement of
+state reaches one end and every state is well formed: 63,524 states,
+and 44,828 pairs of steps checked to meet again. Every statement of
 `../necessary/` holds on everything it runs on. `one_head_parts_one`
 holds with the premise that the class met no conflict; without it, D2L
 breaks it explaining
 (`../fixpoint/findings/one_head_parts_one-classes.md`). The one
 outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11: 18 of 2,290 running, 3 of 118
+beside another step (M6, M6b, M6c, 11: 18 of 2,320 running, 3 of 123
 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
