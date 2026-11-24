@@ -235,27 +235,11 @@ fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) ->
 /// Two holes, by what their makers said they are; a hole no maker the
 /// space sees described comes last.
 pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Ordering {
-    if first == second {
-        return Ordering::Equal;
-    }
+    let checker = &ordered.world.world;
     let entry = |hole: Cell| {
         let described = (ordered.described)(hole)?;
         Some(*ordered.world.described.get(Handle::of(described)))
     };
-    match (entry(first), entry(second)) {
-        (Some(a), Some(b)) => described_holes(a, b, ordered),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
-    }
-}
-
-/// Two holes by what their makers said: what each stands for, then where
-/// it is read, by how many variables its scope binds and the member whose
-/// question made it, then the hole that is its type and the hole of what
-/// it gives, each read so.
-fn described_holes(first: Hole, second: Hole, ordered: Ordered<'_, '_>) -> Ordering {
-    let checker = &ordered.world.world;
     let stands = |hole: Hole| {
         let mut key = Vec::new();
         stands_key(hole.stands, ordered.world, &mut key);
@@ -267,17 +251,38 @@ fn described_holes(first: Hole, second: Hole, ordered: Ordered<'_, '_>) -> Order
             checker.scope_member(hole.scope).index(),
         )
     };
-    let cell = |a: Option<Cell>, b: Option<Cell>| match (a, b) {
-        (Some(a), Some(b)) => holes(a, b, ordered),
-        (Some(_), None) => Ordering::Greater,
-        (None, Some(_)) => Ordering::Less,
-        (None, None) => Ordering::Equal,
-    };
-    stands(first)
-        .cmp(&stands(second))
-        .then_with(|| scope(first).cmp(&scope(second)))
-        .then_with(|| cell(first.type_, second.type_))
-        .then_with(|| cell(first.gives, second.gives))
+    // Each pair of holes to read, the next last: a pair of two holes, or
+    // the order of a hole against none.
+    let mut pending: Vec<Result<(Cell, Cell), Ordering>> = vec![Ok((first, second))];
+    while let Some(next) = pending.pop() {
+        let (one, other) = match next {
+            Ok(pair) => pair,
+            Err(Ordering::Equal) => continue,
+            Err(order) => return order,
+        };
+        if one == other {
+            continue;
+        }
+        let (one, other) = match (entry(one), entry(other)) {
+            (Some(one), Some(other)) => (one, other),
+            (Some(_), None) => return Ordering::Less,
+            (None, Some(_)) => return Ordering::Greater,
+            (None, None) => continue,
+        };
+        let order = stands(one)
+            .cmp(&stands(other))
+            .then_with(|| scope(one).cmp(&scope(other)));
+        if order.is_ne() {
+            return order;
+        }
+        for (a, b) in [(one.gives, other.gives), (one.type_, other.type_)] {
+            pending.push(match (a, b) {
+                (Some(a), Some(b)) => Ok((a, b)),
+                (a, b) => Err(a.is_some().cmp(&b.is_some())),
+            });
+        }
+    }
+    Ordering::Equal
 }
 
 /// What a hole stands for as words in the order of the source: the place
