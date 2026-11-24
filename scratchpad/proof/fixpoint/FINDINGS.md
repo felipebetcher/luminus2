@@ -97,3 +97,75 @@ An entry gives:
 - Fix proposed: in the explaining run, a tell adds its sources to a
   fact's as a set, and a read records what it asked (its threshold), the
   same in every order.
+
+### `covered_refl`, `covered_transitive` (fixpoint/Information.v): two decisions of one hole
+
+- Counterexample: `covered_refl_fails` and `covered_transitive_fails`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root holds `x = y2` then
+  `x = y1`, both decided by rule: its item `x = y1` is not covered. And a
+  state that adds `x = y2` in an inner group's own layer covers every
+  item of one that holds `x = y1` at Root, but the inner view now reads
+  `x = y2`.
+- Cause: 5. A decided equality is covered by the decision its view reads
+  (`decision_of`, the first in the store). `wf` and `clash_free` allow two
+  decisions of one hole in a view that has not failed: `clash_free`
+  bounds a fact's values, not a hole's decisions. A run that is not
+  explaining never holds such a view (`decided_in` fails the attempt
+  around it), so the premise is missing, not the order wrong.
+- Fix proposed: `clash_free` also says that outside a failed group a
+  view's decisions of a hole agree: every by-rule equality of the store
+  that names the hole names the same value.
+
+### `covered_refl` (fixpoint/Information.v): an older entry of a fact
+
+- Counterexample: `covered_refl_fails_where_a_layer_keeps_an_older_value`
+  (fixpoint/lemmas/AssemblyCounterexamples.v). Root keeps two entries of
+  one fact, the first not above the second: the second is an item, and
+  `held` reads the first alone.
+- Cause: 1. `told_in` puts the join in front, so a run keeps every older
+  entry below the first, but `wf` does not say so; of two values of a
+  lawful join, one is not below the other.
+- Fix proposed: a layer keeps one entry per fact (`fact_tell_in` replaces
+  it), and `wf` says so; or `wf` says every entry is below the first.
+
+### `decision_of` (Engine.v): a decision whose value is a decided hole
+
+- Counterexample: none proved; argued. A rule decides `y := x`, `x` a
+  decided hole not yet decided. `decision_of` reads an equality by
+  `is_side`, either side, so `x`'s view now reads `y` as `x`'s decision:
+  `Bound x` answers `y`, which no rule of `x` told, and a later
+  `Decide x := v`, `v` not `y`, meets "two decisions" and fails the
+  attempt, or faults `Twice` at Root.
+- Cause: new. `decision_of` names the hole of a decision by either side;
+  `decided_side` names it by the side its hole is on.
+- Fix proposed: `decision_of` reads a by-rule equality as a decision of
+  the hole `decided_side` gives, and of no other.
+
+### `rises_tell` (fixpoint/Tell.v): the tell's walk is cut by the store's length
+
+- Counterexample: fixpoint/lemmas/TellAndRetCounterexamples.v,
+  `rises_tell_fails`.
+- Cause: new. A limit reads the information: a tell walks its value for
+  the holes it names (`holes_in`) to a depth of
+  `S (length (store_at s g)) * 64`, and waits where the walk is cut
+  short. More information may hold the same classes by fewer equations
+  (an equality is covered by the closure), so it cuts short a value the
+  less information walks whole.
+- Fix proposed: a limit of the value alone, the same in every state:
+  `holes_in tell_fuel v` in `step_task` and `waits_on`. A value deeper
+  than the limit then waits in every state alike.
+
+### `sound_ret`, `grows_ret` (fixpoint/Ret.v): a block's frame over another frame
+
+- Counterexample: fixpoint/lemmas/TellAndRetCounterexamples.v,
+  `sound_ret_fails`, `grows_ret_fails`.
+- Cause: 1. A block's frame is the bottom of its task's stack, and no
+  frame is pushed below one, but `well_formed` does not say so.
+  `step_task` waits on a return only where a block's frame stands alone,
+  so a block's frame above another frame is a task's step that keeps the
+  block's group (`keep`). Keeping moves every other task of the group to
+  the group around: the items' state has no such task, and nothing covers
+  the task moved by the task it was.
+- Fix proposed: a return whose top frame is a block's waits, whatever is
+  below it (`BlockOf _ :: _ => None` in `step_task`): a block answers only
+  by its group's own step. It needs no part of `well_formed`.
