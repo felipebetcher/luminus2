@@ -31,7 +31,7 @@
 //!   given back as its calls ended, and how many parts held each most,
 //!   as `bytes:parts` by buckets of a quarter of a power of two, each
 //!   named by the fewest bytes it holds;
-//! - `most_fuel_spent`: the most waiting calls the run of one rule began
+//! - `most_fuel_spent`: the most fuel the run of one rule spent
 //!   (`luminus_rules::Runs::FUEL`).
 //!
 //! The totals of a run, with the programs net as the example:

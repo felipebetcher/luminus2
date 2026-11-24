@@ -201,6 +201,8 @@ impl AsRef<Kept> for Elaborating<'_> {
 /// run carries.
 impl<'b> Runs for Elaborating<'b> {
     type State = <World<'b> as Runs>::State;
+    const SPENDS: luminus_rules::Spends = <World<'b> as Runs>::SPENDS;
+    const FUEL: u64 = <World<'b> as Runs>::FUEL;
 
     fn kept(&self) -> &Kept {
         self.world.kept()
