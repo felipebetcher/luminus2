@@ -2047,40 +2047,55 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       answers (`waiting.rs`, `Reads`). A value that read a hole was not
       kept at all, and the renamer's reading of one head was computed
       again at every step of a Unify and at every value around it.
-    - *Open.* (a) A copy remains where a pair waits on a told hole whose
-      mention cannot be written (a scope that holds a value that is no
-      variable): it reads the value told first (C, a hole read as told).
-      (b) A `match` is not closed under substitution: a branch states the
-      equations the unification of the scrutinee leaves, and a variable
-      scrutinee leaves none where a value that is no variable leaves one
-      (`taking_apart.rs`, `enter`). A weak head unfolds a definition with
-      its arguments for its parameters, so a `match` met in a pair is often
-      one whose variable scrutinee was replaced; the renamer writes it with
-      the branches as they were checked, and the checker refuses it
-      (`Hypothesis`: `value_top`, `quotient_outcome`, `round_magnitude`,
-      `fused_outcome`, `rational_sum_of_fractions_is_cross_sum`,
-      `rational_product_of_fractions_multiplies_parts`, `several`). A
-      `match` may be written only where the language's rule gives each
-      branch the hypotheses it states: `enter` run on the written
-      scrutinee, which needs `enter` to run from a reader with no question
-      (today it takes a `Here`) and the renamer to know the type of each
-      binder it opens, to read the scrutinee's type under them. Where the
-      counts differ the form is not writable, and the pair goes on through
-      its told holes. (c) `part_of_valid_is_valid` still parts between
-      orders: the hole of its `cast` (statement 15, node 48) is told the
-      two sides of `law.associative(a, b, rest)` and `law.join(a, b)` in
-      the order drawn from 1013, and neither in the engine's order or the
-      one drawn from 7, which refuse it (`Mismatch`). Its cause is not
-      found.
-    - *The whole measure* against `explore/one-store` at 99638e35: 1
-      difference between orders (`part_of_valid_is_valid`, seed 1013).
-      9 that stood or were the same do worse: the six of (b) that stood
-      (`value_top`, `quotient_outcome`, `round_magnitude`,
-      `rational_sum_of_fractions_is_cross_sum`,
-      `rational_product_of_fractions_multiplies_parts`, `several`),
-      `part_of_valid_is_valid` (c), `subtraction_of_natural` (`Unread`) and
-      `some` (counted apart: a mention under a mention that writes no
-      site). 13 do better, 8 of them now the same.
+    - *A `match` is written only as the language's rule checks it.* Its
+      branches state the equations the unification of its scrutinee
+      leaves, and a weak head substitutes arguments for parameters, so a
+      variable scrutinee may stand as a value that is none. The renamer's
+      walk keeps its context (`Unifying::walked`) and reads the rule on the
+      written scrutinee (`luminus_checker::branchings`, `enter` read by a
+      reader with no question); a `match` whose branches state other
+      hypotheses is a form not written. A form not written tells nothing:
+      where the value as it stands waits on a hole and only its unfolding
+      is not written, the pair waits; the rule goes on through the told
+      holes at the heads and counts the pair apart only once those are all
+      told; of two holes either of which may be solved as the other, the
+      other is solved where the first is not written.
+    - *Open: the copy.* A step that goes on through a told hole reads it as
+      the value that leads its class (`Final`, answered at the hole's
+      head), which is the value told first, and a step that then tells
+      another hole tells it part of that value: the other hole's class
+      follows the order. `part_of_valid_is_valid` parts so: the pair at
+      statement 15, node 52 solves the hole at node 62 as `Invariant(?)`,
+      a mention of the cast's hole, in the engine's order, and as
+      `Invariant(join(?, b))`, the value that hole was told, in the order
+      drawn from 1013. Reading the hole's settled value in place of its
+      lead (`settled_value`) freezes the hole's class at a barrier, and the
+      rule then tells the same hole again (a told hole is solved too): the
+      engine stops at a fact written after it was frozen. The structure
+      that fits is the one entry 10 gives equations: a step goes on
+      through every value of the told hole's class, each as it joins, so
+      what it tells is the same in every order. It needs a read of the
+      values of a hole's class that waits for the class to grow, which the
+      engine does not have (`luminus_rules`, `luminus_machine`), and the
+      rule to read the pair again for each: an engine piece and a change of
+      the rule's loop.
+    - *Open: `subtraction_of_natural`.* The checker is asked to infer a
+      `function` (a function is checked, never inferred: `Unread`), in the
+      source and in a term the core wrote, at a context of depth 2; no
+      solution of `Unify` writes a function. A form chooses to infer where
+      on `one-store` it checked, from a hole now told otherwise; which form
+      is not found.
+    - *The whole measure* against `explore/one-store` at 18963dd3: 1
+      difference between orders (`part_of_valid_is_valid`, seed 1013, the
+      copy); 2 that stood or were the same do worse
+      (`part_of_valid_is_valid`, `subtraction_of_natural`). Six move from a
+      refusal to counted apart: a binder left out that unification leaves
+      open (`rational_difference_of_integers_is_integer_difference`,
+      `not_shown`, `no_lambda`, `too_large`), a constructor its type has not
+      (`no_constructor`), a function of an operation (`later`). 24 move from
+      counted apart to a refusal where today stands, which writing a
+      `match` now reaches (`map_join_is_associative`, `decided_less`,
+      ...).
 
 #### C. The type holes
 
