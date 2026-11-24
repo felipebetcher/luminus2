@@ -1149,12 +1149,29 @@ pub enum Wrong {
     Malformed,
     /// A mention of a member not declared where it is read.
     Undeclared,
-    /// A constructor of a `type` of another module, which that module does
-    /// not export (`language/syntax.md`, Modules and visibility; LUS1005).
+    /// A name or a constructor of a `type` of another module, which that
+    /// module does not export (`language/syntax.md`, Modules and
+    /// visibility; LUS1005).
     NotExported,
-    /// A field written that the value it is written after has not
-    /// (`language/memory.md`, Records; LUS2011).
+    /// A field written that the value it is written after has not, a
+    /// record or a module (`language/memory.md`, Records;
+    /// `language/syntax.md`, Modules and visibility; LUS2011).
     NoSuchField,
+    /// A name no scope binds (`language/syntax.md`, Modules and
+    /// visibility; LUS1004).
+    Unbound,
+    /// A forward declaration with no definition in its file
+    /// (`language/syntax.md`, Definitions; LUS1006).
+    DeclarationWithoutDefinition,
+    /// A name the file or a pattern on a module binds again
+    /// (`language/syntax.md`, Definitions; LUS1007).
+    DefinedTwice,
+    /// A module, a root or a folder where a value is asked: a module has
+    /// no type (`language/syntax.md`, Modules and visibility; LUS1010).
+    ModuleWhereValueIsAsked,
+    /// A pattern at the top level that is no pattern on a module
+    /// (`language/syntax.md`, Modules and visibility; LUS0005).
+    StatementNotAllowedHere,
     /// A mention of a member of the block in work whose signature
     /// failed: what reads it is not checked, and this is no error of its
     /// own (`member_facts.rs`).

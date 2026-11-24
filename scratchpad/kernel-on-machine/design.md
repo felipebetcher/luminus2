@@ -3464,6 +3464,48 @@ the run.
     `tests/elaboration/forward_typed.lus`) are of the frame.
   - The warnings LUS2053 and LUS2057: the core reports none yet.
 
+### The names
+
+What a name and a path stand for reads the syntax, the names the
+blocks before give and the modules of the run, each complete before
+the run (`language/syntax.md`, Definitions, Modules and visibility). No
+term and no hole is read, so it is resolved over the syntax, before the
+run or where a form reads the name, never in a rule that waits.
+
+**The causes**, at `one-store` 9c88fa47, the 279 definitions counted
+apart as one of the four forms of names, sorted by what stops each:
+
+- **A statement that binds a name to what a path ends in** (136): a
+  pattern on a module at the top level, `(Pointer, Access) = std.memory;`,
+  all 136 of "names from a module". It defines nothing: each name is
+  the field, a member, a module or a definition that failed. Today
+  makes no member of it (`definition.rs`, `module_pattern`); the core's
+  frame laid one, and its signature had nothing to read. So is a
+  definition whose value is nothing but a path that ends in a module, or
+  in a member of another module (`shapes = app.shapes;`, `app = shapes;`),
+  which the core read as a value.
+- **A forward declaration** (77, and the definitions of their cycles
+  that stop on it as `Recursion`, `RestsOn`, `Undeclared` or a lambda
+  with no type expected): a declaration and its definition are one
+  member (`language/theory.md`, Blocks), and the frame laid two.
+- **A path** (45): a name at the head of an operand that is a root
+  (`std.memory.Pointer`, `app.shapes.zero`; 29 of "a name nothing
+  binds") or that stands for a module (`shapes.Point`, `box.x`; the 16
+  of "a module"), its fields the steps of the path to what it ends in.
+  Today resolves the path where it is written (`resolve.rs`, `path`),
+  and the kernel is shown a mention of the member. Of these, today
+  refuses 11: a module where a value is asked (LUS1010), a name not
+  `public` (LUS1005), a field the module has not (LUS2011).
+- **A name no scope binds** (10): LUS1004, which the core counted apart
+  in place of refusing. The label of a `type` read in its parameters
+  (`labels.lus`, `Wrong`) is one.
+- **The label of a `type`** (2): `type N { Zero, Successor(predecessor:
+  N) }` binds `N` in its constructors.
+- **`decide(P)`** (9, `operators/decide.lus`): a form of the language
+  written as a call (`language/values.md`, Deciding a proposition), no
+  name; it is the form chosen by the role of the head of a type
+  (mechanism 2), counted apart by its name.
+
 ## The order of the work
 
 Each step is judged by the blocks it lets the checker read, against the

@@ -1006,7 +1006,7 @@ fn check_file(
                 &statements,
                 &block.statements,
                 (&names, program),
-                elaborated.block.as_ref(),
+                (elaborated.block.as_ref(), &elaborated.exports),
                 &measure.seeds,
             );
             let held = stretch.map_or(0, crate::Stretch::end);

@@ -2,9 +2,13 @@
 //!
 //! - **A name** is, in this order: a variable of the hole's scope, the
 //!   innermost first; a member of the block in work its statement names;
-//!   what the names of the file give it, a member of another block, by
-//!   the import of the frame, at a site of its own where its block has
-//!   levels.
+//!   what the names of the file give it (`paths.rs`), a member of another
+//!   block, by the import of the frame, at a site of its own where its
+//!   block has levels. A module stands where no value is asked, so a name
+//!   of one here is LUS1010; one no scope binds is LUS1004. A path, the
+//!   name of a root or a module and its fields, is read by the operand it
+//!   heads (`calls.rs`).
+//!   The label of a `type` is its former in its constructors.
 //! - **`self`** is the member of its statement.
 //! - **`Type`** is a sort at a site of its own.
 //!
@@ -22,6 +26,7 @@ use luminus_terms::{SourcePlace, Target};
 use crate::Elaborating;
 use crate::forms::{At, at, node_kinds, written};
 use crate::holes::{Elaborate, Local};
+use crate::paths::{FileScope, OfFile};
 
 pub struct Mentions;
 impl Feature for Mentions {}
@@ -67,36 +72,79 @@ impl<'b> Elaborating<'b> {
     /// variable of the scope, the innermost first; a member of the block
     /// in work its statement names; what the names of the file give it.
     pub(crate) fn named(&self, at: At<'b>, text: &str) -> Result<Named<'b>, Refusal> {
+        if let Some(named) = self.named_here(at, text) {
+            return Ok(named);
+        }
+        match self.scope_of(at).of_file(text, false) {
+            Some(OfFile::Stands(stands)) => self.stands_written(at, stands),
+            Some(OfFile::Root) => Err(at.fault(self, Wrong::ModuleWhereValueIsAsked)),
+            None => Err(at.fault(self, Wrong::Unbound)),
+        }
+    }
+
+    /// What the name `text`, written at the node of `at`, stands for where
+    /// the scope or the block in work binds it: a variable of the scope,
+    /// the innermost first; a member of the block its statement names.
+    pub(crate) fn named_here(&self, at: At<'b>, text: &str) -> Option<Named<'b>> {
         let source = at.statement;
         if let Some(level) = self.locals(at.locals).iter().rposition(|local| {
             local
                 .name()
                 .is_some_and(|name| source.token_text(name) == text)
         }) {
-            return Ok(Named::Variable(level as u32));
+            return Some(Named::Variable(level as u32));
         }
         // The label of the function that is its definition's whole value
         // names the member, as `self` does.
         if whole_label(source) == Some(text)
             && let Some(member) = self.syntax.frame.named(at.index)
         {
-            return Ok(Named::Own(member));
+            return Some(Named::Own(member));
         }
         let frame = self.syntax.frame;
+        // The label of a `type` names its former in its constructors, and
+        // not in its parameters (`language/syntax.md`, Inductive types).
+        let working = frame.members.get(self.world.scope_member(at.scope).index());
+        if let Some(crate::Laying::Constructor { former, .. }) = working.map(|laid| laid.kind)
+            && let crate::Laying::Former { node, .. } = frame.members[former.index()].kind
+            && let luminus_syntax::Expression::Type {
+                name: Some(label), ..
+            } = source.expression(node)
+            && source.token_text(label) == text
+        {
+            return Some(Named::Own(former));
+        }
         let own = frame.members.iter().position(|laid| {
             !matches!(laid.kind, crate::Laying::Constructor { .. })
                 && named_as(self.syntax.statements[laid.statement as usize]) == Some(text)
         });
-        if let Some(index) = own {
-            return Ok(Named::Own(luminus_terms::Member::of_index(index)));
-        }
-        match self.syntax.names.stands(text, at.index) {
-            Some(Stands::Member(block, member)) => Ok(Named::Imported(block, *member)),
-            Some(Stands::Module(_)) => Err(at.fault(self, Wrong::Unwritten("a module"))),
-            Some(Stands::Failed(_)) => {
+        own.map(|index| Named::Own(luminus_terms::Member::of_index(index)))
+    }
+
+    /// What a name of the file or a path, written at the node of `at`,
+    /// stands for where a value is asked: a member of another block. A
+    /// module has no type (LUS1010).
+    pub(crate) fn stands_written(
+        &self,
+        at: At<'b>,
+        stands: &'b Stands,
+    ) -> Result<Named<'b>, Refusal> {
+        match stands {
+            Stands::Member(block, member) => Ok(Named::Imported(block, *member)),
+            Stands::Module(_) => Err(at.fault(self, Wrong::ModuleWhereValueIsAsked)),
+            Stands::Failed(_) => {
                 Err(at.fault(self, Wrong::Unwritten("a name of a failed definition")))
             }
-            None => Err(at.fault(self, Wrong::Unwritten("a name nothing binds"))),
+        }
+    }
+
+    /// The names of the file and the modules of the run, as the statement
+    /// of `at` reads them.
+    pub(crate) fn scope_of(&self, at: At<'b>) -> FileScope<'b> {
+        FileScope {
+            names: self.syntax.names,
+            program: self.syntax.program,
+            before: at.index,
         }
     }
 
@@ -174,6 +222,7 @@ fn whole_label(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
 fn named_as(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
     match statement.statement(statement.root()) {
         luminus_syntax::StatementForm::Definition { name, .. }
+        | luminus_syntax::StatementForm::Declaration { name, .. }
         | luminus_syntax::StatementForm::External { name, .. } => Some(statement.token_text(name)),
         _ => None,
     }

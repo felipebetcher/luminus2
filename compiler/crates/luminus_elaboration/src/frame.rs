@@ -5,7 +5,12 @@
 //!
 //! - **The members.** A statement that defines a `type` gives its former,
 //!   then a constructor for each it writes, in the order of the text; any
-//!   other definition gives one member, and so does an `external`.
+//!   other definition gives one member, and so does an `external`. A
+//!   forward declaration and its definition are one member, laid where
+//!   the declaration stands (`language/theory.md`, Blocks); the
+//!   constructors of a `type` declared ahead are laid at its definition.
+//!   A statement that binds a name to what a path ends in gives no member
+//!   (`paths.rs`): the frame keeps what it binds.
 //! - **The clock.** A block of one statement lays it alone: a former and
 //!   its constructors each at a position of its own, an `external`
 //!   declared, a definition defined and its cycle closed. A block of
@@ -27,13 +32,18 @@
 //!   a `type` of the block by its name, are kept in maps made with the
 //!   frame, so a rule finds either by one lookup.
 //!
-//! Time: O(the members of the block) to make; a lookup O(1) expected.
+//! Time: O(the statements and the members of the block) to make, and
+//! what each statement that makes no member binds (`paths.rs`); a lookup
+//! O(1) expected.
 
 use luminus_structures::Map;
 use luminus_syntax::{BinderForm, Children, Expression, Node, Postfix, Statement, StatementForm};
 use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
 
+use luminus_elaborator::{Names, Program};
+
 use crate::marks::{Marking, marking};
+use crate::paths::Bound;
 
 /// What termination states of a definition, which a search finds from
 /// the calls its body makes: the list it goes down by, and where it holds
@@ -70,6 +80,8 @@ impl Stated {
 
 /// What the frame of a block holds.
 pub struct Frame {
+    /// What each statement that makes no member binds, by its index.
+    bound: Map<u32, Bound>,
     /// The frame itself: the members, their clocks, the imports and the
     /// termination of each definition.
     pub block: Block,
@@ -89,9 +101,21 @@ pub struct Frame {
 /// A member of the block in work, as the syntax gives it.
 #[derive(Clone, Copy, Debug)]
 pub struct Laid {
-    /// Its statement, by its index among the statements of the file.
+    /// Its statement, by its index among the statements of the file: the
+    /// one that defines it, or its forward declaration where none does.
     pub statement: u32,
+    /// The forward declaration before the statement that defines it,
+    /// where one is written.
+    pub declared: Option<u32>,
     pub kind: Laying,
+}
+
+impl Laid {
+    /// Whether `statement` writes the member: the statement that defines
+    /// it or its forward declaration.
+    pub fn written_by(self, statement: u32) -> bool {
+        self.statement == statement || self.declared == Some(statement)
+    }
 }
 
 /// What a member is.
@@ -253,41 +277,99 @@ fn stated_parameters(
 
 impl Frame {
     /// The frame of the block of `block`'s statements, among `statements`,
-    /// `order` gives what termination states of each definition.
-    pub fn of(statements: &[Statement<'_>], block: &[u32], order: &dyn Fn(u32) -> Stated) -> Frame {
+    /// whose names are read in `names`; `order` gives what termination
+    /// states of each definition.
+    pub fn of(
+        statements: &[Statement<'_>],
+        block: &[u32],
+        order: &dyn Fn(u32) -> Stated,
+        names: (&Names, &Program),
+    ) -> Frame {
         let mut builder = TermBuilder::new();
-        let mut members = Vec::new();
+        let mut bound = Map::new();
+        let mut members: Vec<Laid> = Vec::new();
+        // The member each name declared ahead is, until its definition.
+        let mut ahead: Map<&str, Member> = Map::new();
+        // The first definition of each name, by its statement.
+        let mut definitions: Map<&str, u32> = Map::new();
         for &index in block {
             let statement = statements[index as usize];
-            let former = builder.reserve();
-            match type_defined(statement) {
-                Some(defined) => {
-                    let (node, constructors) = (defined.node, defined.constructors);
-                    let parameters = defined.parameters;
-                    members.push(Laid {
-                        statement: index,
-                        kind: Laying::Former { node, parameters },
-                    });
-                    for (number, node) in constructors.into_iter().enumerate() {
-                        builder.reserve();
-                        members.push(Laid {
-                            statement: index,
-                            kind: Laying::Constructor {
-                                former,
-                                number: number as u32,
-                                node,
+            if let StatementForm::Definition { name, .. } = statement.statement(statement.root()) {
+                definitions
+                    .entry(statement.token_text(name))
+                    .or_insert(index);
+            }
+        }
+        for &index in block {
+            let statement = statements[index as usize];
+            if let Some(binds) = crate::paths::bound(statement, index, names) {
+                bound.insert(index, binds);
+                continue;
+            }
+            let laid = |kind| Laid {
+                statement: index,
+                declared: None,
+                kind,
+            };
+            match statement.statement(statement.root()) {
+                StatementForm::Declaration { name, .. } => {
+                    let written = statement.token_text(name);
+                    let member = Member::of_index(members.len());
+                    ahead.insert(written, member);
+                    let definition = definitions
+                        .get(written)
+                        .copied()
+                        .filter(|&definition| definition > index);
+                    members.push(match definition {
+                        Some(definition) => Laid {
+                            statement: definition,
+                            declared: Some(index),
+                            kind: match type_defined(statements[definition as usize]) {
+                                Some(defined) => Laying::Former {
+                                    node: defined.node,
+                                    parameters: defined.parameters,
+                                },
+                                None => Laying::Definition,
                             },
-                        });
+                        },
+                        None => laid(Laying::Definition),
+                    });
+                }
+                form => {
+                    let declared = match form {
+                        StatementForm::Definition { name, .. } => {
+                            ahead.remove(statement.token_text(name))
+                        }
+                        _ => None,
+                    };
+                    match (type_defined(statement), declared) {
+                        (Some(defined), former) => {
+                            let former = former.unwrap_or_else(|| {
+                                members.push(laid(Laying::Former {
+                                    node: defined.node,
+                                    parameters: defined.parameters,
+                                }));
+                                Member::of_index(members.len() - 1)
+                            });
+                            for (number, node) in defined.constructors.into_iter().enumerate() {
+                                members.push(laid(Laying::Constructor {
+                                    former,
+                                    number: number as u32,
+                                    node,
+                                }));
+                            }
+                        }
+                        (None, Some(_)) => {}
+                        (None, None) => members.push(laid(match form {
+                            StatementForm::External { .. } => Laying::External,
+                            _ => Laying::Definition,
+                        })),
                     }
                 }
-                None => members.push(Laid {
-                    statement: index,
-                    kind: match statement.statement(statement.root()) {
-                        StatementForm::External { .. } => Laying::External,
-                        _ => Laying::Definition,
-                    },
-                }),
             }
+        }
+        for _ in &members {
+            builder.reserve();
         }
         let placeholder = |builder: &mut TermBuilder| builder.sort(Some(Class::Free), None);
         for (index, laid) in members.iter().enumerate() {
@@ -345,7 +427,10 @@ impl Frame {
             }
         }
         let block = builder.freeze().expect("a frame of placeholders");
-        Frame::new(block, members, statements)
+        Frame {
+            bound,
+            ..Frame::new(block, members, statements)
+        }
     }
 
     /// The frame of `block`, whose members are `members`, written by
@@ -366,11 +451,14 @@ impl Frame {
                         .or_insert(member);
                 }
                 Laying::Definition | Laying::External | Laying::Former { .. } => {
-                    named.entry(laid.statement).or_insert(member);
+                    for statement in std::iter::once(laid.statement).chain(laid.declared) {
+                        named.entry(statement).or_insert(member);
+                    }
                 }
             }
         }
         Frame {
+            bound: Map::new(),
             block,
             members,
             named,
@@ -398,8 +486,14 @@ impl Frame {
             .map(|list| &list[..])
     }
 
+    /// What a statement that makes no member binds, where it is one.
+    pub fn bound(&self, statement: u32) -> Option<&Bound> {
+        self.bound.get(&statement)
+    }
+
     /// The member of the block a statement gives its name, where it gives
-    /// one: its definition or its former.
+    /// one: its definition or its former, or what its forward declaration
+    /// declares.
     pub fn named(&self, statement: u32) -> Option<Member> {
         self.named.get(&statement).copied()
     }

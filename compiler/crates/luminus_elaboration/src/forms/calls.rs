@@ -51,7 +51,9 @@ use crate::forms::entries::{Called, Callee, One, applied, built, called, callee_
 use crate::forms::mentions::Named;
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
+use crate::paths::OfFile;
 use crate::{Elaborating, Laying, Syntax};
+use luminus_elaborator::Stands;
 
 pub struct Calls;
 impl Feature for Calls {}
@@ -158,11 +160,17 @@ fn primary_written<'w, 'b>(
     (primary, postfixes): (Node, Array<Node>),
     world: &'w Elaborating<'b>,
 ) -> Result<(Term, usize), Refusal> {
+    if let Some(reached) = path_written(at, (primary, postfixes), world)? {
+        return Ok(reached);
+    }
     let first = postfixes.read(world).first().copied();
     let call = first.and_then(|first| match at.statement.postfix(first) {
         Postfix::Call(entries) => Some(entries),
         _ => None,
     });
+    if call.is_some() && decides(at, primary, world) {
+        return Err(at.fault(world, Wrong::Unwritten("`decide(P)`")));
+    }
     match (at.statement.kind(primary), call) {
         (NodeKind::Constructor, _) => {
             let Expression::Constructor { name } = at.statement.expression(primary) else {
@@ -222,6 +230,63 @@ fn primary_written<'w, 'b>(
             Ok((term, 0))
         }
     }
+}
+
+/// Whether `primary`, called, is the form `decide(P)`: the name `decide`
+/// where no scope binds it (`language/values.md`, Deciding a
+/// proposition).
+fn decides<'b>(at: At<'b>, primary: Node, world: &Elaborating<'b>) -> bool {
+    let Expression::Name(name) = at.statement.expression(primary) else {
+        return false;
+    };
+    let text = at.statement.token_text(name);
+    text == "decide"
+        && world.named_here(at, text).is_none()
+        && world.scope_of(at).of_file(text, false).is_none()
+}
+
+/// Where `primary` is the name of a root or of a module, that the scope
+/// and the block do not bind, and fields follow it: the member the path
+/// ends in, its fields its steps (`paths.rs`), and the first postfix it
+/// leaves. A path that ends in a module stands where no value is asked
+/// (LUS1010). None for any other primary.
+fn path_written<'b>(
+    at: At<'b>,
+    (primary, postfixes): (Node, Array<Node>),
+    world: &Elaborating<'b>,
+) -> Result<Option<(Term, usize)>, Refusal> {
+    let Expression::Name(head) = at.statement.expression(primary) else {
+        return Ok(None);
+    };
+    let steps: Vec<Token> = postfixes
+        .read(world)
+        .iter()
+        .map_while(|&postfix| match at.statement.postfix(postfix) {
+            Postfix::Field(step) => Some(step),
+            _ => None,
+        })
+        .collect();
+    let text = at.statement.token_text(head);
+    if steps.is_empty() || world.named_here(at, text).is_some() {
+        return Ok(None);
+    }
+    let scope = world.scope_of(at);
+    let start = match scope.of_file(text, true) {
+        Some(start @ (OfFile::Root | OfFile::Stands(Stands::Module(_)))) => start,
+        _ => return Ok(None),
+    };
+    let (stands, taken) = scope
+        .through(at.statement, (head, start), &steps)
+        .map_err(|misnamed| at.misnamed(world, misnamed))?;
+    let Named::Imported(block, member) = world.stands_written(at, stands)? else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let written = world.world.growing();
+    let term = written.mention(
+        Target::Imported(written.import(block, member)),
+        crate::forms::mentions::written_at(at),
+    );
+    Ok(Some((term, taken)))
 }
 
 /// The term of the join point the name or `self` `primary` names in the

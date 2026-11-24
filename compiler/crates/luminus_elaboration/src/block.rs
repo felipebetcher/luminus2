@@ -819,9 +819,8 @@ fn declaring(
             read(attributes, target)?;
             Ok(Declaring::Definition)
         }
-        // A forward declaration or names from a module, which the run
-        // reads as it reads them.
-        (Laying::Definition, _) => Ok(Declaring::Definition),
+        // A forward declaration with no definition.
+        (Laying::Definition, StatementForm::Declaration { .. }) => Ok(Declaring::Definition),
         _ => Err(checker.member_fault(member, Wrong::Malformed)),
     }
 }
@@ -846,31 +845,77 @@ fn variadic(statement: Statement<'_>, node: Node) -> Option<u32> {
     u32::try_from(before).ok()
 }
 
-/// The node a member's type hole stands for, and how it is read: its
-/// written type; the signature of a function written with its body, under
-/// its mark or none; the `type` or the constructor that declares it. None
-/// where nothing writes the type.
-fn type_node(laid: Laid, statement: Statement<'_>) -> Option<(Node, Reading)> {
+/// The statement and the node a member's type hole stands for, and how
+/// it is read: its written type, or its forward declaration's; the
+/// signature of a function written with its body, under its mark or none;
+/// the `type` or the constructor that declares it. None where nothing
+/// writes the type.
+fn type_node(laid: Laid, statements: &[Statement<'_>]) -> Option<(u32, Node, Reading)> {
+    let statement = statements[laid.statement as usize];
+    let at = |(node, reading)| (laid.statement, node, reading);
     match laid.kind {
         Laying::Former { node, .. } | Laying::Constructor { node, .. } => {
-            Some((node, Reading::Signature))
+            Some(at((node, Reading::Signature)))
         }
         Laying::External => match statement.statement(statement.root()) {
-            StatementForm::External { declared_type, .. } => {
-                Some((external_type(statement, declared_type).2, Reading::Value))
-            }
+            StatementForm::External { declared_type, .. } => Some(at((
+                external_type(statement, declared_type).2,
+                Reading::Value,
+            ))),
             _ => None,
         },
-        Laying::Definition => match statement.statement(statement.root()) {
+        Laying::Definition => {
+            if let Some(declaration) = laid.declared {
+                return declared_type(statements[declaration as usize])
+                    .map(|type_| (declaration, type_, Reading::Value));
+            }
+            match statement.statement(statement.root()) {
+                StatementForm::Definition {
+                    declared_type: Some(type_),
+                    ..
+                }
+                | StatementForm::Declaration {
+                    declared_type: type_,
+                    ..
+                } => Some(at((type_, Reading::Value))),
+                StatementForm::Definition { value, .. } if with_body(statement, value) => {
+                    Some(at((value, Reading::Signature)))
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+/// The statement and the node of the type a member declared ahead writes
+/// again, which must convert with the type its hole stands for
+/// (`language/syntax.md`, Definitions): of a definition, the type its
+/// definition writes; of a `type`, the type its declaration writes, as
+/// the type is that of its parameters.
+fn written_again(laid: Laid, statements: &[Statement<'_>]) -> Option<(u32, Node)> {
+    let declaration = laid.declared?;
+    match laid.kind {
+        Laying::Former { .. } => {
+            declared_type(statements[declaration as usize]).map(|type_| (declaration, type_))
+        }
+        Laying::Definition => match statements[laid.statement as usize]
+            .statement(statements[laid.statement as usize].root())
+        {
             StatementForm::Definition {
                 declared_type: Some(type_),
                 ..
-            } => Some((type_, Reading::Value)),
-            StatementForm::Definition { value, .. } if with_body(statement, value) => {
-                Some((value, Reading::Signature))
-            }
+            } => Some((laid.statement, type_)),
             _ => None,
         },
+        Laying::Constructor { .. } | Laying::External => None,
+    }
+}
+
+/// The type a forward declaration writes.
+fn declared_type(statement: Statement<'_>) -> Option<Node> {
+    match statement.statement(statement.root()) {
+        StatementForm::Declaration { declared_type, .. } => Some(declared_type),
+        _ => None,
     }
 }
 
@@ -918,8 +963,8 @@ fn run_of<'w, 'b>(
     let malformed = checker.member_fault(member, Wrong::Malformed);
     let scope = |part| checker.member_scope(member, part).ok_or(malformed);
     let locals = world.no_locals();
-    let standing_for = |(node, reading)| Stands::Node {
-        statement: laid.statement,
+    let standing_for = move |(at, node, reading)| Stands::Node {
+        statement: at,
         node,
         reading,
         locals,
@@ -934,18 +979,52 @@ fn run_of<'w, 'b>(
         Run::Signature => declaring(member, (laid, statement), world)?,
         Run::Body { .. } | Run::Defined { .. } => Declaring::Definition,
     };
-    match (run, type_node(laid, statement)) {
+    match (run, type_node(laid, world.syntax.statements)) {
         (Run::Signature, Some(node)) => {
             let typed = (scope(MemberPart::Type)?, TypeOfHole::None);
+            let again = written_again(laid, world.syntax.statements);
             let hole = made(acting, standing_for(node), typed, world).await?;
             let declared = (declaring.of(mention(hole)), Source::Written);
             // Asked of the term the hole stands for, so a refusal of it
-            // stands at its node.
-            let place = crate::holes::place_of(laid.statement, node.0);
+            // stands at its node; of a member declared ahead, at the
+            // value of its definition, which is what declares it
+            // (`tests/usage/class_errors.lus`, `kept_ahead`).
+            let place = match (laid.declared, value_node(statement)) {
+                (Some(_), Some(value)) => crate::holes::place_of(laid.statement, value),
+                _ => crate::holes::place_of(node.0, node.1),
+            };
             ask(checker.declare_question(member, declared))
                 .await
                 .map_err(|refused| checker.placed_at_node(refused, place))?;
             let type_ = settled_through((member, acting), (0, mention(hole)), world).await?;
+            // What a member declared ahead writes of its type again
+            // converts with it, a fault of its node.
+            if let Some((at, node)) = again {
+                let hole = made(
+                    acting,
+                    standing_for((at, node, Reading::Value)),
+                    typed,
+                    world,
+                )
+                .await?;
+                let place = crate::holes::place_of(at, node);
+                let placed = move |refused| checker.placed_at_node(refused, place);
+                let asked = checker.asked_at(typed.0, mention(hole));
+                ask(checker.infer(asked)).await.map_err(placed)?;
+                let written = settled_through((member, acting), (0, mention(hole)), world).await?;
+                let asked = checker.asked_at(typed.0, written);
+                let held = value_at(asked, written, checker).await?;
+                let declared = value_at(asked, type_, checker).await?;
+                // The attempt requires the one conversion of two terms with
+                // no hole: it fails where they do not convert.
+                let mismatch = Wrong::Mismatch {
+                    found: Some(held),
+                    expected: declared,
+                };
+                attempt(acting, same_as(asked, (held, declared), world))
+                    .await
+                    .map_err(|_| checker.node_fault(member, place, mismatch))?;
+            }
             Ok(world.members_read.intern(MemberRead::Signature {
                 hole,
                 type_,
@@ -953,17 +1032,9 @@ fn run_of<'w, 'b>(
             }))
         }
         (Run::Signature, None) => {
-            let value = match statement.statement(statement.root()) {
-                StatementForm::Definition { value, .. } => value,
-                StatementForm::Declaration { .. } => {
-                    let wrong = Wrong::Unwritten("a forward declaration");
-                    return Err(checker.member_fault(member, wrong));
-                }
-                StatementForm::Binding { .. } => {
-                    let wrong = Wrong::Unwritten("names from a module");
-                    return Err(checker.member_fault(member, wrong));
-                }
-                _ => return Err(malformed),
+            let StatementForm::Definition { value, .. } = statement.statement(statement.root())
+            else {
+                return Err(malformed);
             };
             let place = SourcePlace {
                 statement: laid.statement,
@@ -973,7 +1044,7 @@ fn run_of<'w, 'b>(
             let typed = (scope, TypeOfHole::Sorted(place));
             let body = made(
                 acting,
-                standing_for((value, Reading::Inferred)),
+                standing_for((laid.statement, value, Reading::Inferred)),
                 typed,
                 world,
             )
@@ -1007,8 +1078,10 @@ fn run_of<'w, 'b>(
             Ok(world.members_read.intern(MemberRead::Body(written)))
         }
         (Run::Body { type_, signature }, _) => {
-            let value = value_node(statement).ok_or(malformed)?;
-            let node = (value, Reading::Value);
+            // A forward declaration with no definition in its file.
+            let value = value_node(statement)
+                .ok_or_else(|| checker.member_fault(member, Wrong::DeclarationWithoutDefinition))?;
+            let node = (laid.statement, value, Reading::Value);
             let typed = (scope(MemberPart::Body)?, TypeOfHole::Given(type_));
             let hole = made(acting, standing_for(node), typed, world).await?;
             let declaration = Declaration::Definition {
@@ -1020,6 +1093,17 @@ fn run_of<'w, 'b>(
             Ok(world.members_read.intern(MemberRead::Body(body)))
         }
     }
+}
+
+/// That `held` and `declared` are the same where `asked` is asked.
+#[waits]
+fn same_as<'w, 'b>(
+    asked: luminus_checker::Asked,
+    (held, declared): (luminus_checker::Value, luminus_checker::Value),
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    require(world.world.same_at(asked, (held, declared)), &[], ()).await;
+    Ok(())
 }
 
 /// The type hole of `hole`, a hole `member`'s attempt made with one.

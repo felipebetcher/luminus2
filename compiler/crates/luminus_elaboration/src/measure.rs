@@ -20,7 +20,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use luminus_checker::{World, Wrong};
-use luminus_elaborator::{Names, Program};
+use luminus_elaborator::{Export, Gives, Names, Program, Stands};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{Order, Refusal, Value as _, asked};
 use luminus_syntax::Statement;
@@ -80,19 +80,21 @@ pub struct Measured {
 }
 
 /// The measure of the block of the statements `block` among `statements`,
-/// against today's frozen block, `today`, where it has one: a line for
-/// each statement in the engine's order, then one for each in each order
-/// drawn from each of `seeds`.
+/// against today's frozen block, `today`, where it has one, and the names
+/// today's block gives the file: a line for each statement in the
+/// engine's order, then one for each in each order drawn from each of
+/// `seeds`.
 pub fn measure(
     statements: &[Statement<'_>],
     block: &[u32],
     (names, program): (&Names, &Program),
-    today: Option<&Arc<Block>>,
+    (today, exports): (Option<&Arc<Block>>, &[Export]),
     seeds: &[u64],
 ) -> Vec<Measured> {
     // The list each definition goes down by is found by a search the core
     // does not run yet: it is today's.
-    let today_frame = today.map(|_| Frame::of(statements, block, &|_| Default::default()));
+    let today_frame =
+        today.map(|_| Frame::of(statements, block, &|_| Default::default(), (names, program)));
     let order = |statement: u32| -> Stated {
         let (Some(today), Some(frame)) = (today, &today_frame) else {
             return Default::default();
@@ -131,7 +133,7 @@ pub fn measure(
             })
             .unwrap_or_default()
     };
-    let frame = Frame::of(statements, block, &order).with_joins(block, &joins);
+    let frame = Frame::of(statements, block, &order, (names, program)).with_joins(block, &joins);
     let syntax = Syntax {
         statements,
         frame: &frame,
@@ -140,7 +142,7 @@ pub fn measure(
     };
     let in_order = |seed| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            conducted(syntax, block, today, &order, seed)
+            conducted(syntax, block, (today, exports), &order, seed)
         }))
         .unwrap_or_else(|panic| {
             let said = panic
@@ -174,7 +176,7 @@ pub fn measure(
                         .members
                         .iter()
                         .enumerate()
-                        .filter(|(_, laid)| laid.statement == line.statement)
+                        .filter(|(_, laid)| laid.written_by(line.statement))
                         .find_map(|(index, _)| {
                             parted(engine, frozen, Member::of_index(index), &named)
                         }),
@@ -192,11 +194,29 @@ pub fn measure(
 fn conducted(
     syntax: Syntax<'_>,
     block: &[u32],
-    today: Option<&Arc<Block>>,
+    (today, exports): (Option<&Arc<Block>>, &[Export]),
     order: &dyn Fn(u32) -> Stated,
     seed: Option<u64>,
 ) -> (Vec<Measured>, Option<Block>) {
     let frame = syntax.frame;
+    // A block of statements that make no member freezes no block, and its
+    // lines are what each binds.
+    if frame.members.is_empty() {
+        let lines = block
+            .iter()
+            .map(|&statement| Measured {
+                statement,
+                seed,
+                steps: 0,
+                core: CoreSaid::Stands,
+                admitted: None,
+                parts: None,
+                against_engine: None,
+            })
+            .map(|line| bound_line(line, syntax, exports))
+            .collect();
+        return (lines, None);
+    }
     // What the block reads in a role, from its names; its mentions written
     // at the root of its first statement.
     let first = block.first().copied().unwrap_or(0);
@@ -267,12 +287,29 @@ fn conducted(
                 .members
                 .iter()
                 .enumerate()
-                .filter(|(_, laid)| laid.statement == statement)
+                .filter(|(_, laid)| laid.written_by(statement))
                 .map(|(index, _)| Member::of_index(index))
                 .collect();
+            // A member written by a forward declaration and a definition
+            // is refused on the line of the statement its fault is placed
+            // in, as today says it there, and of its definition where it
+            // is placed at none.
+            let placed_elsewhere = |member: Member, refused: Refusal| {
+                let fault = world.world().fault_of(refused);
+                let laid = frame.members[member.index()];
+                let placed = fault.and_then(|fault| {
+                    (fault.node().map(|place| place.statement))
+                        .or_else(|| fault.token().map(|place| place.statement))
+                });
+                laid.declared.is_some() && placed.unwrap_or(laid.statement) != statement
+            };
             let core = members
                 .iter()
-                .find_map(|member| said[member.index()].map(|refused| said_of(refused, &world)))
+                .find_map(|member| {
+                    said[member.index()]
+                        .filter(|&refused| !placed_elsewhere(*member, refused))
+                        .map(|refused| said_of(refused, &world))
+                })
                 .unwrap_or(CoreSaid::Stands);
             let parts = match (&core, today, &frozen) {
                 (CoreSaid::Stands, Some(today), Some(frozen))
@@ -287,14 +324,73 @@ fn conducted(
                 (CoreSaid::Stands, Some(_), Some(_)) => Some(Some("the members".to_owned())),
                 _ => None,
             };
-            Measured {
+            let measured = Measured {
                 admitted: admitted.clone(),
                 parts,
                 ..line(statement, core)
-            }
+            };
+            bound_line(measured, syntax, exports)
         })
         .collect();
     (lines, frozen)
+}
+
+/// The line of a statement that makes no member: its fault, or that it
+/// stands, and whether it binds the names today's block gives
+/// (`exports`). Any other line as it is.
+fn bound_line(line: Measured, syntax: Syntax<'_>, exports: &[Export]) -> Measured {
+    let Some(bound) = syntax.frame.bound(line.statement) else {
+        return line;
+    };
+    let statement = syntax.statements[line.statement as usize];
+    let (core, parts) = match bound.fault {
+        Some(misnamed) => (
+            CoreSaid::Refused {
+                wrong: wrong_name(misnamed.wrong),
+                bytes: Some(match misnamed.at {
+                    crate::Spot::Token(token) => statement.token_bytes(token),
+                    crate::Spot::Node(node) => statement.node_bytes(node),
+                }),
+            },
+            None,
+        ),
+        None => {
+            let today: Vec<&Export> = exports
+                .iter()
+                .filter(|export| export.statement == line.statement)
+                .collect();
+            let same = today.len() == bound.exports.len()
+                && today
+                    .iter()
+                    .zip(&bound.exports)
+                    .all(|(today, core)| same_export(today, core));
+            let parts = match same {
+                true => None,
+                false => Some("the names it binds".to_owned()),
+            };
+            (CoreSaid::Stands, Some(parts))
+        }
+    };
+    Measured {
+        core,
+        parts,
+        ..line
+    }
+}
+
+/// Whether two names a statement gives are the same: one name, as
+/// `public`, standing for the same member, module or failure.
+fn same_export(left: &Export, right: &Export) -> bool {
+    let same_stands = match (&left.gives, &right.gives) {
+        (Gives::Alias(left), Gives::Alias(right)) => match (left, right) {
+            (Stands::Member(a, m), Stands::Member(b, n)) => Arc::ptr_eq(a, b) && m == n,
+            (Stands::Module(a), Stands::Module(b)) => Arc::ptr_eq(a, b),
+            (Stands::Failed(a), Stands::Failed(b)) => a == b,
+            _ => false,
+        },
+        _ => false,
+    };
+    left.name == right.name && left.public == right.public && same_stands
 }
 
 impl CoreSaid {
