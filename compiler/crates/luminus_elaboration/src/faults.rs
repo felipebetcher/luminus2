@@ -164,9 +164,10 @@ impl Elaborating<'_> {
                 } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
                 }
-                Stands::TypeOf(of) | Stands::Unwritten { of, .. } | Stands::PrunedFrom(of) => {
-                    *self.stands.get(of)
-                }
+                Stands::TypeOf(of)
+                | Stands::Unwritten { of, .. }
+                | Stands::PrunedFrom(of)
+                | Stands::Case { of, .. } => *self.stands.get(of),
             };
         }
     }

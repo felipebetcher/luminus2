@@ -119,6 +119,16 @@ pub enum Stands {
         node: luminus_syntax::Node,
         mark: Option<luminus_terms::Class>,
     },
+    /// The branch of the constructor `number` of `former` in a proof by
+    /// cases of the hole that stands for `of`, interned in the world, whose
+    /// fields are bound from the level `fields` (`cases.rs`): a decided
+    /// hole as what the source leaves out is.
+    Case {
+        of: Handle<Stands>,
+        former: luminus_checker::Global,
+        number: u32,
+        fields: u32,
+    },
 }
 
 /// What the source leaves out at a node (`Stands::LeftOut`).
@@ -629,7 +639,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         // What the source leaves out, asked for at a type, is decided where
         // its type is a goal (`decided.rs`), else takes a hypothesis where it
         // is a proposition (`hypothesis.rs`).
-        if let Stands::LeftOut { .. } = entry.stands {
+        if let Stands::LeftOut { .. } | Stands::Case { .. } = entry.stands {
             post(crate::decided::Decide(cell)).await;
             post(crate::hypothesis::FromHypothesis(cell)).await;
         }

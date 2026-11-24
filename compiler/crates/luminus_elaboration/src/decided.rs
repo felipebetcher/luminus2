@@ -141,17 +141,31 @@ pub(crate) fn decided<'w, 'b>(
                     let share = unproved.map(|_| asked);
                     crate::closure::proved(world, (cell, hole), (goal, share), refined).await?
                 }
-                false => Closing::Nothing,
+                false => Closing::Shared(Array::new(), (Array::new(), 0)),
             };
             // The arithmetic again, with the equations of numbers the
             // closure proves.
-            let again = match closing {
-                Closing::Proof(term) => Searched::Proved(term),
-                Closing::Shared(given) if !given.is_empty() => {
-                    searched(world, (cell, hole, goal), (refined, given)).await?
-                }
-                Closing::Shared(_) | Closing::Nothing => arithmetic,
+            let (again, waits_on) = match closing {
+                Closing::Proof(term) => (Searched::Proved(term), (Array::new(), 0)),
+                Closing::Shared(given, waits_on) if !given.is_empty() => (
+                    searched(world, (cell, hole, goal), (refined, given)).await?,
+                    waits_on,
+                ),
+                Closing::Shared(_, waits_on) => (arithmetic, waits_on),
             };
+            // Cases, on the first variable a value read waits on a `match`
+            // on, in a trial with the holes of its branches. Numbers that
+            // wait on several are split only after the bounds of each
+            // atom, which are not written yet.
+            let (waits_on, of_values) = waits_on;
+            let splits = of_values > 0 || waits_on.len() == 1;
+            if !matches!(again, Searched::Proved(_)) && splits {
+                let level = waits_on.read(world)[0];
+                let split = crate::cases::split((cell, hole, goal), level, acting, world);
+                if attempt(acting, split).await.is_ok() {
+                    return Ok(());
+                }
+            }
             match (again, unproved) {
                 (Searched::Proved(term), _) => term,
                 (Searched::Unproved(wrong), _) | (_, Some(wrong)) => {
