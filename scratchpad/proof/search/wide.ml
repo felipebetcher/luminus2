@@ -2143,6 +2143,39 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (51, on (fun a _ _ -> attempt (tell a nat (tell a bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 99;
   ]
 
+(* The imitation in the join (design.md, C.13): every tell of a value of
+   a rigid head to a hole is told that head over its named parts first,
+   as the engine's join would tell it, where the producers tell
+   ([tell_im]) and where the language's equation tells a hole a value
+   (lang.ml, [told_hole]). A hole's lead is then its imitation, the same
+   in every order, so a step that reads the lead takes a part that is a
+   hole, never a copy. [./run.sh wide join] runs them with the join on. *)
+let tell_im x h (args : named list) k =
+  parts_of x h (List.length args) 0 (fun ps -> tell x (t h ps) (tell x (t h args) k))
+let join_programs : (string * (int * built) list * holes_expect) list =
+  let nat = lit nat and bool = lit bool in
+  [
+    "IMJ1. ?d is the part of ?h's lead where a step reads ?h told, and ?h = List(?d) where it reads it open; ?h = List(Nat) beside: ?d is Nat in every order",
+    [ (10, giving 2 [ 20; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2))));
+      (20, on (fun a _ _ -> tell_im a list_ [ nat ] (retn 0)));
+      (22, on (fun a b _ -> as_it_is a (fun v -> tell b (part v 0) (retn 0)) (tell_im a list_ [ b ] (retn 0)))) ], Answers 1;
+    "IMJ2. ?h told next(3) and 4, no rigid head: nothing is imitated, ?h settled at next(3)",
+    [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
+      (20, on (fun a _ _ -> tell a (t next [ lit 3 ]) (retn 0)));
+      (21, on (fun a _ _ -> tell a (lit 4) (retn 0))) ], Answers 1;
+    "IMJ3. ?h told List(next(3)) and List(4); a step reads ?h's lead once told and tells ?d its part: ?d settled at next(3) in every order",
+    [ (10, giving 2 [ 20; 21; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
+      (20, on (fun a _ _ -> tell_im a list_ [ t next [ lit 3 ] ] (retn 0)));
+      (21, on (fun a _ _ -> tell_im a list_ [ lit 4 ] (retn 0)));
+      (22, on (fun a b _ -> head a (fun _ -> as_it_is a (fun v -> tell b (part v 0) (retn 0)) (retn 0)))) ], Answers 1;
+    "IMJ4. ?h = Pair(?c, ?d) where a step reads ?h open, ?d the second part of its lead where it reads it told; ?h = Pair(Nat, Bool) beside: ?d is Bool in every order",
+    [ (10, giving 3 [ 20; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r bool (retn 1) (retn 2))));
+      (20, on (fun a _ _ -> tell_im a pair [ nat; bool ] (retn 0)));
+      (22, on (fun a b c -> as_it_is a (fun v -> tell b (part v 1) (retn 0)) (tell_im a pair [ c; b ] (retn 0)))) ], Answers 1;
+    "IMJd. ?h, which nothing tells, beside a block that never reads it: nothing waits on it, the block answers",
+    [ (10, giving 1 [] (fun _ -> retn 1)) ], Answers 1;
+  ]
+
 (* The imitation's programs too large for the quick check's share: a
    class of two values (IMb, IM3), and a step whose path follows the
    order (IM1, whose four pairs that do not meet are its read of ?h as it
@@ -2839,6 +2872,12 @@ let () =
   end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
+  else if Array.length Sys.argv > 1 && Sys.argv.(1) = "join" then begin
+    checking := true; imitating := true;
+    List.iter check_holes (match Sys.getenv_opt "HOLE" with
+        | Some p -> List.filter (fun (n, _, _) -> String.length n >= String.length p && String.sub n 0 (String.length p) = p) (join_programs @ holes_programs)
+        | None -> join_programs);
+    report_holes () end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "imitation" then begin
     checking := true; List.iter check_holes imitation_programs; report_holes () end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "random" then begin

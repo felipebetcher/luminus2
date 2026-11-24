@@ -107,14 +107,35 @@ let rec number v =
   else match shape_of v with
     | Rigid (h, [ x ]) when h = next -> Option.map (fun n -> n + 1) (number x)
     | _ -> None
+(* Whether a hole told a value of a rigid head is first told that head
+   over parts named by (the hole, the head, the place), as the engine's
+   join would tell it (design.md, C.13, the imitation in the join): off
+   but where a run of the search asks it. The heads it imitates are the
+   rigid ones the programs write, List (7) and Pair (8). *)
+let imitating = ref false
+let imitated h = !imitating && (h = 7 || h = 8)
+(* The hole [a] told [b]: where [b] has a rigid head with arguments, [a]
+   is told that head over its named parts first, then [b], which the
+   equation of the two takes apart into the parts. *)
+let told_hole a b k =
+  match if Engine.is_hole b then None else (match Codes.parts b with Some (h, args) -> Some (h, args) | None -> None) with
+  | Some (h, args) when imitated h && args <> [] ->
+      let n = List.length args in
+      let rec parts i acc =
+        if i = n then Tell (Made a, Codes.make h (List.rev acc), Tell (Made a, b, k))
+        else Ask (Ruled (made, [ a; h; i ]), fun r -> match r with
+            | Ok p -> parts (i + 1) (p :: acc)
+            | Refused _ -> Ret (Refused 1)) in
+      parts 0 []
+  | _ -> Tell (Made a, b, k)
 let equate a b =
   let rec go = function
     | [] -> Ret (Ok 0)
     | (a, b) :: rest when a = b -> go rest
     | (a, b) :: rest when number a <> None && number b <> None ->
         if number a = number b then go rest else Ret (Refused 1)
-    | (a, b) :: rest when Engine.is_hole a -> Tell (Made a, b, go rest)
-    | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
+    | (a, b) :: rest when Engine.is_hole a -> told_hole a b (go rest)
+    | (a, b) :: rest when Engine.is_hole b -> told_hole b a (go rest)
     | (a, b) :: rest -> (match shape_of a, shape_of b with
         | Rigid (h, xs), Rigid (k, ys) when h = through && k = through && List.length xs = List.length ys ->
             Ask (Ruled (made, [ a; b ]), fun r -> match r with

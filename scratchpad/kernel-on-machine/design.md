@@ -2825,6 +2825,36 @@ search catch it.
         that is entailed keeps the store one only where every order makes
         it: the imitation of a hole told a rigid head wants telling
         wherever the hole is told, not where a step reads it.
+      - *Where the imitation is told: in the join.* Two places were
+        proved in the search (`../proof/search/wide.ml`). An action of each
+        hole that reads every value of its class (`every_value`) and tells
+        a rigid one's head over parts named `(hole, head, place)` holds
+        (IMa to IM4; `./run.sh wide imitation`: IMb, IM1, IM3), but costs
+        the library 9.3% more instructions for reading the classes alone,
+        one action for each of 60,407 holes where 22,016 pairs of a hole
+        and a head are ever imitated, and leaves a group waiting on a hole
+        nothing tells (IMd), which refused three library definitions that
+        were counted apart. The join that tells a hole a value of a rigid
+        head tells it first that head over its named parts, and the value
+        after, which the equation of the two takes apart into the parts:
+        the hole's lead is then its imitation, the same in every order, so
+        a read of the lead, a step's or `is_proposition`'s, reads parts
+        that are holes and never a value told first. Modelled in the
+        search's language (`lang.ml`, `told_hole`, and the producers'
+        `tell_im`; `./run.sh wide join`), it holds: IMJ1 to IMJ4 alike in
+        every order in 732, 86, 5,661 and 3,497 states where the action
+        took 147,162 to 221,876, IMJ1 locally confluent where IM1 was not,
+        and IMJd, a hole nothing tells, answers. Every program of holes
+        run with it on ends alike, as expected (181,417 states); 44 pairs
+        of machines alike end apart where one binds a part to the hole a
+        step solved and the other to its value, which the search's
+        reading of a class is to take as one. Its cost follows the rigid
+        tells: the imitations once each, 14,377 part holes, one equation
+        for each of 39,028 rigid values told. It is the engine's: Machine.v's
+        `equated` binds a hole told a rigid value to the language's
+        imitation of it, which needs of the language whether a head is
+        imitated, the value of a head over parts, and the description of a
+        part. Not built.
       - *Differences between orders it is to clear.* The measure that reads
         every part of every form (e7a305f4) and the forms-roles sites
         (18f180d3) show five; all freeze a value the order chose.
