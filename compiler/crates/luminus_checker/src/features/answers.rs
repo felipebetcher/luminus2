@@ -31,7 +31,8 @@
 //! Time: each hook is the analysis' own, stated at the top of its
 //! module; a placement adds O(1) beside them.
 
-use luminus_rules::{Array, Boxed, Refusal, waits};
+use luminus_rules::{Array, Boxed, FrozenList, Refusal, region, waits};
+use luminus_structures::Handle;
 use luminus_terms::{Class, Kind, Term};
 
 use crate::World;
@@ -260,10 +261,24 @@ pub(crate) enum Event {
     },
 }
 
-/// What each analysis carries of the parts placed so far.
+/// What a rule placed and told of the count of uses, in order, each with
+/// the question it was told under: the count is its replay (`answer`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Step {
+    Place(Handle<Asked>, Typed, Stands),
+    Event(Handle<Asked>, Event),
+    /// The rest of the rule, a branch of it, taken in.
+    Absorb(Handle<Asked>, Boxed<Parts>),
+    /// Two branches met, the first given first.
+    Join(Boxed<Parts>, Boxed<Parts>),
+}
+
+/// What each analysis carries of the parts placed so far: what the rule
+/// reaches and runs, and the log of what it placed and told, which the
+/// count of uses replays.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Parts {
-    pub(crate) uses: Using,
+    log: Array<Step>,
     pub(crate) ends: Ending,
     pub(crate) acting: Acts,
     /// The parts asked through `part`, and those placed.
@@ -302,10 +317,11 @@ impl Parts {
         (variable, new_value)
     }
 
-    /// The parts of a branch of this rule.
+    /// The parts of a branch of this rule: its count starts where the
+    /// rule's stands when the branch is taken in.
     pub(crate) fn branch(&self) -> Parts {
         Parts {
-            uses: self.uses.branch(),
+            log: Array::new(),
             ends: self.ends.branch(),
             acting: self.acting.branch(),
             asked: 0,
@@ -315,8 +331,9 @@ impl Parts {
 
     /// Two branches met: `other` after `self`.
     pub(crate) fn join(self, world: &World<'_>, other: Parts) -> Parts {
+        let met = Step::Join(Boxed::new(self, world), Boxed::new(other, world));
         Parts {
-            uses: self.uses.join(world, other.uses),
+            log: Array::of([met], world),
             ends: self.ends.join(world, other.ends),
             acting: self.acting.join(other.acting, world),
             asked: self.asked + other.asked,
@@ -333,18 +350,17 @@ pub(crate) fn place<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
     let Parts {
-        uses,
+        log,
         ends,
         acting,
         asked: count,
         placed,
     } = parts;
     let typed = part.0;
-    let uses = uses::place(asked, (uses, typed, stands), world).await?;
     let ends = termination::place(asked, (ends, typed, stands), world).await?;
     let acting = actions::place(asked, (acting, typed, stands), world).await?;
     Ok(Parts {
-        uses,
+        log: log.with(Step::Place(world.asked.intern(asked), typed, stands), world),
         ends,
         acting,
         asked: count,
@@ -368,17 +384,16 @@ pub(crate) fn event<'w, 'b>(
         debug_assert_eq!(branches.asked, branches.placed, "a branch places its parts");
     }
     let Parts {
-        uses,
+        log,
         ends,
         acting,
         asked: count,
         placed,
     } = parts;
-    let uses = uses::event(asked, (uses, event), world).await?;
     let ends = termination::event(asked, (ends, event), world).await?;
     let acting = actions::event(asked, (acting, event), world).await?;
     Ok(Parts {
-        uses,
+        log: log.with(Step::Event(world.asked.intern(asked), event), world),
         ends,
         acting,
         asked: count,
@@ -395,15 +410,15 @@ pub(crate) fn absorb<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
     let Parts {
-        uses,
+        log,
         ends,
         acting,
         asked: count,
         placed,
     } = parts;
-    let uses = uses::absorb(asked, (uses, rest.uses), world).await?;
+    let absorbed = Step::Absorb(world.asked.intern(asked), Boxed::new(rest, world));
     Ok(Parts {
-        uses,
+        log: log.with(absorbed, world),
         ends: ends.absorb(world, rest.ends),
         acting: acting.join(rest.acting, world),
         asked: count + rest.asked,
@@ -423,15 +438,134 @@ pub(crate) fn answer<'w, 'b>(
         "every part a rule asks is placed where it stands"
     );
     let Parts {
-        uses, ends, acting, ..
+        log, ends, acting, ..
     } = parts;
-    let uses = uses::answer(asked, uses, world).await?;
+    let using = replayed(log, world).await?;
+    let uses = uses::answer(asked, using, world).await?;
     Ok(world.typed(TypedNode {
         type_,
         uses,
         ends: ends.answer(world),
         acting: acting.answer(world, type_),
     }))
+}
+
+/// What a log comes to once replayed by the count of uses: where it was
+/// placed and told, in order. A branch is replayed from where the rule
+/// stands when the branch is taken in. A loop: the log being replayed is
+/// a local, and those it was entered from wait on a stack in the region
+/// of the run, so a sequence of many statements that take a value apart
+/// nests no deeper on the thread's stack and leaves nothing in the
+/// world. O(the steps of the logs), beside what each step costs
+/// `uses.rs`.
+#[waits]
+fn replayed<'w, 'b>(log: Array<Step>, world: &'w World<'b>) -> Result<Using, Refusal> {
+    let region = region().await;
+    let entered = |log: Array<Step>, using: Using, then: Then| Replaying {
+        log,
+        at: 0,
+        using,
+        then,
+    };
+    let mut top = entered(log, Using::default(), Then::Done);
+    // The logs entered from, the outermost first, the first `depth` of
+    // them waiting.
+    let mut waiting: FrozenList<'_, Replaying> = FrozenList::new();
+    let mut depth = 0;
+    loop {
+        let steps = top.log.read(world);
+        if top.at < steps.len() {
+            let step = steps[top.at];
+            top.at += 1;
+            let enters = match step {
+                Step::Place(at, typed, stands) => {
+                    top.using =
+                        uses::place(world.asked(at), (top.using, typed, stands), world).await?;
+                    None
+                }
+                Step::Event(
+                    at,
+                    event @ Event::Branches {
+                        branches: Some(branches),
+                        ..
+                    },
+                ) => {
+                    let then = Then::Branches(at, event);
+                    Some(entered(branches.read(world).log, top.using.branch(), then))
+                }
+                Step::Event(at, event) => {
+                    let asked = world.asked(at);
+                    top.using = uses::event(asked, (top.using, event, None), world).await?;
+                    None
+                }
+                Step::Absorb(at, rest) => {
+                    let then = Then::Absorb(at);
+                    Some(entered(rest.read(world).log, top.using.branch(), then))
+                }
+                Step::Join(first, second) => {
+                    let then = Then::First(second, top.using);
+                    Some(entered(first.read(world).log, top.using, then))
+                }
+            };
+            if let Some(inner) = enters {
+                waiting = match depth == waiting.len() {
+                    true => waiting.push(region, top),
+                    false => waiting.set(region, depth, top),
+                };
+                depth += 1;
+                top = inner;
+            }
+            continue;
+        }
+        let done = top.using;
+        if let Then::First(second, start) = top.then {
+            top = entered(second.read(world).log, start, Then::Second(done));
+            continue;
+        }
+        if depth == 0 {
+            return Ok(done);
+        }
+        depth -= 1;
+        let Some(mut outer) = waiting.get(depth) else {
+            return Ok(done);
+        };
+        outer.using = match top.then {
+            Then::Done | Then::First(..) => done,
+            Then::Branches(at, event) => {
+                let asked = world.asked(at);
+                uses::event(asked, (outer.using, event, Some(done)), world).await?
+            }
+            Then::Absorb(at) => uses::absorb(world.asked(at), (outer.using, done), world).await?,
+            Then::Second(first) => first.join(world, done),
+        };
+        top = outer;
+    }
+}
+
+/// A log being replayed: how far, what it has come to, and what is done
+/// with that where it ends.
+#[derive(Clone, Copy, Debug)]
+struct Replaying {
+    log: Array<Step>,
+    at: usize,
+    using: Using,
+    then: Then,
+}
+
+/// What is done with a log replayed, where it ends.
+#[derive(Clone, Copy, Debug)]
+enum Then {
+    /// It is the rule's own.
+    Done,
+    /// It is the branches of the event, told to the rule.
+    Branches(Handle<Asked>, Event),
+    /// It is the rest of the rule, taken in.
+    Absorb(Handle<Asked>),
+    /// It is the first of two branches: the second is replayed from the
+    /// same start, and meets it.
+    First(Boxed<Parts>, Using),
+    /// It is the second, which meets the first.
+    Second(Using),
 }
 
 /// How a binder holds a value (`language/theory.md`, Classes).
