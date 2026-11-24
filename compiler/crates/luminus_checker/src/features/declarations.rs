@@ -208,18 +208,22 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 }
                 _ => return Err(refuse(Wrong::ConstructorResult)),
             };
-            // Each parameter is its variable, read at its weak head: an
-            // argument the elaborator writes is a hole until it is told.
+            // Each parameter is its variable: a comparison, read where the
+            // constructor's binders are bound, so a parameter the result
+            // leaves out is told it, as unification tells any hole.
+            let mut context = Context::EMPTY;
+            for index in indices(0..own.binders) {
+                let type_ = own
+                    .binder(reader, &variables.read(world)[..index])
+                    .await
+                    .map_err(refuse)?;
+                context = world.bind(context, type_, None);
+            }
             for index in indices(0..parameters) {
                 let argument = arguments.read(world)[index];
-                let variable = world.store.variable_level(variables.read(world)[index]);
-                let is = match variable {
-                    Some(level) => reader.is_variable(argument, level).await.map_err(refuse)?,
-                    None => false,
-                };
-                if !is {
-                    return Err(refuse(Wrong::ConstructorResult));
-                }
+                let variable = variables.read(world)[index];
+                let same = (context, argument, variable, Comparison::Same);
+                require(world.converts(at(context), same), &[], ()).await;
             }
             Ok(())
         }

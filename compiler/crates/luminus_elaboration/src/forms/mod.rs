@@ -158,6 +158,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
                 .perform(entries::defaulted)
                 .perform(crate::table::from_table)
                 .perform(crate::decided::decided)
+                .perform(crate::hypothesis::from_hypothesis)
         })
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)

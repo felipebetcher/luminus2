@@ -109,7 +109,7 @@ impl<'w> Frozen<'w> {
         self.block.written(member)
     }
 
-    pub(crate) fn constructors(self, former: Member) -> &'w [Member] {
+    pub fn constructors(self, former: Member) -> &'w [Member] {
         use luminus_terms::Read as _;
         self.block.constructors(former)
     }
@@ -239,7 +239,7 @@ impl<'w> SourceTerms<'w> {
         }
     }
 
-    pub(crate) fn constructors(self, former: Member) -> &'w [Member] {
+    pub fn constructors(self, former: Member) -> &'w [Member] {
         self.members.constructors(former)
     }
 
