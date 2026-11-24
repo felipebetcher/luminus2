@@ -3506,6 +3506,72 @@ apart as one of the four forms of names, sorted by what stops each:
   name; it is the form chosen by the role of the head of a type
   (mechanism 2), counted apart by its name.
 
+**The core's rules of names** (`luminus_elaboration`):
+- `paths.rs`: what a name the block does not bind stands for (a name of
+  the file before its statement, a root, a name bare in the file), a
+  path through roots and modules to what it ends in (LUS1005, LUS1010,
+  LUS2011), and what a statement that makes no member binds (a pattern
+  on a module, LUS0005, LUS1007; a definition whose value is a path to a
+  module or to a member of another module). It reads the syntax and the
+  names alone, so it runs before the run, not in a rule that waits.
+- `frame.rs`: a statement that binds to a path lays no member, and the
+  frame keeps what it binds; a forward declaration and its definition
+  are one member, laid at the declaration, its statement the definition
+  (`Laid::declared`); a statement that gives a name the block gave
+  before is marked.
+- `block.rs`: a member declared ahead has the declaration's type as its
+  signature, and what its definition writes of its type again (a
+  definition's declared type, a `type`'s parameters) converts with it, a
+  `Mismatch` at that node (LUS2001). What `Declare` says of it is said at
+  its definition's value, as today checks the class of a declared value
+  there. A declaration with no definition is LUS1006 at its name; a name
+  given again, by the file before or the block, LUS1007 at its name.
+- `forms/mentions.rs`, `forms/calls.rs`: a name is a variable, then the
+  label of the definition's function, then the label of a `type` in its
+  constructors, then a member of the block, then the file
+  (`paths.rs`); a module or a root alone is LUS1010, a name nothing
+  binds LUS1004. An operand whose primary is a root or a module and whose
+  postfixes start with fields is a path, and its term is a mention of
+  the member it ends in.
+- The measure compares what a statement that makes no member binds with
+  today's names (`Export`): the same names, as `public`, standing for the
+  same member, module or failure.
+
+**What is left of the names**: a module or a field of one bound by a
+statement inside a body (`modules/paths`, `inside`), which is no local
+and is kept beside the scope; a mention of a name whose definition
+failed in another module (`failed_reached`, `roles`): today checks
+nothing that mentions it and says no error of its own, which the
+measure reads as standing, and the core has no fault that is no error
+of its own but `RestsOn` of a member of its block.
+
+**What the core rests on of `luminus_elaborator`.** When it is deleted
+(8.5), these move to a crate that survives, as they are, since they read
+the syntax and the modules and no term:
+- `names.rs`: `Names` (the names of a file the blocks before give:
+  `named_before`, `bare`, `module_name`; the roles, `role_played`,
+  `played`, `stated_member`; the constructors another module may write,
+  `may_write`; the table of instances, `instance_at`), `Program` (the
+  roots and paths, `is_root`, `reached`, `module`; the module of a
+  block, `home`; `member_written` for the measure), `Module` (`field`,
+  `name`), `Stands`, `Export` and `Gives`, `Failure`, `Found`,
+  `Reached`, `Header`, `Below`.
+- `roles.rs`: `Role`, `Roles`, and the reading of the roles' declarations
+  from the syntax; `operators.rs`, `of_an_operation`.
+- `blocks.rs`: the statements of a file grouped into blocks, and the
+  paths a file writes from a root (`blocks`, `written`, `exported`,
+  `reaches`), which the run reads before any file is checked.
+
+Three things in them hold the kernel's types and are written again, not
+moved: the rules of computation in force (`Names::rules`, `Stood`, read
+by LUS2051, which the checker does not write yet), the C type of an
+`external` (`ExternalSymbol::prototype`), and the parts of members of
+other blocks read (`ReadOf::part`). And `Names::add` takes today's
+`Elaborated`: at the switch the core gives what a block gives the file,
+its names (the frame's members by their statements and what each
+statement that makes no member binds), the constructors of its `type`s,
+its roles and its instances.
+
 ## The order of the work
 
 Each step is judged by the blocks it lets the checker read, against the
