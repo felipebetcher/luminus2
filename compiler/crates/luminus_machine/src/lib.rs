@@ -138,6 +138,8 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// The reads of every value of a class posted, and the runs taken up
     /// (`reading.rs`).
     readers: reading::Readers,
+    /// The first two runs the order of runs found equal (`order_of_runs`).
+    tie: std::cell::Cell<Option<(Key, Key)>>,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
     /// The spaces that may be stable, by their entries.
@@ -279,6 +281,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             equated_by: Map::new(),
             met_at: Map::new(),
             readers: reading::Readers::default(),
+            tie: std::cell::Cell::new(None),
             stable: luminus_structures::LabelSet::new(),
             tries: Map::new(),
             block_spaces: Map::new(),
@@ -734,6 +737,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// where the queue is empty, a space with no active task is stable.
     pub fn audit(&self) -> Result<(), String> {
         self.readers_by_scan()?;
+        if let Some((one, other)) = self.tie.get() {
+            return Err(format!(
+                "the order of runs finds {one:?} and {other:?} equal: {:?} and {:?}",
+                self.key_name(one).question,
+                self.key_name(other).question
+            ));
+        }
         // Every task stands at a place of its own, and every hole was made
         // at a place of its own: the order of the source, and which of two
         // holes is bound to the other, is then a function of what the
@@ -987,14 +997,26 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// The language's order of two runs, each on the view it is posted on,
-    /// a hole read by what its maker said it is.
+    /// a hole read by what its maker said it is. Where it finds two runs
+    /// equal, the first two are noted, and the audit refuses them: a place
+    /// of a run then follows the order of the steps. A language that
+    /// declares no order of runs stands every run at one place.
     fn order_of_runs(&self, one: Key, other: Key) -> std::cmp::Ordering {
         if one == other {
             return std::cmp::Ordering::Equal;
         }
-        if let Some(order) = self.order_of_taken(one, other) {
-            return order;
+        let order = match self.order_of_taken(one, other) {
+            Some(order) => Some(order),
+            None => self.language_order_of_runs(one, other),
+        };
+        if order.is_some_and(|order| order.is_eq()) && self.tie.get().is_none() {
+            self.tie.set(Some((one, other)));
         }
+        order.unwrap_or(std::cmp::Ordering::Equal)
+    }
+
+    /// The order of runs the language gives, where it declares one.
+    fn language_order_of_runs(&self, one: Key, other: Key) -> Option<std::cmp::Ordering> {
         let view = |key: Key| -> Vec<luminus_rules::ViewBinding> {
             self.key_view(key)
                 .into_iter()

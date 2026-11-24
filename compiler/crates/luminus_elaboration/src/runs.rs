@@ -7,12 +7,17 @@
 //!
 //! - **The place in the source first**: the node an action stands for or
 //!   was made at, read off its node (`Elaborate`, an item of the table)
-//!   or off the hole it decides (`Give`, a kind found, a default), each
+//!   or off the hole it decides (`Give`, a kind found, a default, a goal
+//!   decided, a hypothesis taken), each
 //!   hole by what its maker said it is; a pair to unify, or an equation,
 //!   at the first in the source of the holes at its heads. An action that
 //!   names no node (a member, the block's end, a pair of no hole) comes
 //!   after every one that does.
-//! - **Then the kind of action**, in the order of `Run`.
+//! - **Then the kind of action**, in the order of `Run`. Every action
+//!   the core posts is a kind of `Run`: one it does not list would
+//!   compare equal to every other unlisted one, and where it ran would
+//!   follow the order of the steps, so outside the tests an action of no
+//!   listed kind stops the run at its first comparison.
 //! - **Then what it holds**, each value by the order of solutions
 //!   (`order.rs`): a hole by what its maker said it is, a term from its
 //!   root, a solution by its kind first.
@@ -34,10 +39,12 @@ use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::block::{ElaborateMember, EndBlock};
+use crate::decided::Decide;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
 use crate::forms::roles::DefaultTerm;
 use crate::holes::{Elaborate, Give, Hole};
+use crate::hypothesis::FromHypothesis;
 use crate::order::{Ordered, holes, solutions, terms};
 use crate::table::FromTable;
 use crate::unify::{Equate, Taught};
@@ -56,7 +63,9 @@ enum Run {
     Unify(Unify),
     Taught(Taught),
     End(EndBlock),
-    /// An action of no kind the core lists: a test's.
+    Decide(Decide),
+    Hypothesis(FromHypothesis),
+    /// A test's action (`tests.rs`).
     Other,
 }
 
@@ -78,6 +87,10 @@ impl Run {
             Run::Defaulted(Defaulted::of(value))
         } else if is(TypeId::of::<Performed<DefaultTerm>>()) {
             Run::DefaultTerm(DefaultTerm::of(value))
+        } else if is(TypeId::of::<Performed<Decide>>()) {
+            Run::Decide(Decide::of(value))
+        } else if is(TypeId::of::<Performed<FromHypothesis>>()) {
+            Run::Hypothesis(FromHypothesis::of(value))
         } else if is(TypeId::of::<Performed<Equate>>()) {
             Run::Equate(Equate::of(value))
         } else if is(TypeId::of::<Performed<Unify>>()) {
@@ -86,8 +99,12 @@ impl Run {
             Run::Taught(Taught::of(value))
         } else if is(TypeId::of::<Performed<EndBlock>>()) {
             Run::End(EndBlock::of(value))
-        } else {
+        } else if cfg!(test) {
             Run::Other
+        } else {
+            unreachable!(
+                "every action the core posts is a kind of `Run`, ranked in the order of runs"
+            )
         }
     }
 
@@ -104,7 +121,9 @@ impl Run {
             Run::Unify(_) => 8,
             Run::Taught(_) => 9,
             Run::End(_) => 10,
-            Run::Other => 11,
+            Run::Decide(_) => 11,
+            Run::Hypothesis(_) => 12,
+            Run::Other => 13,
         }
     }
 }
@@ -141,6 +160,9 @@ fn source(run: Run, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
             term_place(*arguments.last()?, ordered)
         }
         Run::DefaultTerm(action) => term_place(world.term_defaults.get(action.0).1, ordered),
+        Run::Decide(Decide(hole)) | Run::Hypothesis(FromHypothesis(hole)) => {
+            hole_place(hole, ordered)
+        }
         Run::Unify(pair) | Run::Taught(Taught(pair)) => {
             first_place(crate::rename::heads_as_met(pair, world), ordered)
         }
@@ -234,6 +256,10 @@ fn held(one: Run, other: Run, ordered: Ordered<'_, '_>) -> Ordering {
             let (_, xt, xd) = *world.term_defaults.get(a.0);
             let (_, yt, yd) = *world.term_defaults.get(b.0);
             terms(xt, yt, ordered).then_with(|| terms(xd, yd, ordered))
+        }
+        (Run::Decide(Decide(a)), Run::Decide(Decide(b)))
+        | (Run::Hypothesis(FromHypothesis(a)), Run::Hypothesis(FromHypothesis(b))) => {
+            holes(a, b, ordered)
         }
         (Run::Equate(a), Run::Equate(b)) => {
             let (x1, x2) = *world.equations.get(a.0);

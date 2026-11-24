@@ -2110,6 +2110,29 @@ R4). What is left of it:
      was made at, read off its node or off the hole it decides; then its
      kind; then what it holds, by the order of solutions. A pair to unify
      is read by the holes at its heads, its member and its comparison.
+   - *Total, and where it is not yet.* Two distinct runs the order finds
+     equal stand at one place, and which goes first, which hole is bound
+     to which, which choice and which stuck space a barrier takes, then
+     follow the order of the steps. The machine notes the first two runs
+     a language's order of runs finds equal, and its audit refuses them
+     (`Machine::order_of_runs`); a language that declares no equation
+     declares no order of runs (`Rules::order_of_runs` gives none), and
+     every run of it stands at one place. Counted over the measure at
+     f7c93ed4, the core's order answered equal for two distinct runs
+     380,894 times: 302,579 between `Decide` and `FromHypothesis`, two
+     kinds `runs.rs` did not list, which fell to the one kind that
+     compares every pair equal; 17,644 between two pairs to unify; 2,590
+     between two equations. Every kind of action the core posts is now a
+     kind of `Run`, placed at the hole it decides and ordered by it; one
+     not listed stops the run at its first comparison outside the tests,
+     where it compared equal to every other before. Two pairs to unify are
+     read by the holes at their heads, their member and their comparison:
+     what else a `Unify` holds, its two values and the clock, refinements,
+     context and depth they are read under, only the checker reads
+     (`luminus_checker`, `ReadUnder`), so the order that makes it total is
+     the checker's: a content order of the pair a `Unify` asks of, which
+     `pairs` ends on. Two equations are read by `order.rs`'s `solutions`,
+     which reads a solution's term and not the scope it is written at.
    - *What it keeps of the order of the text:* choices, faults and stuck
      spaces stand in the order of the nodes their runs are about. A rule
      that walks several nodes in one run (a body's statements, a call's
@@ -2390,9 +2413,23 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       wrote it once the hole is told; unfolded, it was written with the
       `match` its definition takes apart, which the stage of decided holes
       reads as another atom (`natural_positive_factor_cancels_from_equality`).
-    - *Open: the copy*, through the read of every value of a class
-      (`explore/engine-handlers`): `part_of_valid_is_valid`, and
-      `step_keeps_validity_beside_frame`, refused at the same `cast`.
+    - *Open: the copy, read through every value of a class.* With the
+      engine's `every_value`, the rule read a told hole no rule decides
+      at each value of its class, each in a copy of its run, given as the
+      run's own fill. `part_of_valid_is_valid` and
+      `step_keeps_validity_beside_frame` end alike in every order with it
+      and without it (the second counted apart, a binder left open). Over
+      the whole measure against 2247882f it does worse: each copy tells
+      what its value entails, so a class that held one value holds
+      several, and what reads a class's lead reads the one told first.
+      The type of `0` in `outside` (`constants/checker_call_anywhere.lus`)
+      is written `u64` in the order drawn from 7 and the application `u64`
+      names in the engine's. The values the copies tell are read again by
+      other reads: six library definitions reach the bound of steps, and
+      the library's peak grows from 260 MB to 1.9 GB. Taking the copy out
+      of the unifier needs what writes a term to read a class as one value,
+      the value it is settled at, and the copies to tell no value a class
+      already holds in another form.
     - *Open: the block's own member written under an instance.* The store
       writes a mention of a member of the block in work only under its own
       instance (`written.rs`, `mention_written`): a solution that names the
