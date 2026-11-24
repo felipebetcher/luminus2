@@ -36,7 +36,7 @@ open Engine
    [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, else Bool;
    and [wrap(v)], which computes to [v], so the language's equation
    takes it as one with a head over parts. *)
-type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
 let intern t = match Hashtbl.find_opt terms t with
@@ -53,6 +53,7 @@ let pr a b = node pair [ a; b ]
 let next x = intern (Next x)
 let thr xs = intern (Thr xs)
 let loop k = intern (Loop k)
+let checked k = intern (Checked k)
 let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
@@ -75,6 +76,7 @@ let rec content v = match term v with
   | Next x -> "(next " ^ content x ^ ")"
   | Thr xs -> "(thr" ^ String.concat "" (List.map (fun p -> " " ^ content p) xs) ^ ")"
   | Loop k -> "(loop " ^ string_of_int k ^ ")"
+  | Checked k -> "(checked " ^ string_of_int k ^ ")"
   | Sel y -> "(sel " ^ content y ^ ")"
   | Wrap x -> "(wrap " ^ content x ^ ")"
 and datum_text w = let (c, args) = undatum w in
@@ -88,7 +90,7 @@ and hole_text = function
 
 let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
-  | Next _ | Thr _ | Loop _ | Wrap _ -> Other | Sel _ -> Waits
+  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
@@ -111,7 +113,8 @@ let one_part_of_23 a b = match term a, term b with
 (* The language's equation of two values the tell does not take apart:
    23() and 23(v) as v and 5, two numbers by their number, a hole told the other
    side, [sel] once its hole has a head, two [thr] through a hole it
-   makes and every part told that hole, [loop(k)] and 24(v) where it is
+   makes and every part told that hole, two [checked] once question 71
+   answers 0, [loop(k)] and 24(v) where it is
    one with v, two values of one head part by part; else refused. *)
 let equation a b =
   let rec go = function
@@ -133,6 +136,7 @@ let equation a b =
         | Thr xs, Thr ys when List.length xs = List.length ys ->
             MakeHole (datum 900 [ a; b ], fun n -> go (List.map (fun x -> (x, hv n)) (xs @ ys) @ rest))
         | Node (h, xs), Node (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | Checked _, Checked _ -> Require (datum 71 [], atom 0, go rest)
         | Loop _, Node (24, [ y ]) -> go ((a, y) :: rest)
         | Node (24, [ y ]), Loop _ -> go ((b, y) :: rest)
         | _ -> Ret (Refused (atom 1))) in
@@ -483,7 +487,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "TH3. ?a told 23() and 23(5), which the equation takes as one: the head 23 at two numbers of parts is two heads, read by head: the fault TwoHeads",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> parts_of (List.hd hs) (fun ps -> retn (List.length ps)))));
     (20, eq (fun a _ _ -> tell a (atom 23))); (21, eq (fun a _ _ -> tell a (node 23 [ atom 5 ])))], Faults;
-  "L1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
+  "EQ1. ?x told checked(1) and checked(2), whose equation requires question 71 at 0 before it accepts: the block answers 0",
+  [ (10, fixed (made 0 [] (fun x -> tell x (checked 1) (tell x (checked 2) (retn 0)))));
+    (71, fixed (retn 0))], Answers 0;
+  "LP1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
   [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
     (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
   "K1. Holder: two questions that ask each other from 0: the kind rises to runs, the class asked first",
