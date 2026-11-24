@@ -40,8 +40,6 @@ Definition propagates := clos_refl_trans state propagation_step.
 
 (* ------------------------------------------------------------ alike *)
 
-(* Two states alike: the same parts, lists read as multisets, and where
-   something came from read as a set. *)
 Definition same_set {A} (a b : list A) := incl a b /\ incl b a.
 Definition option_rel {A} (R : A -> A -> Prop) (a b : option A) : Prop :=
   match a, b with Some x, Some y => R x y | None, None => True | _, _ => False end.
@@ -55,9 +53,16 @@ Definition task_alike (t u : task) : Prop :=
 Definition group_alike (h k : group) : Prop :=
   gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ opened_at h = opened_at k /\
   (forall f, option_rel told_alike (assoc fact_eqb (facts h) f) (assoc fact_eqb (facts k) f)) /\
-  (forall x, option_rel told_alike (assoc hole_eqb (bindings h) x) (assoc hole_eqb (bindings k) x)) /\
+  (* a layer's equations by their closure, whichever was told first *)
+  (forall v w, In w (class_in (equations h) v) <-> In w (class_in (equations k) v)) /\
+  same_set (map (fun e => (one e, other e)) (filter by_rule (equations h)))
+           (map (fun e => (one e, other e)) (filter by_rule (equations k))) /\
+  same_set (kept_makers h) (kept_makers k) /\
   same_set (made h) (made k) /\ same_set (posted h) (posted k) /\ main h = main k /\ ends h = ends k /\
   same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k) /\ same_set (conflicting h) (conflicting k).
+(* Two states alike: the same parts, lists read as multisets, a layer's
+   equations by their closure, and where something came from read as a
+   set. *)
 Definition alike (s1 s2 : state) : Prop :=
   alike_lists task_alike (tasks s1) (tasks s2) /\ alike_lists group_alike (groups s1) (groups s2) /\
   Permutation (awaiting s1) (awaiting s2) /\ Permutation (choices s1) (choices s2) /\
@@ -110,8 +115,7 @@ Definition grows (s s2 : state) : Prop :=
   (forall t f w, seen L s t f = Some w ->
      exists w2, seen L s2 t f = Some w2 /\ join L f (holds w) (holds w2) = Some (holds w2)) /\
   (forall g x h, class_head L s g x = Some h -> class_head L s2 g x = Some h \/ 1 < length (heads_of L s2 g x)) /\
-  (forall g x w, assoc hole_eqb (store_at s g) (decided_hole x) = Some w ->
-     exists w2, assoc hole_eqb (store_at s2 g) (decided_hole x) = Some w2 /\ holds w2 = holds w).
+  (forall g x w, decision_of L s g x = Some w -> decision_of L s2 g x = Some w).
 
 (* Every read a rule can make by threshold answers what stays true as the
    store grows: the same program to go on with, or the run faults. *)
@@ -194,12 +198,23 @@ Definition head_is_the_imitation : Prop :=
   forall s t x k p from, program t = HeadOf x k -> read L s t = Some (p, from) ->
     exists h n, class_head L s (group_of t) x = Some (h, n) /\ p = k (imitation L x h n).
 
-(* Every hole no rule decides that a layer binds to a value of a head is
-   bound to its own imitation. *)
-Definition every_head_is_imitated : Prop :=
-  forall s h x w hd ps, laws L -> reached s -> In h (groups s) -> In (x, w) (bindings h) ->
-    is_decided x = false -> shape_of L (holds w) = HeadOver hd ps ->
-    holds w = imitation L x hd (length ps).
+(* Two values of one head in one class have their parts in one class,
+   part by part, wherever no equation of the language runs: so a read may
+   go through any value of the head, the canonical member among them. *)
+Definition one_head_parts_one : Prop :=
+  forall s g v w h ps qs i p q, laws L -> reached s ->
+    (forall t, In t (tasks s) -> match stack t with EquationOf _ _ _ :: _ => False | _ => True end) ->
+    same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs ->
+    length ps = length qs -> nth_error ps i = Some p -> nth_error qs i = Some q ->
+    same_class s g p q = true.
+
+(* What a read of a hole sees is a function of the closure alone: two
+   views that hold the same classes read the same head and settle at the
+   same value, whichever equations made them. *)
+Definition reads_see_the_closure : Prop :=
+  forall s1 s2 g x, laws L ->
+    (forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)) ->
+    class_head L s1 g x = class_head L s2 g x /\ settled_value L s1 g x = settled_value L s2 g x.
 
 (* A class with an imitation settles at it, read through: the settled
    value does not depend on which value was told first. *)

@@ -1229,9 +1229,9 @@ Rust follows. It replaces `Design.v` and `Machine.v`.
 
 | What | Piece | In Engine.v |
 |---|---|---|
-| the imitation in the tell, parts named by `(hole, head, index)` | 2 | `told_value`, `imitation`, `Part` |
-| the value taken apart against the imitation in the tell, atomically, down through heads; only a pair it cannot take apart an equation, as a task | 2 | `meet_one`, `equation_task` |
-| a class met through its imitation alone | 2 | `meet_classes` |
+| a layer's equations as a set, every read of a hole a read of their closure | 2 | `class_of`, `store_at` |
+| the imitation, parts named by `(hole, head, index)`, made where `head` reads it | 2 | `HeadOf`, `imitation`, `Part` |
+| two classes met through their canonical members in the tell, two values of one head taken apart in the same step, down through heads; only a pair it cannot take apart an equation, as a task | 2 | `equate`, `meet`, `meet_one`, `equation_task` |
 | the parts made in every group that made the hole | 2 | `make_parts` |
 | `TwoHeads`, `OneHoleTwoUnknowns` | 2 | `fault_now`, `met_conflict` |
 | `shape` with `Other` and `Waits`; a value that waits equated with its hole | 2 | `shape`, `told_value` |
@@ -1240,6 +1240,13 @@ Rust follows. It replaces `Design.v` and `Machine.v`.
 | places for choices and groups only | 4 | `place_of_action`, `opened_at` |
 | the stuck groups at the least place refused at once | 6 | `refuse_stuck` |
 | the explanation mode | 7 | `Explaining`, `met_conflict`; its theorems are stated in `EngineStatements.v` |
+
+Engine.v departs from section 2 in one place. The tell makes no
+imitation: a class is met through its canonical member (the least value
+of its head), which is what the Rust's union-find keeps, and an
+imitation is made only where `head` reads a hole. What a read sees is the
+same, a function of the classes alone; a hole no rule reads by head
+gets no part holes.
 
 ## Open questions
 

@@ -254,10 +254,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
     (20, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e (lst nat) (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)));
     (21, on (fun a _ _ -> attempt (made 0 [ a ] (fun e -> tell e (lst bool) (retn 0))) (fun _ -> retn 0) (fun _ -> retn 1)))], Faults;
-  "M6c. two attempts that each made the hole tell it Nat and Bool, the frame made it too: one unknown, a type error, refused",
+  "M6c. the same, the frame made the hole too: two makers side by side each made and told it, the fault, whenever the frame made it",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made 0 [ List.hd hs ] (fun e -> head e ret))));
     (20, on (fun a _ _ -> made 0 [ a ] (fun _ -> attempt (made 0 [ a ] (fun e -> tell e nat (retn 0))) (fun _ -> retn 0) (fun _ -> refuse 1))));
-    (21, on (fun a _ _ -> made 0 [ a ] (fun _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0) (fun _ -> refuse 1))))], Refuses;
+    (21, on (fun a _ _ -> made 0 [ a ] (fun _ -> attempt (made 0 [ a ] (fun e -> tell e bool (retn 0))) (fun _ -> retn 0) (fun _ -> refuse 1))))], Faults;
   "M7. two descriptions of one value make two holes: ?e = Nat and ?f = Bool",
   [ (10, fixed (giving 1 [ 20 ] (fun hs -> made 1 [ List.hd hs ] (fun f -> head f ret))));
     (20, on (fun a _ _ -> made 0 [ a ] (fun e -> made 1 [ a ] (fun f -> tell e nat (tell f bool (retn 0))))))], Answers 4;
@@ -268,10 +268,10 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
     (21, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d bool (retn 0))))], Faults;
-  "D3. ?b told the decided hole, then List(Nat); the hole's rule binds it to Nat: the second tell tells the hole, the fault",
+  "D3. ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused",
   [ (10, fixed (giving 2 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
-    (21, on (fun a b _ -> made_decided [ a ] (fun d -> tell b (dv d) (tell b (lst nat) (retn 0)))))], Faults;
+    (21, on (fun a b _ -> made_decided [ a ] (fun d -> tell b (dv d) (tell b (lst nat) (retn 0)))))], Refuses;
   "D4. a decided hole made and bound by one action posted in an attempt and again in its frame",
   [ (10, fixed (giving 1 [] (fun hs -> attempt (check 62 hs (retn 0))
        (fun _ -> check 62 hs (made_decided [ List.hd hs ] (fun d -> head (dv d) ret))) (fun _ -> retn 99))));
@@ -289,10 +289,14 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (20, on (fun a b _ -> made_decided [ a ] (fun d -> decide d b (retn 0))));
     (21, on (fun _ b _ -> tell b n3 (retn 0)));
     (22, on (fun _ b _ -> tell b four_ (retn 0)))], Answers 1;
-  "D8. a rule tells a decided hole a value: the fault",
+  "D8. a rule tells a decided hole the value its rule decides: an equation of its class as any, Nat",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
     (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
-    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> tell (dv d) nat (retn 0))))], Faults;
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> tell (dv d) nat (retn 0))))], Answers 3;
+  "D8b. a rule tells a decided hole another value than its rule decides: refused",
+  [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> made_decided [ List.hd hs ] (fun d -> head (dv d) ret))));
+    (20, on (fun a _ _ -> made_decided [ a ] (fun d -> decide d nat (retn 0))));
+    (21, on (fun a _ _ -> made_decided [ a ] (fun d -> tell (dv d) bool (retn 0))))], Refuses;
   "I1. two runs read ?h's head and tell ?h its imitation: nothing moves, List",
   [ (10, fixed (giving 1 [ 20; 21; 22 ] (fun hs -> head (List.hd hs) ret)));
     (20, on (fun a _ _ -> parts_of a (fun ps -> tell a (lst (List.hd ps)) (retn 0))));
@@ -647,17 +651,31 @@ let random_program st =
 let ms x = Marshal.to_string x [ Marshal.Closures; Marshal.No_sharing ]
 let sorted l = List.sort compare (List.map ms l)
 let latest l = List.rev (List.fold_left (fun acc (k, v) -> if List.mem_assoc k acc then acc else (k, v) :: acc) [] l)
-let told_key t = (t.holds, sorted t.told_by, t.kept_from_maker)
+let told_key t = (t.holds, sorted t.told_by)
+(* A layer's equations by their closure: its classes, each sorted, and
+   its decisions. *)
+let closure_key (es : equality list) =
+  let pairs = List.map (fun e -> (e.one, e.other)) es in
+  let values = List.sort_uniq compare (List.concat_map (fun (a, b) -> [ a; b ]) pairs) in
+  let rec grow seen = let next = List.sort_uniq compare (seen @ List.concat_map (fun (a, b) ->
+      if List.mem a seen then [ b ] else if List.mem b seen then [ a ] else []) pairs) in
+    if next = seen then seen else grow next in
+  let classes = List.sort_uniq compare (List.map (fun v -> grow [ v ]) values) in
+  let norm (a, b) = if a <= b then (a, b) else (b, a) in
+  (classes, List.sort_uniq compare (List.filter_map (fun e -> if e.by_rule then Some (norm (e.one, e.other)) else None) es))
 let task_key t = ms (t.program, t.stack, t.asked, t.group_of, t.name, t.works_for, t.origin_of, sorted t.depends)
 let group_key g =
   ms (g.gid, g.up, ms g.kind_of_group, g.opened_at,
       List.sort compare (List.map (fun (f, t) -> (f, told_key t)) (latest g.facts)),
-      List.sort compare (List.map (fun (x, t) -> (x, told_key t)) (latest g.bindings)),
-      List.sort_uniq compare g.made, List.sort_uniq compare g.posted, g.main, g.ends,
-      List.sort_uniq compare g.frozen, List.sort_uniq compare g.heads_read, List.sort_uniq compare g.conflicting)
+      closure_key g.equations,
+      List.sort_uniq compare g.made, List.sort_uniq compare (List.filter (function Equated _ -> false | _ -> true) g.posted), g.main, g.ends,
+      List.sort_uniq compare g.frozen, List.sort_uniq compare g.heads_read, List.sort_uniq compare g.conflicting,
+      List.sort_uniq compare g.kept_makers)
 (* A state's fingerprint: its parts as bytes, closures with what they
-   hold, lists read as multisets and layers by their latest value of each
-   fact and hole: the search merges only states `alike` takes as one. *)
+   hold, lists read as multisets, a layer by its latest value of each fact
+   and its equations by their closure; which pairs were met is left out,
+   as no read sees it: the search merges only states `alike` takes as
+   one. *)
 let fingerprint s =
   Digest.string (ms (List.sort compare (List.map task_key s.tasks), List.sort compare (List.map group_key s.groups),
                      sorted s.awaiting, List.sort compare s.choices, sorted s.aside, List.sort compare s.verdicts,
@@ -693,9 +711,10 @@ let kind_text = function
 let show_state s =
   List.iter (fun g -> Printf.printf "    group %s up %s %s main %s binds %s made %d\n" (ints g.gid) (ints g.up) (kind_text g.kind_of_group)
       (match g.main with Some (Ok v) -> content v | Some (Refused _) -> "refused" | None -> "-")
-      (String.concat ", " (List.map (fun (x, t) -> "?" ^ hole_text x ^ "=" ^ content t.holds) g.bindings)) (List.length g.made)) s.groups;
+      (String.concat ", " (List.map (fun e -> content e.one ^ "=" ^ content e.other ^ (if e.by_rule then "!" else "")) g.equations)) (List.length g.made)) s.groups;
   List.iter (fun g -> List.iter (fun x -> Printf.printf "    class of ?%s in %s: %s\n" (hole_text x) (ints g.gid)
       (String.concat ", " (List.map content (class_values language s g.gid x)))) g.made) s.groups;
+  List.iter (fun g -> List.iter (fun x -> Printf.printf "    mark in %s: ?%s\n" (ints g.gid) (hole_text x)) g.kept_makers) s.groups;
   List.iter (fun g -> List.iter (fun a -> match a with Equated (x, y) -> Printf.printf "    posted in %s: %s = %s\n" (ints g.gid) (content x) (content y) | _ -> ()) g.posted) s.groups;
   List.iter (fun t -> Printf.printf "    task in %s at %s: %s%s\n" (ints t.group_of) (ints t.name) (prog_text t.program)
       (match t.stack with EquationOf (a, b, _) :: _ -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | _ -> "")) s.tasks;
@@ -746,34 +765,32 @@ let explore s0 =
       end
     end
   done;
-  (* two steps from one state meet again, each within [depth] steps,
-     where neither steps to a fault *)
-  let pairs = ref 0 and unmet = ref 0 in
-  let depth = try int_of_string (Sys.getenv "DEPTH") with Not_found -> 4 in
-  let near k =
-    let found = Hashtbl.create 16 in
-    let rec go d k = if not (Hashtbl.mem found k) || d > 0 then begin
-        Hashtbl.replace found k ();
-        if d > 0 then match Hashtbl.find_opt seen k with Some (ks, _) -> List.iter (go (d - 1)) ks | None -> () end in
-    go depth k; found in
-  let faulty k = match Hashtbl.find_opt seen k with Some (ks, f) -> f || List.exists (fun k' -> match Hashtbl.find_opt seen k' with Some (_, f') -> f' | None -> false) ks | None -> true in
-  let shown = ref false in
-  Hashtbl.iter (fun parent (kids, _) ->
-      let kids = List.sort_uniq compare kids in
-      List.iteri (fun i k1 -> List.iteri (fun j k2 ->
-          if i < j && Hashtbl.mem seen k1 && Hashtbl.mem seen k2 && not (faulty k1 || faulty k2) then begin
-            incr pairs;
-            let n1 = near k1 and n2 = near k2 in
-            if not (Hashtbl.fold (fun k () acc -> acc || Hashtbl.mem n2 k) n1 false) then begin
-              incr unmet;
-              if Sys.getenv_opt "UNMET" <> None && not !shown then begin
-                shown := true;
-                Printf.printf "  UNMET from:\n"; show_state (Hashtbl.find states parent);
-                Printf.printf "  first:\n"; show_state (Hashtbl.find states k1);
-                Printf.printf "  second:\n"; show_state (Hashtbl.find states k2)
-              end
-            end
-          end) kids) kids) seen;
+  (* every state that ends reaches one end, but where it faults: every two
+     steps meet again, at the latest at the end (Newman's lemma, the run
+     ending). [pairs] counts the states with two steps or more; [unmet]
+     those that reach two ends that are no fault. *)
+  let ends_of : (Digest.t, Digest.t list) Hashtbl.t = Hashtbl.create 1024 in
+  let rec finals k = match Hashtbl.find_opt ends_of k with
+    | Some e -> e
+    | None ->
+        let e = match Hashtbl.find_opt seen k with
+          | Some ([], faulty) -> if faulty then [] else [ k ]
+          | Some (ks, _) -> List.sort_uniq compare (List.concat_map finals ks)
+          | None -> [] in
+        Hashtbl.replace ends_of k e; e in
+  let pairs = ref 0 and unmet = ref 0 and shown = ref false in
+  Hashtbl.iter (fun k (kids, _) ->
+      if List.length (List.sort_uniq compare kids) > 1 then begin
+        incr pairs;
+        if List.length (finals k) > 1 then begin
+          incr unmet;
+          if Sys.getenv_opt "UNMET" <> None && not !shown then begin
+            shown := true;
+            Printf.printf "  UNMET from:\n"; show_state (Hashtbl.find states k);
+            List.iter (fun e -> Printf.printf "  ends in:\n"; show_state (Hashtbl.find states e)) (finals k)
+          end
+        end
+      end) seen;
   (List.rev !ends, !cut, Hashtbl.length seen, !pairs, !unmet)
 
 let check (name, rs, expected) =
@@ -793,7 +810,7 @@ let check (name, rs, expected) =
   if not ok then incr failures;
   let show = Sys.getenv_opt "SHOW" <> None in
   if not ok || show then begin
-    Printf.printf "%s %s\n  %d states, %d pairs, %d unmet%s\n" (if ok then "ok  " else "FAIL") name n pairs unmet (if cut then ", cut short" else "");
+    Printf.printf "%s %s\n  %d states, %d branching, %d reach two ends%s\n" (if ok then "ok  " else "FAIL") name n pairs unmet (if cut then ", cut short" else "");
     List.iter (fun (v, cs) -> Printf.printf "  %s%s\n" v (if cs = [] then "" else "; " ^ String.concat ", " cs)) ends
   end
 

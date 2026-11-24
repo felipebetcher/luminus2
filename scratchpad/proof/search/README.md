@@ -4,41 +4,43 @@
 
 `./holes.sh [PREFIX]` extracts `../Engine.v` (`EngineExtract.v`), builds
 `holes.ml` against it and runs every named program of the holes, the
-imitation, the barrier, trials, rounds, M1 to M7, E1 and E2 in every
-order, then 200 random programs of three holes against an independent
-unifier (`DRAWS`, `SEED`). Each must end as expected and alike in every
-order, and every two steps from one state must meet again within
-`DEPTH` (4) steps each. States alike are merged by a fingerprint: lists
-as multisets, a layer by its latest value of each fact and hole. `SHOW`
-prints every ending, `PATHTO=fault` the path to the first ending that
-starts so, `UNMET=1` the first pair that does not meet. The whole run
-takes a few seconds.
+imitation, the barrier, trials, rounds, decided holes, M1 to M7, E1 and
+E2 in every order, then 200 random programs of three holes checked
+against an independent unifier (`DRAWS`, `SEED`). States alike are
+merged by a fingerprint: lists as multisets, a layer by its latest value
+of each fact and its equations by their closure, the pairs a tell met
+left out, as no read sees them. Each program must:
+- end as expected, and alike in every order: the verdict or the fault,
+  and the value each hole Root made settles at;
+- from every state it reaches, reach one end, but where it faults:
+  every two steps meet again, at the latest at the end, which for a run
+  that ends is local confluence (Newman).
+`SHOW` prints every ending, `PATHTO=fault` the path to the first ending
+that starts so, `UNMET=1` the first state that reaches two ends, `TRACE`
+one order step by step. The whole run takes a few seconds.
 
 The programs that read a hole as it is (R1 to R5), every value of a
 class (V1 to V6, IM1, IM1x, I2), whether any hole is filled (F1, F2, C4)
 and a hole at least a value (5c) read what Engine.v has no verb for, and
 are not ported. Where Engine.v's rules differ from Machine.v's, the
-expectation follows Engine.v, and the program says so: a class with a
-head settles at its head (S1 to S5, IM2, IM3, W1, W2, D7: 4, where
-Machine.v settled at the least by text, next(3)); M6 ends at the fault
-`OneHoleTwoUnknowns` in every order.
+expectation follows Engine.v and the program says so:
+- a class with a head settles at its head: S1 to S5, IM3, IMJ3, W1, W2
+  and D7 settle at 4, where Machine.v settled at the least by text,
+  next(3);
+- two makers side by side that each made and told a hole fault, whether
+  or not the frame made it too: M6, M6b and M6c end at
+  `OneHoleTwoUnknowns` in every order;
+- a decided hole is read by its decision, and its class is any class: D3
+  is refused (its class holds Nat and List(Nat)), D8 answers Nat (a tell
+  of the value its rule decides), and D8b, a tell of another value, is
+  refused; `Twice` is left for two decisions (D2, D5).
 
 ### What it finds
 
-Of 107 named programs, 63 end as expected in every order with every pair
-of steps meeting again. 39 end as expected, but some pair of steps never
-meets: the two orders end in two states that hold the same classes and
-differ in which value a hole is bound to. Five end two ways: M6b, S5,
-6f, 6l, 9. Of the 200 random programs, 33 differ only so and 7 end two
-ways, each in the value a hole settles at.
-
-All of them come from one structure. A layer binds a hole to the value
-told first, and the tell meets a new value against the class as it is
-then (`equated`, `meet_classes`, `bound`): which equations are posted,
-which imitations are made, and in the five whether a clash is seen,
-follow the order. The class each order ends with is one; the
-representation is not.
-
+Every one of the 108 named programs and of the 200 random ones ends as
+expected and alike in every order, and every state reaches one end: 49,164
+states, 44,361 of them with two steps or more. 600 more random programs
+(`SEED=11 DRAWS=600`) do the same.
 
 Evidence, not proof. Every program up to a size, over a small alphabet,
 is run by the design's own evaluator, and checked against the statements
@@ -465,7 +467,11 @@ where two items of a later stage may be chosen.
 
 ## The holes' store (`wide holes`)
 
-`./wide holes` runs, on the machine in every order, with local
+The named programs of this section run on Engine.v (`holes.sh`, above);
+what follows is what they found on Machine.v. `./wide holes` still runs
+the random families on Machine.v.
+
+`./wide holes` ran, on the machine in every order, with local
 confluence and the invariants, the programs of the holes as a store of
 bindings, an equation of two values taken apart by the language's rule
 `equate` (`../Machine.v`, "the holes"; the rule is `lang.ml`'s). Values

@@ -80,9 +80,9 @@ the engine too.
 | a read answers or waits in place; none sees an absence outside a barrier | determinism by the interface | over every design (abstract) | `seeing_absence_breaks_it`, `now_breaks_it` (Monotone); over the engine `reads_are_thresholds`, `barrier_reads_wait_for_a_barrier` | |
 | `AtLeast` beside `FinalValue` | a fact that improves is read before it is final | relative | `at_least_is_needed`, `only_final_gives_values` (DExact): to restate | |
 | `HeadOf` answers the hole's own imitation at its class's head | determinism by the interface | over every design (abstract): a read of a value told first follows the order | `told_first_follows_the_order` (Necessity); over the engine `head_is_the_imitation` | one lookup of the class's root and the imitation, which `HeadOf` makes once per hole and head |
-| the tell imitates: a hole told a head is bound to its imitation, and the value taken apart against it in the same step | a class settles at one value in every order; runtime performance | relative: settling reads a class through its imitation; cost: one equation per value | `every_head_is_imitated`, `settled_through_the_imitation` (EngineStatements); `through_the_imitation_closes_like_pairs` (Necessity) | `one_equation_per_value_is_least` (Necessity): n values take n equations through the imitation, n(n-1)/2 as pairs |
+| a layer's equations as a set; a read reads the closure alone; a tell that joins two classes meets their canonical members | determinism by the interface; runtime performance | over every design: a store that keeps the value told first is a lead (`told_first_follows_the_order`, Necessity), and the search found 39 programs in which two orders end in two such stores and five in which they end apart; relative for the meeting through one member | `reads_see_the_closure`, `one_head_parts_one` (EngineStatements); `through_the_imitation_closes_like_pairs` (Necessity) | `one_equation_per_value_is_least` (Necessity): one meeting per merge, where every pair takes n(n-1)/2; the Rust keeps a union-find with one canonical member per class, O(1) per merge (Engine.v, "the holes") |
 | a hole named by its block and its description; a part by (hole, head, index) | the same names in every order; makers meet at one hole | over every design for the first; cost only for the description against naming by run | `identity_is_what_made_it` (conduct); the description: 1,861 solutions to 387 (`design.md`, entry 5) | |
-| a decided hole is a type (`decided`), bound only by `Decide`, read only by `Bound` | determinism by the interface | relative | argued: a read of an undecided hole's binding cannot be written; `Twice` is left for a second decision (the search's D1 to D8) | |
+| a decided hole is a type (`decided`), decided only by `Decide`, read only by `Bound`; `Twice` only for two decisions | determinism by the interface | relative | `Bound` reads the decision, which only its rule tells, so it reads the same in every order however its class grows; a tell into the class is an equation as any, and one that disagrees is a conflict, the same in every order. Two decisions are the one thing a reader could see in two orders: `Twice` ends the run. The search's D1 to D8 | |
 | four shapes; only `HeadOver` is taken apart | every case can be written: conversion with computation stays the language's | relative | argued (`engine-interface.md` §2): taking apart a call stuck on a variable chooses an equality no conversion chose; a value that waits, read as it stands, follows the order | 1.8% of the reads by head wait for a barrier, where a wider `Other` makes it 9% |
 | a hole two makers side by side each made and told meets a conflict: `OneHoleTwoUnknowns` ends the run | determinism by the interface | over every design (abstract) | without it, which maker's group fails follows the order (the search's M6): `told_first_follows_the_order` (Necessity) | a binding records the group it was kept from (`kept_from_maker`) |
 | one head to a class; `TwoHeads` ends the run | determinism by the interface | over every design (abstract) | `told_first_follows_the_order` (Necessity): with two heads, which one a read sees follows the order | |
@@ -158,8 +158,8 @@ runs, and named where a theorem uses it.
 | `every_order_ends_alike` | moderate from the diamond, by tiling (rules/Tiling.v, Closing.v) | the criterion itself | every program in every order | prove |
 | `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
 | `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
-| `every_head_is_imitated` | moderate: an invariant of `bound`'s four callers | settling through the imitation | every state, 735 of IMJ's 919 fail with the imitation off | prove |
-| `settled_through_the_imitation` | easy | the settled value of a class with a head | S1 to S3 | prove |
+| `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every program of `holes.sh` | prove |
+| `reads_see_the_closure` | easy: `canonical` and `least_by` read a list only as a set | what a read sees is the closure's | every program ends with one state | prove |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
 
@@ -229,11 +229,6 @@ the trials; the explanation once the search holds it.
 
 ## What is left to write in Engine.v
 
-- The holes' store as a set of equations. A layer binds a hole to the
-  value told first, and the tell meets a new value against the class as
-  it is then: the class each order ends with is one, but the equations
-  posted on the way, the imitations made, and in five programs the
-  ending, follow the order (`search/holes.sh`, "What it finds").
 - The catalogue and the seven programs that read a fact whole, on
   Engine.v.
 - A block given as having left (`conductor`'s `answered` in Machine.v),
