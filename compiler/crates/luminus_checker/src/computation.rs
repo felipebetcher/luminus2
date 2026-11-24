@@ -136,22 +136,30 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolds): it would go down without taking a constructor apart, and
     /// so would the call its body makes, without end, as a function with a
     /// fuel does on a fuel that is not known. O(the list), each argument
-    /// read at its node.
-    fn goes_down_on_a_piece(self, global: Global, spine: Spine) -> bool {
+    /// read at its node, each hole at its head read through: a hole told a
+    /// piece is a piece, whenever it is read.
+    #[waits]
+    fn goes_down_on_a_piece(self, global: Global, spine: Spine) -> Result<bool, Wrong> {
         let store = self.store();
         let Some(Elimination::Apply(arguments)) = store.eliminations(spine).first().copied() else {
-            return false;
+            return Ok(false);
         };
         let arguments = store.list(arguments);
         let Some(termination) = self.world.source(global.source).termination(global.member) else {
-            return false;
+            return Ok(false);
         };
-        termination.order.iter().any(|measure| match *measure {
-            luminus_terms::Measure::Parameter(position) => arguments
-                .get(position as usize)
-                .is_some_and(|&argument| is_piece(store, argument)),
-            luminus_terms::Measure::Rank(_) => false,
-        })
+        for index in 0..termination.order.len() {
+            let luminus_terms::Measure::Parameter(position) = termination.order[index] else {
+                continue;
+            };
+            let Some(&argument) = arguments.get(position as usize) else {
+                continue;
+            };
+            if is_piece(store, self.holes_read(argument).await?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The call `value` is, at its weak head, where it calls a definition
@@ -226,10 +234,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
         };
+        let piece = opens && unfolds && self.goes_down_on_a_piece(global, spine).await?;
         let body = match declared {
-            Some((Declaration::Definition { body, .. }, source))
-                if opens && unfolds && !self.goes_down_on_a_piece(global, spine) =>
-            {
+            Some((Declaration::Definition { body, .. }, source)) if opens && unfolds && !piece => {
                 Some((body, source))
             }
             _ => None,
