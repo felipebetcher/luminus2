@@ -19,8 +19,9 @@ Proof. apply decide_grows. Qed.
 Theorem rises_decide_given_holds : rises_given L is_decide.
 Proof.
   intros I J t s' Hl (x & v & k & Hp) Hcov Hf Hun WI WJ Hq _ Hs.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _ _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   destruct (failed_at (with_tasks (state_of I) (t :: nil)) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
+  destruct (keeping (stack t) (KeptDecide x v)); [eexists; reflexivity|].
   destruct (made_around (with_tasks (state_of I) (t :: nil)) (group_of t) (decided_hole x)) eqn:E; [|discriminate].
   rewrite (made_around_rises L I J t _ Hcov Hun WI WJ E). eexists; reflexivity.
 Qed.

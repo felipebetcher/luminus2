@@ -13,7 +13,7 @@ Definition rises_require : Prop := rises L is_require.
 Theorem grows_require_holds : ends_grow L -> wf_clash_free L -> grows_require.
 Proof.
   apply grows_of_replace. intros s i t s' (q & a & k & Hp) Hs.
-  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  unfold step_task in Hs. destruct (waits_for_ever _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   rewrite Hp in Hs. injection Hs as <-. eauto.
 Qed.
 Theorem rises_require_holds : rises_require.

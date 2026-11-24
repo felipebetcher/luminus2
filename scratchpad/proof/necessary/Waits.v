@@ -149,7 +149,7 @@ Qed.
 Theorem waits_on_is_enough_given : takes_tell_stays -> waits_on_is_enough L.
 Proof.
   intros Hstays s s2 i t i2 Hl Hr Hi Hnone Hf Hstep Hi2 Hf2 Hchain Hun.
-  unfold step_task in *. destruct (waits_for_ever t); [reflexivity|]. rewrite Hf in Hnone. rewrite Hf2.
+  unfold step_task in *. destruct (waits_for_ever L t); [reflexivity|]. rewrite Hf in Hnone. rewrite Hf2.
   unfold waits_on in Hun.
   destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k] eqn:Hp;
     try discriminate Hnone; try reflexivity.
@@ -181,7 +181,7 @@ Proof.
     unfold read in *. rewrite Hp in *. rewrite <- Hc.
     destruct (conflicting_in L s (group_of t) (OnHole x)); [reflexivity|].
     unfold class_head in *. unfold class_values in *.
-    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh; [destruct (stack t) as [|[] ?]; discriminate|].
+    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh; [destruct (keeping _ _); discriminate|].
     rewrite (the_head_none_same L _ _ (values_in_same _ _ _ _ Hsame) Eh). reflexivity.
   - (* Bound *)
     destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (Hc & _ & _ & Hdec).
@@ -189,7 +189,7 @@ Proof.
     destruct (conflicting_in L s (group_of t) (OnHole (decided_hole x))); [reflexivity|].
     destruct (decision_of L s (group_of t) (decided_hole x)); [discriminate|reflexivity].
   - (* Tell *)
-    destruct (stack t) as [|[] rest]; try discriminate.
+    destruct (keeping (stack t) _); [discriminate|].
     all: destruct (holes_in L (S (depth L v)) v) as [hs|]; try discriminate.
     all: destruct (forallb (made_around s (group_of t)) (x :: hs)) eqn:E; try discriminate.
     all: replace (forallb (made_around s2 (group_of t)) (x :: hs)) with false; [reflexivity|].
@@ -199,6 +199,8 @@ Proof.
          destruct (Hun (OnHole y)) as (_ & _ & Hm & _); [apply in_map, filter_In; split; [exact Hy|now rewrite My]|congruence].
   - (* TellFact *)
     destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & Hheld & _).
+    destruct (fact_told L s (group_of t) _ _ f v) eqn:E1; [destruct (keeping _ _); discriminate|].
+    unfold fact_told in E1 |- *. cbv zeta in E1 |- *.
     destruct (takes_tell L s (group_of t) f) eqn:Et.
     + destruct (told_in L s (group_of t) f _); discriminate.
     + rewrite (Hstays s s2 (group_of t) f t Hl Hr Hstep (nth_error_In _ _ Hi) (nth_error_In _ _ Hi2) eq_refl Hf Hf2 Hchain Et).
@@ -209,10 +211,10 @@ Proof.
       * reflexivity.
   - (* Decide *)
     destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (_ & _ & Hm & _).
+    destruct (keeping _ _); [discriminate|].
     rewrite <- Hm. destruct (made_around s (group_of t) (decided_hole x)); [discriminate|reflexivity].
   - (* Post *)
-    destruct (posted_here s (group_of t) (Performed a)); [discriminate|].
-    destruct (stage L a =? 0); discriminate.
+    destruct (keeping _ _); discriminate.
   - (* Attempt *)
     destruct (choosing L t); [reflexivity|discriminate].
 Qed.

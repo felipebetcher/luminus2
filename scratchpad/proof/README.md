@@ -288,9 +288,18 @@ class that met a conflict takes in what is told of it), `met_conflict`
 `cleared`, `read` (it names what it read), `decision_of`, `fault_now`,
 `steps` (the explanation takes one order), `make_parts`, the posts (a
 group runs what its own layer posts) and an equation's run (it keeps
-what it would write in its frame until it accepts). The proofs that
+what it would write in its frame until it accepts, facts told, posts
+and decisions with its tells, and waits where a verb would open a task
+or a group). The proofs that
 followed the old steps were removed, not admitted; each track re-proves
 those of its row of `TRACKS.md`:
+- tell: `sound_ret_holds` and `grows_ret_given_holds` (Ret.v). An
+  equation's acceptance now also writes the facts, posts and decisions
+  its run kept. A post adds an action's task or a choice, which
+  `alike_meeting` (equation tasks only) does not cover, so each kept
+  write needs a case of its own; `tell_fact_beside`, `decide_beside`
+  (fixpoint/lemmas/Heads.v) and `post_alike` (fixpoint/lemmas/Reads.v)
+  are those cases for a task's step.
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
   `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
@@ -308,7 +317,7 @@ Lemmas left with no user are kept for that work: `some_eq` and
 | `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
 | `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
 | `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every program of `holes.sh` | prove |
-| `reads_see_the_closure` | moderate: `heads_in`, `canonical` and `least_by` read a list only as a set; a walk down never goes into a class above it, so its fuel is never reached | what a read sees is the closure's | every program ends with one state; TH3 and L1 | **proved** (necessary/Closure.v) |
+| `reads_see_the_closure` | moderate: `heads_in`, `canonical` and `least_by` read a list only as a set; a walk down never goes into a class above it, so its fuel is never reached | what a read sees is the closure's | every program ends with one state; TH3 and LP1 | **proved** (necessary/Closure.v) |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
 | `two_heads_end_alike` (fixpoint/lemmas/Assembly.v) | moderate once the fixed point holds: two heads are a fact of the closure, the same both ways; the barrier refuses what is stuck, which reads the groups alone | the case `propagation_ends_alike` leaves out: two heads at rest are met in every order and end in the same refusal | the programs of `holes.sh` that rest with two heads | prove, as the step of `every_order_ends_alike`'s induction at a rest with two heads |
