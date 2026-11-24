@@ -85,10 +85,6 @@ Qed.
 
 (* ------------------------------------------------------------ to be proved, each apart *)
 
-(* A propagation step is a step. *)
-Lemma propagation_is_step s s' : propagation_step L s s' -> step L s s'.
-Proof. intros [[Hf Hn] Hin]. unfold step, steps. rewrite Hf, Hn, map_app. apply in_or_app. now left. Qed.
-
 (* Soundness, by induction on the run: each step is the operator's on what
    the state holds, and keeps the state well formed. *)
 Definition soundness_from_local : Prop :=

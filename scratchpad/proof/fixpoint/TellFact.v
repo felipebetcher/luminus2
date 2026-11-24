@@ -1,7 +1,7 @@
 (* The step of `TellFact`: a fact told a value, joined into its group's layer, or a conflict (`told_in`, `met_conflict`). Its four parts of the fixed point:
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
-From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
 
 Section TellFact.
 Variable L : language.
