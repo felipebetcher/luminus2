@@ -252,25 +252,4 @@ Proof.
   destruct (same_path x g) eqn:E; [|discriminate]. injection Hp as ->. apply same_path_true in E; now subst.
 Qed.
 
-Lemma made_around_rises I J t y : chains_nest L -> chains_rise L ->
-  (forall j, In j I -> covered L (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
-  wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) ->
-  made_around (with_tasks (state_of I) [t]) (group_of t) y = true -> made_around (with_tasks (state_of J) [t]) (group_of t) y = true.
-Proof.
-  intros Hnest Hrise Hcov Hf WI WJ H.
-  unfold made_around in H |- *. apply existsb_exists in H as (h & Hh & Hm).
-  apply existsb_exists in Hm as (y' & Hy' & E).
-  pose proof (Hrise I J t Hcov Hf WI WJ h Hh) as HhJ.
-  pose proof (made_from_items I [t] h y' Hy') as Hi.
-  apply existsb_exists. exists h. split; [exact HhJ|].
-  destruct (Hcov _ Hi) as [(g' & Eg & Hg')|Hin].
-  - cbn in Eg; injection Eg as <-. exfalso.
-    assert (HfJ : failed_at (with_tasks (state_of J) [t]) (group_of t) = false)
-      by (rewrite (failed_at_of_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl); exact Hf).
-    rewrite <- (failed_at_of_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl) in Hg'.
-    rewrite (failed_inside _ (group_of t) _ (fun z Hz => Hnest _ _ _ z WJ HhJ Hz) Hg') in HfJ. discriminate.
-  - destruct (made_item _ _ _ Hin) as (k & Hk & Ek & Hx). subst h.
-    apply existsb_exists. exists y'. split; [|exact E].
-    unfold made_of. rewrite (find_group_named (with_tasks (state_of J) [t]) k (wf_groups_apart L _ WJ) Hk). exact Hx.
-Qed.
 End Heads.

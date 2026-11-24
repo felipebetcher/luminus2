@@ -24,6 +24,4 @@ Proof.
   destruct (refuted_reads_groups L (S (length (groups s2))) s1 s2 H Hc Hm) as (G & C & T & W & X & A & V & F & _).
   repeat split; assumption.
 Qed.
-Theorem ends_grow_holds : ends_grow.
-Proof. intros s j _ Hn Hc. now apply ends_keep_covered. Qed.
 End Ends.

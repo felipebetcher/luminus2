@@ -162,7 +162,7 @@ them are alike. `fixpoint/Information.v` is the contract:
   task at its point; each attempt waiting, each choice;
 - the order (`covered`, `below`): a fact by its lattice in the group's
   view, an equality by the closure and one its rule decided by the same
-  decision, a task as `holds_task` reads it (an equation task by the two
+  decision, a hole made and an action posted by the view, a task as `holds_task` reads it (an equation task by the two
   classes it joins), the pairs a tell met not at all, everything inside a
   failed group;
 - the operator (`operator`): every task's step, Engine.v's own
@@ -183,13 +183,13 @@ how soundness, completeness and the frontier give the end.
 | Statement | File | Rests on | Hard |
 |---|---|---|---|
 | `sound_<verb>`: what a step reads is the state's items (`local`) | each verb's file | `ends_read_groups`; through `equate`, `meeting_reads_groups` | easy for the reads, `MakeHole`, `MakeDecided`, `Require`, `Post`; moderate for `Tell`, `HeadOf`, `Decide`, `Ret` (an equation's acceptance tells), `Ask` (a round), `Attempt` |
-| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow` (proved), `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
+| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); `meeting_grows` over what is covered, `meeting_joins` open; without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; the other six open (C1) |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), which `wf` now holds the means of: Root a group and its own parent | `sound_attempt` and `rises_attempt` **proved**; the other fourteen open (C2) |
-| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | **proved**: `ends_grow` reads what is covered (`ends_keep_covered`, fixpoint/lemmas/Foundations.v) |
+| `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | **proved**: induction on the run |

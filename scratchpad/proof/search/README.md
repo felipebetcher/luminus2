@@ -115,16 +115,14 @@ every state is well formed: 60,710 states, and 42,827 pairs of steps
 checked to meet again. X1 ends three ways (`../NECESSARY.md`, layer 2). 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
-The statements of layer 1 hold on everything they run on but these:
-`closed` for Post in A5, `completeness` in E2, `propagation_ends_alike`
-in A5, E2, 6a, 6i and 9h, and `meeting_grows` in D2, D5, D9c and D9d.
-In the first three a group inside skips what a group around it has
-done: a post, an equation posted around, a tell the view already holds.
-So which layer holds an item follows the order, and `covered` and
-`alike` read it in the layer. In the last a meeting by rule of a hole
-whose decision the view holds takes the newest decision, which
-`covered` reads; the engine makes no such meeting (`decided_in` meets
-only where the view holds no decision).
+The statements of layer 1 hold on everything they run on, the named and
+drawn programs and 600 more drawn (`SEED=11 DRAWS=600`): a table at the
+end of each run gives, per statement and per verb, how often it ran, how
+often its premises held, how often it held. `covered` reads a hole made
+and an action posted by the view, and `alike` compares views, not
+layers, since which layer holds an item follows the order where a group
+inside finds it done around it; a meeting by rule is of a hole the view
+has not decided, as `decided_in` makes one.
 
 Evidence, not proof. Every program up to a size, over a small alphabet,
 is run by the design's own evaluator, and checked against the statements

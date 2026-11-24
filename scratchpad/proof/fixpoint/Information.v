@@ -9,8 +9,10 @@
    The order (`covered`). A state holds an item where it holds the same, or
    more: a fact at least as high by its lattice, in the group's view; an
    equality by the closure of the group's view, and one its rule decided by
-   the same decision; a task as `holds_task` reads it (EngineStatements.v),
-   an equation task by the two classes it joins; the pairs a tell met not
+   the same decision; a hole made and an action posted by the view; a
+   task as `holds_task` reads it (EngineStatements.v), an equation task by
+   the two classes it joins, an action's run by the run around where the
+   action is posted around; the pairs a tell met not
    at all; and everything inside a group that failed, a conflict being the
    top of the group's lattice. `below s s'`: everything [s] holds, [s']
    holds.
@@ -174,6 +176,10 @@ Definition covered (s : state) (i : item) : Prop :=
       else same_class s g (one e) (other e) = true
   | IFact g f v => exists w, held L s g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)
   | IPosted _ (Equated _ _) => True
+  (* a hole made and an action posted, by the view: what is made or posted
+     around a group, a step inside it does not make or post again *)
+  | IMade g x => made_around s g x = true
+  | IPosted g (Performed a) => posted_around s g (Performed a) = true
   | IStepped _ => True
   | ITask t => holds_task s t
   | _ => In i (items_of s)
@@ -308,7 +314,7 @@ Definition rest_is_frontier : Prop :=
 Definition fixed_point_alike : Prop :=
   forall H1 s1 H2 s2, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H1 s1 -> path s0 H2 s2 ->
     at_rest s1 -> at_rest s2 -> fault_free L s1 -> fault_free L s2 -> one_head_each L s1 -> one_head_each L s2 ->
-    alike s1 s2.
+    alike L s1 s2.
 
 (* ------------------------------------------------------------ the lemmas `closed` rests on *)
 

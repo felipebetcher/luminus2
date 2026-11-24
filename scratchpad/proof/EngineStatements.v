@@ -53,16 +53,18 @@ Definition task_alike (t u : task) : Prop :=
 Definition group_alike (h k : group) : Prop :=
   gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ opened_at h = opened_at k /\
   (forall f, option_rel told_alike (assoc fact_eqb (facts h) f) (assoc fact_eqb (facts k) f)) /\
-  (* a layer's equations by their closure, whichever was told first *)
-  (forall v w, In w (class_in (equations h) v) <-> In w (class_in (equations k) v)) /\
-  same_set (map (fun e => (one e, other e)) (filter by_rule (equations h)))
-           (map (fun e => (one e, other e)) (filter by_rule (equations k))) /\
-  same_set (kept_makers h) (kept_makers k) /\
-  (* the actions posted; which pairs a tell met, no read sees *)
-  same_set (made h) (made k) /\
-  same_set (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
-           (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted k)) /\ main h = main k /\ ends h = ends k /\
+  same_set (kept_makers h) (kept_makers k) /\ main h = main k /\ ends h = ends k /\
   same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k) /\ same_set (conflicting h) (conflicting k).
+(* What a group's view holds of what is told, made and posted: its classes,
+   its decisions, the holes made and the actions posted on its chain. A
+   layer's own share follows the order (a tell, a hole or an action the
+   view around already holds adds nothing to the layer), the view does
+   not. Which pairs a tell met no read sees. *)
+Definition views_alike (s1 s2 : state) (g : list nat) : Prop :=
+  (forall v w, In w (class_of s1 g v) <-> In w (class_of s2 g v)) /\
+  (forall x, decision_of L s1 g x = decision_of L s2 g x) /\
+  (forall x, made_around s1 g x = made_around s2 g x) /\
+  (forall a, posted_around s1 g (Performed a) = posted_around s2 g (Performed a)).
 (* The two values an equation task joins. *)
 Definition joined_by (t : task) : option (value * value) :=
   match stack t with EquationOf a b _ _ :: _ => Some (a, b) | _ => None end.
@@ -71,8 +73,12 @@ Definition joined_by (t : task) : option (value * value) :=
    the two classes it joins, in its group's view: a task of the group
    joining the same two classes, either way round, or the two classes one,
    which is what it runs for. Which members a meeting handed it no read
-   sees. Any other task is held as a task alike. `alike` and the
-   information order (fixpoint/Information.v) both read a task so. *)
+   sees. An action's run is held by the run around where the action is
+   posted around its group: a post finds it there and runs no second.
+   Any other task is held as a task alike. `alike` and the information
+   order (fixpoint/Information.v) both read a task so. *)
+Definition posted_above (s : state) (g : list nat) (a : action) : bool :=
+  existsb (fun h => negb (same_path h g) && existsb (act_eqb (Performed a)) (posted_of s h)) (chain s g).
 Definition holds_task (s : state) (t : task) : Prop :=
   match joined_by t with
   | Some (a, b) =>
@@ -80,7 +86,9 @@ Definition holds_task (s : state) (t : task) : Prop :=
       same_class s g a b = true \/
       exists t' a' b', In t' (tasks s) /\ joined_by t' = Some (a', b') /\ group_of t' = g /\
         ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a')) = true
-  | None => exists u, In u (tasks s) /\ task_alike t u
+  | None =>
+      (exists u, In u (tasks s) /\ task_alike t u) \/
+      match stack t with ActionOf a :: _ => posted_above s (group_of t) a = true | _ => False end
   end.
 
 (* A failed group is the top of its lattice: of it, its name, place, kind
@@ -91,14 +99,16 @@ Definition group_alike_top (h k : group) : Prop :=
   | _ => group_alike h k
   end.
 (* Two states alike: the same parts outside a failed group; tasks each held
-   by the other; the groups as a multiset, a layer's equations by their
-   closure; waiters and choices as sets, no two of them sharing a group in
-   a well-formed state; and where something came from read as a set. *)
+   by the other; the groups as a multiset, and the view of each by what it
+   holds, not by which layer holds it; waiters and choices as sets, no two
+   of them sharing a group in a well-formed state; and where something
+   came from read as a set. *)
 Definition alike (s1 s2 : state) : Prop :=
   (forall t, In t (tasks s1) -> failed_at s1 (group_of t) = false -> holds_task s2 t) /\
   (forall t, In t (tasks s2) -> failed_at s2 (group_of t) = false -> holds_task s1 t) /\
   alike_lists group_alike_top (filter (fun h => negb (failed_above s1 (gid h))) (groups s1))
                               (filter (fun h => negb (failed_above s2 (gid h))) (groups s2)) /\
+  (forall h, In h (groups s1) -> failed_at s1 (gid h) = false -> views_alike s1 s2 (gid h)) /\
   same_set (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
            (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) /\
   same_set (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) /\

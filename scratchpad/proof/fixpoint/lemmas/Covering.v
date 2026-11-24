@@ -115,12 +115,6 @@ Qed.
 Lemma task_alike_refl t : task_alike t t.
 Proof. repeat split; apply incl_refl. Qed.
 
-Lemma holds_own_task s t : In t (tasks s) -> holds_task s t.
-Proof.
-  intros H. unfold holds_task. destruct (joined_by t) as [[a b]|] eqn:J.
-  - right. exists t, a, b. repeat split; try assumption. now rewrite !same_class_same.
-  - exists t. split; [exact H|apply task_alike_refl].
-Qed.
 
 (* ------------------------------------------------------------ the items of a state *)
 
