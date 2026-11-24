@@ -47,7 +47,7 @@ extracts to OCaml as it stands.
 | kinds of hole | 2: a hole a maker describes (open or decided, by type), a part of an imitation |
 | kinds of group | 6: Root, a block's work, its try, an attempt, a choice's trial, a round |
 | parts of the state | 9: tasks, groups, attempts waiting, choices not taken, what trials set aside, verdicts, conflicts (the explanation's), a fault, the mode |
-| faults of the rules | 3: `FedBack`, `TwoHeads`, `Twice` |
+| faults of the rules | 4: `FedBack`, `TwoHeads`, `Twice`, `OneHoleTwoUnknowns` |
 
 ## Each part, and how far it is forced
 
@@ -84,6 +84,7 @@ the engine too.
 | a hole named by its block and its description; a part by (hole, head, index) | the same names in every order; makers meet at one hole | over every design for the first; cost only for the description against naming by run | `identity_is_what_made_it` (conduct); the description: 1,861 solutions to 387 (`design.md`, entry 5) | |
 | a decided hole is a type (`decided`), bound only by `Decide`, read only by `Bound` | determinism by the interface | relative | argued: a read of an undecided hole's binding cannot be written; `Twice` is left for a second decision (the search's D1 to D8) | |
 | four shapes; only `HeadOver` is taken apart | every case can be written: conversion with computation stays the language's | relative | argued (`engine-interface.md` §2): taking apart a call stuck on a variable chooses an equality no conversion chose; a value that waits, read as it stands, follows the order | 1.8% of the reads by head wait for a barrier, where a wider `Other` makes it 9% |
+| a hole two makers side by side each made and told meets a conflict: `OneHoleTwoUnknowns` ends the run | determinism by the interface | over every design (abstract) | without it, which maker's group fails follows the order (the search's M6): `told_first_follows_the_order` (Necessity) | a binding records the group it was kept from (`kept_from_maker`) |
 | one head to a class; `TwoHeads` ends the run | determinism by the interface | over every design (abstract) | `told_first_follows_the_order` (Necessity): with two heads, which one a read sees follows the order | |
 | a fact's lattice: a join in no order | the order of telling changes nothing | over every design (abstract) | `order_free_iff`, `told_twice_iff` (Joins) | |
 | a fact read whole, frozen at a barrier; `FedBack` | a set many rules add to is read once complete | relative | `frozen_stays` (EngineStatements); `freeze_before_a_choice_moves_it` (Necessity) | |
@@ -227,9 +228,6 @@ the trials; the explanation once the search holds it.
 
 ## What is left to write in Engine.v
 
-- `OneHoleTwoUnknowns`: a conflict that meets a hole made by two groups
-  side by side, each of which told it (the search's M6). Its fault is
-  in the design, not in Engine.v yet.
 - The search's programs run on Engine.v: `search/lang.ml` onto the typed
   data, then every program of holes, the catalogue and the seven read
   whole, each in every order, before any proof starts.
