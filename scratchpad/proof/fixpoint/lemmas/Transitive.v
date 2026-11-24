@@ -135,6 +135,119 @@ Proof.
   intros H. apply find_some in F as [He P]. apply andb_prop in P as [Hb _]. eauto.
 Qed.
 
+(* ------------------------------------------------------------ facts: what `held` joins *)
+
+Section Held.
+Hypothesis Hl : laws L.
+Variable f : fact.
+
+Definition below_value (a b : value) : Prop := join L f a b = Some b.
+
+Lemma below_trans a b c : below_value a b -> below_value b c -> below_value a c.
+Proof. apply below_climbs, Hl. Qed.
+
+Lemma below_refl a : below_value a a.
+Proof. apply (proj1 (proj2 (proj2 (proj2 (proj2 (proj1 Hl)))))). Qed.
+
+(* A join is above both, and below every bound of both. *)
+Lemma join_above a b x : join L f a b = Some x -> below_value a x /\ below_value b x.
+Proof.
+  destruct Hl as [(_ & _ & _ & _ & Hi & Hc & Ha & _) _]. intros J. unfold below_value. split.
+  - specialize (Ha f a a b). rewrite Hi, J in Ha. now rewrite <- Ha.
+  - specialize (Ha f b b a). rewrite Hi, Hc, J in Ha. now rewrite <- Ha.
+Qed.
+
+Lemma join_below a b x B : join L f a b = Some x -> below_value a B -> below_value b B -> below_value x B.
+Proof.
+  destruct Hl as [(_ & _ & _ & _ & _ & _ & Ha & _) _]. intros J A Bb. unfold below_value in *.
+  specialize (Ha f a b B). rewrite J, Bb, A in Ha. exact Ha.
+Qed.
+
+Lemma join_bounded a b B : below_value a B -> below_value b B -> exists x, join L f a b = Some x.
+Proof.
+  destruct Hl as [(_ & _ & _ & _ & _ & _ & Ha & _) _]. intros A Bb. unfold below_value in *.
+  specialize (Ha f a b B). rewrite Bb, A in Ha. destruct (join L f a b) as [x|]; [eauto|discriminate].
+Qed.
+
+Definition entry (s : state) (y : list nat) : option told := assoc fact_eqb (layer_facts s y) f.
+Definition held_over (s : state) (c : list (list nat)) : option told :=
+  fold_right (fun h acc => match entry s h, acc with
+                           | Some v, Some w => Some (joined L f w v)
+                           | Some v, None => Some v
+                           | None, _ => acc end) None c.
+Lemma held_is_over s g : held L s g f = held_over s (chain s g).
+Proof. reflexivity. Qed.
+
+Lemma held_over_cons s y c : held_over s (y :: c) =
+  match entry s y, held_over s c with Some v, Some w => Some (joined L f w v) | Some v, None => Some v | None, _ => held_over s c end.
+Proof. reflexivity. Qed.
+
+Definition entries_below (s : state) (c : list (list nat)) (B : value) : Prop :=
+  forall y v, In y c -> entry s y = Some v -> below_value (holds v) B.
+
+(* What `held` joins is below every bound of what it joins. *)
+Lemma held_below s c B : entries_below s c B -> forall w, held_over s c = Some w -> below_value (holds w) B.
+Proof.
+  induction c as [|y c IH]; intros E w H; [discriminate|]. rewrite held_over_cons in H.
+  assert (Ec : entries_below s c B) by (intros z v Hz; apply E; now right).
+  destruct (entry s y) as [v|] eqn:Ey; [destruct (held_over s c) as [w0|] eqn:Hc|].
+  - injection H as <-. unfold joined. destruct (join L f (holds w0) (holds v)) as [x|] eqn:J.
+    + apply (join_below _ _ _ _ J); [now apply IH|apply (E y); [now left|exact Ey]].
+    + apply (E y); [now left|exact Ey].
+  - injection H as <-. apply (E y); [now left|exact Ey].
+  - now apply IH.
+Qed.
+
+Lemma held_none s c : held_over s c = None -> forall y, In y c -> entry s y = None.
+Proof.
+  induction c as [|y c IH]; intros H z Hz; [contradiction|]. rewrite held_over_cons in H.
+  destruct (entry s y) as [v|] eqn:Ey; [destruct (held_over s c); discriminate|].
+  destruct Hz as [<-|Hz]; [exact Ey|now apply IH].
+Qed.
+
+Lemma held_some s c y v : In y c -> entry s y = Some v -> exists w, held_over s c = Some w.
+Proof.
+  intros Hy Ey. destruct (held_over s c) as [w|] eqn:H; [eauto|].
+  rewrite (held_none s c H y Hy) in Ey. discriminate.
+Qed.
+
+Lemma held_has_entry s c w : held_over s c = Some w -> exists y v, In y c /\ entry s y = Some v.
+Proof.
+  intros H. destruct (List.find (fun y => match entry s y with Some _ => true | None => false end) c) as [y|] eqn:F.
+  - apply find_some in F as [Hy P]. destruct (entry s y) as [v|] eqn:Ey; [eauto|discriminate].
+  - exfalso. assert (N : held_over s c = None); [|congruence].
+    clear H. induction c as [|z c IH]; [reflexivity|]. cbn in F. rewrite held_over_cons.
+    destruct (entry s z); [discriminate|]. now apply IH.
+Qed.
+
+(* Where what a chain holds is bounded, `held` is above all of it. *)
+Lemma held_above s c W : entries_below s c W -> forall w, held_over s c = Some w -> entries_below s c (holds w).
+Proof.
+  induction c as [|y c IH]; intros E w H; [discriminate|]. rewrite held_over_cons in H.
+  assert (Ec : entries_below s c W) by (intros z v Hz; apply E; now right).
+  destruct (entry s y) as [v|] eqn:Ey; [destruct (held_over s c) as [w0|] eqn:Hc|].
+  - injection H as <-. unfold joined.
+    assert (Bv : below_value (holds v) W) by (apply (E y); [now left|exact Ey]).
+    destruct (join_bounded (holds w0) (holds v) W (held_below s c W Ec w0 Hc) Bv) as (x & J). rewrite J. cbn.
+    destruct (join_above _ _ _ J) as [A0 Av].
+    intros z u [<-|Hz] Ez; [rewrite Ey in Ez; injection Ez as <-; exact Av|].
+    exact (below_trans _ _ _ (IH Ec w0 eq_refl z u Hz Ez) A0).
+  - injection H as <-. intros z u [<-|Hz] Ez; [rewrite Ey in Ez; injection Ez as <-; apply below_refl|].
+    rewrite (held_none s c Hc z Hz) in Ez. discriminate.
+  - intros z u [<-|Hz] Ez; [rewrite Ey in Ez; discriminate|]. exact (IH Ec w H z u Hz Ez).
+Qed.
+
+Lemma entry_item s y v : entry s y = Some v -> exists h, In h (groups s) /\ gid h = y /\ In (f, v) (facts h).
+Proof.
+  unfold entry, layer_facts. destruct (find_group s y) as [h|] eqn:F; [|discriminate].
+  apply find_some in F as [Hh Ey]. apply same_path_eq in Ey. intros A. exists h. split; [exact Hh|]. split; [exact Ey|].
+  clear Hh. induction (facts h) as [|[f' u] l IH]; [discriminate|]. cbn in A.
+  destruct (fact_eqb f f') eqn:E.
+  - injection A as ->. left. destruct f, f'. cbn in E. apply PeanoNat.Nat.eqb_eq in E. now subst.
+  - right. now apply IH.
+Qed.
+End Held.
+
 Section Two.
 Variables s1 s2 : state.
 Hypotheses (W1 : wf L s1) (W2 : wf L s2) (R1 : rooted s1) (R2 : rooted s2) (B : below_but_tasks s1 s2).
@@ -230,6 +343,39 @@ Proof.
   destruct (decision_found s2 y x' v' C) as (e' & He' & Br' & Se').
   apply (decision_read L s2 g x e' v Ag F2 (store_below L s2 g y W2 R2 Hy e' He') Br').
   exact (decision_moved x x' e e' v v' Se (decided_is_side L e x' v' Hl Dx) Se').
+Qed.
+
+(* A fact [s1]'s view holds, [s2]'s view holds as high, where [s2] has no
+   clash. *)
+Lemma fact_kept f v : clash_free L s2 ->
+  (exists w, held L s1 g f = Some w /\ join L f (holds v) (holds w) = Some (holds w)) ->
+  exists w, held L s2 g f = Some w /\ join L f (holds v) (holds w) = Some (holds w).
+Proof.
+  intros Cf (w & Hw & Vw). rewrite held_is_over in Hw |- *.
+  destruct (Cf g f F2) as (W & HW).
+  assert (E2 : entries_below f s2 (chain s2 g) W).
+  { intros y u Hy Ey. exact (HW y u Hy Ey). }
+  (* each entry of [s1]'s chain is below what [s2] holds at its group *)
+  assert (Up : forall y u, In y (chain s1 g) -> entry f s1 y = Some u ->
+             exists w', held_over f s2 (chain s2 y) = Some w' /\ below_value f (holds u) (holds w') /\ In y (chain s2 g)).
+  { intros y u Hy Ey. pose proof (chain_kept g F2 y Hy) as Hy2.
+    destruct (entry_item f s1 y u Ey) as (h & Hh & Gy & Hu).
+    destruct (B _ (fact_item_of s1 h f u Hh Hu) (fun t E => ltac:(discriminate E))) as [(z & Ez & Fz)|C].
+    - injection Ez as <-. rewrite Gy in Fz. rewrite (failed_below L s2 g y W2 R2 Hy2 Fz) in F2. discriminate.
+    - rewrite Gy in C. destruct C as (w' & Hw' & J). rewrite held_is_over in Hw'. eauto. }
+  destruct (held_has_entry f s1 _ w Hw) as (y1 & u1 & Hy1 & Ey1).
+  destruct (Up y1 u1 Hy1 Ey1) as (w1 & Hw1 & _ & Hy12).
+  destruct (held_has_entry f s2 _ w1 Hw1) as (z & u & Hz & Ez).
+  pose proof (chain_suffix L s2 g y1 W2 R2 Hy12 z Hz) as Hzg.
+  destruct (held_some f s2 (chain s2 g) z u Hzg Ez) as (B2 & HB2).
+  assert (All : entries_below f s2 (chain s2 g) (holds B2)) by exact (held_above Hl f s2 _ W E2 B2 HB2).
+  exists B2. split; [exact HB2|].
+  apply (below_trans Hl f _ (holds w)); [exact Vw|].
+  apply (held_below Hl f s1 (chain s1 g) (holds B2)); [|exact Hw].
+  intros y u' Hy Ey. destruct (Up y u' Hy Ey) as (w' & Hw' & Bu & Hy2).
+  apply (below_trans Hl f _ (holds w')); [exact Bu|].
+  apply (held_below Hl f s2 (chain s2 y) (holds B2)); [|exact Hw'].
+  intros z' u'' Hz' Ez'. exact (All z' u'' (chain_suffix L s2 g y W2 R2 Hy2 z' Hz') Ez').
 Qed.
 End Kept.
 End Two.
