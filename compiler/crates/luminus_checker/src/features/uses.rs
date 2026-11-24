@@ -143,7 +143,7 @@ use crate::propositions::erased_binder;
 use crate::propositions::judgment_goal;
 use crate::questions::TypingQuestion;
 use crate::values::{Global, Instance, Node, Value};
-use crate::world::{Asked, Clock, Context, Standing, Typed, Wrong};
+use crate::world::{Asked, Clock, Context, Site, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it. Paths are
 /// ordered by what they are (`PathNode`), never by their handles.
@@ -247,34 +247,7 @@ impl Count {
     }
 }
 
-/// Where a use is written: a term a rule read, or the node of the source
-/// a hole the core wrote stands for. The count of such a hole places each
-/// site of the term written there at its node (`World::placed_uses`), so
-/// a fault the count finds later, around it, names the node of the use.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Site {
-    Term(Term),
-    Node(luminus_terms::SourcePlace),
-}
-
-impl Site {
-    fn placed(self, place: luminus_terms::SourcePlace) -> Site {
-        match self {
-            Site::Term(_) => Site::Node(place),
-            Site::Node(_) => self,
-        }
-    }
-}
-
 impl World<'_> {
-    /// The fault `wrong` at `site`, in the member `asked` reads.
-    pub(crate) fn site_fault(&self, asked: Asked, site: Site, wrong: Wrong) -> Refusal {
-        match site {
-            Site::Term(term) => self.fault(Asked { term, ..asked }, wrong),
-            Site::Node(place) => self.node_fault(asked.member, place, wrong),
-        }
-    }
-
     /// What `uses` says, each site not placed at a node placed at
     /// `place`: the count of a hole that stands for that node. O(the
     /// counts and flows of `uses`).

@@ -678,6 +678,14 @@ impl<'b> World<'b> {
         }
     }
 
+    /// The fault `wrong` at `site`, in the member `asked` reads.
+    pub(crate) fn site_fault(&self, asked: Asked, site: Site, wrong: Wrong) -> Refusal {
+        match site {
+            Site::Term(term) => self.fault(Asked { term, ..asked }, wrong),
+            Site::Node(place) => self.node_fault(asked.member, place, wrong),
+        }
+    }
+
     /// The fault a refusal carries.
     pub fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
         match refusal {
@@ -688,6 +696,27 @@ impl<'b> World<'b> {
 
     pub(crate) fn tag(&self, source: crate::values::Source, term: Term) -> luminus_terms::Tag {
         self.source(source).tag(term)
+    }
+}
+
+/// Where a use is written: a term a rule read, or the node of the source
+/// a hole the core wrote stands for. The count of such a hole places each
+/// site of the term written there at its node
+/// (`features/uses.rs`, `placed_uses`), so a fault the count finds later,
+/// around it, names the node of the use.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Site {
+    Term(Term),
+    Node(luminus_terms::SourcePlace),
+}
+
+impl Site {
+    /// The site placed at `place`, where it is not placed yet.
+    pub(crate) fn placed(self, place: luminus_terms::SourcePlace) -> Site {
+        match self {
+            Site::Term(_) => Site::Node(place),
+            Site::Node(_) => self,
+        }
     }
 }
 
@@ -1335,7 +1364,7 @@ pub enum Wrong {
     Usage {
         usage: Usage,
         path: Path,
-        other: Option<crate::features::uses::Site>,
+        other: Option<Site>,
     },
     /// A function that runs, written inside another, uses a variable of
     /// the program around it; or the function of a join point one used
