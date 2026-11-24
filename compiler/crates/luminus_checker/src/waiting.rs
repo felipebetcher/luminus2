@@ -66,20 +66,16 @@ pub(crate) enum Wanted {
     Actions,
 }
 
-/// The answers a kept value read, in the order it read them, each once.
+/// The questions a kept value read, each once, in the order it read them,
+/// each with the answer it read. A hole is told in the space of an
+/// attempt, and another attempt may tell it another term, while the
+/// store of values is shared by every attempt: a reader takes a kept
+/// value only where it reads the same answers (`Reader::reread`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Wanted]>>>);
+pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Answered]>>>);
 
-/// `reads`, each once, in the order first read.
-fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
-    let mut first: Vec<Wanted> = Vec::new();
-    for wanted in reads {
-        if !first.contains(wanted) {
-            first.push(*wanted);
-        }
-    }
-    store.reads(first)
-}
+/// A question read, with the answer it was read to have.
+pub(crate) type Answered = (Wanted, ValueId);
 
 /// What a run carries (`luminus_rules::Run::state`): the replies it
 /// received, where a refusal of a property is placed, the question it
@@ -213,13 +209,26 @@ impl Reader<'_, '_> {
                 .state(|computing: &mut Computing| computing.reads)
     }
 
-    /// The answers the run read since `mark`, each once, in the order
-    /// read.
+    /// The questions the run read since `mark`, each once, in the order
+    /// read, each with the answer the run holds: every question read is
+    /// one it holds a reply to.
     pub(crate) fn read_since(self, mark: usize) -> Reads {
-        let floor = self
+        let world = self.world;
+        let (floor, replies) = self
             .region
-            .state(|computing: &mut Computing| computing.reads);
-        READS.with(|reads| first_reads(&self.world.store, &reads.borrow()[floor + mark..]))
+            .state(|computing: &mut Computing| (computing.reads, computing.replies));
+        let mut first: Vec<Answered> = Vec::new();
+        READS.with(|reads| {
+            for &wanted in &reads.borrow()[floor + mark..] {
+                if first.iter().all(|&(read, _)| read != wanted) {
+                    let answer = replies
+                        .get(&wanted, &world.kept)
+                        .expect("a question read is one the run holds a reply to");
+                    first.push((wanted, answer));
+                }
+            }
+        });
+        world.store.reads(first)
     }
 
     /// The answer of `wanted` where the rule has received it, read as
@@ -241,15 +250,19 @@ impl Reader<'_, '_> {
         self.world.reply(self.region, wanted).await
     }
 
-    /// Reads again, in a run, the answers a kept value read, each as
-    /// `reply` reads it.
+    /// Reads again, in a run, the questions a kept value read, each as
+    /// `reply` reads it, up to the first whose answer is not the one the
+    /// value read: whether the value is the run's.
     #[waits]
-    pub(crate) fn reread(self, reads: Reads) -> Result<(), Wrong> {
+    pub(crate) fn reread(self, reads: Reads) -> Result<bool, Wrong> {
         let read = self.world.store.reads_of(reads);
         for index in 0..read.len() {
-            self.reply(read[index]).await?;
+            let (wanted, answer) = read[index];
+            if self.reply(wanted).await? != answer {
+                return Ok(false);
+            }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

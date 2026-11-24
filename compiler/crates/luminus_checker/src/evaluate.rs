@@ -21,11 +21,15 @@
 //! What evaluating a closure gives, and what opening a value to its weak
 //! head gives, is kept in the store by all it read (`values.rs`,
 //! `ReadUnder`), for every rule, where computing it ended: with the
-//! answers it read (`Kept`). A rule that reads it again reads it in one
-//! lookup, and reads those answers again from its own replies, waiting
-//! for each it holds no reply to. So a value kept saves the steps that
+//! questions it read and their answers (`Kept`). A rule that reads it
+//! again reads it in one lookup, and reads those questions again from
+//! its own replies, waiting for each it holds no reply to; it takes the
+//! value where each answer is the one the value read, and else computes
+//! its own, as where none is kept. So a value kept saves the steps that
 //! made it and never changes what a rule gives, whichever rule kept it:
-//! what it read is a pure function of the key and of the answers.
+//! what it read is a pure function of the key and of the answers. A hole
+//! another attempt told another term, or a kind a round assumed another
+//! way, is an answer that differs.
 //!
 //! Time: O(the steps of the computation), each bounded by the fuel of the
 //! run (`luminus_rules::Runs::FUEL`), and expected O(1) for each closure
@@ -38,7 +42,7 @@ use luminus_rules::{Chain, InRun, Region, waits};
 use luminus_terms::{Declaration, Ends, Form, Kinded, Known, SequenceStatement, Target, Term};
 
 use crate::World;
-use crate::holes::{Holes, keeps};
+use crate::holes::Holes;
 use crate::member_facts::Now;
 use crate::values::{
     Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Kept, Node, ReadUnder,
@@ -147,14 +151,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             return self.evaluate_form(closure).await;
         };
         let store = self.store();
-        if let Some(kept) = store.evaluations.get(&key) {
-            self.reread(kept.reads).await?;
+        let kept = store.evaluations.get(&key);
+        if let Some(kept) = kept
+            && self.reread(kept.reads).await?
+        {
             return Ok(kept.value);
         }
         let mark = self.read_mark();
         let value = self.evaluate_form(closure).await?;
-        let reads = self.read_since(mark);
-        if keeps(self.world, reads) {
+        if kept.is_none() {
+            let reads = self.read_since(mark);
             store.evaluations.fill(key, Kept { value, reads });
         }
         Ok(value)
@@ -879,16 +885,19 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value` opened as `weak_head` opens it, a hole at its head read
-    /// as `holes` says: through, or not at all (`holes.rs`). A head that
-    /// read a hole or stopped at one is not kept.
+    /// as `holes` says: through, or not at all (`holes.rs`). Its head is
+    /// kept for each way of reading a hole at the head, a reader that
+    /// reads none stopping at one where the other goes through.
     #[waits]
     pub fn weak_head_where(self, value: Value, holes: Holes) -> Result<Value, Wrong> {
         let store = self.store();
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        if let Some(kept) = store.heads.get(&self.under(value)) {
-            self.reread(kept.reads).await?;
+        let kept = store.heads.get(&(self.under(value), holes));
+        if let Some(kept) = kept
+            && self.reread(kept.reads).await?
+        {
             return Ok(kept.value);
         }
         let mark = self.read_mark();
@@ -899,30 +908,20 @@ impl<'w, 'b> Reader<'w, 'b> {
             at = next;
             opened = opened.with(self, (at, self.read_mark()));
         }
-        let stopped = matches!(
-            store.node(at),
-            Node::Waits {
-                head: Head::Hole { .. } | Head::KindHole { .. },
-                ..
-            }
-        );
-        if stopped || !keeps(self.world, self.read_since(mark)) {
-            return Ok(at);
-        }
+        // A key kept for another attempt's answers keeps them.
         for (each, from) in opened.last_first() {
-            let key = self.under(each);
+            let key = (self.under(each), holes);
             if store.heads.get(&key).is_none() {
                 let reads = self.read_since(from);
                 store.heads.fill(key, Kept { value: at, reads });
             }
         }
-        store.heads.fill(
-            self.under(value),
-            Kept {
-                value: at,
-                reads: self.read_since(mark),
-            },
-        );
+        if kept.is_none() {
+            let reads = self.read_since(mark);
+            store
+                .heads
+                .fill((self.under(value), holes), Kept { value: at, reads });
+        }
         Ok(at)
     }
 
