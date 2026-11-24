@@ -62,6 +62,11 @@ impl TakenApart {
     }
 
     /// How many constructors the type has.
+    /// The former of the type, at its instance.
+    pub(crate) fn former(&self) -> (Global, Instance) {
+        (self.former, self.instance)
+    }
+
     pub(crate) fn constructor_count(&self, world: &World<'_>) -> usize {
         world
             .source(self.former.source)

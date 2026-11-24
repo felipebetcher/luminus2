@@ -87,7 +87,8 @@
 //! but an erased one whose result is objective.
 //!
 //! **What a `match` looks at** (rule 5 of Rules, `looks_at`):
-//! one that runs on a value out of the program that is no constant, where
+//! one that runs on a value out of the program that is no constant, or on
+//! one in the program whose type keeps no tag (`class::needs_tag`), where
 //! more than one constructor that can be built fits, is refused where its
 //! branches use a value held once (LUS4003), and otherwise flows out as
 //! `Flowing::LooksAtNothing`, refused wherever something keeps it.
@@ -2002,12 +2003,22 @@ pub(crate) fn looks_at<'w, 'b>(
     let constant = path_closed(world, here.region, (asked.clock, asked.context), path)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    if asked.standing != Standing::Runs
-        || constant
-        || !matches!(hold, Hold::Ghost | Hold::Tracked)
-        || taken.constructor_count(world) < 2
-        || fitting_built(asked, taken, world).await? < 2
-    {
+    if asked.standing != Standing::Runs || constant || taken.constructor_count(world) < 2 {
+        return Ok(Uses::default());
+    }
+    // A value in the program whose type keeps no tag is taken apart as one
+    // out of it (`language/theory.md`, rule 5 of Rules).
+    let no_tag = match hold {
+        Hold::Ghost | Hold::Tracked => true,
+        Hold::Free | Hold::Linear => !crate::features::properties::class::needs_tag(
+            here.reader(),
+            asked.clock,
+            taken.former(),
+        )
+        .await
+        .map_err(|wrong| here.refuse(wrong))?,
+    };
+    if !no_tag || fitting_built(asked, taken, world).await? < 2 {
         return Ok(Uses::default());
     }
     if runs_something(asked, branches, world).await? {
