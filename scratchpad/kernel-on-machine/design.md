@@ -3131,10 +3131,33 @@ uses node, which the count keeps instead.
 1. The log and its replay inside the question as it is: each answer's
    uses are the replay of its own log at its own standing. Nothing any
    test or the measure sees changes.
+   Done (7015e8f7): `Parts` keeps the log (`answers.rs`, `Step`), and
+   `answer` replays it, a loop whose waiting logs stand in the run's
+   region; the measure is unchanged, instructions 1.000.
 2. The standing leaves the typing: the count is its own question, and the
    call asks its arguments with no standing. Shown by `made` and `shows`
    standing, no differences between orders, and the peak of
-   `tests/memory/layouts.lus` within its bound.
+   `tests/memory/layouts.lus` within its bound. What it takes:
+   - The answer of a typing keeps its log and its question in place of
+     its uses (`TypedNode`), and a step that places a part names the
+     part's typing and how the part's standing follows from the rule's:
+     erased, the rule's, or held at a binder (erased where the binder
+     holds it `ghost`, tracked inside a tracked function).
+   - The count, a question of a typing and a standing, replays the log,
+     asking the count of each part at its standing, and answers the uses.
+     A member asks the typing of its body, then its count.
+   - What reads a standing in a rule of typing today moves to the replay:
+     `functions.rs` (how an argument and a binder are held, the keys a
+     call computes where code runs), `tuples.rs` (an erased field),
+     `sequences.rs` (how a binding holds, what ends a path),
+     `taking_apart.rs` (the events gated on `uncounted`), `matches.rs`
+     (a path not decided, read where code runs), `block.rs` (a body
+     computed), `actions.rs` (a call of an action in a tracked function),
+     `properties/canonical.rs`, and in the core `holes.rs` (a `_` held
+     where code runs), which becomes the core's count of a hole.
+   - `uses.rs` reads the uses of a part from its count, not its typing
+     (`flows`, `flowing_path`, `place`), and `constants.rs` reads the
+     variables a computed part names from its count where code runs.
 3. 37d26891 again, and what it unblocks where it is the checker's:
    `unified`, `passes`, the two `runs`.
 4. The core's faults placed at their nodes, through the count of a hole.
