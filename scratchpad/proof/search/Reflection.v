@@ -180,6 +180,29 @@ Proof.
     rewrite M. split; (intros [(u & Hu & H)|H]; [left; exists u; split; [exact Hu|now apply task_alike_b_iff]|now right]).
 Qed.
 
+(* ------------------------------------------------------------ covered *)
+
+Theorem covered_b_iff s i : covered_b L (@same) s i = true <-> covered L s i.
+Proof.
+  unfold covered_b, covered. cbv zeta. rewrite orb_true_iff.
+  assert (F : match item_group i with Some g => failed_at s g | None => false end = true <->
+              exists g, item_group i = Some g /\ failed_at s g = true).
+  { destruct (item_group i) as [g|]; split; [eauto|intros (h & E & H); congruence|discriminate|intros (h & E & _); discriminate]. }
+  rewrite F. apply or_iff_compat_l. clear F.
+  destruct i as [g u k a|t|t|w|c|b r|g f v|g e|g x|g a|g o en|g x v|g x|g e|g x|e|c]; cbv beta iota zeta;
+    try apply member_iff.
+  - apply holds_task_b_iff.
+  - split; easy.
+  - destruct (held L s g f) as [w|]; [|split; [discriminate|intros (w & E & _); discriminate]].
+    destruct (join L f (holds v) (holds w)) as [u|] eqn:J.
+    + rewrite value_eqb_eq. split; [intros ->; now exists w|intros (w' & E & J'); injection E as <-; congruence].
+    + split; [discriminate|intros (w' & E & J'); injection E as <-; congruence].
+  - destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|]; try reflexivity.
+    rewrite (option_same_iff _ _ _ _ value_eqb_eq). apply option_rel_eq.
+  - reflexivity.
+  - destruct a; [reflexivity|split; easy].
+Qed.
+
 (* ------------------------------------------------------------ alike *)
 
 Lemma told_alike_b_iff a b : told_alike_b (@same) a b = true <-> told_alike a b.
