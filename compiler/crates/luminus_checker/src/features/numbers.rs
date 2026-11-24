@@ -51,7 +51,7 @@ pub(crate) fn infer_number<'w, 'b>(
     }
     let mut parts = Parts::default();
     let typed = {
-        let part_question = world.infer(here.erased(stated, asked.context));
+        let part_question = world.infer(here.part(stated, asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -86,7 +86,7 @@ pub(crate) fn infer_number<'w, 'b>(
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
-        let at = At::item(asked, type_);
+        let at = At::item(type_);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
     answer(asked, (parts, type_), world).await
@@ -106,7 +106,7 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     };
     let mut parts = Parts::default();
     let typed = {
-        let part_question = world.infer(here.erased(stated, asked.context));
+        let part_question = world.infer(here.part(stated, asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -133,7 +133,7 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
-        let at = At::item(asked, item_type);
+        let at = At::item(item_type);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
     answer(asked, (parts, type_), world).await

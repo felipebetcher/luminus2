@@ -485,8 +485,8 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     for index in indices(0..count) {
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
-        if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await?
-            && body.standing == Standing::Erased
+        if let Some((body, Standing::Erased)) =
+            body_asked(member, declared, Clock::whole(ends), world).await?
         {
             let whole = Asked {
                 clock: Clock::whole(ends),
@@ -503,10 +503,12 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     for index in indices(0..count) {
         let member = member_at(index);
         let declared = declared(member, ends, world).await?;
-        if let Some(body) = body_asked(member, declared, Clock::whole(ends), world).await? {
+        if let Some((body, standing)) =
+            body_asked(member, declared, Clock::whole(ends), world).await?
+        {
             let question = world.check(body);
             let typed = ask(question).await?;
-            ask(world.count(question.into(), body.standing)).await?;
+            ask(world.count(question.into(), typed, standing)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
     }
@@ -649,7 +651,6 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
         expected: None,
         member,
         clock,
-        standing: Standing::Erased,
         whole: None,
     }
 }
@@ -710,14 +711,15 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
 
 /// The question of the body of `member`, a definition, against its
 /// declared type, at the clock of its definition, which sees the block's
-/// actions where `sees` does; none for a member that is no definition.
+/// actions where `sees` does, and where the body stands; none for a
+/// member that is no definition.
 #[waits]
 fn body_asked<'w, 'b>(
     member: Member,
     (declaration, source): (Declaration, Source),
     sees: Clock,
     world: &'w World<'b>,
-) -> Result<Option<Asked>, Refusal> {
+) -> Result<Option<(Asked, Standing)>, Refusal> {
     let written = world
         .block
         .written(member)
@@ -755,10 +757,11 @@ fn body_asked<'w, 'b>(
             hold == Hold::Free
         }
     };
-    if !computed {
-        body_asked.standing = Standing::Runs;
-    }
-    Ok(Some(body_asked))
+    let standing = match computed {
+        true => Standing::Erased,
+        false => Standing::Runs,
+    };
+    Ok(Some((body_asked, standing)))
 }
 
 #[waits]
@@ -769,13 +772,15 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         source,
         clock,
     } = *world.declarings.get(question.0);
-    let Some(body_asked) = body_asked(member, (declaration, source), clock, world).await? else {
+    let Some((body_asked, standing)) =
+        body_asked(member, (declaration, source), clock, world).await?
+    else {
         return Ok(());
     };
     let body_question = world.check(body_asked);
     let body_typed = ask(body_question).await?;
     // What the body uses, counted where it stands, once it is typed.
-    ask(world.count(body_question.into(), body_asked.standing)).await?;
+    ask(world.count(body_question.into(), body_typed, standing)).await?;
     let body = body_asked.term;
     let type_ = declaration.type_();
     let written = world

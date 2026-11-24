@@ -23,7 +23,7 @@ use crate::features::taking_apart::{
 use crate::features::{Here, evaluated, weak_head};
 use crate::questions::{Check, Infer};
 use crate::values::Node;
-use crate::world::{Asked, Standing, Typed, Wrong};
+use crate::world::{Asked, Typed, Wrong};
 
 pub struct Matches;
 impl Feature for Matches {}
@@ -68,7 +68,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let motive = motive.body;
     let motive_context = world.bind(asked.context, scrutinee_type, None);
     let motive_typed = {
-        let part_question = world.infer(here.erased(motive, motive_context));
+        let part_question = world.infer(here.part(motive, motive_context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -82,8 +82,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     else {
         return Err(here.refuse(Wrong::NotAType));
     };
-    let runs = asked.standing == Standing::Runs;
-    let (scrutinee_value, undecided) = scrutinee_read(here, scrutinee, runs)
+    let (scrutinee_value, undecided) = scrutinee_read(here, scrutinee)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     // A branch on a subject the checker does not compute is a path it
@@ -155,7 +154,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
             }
             let (context, equation) = respected(here, taken, motive).await?;
             let typed = {
-                let part_question = world.infer(here.erased(form.body, context));
+                let part_question = world.infer(here.part(form.body, context, None));
                 let answered = ask(part_question).await?;
                 parts.part(part_question, answered)
             };
@@ -212,13 +211,9 @@ pub(crate) fn check_match<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
 /// match that `runs` takes it apart where the checker does not compute
 /// it.
 #[waits]
-fn scrutinee_read<'w, 'b>(
-    here: Here<'w, 'b>,
-    scrutinee: Term,
-    runs: bool,
-) -> Result<(Value, bool), Wrong> {
+fn scrutinee_read<'w, 'b>(here: Here<'w, 'b>, scrutinee: Term) -> Result<(Value, bool), Wrong> {
     let value = here.evaluate(here.asked.context, scrutinee).await?;
-    Ok((value, runs && !decided(here.reader(), value).await?))
+    Ok((value, !decided(here.reader(), value).await?))
 }
 
 /// Whether the motive at `scrutinee_value` is a proposition.

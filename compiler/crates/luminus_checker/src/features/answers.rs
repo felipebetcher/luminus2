@@ -58,32 +58,40 @@ use crate::features::property_at;
 use crate::features::taking_apart::TakenApart;
 use crate::features::termination::{self, Ending};
 use crate::features::uses::{self, Mentioning, Uses, Using};
-use crate::questions::{Count, TypingQuestion};
+use crate::questions::{Count, CountAsked, TypingQuestion};
 use crate::values::{Global, Value, Values};
-use crate::world::{Asked, Context, Standing, Typed, TypedNode, Variable};
+use crate::world::{Asked, Context, Standing, Typed, TypedNode, Variable, Wrong};
 
 /// The binder a part flows into: its type, the mark written on it, and
-/// where the value it holds stands (`Standing::Runs` or
-/// `Standing::Tracked`, inside a tracked function).
+/// the kind of the function it is a binder of. A binder of a value built,
+/// an item of a literal or an address is one of a function that runs. A
+/// binder of a tracked function holds what it is given as the fields of a
+/// value held `tracked` (`held`).
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct At {
     pub(crate) type_: Value,
     pub(crate) mark: Option<Class>,
-    pub(crate) standing: Standing,
+    pub(crate) of: Kind,
 }
 
 impl At {
-    /// Where an item of a literal of `type_` stands, the literal asked
-    /// by `asked`: at a binder of the type, with no mark.
-    pub(crate) fn item(asked: Asked, type_: Value) -> At {
-        let standing = match asked.standing {
-            Standing::Tracked => Standing::Tracked,
-            _ => Standing::Runs,
-        };
+    /// Where an item of a literal of `type_` stands: at a binder of the
+    /// type, with no mark.
+    pub(crate) fn item(type_: Value) -> At {
         At {
             type_,
             mark: None,
-            standing,
+            of: Kind::Runs,
+        }
+    }
+
+    /// Where the value the binder holds stands, the rule that places it
+    /// standing at `standing`, where something is counted: tracked inside
+    /// a tracked function or a value held `tracked`, else where code runs.
+    pub(crate) fn held(self, standing: Standing) -> Standing {
+        match (self.of, standing) {
+            (Kind::Tracked, _) | (_, Standing::Tracked) => Standing::Tracked,
+            _ => Standing::Runs,
         }
     }
 }
@@ -113,6 +121,19 @@ pub(crate) enum Builds {
     Nothing,
 }
 
+impl Body {
+    /// Where the body stands, the function standing at `standing`: nothing
+    /// is counted in an erased function or one the checker runs, and the
+    /// body of a tracked one is tracked.
+    pub(crate) fn body_standing(self, standing: Standing) -> Standing {
+        match (standing, self.kind) {
+            (Standing::Erased, _) | (_, Kind::Erased | Kind::Checked) => Standing::Erased,
+            (_, Kind::Tracked) => Standing::Tracked,
+            (_, Kind::Runs) => Standing::Runs,
+        }
+    }
+}
+
 impl Builds {
     /// What the argument at `index` is to what the call builds.
     pub(crate) fn role(self, index: u32) -> Role {
@@ -135,9 +156,6 @@ pub(crate) struct Body {
     pub(crate) result: Value,
     /// The context of the body: the binders bound.
     pub(crate) context: Context,
-    /// Where the body stands: nothing is counted in an erased function,
-    /// and the body of a tracked one is tracked.
-    pub(crate) standing: Standing,
     /// The variables bound around the function.
     pub(crate) outer: u32,
     /// Whether it is the whole value of a definition.
@@ -163,16 +181,24 @@ pub(crate) enum Stands {
     Taken(At),
     /// A field of the tuple the rule builds.
     Field { field: u32, at: At },
-    /// An argument of a call, whose term is `term`.
-    Argument { term: Term, at: At, role: Role },
+    /// An argument of a call, whose term is `term`, for a binder written a
+    /// key where `key`; `join` is the level of the name of the join point
+    /// called, where it is one.
+    Argument {
+        term: Term,
+        at: At,
+        role: Role,
+        key: bool,
+        join: Option<u32>,
+    },
     /// The function of a call.
     Callee,
     /// A value whose field is read.
     Projected(u32),
-    /// The value of a binding, held `hold`, of `type_`; `ghost` and
-    /// `constant` as written.
+    /// The value of a binding of `type_`, its binder written with `mark`;
+    /// `ghost` and `constant` as written.
     Bound {
-        hold: Hold,
+        mark: Option<Class>,
         type_: Value,
         ghost: bool,
         constant: bool,
@@ -318,8 +344,11 @@ pub(crate) enum Step {
     /// stands.
     Place(Handle<Asked>, TypingQuestion, Typed, Handle<Stands>),
     Event(Handle<Asked>, Handle<Event>),
+    /// The call told last runs a function that runs, and is no term
+    /// (`actions.rs`): nothing runs where the rule is tracked (LUS4021).
+    NoTerm(Handle<Asked>),
     /// The rest of the rule, a branch of it, taken in.
-    Absorb(Handle<Asked>, Log),
+    Absorb(Log),
     /// Two branches met, the first given first.
     Join(Log, Log),
 }
@@ -467,11 +496,17 @@ pub(crate) fn event<'w, 'b>(
     let acting = actions::event(asked, (parts.acting, event), world).await?;
     let mut mentioning = parts.mentioning;
     mentioning.event(world, asked, event);
+    let at = world.asked.intern(asked);
+    let mut log = parts
+        .log
+        .with(Step::Event(at, world.events.intern(event)), world);
+    if let Event::Call(_) = event
+        && acting.called_no_term()
+    {
+        log = log.with(Step::NoTerm(at), world);
+    }
     Ok(Parts {
-        log: parts.log.with(
-            Step::Event(world.asked.intern(asked), world.events.intern(event)),
-            world,
-        ),
+        log,
         ends,
         acting,
         mentioning,
@@ -513,14 +548,9 @@ pub(crate) fn branches<'w, 'b>(
 
 /// The parts of the rest of the rule, a branch of it, taken in after
 /// what was placed before it.
-#[waits]
-pub(crate) fn absorb<'w, 'b>(
-    asked: Asked,
-    (parts, rest): (Parts, Parts),
-    world: &'w World<'b>,
-) -> Result<Parts, Refusal> {
-    let absorbed = Step::Absorb(world.asked.intern(asked), rest.frozen(world));
-    Ok(Parts {
+pub(crate) fn absorb(world: &World<'_>, (parts, rest): (Parts, Parts)) -> Parts {
+    let absorbed = Step::Absorb(rest.frozen(world));
+    Parts {
         log: parts.log.with(absorbed, world),
         ends: parts.ends.absorb(world, rest.ends),
         acting: parts.acting.join(rest.acting, world),
@@ -528,7 +558,7 @@ pub(crate) fn absorb<'w, 'b>(
         body: parts.body,
         asked: parts.asked + rest.asked,
         placed: parts.placed + rest.placed,
-    })
+    }
 }
 
 /// The answer of the rule `asked` asks, of `type_`, built of its parts:
@@ -570,12 +600,16 @@ pub(crate) fn answer<'w, 'b>(
 /// nothing runs.
 #[waits]
 pub(crate) fn count<'w, 'b>(question: Count, world: &'w World<'b>) -> Result<Uses, Refusal> {
-    if question.standing() == Standing::Erased {
+    let CountAsked {
+        typing,
+        typed,
+        standing,
+    } = world.count_asked(question);
+    if standing == Standing::Erased {
         return Ok(Uses::default());
     }
-    let typed = typed(question.typing()).await?;
-    let asked = world.asked(question.typing().asked());
-    let using = replayed(world.answer(typed).log, world).await?;
+    let asked = world.asked(typing.asked());
+    let using = replayed((world.answer(typed).log, standing), world).await?;
     uses::answer(asked, using, world).await
 }
 
@@ -597,7 +631,10 @@ pub fn typed(question: TypingQuestion) -> Result<Typed, Refusal> {
 /// thread's stack and leaves nothing in the world. O(the steps of the
 /// logs), beside what each step costs `uses.rs`.
 #[waits]
-fn replayed<'w, 'b>(log: Log, world: &'w World<'b>) -> Result<Using, Refusal> {
+fn replayed<'w, 'b>(
+    (log, standing): (Log, Standing),
+    world: &'w World<'b>,
+) -> Result<Using, Refusal> {
     let region = region().await;
     let entered = |log: Log, using: Using, then: Then| Replaying {
         log,
@@ -605,7 +642,7 @@ fn replayed<'w, 'b>(log: Log, world: &'w World<'b>) -> Result<Using, Refusal> {
         using,
         then,
     };
-    let mut top = entered(log, Using::default(), Then::Done);
+    let mut top = entered(log, Using::at(standing), Then::Done);
     // The logs entered from, the outermost first, the first `depth` of
     // them waiting.
     let mut waiting: FrozenList<'_, Replaying> = FrozenList::new();
@@ -618,15 +655,22 @@ fn replayed<'w, 'b>(log: Log, world: &'w World<'b>) -> Result<Using, Refusal> {
             let enters = match step {
                 Step::Place(at, question, typed, stands) => {
                     let stands = *world.placements.get(stands);
-                    let uses = match stands {
-                        Stands::Erased => Uses::default(),
-                        _ => {
-                            let standing = world.asked(question.asked()).standing;
-                            ask(world.count(question, standing)).await?
-                        }
+                    let asked = world.asked(at);
+                    let placing = (top.using.standing(), question, stands);
+                    let standing = uses::part_standing(asked, placing, world).await?;
+                    let uses = match standing {
+                        Standing::Erased => Uses::default(),
+                        _ => ask(world.count(question, typed, standing)).await?,
                     };
                     let placed = (top.using, typed, uses, stands);
-                    top.using = uses::place(world.asked(at), placed, world).await?;
+                    top.using = uses::place(asked, placed, world).await?;
+                    None
+                }
+                Step::NoTerm(at) => {
+                    if top.using.standing() == Standing::Tracked {
+                        let asked = world.asked(at);
+                        return Err(world.fault(asked, Wrong::NoTermWhereNothingRuns));
+                    }
                     None
                 }
                 Step::Event(at, event) => match *world.events.get(event) {
@@ -643,8 +687,8 @@ fn replayed<'w, 'b>(log: Log, world: &'w World<'b>) -> Result<Using, Refusal> {
                         None
                     }
                 },
-                Step::Absorb(at, rest) => {
-                    let then = Then::Absorb(at);
+                Step::Absorb(rest) => {
+                    let then = Then::Absorb;
                     Some(entered(rest, top.using.branch(), then))
                 }
                 Step::Join(first, second) => {
@@ -680,7 +724,7 @@ fn replayed<'w, 'b>(log: Log, world: &'w World<'b>) -> Result<Using, Refusal> {
                 let asked = world.asked(at);
                 uses::event(asked, (outer.using, event, Some(done)), world).await?
             }
-            Then::Absorb(at) => uses::absorb(world.asked(at), (outer.using, done), world).await?,
+            Then::Absorb => uses::absorb((outer.using, done), world).await?,
             Then::Second(first) => first.join(world, done),
         };
         top = outer;
@@ -705,7 +749,7 @@ enum Then {
     /// It is the branches of the event, told to the rule.
     Branches(Handle<Asked>, Event),
     /// It is the rest of the rule, taken in.
-    Absorb(Handle<Asked>),
+    Absorb,
     /// It is the first of two branches: the second is replayed from the
     /// same start, and meets it.
     First(Log, Using),
@@ -767,42 +811,35 @@ impl Hold {
     }
 }
 
-/// A binder to close: its level, how it holds its value, its type, read
-/// in `context`, where it is written, which a fault names where no use
-/// stands, and whether it ends the path it is bound on: it holds a value
-/// of a type none of which can be built, and the path had not ended.
+/// A binder a rule binds, to close where its scope does: its level, the
+/// mark written on it, its type, read in `context`, and where it is
+/// written, which a fault names where no use stands. How it holds its
+/// value is read where the scope stands (`uses.rs`). Where `written`,
+/// held otherwise than `ghost` where code runs, it holds nothing chosen at
+/// compile time, and a fault names its type written there; where
+/// `may_end`, the first of its binders that holds a value of a type none
+/// of which can be built ends the path, where something is counted.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub(crate) struct Binder {
     pub(crate) level: u32,
-    pub(crate) hold: Hold,
+    pub(crate) mark: Option<Class>,
     pub(crate) type_: Value,
     pub(crate) context: Context,
     pub(crate) site: Term,
-    pub(crate) ends: bool,
+    pub(crate) written: Option<Term>,
+    pub(crate) may_end: bool,
 }
 
-/// How a value of `type_` is held where `asked` asks it: by the class of
-/// its type at the question's standing (`language/theory.md`, Classes).
+/// How a value of `type_`, read where `asked` reads, is held where it
+/// stands at `standing`: by the class of its type (`language/theory.md`,
+/// Classes).
 #[waits]
-pub fn held_where_asked<'w, 'b>(
+pub fn held_at<'w, 'b>(
     asked: Asked,
-    type_: Value,
+    (type_, standing): (Value, Standing),
     world: &'w World<'b>,
 ) -> Result<Hold, Refusal> {
-    hold_of(asked, (type_, asked.context, None, asked.standing), world).await
-}
-
-/// How a value of `type_`, read where `asked` stands, is held where code
-/// runs, whatever the standing of `asked`: for the elaborator, which
-/// hands a join point each value used once that its body names
-/// (`luminus_elaboration`, `forms/joins.rs`).
-#[waits]
-pub fn held_where_it_runs<'w, 'b>(
-    asked: Asked,
-    type_: Value,
-    world: &'w World<'b>,
-) -> Result<Hold, Refusal> {
-    hold_of(asked, (type_, asked.context, None, Standing::Runs), world).await
+    hold_of(asked, (type_, asked.context, None, standing), world).await
 }
 
 /// How a binder of `type_`, read in `context`, written with `mark`,

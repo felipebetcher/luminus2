@@ -122,21 +122,26 @@
 //! that uses something, one for each path.
 
 use crate::evaluate::Reader;
-use luminus_rules::{InRun, Refusal, Region, ask, indices, region, waits};
+use luminus_rules::{InRun, Refusal, Region, ask, indices, region, require, waits};
 use std::collections::BTreeMap;
 
 use luminus_structures::{Array, Dictionary, Handle};
 use luminus_terms::{Class, Form, Judgment, Kind, Known, Term};
 
 use crate::World;
-use crate::features::answers::{Binder, Body, Builds, Event, Hold, Holding, Role, Stands, hold_of};
+use crate::features::answers::{
+    BinderList, Body, Builds, Event, Hold, Holding, Role, Stands, hold_of,
+};
+use crate::features::properties::Fit;
 use crate::features::properties::judgments::Judged;
 use crate::features::properties::{
     Matching, Property, PropertyAsked, Sought, Standing as Standings,
 };
 use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
 use crate::features::{Here, never_built, weak_head};
+use crate::propositions::erased_binder;
 use crate::propositions::judgment_goal;
+use crate::questions::TypingQuestion;
 use crate::values::{Global, Instance, Node, Value};
 use crate::world::{Asked, Clock, Context, Standing, Typed, Wrong};
 
@@ -976,11 +981,13 @@ struct Pending {
 
 /// What the parts of a rule used, as they are placed (`answers.rs`),
 /// and what its scope owes where it closes.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Using {
+    /// Where the rule stands.
+    standing: Standing,
     counting: Counting,
     /// The binders bound in the scope, which close where it does.
-    binders: Array<Binder>,
+    binders: Array<Closing>,
     /// The names a pattern opened of a path, which are its fields.
     aliases: Array<Alias>,
     /// The value the rule takes apart, which its branches read.
@@ -990,19 +997,47 @@ pub(crate) struct Using {
     /// How the value a pattern opened, which is no path, is held.
     opened: Option<Hold>,
     pending: Option<Pending>,
-    /// The body of the function the rule is.
-    function: Option<Body>,
+    /// The body of the function the rule is, and where it stands.
+    function: Option<(Body, Standing)>,
     /// Whether the path was reached before the value of the binding
     /// placed last, whose binder ends the path only so.
     reached_before_value: Option<bool>,
 }
 
 impl Using {
+    /// What a rule standing at `standing` starts from: nothing used.
+    pub(crate) fn at(standing: Standing) -> Using {
+        Using {
+            standing,
+            counting: Counting::default(),
+            binders: Array::new(),
+            aliases: Array::new(),
+            taken: None,
+            branch_of: None,
+            opened: None,
+            pending: None,
+            function: None,
+            reached_before_value: None,
+        }
+    }
+
+    /// Where the rule stands.
+    pub(crate) fn standing(&self) -> Standing {
+        self.standing
+    }
+
+    /// Where its scope stands: the body of the function the rule is, or
+    /// the rule.
+    fn scope(&self) -> Standing {
+        self.function
+            .map_or(self.standing, |(_, standing)| standing)
+    }
+
     /// What a branch of the rule starts from: the value taken apart.
     pub(crate) fn branch(&self) -> Using {
         Using {
             branch_of: self.taken,
-            ..Using::default()
+            ..Using::at(self.standing)
         }
     }
 
@@ -1012,16 +1047,14 @@ impl Using {
         self
     }
 
-    /// The binders `binders` bound: one that holds a value none of which
-    /// can be built ends the path where it had not ended.
     /// Binds `binders`: one that holds a value none of which can be built
     /// ends the path, and is owed where it is bound, where the path
     /// reached it: the binder of a value, before the value was placed,
     /// since the value may be what ends the path.
-    fn binds(&mut self, world: &World<'_>, binders: &[Binder]) {
+    fn binds(&mut self, world: &World<'_>, binders: &[Closing]) {
         let reached = self.reached_before_value.take().unwrap_or(true);
         for &binder in binders {
-            let binder = Binder {
+            let binder = Closing {
                 ends: binder.ends && reached,
                 ..binder
             };
@@ -1030,6 +1063,164 @@ impl Using {
             }
             self.binders = self.binders.with(binder, world);
         }
+    }
+}
+
+/// A binder to close, as its scope holds it: its level, how it holds its
+/// value, its type, read in `context`, where it is written, which a fault
+/// names where no use stands, and whether it ends the path it is bound
+/// on: it holds a value of a type none of which can be built, and the
+/// path had not ended.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Closing {
+    pub(crate) level: u32,
+    pub(crate) hold: Hold,
+    pub(crate) type_: Value,
+    pub(crate) context: Context,
+    pub(crate) site: Term,
+    pub(crate) ends: bool,
+}
+
+/// How the binders `binders` a rule binds hold their values where their
+/// scope stands at `standing`, read where `asked` reads: held otherwise
+/// than `ghost` where code runs, a binder written so holds nothing chosen
+/// at compile time; and the first that may end the path and holds a value
+/// none of which can be built ends it, where something is counted.
+#[waits]
+fn closing<'w, 'b>(
+    asked: Asked,
+    (binders, standing): (BinderList, Standing),
+    world: &'w World<'b>,
+) -> Result<Array<Closing>, Refusal> {
+    let mut closing = Array::new();
+    let mut ended = false;
+    for at in indices(0..binders.read(world).len()) {
+        let binder = binders.read(world)[at];
+        let (type_, context) = (binder.type_, binder.context);
+        let hold = match standing {
+            Standing::Erased => Hold::Ghost,
+            _ => hold_of(asked, (type_, context, binder.mark, standing), world).await?,
+        };
+        // A binder in the program holds nothing chosen at compile time
+        // (`properties/chooses.rs`).
+        if let (Standing::Runs, false, Some(written)) =
+            (standing, hold == Hold::Ghost, binder.written)
+        {
+            let at = Asked {
+                term: written,
+                context,
+                expected: None,
+                ..asked
+            };
+            require(world.fits(at, type_, context, Fit::InProgram), &[], ()).await;
+        }
+        let ends = binder.may_end
+            && !ended
+            && standing != Standing::Erased
+            && never_built(asked, (type_, context), world).await?;
+        ended |= ends;
+        let binder = Closing {
+            level: binder.level,
+            hold,
+            type_,
+            context,
+            site: binder.site,
+            ends,
+        };
+        closing = closing.with(binder, world);
+    }
+    Ok(closing)
+}
+
+/// Where a part placed as `stands` stands, the rule that places it
+/// standing at `standing`, read where `asked` reads; and what the checker
+/// computes of it there (`constants.rs`). Nothing is counted in a part
+/// placed where nothing runs, a field marked `ghost`, the value of a
+/// `ghost` or `constant` binding, nor in the body of an erased function or
+/// one the checker runs; the body of a tracked function is tracked. An
+/// argument is erased at a binder the call holds erased whatever its type
+/// (a key, a binder of an erased function or of one the checker runs, of
+/// a type former, a constructor's parameter), at one marked `ghost` or of
+/// a proposition or a sort, and at one that holds its value `ghost` by the
+/// class of its type (`language/theory.md`, Counting). Where code runs the
+/// checker computes a constant, the argument of a key at a call of a
+/// function that runs, and each argument of a call of a function it runs
+/// that is not erased by its binder.
+#[waits]
+pub(crate) fn part_standing<'w, 'b>(
+    asked: Asked,
+    (standing, part, stands): (Standing, TypingQuestion, Stands),
+    world: &'w World<'b>,
+) -> Result<Standing, Refusal> {
+    if standing == Standing::Erased {
+        return Ok(Standing::Erased);
+    }
+    match stands {
+        Stands::Erased => Ok(Standing::Erased),
+        Stands::Field { at, .. } if at.mark == Some(Class::Ghost) => Ok(Standing::Erased),
+        Stands::Bound {
+            ghost, constant, ..
+        } => {
+            if constant && standing == Standing::Runs {
+                ask(world.computed(world.typing_asked(part))).await?;
+            }
+            match ghost || constant {
+                true => Ok(Standing::Erased),
+                false => Ok(standing),
+            }
+        }
+        Stands::Argument {
+            at,
+            role,
+            key,
+            join,
+            ..
+        } => {
+            let here = Here::new(world, asked).in_run(region().await);
+            let ruled = key
+                || matches!(at.of, Kind::Erased | Kind::Checked)
+                || matches!(role, Role::Former | Role::Parameter);
+            // Whether the binder is read as erased: where a call of a
+            // function the checker runs computes it, or nothing before
+            // says it is.
+            let read = (standing == Standing::Runs && at.of == Kind::Checked) || !ruled;
+            let by_binder = read
+                && erased_binder(here.reader(), at.mark, at.type_)
+                    .await
+                    .map_err(|wrong| here.refuse(wrong))?;
+            let computes = standing == Standing::Runs
+                && match at.of {
+                    Kind::Runs => key,
+                    Kind::Checked => !by_binder,
+                    Kind::Erased | Kind::Tracked => false,
+                };
+            if computes {
+                ask(world.computed(world.typing_asked(part))).await?;
+                if let (true, Some(level)) = (key, join) {
+                    here.decided_since(level)?;
+                }
+            }
+            if ruled || by_binder {
+                return Ok(Standing::Erased);
+            }
+            let held = at.held(standing);
+            let hold = hold_of(asked, (at.type_, asked.context, at.mark, held), world).await?;
+            match hold {
+                Hold::Ghost => Ok(Standing::Erased),
+                _ => Ok(standing),
+            }
+        }
+        Stands::Body(body) => Ok(body.body_standing(standing)),
+        Stands::Value
+        | Stands::Binder(_)
+        | Stands::Taken(_)
+        | Stands::Field { .. }
+        | Stands::Callee
+        | Stands::Projected(_)
+        | Stands::Opened { .. }
+        | Stands::TakenApart
+        | Stands::JoinFunction { .. }
+        | Stands::LabelEntry { .. } => Ok(standing),
     }
 }
 
@@ -1054,12 +1245,8 @@ pub(crate) fn place<'w, 'b>(
         | Stands::Field { at, .. } => {
             let flows = using.counting.add_uses(world, uses);
             if !flows.is_empty() {
-                let hold = hold_of(
-                    asked,
-                    (at.type_, asked.context, at.mark, at.standing),
-                    world,
-                )
-                .await?;
+                let held = at.held(using.standing);
+                let hold = hold_of(asked, (at.type_, asked.context, at.mark, held), world).await?;
                 // The fields of a value built flow out of it.
                 match stands {
                     Stands::Field { field, .. } => using
@@ -1095,17 +1282,21 @@ pub(crate) fn place<'w, 'b>(
             let flows = using.counting.projected(here, flows, field)?;
             using.counting.flow(world, &flows);
         }
-        Stands::Bound { hold, .. } => {
+        Stands::Bound { mark, type_, .. } => {
             using.reached_before_value = Some(!using.counting.diverges);
             let flows = using.counting.add_uses(world, uses);
-            using.counting.place(here, flows, Place::Binder(hold))?;
+            if !flows.is_empty() {
+                let hold =
+                    hold_of(asked, (type_, asked.context, mark, using.standing), world).await?;
+                using.counting.place(here, flows, Place::Binder(hold))?;
+            }
         }
         // The names a pattern opens of a path are its fields; of any
         // other value, new binders, the value taken apart.
         Stands::Opened { start, names } => {
             let path = world.flowing_path(uses);
             let flows = using.counting.add_uses(world, uses);
-            match (path, asked.standing) {
+            match (path, using.standing) {
                 (_, Standing::Erased) => {}
                 // A record of no field has no name to carry its use:
                 // opening it uses it whole.
@@ -1120,7 +1311,8 @@ pub(crate) fn place<'w, 'b>(
                 (None, _) => {
                     using.counting.place(here, flows, Place::Once)?;
                     let type_ = world.answer(typed).type_;
-                    using.opened = Some(scrutinee_hold(asked, (None, type_), world).await?);
+                    let opened = (None, type_, using.standing);
+                    using.opened = Some(scrutinee_hold(asked, opened, world).await?);
                 }
             }
         }
@@ -1130,25 +1322,27 @@ pub(crate) fn place<'w, 'b>(
             let path = world.flowing_path(uses);
             let flows = using.counting.add_uses(world, uses);
             let type_ = world.answer(typed).type_;
-            let hold = scrutinee_hold(asked, (path, type_), world).await?;
+            let hold = scrutinee_hold(asked, (path, type_, using.standing), world).await?;
             let flows = Array::of(flows.iter().copied(), world);
             using.taken = Some(TakenUse { path, hold, flows });
         }
         // The body's value is the result, which counts once; a result
         // held `ghost` by the class of its type counts nothing of what
-        // flows into it.
+        // flows into it. The result of a function that runs, where code
+        // runs, holds nothing chosen at compile time.
         Stands::Body(body) => {
+            let standing = body.body_standing(using.standing);
+            if standing == Standing::Runs && body.kind == Kind::Runs {
+                let in_program = world.fits(asked, body.result, body.context, Fit::InProgram);
+                require(in_program, &[], ()).await;
+            }
             let flows = using.counting.add_uses(world, uses);
-            if body.standing != Standing::Erased && !flows.is_empty() {
-                let hold = hold_of(
-                    asked,
-                    (body.result, body.context, None, body.standing),
-                    world,
-                )
-                .await?;
+            if standing != Standing::Erased && !flows.is_empty() {
+                let hold =
+                    hold_of(asked, (body.result, body.context, None, standing), world).await?;
                 using.counting.place(here, flows, Place::Result(hold))?;
             }
-            using.function = Some(body);
+            using.function = Some((body, standing));
         }
     }
     Ok(using)
@@ -1166,7 +1360,7 @@ pub(crate) fn event<'w, 'b>(
         // What flows out of a variable is the variable, where something
         // is counted; it is mentioned wherever it stands.
         Event::Variable(index) => {
-            if !here.uncounted() {
+            if using.standing != Standing::Erased {
                 let level = world.depth(asked.context) - 1 - index;
                 let uses = world.variable_uses(level, asked.term);
                 let flows = using.counting.add_uses(world, uses);
@@ -1177,7 +1371,7 @@ pub(crate) fn event<'w, 'b>(
         // mark holds `ghost` (`language/syntax.md`, Declared values: an
         // erased constant), stands only where no value must exist.
         Event::Mention { global, type_ } => {
-            let erased = !here.uncounted() && {
+            let erased = using.standing != Standing::Erased && {
                 let head = weak_head(asked, type_, world).await?;
                 let kind = match world.store.node(head) {
                     Node::FunctionType { kind, .. } => {
@@ -1197,7 +1391,7 @@ pub(crate) fn event<'w, 'b>(
         Event::Call(call) => {
             // A call that gives a value of a type no value of which can
             // be built never returns.
-            if !here.uncounted()
+            if using.standing != Standing::Erased
                 && call.builds == Builds::Nothing
                 && never_built(asked, (call.result, asked.context), world).await?
             {
@@ -1205,14 +1399,17 @@ pub(crate) fn event<'w, 'b>(
             }
             // A call of an erased function stands only where no value
             // must exist.
-            if call.kind == Kind::Erased && !here.uncounted() {
+            if call.kind == Kind::Erased && using.standing != Standing::Erased {
                 let flows = using
                     .counting
                     .add_uses(world, world.erased_function_uses(asked.term));
                 using.counting.flow(world, flows);
             }
         }
-        Event::Binds(binders) => using.binds(world, binders.read(world)),
+        Event::Binds(binders) => {
+            let closing = closing(asked, (binders, using.scope()), world).await?;
+            using.binds(world, closing.read(world));
+        }
         Event::Moves => {}
         Event::Fields(fields) => {
             let hold = match fields.holding {
@@ -1239,7 +1436,7 @@ pub(crate) fn event<'w, 'b>(
                 if ended || !fields.reached {
                     using.counting.diverge();
                 }
-                let binders = binders.read(world).iter().map(|&binder| Binder {
+                let binders = binders.read(world).iter().map(|&binder| Closing {
                     ends: binder.ends && ends,
                     ..binder
                 });
@@ -1252,7 +1449,7 @@ pub(crate) fn event<'w, 'b>(
         // and one the branch does not use is left there.
         Event::Through(fields) => {
             if let (Some(taken), false, Some((start, count))) =
-                (using.branch_of, here.uncounted(), fields)
+                (using.branch_of, using.standing == Standing::Erased, fields)
             {
                 let fields: Vec<u32> = (start..start + count).collect();
                 if let Some(path) = taken.path {
@@ -1265,10 +1462,7 @@ pub(crate) fn event<'w, 'b>(
         }
         // Where nothing is counted, a scope counts nothing.
         Event::Close => {
-            let standing = match using.function {
-                Some(body) => body.standing,
-                None => asked.standing,
-            };
+            let standing = using.scope();
             let mut counting = using.counting;
             let binders = using.binders;
             let aliases = using.aliases;
@@ -1304,7 +1498,8 @@ pub(crate) fn event<'w, 'b>(
                     });
                 }
                 (false, Some(branched)) => {
-                    let looks = looks_at(asked, (taken, hold, path, branched), world).await?;
+                    let looked = (taken, hold, path, branched, using.standing);
+                    let looks = looks_at(asked, looked, world).await?;
                     let flows = using.counting.add_uses(world, branched.uses(world));
                     using.counting.flow(world, flows);
                     let flows = using.counting.add_uses(world, looks);
@@ -1322,13 +1517,12 @@ pub(crate) fn event<'w, 'b>(
 /// it meets the others there.
 #[waits]
 pub(crate) fn absorb<'w, 'b>(
-    asked: Asked,
     (mut using, rest): (Using, Using),
     world: &'w World<'b>,
 ) -> Result<Using, Refusal> {
     let mut rest = rest.counting;
     if let Some(pending) = using.pending.take() {
-        if asked.standing == Standing::Erased {
+        if using.standing == Standing::Erased {
             let flows = using.counting.add_uses(world, rest.uses(world));
             using.counting.flow(world, flows);
             if let Some(others) = pending.others {
@@ -1339,12 +1533,14 @@ pub(crate) fn absorb<'w, 'b>(
         if let Some(others) = pending.others {
             rest.join(world, others);
         }
-        let looks = looks_at(
-            pending.asked,
-            (pending.taken, pending.hold, pending.path, rest),
-            world,
-        )
-        .await?;
+        let looked = (
+            pending.taken,
+            pending.hold,
+            pending.path,
+            rest,
+            using.standing,
+        );
+        let looks = looks_at(pending.asked, looked, world).await?;
         let flows = using.counting.add_uses(world, rest.uses(world));
         using.counting.flow(world, flows);
         let flows = using.counting.add_uses(world, looks);
@@ -1368,11 +1564,11 @@ pub(crate) fn answer<'w, 'b>(
         using.binders.is_empty() && using.aliases.is_empty(),
         "a scope that binds closes"
     );
-    let Some(body) = using.function else {
+    let Some((body, standing)) = using.function else {
         return Ok(using.counting.uses(world));
     };
     let counting = using.counting;
-    match (asked.context == Context::EMPTY, body.standing) {
+    match (asked.context == Context::EMPTY, standing) {
         (true, _) | (false, Standing::Erased) => Ok(counting.uses(world)),
         // Every outer variable a tracked lambda uses is erased there.
         (false, Standing::Tracked) => Ok(Uses::default()),
@@ -1567,7 +1763,7 @@ fn at_path<'w, 'b, 'a>(
 #[waits]
 pub(crate) fn close<'w, 'b>(
     asked: Asked,
-    (mut counting, binders): (Counting, Array<Binder>),
+    (mut counting, binders): (Counting, Array<Closing>),
     world: &'w World<'b>,
 ) -> Result<Counting, Refusal> {
     if binders.is_empty() {
@@ -1978,12 +2174,13 @@ pub enum Usage {
     TokenWhereValueRuns,
 }
 
-/// How the value a `match` takes apart is held: by the class of its
-/// type, and the mark of its binder where it is a variable.
+/// How the value a `match` takes apart is held where it stands at
+/// `standing`: by the class of its type, and the mark of its binder where
+/// it is a variable.
 #[waits]
 pub(crate) fn scrutinee_hold<'w, 'b>(
     asked: Asked,
-    (path, type_): (Option<Path>, Value),
+    (path, type_, standing): (Option<Path>, Value, Standing),
     world: &'w World<'b>,
 ) -> Result<Hold, Refusal> {
     let depth = world.depth(asked.context);
@@ -1994,7 +2191,7 @@ pub(crate) fn scrutinee_hold<'w, 'b>(
             false => None,
         }
     });
-    hold_of(asked, (type_, asked.context, mark, asked.standing), world).await
+    hold_of(asked, (type_, asked.context, mark, standing), world).await
 }
 
 /// What a `match` on a value held `hold`, the path `path` where it is
@@ -2009,14 +2206,14 @@ pub(crate) fn scrutinee_hold<'w, 'b>(
 #[waits]
 pub(crate) fn looks_at<'w, 'b>(
     asked: Asked,
-    (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
+    (taken, hold, path, branches, standing): (TakenApart, Hold, Option<Path>, Counting, Standing),
     world: &'w World<'b>,
 ) -> Result<Uses, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let constant = path_closed(world, here.region, (asked.clock, asked.context), path)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    if asked.standing != Standing::Runs || constant || taken.constructor_count(world) < 2 {
+    if standing != Standing::Runs || constant || taken.constructor_count(world) < 2 {
         return Ok(Uses::default());
     }
     // A value in the program whose type keeps no tag is taken apart as one
@@ -2053,7 +2250,7 @@ pub(crate) fn branch_binders<'w, 'b>(
         Hold,
     ),
     world: &'w World<'b>,
-) -> Result<(Array<Binder>, bool), Refusal> {
+) -> Result<(Array<Closing>, bool), Refusal> {
     let depth = world.depth(context);
     let mut ended = false;
     let declared = match constructor {
@@ -2094,7 +2291,7 @@ pub(crate) fn branch_binders<'w, 'b>(
             false => Hold::Ghost,
         };
         binders = binders.with(
-            Binder {
+            Closing {
                 level,
                 hold,
                 type_,

@@ -62,8 +62,8 @@ use crate::World;
 use crate::compile_time::decided;
 use crate::convert::Comparison;
 use crate::features::answers::{
-    Binder, BinderList, Event, Fields, Hold, Holding, Order, Parts, Stands, absorb, answer,
-    branches, event, hold_of, place,
+    Binder, BinderList, Event, Fields, Holding, Order, Parts, Stands, absorb, answer, branches,
+    event, place,
 };
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
@@ -71,10 +71,10 @@ use crate::features::taking_apart::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, record_binders,
     taken_apart,
 };
-use crate::features::{self, Here, never_built};
+use crate::features::{self, Here};
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Global, Head, Instance, Node, Spine, StatementClosure, Value};
-use crate::world::{Asked, Context, Standing, Typed, Variable, Wrong};
+use crate::world::{Asked, Context, Typed, Variable, Wrong};
 
 pub struct Sequences;
 impl Feature for Sequences {}
@@ -160,7 +160,6 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
     // closes where the sequence ends.
     let mut parts = Parts::default();
     let mut frames: Array<Frame> = Array::new();
-    let standing = asked.standing;
     while let Some((statement, next)) = statements.read(statements.at(cursor)) {
         let inside = Here::new(world, at(asked, context)).in_run(region().await);
         match statement {
@@ -178,37 +177,18 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     require(world.fits(at, declared, context, Fit::Mark(mark)), &[], ()).await;
                 }
                 // A `ghost` binding is erased, and the checker computes a
-                // constant: nothing is counted in either.
-                let ghost = mark == Some(luminus_terms::Class::Ghost) || constant;
-                let part_question = world.check(Asked {
-                    standing: if ghost { Standing::Erased } else { standing },
-                    ..inside.part(value, context, Some(declared))
-                });
+                // constant where code runs: nothing is counted in either
+                // (`uses.rs`).
+                let part_question = world.check(inside.part(value, context, Some(declared)));
                 let answered = ask(part_question).await?;
                 let typed = parts.part(part_question, answered);
-                // The checker computes a constant where code runs
-                // (`constants.rs`).
-                if constant && standing == Standing::Runs {
-                    ask(world.computed(inside.part(value, context, Some(declared)))).await?;
-                }
-                let hold = match standing {
-                    Standing::Erased => Hold::Ghost,
-                    _ => hold_of(inside.asked, (declared, context, mark, standing), world).await?,
-                };
-                if standing == Standing::Runs && hold != Hold::Ghost && !constant {
-                    let at = inside.part(type_, context, None);
-                    require(world.fits(at, declared, context, Fit::InProgram), &[], ()).await;
-                }
-                let ghost = mark == Some(luminus_terms::Class::Ghost);
                 let stands = Stands::Bound {
-                    hold,
+                    mark,
                     type_: declared,
-                    ghost,
+                    ghost: mark == Some(luminus_terms::Class::Ghost),
                     constant,
                 };
                 parts = place(inside.asked, (parts, typed, stands), world).await?;
-                let ends = standing != Standing::Erased
-                    && never_built(inside.asked, (declared, context), world).await?;
                 // A sequence whose type is found from its result names no
                 // new value, so that its type names no variable bound
                 // inside it.
@@ -227,13 +207,16 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 let level = world.depth(context);
                 context = world.bind_variable(context, (declared, evaluated), variable);
                 context = world.with_mark(context, mark);
+                // Held otherwise than `ghost` where code runs, the binder
+                // holds nothing chosen at compile time, but a constant's.
                 let binder = Binder {
                     level,
-                    hold,
+                    mark,
                     type_: declared,
                     context,
                     site: value,
-                    ends,
+                    written: (!constant).then_some(type_),
+                    may_end: true,
                 };
                 let binders = BinderList::of(world, &[binder]);
                 parts = event(inside.asked, (parts, Event::Binds(binders)), world).await?;
@@ -376,13 +359,6 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                                 .map_err(|wrong| inside.refuse(wrong))?;
                             let level = world.depth(context);
                             let mark = world.binder_mark(closure, index);
-                            let hold = match standing {
-                                Standing::Erased => Hold::Ghost,
-                                _ => {
-                                    hold_of(inside.asked, (type_, context, mark, standing), world)
-                                        .await?
-                                }
-                            };
                             variables = variables.with(store.variable(level), world);
                             context = world.with_mark(
                                 world.bind_variable(context, (type_, None), Variable::PROGRAM),
@@ -390,11 +366,12 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                             );
                             let binder = Binder {
                                 level,
-                                hold,
+                                mark,
                                 type_,
                                 context,
                                 site: value,
-                                ends: false,
+                                written: None,
+                                may_end: false,
                             };
                             label_binders = label_binders.with(binder, world);
                         }
@@ -426,7 +403,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 let value_type = typed.type_(world);
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let at_context = context;
-                let (whole, undecided) = taken_apart_value(inside, (at_context, value), standing)
+                let (whole, undecided) = taken_apart_value(inside, (at_context, value))
                     .await
                     .map_err(|wrong| inside.refuse(wrong))?;
                 // The rest is a branch on a path the checker may not decide
@@ -589,7 +566,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
         let frame = frames.read(world)[frames.len() - 1 - closed];
         parts = event(asked, (parts, Event::Through(Some(frame.fields))), world).await?;
         parts = event(asked, (parts, Event::Close), world).await?;
-        parts = absorb(asked, (frame.outer, parts), world).await?;
+        parts = absorb(world, (frame.outer, parts));
     }
     let parts = event(asked, (parts, Event::Close), world).await?;
     answer(asked, (parts, type_), world).await
@@ -649,7 +626,7 @@ fn a_type<'w, 'b>(
 ) -> Result<(Value, Parts), Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let typed = {
-        let part_question = world.infer(here.erased(term, here.asked.context));
+        let part_question = world.infer(here.part(term, here.asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -691,17 +668,16 @@ fn opened_statement<'w, 'b>(
 }
 
 /// The value of `value` read in `at_context`, and whether a statement
-/// that stands where code runs takes it apart where the checker does not
-/// compute it.
+/// takes it apart where the checker does not compute it: what follows is
+/// a path it does not decide, which only a key's argument computed where
+/// code runs reads (`constants.rs`).
 #[waits]
 fn taken_apart_value<'w, 'b>(
     inside: Here<'w, 'b>,
     (at_context, value): (Context, Term),
-    standing: Standing,
 ) -> Result<(Value, bool), Wrong> {
     let whole = inside.evaluate(at_context, value).await?;
-    let runs = standing == Standing::Runs;
-    Ok((whole, runs && !decided(inside.reader(), whole).await?))
+    Ok((whole, !decided(inside.reader(), whole).await?))
 }
 
 /// The context after a statement that opens `whole`, of `type_`, into

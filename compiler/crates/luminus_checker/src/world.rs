@@ -80,6 +80,8 @@ pub struct World<'b> {
     /// `Log`), each event and placement by its shape, the binders it bound
     /// together, and the order a join point goes down by.
     pub(crate) logs: Interned<Box<[crate::features::answers::Step]>>,
+    /// What each count asks of (`questions.rs`, `Count`).
+    pub(crate) counts: Interned<crate::questions::CountAsked>,
     pub(crate) events: Interned<crate::features::answers::Event>,
     pub(crate) placements: Interned<crate::features::answers::Stands>,
     pub(crate) binders: Interned<Box<[crate::features::answers::Binder]>>,
@@ -322,6 +324,7 @@ impl<'b> World<'b> {
             scopes: Interned::new(),
             typed: Interned::new(),
             logs: Interned::new(),
+            counts: Interned::new(),
             events: Interned::new(),
             placements: Interned::new(),
             binders: Interned::new(),
@@ -929,10 +932,6 @@ impl Asked {
     pub fn member(&self) -> Member {
         self.member
     }
-    /// Where the term stands.
-    pub fn standing(&self) -> Standing {
-        self.standing
-    }
     /// The same question of `term`, in `source`: a term that stands where
     /// this one does, so it is the member's whole body where this one is.
     pub fn of_term(self, term: Term, source: crate::values::Source) -> Asked {
@@ -1003,7 +1002,9 @@ impl Clock {
 
 /// Where a term stands: where its code runs, where it is tracked (the
 /// body of a tracked function, whose binders are held as the fields of
-/// a value held `tracked`), or where nothing is counted.
+/// a value held `tracked`), or where nothing is counted. It is no part of
+/// a question of typing: its count is asked at it (`questions.rs`,
+/// `Count`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Standing {
     Runs,
@@ -1023,9 +1024,6 @@ pub struct Asked {
     /// The member whose terms it reads, which a fault names.
     pub(crate) member: Member,
     pub(crate) clock: Clock,
-    /// Where it stands, which says what is counted in it
-    /// (`features/uses.rs`).
-    pub(crate) standing: Standing,
     /// The member's whole term, where the question is asked inside it, and
     /// what it is: a property of where it is asked, which the rule of the
     /// member gives and every part keeps, so no rule reads the member's own

@@ -300,7 +300,6 @@ impl World<'_> {
             expected: None,
             member,
             clock: under.clock,
-            standing: crate::world::Standing::Erased,
             whole: None,
         }
     }
@@ -834,7 +833,6 @@ mod tests {
             expected: None,
             member,
             clock: Clock::FINISHED,
-            standing: Standing::Erased,
             whole: None,
         }
     }

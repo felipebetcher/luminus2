@@ -72,7 +72,6 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
         expected: None,
         member,
         clock,
-        standing: crate::world::Standing::Erased,
         whole: None,
     };
     let here = Here::new(world, at).in_run(region().await);

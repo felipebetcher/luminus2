@@ -176,23 +176,20 @@ pub(crate) fn constructor_branches<'w, 'b>(
         };
         parts = place(asked, (parts, typed, Stands::Value), world).await?;
         // The scrutinee is taken apart, once, where a branch of a
-        // constructor is taken; where nothing is counted, a branch only
-        // mentions.
-        if !here.uncounted() {
-            let fields = entered.fields as u32;
-            parts = event(asked, (parts, Event::Through(Some((start, fields)))), world).await?;
-            let bound = Fields {
-                constructor: taken.constructor(world, number),
-                parameters: taken.parameters,
-                start,
-                count: entered.fields,
-                context,
-                holding: Holding::Taken,
-                fresh: true,
-                reached: fits,
-            };
-            parts = event(asked, (parts, Event::Fields(bound)), world).await?;
-        }
+        // constructor is taken.
+        let fields = entered.fields as u32;
+        parts = event(asked, (parts, Event::Through(Some((start, fields)))), world).await?;
+        let bound = Fields {
+            constructor: taken.constructor(world, number),
+            parameters: taken.parameters,
+            start,
+            count: entered.fields,
+            context,
+            holding: Holding::Taken,
+            fresh: true,
+            reached: fits,
+        };
+        parts = event(asked, (parts, Event::Fields(bound)), world).await?;
         parts = event(asked, (parts, Event::Close), world).await?;
         joined = Some(match joined {
             Some(joined) => joined.join(world, parts),
@@ -220,7 +217,7 @@ pub(crate) fn hypotheses<'w, 'b>(
         let equation = entered.equations.read(world)[position];
         let type_term = stated.get(position);
         let typed = {
-            let part_question = world.infer(here.erased(type_term, context));
+            let part_question = world.infer(here.part(type_term, context, None));
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
@@ -304,7 +301,7 @@ pub(crate) fn default_branch<'w, 'b>(
         let number = own.read(world)[position];
         let type_term = form.hypotheses.get(position);
         let typed = {
-            let part_question = world.infer(here.erased(type_term, context));
+            let part_question = world.infer(here.part(type_term, context, None));
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
@@ -329,20 +326,18 @@ pub(crate) fn default_branch<'w, 'b>(
         parts.part(part_question, answered)
     };
     parts = place(asked, (parts, typed, Stands::Value), world).await?;
-    if !here.uncounted() {
-        parts = event(asked, (parts, Event::Through(None)), world).await?;
-        let bound = Fields {
-            constructor: None,
-            parameters: 0,
-            start: world.depth(asked.context),
-            count: 0,
-            context,
-            holding: Holding::Ghost,
-            fresh: true,
-            reached: true,
-        };
-        parts = event(asked, (parts, Event::Fields(bound)), world).await?;
-    }
+    parts = event(asked, (parts, Event::Through(None)), world).await?;
+    let bound = Fields {
+        constructor: None,
+        parameters: 0,
+        start: world.depth(asked.context),
+        count: 0,
+        context,
+        holding: Holding::Ghost,
+        fresh: true,
+        reached: true,
+    };
+    parts = event(asked, (parts, Event::Fields(bound)), world).await?;
     event(asked, (parts, Event::Close), world).await
 }
 

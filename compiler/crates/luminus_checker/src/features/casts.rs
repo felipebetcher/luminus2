@@ -46,7 +46,7 @@ pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     for at in indices(0..2) {
         let side = [from, to][at];
         let typed = {
-            let part_question = world.infer(here.erased(side, context));
+            let part_question = world.infer(here.part(side, context, None));
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
@@ -61,7 +61,7 @@ pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let sides = [sides.read(world)[0], sides.read(world)[1]];
     // A proof has to end.
     let typed = {
-        let part_question = world.infer(here.erased(proof, context));
+        let part_question = world.infer(here.part(proof, context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -96,7 +96,7 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
     let reader = here.reader();
     let mut parts = Parts::default();
     let typed = {
-        let part_question = world.infer(here.erased(family, context));
+        let part_question = world.infer(here.part(family, context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -111,7 +111,7 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
         let typed = {
             let part_question = world.check(Asked {
                 expected: Some(binder),
-                ..here.erased(side, context)
+                ..here.part(side, context, None)
             });
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
@@ -130,7 +130,7 @@ pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<
         .map_err(|wrong| here.refuse(wrong))?;
     // What `ap` gives is a proof, which has to end.
     let typed = {
-        let part_question = world.infer(here.erased(proof, context));
+        let part_question = world.infer(here.part(proof, context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };

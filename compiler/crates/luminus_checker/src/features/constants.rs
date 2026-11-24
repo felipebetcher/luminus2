@@ -103,17 +103,14 @@ impl World<'_> {
 #[waits]
 pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Result<(), Refusal> {
     let asked = world.asked(question.0);
-    let asked = Asked {
-        standing: Standing::Runs,
-        ..asked
-    };
     let region = region().await;
     let here = Here::new(world, asked).in_run(region);
     let typing = match asked.expected {
         Some(_) => world.check(asked).into(),
         None => world.infer(asked).into(),
     };
-    let uses = ask(world.count(typing, Standing::Runs)).await?;
+    let typed = crate::features::answers::typed(typing).await?;
+    let uses = ask(world.count(typing, typed, Standing::Runs)).await?;
     let depth = world.depth(asked.context);
     let variables = Array::of(uses.variables(world), world);
     for at in indices(0..variables.len()) {

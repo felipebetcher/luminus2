@@ -86,7 +86,7 @@ pub(crate) fn infer_cut<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result
     };
     let refuse = move |wrong| here.refuse(wrong);
     let mut parts = Parts::default();
-    let part_question = world.infer(here.erased(pieces, asked.context));
+    let part_question = world.infer(here.part(pieces, asked.context, None));
     let typed = ask(part_question).await?;
     let typed = parts.part(part_question, typed);
     let pieces_type = typed.type_(world);
@@ -139,7 +139,7 @@ pub(crate) fn infer_cut<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result
     };
     fits_each(asked, needed, world).await?;
     let parts = event(asked, (parts, Event::Moves), world).await?;
-    let taken = Stands::Taken(At::item(asked, stated));
+    let taken = Stands::Taken(At::item(stated));
     let parts = place(asked, (parts, access_typed, taken), world).await?;
     answer(asked, (parts, stated), world).await
 }
@@ -231,7 +231,7 @@ pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let refuse = move |wrong| here.refuse(wrong);
     let context = asked.context;
     let mut parts = Parts::default();
-    let part_question = world.infer(here.erased(type_, context));
+    let part_question = world.infer(here.part(type_, context, None));
     let typed = ask(part_question).await?;
     let typed = parts.part(part_question, typed);
     let access_type = typed.type_(world);
@@ -288,7 +288,7 @@ pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
         Array::of(known, world)
     };
     fits_each(asked, Array::of(needed, world), world).await?;
-    let taken = Stands::Taken(At::item(asked, access));
+    let taken = Stands::Taken(At::item(access));
     parts = place(asked, (parts, shell_typed, taken), world).await?;
     parts = event(asked, (parts, Event::Moves), world).await?;
     for position in indices(0..derived.len()) {

@@ -95,45 +95,26 @@ impl From<Infer> for TypingQuestion {
 /// What a typing used where it stands (`features/uses.rs`): the replay of
 /// the log its answer keeps (`features/answers.rs`, `count`). Its subject
 /// is the form of the term typed, so the count of a term that is a hole is
-/// the elaborator's.
+/// the elaborator's. It names the typing's answer beside its question,
+/// which whoever asks it holds, so the count does not ask it again.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Count(pub(crate) TypingQuestion, pub(crate) Standing);
+pub struct Count(Handle<CountAsked>, Tag);
 
-impl Count {
-    pub fn typing(self) -> TypingQuestion {
-        self.0
-    }
-
-    pub fn standing(self) -> Standing {
-        self.1
-    }
+/// What a count asks of: a typing, its answer, and where it stands.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct CountAsked {
+    pub typing: TypingQuestion,
+    pub typed: Typed,
+    pub standing: Standing,
 }
 
 impl Value for Count {
     fn id(self) -> ValueId {
-        let (typing, standing) = (self.0, self.1);
-        let checks = matches!(typing, TypingQuestion::Check(_));
-        let standing = match standing {
-            Standing::Runs => 0,
-            Standing::Tracked => 1,
-            Standing::Erased => 2,
-        };
-        let code = typing.tag() as u32 | u32::from(checks) << 8 | standing << 9;
-        (typing.asked(), code).id()
+        (self.0, self.1 as u32).id()
     }
     fn of(id: ValueId) -> Count {
-        let (asked, code) = <(Handle<Asked>, u32)>::of(id);
-        let tag = Tag::ALL[(code & 0xff) as usize];
-        let typing = match code >> 8 & 1 {
-            1 => TypingQuestion::Check(Check(asked, tag)),
-            _ => TypingQuestion::Infer(Infer(asked, tag)),
-        };
-        let standing = match code >> 9 {
-            0 => Standing::Runs,
-            1 => Standing::Tracked,
-            _ => Standing::Erased,
-        };
-        Count(typing, standing)
+        let (counted, tag) = <(Handle<CountAsked>, u32)>::of(id);
+        Count(counted, Tag::ALL[tag as usize])
     }
 }
 
@@ -141,7 +122,7 @@ impl Question for Count {
     type Answer = Uses;
     type Owner = Typing;
     fn subject(self) -> Option<TypeId> {
-        Some(form_kind(self.0.tag()))
+        Some(form_kind(self.1))
     }
     fn join(self, first: Uses, second: Uses) -> Option<Uses> {
         (first == second).then_some(first)
@@ -183,9 +164,20 @@ impl World<'_> {
         Check(self.asked.intern(asked), self.tag(asked.source, asked.term))
     }
 
-    /// The count of what `typing` used, where it stands at `standing`.
-    pub fn count(&self, typing: TypingQuestion, standing: Standing) -> Count {
-        Count(typing, standing)
+    /// The count of what `typing`, which answered `typed`, used, where it
+    /// stands at `standing`.
+    pub fn count(&self, typing: TypingQuestion, typed: Typed, standing: Standing) -> Count {
+        let counted = CountAsked {
+            typing,
+            typed,
+            standing,
+        };
+        Count(self.counts.intern(counted), typing.tag())
+    }
+
+    /// What `count` asks of.
+    pub fn count_asked(&self, count: Count) -> CountAsked {
+        *self.counts.get(count.0)
     }
 
     /// What a question of typing asks.

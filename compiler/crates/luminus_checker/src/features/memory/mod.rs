@@ -58,7 +58,7 @@ pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         parts.part(part_question, answered)
     };
     let stated = {
-        let part_question = world.infer(here.erased(type_, asked.context));
+        let part_question = world.infer(here.part(type_, asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -81,7 +81,7 @@ pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         )
         .await;
     }
-    let at = At::item(asked, address_type);
+    let at = At::item(address_type);
     let parts = place(asked, (parts, address, Stands::Binder(at)), world).await?;
     answer(asked, (parts, pointer), world).await
 }
@@ -216,7 +216,7 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     for at in indices(0..2) {
         let term = [type_, cells][at];
         let typed = {
-            let part_question = world.infer(here.erased(term, asked.context));
+            let part_question = world.infer(here.part(term, asked.context, None));
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
@@ -264,7 +264,7 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
-        let at = At::item(asked, held);
+        let at = At::item(held);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
     answer(asked, (parts, array), world).await
@@ -310,7 +310,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let refuse = move |wrong| here.refuse(wrong);
     let mut parts = Parts::default();
     let typed = {
-        let part_question = world.infer(here.erased(type_, asked.context));
+        let part_question = world.infer(here.part(type_, asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -319,7 +319,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let reader = here.reader();
     let (array, held, count) = sized_stated(here, (type_type, type_)).await?;
     let stated = {
-        let part_question = world.infer(here.erased(statement, asked.context));
+        let part_question = world.infer(here.part(statement, asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -339,7 +339,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         return Err(refuse(Wrong::Malformed));
     }
     let list_typed = {
-        let part_question = world.infer(here.erased(cells, asked.context));
+        let part_question = world.infer(here.part(cells, asked.context, None));
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)
     };
@@ -355,7 +355,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let length = {
         let part_question = world.check(Asked {
             expected: Some(proved),
-            ..here.erased(length, asked.context)
+            ..here.part(length, asked.context, None)
         });
         let answered = ask(part_question).await?;
         parts.part(part_question, answered)

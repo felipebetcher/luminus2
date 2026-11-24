@@ -91,7 +91,7 @@ pub use crate::convert::Comparison;
 pub use crate::evaluate::{Reader, Reading};
 pub use crate::features::actions::{ActionTold, ActionsToldSet, actions_told};
 pub use crate::features::answers::typed;
-pub use crate::features::answers::{Hold, held_where_asked, held_where_it_runs};
+pub use crate::features::answers::{Hold, held_at};
 pub use crate::features::block::{
     BlockEnds, Blocks, Declare, Define, ElaborateBlock, Elaborated, MemberPart, Settled,
     levels_settled,
@@ -113,7 +113,7 @@ pub use crate::holes::{Holes, Lead, Scope, Solution, Solved};
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
-pub use crate::questions::{Check, Count, Infer, Typing, TypingQuestion, UnknownForm};
+pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuestion, UnknownForm};
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
