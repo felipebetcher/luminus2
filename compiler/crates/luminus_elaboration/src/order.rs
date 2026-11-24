@@ -351,6 +351,10 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>) {
                 key.push(4);
                 *world.stands.get(of)
             }
+            Stands::Case { of, number, .. } => {
+                key.extend([7, number]);
+                *world.stands.get(of)
+            }
             Stands::TypeOf(of) => {
                 key.push(5);
                 *world.stands.get(of)

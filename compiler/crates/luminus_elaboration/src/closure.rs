@@ -347,10 +347,11 @@ pub(crate) enum Closing {
     /// The proof of its goal, written at its scope.
     Proof(Term),
     /// Not its goal: the equations of numbers it proves, each written at
-    /// the hole's scope with its type, which the arithmetic reads.
-    Shared(Array<Hypothesis>),
-    /// Nothing.
-    Nothing,
+    /// the hole's scope with its type, which the arithmetic reads; and
+    /// the variables of its scope a value it read waits on a `match` on,
+    /// each once in the order read, which cases split (`cases.rs`), with
+    /// how many come first from values that are no numbers.
+    Shared(Array<Hypothesis>, (Array<u32>, u32)),
 }
 
 /// The proof of the goal `goal` of `hole` by the closure of the equations,
@@ -517,12 +518,16 @@ pub(crate) fn proved<'w, 'b>(
         let (next, _) = read(world, (reader, member), reading, (value, type_)).await?;
         reading = next;
     }
+    let waits_on = waited_on(reader, reading, depth, world)
+        .await
+        .map_err(fault)?;
+    let nothing = Closing::Shared(Array::new(), waits_on);
     let found = match empty {
         Some(term) => Some((Found::Empty(term), Array::new(), Array::new())),
         None => closed(world, reading, (asks, share)).map_err(|Stopped| fault(Wrong::Bound))?,
     };
     let Some((found, steps, pairs)) = found else {
-        return Ok(Closing::Nothing);
+        return Ok(nothing);
     };
     // The writing of the proof.
     let variables = reader.region.freeze(
@@ -537,10 +542,10 @@ pub(crate) fn proved<'w, 'b>(
     );
     let writing = Unifying::writing(reader, world);
     let Some(inversion) = writing.invert((variables, refined), base, cell) else {
-        return Ok(Closing::Nothing);
+        return Ok(nothing);
     };
     let Some(lemmas) = Lemmas::of(world, hole) else {
-        return Ok(Closing::Nothing);
+        return Ok(nothing);
     };
     let writer = Writer {
         world,
@@ -553,7 +558,7 @@ pub(crate) fn proved<'w, 'b>(
         base,
     };
     let Some(written) = writer.steps().await.map_err(fault)? else {
-        return Ok(Closing::Nothing);
+        return Ok(nothing);
     };
     if let Found::Shared(shares) = found {
         let mut given: Array<Hypothesis> = Array::new();
@@ -575,7 +580,7 @@ pub(crate) fn proved<'w, 'b>(
             let equation = value_at(asked, equation, checker).await?;
             given = given.with(Hypothesis::Given(proof, equation), world);
         }
-        return Ok(Closing::Shared(given));
+        return Ok(Closing::Shared(given, waits_on));
     }
     let last = |written: Array<Term>| written.read(world).last().copied();
     let body = match (found, asks) {
@@ -633,7 +638,7 @@ pub(crate) fn proved<'w, 'b>(
         }
     };
     let Some(mut body) = body else {
-        return Ok(Closing::Nothing);
+        return Ok(nothing);
     };
     // The function of the binders opened, innermost last.
     if !opened.is_empty() {
@@ -645,7 +650,7 @@ pub(crate) fn proved<'w, 'b>(
                 .await
                 .map_err(fault)?
             else {
-                return Ok(Closing::Nothing);
+                return Ok(nothing);
             };
             binders = binders.with(binder(type_), world);
         }
@@ -699,6 +704,85 @@ fn called_type<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<Option<Va
 fn names<'w, 'b>(reader: Reader<'w, 'b>, value: Value, level: u32) -> Result<bool, Wrong> {
     let value = reader.holes_read(value).await?;
     Ok(reader.world.named(value).await?.contains(&level))
+}
+
+/// The variables below `depth` that a value read waits on a `match` on,
+/// each once, in the order read: first those of the values the closure
+/// reads at their weak heads, then those of its numbers, each opened a
+/// step at a time until it waits or is an operation of a number, which
+/// the arithmetic reads; with how many are the first kind. O(the entries,
+/// and the steps of each number opened).
+#[waits]
+fn waited_on<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    reading: Reading,
+    depth: u32,
+    world: &'w Elaborating<'b>,
+) -> Result<(Array<u32>, u32), Wrong> {
+    let store = reader.store();
+    let waiting = move |value: Value| match store.node(value) {
+        Node::Waits {
+            head: Head::Variable(level),
+            spine,
+        } if level < depth
+            && store
+                .eliminations(spine)
+                .iter()
+                .any(|elimination| matches!(elimination, Elimination::Match(_))) =>
+        {
+            Some(level)
+        }
+        _ => None,
+    };
+    let mut values: Array<u32> = Array::new();
+    let mut numbers: Array<u32> = Array::new();
+    for at in indices(0..reading.entries.len()) {
+        let entry = reading.entries.read(world)[at];
+        if !entry.number {
+            if let Some(level) = waiting(entry.value) {
+                values = values.with(level, world);
+            }
+            continue;
+        }
+        let mut value = entry.value;
+        loop {
+            if let Some(level) = waiting(value) {
+                numbers = numbers.with(level, world);
+                break;
+            }
+            let operation = match store.node(value) {
+                Node::Waits {
+                    head: Head::Global(global, _),
+                    ..
+                } => matches!(reader.known(global), Some(Known::Operation { .. })),
+                _ => false,
+            };
+            if operation {
+                break;
+            }
+            match reader.open(value).await? {
+                Some(opened) => value = opened,
+                None => break,
+            }
+        }
+    }
+    let mut found: Vec<u32> = Vec::new();
+    for &level in values.read(world).iter().chain(numbers.read(world)) {
+        if !found.contains(&level) {
+            found.push(level);
+        }
+    }
+    let first = values
+        .read(world)
+        .iter()
+        .fold(Vec::new(), |mut seen: Vec<u32>, &level| {
+            if !seen.contains(&level) {
+                seen.push(level);
+            }
+            seen
+        })
+        .len() as u32;
+    Ok((Array::of(found, world), first))
 }
 
 /// A binder of `type_`, with no name.
@@ -871,7 +955,7 @@ fn read<'w, 'b>(
                     head_read(world, (reader, member), reading, (global, instance)).await?;
                 reading = next;
                 match read {
-                    Some((head, closure)) if !arguments.is_empty() => {
+                    Some((head, closure)) => {
                         let HeadRead { count, .. } = reading.heads.read(world)[head as usize];
                         match count as usize == arguments.len() {
                             true => Some((head, closure, arguments)),
@@ -891,7 +975,7 @@ fn read<'w, 'b>(
                     tuple_head(world, (reader, member), reading, (type_, closure)).await?;
                 reading = next;
                 match reading.heads.read(world)[head as usize].count as usize == fields.len() {
-                    true => Some((head, closure, fields)),
+                    true => Some((head, Some(closure), fields)),
                     false => None,
                 }
             }
@@ -984,10 +1068,12 @@ fn read<'w, 'b>(
         // Each argument at the type its binder gives at the arguments
         // before it; the first read first.
         let mut types: Array<Value> = Array::new();
-        for at in indices(0..arguments.len()) {
-            let before = &arguments[..at];
-            let argument_type = reader.binder_type(closure, before).await.map_err(fault)?;
-            types = types.with(argument_type, world);
+        if let Some(closure) = closure {
+            for at in indices(0..arguments.len()) {
+                let before = &arguments[..at];
+                let argument_type = reader.binder_type(closure, before).await.map_err(fault)?;
+                types = types.with(argument_type, world);
+            }
         }
         for at in (0..arguments.len()).rev() {
             let argument = (arguments[at], types.read(world)[at]);
@@ -1007,7 +1093,7 @@ fn head_read<'w, 'b>(
     (reader, member): (Reader<'w, 'b>, luminus_terms::Member),
     mut reading: Reading,
     (global, instance): (Global, Instance),
-) -> Result<(Reading, Option<(u32, ValueClosure)>), Refusal> {
+) -> Result<(Reading, Option<(u32, Option<ValueClosure>)>), Refusal> {
     let checker = &world.world;
     let fault = move |wrong| checker.member_fault(member, wrong);
     let store = reader.store();
@@ -1016,8 +1102,10 @@ fn head_read<'w, 'b>(
         .await
         .map_err(fault)?;
     let declared = reader.weak_head(declared).await.map_err(fault)?;
-    let Node::FunctionType { closure, .. } = store.node(declared) else {
-        return Ok((reading, None));
+    // A member of no function type is a head of no argument.
+    let closure = match store.node(declared) {
+        Node::FunctionType { closure, .. } => Some(closure),
+        _ => None,
     };
     if let Some(head) = reading.by_member.get(&global, world) {
         return Ok((reading, Some((head, closure))));
@@ -1048,7 +1136,10 @@ fn head_read<'w, 'b>(
         _ => (None, false),
     };
     let start = reading.places.len() as u32;
-    let places = places(world, (reader, member), closure, (constructor, quotient)).await?;
+    let places = match closure {
+        Some(closure) => places(world, (reader, member), closure, (constructor, quotient)).await?,
+        None => Array::new(),
+    };
     for at in indices(0..places.len()) {
         reading.places = reading.places.with(places.read(world)[at], world);
     }

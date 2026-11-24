@@ -205,12 +205,8 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     ghost,
                     constant,
                 };
-                // The binder ends the path where the path reached it: what
-                // ended the path before its value leaves it unreached.
-                let reached = parts.uses.reached();
                 parts = place(inside.asked, (parts, typed, stands), world).await?;
-                let ends = reached
-                    && standing != Standing::Erased
+                let ends = standing != Standing::Erased
                     && never_built(inside.asked, (declared, context), world).await?;
                 // A sequence whose type is found from its result names no
                 // new value, so that its type names no variable bound
