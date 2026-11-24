@@ -63,6 +63,9 @@ Qed.
 Lemma posted_around_groups s1 s2 g a : groups s1 = groups s2 -> posted_around s1 g a = posted_around s2 g a.
 Proof. intros H; unfold posted_around; rewrite (chain_groups _ _ _ H). same_groups; reflexivity. Qed.
 
+Lemma posted_here_groups s1 s2 g a : groups s1 = groups s2 -> posted_here s1 g a = posted_here s2 g a.
+Proof. intros H; unfold posted_here, posted_of; same_groups; reflexivity. Qed.
+
 Lemma block_around_groups s1 s2 g : groups s1 = groups s2 -> block_around s1 g = block_around s2 g.
 Proof. intros H; unfold block_around; rewrite (chain_groups _ _ _ H). same_groups; reflexivity. Qed.
 
@@ -209,8 +212,8 @@ Lemma equation_task_alike s1 s2 g by_ a b : groups s1 = groups s2 ->
   alike_meeting s1 s2 (equation_task L s1 g by_ a b) (equation_task L s2 g by_ a b).
 Proof.
   intros H; unfold equation_task; destruct (oriented L a b) as [x y].
-  rewrite (posted_around_groups _ _ _ _ H), (block_around_groups _ _ _ H).
-  destruct (value_eqb x y || posted_around s2 g (Equated x y)); [now apply alike_meeting_refl|].
+  rewrite (posted_here_groups _ _ _ _ H), (block_around_groups _ _ _ H).
+  destruct (value_eqb x y || posted_here s2 g (Equated x y)); [now apply alike_meeting_refl|].
   eapply alike_meeting_trans; [apply edit_group_alike, H|].
   pose proof (edit_group_alike s1 s2 g (fun h => with_posted h (Equated x y :: posted h)) H) as [Hg _].
   split; [exact Hg|].
@@ -292,7 +295,7 @@ Proof.
       try exact Hs; (eapply alike_meeting_trans; [exact Hs|]; apply equation_task_alike, Hs).
   - intros s1 s2 g by_ a b H Hm; cbn [meet_one].
     destruct (oriented L a b) as [x y].
-    rewrite (posted_around_groups _ _ _ _ H).
+    rewrite (posted_here_groups _ _ _ _ H).
     destruct (_ || _); [now apply alike_meeting_refl|].
     destruct (taken_apart L x y); [|now apply equation_task_alike].
     apply fold_alike; [intros p b1 b2 Hb Hbm; now apply IHe|exact Hm|]. now apply edit_group_alike.
@@ -534,14 +537,14 @@ Proof. unfold made_around. now rewrite (chain_groups (with_tasks s ts) s g eq_re
 Lemma covered_with_tasks s ts j : (forall u, j <> ITask u) -> covered L s j -> covered L (with_tasks s ts) j.
 Proof.
   intros Hnt [[g [Hg Hf]]|H]; [left; exists g; split; [exact Hg|]; now rewrite (failed_at_of_groups (with_tasks s ts) s g eq_refl)|].
-  right. destruct j; cbn -[held decision_of same_class decided_side items_of made_around posted_around] in H |- *;
+  right. destruct j; cbn -[held decision_of same_class decided_side items_of made_around posted_here] in H |- *;
     try (exfalso; eapply Hnt; reflexivity); try exact I;
     try (apply items_with_tasks; [exact H|exact Hnt]).
   - destruct H as (w & Hw & Hj). exists w. now rewrite held_with_tasks.
   - destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|];
       first [rewrite decision_of_with_tasks; exact H | rewrite (same_class_groups (with_tasks s ts) s _ _ _ eq_refl); exact H].
   - now rewrite made_around_with_tasks.
-  - destruct a; [now rewrite (posted_around_groups (with_tasks s ts) s _ _ eq_refl)|exact I].
+  - destruct a; [now rewrite (posted_here_groups (with_tasks s ts) s _ _ eq_refl)|exact I].
 Qed.
 
 (* A task a state holds, it holds. *)
@@ -549,7 +552,7 @@ Lemma holds_task_in s u : In u (tasks s) -> holds_task s u.
 Proof.
   intros Hu. unfold holds_task. destruct (joined_by u) as [[a b]|] eqn:J.
   - right. exists u, a, b. split; [exact Hu|]. split; [exact J|]. split; [reflexivity|]. now rewrite !same_class_same.
-  - left. exists u. split; [exact Hu|]. repeat split; intros x Hx; exact Hx.
+  - exists u. split; [exact Hu|]. repeat split; intros x Hx; exact Hx.
 Qed.
 
 End Kept.

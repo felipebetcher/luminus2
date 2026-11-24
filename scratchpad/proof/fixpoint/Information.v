@@ -136,6 +136,7 @@ Lemma wf_decisions_name_holes s : wf s -> decisions_name_holes L s = true. Proof
 Lemma wf_decisions_agree s : wf s -> decisions_agree L s = true. Proof. wf_part. Qed.
 Lemma wf_views_bounded s : wf s -> views_bounded L s = true. Proof. wf_part. Qed.
 Lemma wf_names_owned s : wf s -> names_owned s = true. Proof. wf_part. Qed.
+Lemma wf_running_keeps_none s : wf s -> running_keeps_none s = true. Proof. wf_part. Qed.
 Lemma wf_names_apart s : wf s -> names_apart s.
 Proof. exact (wf_groups_apart s). Qed.
 
@@ -179,7 +180,7 @@ Definition covered (s : state) (i : item) : Prop :=
   (* a hole made and an action posted, by the view: what is made or posted
      around a group, a step inside it does not make or post again *)
   | IMade g x => made_around s g x = true
-  | IPosted g (Performed a) => posted_around s g (Performed a) = true
+  | IPosted g (Performed a) => posted_here s g (Performed a) = true
   | IStepped _ => True
   | ITask t => holds_task s t
   | _ => In i (items_of s)
@@ -383,7 +384,7 @@ Definition wf_clash_free (L : language) : Prop :=
 (* The information a well-formed state holds is well formed, with any one
    of its tasks: `state_of` gives its groups back as they were. *)
 Definition wf_items (L : language) : Prop :=
-  forall s t, wf L s -> In t (tasks s) -> wf L (with_tasks (state_of (items_of s)) [t]).
+  forall s t, wf L s -> mode_of s = Running -> In t (tasks s) -> wf L (with_tasks (state_of (items_of s)) [t]).
 
 (* The end of propagation, from the fixed point at every start. *)
 Definition ends_from_the_fixed_point (L : language) : Prop :=

@@ -31,24 +31,109 @@ statement found which kind of defect:
 So the set is the one-step statements of each layer. Statements over
 whole runs are left to the search, and the assembly to after the Rust.
 
+## The set and its checks
+
+This table is the set: one row a statement, with its track and the
+checks of the search (`search/holes.sh`) that test it on what the search
+reaches, or `none:` and why it has none. A whole run of the search fails
+where a check this table names does not exist or met its premises
+nowhere: a statement goes to a track only once the search has failed to
+break it, and a document cannot say that for a machine.
+
+| Statement | Track | Checked by |
+|---|---|---|
+| `sound_ask` | reads | `local Ask` |
+| `grows_ask` | reads | `grows Ask` |
+| `sound_make_hole` | reads | `local MakeHole` |
+| `grows_make_hole` | reads | `grows MakeHole` |
+| `sound_make_decided` | reads | `local MakeDecided` |
+| `grows_make_decided` | reads | `grows MakeDecided` |
+| `sound_post` | reads | `local Post` |
+| `grows_post` | reads | `grows Post` |
+| `sound_require` | reads | `local Require` |
+| `sound_at_least` | reads | `local AtLeast` |
+| `rises_at_least` | reads | `rises AtLeast` |
+| `sound_final_value` | reads | `local FinalValue` |
+| `rises_final_value` | reads | `rises FinalValue` |
+| `sound_bound` | reads | `local Bound` |
+| `rises_bound` | reads | `rises Bound` |
+| `ends_read_groups` | reads | `ends_read_groups` |
+| `sound_tell` | tell | `local Tell` |
+| `grows_tell` | tell | `grows Tell` |
+| `rises_tell` | tell | `rises Tell` |
+| `sound_ret` | tell | `local Ret` |
+| `grows_ret` | tell | `grows Ret` |
+| `meeting_grows` | tell | `meeting_grows` |
+| `meeting_joins` | tell | `meeting_joins` |
+| `meeting_reads_groups` | tell | `meeting_reads_groups` |
+| `sound_head_of` | heads | `local HeadOf` |
+| `grows_head_of` | heads | `grows HeadOf` |
+| `rises_head_of` | heads | `rises HeadOf` |
+| `sound_decide` | heads | `local Decide` |
+| `grows_decide` | heads | `grows Decide` |
+| `rises_decide` | heads | `rises Decide` |
+| `sound_tell_fact` | heads | `local TellFact` |
+| `grows_tell_fact` | heads | `grows TellFact` |
+| `rises_tell_fact` | heads | `rises TellFact` |
+| `sound_attempt` | heads | `local Attempt` |
+| `grows_attempt` | heads | `grows Attempt` |
+| `covered_refl` | heads | `covered_refl` |
+| `frozen_stays` | barrier | `frozen_stays` |
+| `barrier_stays` | barrier | `barrier_stays: still ready`, `barrier_stays and own steps: the same decision` |
+| `waits_on_is_enough` | waits | `waits_on_is_enough` |
+| `reads_see_the_closure` | waits | `reads_see_the_closure (every list reversed)` |
+| `alike_steps_alike` | order | `alike_steps_alike (every list reversed)` |
+| `one_head_parts_one` | classes | `one_head_parts_one` |
+| `frame_untouched` | classes | `frame_untouched` |
+| `explains_every_refusal` | explanation | `explains_every_refusal` |
+| `explains_only_refusals` | explanation | `explains_only_refusals` |
+
+## What the set rests on
+
+Every premise a proof of a statement of the table above takes that is
+not proved, read from the proofs' types and their `_given` statements; `Print Assumptions` finds
+each proof closed under the global context. A premise is of one of three
+kinds:
+- **reached**: a fact of every state or step a run reaches. Its proof
+  needs an induction over runs, so it rests on the search;
+- **contract**: the contract should take it, as a part of `well_formed`
+  or a premise of a statement, because without it the statement is false
+  (the finding is named);
+- **lemma**: a fact of one state or one step, provable without a run,
+  and left open.
+
+The counts are the search's checks where the premise is tested, on one
+run of `search/holes.sh`.
+
+| Premise | Taken by | Kind | The search's check |
+|---|---|---|---|
+| `ends_grow` (`fixpoint/Ends.v`) | every `grows_*` proved: `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Tell`, `Decide`, `TellFact`, `Attempt` | lemma | `ends_grow`, 142,957 |
+| `covered_refl` (`fixpoint/Information.v`) | the same `grows_*` | contract: false as stated (`covered_refl-heads.md`); proved as `covered_refl_given` (`fixpoint/lemmas/Covering.v`), whose premise is the next row | `covered_refl`, 65,135 |
+| `keeps_no_conflict` (`fixpoint/lemmas/Covering.v`): no group keeps a conflict | `covered_refl_given` | contract: `covered_refl` takes `mode_of s = Running`, and `well_formed` that a running state keeps no conflict | `keeps_no_conflict`, 65,135 |
+| `wf_clash_free` (`fixpoint/Information.v`) | the same `grows_*` | lemma | `wf_clash_free`, 65,135 |
+| `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in, its proof on the re-prove list of `README.md` | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
+| `chain_unfailed` (`fixpoint/lemmas/Reads.v`): nothing on the less's chain of the task's group has failed in the more | `rises_given` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | contract: `rises` takes it in place of `failed_at (state_of J) (group_of t) = false` (`rises_at_least-reads.md`) | `chain_unfailed`, 127,459 |
+| `mode_of s1 = mode_of s2` | `meeting_reads_groups_given` (`fixpoint/Meeting.v`) | contract: a premise of `meeting_reads_groups` (`meeting_reads_groups-tell.md`) | none needed: it is no fact of a state, and its one use, `meeting_alike` through `same_but_tasks`, proves it |
+| `beside_keeps_reads` (`necessary/BarrierStays.v`) | `barrier_stays_given` | reached | `beside_keeps_reads`, 584: every step beside a barrier's decision whose state has no fault and holds the barrier unfailed, running and explaining |
+| `decision_reads_kept` (`necessary/BarrierStays.v`) | `barrier_stays_given` | lemma: the locality of a barrier's decision (`necessary/DecisionReads.v` proves what every verb meets of it); its proof would rest on three facts of reached states, each checked on 30,084 states, running and explaining: `no task in Root`, `no other block's group inside a frame`, `a block that has left holds no group` | `decision_reads_kept`, 17,058: each barrier's decision against every state its program reaches, running and explaining, that keeps what it read |
+| `reached_structured` (`necessary/TakesTell.v`): no two groups share a name, every parent is a group, every chain ends at Root, Root is a group and its own parent, every task is in a group | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `reached_structured`, 25,841 |
+| `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 173,552 |
+| `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_given` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
+| `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
+| `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
+
+A statement with no proof yet adds the premises of its proof when it
+lands: `sound_ret`, `grows_ret` and `grows_head_of` (the re-prove list of
+`README.md`); `alike_steps_alike`; `one_head_parts_one`, stated with its
+premises as `one_head_parts_one_given` (`necessary/Classes.v`);
+`frame_untouched`; `explains_every_refusal` and `explains_only_refusals`.
+
 ## Layer 1, propagation
 
 **The set.** Every one-step statement of `fixpoint/` and `EngineLayer1.v`
-with no proof at the tag:
-- reads: `sound_ask`, `grows_ask`, `sound_make_hole`, `grows_make_hole`,
-  `sound_make_decided`, `grows_make_decided`, `sound_post`, `grows_post`,
-  `sound_require`, `sound_at_least`, `rises_at_least`,
-  `sound_final_value`, `rises_final_value`, `sound_bound`,
-  `rises_bound`, and `ends_read_groups` (`fixpoint/Ends.v`), which the
-  `sound_*` of every verb rest on;
-- tell: `sound_tell`, `grows_tell`, `rises_tell`, `sound_ret`,
-  `grows_ret`, `meeting_grows`, `meeting_joins`,
-  `meeting_reads_groups`;
-- heads: `sound_head_of`, `grows_head_of`, `rises_head_of`,
-  `sound_decide`, `grows_decide`, `rises_decide`, `sound_tell_fact`,
-  `grows_tell_fact`, `rises_tell_fact`, `sound_attempt`,
-  `grows_attempt`, `covered_refl`;
-- barrier: `frozen_stays` (`EngineLayer1.v`).
+with no proof at the tag `engine-model-contract-6`: the rows of the
+tracks reads, tell and heads, and `frozen_stays`, below ("The set and
+its checks").
 
 The lemmas the `sound_*` proofs stood on, which revision 6 broke, are in
 the README ("What revision 6 left to re-prove").
@@ -92,42 +177,31 @@ state the search reaches, which is where its engine findings came from.
   absence, so no step beside it may undo it. Its failure changes
   `stable_in`, the rule for when an absence may be read. It is proved
   (`barrier_stays_given`, `necessary/BarrierStays.v`) from two lemmas
-  over what the decision reads (`reads_kept`), which rest on the search:
-  - `beside_keeps_reads`: a step beside a ready barrier keeps what its
-    decision reads. It holds on 584 checks, every step beside a barrier's
-    decision whose state has no fault and holds the barrier unfailed,
-    running and explaining.
-  - `decision_reads_kept`: a ready barrier on a state that keeps what its
-    decision read decides alike inside it. It holds on 17,058 checks:
-    each barrier's decision against every state its program reaches,
-    running and explaining, that keeps what it read. Whether a task can
-    step reads its view alone (`step_reads_its_view`,
-    `necessary/DecisionReads.v`) is the part of it every verb meets.
-  - Their proofs would need three invariants of the states a run
-    reaches, which `well_formed` does not hold: no task runs in Root, no
-    group of another block lies inside a group's frame, and a block that
-    has left holds no group. Each holds on 30,284 states, running and
-    explaining.
-
-  The programs that reach these: X1, X6, X10 and X12, a barrier deciding
-  while another block tells and leaves; B1, three blocks each with a
-  barrier; B2, a barrier beside a read of another block's fact that
-  waits until that block leaves; B3, a trial open in a block's frame
-  while another block's barrier decides; B4, a cycle refused at another
-  block's step's end; B5, a read of another block's fact that met a
-  conflict. `barrier_stays` itself holds on 515 checks still ready and
-  3,862 deciding alike running, 69 and 202 explaining (the second with
-  a group's own steps). Each of the new checks fails when broken on
-  purpose (`BREAK`, `search/README.md`).
+  over what the decision reads (`reads_kept`), `beside_keeps_reads` and
+  `decision_reads_kept`, which rest on the search ("What the set rests
+  on", above). It holds itself on 515 checks still ready and 3,797
+  deciding alike, running, and 69 and 202 explaining (the second with a
+  group's own steps). The programs that reach a barrier beside other
+  blocks' work: X1, X6, X10 and X12, a barrier deciding while another
+  block tells and leaves; B1, three blocks each with a barrier; B2, a
+  barrier beside a read of another block's fact that waits until that
+  block leaves; B3, a trial open in a block's frame while another
+  block's barrier decides; B4, a cycle refused at another block's step's
+  end; B5, a read of another block's fact that met a conflict. Each check
+  of the two lemmas and of the three facts under the second fails when
+  broken on purpose (`BREAK`, `search/README.md`).
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
   stays so until a target it waits on changes. This is the Rust's index
   of readers. The model tries every task at every step, so no other
   proof relies on it. A failure changes what the index keeps. It holds
   on 19,212 checks.
-- `alike_steps_alike` (EngineStatements.v). No step reads a list's order.
-  The search merges states by `alike`, so its evidence rests on this
-  statement too. A failure changes a step, as TH1 did. It holds on
-  23,420 checks, every list reversed.
+- `alike_steps_alike` (EngineStatements.v). What `alike` takes as one,
+  every step treats as one: a step of one state is matched by a run of
+  the other, running. The search merges states by `alike`, so its
+  evidence rests on this statement too. A failure changes a step, as TH1
+  and A7 did. Every list reversed, it holds on every state; on pairs of
+  reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`).
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart
@@ -177,7 +251,25 @@ on 2,688 checks.
   (`blocks_give_their_try`): a block that catches its try's refusal
   answers in the run while the explanation keeps the try's conflict. A
   failure changes which conflicts the explanation keeps (`explained`).
-  It holds on 107 checks.
+
+Both are proved (`explains_every_refusal_given`,
+`explains_only_refusals_given`, `necessary/Explanation.v`) from three
+premises over whole runs, in the table of what the set rests on, above.
+
+`explaining_keeps_a_root` is of the explaining run alone, and that run
+takes one step at a time (`explaining_steps_one`). Its proof is an
+induction over that run, and each step must keep two things:
+- every conflict kept, carried by `cleared`, `keep`, `ended` and
+  `leave` to the group around or to `conflicts`. `kept` reads a group by
+  `find_group`, and the group around must exist, so this needs on every
+  explaining state what `reached_structured` says, itself a premise
+  resting on the search;
+- that no source names a conflict (`AfterConflict`) before one is kept,
+  through every task, waiter, layer and saved frame. That is a
+  case of every step function, `equate`'s mutual fixpoint among them.
+
+What is proved there is that a conflict kept that rests on no other is a
+root (`roots_of_rooted`).
 **What the search covers.** Every named program, run explaining, on its
 one end; P2 to P6 and EX1 tell and read from places of their own.
 

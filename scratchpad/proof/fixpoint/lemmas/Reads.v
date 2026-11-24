@@ -35,7 +35,7 @@
      premise the statement is false (`rises_at_least_fails`,
      ReadsCounterexamples.v). *)
 From Stdlib Require Import List Bool PeanoNat.
-From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations fixpoint.lemmas.KeepsNone.
 From Proof Require fixpoint.lemmas.Chains fixpoint.lemmas.Covering fixpoint.lemmas.Classes.
 Import ListNotations.
 
@@ -71,14 +71,14 @@ Proof.
 Qed.
 
 (* What a state held but the task replaced, a state that replaces it
-   covers: the state covers each of its items (`covered_refl`), and the
+   covers: the state covers each of its items (`covered_running`), and the
    state the step leaves holds them but the task. *)
-Lemma covered_replace s i t ts j : laws L -> wf L s -> covered_refl L -> wf_clash_free L ->
+Lemma covered_replace s i t ts j : laws L -> wf L s -> mode_of s = Running -> wf_clash_free L ->
   nth_error (tasks s) i = Some t -> In j (items_of s) -> j <> ITask t -> covered L (replace s i ts) j.
 Proof.
-  intros Hl Hwf Hrefl Hcf Ht Hj Hne.
+  intros Hl Hwf Hm Hcf Ht Hj Hne.
   destruct j as [| u | | | | | | | | | | | | | | |];
-    try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+    try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
   right. apply holds_task_in.
   pose proof (items_replace s i t ts (ITask u) Ht Hj Hne) as Hu.
   unfold items_of in Hu. apply in_app_or in Hu as [Hu|Hu]; [apply in_flat_map in Hu as (h & _ & Hh); exfalso;
@@ -93,9 +93,9 @@ Qed.
    where the end of a step keeps what is covered (`ends_grow`). *)
 Lemma grows_of_replace (P : prog -> Prop) :
   (forall s i t s', P (program t) -> step_task L s i t = Some s' -> exists ts, s' = replace s i ts) ->
-  ends_grow L -> covered_refl L -> wf_clash_free L -> grows L P.
+  ends_grow L -> wf_clash_free L -> grows L P.
 Proof.
-  intros Hrep Hends Hrefl Hcf s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  intros Hrep Hends Hcf s i t s' Hl Hm Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hrep _ _ _ _ Hp Hs) as (ts & ->).
   apply Hends; [assumption | exact (wf_names_apart L s Hwf) |]. now apply (covered_replace s i t).
 Qed.
@@ -508,22 +508,28 @@ Qed.
 Lemma make_hole_alike : steps_alike (fun p => exists w k, p = MakeHole w k).
 Proof.
   intros s i t s' A Hm Ht (w & k & Hp) HA TA Hs. open_step HA Hs Hp. injection Hs as <-.
-  unfold made_in. edestruct (edited_alike s A i t) as (H & T1 & T2); [exact HA|exact TA|].
-  eexists; eexists; split; [reflexivity|]. split; [exact H|]. split; [exact T1|exact T2].
+  unfold made_by, made_in. destruct (stack t) as [|[| | |? ? ? ?| |] ?];
+    first [ edestruct (edited_alike s A i t) as (H & T1 & T2); [exact HA|exact TA|];
+            eexists; eexists; split; [reflexivity|]; split; [exact H|]; split; [exact T1|exact T2]
+          | eexists; eexists; split; [reflexivity|]; split; [now apply replace_alike|];
+            split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)] ].
 Qed.
 
 Lemma make_decided_alike : steps_alike (fun p => exists w k, p = MakeDecided w k).
 Proof.
   intros s i t s' A Hm Ht (w & k & Hp) HA TA Hs. open_step HA Hs Hp. injection Hs as <-.
-  unfold made_in. edestruct (edited_alike s A i t) as (H & T1 & T2); [exact HA|exact TA|].
-  eexists; eexists; split; [reflexivity|]. split; [exact H|]. split; [exact T1|exact T2].
+  unfold made_by, made_in. destruct (stack t) as [|[| | |? ? ? ?| |] ?];
+    first [ edestruct (edited_alike s A i t) as (H & T1 & T2); [exact HA|exact TA|];
+            eexists; eexists; split; [reflexivity|]; split; [exact H|]; split; [exact T1|exact T2]
+          | eexists; eexists; split; [reflexivity|]; split; [now apply replace_alike|];
+            split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)] ].
 Qed.
 
 Lemma post_alike : steps_alike (fun p => exists a k, p = Post a k).
 Proof.
   intros s i t s' A Hm Ht (a & k & Hp) HA TA Hs. open_step HA Hs Hp.
-  rewrite (posted_around_groups A s _ _ (proj1 (same_sym _ _ HA))).
-  destruct (posted_around s (group_of t) (Performed a)).
+  rewrite (posted_here_groups A s _ _ (proj1 (same_sym _ _ HA))).
+  destruct (posted_here s (group_of t) (Performed a)).
   - injection Hs as <-. eexists; eexists; split; [reflexivity|]. split; [now apply replace_alike|].
     split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)].
   - unfold posting in *. destruct (Nat.eqb (stage L a) 0); injection Hs as <-.
@@ -622,23 +628,29 @@ Lemma make_hole_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exi
   step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
 Proof.
   intros Hwf Ht (w & k & Hp) Hs. step_open Hs Hp. injection Hs as <-.
-  destruct (made_in_keeps s (group_of t) (Described (works_for t) (Opened w)) (wf_names_apart L s Hwf)) as [Hn Hk].
-  split; [exact Hn|]. intros j Hj Hne. apply (items_replace _ _ t); [unfold made_in; now rewrite tasks_edit_group|now apply Hk|exact Hne].
+  pose proof (wf_names_apart L s Hwf) as Hn0.
+  destruct (made_in_keeps s (group_of t) (Described (works_for t) (Opened w)) Hn0) as [Hn Hk].
+  unfold made_by. destruct (stack t) as [|[| | |? ? ? ?| |] ?];
+    first [ split; [exact Hn|]; intros j Hj Hne; apply (items_replace _ _ t); [unfold made_in; now rewrite tasks_edit_group|now apply Hk|exact Hne]
+          | split; [exact Hn0|]; intros j Hj Hne; now apply (items_replace _ _ t) ].
 Qed.
 
 Lemma make_decided_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists w k, program t = MakeDecided w k) ->
   step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
 Proof.
   intros Hwf Ht (w & k & Hp) Hs. step_open Hs Hp. injection Hs as <-.
-  destruct (made_in_keeps s (group_of t) (decided_hole (DecidedHole (works_for t) w)) (wf_names_apart L s Hwf)) as [Hn Hk].
-  split; [exact Hn|]. intros j Hj Hne. apply (items_replace _ _ t); [unfold made_in; now rewrite tasks_edit_group|now apply Hk|exact Hne].
+  pose proof (wf_names_apart L s Hwf) as Hn0.
+  destruct (made_in_keeps s (group_of t) (decided_hole (DecidedHole (works_for t) w)) Hn0) as [Hn Hk].
+  unfold made_by. destruct (stack t) as [|[| | |? ? ? ?| |] ?];
+    first [ split; [exact Hn|]; intros j Hj Hne; apply (items_replace _ _ t); [unfold made_in; now rewrite tasks_edit_group|now apply Hk|exact Hne]
+          | split; [exact Hn0|]; intros j Hj Hne; now apply (items_replace _ _ t) ].
 Qed.
 
 Lemma post_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists a k, program t = Post a k) ->
   step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
 Proof.
   intros Hwf Ht (a & k & Hp) Hs. step_open Hs Hp. pose proof (wf_names_apart L s Hwf) as Hn0.
-  destruct (posted_around s (group_of t) (Performed a)).
+  destruct (posted_here s (group_of t) (Performed a)).
   { injection Hs as <-. split; [exact Hn0|]. intros j Hj Hne. now apply (items_replace _ _ t). }
   destruct (posting_keeps s (group_of t) (Performed a) Hn0) as [Hn Hk].
   assert (Ht' : nth_error (tasks (posting s (group_of t) (Performed a))) i = Some t) by (unfold posting; now rewrite tasks_edit_group).
@@ -727,11 +739,12 @@ Proof.
   apply existsb_exists. exists z. split; [|exact E]. now apply (proj1 (proj2 (proj2 (H y Hy)))).
 Qed.
 
-Lemma posted_around_view a : posted_around s g a = true -> posted_around s' g a = true.
+Lemma posted_here_view a : posted_here s g a = true -> posted_here s' g a = true.
 Proof.
-  destruct V as (C & H). unfold posted_around. rewrite C. intros E. apply existsb_exists in E as (y & Hy & E).
-  apply existsb_exists. exists y. split; [exact Hy|]. apply existsb_exists in E as (z & Hz & E).
-  apply existsb_exists. exists z. split; [|exact E]. now apply (proj2 (proj2 (proj2 (H y Hy)))).
+  destruct V as (C & H).
+  assert (I : incl (posted_of s g) (posted_of s' g)) by (apply (proj2 (proj2 (proj2 (H g (chain_has s g)))))).
+  unfold posted_here. intros Hp. apply existsb_exists in Hp as (z & Hz & Ez).
+  apply existsb_exists. exists z. split; [now apply I|exact Ez].
 Qed.
 End Kept.
 
@@ -771,12 +784,12 @@ Proof.
   destruct j; try (exfalso; eapply Hnt; reflexivity); try (right; exact I);
     try (right; apply K; [exact Hj|exact Hnt]);
     (destruct (Vg _ eq_refl ltac:(discriminate) ltac:(discriminate)) as [C|W]; [exact C|right]);
-    cbn -[held decision_of same_class made_around posted_around items_of decided_side] in Hc |- *.
+    cbn -[held decision_of same_class made_around posted_here items_of decided_side] in Hc |- *.
   - destruct Hc as (w & Hw & J). exists w. now rewrite (held_view _ _ _ W).
   - destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|];
       first [rewrite (decision_view _ _ _ W); exact Hc | rewrite (same_class_view _ _ _ W); exact Hc].
   - exact (made_around_view _ _ _ W _ Hc).
-  - destruct a; [exact (posted_around_view _ _ _ W _ Hc)|exact I].
+  - destruct a; [exact (posted_here_view _ _ _ W _ Hc)|exact I].
 Qed.
 End Views.
 
@@ -920,14 +933,14 @@ Definition keeps_views (s s' : state) (t : task) : Prop :=
 
 Lemma grows_of_views (P : prog -> Prop) :
   (forall s i t s', wf L s -> nth_error (tasks s) i = Some t -> P (program t) -> step_task L s i t = Some s' -> keeps_views s s' t) ->
-  ends_grow L -> covered_refl L -> wf_clash_free L -> grows L P.
+  ends_grow L -> wf_clash_free L -> grows L P.
 Proof.
-  intros Hk Hends Hrefl Hcf s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  intros Hk Hends Hcf s i t s' Hl Hm Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hk s i t s' Hwf Ht Hp Hs) as (Hn & K & F & V). apply Hends; [exact Hl|exact Hn|].
   destruct j as [| u | | | | | | | | | | | | | | |];
     try (apply (covered_kept L s s'); [exact F|exact V| |exact Hj|intros ? E; discriminate E|];
          [intros i' Hi' Hnt; apply K; [exact Hi'|intros E; eapply Hnt; exact E]
-         |apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]]).
+         |apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]]).
   right. apply holds_task_in, task_item_back, K; assumption.
 Qed.
 
@@ -1029,14 +1042,16 @@ Lemma make_hole_keeps s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (ex
   step_task L s i t = Some s' -> keeps_views s s' t.
 Proof.
   intros Hwf Ht Hp Hs. destruct (make_hole_kept L s i t s' Hwf Ht Hp Hs) as [Hn Hk]. split; [exact Hn|split; [exact Hk|]].
-  destruct Hp as (w & k & Hp). opened Hs Hp. injection Hs as <-. by_edit Hwf.
+  destruct Hp as (w & k & Hp). opened Hs Hp. injection Hs as <-.
+  unfold made_by. destruct (stack t) as [|[| | |? ? ? ?| |] ?]; first [by_edit Hwf | by_same Hwf].
 Qed.
 
 Lemma make_decided_keeps s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists w k, program t = MakeDecided w k) ->
   step_task L s i t = Some s' -> keeps_views s s' t.
 Proof.
   intros Hwf Ht Hp Hs. destruct (make_decided_kept L s i t s' Hwf Ht Hp Hs) as [Hn Hk]. split; [exact Hn|split; [exact Hk|]].
-  destruct Hp as (w & k & Hp). opened Hs Hp. injection Hs as <-. by_edit Hwf.
+  destruct Hp as (w & k & Hp). opened Hs Hp. injection Hs as <-.
+  unfold made_by. destruct (stack t) as [|[| | |? ? ? ?| |] ?]; first [by_edit Hwf | by_same Hwf].
 Qed.
 
 Lemma post_keeps s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists a k, program t = Post a k) ->
@@ -1044,7 +1059,7 @@ Lemma post_keeps s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists 
 Proof.
   intros Hwf Ht Hp Hs. destruct (post_kept L s i t s' Hwf Ht Hp Hs) as [Hn Hk]. split; [exact Hn|split; [exact Hk|]].
   destruct Hp as (a & k & Hp). opened Hs Hp.
-  destruct (posted_around s (group_of t) (Performed a)); [injection Hs as <-; by_same Hwf|].
+  destruct (posted_here s (group_of t) (Performed a)); [injection Hs as <-; by_same Hwf|].
   destruct (Nat.eqb (stage L a) 0); injection Hs as <-; by_edit Hwf.
 Qed.
 

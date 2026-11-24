@@ -282,12 +282,17 @@ Record equality := Equality { one : value; other : value; because : list source;
 (* The run a task belongs to. *)
 Inductive origin := Own (b : block) | Performing (a : action) | Equating (a b : value) (about : option hole).
 
+(* What an equation's run would write, kept in its frame until it
+   accepts: a tell, a hole made, a hole's head read (with the head and
+   its number of parts, which make its imitation). *)
+Inductive kept_write := KeptTell (a b : value) | KeptMade (x : hole) | KeptRead (x : hole) (h : head) (n : nat).
+
 (* What a task returns to. *)
 Inductive frame :=
   | Back (k : result -> prog) (asked : list (question * option value)) (name : list nat)
   | MainOf (g : list nat)
   | RequireOf (q : question) (a : value)
-  | EquationOf (a b : value) (about : option hole) (told : list (value * value))
+  | EquationOf (a b : value) (about : option hole) (kept : list kept_write)
   | ActionOf (a : action)
   | BlockOf (b : block).
 
@@ -755,6 +760,10 @@ Definition made_in (s : state) g (x : hole) :=
 Definition posting (s : state) g (a : act) := edit_group s g (fun h => with_posted h (a :: posted h)).
 Definition posted_around (s : state) g (a : act) : bool :=
   existsb (fun h => existsb (act_eqb a) (posted_of s h)) (chain s g).
+(* [g]'s own layer posted [a]: a group runs what it posts, once; a group
+   inside reads that run through its view, and runs it again only where
+   it posts it itself, in its own view, which holds more. *)
+Definition posted_here (s : state) g (a : act) : bool := existsb (act_eqb a) (posted_of s g).
 Definition add_equation (s : state) g (e : equality) := edit_group s g (fun h => with_equations h (e :: equations h)).
 
 Definition replace (s : state) (i : nat) (ts : list task) := with_tasks s (ts ++ without i (tasks s)).
@@ -932,17 +941,17 @@ Definition oriented (a b : value) : value * value := if value_before L b a then 
 Record teller := Teller { told_from : list source; about : option hole }.
 
 (* The language's equation of [a] and [b], posted in [g] and run as a
-   task, where it is posted neither in [g] nor around. It comes from the
+   task, where [g]'s own layer has not posted it. It comes from the
    two classes it joins, which hold every tell of them: it keeps only
-   what its own run reads. Its run tells
-   nothing until it accepts: the equalities it tells are kept in its frame,
-   and its answer, accepted, tells them at once with [a] and [b]. So a run
-   partway has told nothing a run that has not begun has not, and reads the
-   store as `runs_to` reads it. The Rust keeps them the same way: in the run,
+   what its own run reads. Its run writes nothing until it accepts: what
+   it tells, the holes it makes and the heads it reads are kept in its
+   frame (`kept_write`), and its answer, accepted, writes them at once
+   with [a] = [b]. So a run partway has written nothing a run that has
+   not begun has not, and reads the store as `runs_to` reads it. The Rust keeps them the same way: in the run,
    until it accepts. *)
 Definition equation_task (s : state) g (by_ : teller) (a b : value) : state :=
   let '(x, y) := oriented a b in
-  if value_eqb x y || posted_around s g (Equated x y) then s
+  if value_eqb x y || posted_here s g (Equated x y) then s
   else let s1 := posting s g (Equated x y) in
        with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
                            (Equating x y (about by_)) [] :: tasks s1).
@@ -1063,7 +1072,7 @@ with meet_one (n : nat) (s : state) g (by_ : teller) (a b : value) {struct n} : 
   | 0 => equation_task s g by_ a b
   | S m =>
       let '(x, y) := oriented a b in
-      if value_eqb x y || posted_around s g (Equated x y) then s
+      if value_eqb x y || posted_here s g (Equated x y) then s
       else match taken_apart x y with
            | Some pairs => fold_left (fun s' e => equate m s' g by_ None false (fst e) (snd e)) pairs (posting s g (Equated x y))
            | None => equation_task s g by_ x y
@@ -1361,6 +1370,25 @@ Definition round_kept (h : group) : bool :=
   | _, _ => false
   end.
 
+(* What a read of [x]'s head at [h] with [n] parts writes in [g]: the read
+   kept, for `TwoHeads`, and [x]'s imitation met with its class, entailed,
+   and what joins [x]'s parts to the class. [x] itself is not told, so a
+   decided hole is read as any. The imitation is the class's, not the
+   reader's: it comes from what the class was told. *)
+Definition read_head (s : state) g (from : list source) (x : hole) (h : head) (n : nat) : state :=
+  let s1 := edit_group s g (fun k => with_heads_read k (x :: heads_read k)) in
+  let i0 := imitation x h n in
+  if same_class s g (of_hole L x) i0 then s1 else tell (make_parts s1 g x h n) g from (of_hole L x) i0.
+(* [t] at [i] makes [x] and goes on with [p]: in its group, or kept in its
+   frame where it is an equation's run. *)
+Definition made_by (s : state) (i : nat) (t : task) (x : hole) (p : prog) : state :=
+  match stack t with
+  | EquationOf a b about kept :: rest =>
+      replace s i [Task p (EquationOf a b about (kept ++ [KeptMade x]) :: rest) (asked t) (group_of t) (advance (name t))
+                        (works_for t) (origin_of t) (depends t)]
+  | _ => replace (made_in s (group_of t) x) i [goes_on t p]
+  end.
+
 (* A task returns [r] to its top frame. *)
 Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
   match stack t with
@@ -1379,10 +1407,15 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
   | RequireOf q a :: _ =>
       if agrees q a r then replace s i []
       else met_conflict (replace s i []) (group_of t) (Conflict (Unmet q a) (sources_of s t)) None
-  | EquationOf a b about told :: _ =>
+  | EquationOf a b about kept :: _ =>
+      let g := group_of t in
       match r, about with
-      | Ok _, _ => fold_left (fun s' e => equated s' (group_of t) (Teller (sources_of s t) about) None false (fst e) (snd e))
-                             told (tell (replace s i []) (group_of t) (sources_of s t) a b)
+      | Ok _, _ => fold_left (fun s' e => match e with
+                                         | KeptTell x y => equated s' g (Teller (sources_of s t) about) None false x y
+                                         | KeptMade x => made_in s' g x
+                                         | KeptRead x h n => read_head s' g (sources_of s t) x h n
+                                         end)
+                             kept (tell (replace s i []) g (sources_of s t) a b)
       | _, Some x => with_fault (replace s i []) (OneHoleTwoUnknowns x)
       | _, None => met_conflict (replace s i []) (group_of t) (Conflict Unequal (sources_of s t)) (Some (OfValue a))
       end
@@ -1507,31 +1540,25 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ =>
       match read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None => None end
   | HeadOf x _ =>
-      (* x's imitation meets the value of its class at that head: entailed,
-         and what joins x's parts to the class; x itself is not told, so a
-         decided hole is read as any *)
-      match read s t with
-      | Some (p, from) =>
-          let s1 := edit_group (replace s i [reading s t p from]) g (fun k => with_heads_read k (x :: heads_read k)) in
-          match class_head s g x with
-          | Some (h, n) =>
-              let i0 := imitation x h n in
-              if same_class s g (of_hole L x) i0 then Some s1
-              (* the imitation is the class's, not the reader's *)
-              else Some (tell (make_parts s1 g x h n) g (kept_sources s from) (of_hole L x) i0)
-          | None => Some s1
+      match read s t, class_head s g x with
+      | Some (p, from), Some (h, n) =>
+          match stack t with
+          | EquationOf a b about kept :: rest =>
+              Some (replace s i [Task p (EquationOf a b about (kept ++ [KeptRead x h n]) :: rest) (asked t) g (advance (name t))
+                                      (works_for t) (origin_of t) (kept_sources s from ++ depends t)])
+          | _ => Some (read_head (replace s i [reading s t p from]) g (kept_sources s from) x h n)
           end
-      | None => None
+      | _, _ => None
       end
   | MakeHole w k =>
-      let x := Described (works_for t) (Opened w) in Some (replace (made_in s g x) i [goes_on t (k x)])
+      let x := Described (works_for t) (Opened w) in Some (made_by s i t x (k x))
   | MakeDecided w k =>
-      let x := DecidedHole (works_for t) w in Some (replace (made_in s g (decided_hole x)) i [goes_on t (k x)])
+      let x := DecidedHole (works_for t) w in Some (made_by s i t (decided_hole x) (k x))
   | Tell x v k =>
       match stack t with
       (* an equation's run keeps what it tells until it accepts *)
-      | EquationOf a b about told :: rest =>
-          Some (replace s i [Task k (EquationOf a b about (told ++ [(of_hole L x, v)]) :: rest) (asked t) g (advance (name t))
+      | EquationOf a b about kept :: rest =>
+          Some (replace s i [Task k (EquationOf a b about (kept ++ [KeptTell (of_hole L x) v]) :: rest) (asked t) g (advance (name t))
                                   (works_for t) (origin_of t) (depends t)])
       | _ =>
       (* a tell that names a hole made nowhere around waits until it is *)
@@ -1564,7 +1591,7 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | Decide x v k =>
       if made_around s g (decided_hole x) then Some (decide (replace s i [goes_on t k]) g (sources_of s t) x v) else None
   | Post a k =>
-      if posted_around s g (Performed a) then Some (replace s i [goes_on t k])
+      if posted_here s g (Performed a) then Some (replace s i [goes_on t k])
       else let s1 := posting s g (Performed a) in
            if Nat.eqb (stage L a) 0
            then Some (replace s1 i [goes_on t k; Task (perform L a) [ActionOf a] [] g (0 :: word_of_action a :: 1 :: g) (works_for t) (Performing a) (depends t)])
@@ -1930,8 +1957,9 @@ Definition fault_now (s : state) : option fault :=
    is held twice; Root is a group and its own parent; no round has failed;
    a layer holds one entry of a fact; a decision names its hole, and the
    decisions of a hole a view holds agree, and so the values of a fact,
-   outside a failed group; and no two holders own a name in common
-   (`names_owned`). *)
+   outside a failed group; no two holders own a name in common
+   (`names_owned`); and a run that is not explaining keeps no conflict
+   (`running_keeps_none`). *)
 Fixpoint distinct_paths (l : list (list nat)) : bool :=
   match l with [] => true | x :: rest => negb (existsb (same_path x) rest) && distinct_paths rest end.
 Fixpoint distinct_choices (l : list chosen) : bool :=
@@ -2006,11 +2034,27 @@ Fixpoint holders_apart (l : list (list (list nat))) : bool :=
                  && holders_apart rest
   end.
 Definition names_owned (s : state) : bool := holders_apart (holders s).
+(* A run that is not explaining keeps no conflict in a group: only the
+   explanation keeps one (`met_conflict`). Nor does what a trial set
+   aside, which a failed trial gives back. *)
+Definition group_keeps_none (h : group) : bool := match met_here h with [] => true | _ :: _ => false end.
+Fixpoint saved_keeps_none (x : saved) : bool :=
+  match x with
+  | Saved _ gs _ _ xs =>
+      forallb group_keeps_none gs &&
+      (fix all (l : list set_aside) : bool := match l with [] => true | Aside _ w :: rest => saved_keeps_none w && all rest end) xs
+  end.
+Definition aside_keeps_none (e : set_aside) : bool := match e with Aside _ w => saved_keeps_none w end.
+Definition running_keeps_none (s : state) : bool :=
+  match mode_of s with
+  | Running => forallb group_keeps_none (groups s) && forallb aside_keeps_none (aside s)
+  | Explaining => true
+  end.
 Definition well_formed (s : state) : bool :=
   groups_apart s && ends_after_main s && opened_fresh s && root_without_cycle s && refuted_failed s &&
   parents_held s && chains_reach_root s && tasks_in_groups s && tasks_apart s && waiters_apart s && choices_apart s &&
   root_held s && rounds_standing s && facts_apart s && decisions_name_holes s && decisions_agree s && views_bounded s &&
-  names_owned s.
+  names_owned s && running_keeps_none s.
 
 (* ------------------------------------------------------------ the step *)
 

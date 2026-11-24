@@ -186,7 +186,7 @@ how soundness, completeness and the frontier give the end.
 | Statement | File | Rests on | Hard |
 |---|---|---|---|
 | `sound_<verb>`: what a step reads is the state's items (`local`) | each verb's file | `ends_read_groups`; through `equate`, `meeting_reads_groups` | easy for the reads, `MakeHole`, `MakeDecided`, `Require`, `Post`; moderate for `Tell`, `HeadOf`, `Decide`, `Ret` (an equation's acceptance tells), `Ask` (a round), `Attempt` |
-| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `covered_refl`, `wf_clash_free`; `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
+| `grows_<verb>`: a step keeps what the state held (`grows`) | each verb's file | `ends_grow`, `wf_clash_free`; that a well-formed running state covers what it holds (`covered_running`, fixpoint/lemmas/KeepsNone.v: `covered_refl_given` where a run that is not explaining keeps no conflict, which `well_formed` holds and every step keeps, `steps_keep_none`); `meeting_grows`; the joins' laws for `TellFact` | easy to moderate: an item of the state is covered (`covered_refl`), the step keeps what is covered, and so does its end |
 | `rises_<verb>`: a step enabled on some information is enabled on more (`rises`) | each verb's file | `reads_are_thresholds` (proved); a conflict, a cycle and a refused equation stay as information grows (the joins' laws, `equation_law`) | easy for the reads; moderate for `Tell`, `TellFact`, `Ret` |
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state; for `meeting_reads_groups`, one mode (`meeting_reads_groups_given`) | **proved** (fixpoint/lemmas/Equate.v: the meeting only grows each group, and adds no decision but the one it tells); without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, `meeting_reads_groups_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
@@ -282,14 +282,26 @@ a statement `name` is proved as `Theorem name_holds … : name … .`; the
 proof of `local_of_verbs`-style assemblies, which are no statement of
 their own, keeps its name.
 
-**What revision 6 left to re-prove.** Revision 6 changed `equate`
-(a class that met a conflict takes in what is told of it), `met_conflict`
-(a conflict is kept in the block's work), `cleared` (it reads those
-conflicts through the store), `read` (it names what it read), `decision_of`
-and `fault_now`. The proofs that followed the old steps were removed, not
-admitted; each track re-proves those of its row of `TRACKS.md`:
+**What revisions 6 and 7 left to re-prove.** They changed `equate` (a
+class that met a conflict takes in what is told of it), `met_conflict`
+(a conflict is kept in the block's work, resting on those met before),
+`cleared`, `read` (it names what it read), `decision_of`, `fault_now`,
+`steps` (the explanation takes one order), `make_parts`, the posts (a
+group runs what its own layer posts) and an equation's run (it keeps
+what it would write in its frame until it accepts). The proofs that
+followed the old steps were removed, not admitted; each track re-proves
+those of its row of `TRACKS.md`:
+- tell: `sound_ret_holds` (fixpoint/Ret.v), over `ret_within` and
+  `back_to_within`, which need the meeting of an accepted equation's
+  kept holes and head reads (`read_head`, `make_parts`); and
+  `grows_ret_given_holds` (Ret.v), which needs their growth too
+  (`grown_covers` is kept for it);
+- heads: `grows_head_of_holds` (fixpoint/HeadOf.v), over `head_of_grows`
+  (fixpoint/lemmas/Heads.v), whose step now branches on whether the read
+  is an equation's run;
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
-  `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
+  `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
+  `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
 Lemmas left with no user are kept for that work: `some_eq` and
 `split_on` (fixpoint/lemmas/Assembly.v).
 
