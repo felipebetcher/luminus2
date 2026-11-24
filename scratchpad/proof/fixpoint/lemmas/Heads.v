@@ -821,13 +821,6 @@ Proof.
   - destruct (fact_eqb f' k); [reflexivity|exact IH].
 Qed.
 
-Lemma join_above f a b u : laws L -> join L f a b = Some u -> le L f a u /\ le L f b u.
-Proof.
-  intros [(_ & _ & _ & _ & Hi & Hc & Ha & _) _] J. unfold le. split.
-  - pose proof (Ha f a a b) as E. rewrite Hi, J in E. now rewrite E.
-  - pose proof (Ha f a b b) as E. rewrite J, Hi, J in E. now rewrite Hc, E.
-Qed.
-
 Lemma explained_running s g : mode_of s = Running -> explained s g = false.
 Proof. intros M. unfold explained. now rewrite M. Qed.
 
@@ -914,7 +907,7 @@ Proof.
   destruct (assoc fact_eqb (layer_facts r g) f) as [o|] eqn:A.
   - destruct (join L f (holds o) (holds v)) as [x|] eqn:J; [|exact H].
     apply on_way_told; [|exact H]. intros o' A'. rewrite A in A'. injection A' as <-. cbn.
-    exact (proj1 (join_above f _ _ _ Hl J)).
+    exact (proj1 (join_above L f _ _ _ Hl J)).
   - apply on_way_told; [|exact H]. intros o' A'. rewrite A in A'. discriminate.
 Qed.
 End Entries.
