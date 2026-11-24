@@ -656,6 +656,16 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "C1L. the same, the default telling List(Nat): the frame's reader, moved into the trial, takes ?a apart there: List",
   [ (10, fixed (giving 1 [ 50 ] (fun hs -> head (List.hd hs) ret)));
     (50, default (fun a _ _ -> a) (lst nat))], Answers list_;
+  "FU1. block 0 makes ?h and posts choice 51; a frame posts choice 50, whose trial waits on ?h's head; the block then opens 51 around the frame, which moves under it whole: 0",
+  [ (10, fixed (giving 1 [ 51 ] (fun hs -> attempt (check 50 hs (retn 0)) ret (fun _ -> retn 1))));
+    (50, fun args -> check 60 args (retn 0));
+    (51, fixed (retn 0));
+    (60, on (fun a _ _ -> head a ret))], Answers 0;
+  "FU2. a try makes ?a, ?x, ?h; a frame inside posts 60 and opens a frame that tells ?a = List(?x) and posts choice 50, whose trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?a = List(Nat) in the outer frame",
+  [ (10, fixed (try_ (giving 3 [] (fun hs -> let a = List.nth hs 0 and x = List.nth hs 1 in
+       attempt (check 60 hs (attempt (tell a (lst x) (check 50 hs (retn 0))) ret (fun _ -> retn 1))) ret (fun _ -> retn 2)))));
+    (50, on (fun _ _ h -> head h ret));
+    (60, on (fun a _ _ -> whole_value 8 (fun _ -> tell a (lst nat) (retn 0))))], Answers 2;
   "C1n. a default that tells with no attempt of its own: the engine's trial gives it up where it does not fit, Nat beside",
   [ (10, fixed (giving 1 [ 20; 50 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a nat)); (50, eq (fun a _ _ -> tell a bool))], Answers 3;
@@ -1406,7 +1416,7 @@ let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match
    trial is open. *)
 let frame_untouched = tally "frame_untouched"
 let frame_outside s c n =
-  (List.sort compare (List.map (fun h -> ms h) (List.filter (fun h -> within s h.gid c && not (within s h.gid n)) s.groups)),
+  (List.sort compare (List.map (fun h -> ms { h with up = [] }) (List.filter (fun h -> within s h.gid c && not (within s h.gid n)) s.groups)),
    List.sort compare (List.map task_key (List.filter (fun t -> within s t.group_of c && not (within s t.group_of n)) s.tasks)),
    List.sort compare (List.filter (fun (c', _) -> within s c' c && not (within s c' n)) s.choices))
 let is_trial s n = match find_group s n with Some h -> (match h.kind_of_group with Trial _ -> true | _ -> false) | None -> false

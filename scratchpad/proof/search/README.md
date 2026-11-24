@@ -189,7 +189,9 @@ in common.
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
 state is well formed: 65,782 states, and 46,782 pairs of steps checked to
-meet again. Every statement of the set holds on everything it runs on.
+meet again. Every statement of the set holds on everything it runs on
+but `frame_untouched` and `alike_steps_alike`, which FU2 breaks
+(`../fixpoint/findings/frame_untouched-explanation.md`).
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
 (`../fixpoint/findings/alike_steps_alike-kept-marks.md`); on E2 the run

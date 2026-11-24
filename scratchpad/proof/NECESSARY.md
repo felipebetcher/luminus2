@@ -228,8 +228,10 @@ reversing does not reach.
 
 **The set.** `frame_untouched` (`necessary/Trials.v`). Nothing of a
 trial's frame outside it moves while it is open. A failure changes the
-engine: the frame would have to be stopped or copied otherwise. It holds
-on 2,688 checks.
+engine: the frame would have to be stopped or copied otherwise. A group
+of the frame is read by what it holds, not by the group around it (FU1).
+FU2 breaks it: a barrier around the open trial decides, and what it wakes
+writes into the frame (`fixpoint/findings/frame_untouched-explanation.md`).
 
 **Left out.**
 - `trial_given_back_or_kept`: given `frame_untouched`, it is the restore
