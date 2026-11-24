@@ -52,7 +52,7 @@ program that passes it alone is reported stopped, with no line. The cost
 of a process is the kernel's count of the instructions it ran and the
 most bytes it held at once on the heap, as the program asked for them,
 which the net counts and writes (`measure/mod.rs`). Two runs of the same
-sources agree within 0.01% in instructions and within a few kilobytes in
+sources agree within 0.2% in instructions and within a few kilobytes in
 the heap, whatever else the machine runs and from whichever worktree.
 The kernel's peak footprint is not the measure: it also counts what the
 system's allocator keeps of freed memory, which follows the machine's
@@ -584,8 +584,8 @@ def compare(base, tip, partial):
 def compare_costs(base, tip):
     """The cost of each process both runs ran alike: its instructions and
     its heap at the base and at the tip, where either moved by more than
-    1%, and the total of them all. Two runs of one commit differ by about
-    0.01% in instructions and a few kilobytes in heap. A heap one run
+    1%, and the total of them all. Two runs of one commit differ by up to
+    0.2% in instructions and a few kilobytes in heap. A heap one run
     has not (`run`) is not compared. A run of a part with `--definition`
     keeps no cost: its processes ran other blocks than the base's."""
     common = sorted(set(base) & set(tip))
