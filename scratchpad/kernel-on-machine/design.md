@@ -1937,45 +1937,51 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
 
 12. **One retry for each hole filled.** Built.
     - The rule for `Unify` waits on any of the holes that block it
-      (`any_filled`, Agda's `UnblockOnAny`) and reads the pair again on
-      the store as it is (`as_it_is`); `Unify` keeps no holes known filled.
-      The read takes an `Absence`, which the engine hands only to the
-      function of an action that declares it reads one (`ReadsAbsence`):
-      `Unify`, and `Taught`, the same rule in its trial.
+      (`any_filled`, Agda's `UnblockOnAny`) and reads them again, all at
+      one instant (`as_they_are`, one step of the engine: no other task
+      steps between two of the reads). The read takes an `Absence`, which
+      the engine hands only to the function of an action that declares it
+      reads one (`ReadsAbsence`): `Unify`, and `Taught`, the same rule in
+      its trial.
     - It prunes an argument of a hole met only where the argument holds
       rigidly a variable the inversion lacks; one that fails only for a
       hole it holds, or for the hole solved, makes the pair wait. A
       conflict stands at the hole at the head of the pair as met.
-    - Three things it needed to end alike in every order, each found as
-      a difference of `rational_negation_twice_is_itself` in 20 drawn
-      orders:
-      - each hole at a head of the pair as met is read once in a
-        reading: two reads of one hole in one reading saw two states;
-      - a side as met at a hole already told is solved all the same,
-        where it has a solution, so its value joins those the hole settles
-        from (`Equate`); read through and compared, it joined none;
-      - a hole told another hole of its scope ends its pair: read as it
-        is, it leads to an open hole, and was solved again without end.
-    - *Measure* (5527 definitions, the engine's order and seeds 7 and
-      1013): no difference between orders, none with no verdict, and one
-      at the bound, `asks` (`traits/instance_errors.lus`), which the
-      barrier put there. The five that reached the bound through the
-      per-set waits end.
 
-13. **A value copied out of a hole is the value it is told first.**
-    - `rename` reads a told hole through where its mention cannot be
-      written, and writes the value it reads into another hole's solution:
-      the value told first, where the hole is told two that convert.
-    - *Settled reads do not serve it.* A settled read made in propagation
-      freezes the hole at a barrier, and a pair that tells it after moves
-      it: the engine stops the run (a fact read whole moved). Measured: 185
-      definitions with no verdict and 39 differences between orders.
-    - *What holds now:* with each head read once and a told side solved,
-      the 20 drawn orders of `rational_negation_twice_is_itself` and the
-      whole measure agree. The copy itself can still follow the order where
-      a hole is told two values that convert before the copy is made; a
-      mention that drops the variables its renaming lacks, checked where
-      the hole is read through, would make no copy.
+13. **What a step tells does not read whether a hole is told.** Built.
+    - *The cause it closes.* A step that tells one thing where it reads a
+      hole open and another where it reads it told is not monotone
+      (LVish, POPL 2014, §3.1, Example 5; the search's R2, R4 and R5).
+      The unifier had that shape: knowing less, it solved or wrote a
+      mention; knowing more, it compared or copied the value told first.
+    - *The structure.* Each step is two parts (`unify.rs`, `rename.rs`).
+      What it tells comes from the pair as it stands, every hole flexible:
+      a hole at a head is solved, and a hole met is written as its mention
+      or pruned, told or not; a hole solved that is told meets its value as
+      an equation (`Equate`). The walks that tell are handed no read of a
+      hole. Only where nothing is told of the pair as it stands does the
+      step go on, through the holes it waits on that its reading
+      (`HolesRead`) has told: those read at one instant, and those its own
+      run filled, read as the run told them.
+    - *What it makes unwritable.* Two reads of one hole in one step: a step
+      reads only its `HolesRead`. A told side compared where it would be
+      solved: no tell reads told-ness. A hole the run filled solved again:
+      the run reads it as it told it, and never solves it.
+    - *The trial of what a branch taught* is posted in every order, and
+      compares with a hole told at its barrier, so it is kept with no
+      change or given up.
+    - *Open.* (a) A copy remains where a pair waits on a told hole whose
+      mention cannot be written (a scope that holds a value that is no
+      variable, a `match` on the hole): it reads the value told first
+      (C, a hole read as told). (b) A pair that goes on through a told
+      head while a hole of its spine is open never solves the head once
+      that hole is told, so the head's class can lack one value in one
+      order. (c) Of two flexible holes, a told one is now solved as an
+      open one is; its value then meets the solution at its own scope,
+      where a `match` on a variable a branch refined does not reduce: 93
+      definitions of `levels/basics.lus`' run are counted apart as "an
+      elimination by a `match`" where 33 were, `round_magnitude` among
+      them, and `part_of_valid_is_valid` parts between orders.
 
 #### C. The type holes
 

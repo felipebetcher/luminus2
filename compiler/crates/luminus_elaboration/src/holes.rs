@@ -627,17 +627,17 @@ fn mention<'w, 'b>(
     Some((cell, entry, type_term, in_place))
 }
 
-impl Elaborating<'_> {
-    /// Whether a hole that stands as `stands` does is decided by one rule
+impl Stands {
+    /// Whether a hole that stands as this does is decided by one rule
     /// alone (`scratchpad/kernel-on-machine/design.md`, Holes: a hole only
     /// one rule decides), which unification waits on in place of solving
     /// it: a hole that stands for a node, by its form; the kind of a
     /// function type that writes no mark, by the language's rule
     /// (`FindKind`); and what a binding gives its name, by the rule for the
     /// binding (`Give`).
-    pub(crate) fn decided_by_its_rule(&self, stands: Stands) -> bool {
+    pub(crate) fn decided_by_its_rule(self) -> bool {
         matches!(
-            stands,
+            self,
             Stands::Node { .. }
                 | Stands::Kind {
                     of: KindOf::FunctionType,
@@ -646,7 +646,9 @@ impl Elaborating<'_> {
                 | Stands::Binding { .. }
         )
     }
+}
 
+impl Elaborating<'_> {
     /// What a hole made to stand as `stands` does stands for: a `_` at a
     /// node is no node a form writes, but what the source leaves out there,
     /// which unification and the stages after it find.
