@@ -235,10 +235,34 @@ missing, adds an entry to `fixpoint/FINDINGS.md`, with the
 counterexample proved in a file of `fixpoint/lemmas/`. The contract
 changes only in a revision that takes the entries there grouped by cause.
 
-**Building.** `check.sh` builds every file at the root and under
-`fixpoint/`, in the order their imports give; a new file needs no entry.
-Remove only the build files you made, by name; never run `git clean -X`
-without reading its dry run (`-n`) first.
+**Building.** `sh check.sh` builds what a change reaches and stops at the
+first file that fails: every `.v` at the root and under `fixpoint/` (a new
+file needs no entry) whose `.vo` is missing, or older than its `.v` or
+than the `.vo` of anything it imports, directly or not. After a merge it
+is the one command that makes the compiled files agree with the sources,
+and where nothing changed it takes seconds. Do not run `coqc` by hand on
+a file of a tree you have merged into: its `.vo` then disagrees with the
+rest ("inconsistent assumptions"). Remove only the build files you made,
+by name; never run `git clean -X` without reading its dry run (`-n`)
+first. A push of a commit that changes `scratchpad/proof/` runs
+`check.sh` first (`.githooks/pre-push`) and is refused if it fails, or if
+the tree holds changes that are not in the commit (a file not added is
+built here and missing there).
+
+**Helpers.** A helper is looked up before it is written:
+`sh lemmas.sh word ...` lists each lemma of the model, with its file,
+line, name and statement, narrowed to those that have every word. A
+helper that is general (about lists, paths, numbers and the like) goes in
+`fixpoint/lemmas/General.v`, which imports nothing of the proof, and not
+in the file of a track; the next track then finds it there.
+
+**Editing `.v` files.** Edit with a tool that replaces exact text, or from
+Python with raw strings (`r"""..."""`). In a Python string that is not
+raw, and in a shell heredoc that is not quoted (`<<'EOF'`), a `\` at the
+end of a line joins that line to the next, so a `/\` at a line end loses
+its backslash and its line break. `check.sh` refuses a `/` followed by two
+spaces or more, which is what that leaves where the next line was
+indented; it cannot see the damage where the next line was not.
 
 **Naming.** Rocq refuses a theorem named as the definition it proves, so
 a statement `name` is proved as `Theorem name_holds … : name … .`; the
