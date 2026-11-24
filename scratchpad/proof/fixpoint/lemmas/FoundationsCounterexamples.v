@@ -79,7 +79,7 @@ Proof.
       destruct (_ || _); [exact H|]. cbn; now apply Ed. }
   induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
   - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [|now apply Eq].
-    destruct (existsb _ _); [destruct (mode_of s); [exact H|now apply Ed]|now apply Ed].
+    destruct (existsb _ _); [destruct (mode_of s); [exact H|now apply Ed]|]. apply Eq, Ed, H.
   - intros s g by_ c1 c2 H; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2)); first [now apply Eq | exact H].
   - intros; cbn [meet_one]; now apply Eq.

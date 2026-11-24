@@ -274,7 +274,9 @@ Proof.
     rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm, (layer_equations_groups _ _ _ H).
     destruct (_ && _); [|now apply equation_task_alike].
     destruct (existsb _ _); [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
-    now apply edit_group_alike.
+    (* a meeting cut short: the equation, after the equality added *)
+    unfold add_equation. eapply alike_meeting_trans; [apply edit_group_alike, H|].
+    apply equation_task_alike. exact (proj1 (edit_group_alike s1 s2 g _ H)).
   - intros s1 s2 g by_ c1 c2 H _; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2));
       first [now apply equation_task_alike | now apply alike_meeting_refl].

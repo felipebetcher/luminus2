@@ -419,7 +419,8 @@ Proof.
   - intros s g by0 kept br a b D; left; cbn [equate].
     destruct (_ && _); [|now apply equation_task_grown].
     destruct (existsb _ _); [destruct (mode_of s); [apply grown_refl|now apply add_equation_grown]|].
-    now apply add_equation_grown.
+    eapply grown_trans; [apply (add_equation_grown not_rule s g (Equality a b (told_from (meeting L s g by0 a b)) false) D); reflexivity|].
+    apply equation_task_grown. apply names_apart_edit; [reflexivity|exact D].
   - intros s g by_ c1 c2 D; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2)); first [now apply equation_task_grown|apply grown_refl].
   - intros s g by_ a b D; cbn [meet_one]. now apply equation_task_grown.
