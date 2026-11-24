@@ -184,3 +184,33 @@ An entry gives:
   (fixpoint/lemmas/Foundations.v). A user of `ends_grow` goes from an
   item of a state to its cover by `covered_refl`, so reflexivity is
   stated once.
+
+### `ends_covered` (fixpoint/Information.v): a round failed, the attempt around it not
+
+- Counterexample: `ends_covered_fails` (fixpoint/lemmas/FoundationsCounterexamples.v),
+  for every language that keeps its laws, through
+  `ends_covered_fails_where_a_round_failed`. The state at rest: Root, an
+  attempt in it, a round in the attempt whose layer holds `x = h(x)`; the
+  round has failed, the attempt has not. It is well formed, at rest and
+  free of faults. The information: the same groups, the round not failed.
+  The state covers every item of it (the round's by its failure), and
+  `step_ends` refutes the round's cycle and fails the attempt around it
+  (`met_conflict`), which the state at rest does not hold failed.
+- Cause: 1. `met_conflict` fails the attempt around a group, never a
+  round, so a run never holds a failed round inside an attempt that has
+  not failed; `well_formed` does not say so.
+- Fix proposed: a part of `well_formed`: no round has failed.
+- Two more gaps in the same statement, argued, not proved:
+  - The information is any state, explaining too; there `step_ends` adds
+    a conflict, which no running state at rest holds. Fix: the premise
+    `mode_of r = Running` (the operator's information runs, `state_of`).
+  - Cause new: `cycle_in` finds the first side of the store whose search
+    finds a cycle, and answers none where that side's class holds no
+    hole. A search cut short counts as a cycle, so a value deeper than
+    `tell_fuel` levels, told equal to another value with no hole, hides a
+    cycle the same view holds: told after `x = h(y)` and before `y = x`,
+    the view never fails; told after both, it fails. So a cover that holds
+    such a value can miss a cycle the information has, and whether a
+    group fails follows the order of the tells. Fix: `cycle_in` takes the
+    first cyclic side whose class holds a hole, and a search cut short in
+    a class with no hole refuses as well (a limit only refuses).
