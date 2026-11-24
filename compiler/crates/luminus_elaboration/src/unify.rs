@@ -82,7 +82,7 @@ use std::cmp::Ordering;
 
 use crate::Elaborating;
 use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
-use crate::rename::{HolesRead, Prune, Unification, heads_as_met, pruned_scope, unification};
+use crate::rename::{HolesRead, Prune, Step, Unification, heads_as_met, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation, the
 /// two in the order of solutions (`order.rs`), so the pair is one action
@@ -208,7 +208,18 @@ fn unified<'w, 'b>(
             filled: filled.read(checker),
             waited: waited.read(checker),
         };
-        let said = unification(question, (taught, reading), world).await?;
+        let Step { said, standing } = unification(question, (taught, reading), world).await?;
+        // Gone on through told holes, the pair as it stands still waits on
+        // those of `standing` not told: what it tells once they are is
+        // what it would have told in an order that told them first.
+        let standing = Array::of(
+            standing
+                .read(checker)
+                .iter()
+                .copied()
+                .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell)),
+            checker,
+        );
         // The trial of what a branch taught decides its hole only where
         // nothing else did: it runs at a barrier, where the hole's absence
         // is read once and for all, and a hole told there is read through
@@ -224,12 +235,16 @@ fn unified<'w, 'b>(
             }
         }
         match said {
-            Unification::Same => return Ok(()),
+            Unification::Same if standing.read(checker).is_empty() => return Ok(()),
+            Unification::Same => told = read_told((standing, told), absence, world).await,
             Unification::Rigid(left, right) => {
-                return match unify_rigid(question, (left, right), checker).await {
-                    Ok(()) => Ok(()),
-                    Err(refused) => Err(placed(met_at(question, world).await, refused, world)),
-                };
+                if let Err(refused) = unify_rigid(question, (left, right), checker).await {
+                    return Err(placed(met_at(question, world).await, refused, world));
+                }
+                if standing.read(checker).is_empty() {
+                    return Ok(());
+                }
+                told = read_told((standing, told), absence, world).await;
             }
             // The kind is one part of the pair: the rest is compared once
             // it is read through, as the run told it.
@@ -263,7 +278,11 @@ fn unified<'w, 'b>(
                 if checker.unify_comparison(question) != Comparison::Fits
                     || matches!(solution, Solution::Hole(_))
                 {
-                    return Ok(());
+                    if standing.read(checker).is_empty() {
+                        return Ok(());
+                    }
+                    told = read_told((standing, told), absence, world).await;
+                    continue;
                 }
                 filled = filled.with((hole, solved), checker);
             }

@@ -1422,7 +1422,7 @@ pub(crate) fn unification<'w, 'b>(
     question: Unify,
     (taught, reading): (bool, HolesRead<'w>),
     world: &'w Elaborating<'b>,
-) -> Result<Unification, luminus_rules::Refusal> {
+) -> Result<Step, luminus_rules::Refusal> {
     let checker = &world.world;
     let pair = checker.unified(question);
     let comparison = checker.unify_comparison(question);
@@ -1440,6 +1440,18 @@ pub(crate) fn unification<'w, 'b>(
     said.map_err(|wrong| checker.member_fault(checker.unify_member(question), wrong))
 }
 
+/// What a step of the rule for `Unify` says: what to do with the pair
+/// (`said`), and the holes the pair as it stands waits on where it went
+/// on through told holes to say it (`standing`), empty where it did not.
+/// Going on through a told hole compares with what it was told and tells
+/// nothing in place of what the pair as it stands would tell once those
+/// holes are told: the rule ends only once none of them is left.
+#[derive(Clone, Copy, Debug)]
+pub struct Step {
+    pub said: Unification,
+    pub standing: Array<Cell>,
+}
+
 impl<'w, 'b> Unifying<'w, 'b> {
     /// What the rule for `Unify` is to do with `left` and `right`. What it
     /// tells comes from the pair as it stands, every hole at a head taken
@@ -1448,23 +1460,37 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// settled at the least of. Only where nothing is told of the pair as it
     /// stands (`Unification::Waits`, `Unification::Taught`) does it go on
     /// through the holes at its heads that the reading has told, and then
-    /// again from the pair so read. Time: O(the nodes written, and the
-    /// values read to write them), for each hole gone through.
+    /// again from the pair so read; what the pair as it stands waits on is
+    /// said beside (`Step`). Time: O(the nodes written, and the values read
+    /// to write them), for each hole gone through.
     #[waits]
     fn unification_of(
         self,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<Unification, Wrong> {
+    ) -> Result<Step, Wrong> {
         let (mut left, mut right) = (left, right);
+        let mut standing: Option<Array<Cell>> = None;
         loop {
             let said = self.shaped((left, right), comparison).await?;
+            let standing_now = standing.unwrap_or_default();
             if !matches!(said, Unification::Waits(_) | Unification::Taught { .. }) {
-                return Ok(said);
+                return Ok(Step {
+                    said,
+                    standing: standing_now,
+                });
             }
             let further = (self.opened(left).await?, self.opened(right).await?);
             if matches!(further, (None, None)) {
-                return Ok(said);
+                return Ok(Step {
+                    said,
+                    standing: standing_now,
+                });
+            }
+            if standing.is_none()
+                && let Unification::Waits(holes) = said
+            {
+                standing = Some(holes);
             }
             left = further.0.unwrap_or(left);
             right = further.1.unwrap_or(right);
