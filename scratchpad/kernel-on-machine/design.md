@@ -2390,9 +2390,23 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       wrote it once the hole is told; unfolded, it was written with the
       `match` its definition takes apart, which the stage of decided holes
       reads as another atom (`natural_positive_factor_cancels_from_equality`).
-    - *Open: the copy*, through the read of every value of a class
-      (`explore/engine-handlers`): `part_of_valid_is_valid`, and
-      `step_keeps_validity_beside_frame`, refused at the same `cast`.
+    - *Open: the copy, read through every value of a class.* With the
+      engine's `every_value`, the rule read a told hole no rule decides
+      at each value of its class, each in a copy of its run, given as the
+      run's own fill. `part_of_valid_is_valid` and
+      `step_keeps_validity_beside_frame` end alike in every order with it
+      and without it (the second counted apart, a binder left open). Over
+      the whole measure against 2247882f it does worse: each copy tells
+      what its value entails, so a class that held one value holds
+      several, and what reads a class's lead reads the one told first.
+      The type of `0` in `outside` (`constants/checker_call_anywhere.lus`)
+      is written `u64` in the order drawn from 7 and the application `u64`
+      names in the engine's. The values the copies tell are read again by
+      other reads: six library definitions reach the bound of steps, and
+      the library's peak grows from 260 MB to 1.9 GB. Taking the copy out
+      of the unifier needs what writes a term to read a class as one value,
+      the value it is settled at, and the copies to tell no value a class
+      already holds in another form.
     - *Open: the block's own member written under an instance.* The store
       writes a mention of a member of the block in work only under its own
       instance (`written.rs`, `mention_written`): a solution that names the
