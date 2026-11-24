@@ -3740,8 +3740,9 @@ definitions standing today that it took out of the two rows:
    `checkAssignment` reads a let-variable. In four lines: `same: k == k =
    _; congruence(function (n) { plus(m, n) }, same)` stuck, and stood
    with no binding. A definition that stood before takes 0.8% fewer
-   steps; the library's 8.7% more instructions are the definitions that
-   go further, and its heap fell from 194 to 113 MB.
+   steps; the library's 9.2% more instructions are the definitions that
+   go further, and its heap fell from 194 to 117 MB. No difference
+   between orders.
 
 At edc234c8 the two rows held 120 and 109 definitions, 181 of them
 standing today, of which the fifth cause took out 42. What is left, by
@@ -3774,12 +3775,23 @@ the same two logs, the largest first:
 - **A stage after unification** (10): a hypothesis in scope (3), the
   table of instances for a `_` (3), a type of one value (2), the
   propositions that hold a hole (1), an inversion of a `match` (1).
-- **Two calls of one definition taken apart at last** (3): the language's
-  last step for two stuck calls with erased holes
-  (`language/syntax.md`, Unification), not written.
-- **The rule for `Unify` waits inside its own comparison** (7): the pair
-  is two calls of different definitions, or of one, each stuck on holes
-  of arithmetic, in the rationals and the memory model.
+- **Two calls of one definition taken apart at last** (7 that today
+  solves there, and 17 more whose own pair is two such calls, among 26
+  where the rule for `Unify` waits inside its own comparison): the
+  language's last step for two stuck calls with erased holes
+  (`language/syntax.md`, Unification), not written. Written as an action
+  of the last stage that takes the pair apart by its arguments in a
+  trial, posted where the rule meets two calls of one member that mention
+  a hole, it moves 10 more definitions to the same and 3 to the bound,
+  but every such pair posts one, most of them already one by then: the
+  definitions that stood take 4.5% more steps, and the library 16% more
+  instructions. It wants to run only where the pair's own test still
+  waits at the last stage, which is a read of absence at a barrier, as
+  the trial of what a branch taught makes, or a piece of the engine that
+  waits on holes and, at the last stage, does something else instead.
+- **The rule for `Unify` waits inside its own comparison, on calls of two
+  definitions** (9): each stuck on holes of arithmetic, in the rationals
+  and the memory model.
 
 ## The order of the work
 
