@@ -110,6 +110,11 @@ nothing.
   the walk that is its decision. The hole is told the `decided` term the
   checker checks. A goal not refuted is refused only where the hole
   is settled at no value.
+- **A hypothesis** (`hypothesis.rs`) is an item of the sixth stage,
+  posted beside a decided hole: each variable of the scope whose type is
+  a proposition, then its fields of records and tuples at any depth, the
+  innermost first, is tried in a trial that holds to the end of its
+  frame; the checker checks the one taken at the hole's type.
 - **What a branch taught** (a pair compared under a refinement the scope
   of its flexible hole lacks) decides that hole only in the last stage,
   in a trial (`Taught`, `unify.rs`): the hole is decided by what holds

@@ -2355,6 +2355,32 @@ says which facts it read; the elaborator keeps those.
   parameter is not. The language's order of the stages stays.
 - **A hypothesis whose type no walk writes is dropped**, not the goal:
   `first: Self(Related, x, y)` in a constructor of the block in work.
+
+**A hypothesis** (`luminus_elaboration`, `hypothesis.rs`), the sixth
+stage, posted beside a decided hole by the question that asks for a hole
+the source leaves out at a type.
+- **Its candidates** are each variable of the scope whose type is a
+  proposition, then its fields at any depth, each a record or a tuple:
+  the innermost variable first, the fields of one by the order of their
+  paths. A record is a `type` of one constructor and no index, applied
+  to its parameters: a projection reads its fields, where the fields of
+  any other `type` need a `match`. Each record is met once on a path, so
+  one that holds itself ends. How many fields it has is read off its
+  type (`record_fields`, the binders of a tuple type); `fielded` reads
+  what a value written in the source has, and refuses on a variable
+  whose type computes to a record under a refinement (`0 < a` where the
+  branch says `a` is `.Successor(a1)`).
+- **Each is a trial** that holds to the end of its frame
+  (`holds_to_end`): the checker checks the candidate at the hole's type,
+  which unifies the holes the type holds, and the hole is told it. A
+  candidate that does not fit is given up at once, one taken where a
+  later choice is left with no answer, and the next is tried.
+- **What the checker checks** is the hypothesis written in, by the rule
+  of a variable or a projection.
+- **Not written yet**: that a binder left out is searched only where it
+  is a proposition of its call (no key, nothing else in the signature
+  mentions it); every proposition left out is a candidate's.
+
 - **Found: the checker unfolds a `#[unfolds_only_when_closed]` call on
   open arguments**, which the kernel keeps shut (`luminus_kernel`,
   `evaluate.rs`, `only_when_closed`). Its reading then proves

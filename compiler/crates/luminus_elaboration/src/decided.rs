@@ -224,7 +224,7 @@ fn not_proved<'w, 'b>(
 }
 
 /// The mention of `hole` at its scope, `depth` variables deep.
-fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result<Term, ()> {
+pub(crate) fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result<Term, ()> {
     let renaming: Vec<u32> = (0..depth).rev().collect();
     world
         .world
