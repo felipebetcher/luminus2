@@ -3064,6 +3064,87 @@ program with the rule that decides it. The language can be wrong too:
 where a rule of it is, it changes first, by the criteria of `README.md`,
 with the argument written here, as for when the stages run.
 
+### What today refuses and the core stands on
+
+Each is a rule of the language, written once where its information is.
+The checker holds a rule of a term or of a block; the elaborator holds a
+rule of names, of modules, of attributes the block does not keep, and of
+the run.
+
+- **Written in the checker.** A definition `#[unfolds_only_when_closed]`
+  (`computation.rs`, `held_shut`; `convert.rs`, `held_step`). The count of
+  uses (`uses.rs`): a path that flows out of two parts of one rule is
+  placed twice; a default branch does not take the scrutinee apart; a path
+  held `ghost` that flows out of its scope is refused where a value must
+  exist; a statement's binder ends a path only where the path reached it;
+  a value in the program whose type keeps no tag has nothing to look at
+  (rule 5). A call in a tracked function of an action that runs
+  (`actions.rs`). A mark read again at each instance of its type
+  (`functions.rs`, `Fit::Instance`).
+- **The checker's, not written yet.**
+  - LUS2051, that a rule of computation ends and joins. The search is of
+    a status for each member, over the order of the definitions of the
+    program and the rules in scope, which no block holds; so the
+    elaborator searches and states the statuses, and the checker checks
+    the order with them, the critical pairs and the join with the
+    definitions, by lookups and conversion (`luminus_kernel`,
+    `writer/rule_stands.rs`, is what to read).
+  - LUS6010 and LUS6013: the checker computes no C type. The walk that
+    lays a type out reads it to C as it goes (`luminus_kernel`,
+    `memory/crossing.rs`, `Words::crossing`); the checker's layout walk
+    would do the same, and the declaration of an `external` refuse what
+    does not cross. That two declarations of one symbol agree (LUS6006)
+    stays the run's.
+  - LUS4025, a field of a `type` that mentions a former of its thread,
+    is written on `explore/checker-masks` (312a5f75): at the block's end
+    beside positivity, `Holds(OfItsThread)`, in which a type variable
+    mentions nothing. It agrees with the kernel on today's blocks, and
+    waits on the core: a former's instance of `NoMask` is read from what
+    the block states it read, which the core's block does not state (the
+    elaborator's, below), so `Pass` of `tests/judgments/no_mask.lus` would
+    be refused.
+  - What the core's attempt never asks where code runs: every function
+    body is checked there where nothing runs (`body_asked` reads the body
+    as written, a hole, until the call rule says its arguments' fit first,
+    above). So `passes` (LUS4024), whose block the checker refuses, and
+    `unified` (LUS2021, a `_` held where code runs,
+    `tests/elaboration/call_errors.lus`) stand. The two `runs` of
+    `numbers_errors.lus` (LUS2002) are the elaborator's: where nothing
+    runs a literal nothing types is a `Natural`, and in code that runs it
+    is LUS2002 (`language/values.md`, Literals), so the default must be
+    posted by the question of the number's hole, which knows where it
+    stands, not by its form (`forms/roles.rs`, `number`); and that
+    question is asked only where nothing runs, by the same cause.
+  - `left` and `twice` (`tests/usage/path_errors.lus`,
+    `tests/matching/unreached.lus`): the core writes a sequence where
+    today writes the projection and the call; the checker admits the
+    core's block, not yet read why.
+- **The elaborator's.**
+  - The block states nothing it reads (above, Found: the block in work
+    states nothing it reads): no `layout`, so a binder with no layout is
+    never asked (LUS6002, `tests/memory/no_layout.lus`). The checker's
+    rule holds where the block states it.
+  - A role: the frame states no name the rules know (`state_known`), so
+    the checker's `StatedKnown` reads no shape; a role no `Known` reads is
+    checked against its text by today's elaborator alone (`roles.rs`,
+    `fits_expected`), the elaborator's to keep. A role written twice, or
+    one that is no role, is a fault of names (LUS1007, LUS1004).
+  - An instance written on an `external`, twice for one slot, or
+    narrower than its former: the table of instances is the elaborator's.
+  - `inline` and `rarely_called` on a function that does not run: the
+    block keeps neither attribute, so the core judges them once the kind
+    is found.
+  - A name defined twice, or bound twice by one pattern (LUS1007); a
+    value that holds tokens opened outside its module (LUS4022): the
+    checker knows no module.
+  - `main` (LUS2041, LUS6005): which member is `main` is the run's.
+  - A lambda that leaves out a binder that runs (LUS2008, `not_listed`):
+    the core's lambda writes a binder for each it leaves out
+    (`forms/functions.rs`). A field and a parameter of one name (LUS2037)
+    and a type that differs from its forward declaration (`b` of
+    `tests/elaboration/forward_typed.lus`) are of the frame.
+  - The warnings LUS2053 and LUS2057: the core reports none yet.
+
 ## The order of the work
 
 Each step is judged by the blocks it lets the checker read, against the
