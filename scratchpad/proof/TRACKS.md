@@ -22,7 +22,7 @@ open at the tag, in the order that unlocks the most of the rest.
 | order | `explore/necessary-order` | `alike_steps_alike` |
 | waits | `explore/necessary-waits` | `waits_on_is_enough`, `reads_see_the_closure` |
 | classes | `explore/necessary-classes` | `one_head_parts_one`, `frame_untouched` |
-| explanation | `explore/necessary-explanation` | `explains_every_refusal`, `explains_only_refusals`, `sources_commute` |
+| explanation | `explore/necessary-explanation` | `explains_every_refusal`, `explains_only_refusals` |
 
 A statement over every verb may be split by verb, with each verb's case
 as a lemma of its own; the track that owns the statement assembles it.
@@ -37,9 +37,11 @@ because another track landed first: merge again and push again.
 
 ## A lemma another track owns
 
-Look it up first (`sh lemmas.sh`). If it is not proved yet, take it as a
-premise of your proof, prove the rest, and land. When its owner lands
-it, put it in place of the premise. A track never waits for a lemma.
+Look it up first (`sh lemmas.sh`). If it is not proved yet, don't wait
+for its owner: prove it yourself. A lemma proved twice costs nothing the
+Rust will see, and the duplicates are cleaned once the set is proved.
+The engine is different: `Engine.v` is what the Rust copies, so a cause
+there gets one mechanism (below).
 
 ## A statement that is false
 

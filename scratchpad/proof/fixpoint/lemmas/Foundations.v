@@ -116,6 +116,40 @@ Proof.
   apply existsb_ext; intros x; unfold find_group; now rewrite H.
 Qed.
 
+Lemma same_subject_groups s1 s2 g x y : groups s1 = groups s2 -> same_subject s1 g x y = same_subject s2 g x y.
+Proof.
+  intros H; unfold same_subject; destruct x, y; try reflexivity.
+  now rewrite (same_class_groups _ _ _ _ _ H).
+Qed.
+
+Lemma entries_around_groups s1 s2 g : groups s1 = groups s2 -> entries_around s1 g = entries_around s2 g.
+Proof.
+  intros H; unfold entries_around; rewrite (chain_groups _ _ _ H).
+  assert (Hf : forall h, find_group s1 h = find_group s2 h) by (intros h; unfold find_group; now rewrite H).
+  apply flat_map_ext; intros h; now rewrite Hf.
+Qed.
+
+(* What a run read that another conflict had met already, as [met_conflict]
+   writes it. *)
+Lemma what_follows_groups s1 s2 g c on : groups s1 = groups s2 ->
+  flat_map (fun x => if match on with Some y => same_subject s1 g x y | None => false end then []
+                     else flat_map (fun e => match snd e with
+                                             | Some y => if same_subject s1 g x y then [AfterConflict (what_of (fst e))] else []
+                                             | None => [] end) (entries_around s1 g)) (reads_named (from_of c))
+  = flat_map (fun x => if match on with Some y => same_subject s2 g x y | None => false end then []
+                       else flat_map (fun e => match snd e with
+                                               | Some y => if same_subject s2 g x y then [AfterConflict (what_of (fst e))] else []
+                                               | None => [] end) (entries_around s2 g)) (reads_named (from_of c)).
+Proof.
+  intros H; apply flat_map_ext; intros x. rewrite (entries_around_groups _ _ g H).
+  match goal with |- context [flat_map ?f (entries_around s2 g)] =>
+    assert (Hi : flat_map f (entries_around s2 g) = flat_map (fun e => match snd e with
+              | Some y => if same_subject s2 g x y then [AfterConflict (what_of (fst e))] else [] | None => [] end) (entries_around s2 g))
+      by (apply flat_map_ext; intros e; destruct (snd e) as [y|]; [rewrite (same_subject_groups _ _ g x y H)|]; reflexivity);
+    rewrite Hi end.
+  destruct on as [y|]; [rewrite (same_subject_groups _ _ g x y H)|]; reflexivity.
+Qed.
+
 Lemma marked_as_groups s1 s2 g k x : groups s1 = groups s2 -> marked_as s1 g k x = marked_as s2 g k x.
 Proof.
   intros H; unfold marked_as, entries_around; rewrite (chain_groups _ _ _ H).
@@ -264,6 +298,15 @@ Proof.
     apply fold_alike; [intros p b1 b2 Hb Hbm; now apply IHe|exact Hm|]. now apply edit_group_alike.
 Qed.
 
+(* The meeting at the depth `equated` gives it, which reads the groups. *)
+Lemma equated_alike s1 s2 g by0 kept br a b : groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+  alike_meeting s1 s2 (equated L s1 g by0 kept br a b) (equated L s2 g by0 kept br a b).
+Proof.
+  intros H Hm. unfold equated.
+  replace (meeting_depth L s1 a b) with (meeting_depth L s2 a b) by (unfold meeting_depth, universe, store_values; now rewrite H).
+  now apply (proj1 (meeting_alike _)).
+Qed.
+
 (* ------------------------------------------------------------ the end of a step *)
 
 (* What [r] keeps of [s]: everything but the groups and the conflicts. *)
@@ -291,6 +334,7 @@ Proof.
     by (unfold attempt_of, is_round, kind_at, find_group; rewrite (chain_groups _ _ _ H), H; reflexivity).
   assert (E : explained s1 g = explained s2 g) by (unfold explained, kind_at, find_group; rewrite A, Hm, H; reflexivity).
   unfold met_conflict; rewrite A, E.
+  cbv zeta; rewrite (what_follows_groups _ _ g c on H).
   destruct (explained s2 g); apply edit_group_reads_groups, H.
 Qed.
 

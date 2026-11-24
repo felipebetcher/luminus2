@@ -129,7 +129,12 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, `waits_on_is_enough` and `frame_untouched`; on every state, running
+step, `waits_on_is_enough` and its premise `takes_tell_stays`,
+`frame_untouched`, and the premises of `reads_see_the_closure_given`
+(`../necessary/Closure.v`): in each view that has not failed, the class
+of each hole its equalities name, where the hole met no conflict, holds
+each head at one number of parts, and the walk down the parts of its
+values meets no value twice; on every state, running
 and explaining, `one_head_parts_one` of every group's view, on a class
 that met no conflict. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
