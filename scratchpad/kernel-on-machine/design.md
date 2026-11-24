@@ -2825,6 +2825,26 @@ search catch it.
         that is entailed keeps the store one only where every order makes
         it: the imitation of a hole told a rigid head wants telling
         wherever the hole is told, not where a step reads it.
+      - *Differences between orders it is to clear.* The measure that reads
+        every part of every form (e7a305f4) and the forms-roles sites
+        (18f180d3) show five; all freeze a value the order chose.
+        `rational_sum_of_integers_is_integer_sum` froze a decided hole at
+        the least of its class, which a hole bound to it fills by the order:
+        a member now freezes a decided hole at its binding (`block.rs`),
+        and it is alike. `excluded_middle` conflicts in the engine's order
+        alone, and the attempt run again in the order of the source writes
+        other terms: a check finds a proof where `v1(?)` is asked, as the
+        proof stage reads `v1(?)`'s type, a type hole every order tells
+        `?H2(v0)` by the pair as it stands, through its leads, and `?H2`'s
+        lead, the value told first, is no proposition in that order. No
+        solution of the definition is told after a step goes on through a
+        told hole, and the solutions told are one set in both orders: the
+        order enters by the lead read, not by a copy. `is_proposition` reads
+        a type hole through its lead, which is safe only while its class is
+        one value up to conversion, and is the read an information layer
+        would make wait for the class. `decide_integer_equal`,
+        `decide_order_of_natural` and `decide_less_or_equal` settle a hole
+        told two values that convert at a different one by the order.
       - *A decided hole read by its binding in a step.* Read so, a hole
         whose rule wrote a mention of another hole is that mention, and
         the step waits on the other hole for a round more where its lead
