@@ -148,8 +148,10 @@ on 2,688 checks.
 
 **The set** (`necessary/Explanation.v`):
 - `explains_every_refusal`: a run the engine refuses (`TakenBack`)
-  explains with a root. The explanation takes one order, and a conflict
-  rests only on those met before it, so its first conflict is a root.
+  explains with a root. A block that answers the engine's refusal meets
+  `GivenUp`, so a refused run meets a conflict. The explanation takes
+  one order, and a conflict rests only on those met before it, read from
+  what it carried when met, so its first conflict is a root.
 - `explains_only_refusals`: a run that answers explains with no root,
   where each block that opens its try answers what the try comes to
   (`blocks_give_their_try`): a block that catches its try's refusal

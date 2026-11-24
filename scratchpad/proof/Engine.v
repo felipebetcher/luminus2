@@ -76,11 +76,15 @@
    its group, is kept on the class or fact it met instead (`explained`):
    a read of that waits for ever, what is told of it after is taken in,
    and it rests on the conflicts met before it of what its run read.
-   Everything the explanation reads goes through the reader's chain, so
-   no block reads another's conflicts. Where the work's store is
-   discarded, a conflict is read through it (`resolved_here`); the roots
-   are the conflicts that rest on no other. The engine refuses with a
-   result of its own (`TakenBack`), which no rule makes.
+   Whether it rests on one is read from what it carried when met, so
+   nothing told after it makes it rest on another. Everything the
+   explanation reads goes through the reader's chain, so no block reads
+   another's conflicts. Where the work's store is discarded, a conflict
+   is read through it (`resolved_here`); the roots are the conflicts that
+   rest on no other. The engine refuses with a result of its own
+   (`TakenBack`); a block that answers it meets the conflict `GivenUp`,
+   so a refused block always leaves a conflict, whoever passed the
+   refusal on.
 
    Groups are named by the place their body starts in the run (`gid`), as
    Machine.v names them; that name is the engine's and no decision reads
@@ -146,9 +150,9 @@ Inductive shape :=
   | Waits.                                (* its head waits on a hole; the language's equation tells it *)
 
 (* What a run comes to: an answer, a rule's refusal, or the engine's
-   (`TakenBack`): its attempt failed or was stuck. A rule passes the
-   engine's on and never makes it; the language's own result type gives
-   it no constructor. *)
+   (`TakenBack`): its attempt failed or was stuck, or its question was
+   asked again inside itself with nothing assumed. A rule passes the
+   engine's on; a block that answers it meets `GivenUp`. *)
 Inductive result := Ok (v : value) | Refused (d : value) | TakenBack.
 
 (* ------------------------------------------------------------ the rule's verbs *)
@@ -248,7 +252,8 @@ Inductive met :=
   | Unmet (q : question) (a : value)       (* a required answer, answered otherwise *)
   | Cycle                                  (* a class that holds a value that reaches it *)
   | Stuck (waited : list target)           (* a group refused as stuck *)
-  | Unanswered (a : action).               (* a choice whose run found no answer *)
+  | Unanswered (a : action)                (* a choice whose run found no answer *)
+  | GivenUp.                               (* a block that answered the engine's refusal *)
 
 (* What a run read: a value, read through its class, or a fact. *)
 Inductive subject := OfValue (v : value) | OfFact (f : fact).
@@ -768,7 +773,11 @@ Definition resume (s : state) g (r : result) (at_ : option (list nat)) :=
    (`met_conflict`). Where the work's store is discarded, or at the end,
    each is read through that store: a name of a class or a fact, through
    to the places of everything told of it, each once. The entries of one
-   kind on one class or fact are one conflict.
+   kind on one class or fact are one conflict. Whether a conflict rests
+   on another is read from what it carried when it was met: what is read
+   through the store adds places alone, and the entries of one conflict
+   rest on another only where each of them does. So the first conflict
+   met rests on none, whatever is told after it.
 
    Cost: a walk of the names a conflict reaches, each class or fact once:
    at most the sources of the view. Only a block that fails pays it. *)
@@ -781,6 +790,9 @@ Definition subject_sources (s : state) g (x : subject) : list source :=
   | OfValue v => let c := class_of s g v in flat_map because (filter (fun e => existsb (value_eqb (one e)) c) (store_at s g))
   end.
 Definition read_none (l : list source) : list source := filter (fun x => match x with ReadOf _ => false | _ => true end) l.
+Definition places_in (l : list source) : list source := filter (fun x => match x with FromRun _ => true | _ => false end) l.
+Definition rests (l : list source) : bool := existsb (fun x => match x with AfterConflict _ => true | _ => false end) l.
+Definition after_none (l : list source) : list source := filter (fun x => match x with AfterConflict _ => false | _ => true end) l.
 (* Every source [g]'s view holds: what a walk of names can meet. *)
 Definition view_sources (s : state) g : list source :=
   flat_map because (store_at s g) ++ flat_map (fun h => flat_map (fun e => told_by (snd e)) (layer_facts s h)) (chain s g).
@@ -793,7 +805,7 @@ Fixpoint read_through (n : nat) (s : state) g (seen todo : list subject) (acc : 
   | 0, _ | _, [] => acc
   | S m, x :: rest =>
       if existsb (same_subject s g x) seen then read_through m s g seen rest acc else
-      let more := subject_sources s g x in read_through m s g (x :: seen) (rest ++ reads_named more) (read_none more ++ acc)
+      let more := subject_sources s g x in read_through m s g (x :: seen) (rest ++ reads_named more) (places_in more ++ acc)
   end.
 Definition read_sources (s : state) g (mine : option subject) (from : list source) : list source :=
   let start := match mine with Some x => [x] | None => [] end ++ reads_named from in
@@ -805,7 +817,10 @@ Definition merged_entries (s : state) h : list (conflict * option subject) :=
   let one_with e a := same_kind (what_of (fst a)) (what_of (fst e)) &&
                       match snd a, snd e with Some y, Some x => same_subject s h x y | _, _ => false end in
   fold_left (fun acc e => if existsb (one_with e) acc
-                          then map (fun a => if one_with e a then (Conflict (what_of (fst a)) (from_of (fst a) ++ from_of (fst e)), snd a) else a) acc
+                          then map (fun a => if one_with e a
+                                             then let both := from_of (fst a) ++ from_of (fst e) in
+                                                  (Conflict (what_of (fst a)) (if rests (from_of (fst a)) && rests (from_of (fst e)) then both else after_none both), snd a)
+                                             else a) acc
                           else acc ++ [e])
             (match find_group s h with Some k => met_here k | None => [] end) [].
 Definition resolved_here (s : state) h : list conflict :=
@@ -878,6 +893,16 @@ Definition met_conflict (s : state) g (c : conflict) (on : option subject) : sta
    which holds no other block's. A decision taken after any rests on them
    all. *)
 Definition after_conflicts (s : state) g : list source := map (fun e => AfterConflict (what_of (fst e))) (entries_around s g).
+(* A block [g] answers [r]. The engine's refusal, explained, is a conflict
+   of the block's own: whatever made the refusal (an attempt given up, a
+   question asked inside itself, a rule) and whoever passed it on, the
+   block leaves a conflict, from what its run read and resting on what it
+   met before. *)
+Definition given_up (s : state) g (from : list source) (r : result) : state :=
+  match r with
+  | TakenBack => if explained s g then met_conflict s g (Conflict GivenUp (from ++ after_conflicts s g)) None else s
+  | _ => s
+  end.
 
 (* ------------------------------------------------------------ the tell *)
 
@@ -1339,7 +1364,7 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       | _, None => met_conflict (replace s i []) (group_of t) (Conflict Unequal (sources_of s t)) (Some (OfValue a))
       end
   | ActionOf _ :: _ => replace s i []
-  | BlockOf b :: _ => leave (replace s i []) (group_of t) b r
+  | BlockOf b :: _ => leave (given_up (replace s i []) (group_of t) (sources_of s t) r) (group_of t) b r
   end.
 
 (* [t] at [i] asks [q]: answered at once where [q] is open above it, else
