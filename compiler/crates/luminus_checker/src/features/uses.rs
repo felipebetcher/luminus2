@@ -69,11 +69,12 @@
 //! is read for the fields it holds once. The fields a pattern opens of a
 //! path are that path's fields (`Alias`); in the branch of a `match` on
 //! a path, the fields below it are the branch's fields, and the
-//! scrutinee given back to a default branch is used where the branch
-//! uses it. What flows out of a scope from a binder of it counts once
+//! scrutinee given back to a default branch, which does not take it
+//! apart, is used where the branch uses it and nowhere else there. What flows out of a scope from a binder of it counts once
 //! there, and flows on as its binder held it (`Flowing::Closed`): one
-//! held `linear` placed where it is copied, or held `tracked` where a
-//! value runs, is refused as that binder would be.
+//! held `linear` placed where it is copied, held `tracked` where a
+//! value runs, or held `ghost` where a value must exist, is refused as
+//! that binder would be.
 //!
 //! **Captures.** What a function that runs, written inside another, uses
 //! of the variables around it stands where a value runs: a variable held
@@ -615,6 +616,7 @@ impl Counting {
                     let usage = match hold {
                         Hold::Linear if count.copied.is_some() => Some(Usage::Copied),
                         Hold::Tracked if count.runs.is_some() => Some(Usage::TokenWhereValueRuns),
+                        Hold::Ghost if count.valued.is_some() => Some(Usage::ErasedUsed),
                         _ => None,
                     };
                     if let Some(usage) = usage {
@@ -666,8 +668,9 @@ impl Counting {
     /// the field. Of a variable, the path below it. Of a value built
     /// there, each other field is counted as its slot holds it, and one
     /// held once is left with a value no name holds (`PartLeft`); the
-    /// field read flows on where it is held once, and is counted as its
-    /// slot holds it otherwise.
+    /// field read flows on where it is held once or `ghost`, so the place
+    /// it reaches says whether an erased value may stand there, and is
+    /// counted as its slot holds it where it is held `free`.
     pub(crate) fn projected<R: Copy>(
         &mut self,
         here: Here<'_, '_, R>,
@@ -688,7 +691,7 @@ impl Counting {
                     what: Flowing::Counted(world.path_below(path, &[field])),
                     ..flow
                 }),
-                (_, Some(slot)) if flow.field == field && slot.once() => out.push(Flow {
+                (_, Some(slot)) if flow.field == field && slot != Hold::Free => out.push(Flow {
                     slot: None,
                     tuple: false,
                     ..flow
@@ -871,11 +874,6 @@ impl Counting {
         );
     }
 
-    /// Whether a use of `path` itself was counted.
-    pub(crate) fn uses_path(&self, world: &World<'_>, path: Path) -> bool {
-        self.counts.get(&path, world).is_some()
-    }
-
     /// What the rule mentions, with nothing counted: the answer of a
     /// part where nothing is counted. The variables of `depth` and above,
     /// bound inside it, are none of the scope's.
@@ -986,12 +984,18 @@ impl Using {
 
     /// The binders `binders` bound: one that holds a value none of which
     /// can be built ends the path where it had not ended.
+    /// Whether the end of what was placed so far is reached.
+    pub(crate) fn reached(&self) -> bool {
+        !self.counting.diverges
+    }
+
+    /// Binds `binders`: one that holds a value none of which can be built
+    /// ends the path, and is owed where it is bound. Whether the path
+    /// reached it is its rule's to say (`Binder::ends`), read before its
+    /// value was placed, since the value may be what ends the path.
     fn binds(&mut self, world: &World<'_>, binders: &[Binder]) {
         for &binder in binders {
-            let mut binder = binder;
-            if self.counting.diverges {
-                binder.ends = false;
-            } else if binder.ends {
+            if binder.ends {
                 self.counting.diverge();
             }
             self.binders = self.binders.with(binder, world);
@@ -1198,7 +1202,7 @@ pub(crate) fn event<'w, 'b>(
                 // A branch no value reaches never returns, and owes
                 // nothing; fields bound where the path had ended end
                 // nothing.
-                let ends = fields.reached && (fields.fresh || !using.counting.diverges);
+                let ends = !ended && fields.reached && (fields.fresh || !using.counting.diverges);
                 if ended || !fields.reached {
                     using.counting.diverge();
                 }
@@ -1210,29 +1214,20 @@ pub(crate) fn event<'w, 'b>(
             }
         }
         // The value taken apart is taken apart, once, where a branch of a
-        // constructor is taken; the scrutinee given back to a default
-        // branch stands where the branch puts it, and one the branch does
-        // not name is taken apart there.
+        // constructor is taken. A default branch does not take it apart:
+        // the scrutinee given back to it stands where the branch puts it,
+        // and one the branch does not use is left there.
         Event::Through(fields) => {
-            if let (Some(taken), false) = (using.branch_of, here.uncounted()) {
-                let flows = taken.flows.read(world);
-                match fields {
-                    Some((start, count)) => {
-                        let fields: Vec<u32> = (start..start + count).collect();
-                        if let Some(path) = taken.path {
-                            using.counting.through(world, path, &fields);
-                        }
-                        using.counting.place(here, flows, Place::Once)?;
-                    }
-                    None => {
-                        if !taken
-                            .path
-                            .is_some_and(|path| using.counting.uses_path(world, path))
-                        {
-                            using.counting.place(here, flows, Place::Once)?;
-                        }
-                    }
+            if let (Some(taken), false, Some((start, count))) =
+                (using.branch_of, here.uncounted(), fields)
+            {
+                let fields: Vec<u32> = (start..start + count).collect();
+                if let Some(path) = taken.path {
+                    using.counting.through(world, path, &fields);
                 }
+                using
+                    .counting
+                    .place(here, taken.flows.read(world), Place::Once)?;
             }
         }
         // Where nothing is counted, a scope only mentions.
