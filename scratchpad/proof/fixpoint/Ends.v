@@ -18,4 +18,10 @@ Definition ends_read_groups : Prop :=
 Definition ends_grow : Prop :=
   forall s j, laws L -> names_apart s -> covered L s j -> covered L (step_ends L s) j.
 
+Theorem ends_read_groups_holds : ends_read_groups.
+Proof.
+  intros s1 s2 H Hc Hm. unfold step_ends; rewrite H.
+  destruct (refuted_reads_groups L (S (length (groups s2))) s1 s2 H Hc Hm) as (G & C & T & W & X & A & V & F & _).
+  repeat split; assumption.
+Qed.
 End Ends.
