@@ -143,16 +143,20 @@ pub enum Stands {
 /// at one node are two holes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Left {
-    /// The binder of this place that the call at the node leaves out, or
-    /// asks for with `_`.
+    /// The binder of this place that the call at the node leaves out.
     Binder { index: u32, within: Cell },
     /// The key of this place that the call at the node leaves out, or asks
     /// for with `_`: chosen at compile time, the checker computes it, and
     /// it is held at no class (`language/values.md`, Constants and keys).
     Key { index: u32, within: Cell },
-    /// The `_` at the node, written where a value goes
-    /// (`language/syntax.md`, Holes).
+    /// The `_` at the node, written where a value goes, or in the place of
+    /// a binder that is no key (`language/syntax.md`, Holes, `_` at a
+    /// call).
     Hole,
+    /// The value of the block at the node, which has none, where its type
+    /// has no value with every entry left out: only a contradiction of the
+    /// hypotheses in scope decides it (`language/syntax.md`, Blocks).
+    NoValue,
 }
 
 /// What a kind hole is the kind of, which says what decides it: the
@@ -861,6 +865,8 @@ fn left_out_held<'w, 'b>(
             Some(Wrong::Entries(EntriesWrong::Count))
         }
         (Hold::Free | Hold::Linear, Left::Hole) => Some(Wrong::HoleWhereItRuns),
+        // What a contradiction decides is never computed.
+        (_, Left::NoValue) => None,
         (Hold::Tracked, _) => Some(Wrong::Unwritten("a token left out")),
     };
     match wrong {

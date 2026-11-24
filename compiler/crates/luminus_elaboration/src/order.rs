@@ -349,6 +349,7 @@ fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells
                         [0, index]
                     }
                     Left::Hole => [1, 0],
+                    Left::NoValue => [3, 0],
                     Left::Key { index, within } => {
                         cells.push(within);
                         [2, index]

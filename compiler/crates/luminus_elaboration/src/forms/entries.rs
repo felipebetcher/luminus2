@@ -417,19 +417,18 @@ fn arguments_written<'w, 'b>(
     let mut arguments: Array<Term> = Array::new();
     for index in indices(0..defaults.len()) {
         // `_` in the place of a binder asks for it at this call, as `= _`
-        // would: it is left out, and takes no default.
+        // would: it is left out, and takes no default. It is the `_`
+        // written there, but at a key, which the checker computes.
         let argument = match given.read(world)[index] {
             Some(Given::Term(term)) => term,
             Some(Given::Node(node))
                 if matches!(at.statement.expression(node), Expression::Hole) =>
             {
-                let hole = left_out(
-                    (at, acting),
-                    (at.node, lefts.read(world)[index]),
-                    (at.scope, at.locals),
-                    world,
-                )
-                .await?;
+                let left = match lefts.read(world)[index] {
+                    key @ crate::holes::Left::Key { .. } => (at.node, key),
+                    _ => (node, crate::holes::Left::Hole),
+                };
+                let hole = left_out((at, acting), left, (at.scope, at.locals), world).await?;
                 let arguments = arguments.with(hole, world);
                 post(world.table_item(at, binders, arguments.read(world))).await;
                 hole

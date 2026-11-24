@@ -42,6 +42,7 @@ fn left_open(left: Left) -> &'static str {
     match left {
         Left::Binder { .. } | Left::Key { .. } => "a binder left out that unification leaves open",
         Left::Hole => "a `_` that unification leaves open",
+        Left::NoValue => "a block with no value at a type of no one value",
     }
 }
 
