@@ -145,11 +145,7 @@ On every state of the named programs, running, it checks
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, with `beside_keeps_reads` on each step beside a barrier's decision,
 `waits_on_is_enough` and its premise `takes_tell_stays`,
-`frame_untouched`, and the premises of `reads_see_the_closure_given`
-(`../necessary/Closure.v`): in each view that has not failed, the class
-of each hole its equalities name, where the hole met no conflict, holds
-each head at one number of parts, and the walk down the parts of its
-values meets no value twice; on every state, running
+`frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head
 have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
