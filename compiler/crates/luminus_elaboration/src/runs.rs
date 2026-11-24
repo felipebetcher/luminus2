@@ -8,9 +8,10 @@
 //! - **The place in the source first**: the node an action stands for or
 //!   was made at, read off its node (`Elaborate`, an item of the table)
 //!   or off the hole it decides (`Give`, a kind found, a default), each
-//!   hole by what its maker said it is. An action that names no node (a
-//!   member, the block's end, an equation, a pair to unify) comes after
-//!   every one that does.
+//!   hole by what its maker said it is; a pair to unify, or an equation,
+//!   at the first in the source of the holes at its heads. An action that
+//!   names no node (a member, the block's end, a pair of no hole) comes
+//!   after every one that does.
 //! - **Then the kind of action**, in the order of `Run`.
 //! - **Then what it holds**, each value by the order of solutions
 //!   (`order.rs`): a hole by what its maker said it is, a term from its
@@ -140,13 +141,34 @@ fn source(run: Run, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
             term_place(*arguments.last()?, ordered)
         }
         Run::DefaultTerm(action) => term_place(world.term_defaults.get(action.0).1, ordered),
-        Run::Member(_)
-        | Run::Equate(_)
-        | Run::Unify(_)
-        | Run::Taught(_)
-        | Run::End(_)
-        | Run::Other => None,
+        Run::Unify(pair) | Run::Taught(Taught(pair)) => {
+            first_place(crate::rename::heads_as_met(pair, world), ordered)
+        }
+        Run::Equate(action) => {
+            let (first, second) = *world.equations.get(action.0);
+            let hole = |side: luminus_checker::Solved| match world.world.solution(side) {
+                luminus_checker::Solution::Hole(hole) => Some(hole),
+                luminus_checker::Solution::Scoped(term, _) => {
+                    match world.world.growing().form(term) {
+                        Form::Unknown { unknown, .. } => Some(unknown),
+                        _ => None,
+                    }
+                }
+                luminus_checker::Solution::Kind(_) => None,
+            };
+            first_place([hole(first), hole(second)], ordered)
+        }
+        Run::Member(_) | Run::End(_) | Run::Other => None,
     }
+}
+
+/// Of the nodes `holes` stand for or were made at, the first in the source.
+fn first_place(holes: [Option<Cell>; 2], ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
+    holes
+        .into_iter()
+        .flatten()
+        .filter_map(|hole| hole_place(hole, ordered))
+        .min_by_key(|place| (place.statement, place.node))
 }
 
 /// The node a hole stands for or was made at, by what its maker said it is.

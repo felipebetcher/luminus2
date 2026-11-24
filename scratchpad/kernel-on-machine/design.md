@@ -1904,11 +1904,16 @@ R4). What is left of it:
      names the write of its third statement, where the address of a place
      in its second is the first in the text. The first fault in the
      source holds where each node's work runs in its own node's run.
-   - *Measure*, against `explore/one-store` at 18b8e736: no difference
-     between orders, none with no verdict; 9 definitions move from "today
-     stands, the core refuses" to "counted apart", one from "counted
-     apart" to "both stand, the terms part", one fault to the place
-     today's compiler names; none that stood or was the same does worse.
+   - *Measure*, against `explore/one-store` at a4047f0d: no difference
+     between orders, none with no verdict, none that stood or was the same
+     doing worse. Two move better (`computed.lus`, `integer_sum_of`, now
+     stands; `no_roles`, `summed`, at the place today's compiler names);
+     four move from "today stands, the core refuses" to "counted apart"
+     (`atomic.lus`, `read_modify_write` and
+     `sequential_read_modify_write`; `bytes.lus`,
+     `cells_read_alike_from_same_bytes`; `logical.lus`,
+     `equal_positives_give_equal_integers`): the construct not yet written
+     is met before the mismatch, by the order above.
 
 9. **A total order on the values an equation holds equal.**
    - *Design:* decision 2 freezes the holes' settled values: the least of
