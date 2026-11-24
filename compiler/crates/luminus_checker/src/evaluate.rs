@@ -206,15 +206,20 @@ impl<'w, 'b> Reader<'w, 'b> {
         if let Some(kept) = kept
             && self.reread(kept.reads).await?
         {
+            let spent = self.pay(kept.paid)?;
+            self.read_paid(kept.paid, spent);
             return Ok(kept.value);
         }
         let mark = self.read_mark();
+        let paying = self.paying_mark();
         let value = self.evaluate_form(closure).await?;
+        let (paid, spent) = self.paid_since(paying);
+        self.read_paid(paid, spent);
         // Kept by the first run to end computing it: one that waited
         // meanwhile may find it kept by another, read under other answers.
         if store.evaluations.get(&key).is_none() {
             let reads = self.read_since(mark);
-            store.evaluations.fill(key, Kept { value, reads });
+            store.evaluations.fill(key, Kept { value, reads, paid });
         }
         Ok(value)
     }
@@ -986,30 +991,47 @@ impl<'w, 'b> Reader<'w, 'b> {
         if let Some(kept) = kept
             && self.reread(kept.reads).await?
         {
+            let spent = self.pay(kept.paid)?;
+            self.read_paid(kept.paid, spent);
             return Ok(kept.value);
         }
-        let mark = self.read_mark();
-        // The values opened past `value`, each with where its reads began.
-        let mut opened = Chain::EMPTY;
+        // Each value opened from, with where its reads began and the marks
+        // its opening's cost is counted from: the last one opens to
+        // nothing. What each read is kept on `PAYING`, above the marks of
+        // the steps after it, until the steps are counted, the last first.
+        let mut steps = Chain::EMPTY;
         let mut at = value;
-        while let Some(next) = self.open_where(at, holes).await? {
-            at = next;
-            opened = opened.with(self, (at, self.read_mark()));
+        loop {
+            let (from, paying) = (self.read_mark(), self.paying_mark());
+            steps = steps.with(self, (at, from, paying));
+            match self.open_where(at, holes).await? {
+                Some(next) => at = next,
+                None => break,
+            }
         }
+        // What opening each value cost: its own step, and opening the next.
         // A key kept for another attempt's answers keeps them.
-        for (each, from) in opened.last_first() {
+        let mut further = None;
+        for (each, from, paying) in steps.last_first() {
+            let (paid, spent) = self.cost_since(paying, further);
+            let paid = store.paid.intern(paid);
+            self.paid_by_run(paid);
+            further = Some((paid, spent));
             let key = (self.under(each), holes);
             if store.heads.get(&key).is_none() {
                 let reads = self.read_since(from);
-                store.heads.fill(key, Kept { value: at, reads });
+                store.heads.fill(
+                    key,
+                    Kept {
+                        value: at,
+                        reads,
+                        paid,
+                    },
+                );
             }
         }
-        if store.heads.get(&(self.under(value), holes)).is_none() {
-            let reads = self.read_since(mark);
-            store
-                .heads
-                .fill((self.under(value), holes), Kept { value: at, reads });
-        }
+        let (paid, spent) = further.expect("a value is opened from once at least");
+        self.read_paid(paid, spent);
         Ok(at)
     }
 

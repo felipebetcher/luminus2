@@ -273,6 +273,32 @@ impl<'run> Region<'run> {
         }
     }
 
+    /// Where the run's spending stands, to count what it spends from here
+    /// (`cost_since`).
+    #[inline]
+    pub fn spending(self) -> Spending {
+        // SAFETY: no other borrow of the stacks is alive: this runs no
+        // frame.
+        let stacks = unsafe { &*super::stacks_of(self.thread).as_ptr() };
+        Spending(stacks.fuel.left)
+    }
+
+    /// What the run spent since `mark`.
+    #[inline]
+    pub fn cost_since(self, mark: Spending) -> Cost {
+        Cost(mark.0.saturating_sub(self.spending().0))
+    }
+
+    /// `cost` spent, as `spend` spends steps.
+    ///
+    /// # Errors
+    ///
+    /// `Spent` where the fuel left is less than `cost`.
+    #[inline]
+    pub fn spend_cost(self, cost: Cost) -> Result<(), Spent> {
+        self.spend(cost.0)
+    }
+
     /// `change` given the state of the run, as `Run::state` gives it.
     ///
     /// # Panics
@@ -422,6 +448,31 @@ impl<'run, T: Copy + Shareable> Chain<'run, T> {
             at = link.before.last;
             Some(link.item)
         })
+    }
+}
+
+/// Where a run's spending stood (`Region::spending`): read only to count
+/// a cost from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Spending(u64);
+
+/// What a run spent of its fuel (`Region::cost_since`): read only by a
+/// spend, and added and taken from, so no rule branches on the fuel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Cost(u64);
+
+impl std::ops::Add for Cost {
+    type Output = Cost;
+    fn add(self, other: Cost) -> Cost {
+        Cost(self.0.saturating_add(other.0))
+    }
+}
+
+impl Cost {
+    /// What is left of `self` once `other` is taken from it, none past.
+    #[must_use]
+    pub fn less(self, other: Cost) -> Cost {
+        Cost(self.0.saturating_sub(other.0))
     }
 }
 

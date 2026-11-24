@@ -124,8 +124,8 @@ mod region;
 pub use frozen::{FrozenArray, FrozenList, FrozenMap};
 use gives_back::GivesBack;
 pub use region::{
-    Chain, HELD_BUCKETS, HoldsNoRegion, InRun, Region, RegionMeasure, Spent, held_bucket,
-    held_of_bucket, region_measure,
+    Chain, Cost, HELD_BUCKETS, HoldsNoRegion, InRun, Region, RegionMeasure, Spending, Spent,
+    held_bucket, held_of_bucket, region_measure,
 };
 use region::{RegionMark, Regions};
 

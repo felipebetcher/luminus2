@@ -39,8 +39,8 @@
 use std::cell::RefCell;
 
 use luminus_rules::{
-    Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive,
-    final_value, lead, waits,
+    Begun, Cost, Driven, HoldsNoRegion, Reason, Refusal, Root, Spending, Spent, Value as _,
+    ValueId, ask, drive, final_value, lead, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept};
 
@@ -48,6 +48,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::OfType;
 use crate::layout::{LaidOut, Laying};
+use crate::values::Paid;
 use crate::world::{Asked, Wrong};
 
 /// A question a computation reads the answer of.
@@ -64,6 +65,10 @@ pub(crate) enum Wanted {
     /// Which members of the elaborator's block are actions, as its try
     /// states them (`features/actions.rs`).
     Actions,
+    /// That the run has paid what a value kept cost (`Reader::pay`): kept
+    /// in the run's state as a reply is, so a copy of the run shares it,
+    /// and never asked.
+    Paid(Handle<Paid>),
     /// What the elaborator's renamer wrote of a value in a walk
     /// (`Renaming`): kept in the run's state as a reply is, so a copy of a
     /// paused run keeps what it found, and what another copy found after
@@ -96,6 +101,10 @@ pub struct Computing {
     waits_on: Option<Wanted>,
     reads: usize,
     saved: Array<Wanted>,
+    /// Where its values kept read start in `PAYING`, and, while it waits,
+    /// those it read since it was taken up.
+    paying: u32,
+    saved_paying: Array<(Handle<Paid>, Cost)>,
 }
 
 impl Computing {
@@ -108,6 +117,8 @@ impl Computing {
             waits_on: None,
             reads: reads_now(),
             saved: Array::new(),
+            paying: paying_now(),
+            saved_paying: Array::new(),
         }
     }
 }
@@ -173,6 +184,13 @@ impl luminus_rules::Runs for World<'_> {
             reads.truncate(state.reads);
             saved
         });
+        state.saved_paying = PAYING.with(|paying| {
+            let mut paying = paying.borrow_mut();
+            let floor = state.paying as usize;
+            let saved = Array::of(paying[floor..].iter().copied(), self);
+            paying.truncate(floor);
+            saved
+        });
     }
 
     fn taken_up(&self, state: &mut Computing) {
@@ -182,10 +200,17 @@ impl luminus_rules::Runs for World<'_> {
             kept.extend_from_slice(state.saved.read(self));
             floor
         });
+        state.paying = PAYING.with(|kept| {
+            let mut kept = kept.borrow_mut();
+            let floor = u32::try_from(kept.len()).expect("fewer values kept read than 2^32");
+            kept.extend_from_slice(state.saved_paying.read(self));
+            floor
+        });
     }
 
     fn ended(&self, state: Computing, spent: u64) {
         READS.with(|reads| reads.borrow_mut().truncate(state.reads));
+        PAYING.with(|paying| paying.borrow_mut().truncate(state.paying as usize));
         MOST_SPENT.with(|most| most.set(most.get().max(spent)));
     }
 
@@ -207,6 +232,15 @@ std::thread_local! {
 }
 
 std::thread_local! {
+    /// The values kept the runs of computations on this thread read, each
+    /// with what reading it cost the run, in order, each run's from where
+    /// its state says (`Computing::paying`): what a value kept computed
+    /// now records it read (`Paid`). A run owns their top while it works,
+    /// and keeps them in its state where it waits, as `READS`.
+    static PAYING: RefCell<Vec<(Handle<Paid>, Cost)>> = const { RefCell::new(Vec::new()) };
+}
+
+std::thread_local! {
     /// The most fuel the run of one rule spent on this thread
     /// since the measure last read it: no rule reads it.
     static MOST_SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -216,6 +250,12 @@ std::thread_local! {
 /// for the measure (`measure.rs`).
 pub(crate) fn most_fuel_spent() -> u64 {
     MOST_SPENT.with(|most| most.replace(0))
+}
+
+fn paying_now() -> u32 {
+    PAYING.with(|paying| {
+        u32::try_from(paying.borrow().len()).expect("fewer values kept read than 2^32")
+    })
 }
 
 fn reads_now() -> usize {
@@ -247,6 +287,91 @@ pub fn passed<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Refusal> 
 impl Reader<'_, '_> {
     /// Where the answers the run reads from here on start, counted from
     /// its own first.
+    /// Where the run's values read and its spending stand, to count what a
+    /// computation from here costs (`paid_since`).
+    pub(crate) fn paying_mark(self) -> (usize, Spending) {
+        let floor = self
+            .region
+            .state(|computing: &mut Computing| computing.paying);
+        ((paying_now() - floor) as usize, self.region.spending())
+    }
+
+    /// What the run computed since `mark` cost, as a node, which the run
+    /// has paid, and what it spent: its own work is what it spent less what
+    /// the values kept it read cost it, each taken off `PAYING`.
+    pub(crate) fn paid_since(self, mark: (usize, Spending)) -> (Handle<Paid>, Cost) {
+        let (paid, spent) = self.cost_since(mark, None);
+        let node = self.world.store.paid.intern(paid);
+        self.paid_now(node);
+        (node, spent)
+    }
+
+    /// What the run computed since `mark` cost and what it spent, as
+    /// `paid_since` counts them, with no node made: `then`, a node it built
+    /// and paid since and what that cost, read after what it read.
+    pub(crate) fn cost_since(
+        self,
+        (mark, spending): (usize, Spending),
+        then: Option<(Handle<Paid>, Cost)>,
+    ) -> (Paid, Cost) {
+        let floor = self
+            .region
+            .state(|computing: &mut Computing| computing.paying) as usize;
+        let mut read: Vec<(Handle<Paid>, Cost)> =
+            PAYING.with(|paying| paying.borrow_mut().split_off(floor + mark));
+        read.extend(then);
+        let spent = self.region.cost_since(spending);
+        let own = read.iter().fold(spent, |own, &(_, cost)| own.less(cost));
+        let paid = Paid {
+            own,
+            read: read.iter().map(|&(node, _)| node).collect(),
+        };
+        (paid, spent)
+    }
+
+    /// That the computation in work read the value kept `node`, which cost
+    /// the run `cost`.
+    pub(crate) fn read_paid(self, node: Handle<Paid>, cost: Cost) {
+        PAYING.with(|paying| paying.borrow_mut().push((node, cost)));
+    }
+
+    /// That the run has paid `node`, a node it built of nodes it paid.
+    pub(crate) fn paid_by_run(self, node: Handle<Paid>) {
+        self.paid_now(node);
+    }
+
+    /// That the run has paid `node`.
+    fn paid_now(self, node: Handle<Paid>) {
+        let world = self.world;
+        self.region.state(|computing: &mut Computing| {
+            computing.replies = computing.replies.insert(Wanted::Paid(node), ().id(), world);
+        });
+    }
+
+    /// `node` paid, a value kept the run reads: what it cost of its own and
+    /// of each node it read, each the run has not paid yet, once, so the run
+    /// spends what computing it would. What it spent. O(the nodes newly
+    /// paid).
+    pub(crate) fn pay(self, node: Handle<Paid>) -> Result<Cost, Wrong> {
+        let world = self.world;
+        let mut spent = Cost::default();
+        let mut pending = vec![node];
+        while let Some(node) = pending.pop() {
+            let paid = self.region.state(|computing: &mut Computing| {
+                computing.replies.get(&Wanted::Paid(node), &world.kept)
+            });
+            if paid.is_some() {
+                continue;
+            }
+            self.paid_now(node);
+            let Paid { own, read } = world.store.paid.get(node);
+            self.region.spend_cost(*own).map_err(|Spent| Wrong::Bound)?;
+            spent = spent + *own;
+            pending.extend(read.iter().copied());
+        }
+        Ok(spent)
+    }
+
     pub(crate) fn read_mark(self) -> usize {
         reads_now()
             - self
@@ -366,9 +491,9 @@ pub(crate) fn answer_of<'w, 'b>(
         Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
         Wanted::Member(fact) => final_value(world.member_fact(fact)).await.id(),
         Wanted::Actions => final_value(world.actions_stated_fact()).await.id(),
-        // What the renamer wrote is kept where it writes it, and is never
-        // asked.
-        Wanted::Renaming(_) => return Err(Refusal::Reason(Reason::NoEntry)),
+        // What the renamer wrote, and what the run paid, is kept where it
+        // is written, and is never asked.
+        Wanted::Renaming(_) | Wanted::Paid(_) => return Err(Refusal::Reason(Reason::NoEntry)),
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

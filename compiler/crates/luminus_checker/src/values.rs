@@ -322,11 +322,24 @@ pub enum Head {
 }
 
 /// A value kept for every rule, with the answers computing it read
-/// (`waiting.rs`, `Reads`).
+/// (`waiting.rs`, `Reads`) and what computing it cost (`Paid`).
 #[derive(Clone, Copy, Debug, Identity)]
 pub(crate) struct Kept {
     pub(crate) value: Value,
     pub(crate) reads: Reads,
+    pub(crate) paid: Handle<Paid>,
+}
+
+/// What computing a value kept cost of a run's fuel: the work it did of
+/// its own, and what it cost of each value kept it read, by what that
+/// cost; interned, so one computation is one node wherever it is read.
+/// A run pays each node it reads once (`waiting.rs`, `Reader::pay`): a
+/// run that reads a value another kept spends what it would computing it,
+/// and a computation read twice is paid once, as computing it once is.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Paid {
+    pub(crate) own: luminus_rules::Cost,
+    pub(crate) read: Box<[Handle<Paid>]>,
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the
@@ -600,6 +613,8 @@ pub struct Store {
     /// read.
     pub(crate) heads: Filled<(ReadUnder<Value>, Holes), Kept>,
     reads: Interned<Box<[Answered]>>,
+    /// What each value kept cost (`Paid`).
+    pub(crate) paid: Interned<Paid>,
 }
 
 impl Store {
@@ -617,6 +632,7 @@ impl Store {
             statements: Interned::new(),
             magnitudes: Interned::new(),
             families: Interned::new(),
+            paid: Interned::new(),
             evaluations: Filled::new(),
             heads: Filled::new(),
             reads: Interned::new(),
