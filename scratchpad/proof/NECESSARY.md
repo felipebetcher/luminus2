@@ -108,7 +108,6 @@ run of `search/holes.sh`.
 | Premise | Taken by | Kind | The search's check |
 |---|---|---|---|
 | `mode_of s = Running` | `covered_running` (`fixpoint/lemmas/KeepsNone.v`), the form `covered_refl` is proved in, over `covered_refl_given` (`fixpoint/lemmas/Covering.v`) | contract: a premise of `covered_refl`, false without it (`covered_refl-heads.md`) | `covered_refl`, 65,135, on running states |
-| `wf_clash_free` (`fixpoint/Information.v`) | every `grows_*` proved: `Ask`, `MakeHole`, `MakeDecided`, `Post`, `Require`, `AtLeast`, `FinalValue`, `Bound`, `Tell`, `Decide`, `TellFact`, `Attempt` | lemma | `wf_clash_free`, 65,135 |
 | `body_unanswered` (`fixpoint/Ret.v`): a group a task returns to has no outcome yet, or has failed | `grows_ret_given`, the form `grows_ret` is proved in, its proof on the re-prove list of `README.md` | contract: a part of `well_formed` (`grows_ret-tell.md`) | `body_unanswered`, 9,169 |
 | `chain_unfailed` (`fixpoint/lemmas/Reads.v`): nothing on the less's chain of the task's group has failed in the more | `rises_given` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | contract: `rises` takes it in place of `failed_at (state_of J) (group_of t) = false` (`rises_at_least-reads.md`) | `chain_unfailed`, 127,459 |
 | `mode_of s1 = mode_of s2` | `meeting_reads_groups_given` (`fixpoint/Meeting.v`) | contract: a premise of `meeting_reads_groups` (`meeting_reads_groups-tell.md`) | none needed: it is no fact of a state, and its one use, `meeting_alike` through `same_but_tasks`, proves it |
