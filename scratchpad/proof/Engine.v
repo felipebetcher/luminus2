@@ -1000,6 +1000,13 @@ Definition meeting (s : state) g (by_ : teller) (a b : value) : teller :=
    [g] does: a value [c] lacks, which equations of its own on it brought.
    A class is a set, and its list may name a value once for each equation
    that reaches it, so it is read by what it holds, never by its length. *)
+(* The groups of [l], each after every group around it: by the length of
+   its chain, which a well-formed state bounds by its number of groups. A
+   meeting walks the groups inside a tell so, and a group inside sees what
+   the groups around it took: what each layer holds of a meeting follows
+   the nesting of the groups, not the order they are listed in. *)
+Definition outside_in (s : state) (l : list group) : list group :=
+  flat_map (fun d => filter (fun h => Nat.eqb (length (chain s (gid h))) d) l) (seq 0 (S (S (length (groups s))))).
 Definition holds_more (s : state) h (c : list value) (v : value) : bool :=
   existsb (fun u => negb (existsb (value_eqb u) c)) (values_in (class_of s h v)).
 
@@ -1047,7 +1054,7 @@ Fixpoint equate (n : nat) (s : state) g (by0 : teller) (kept_from : option (list
                      let d1 := class_of s (gid h) a in
                      let d2 := class_of s (gid h) b in
                      meet m s' (gid h) (match two with Some x => Teller (told_from by_) (Some x) | None => by_ end) d1 d2
-                   else s') (groups s1) s2
+                   else s') (outside_in s1 (groups s1)) s2
   end
 with meet (n : nat) (s : state) g (by_ : teller) (c1 c2 : list value) {struct n} : state :=
   match n with

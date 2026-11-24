@@ -66,8 +66,27 @@ let invariants s =
   note left_holds_no_group (List.for_all (fun (b, _) ->
       not (List.exists (fun h -> block_of_kind h.kind_of_group = Some b) s3.groups)) s3.verdicts) (fun () -> show_state s3)
 
+(* `alike_steps_alike_barrier_step` (../necessary/AlikeAssembly.v): on
+   every barrier's decision of a running state with no fault, the state
+   with every list reversed decides the same, up to what a fingerprint
+   reads as one; broken on purpose, the reversed decision loses a task
+   inside the barrier. The check of pairs of reached states, with PAIRS
+   set, is the order track's. *)
+let barrier_reversed = tally "alike_steps_alike (every list reversed) the barrier's step"
+let print_of s = fingerprint (without_equations (normal_aside s))
+let barrier_reversed_check s g mine =
+  let r = reversed s in
+  let theirs = if ready_barrier language r g then Option.map (step_ends language) (decision r g) else None in
+  let theirs = if not (breaking "alike_steps_alike (every list reversed) the barrier's step") then theirs else Option.map (fun st ->
+      match List.partition (fun t -> within st t.group_of g) st.tasks with
+      | _ :: kept, rest -> { st with tasks = kept @ rest }
+      | [], _ -> { st with groups = List.filter (fun h -> h.gid <> g) st.groups }) theirs in
+  note barrier_reversed (match theirs with Some t -> print_of t = print_of mine | None -> false) (fun () ->
+      Printf.printf "  group %s, a barrier in:\n" (ints g); show_state s;
+      match theirs with Some t -> Printf.printf "  reversed, decides:\n"; show_state t | None -> Printf.printf "  reversed, decides nothing\n")
 let () =
-  add_barrier_check (fun s g mine -> barriers := (s, g, mine) :: !barriers);
+  add_barrier_check (fun s g mine -> barriers := (s, g, mine) :: !barriers;
+                                     if s.mode_of = Running && fault_now language s = None then barrier_reversed_check s g mine);
   add_state_check (fun s _ -> invariants s; program_states := s :: !program_states);
   add_explaining_check (fun s -> invariants s; program_states := s :: !program_states);
   add_run_end_check (fun () ->
