@@ -2579,14 +2579,31 @@ search catch it.
       have `==`; `Infer` and `Check` join their answers by handle. A "no"
       changes the outcome in `equality.rs` (a cast written),
       `properties/mod.rs`, `properties/stated.rs`, `world.rs`
-      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.* *Type:* a
-      value has no identity; a value read at its weak head (made by
-      `weak_head` or `settled_value`) has it, and the derive writes no
-      `==`.
+      (`wholes`), `arithmetic.rs` (atoms merged). *Verdict.*
     - **A node of a value not read through.** `Store::node` is public,
       with about 256 uses, and `Head::Hole` is matched in about 26: a
-      branch on a hole sees whether it was read yet. *Verdict.* *Type:*
-      `node` only on a value read at its weak head.
+      branch on a hole sees whether it was read yet. *Verdict.* A reader
+      that asks for a weak head says so only in its words:
+      `Reader::number_type` reads "a type at its weak head", and the rule
+      of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *The type of these two.* A value read at its weak head is not
+      enough to have identity or a node read whole: its head is the same
+      in every order, but its arguments are parts of the term evaluated,
+      and where a hole was read through, that term is the lead's, the
+      value told first. Two values of one class have one weak head and
+      need not have one form, so two weak heads read through a hole may
+      differ as they stand and be one. What is the same in every order is
+      the head alone: which global, constructor, variable, sort, and how
+      many arguments. The type: a weak head gives its head kind, which a
+      rule may compare and branch on, and its arguments as values, which
+      have no identity and are compared by conversion; a value outside
+      the store has no identity and no node; the memos keep identity for
+      their keys, through a key only a map compares, since a memo may
+      save work and never change an answer. The derive then writes
+      `Identity` alone, and the stores (`Interned`, `Filled`, `Map`) key
+      by it, not by `Eq + Hash`: in the checker alone that is 126 places
+      that do not compile, first the stores, which the old kernel shares
+      (its types keep `Eq + Hash`, which gives them identity). Not built.
     - **A fact read whole read with no `Acting`.** Built. How a fact is
       read is in its type (`Fact::Read`: `ReadAsTold`, or `ReadWhole`),
       and `Join` and `Union` each require theirs, so a fact is listed one
