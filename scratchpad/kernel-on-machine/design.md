@@ -2079,23 +2079,36 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       engine does not have (`luminus_rules`, `luminus_machine`), and the
       rule to read the pair again for each: an engine piece and a change of
       the rule's loop.
-    - *Open: `subtraction_of_natural`.* The checker is asked to infer a
-      `function` (a function is checked, never inferred: `Unread`), in the
-      source and in a term the core wrote, at a context of depth 2; no
-      solution of `Unify` writes a function. A form chooses to infer where
-      on `one-store` it checked, from a hole now told otherwise; which form
-      is not found.
-    - *The whole measure* against `explore/one-store` at 18963dd3: 1
-      difference between orders (`part_of_valid_is_valid`, seed 1013, the
-      copy); 2 that stood or were the same do worse
-      (`part_of_valid_is_valid`, `subtraction_of_natural`). Six move from a
-      refusal to counted apart: a binder left out that unification leaves
-      open (`rational_difference_of_integers_is_integer_difference`,
-      `not_shown`, `no_lambda`, `too_large`), a constructor its type has not
-      (`no_constructor`), a function of an operation (`later`). 24 move from
-      counted apart to a refusal where today stands, which writing a
-      `match` now reaches (`map_join_is_associative`, `decided_less`,
-      ...).
+    - *A hole told a function, applied, reads as what it reduces to.* A
+      solution writes a hole's mention, so a hole that stands for a
+      `function` is mentioned applied; read through, it was the function
+      applied, which no type is inferred of (`Unread`:
+      `subtraction_of_natural`, the four of `levels/written_back.lus`). The
+      walk that reads a term through writes it as the function's body
+      under a binding of each binder to its argument (`growing.rs`,
+      `told_function_applied`).
+    - *Where nothing can be written, the pair goes on only through a hole
+      its rule decides.* Going on through a hole another step solves copies
+      the value told first with the levels and the sites of its own place:
+      24 definitions counted apart on one-store were refused where today
+      stands. `some` stood by such a copy and is counted apart at a
+      mention under a mention that writes no site (the block's own `Option`
+      under an instance), a form the store does not write.
+    - *A value is renamed once in a walk* (`Renamings`): renaming as it
+      stands and again once opened renamed each level twice, 2^k for k
+      levels.
+    - *Open.* The copy, through the read of every value of a class
+      (`explore/engine-handlers`): `part_of_valid_is_valid`, and
+      `step_keeps_validity_beside_frame`, refused at the same `cast`.
+      `natural_positive_factor_cancels_from_equality`, the same on
+      one-store by the stage of decided holes, is counted apart: one goal
+      the stage writes holds two `match`es where one-store's renamer, which
+      wrote none, gave the variables, and the search reads them as other
+      atoms. Where the walk opens a value into those is not found.
+    - *The whole measure* against `explore/one-store` at a4366f61: 1
+      difference between orders (`part_of_valid_is_valid`, seed 1013); 3
+      that stood or were the same do worse (`part_of_valid_is_valid`,
+      `some`, `natural_positive_factor_cancels_from_equality`).
 
 #### C. The type holes
 
