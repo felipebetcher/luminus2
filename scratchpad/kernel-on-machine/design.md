@@ -1820,16 +1820,36 @@ mechanism of 8.4, `forms/joins.rs`).
     body as written (`block.rs`, `body_asked`), and the core writes a body
     as a hole: every function the core defines is checked first where
     nothing runs, then again where it runs at the block's end. Reading the
-    form through the hole is the fix, and checks bodies where code runs;
-    then a body's own check waits on holes only a choice of a later stage
-    decides (a tuple's own type, an instance the table gives,
-    `tests/elaboration/order.lus`, `tests/traits/instances.lus`), and the
-    machine chooses no item while a body waits on anything but a total
-    (above, A default whose hole the body's own check waits on). So the fix
-    waits on that rule of the machine. The checker's `World::named` reads
-    a hole's whole scope where the hole is told
-    (`tests/constants/keys.lus`, `named`, once bodies are checked where
-    code runs).
+    form through the hole is the fix. It is not in: with it, bodies are
+    checked where code runs, and three definitions that stood are stuck.
+    On the engine of `one-store` (18963dd3) the member's attempt is stable
+    when it is refused, and the barrier chooses in it: the stage-4 choices
+    of the table and the stage-7 default each run, and the default's trial
+    is kept. What stays stuck is a cycle inside the checker's rule of a
+    call (`functions.rs`, `infer_application`): where code runs it reads,
+    for each argument in order, how its binder holds the value (the class
+    of the binder's type) and computes a key's argument, before it checks
+    the later arguments; and the binder's type is a binder the call leaves
+    out, which only a later argument's check tells.
+    - `tests/elaboration/order.lus`, `made`: `keep(value = (word = word, n
+      = zero))`, `keep = function (T: Type = _, value: T) -> T`. The rule
+      waits on the class of `T` to hold `value`; `T` is told only when the
+      tuple is checked against it, whose own type the stage-7 default gave.
+      Then `pair`'s type hole and what its binding gives wait on the call.
+    - `tests/traits/instances.lus`, `shows`: `display(item = f)`, whose key
+      binder `show: constant Show(T) = _` stands before `item`. The rule
+      computes the key's argument where code runs (`constants.rs`,
+      `computed`), which waits on the instance the table gives; the table
+      reads the head of `T`, which only `item`'s check tells.
+
+    So the cause is the rule's order: a call says what it knows of each
+    argument (each argument's fit to its binder) before it reads how a
+    binder holds or computes a key. Where nothing runs it reads neither,
+    which is why the body checked there stood. The fix of `body_asked`
+    waits on that change of the checker's rule of a call. And the
+    checker's `World::named` reads a hole's whole scope where the hole is
+    told (`tests/constants/keys.lus`, `named`, `NotClosed` once bodies are
+    checked where code runs).
   - **`rename` writes a function applied** where a stuck call of a function
     value is met: `(function (h: Natural) { match h {..} })(half(n))`,
     which the checker cannot infer, since a function is checked and never
@@ -1844,17 +1864,17 @@ mechanism of 8.4, `forms/joins.rs`).
     it (`after_a_jump.lus`, `written`; `in_an_expression.lus`), which
     looks like the machine's rule of choosing again (a default whose hole
     the body's own check waits on).
-  - **Unification grows without bound** on a type with calls nested in it
+  - **Unification grew without bound** on a type with calls nested in it
     (`tests/elaboration/leaving_a_scope.lus`, `nested`): a parameter of type
     `function (y: Natural) -> Same(Next(Next(Next(Next(y)))))` passed where
-    `function (y: Natural) -> T` is asked takes more than 1 GB, with no
-    join point; three `Next` take 9000 steps, two 2200. A function inside a
-    body lets `nested` reach it, so the program is stopped. `rename` renames
-    a call as it stands, its arguments first; where a variable escapes it
-    opens the call and renames the opened value, whose arguments are the
-    same values, renamed again: each level of `Next` doubles the walk. The
-    renaming of a value is a function of the value, how deep it stands and
-    the inversion, so it is done once for each within one walk.
+    `function (y: Natural) -> T` is asked took more than 1 GB, with no
+    join point; three `Next` took 9000 steps, two 2200. A function inside a
+    body let `nested` reach it. `rename` renamed a call as it stands, its
+    arguments first; where a variable escaped it opened the call and
+    renamed the opened value, whose arguments are the same values: each
+    level of `Next` doubled the walk. Each value is now renamed once in a
+    walk (`Renamings`): thirty `Next` take 11477 steps and 67 MB, four 2897
+    steps and 64 MB.
 
 ### Nothing reads what is not known yet
 
