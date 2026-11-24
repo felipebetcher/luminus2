@@ -79,11 +79,12 @@ use crate::Elaborating;
 use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
 use crate::rename::{Prune, Unification, heads_as_met, pruned_scope, unification};
 
-/// That two values told to one hole are one: the language's equation. The
-/// hole names where it stands, so a conflict in it is placed at the hole's
-/// node.
+/// That two values told to one hole are one: the language's equation, the
+/// two in the order of solutions (`order.rs`), so the pair is one action
+/// however it was met. A conflict in it stands at the hole the engine met
+/// the pair at that comes first (`faults.rs`, `Met::Unequal`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Equate(pub(crate) Handle<(Cell, Solved, Solved)>);
+pub struct Equate(pub(crate) Handle<(Solved, Solved)>);
 
 impl RuleValue for Equate {
     fn id(self) -> ValueId {
@@ -97,11 +98,11 @@ impl RuleValue for Equate {
 impl Action for Equate {}
 
 impl<'b> Equation<Elaborating<'b>> for Equate {
-    fn equating(hole: Cell, first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Equate {
+    fn equating(first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Equate {
         Equate(
             world
                 .equations
-                .intern((hole, Solved::of(first), Solved::of(second))),
+                .intern((Solved::of(first), Solved::of(second))),
         )
     }
     fn hole(hole: Cell, world: &Elaborating<'b>) -> ValueId {
@@ -131,15 +132,8 @@ pub(crate) fn equate<'w, 'b>(
     _: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let (hole, first, second) = *world.equations.get(action.0);
-    let refused = match same_solutions((first, second), &world.world).await {
-        Ok(()) => return Ok(()),
-        Err(refused) => refused,
-    };
-    Err(match described(hole, world).await {
-        Some(flexible) => placed(Some(flexible), refused, world),
-        None => refused,
-    })
+    let (first, second) = *world.equations.get(action.0);
+    same_solutions((first, second), &world.world).await
 }
 
 #[waits]

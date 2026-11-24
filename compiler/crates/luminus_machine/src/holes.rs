@@ -10,9 +10,12 @@
 //! hole or to a value with a head (`lead`); it binds the unbound hole, of
 //! two the one made deeper, or of two made in one space the one made at
 //! the later place to the other (`spaces::Made`). Where both sides lead to
-//! values that are not one value, a
-//! task in the teller's space asks the language's equation of the two
-//! (`Rules::equating`), and its refusal fails the attempt the space is in.
+//! values that are not one value, the two classes they lead to are one:
+//! for every pair of them not posted on the teller's line, a task in the
+//! teller's space asks the language's equation, the pair in the
+//! language's order (`Rules::equating`), and its refusal fails the attempt
+//! the space is in, standing at the hole the pair was met at that the
+//! language's order puts first.
 //!
 //! What a space binds of the holes made outside it, which the view around
 //! it leaves unbound, is its script (`Space::script`): it keeps the space
@@ -318,15 +321,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// The language's equation of `first` and `second`, two values told of
-    /// `hole`, posted in `space` as an action is (Machine.v
-    /// `equation_posted`): where it is posted there or in a space around
-    /// already, nothing; else a task in `space` performs it, and a refusal
-    /// of it fails the attempt the space is in, naming the hole.
-    /// Where the language declares none, the task refuses. It works for
-    /// the block whose work `space` is, as every task in it does, so it
-    /// reads that block's facts: its question is open, assuming nothing.
-    /// It is asked under the tell of a task with `teller` open, where one
-    /// told it.
+    /// `hole`, in `space` (Machine.v `equation_posted`): the values
+    /// `space`'s view holds equal to each are one with those it holds
+    /// equal to the other, so every pair of the two classes is posted
+    /// (`equation_one`). A value told a hole meets every value of the
+    /// hole's class, not the first told alone: the language's equation
+    /// may take two values as one and tell their parts nothing, so a part
+    /// met with the first value alone would be one with that value's part
+    /// alone, which follows the order (the holes' program S4). Time:
+    /// O(the two classes, and their product).
     pub(crate) fn add_equation(
         &mut self,
         space: SpaceId,
@@ -334,11 +337,82 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         (first, second): (ValueId, ValueId),
         teller: Teller,
     ) {
+        let (ones, others) = (self.class_of(space, first), self.class_of(space, second));
+        for &one in &ones {
+            for &other in &others {
+                if one != other {
+                    self.equation_one(space, hole, (one, other), teller);
+                }
+            }
+        }
+    }
+
+    /// The values the equations posted on `space`'s line hold equal to
+    /// `value`, `value` first: its class. Time: O(the class, each equation
+    /// of it read once, with the spaces that hold it).
+    pub(crate) fn class_of(&self, space: SpaceId, value: ValueId) -> Vec<ValueId> {
+        let mut equal = vec![value];
+        let mut seen = Set::new();
+        seen.insert(value);
+        let mut next = 0;
+        while next < equal.len() {
+            let value = equal[next];
+            next += 1;
+            for key in self.equated_by.get(&value).into_iter().flatten() {
+                if self.innermost_holder(space, Fact::Posted(*key)).is_none() {
+                    continue;
+                }
+                let (first, second) = self.equations[key];
+                let other = if first == value { second } else { first };
+                if seen.insert(other) {
+                    equal.push(other);
+                }
+            }
+        }
+        equal
+    }
+
+    /// The pair `first`, `second`, in the language's order, as the
+    /// space's view reads a hole a value holds: one pair for either
+    /// orientation. Two values the order finds equal stay as met.
+    fn ordered_pair(&self, space: SpaceId, first: ValueId, second: ValueId) -> (ValueId, ValueId) {
+        let described = |hole: Cell| self.description_seen(space, hole);
+        match self
+            .rules
+            .order_of_values((first, second), self.world, &described)
+        {
+            std::cmp::Ordering::Greater => (second, first),
+            _ => (first, second),
+        }
+    }
+
+    /// One equation of two values, met at `hole`, posted in `space` as an
+    /// action is: where it is posted there or in a space around already,
+    /// nothing; else a task in `space` performs it, and a refusal of it
+    /// fails the attempt the space is in. The pair keeps every hole it was
+    /// met at (`met_at`), and a refusal stands at the one the language's
+    /// order puts first. Where the language declares none, the task
+    /// refuses. It works for the block whose work `space` is, as every task
+    /// in it does, so it reads that block's facts: its question is open,
+    /// assuming nothing. It is asked under the tell of a task with `teller`
+    /// open, where one told it.
+    fn equation_one(
+        &mut self,
+        space: SpaceId,
+        hole: Cell,
+        (first, second): (ValueId, ValueId),
+        teller: Teller,
+    ) {
+        let (first, second) = self.ordered_pair(space, first, second);
+        let met = self.met_at.entry((first, second)).or_default();
+        if !met.contains(&hole) {
+            met.push(hole);
+        }
         let open = match self.block_around(space) {
             Some(block) => self.names.open(crate::Open::NONE, block, None),
             None => crate::Open::NONE,
         };
-        let equation = self.rules.equating(hole, first, second, self.world);
+        let equation = self.rules.equating(first, second, self.world);
         // The equation stands at a place of its own under its teller's,
         // the `equations_made`th, and runs as an action's run one step
         // below it, which names the holes made in it.
@@ -355,11 +429,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 outside: self.names.depth_of_place(at),
             }),
         };
-        let bottom = Bottom::Equation {
-            hole,
-            first,
-            second,
-        };
+        let bottom = Bottom::Equation { first, second };
         if let Some(equation) = equation {
             let key = self.names.key(equation, None);
             let posted = Fact::Posted(key);
@@ -406,7 +476,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn equation_ended(
         &mut self,
         id: TaskId,
-        hole: Cell,
         first: ValueId,
         second: ValueId,
         answer: luminus_rules::Answer,
@@ -414,10 +483,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let (space, under) = (self.task(id).space, self.task(id).context.open);
         self.remove_task(id);
         if let Err(refused) = answer {
+            let hole = self.first_met(space, (first, second));
             self.conflict(
                 space,
                 Failure::Unequal {
                     hole,
+                    described: self.description_seen(space, hole),
                     first,
                     second,
                     refused,
@@ -425,6 +496,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 under,
             );
         }
+    }
+
+    /// Of the holes the pair was met at, the one the language's order of
+    /// values puts first, each read as a value that refers to it, as
+    /// `space`'s view reads a hole's description.
+    fn first_met(&self, space: SpaceId, pair: (ValueId, ValueId)) -> Cell {
+        let described = |hole: Cell| self.description_seen(space, hole);
+        self.met_at[&pair]
+            .iter()
+            .copied()
+            .reduce(|least, other| {
+                let value = |hole| self.rules.hole_value(hole, self.world);
+                match self.rules.order_of_values(
+                    (value(other), value(least)),
+                    self.world,
+                    &described,
+                ) {
+                    std::cmp::Ordering::Less => other,
+                    _ => least,
+                }
+            })
+            .expect("an equation was met at a hole")
     }
 
     // ------------------------------------------------------------ scripts
@@ -684,24 +777,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let Lead::Term(lead) = self.lead_hole(space, hole) else {
             return None;
         };
-        let mut equal = vec![lead];
-        let mut seen = Set::new();
-        seen.insert(lead);
-        let mut next = 0;
-        while next < equal.len() {
-            let value = equal[next];
-            next += 1;
-            for key in self.equated_by.get(&value).into_iter().flatten() {
-                if self.innermost_holder(space, Fact::Posted(*key)).is_none() {
-                    continue;
-                }
-                let (first, second) = self.equations[key];
-                let other = if first == value { second } else { first };
-                if seen.insert(other) {
-                    equal.push(other);
-                }
-            }
-        }
+        let equal = self.class_of(space, lead);
         // A value that refers to a hole is read as that hole is: where it
         // leads.
         let described = |hole: Cell| self.description_seen(space, hole);

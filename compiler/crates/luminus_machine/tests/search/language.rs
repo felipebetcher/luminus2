@@ -993,7 +993,7 @@ impl Value for Equate {
 impl luminus_rules::Action for Equate {}
 
 impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
-    fn equating(_: Cell, first: ValueId, second: ValueId, _: &W) -> Equate {
+    fn equating(first: ValueId, second: ValueId, _: &W) -> Equate {
         Equate(Code::of(first), Code::of(second))
     }
     fn hole(hole: Cell, _: &W) -> ValueId {

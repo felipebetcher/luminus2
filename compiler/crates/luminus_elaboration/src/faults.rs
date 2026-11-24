@@ -9,8 +9,9 @@
 //! - **its member** is the `ElaborateMember` it was met under, whatever
 //!   member the rule that met it wrote, or none;
 //! - **its place** is the node or token a rule placed it at while the
-//!   hole lived; else the node of the innermost `Elaborate` it was met
-//!   under;
+//!   hole lived; for two values the language's equation refused, the node
+//!   of the hole the pair was met at that stands first; else the node of
+//!   the innermost `Elaborate` it was met under;
 //! - **a group no step could move** is LUS2002 for the hole its tasks
 //!   waited on that stands first in the source (`language/syntax.md`,
 //!   What is left out), at the node it stands for or was made at; so is a
@@ -84,6 +85,14 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met<'_>, under: &[Asked])
             }
             None => at(node, Wrong::Undecided),
         },
+        Met::Unequal(refusal, described) => {
+            let made =
+                described.and_then(|described| world.made_at(world.described(described).stands).1);
+            match made.or(node) {
+                Some(place) => checker.placed_at_node(refusal, place),
+                None => refusal,
+            }
+        }
         Met::Cycle(Some(described)) => {
             let stands = world.described(described).stands;
             at(world.made_at(stands).1.or(node), Wrong::Undecided)

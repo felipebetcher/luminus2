@@ -71,10 +71,13 @@ pub trait Runs: Shareable {
 /// world reads it (`Runs::failed`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Met<'a> {
-    /// A refusal: what its body answered, what a required question or a
-    /// posted action gave, or what the language's equation refused two
-    /// values of a hole with.
+    /// A refusal: what its body answered, or what a required question or
+    /// a posted action gave.
     Refused(Refusal),
+    /// What the language's equation refused two values with, and what the
+    /// maker said of the hole they were met at that the language's order
+    /// puts first, read while the hole lives; none where nothing said.
+    Unequal(Refusal, Option<crate::ValueId>),
     /// A required question that answered otherwise than required.
     Unmet(crate::verbs::Asked),
     /// A group no step could move: what the maker of each hole its tasks

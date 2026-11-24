@@ -511,7 +511,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
     /// The action that takes apart an equation of two values of a hole,
     /// where the language declares one.
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked>;
+    fn equating(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked>;
     /// What a hole is told where it is bound to another.
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
     /// The shape of a value told a hole (`Equation::shape`).
@@ -1283,7 +1283,7 @@ impl<'w> Rules<'w, Kept> for Nothing {
     fn holds_a_hole(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w Kept) -> bool {
         false
     }
-    fn equating(&self, _: Cell, _: ValueId, _: ValueId, _: &'w Kept) -> Option<Asked> {
+    fn equating(&self, _: ValueId, _: ValueId, _: &'w Kept) -> Option<Asked> {
         None
     }
     fn hole_value(&self, hole: Cell, _: &'w Kept) -> ValueId {
@@ -1343,7 +1343,7 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     fn holds_a_hole(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w W) -> bool {
         false
     }
-    fn equating(&self, _: Cell, _: ValueId, _: ValueId, _: &'w W) -> Option<Asked> {
+    fn equating(&self, _: ValueId, _: ValueId, _: &'w W) -> Option<Asked> {
         None
     }
     fn hole_value(&self, hole: Cell, _: &'w W) -> ValueId {
@@ -1501,7 +1501,7 @@ impl<W: ?Sized, F: Union<W>> Joining<W, F> for ReadWhole {
 /// impl Value for Equate { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Equate { Equate } }
 /// impl Action for Equate {}
 /// impl<W> Equation<W> for Equate {
-///     fn equating(_: Cell, _: ValueId, _: ValueId, _: &W) -> Equate { Equate }
+///     fn equating(_: ValueId, _: ValueId, _: &W) -> Equate { Equate }
 ///     fn hole(hole: Cell, _: &W) -> ValueId { hole.id() }
 ///     fn shape(value: ValueId, _: &W, _: &mut Vec<ValueId>) -> Shape { Shape::Rigid(value) }
 ///     fn order(_: ValueId, _: ValueId, _: &W, _: &dyn Fn(Cell) -> Option<ValueId>) -> std::cmp::Ordering {
@@ -1584,7 +1584,7 @@ trait FactEntry<'w, W>: 'w {
 
 /// The equation as the engine asks of it, its type erased.
 trait EquationEntry<'w, W>: 'w {
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Asked;
+    fn equating(&self, first: ValueId, second: ValueId, world: &'w W) -> Asked;
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
     fn order(
@@ -1740,8 +1740,8 @@ impl<'w, W: 'w, F: Fact, R: Joining<W, F> + 'static> FactEntry<'w, W> for FactOf
 struct EquationOf<E>(PhantomData<fn() -> E>);
 
 impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Asked {
-        asked(Performed(E::equating(hole, first, second, world)))
+    fn equating(&self, first: ValueId, second: ValueId, world: &'w W) -> Asked {
+        asked(Performed(E::equating(first, second, world)))
     }
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
         E::hole(hole, world)
@@ -1847,8 +1847,8 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<'w, Whole>
 impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
     for Lifted<Box<dyn EquationEntry<'w, Part> + 'w>, Part, Whole>
 {
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w Whole) -> Asked {
-        self.entry.equating(hole, first, second, world.as_ref())
+    fn equating(&self, first: ValueId, second: ValueId, world: &'w Whole) -> Asked {
+        self.entry.equating(first, second, world.as_ref())
     }
     fn hole_value(&self, hole: Cell, world: &'w Whole) -> ValueId {
         self.entry.hole_value(hole, world.as_ref())
@@ -2058,8 +2058,8 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         self.fact(fact)
             .is_some_and(|entry| entry.holds_a_hole(form, value, world))
     }
-    fn equating(&self, hole: Cell, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
-        Some(self.equation.as_ref()?.equating(hole, first, second, world))
+    fn equating(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked> {
+        Some(self.equation.as_ref()?.equating(first, second, world))
     }
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
         match &self.equation {

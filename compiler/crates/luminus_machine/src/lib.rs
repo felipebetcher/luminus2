@@ -134,6 +134,9 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// space sees hold equal (`settled_value`).
     equations: Map<Key, (luminus_rules::ValueId, luminus_rules::ValueId)>,
     equated_by: Map<luminus_rules::ValueId, Vec<Key>>,
+    /// The holes each pair of values was met at, the pair in the
+    /// language's order: where a refusal of its equation stands.
+    met_at: Map<(luminus_rules::ValueId, luminus_rules::ValueId), Vec<luminus_rules::Cell>>,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
     /// The spaces that may be stable, by their entries.
@@ -274,6 +277,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             equations_made: 0,
             equations: Map::new(),
             equated_by: Map::new(),
+            met_at: Map::new(),
             stable: luminus_structures::LabelSet::new(),
             tries: Map::new(),
             block_spaces: Map::new(),

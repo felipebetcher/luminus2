@@ -181,10 +181,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             | Failure::Unmet {
                 given: Err(refusal),
                 ..
-            }
-            | Failure::Unequal {
-                refused: refusal, ..
             } => Met::Refused(refusal),
+            Failure::Unequal {
+                refused, described, ..
+            } => Met::Unequal(refused, described),
             Failure::Unmet { question, .. } => Met::Unmet(question),
             Failure::Stuck {
                 described: hole, ..
