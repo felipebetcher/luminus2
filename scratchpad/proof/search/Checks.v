@@ -444,9 +444,10 @@ Definition meeting_reads_groups_check (s : state) m : verdict :=
               same (awaiting r1) (awaiting s) && same (choices r1) (choices s) && same (aside r1) (aside s) &&
               same (verdicts r1) (verdicts s) && same (conflicts r1) (conflicts s) && same (faulted r1) (faulted s)).
 
-(* `rises`, of the step of each task the information [inf] holds, on it
-   and on more, [J]. *)
-Definition rises_checks (inf : information) (J : list item) : list (task * verdict) :=
+(* Of the step of each task the information [inf] holds, on it and on
+   more, [J], where `rises`'s premises hold: [concl] of the more and the
+   task. *)
+Definition rises_with (inf : information) (J : list item) (concl : state -> task -> bool) : list (task * verdict) :=
   let I := info_items inf in
   let sI := info_state inf in
   let sJ := state_of J in
@@ -463,10 +464,17 @@ Definition rises_checks (inf : information) (J : list item) : list (task * verdi
   map (fun x => let t := fst x in
                 (t, match snd x with
                     | Some _ =>
-                        check (negb (failed_at sJ (group_of t)) && info_wf inf t && wf_J t && premises)
-                              (match step_task L (with_tasks sJ [t]) 0 t with Some _ => true | None => false end)
+                        check (negb (failed_at sJ (group_of t)) && info_wf inf t && wf_J t && premises) (concl sJ t)
                     | None => PremiseFails
                     end)) (info_steps inf).
+(* `rises`: the task steps on the more. *)
+Definition rises_checks (inf : information) (J : list item) : list (task * verdict) :=
+  rises_with inf J (fun sJ t => match step_task L (with_tasks sJ [t]) 0 t with Some _ => true | None => false end).
+(* `chain_unfailed`, the premise the reads' `rises` take
+   (../fixpoint/lemmas/Reads.v): no group on the less's chain of the
+   task's group has failed in the more. *)
+Definition chain_unfailed_checks (inf : information) (J : list item) : list (task * verdict) :=
+  rises_with inf J (fun sJ t => forallb (fun x => negb (failed_at sJ x)) (chain (info_state inf) (group_of t))).
 
 (* `covered_transitive`, from [s1] to [s2], of each item [js] holds that
    [s1] covers. *)
