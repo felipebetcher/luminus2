@@ -40,8 +40,8 @@
 //! it goes through; a constructor by a lookup among those of its `type`.
 
 use luminus_checker::{
-    Comparison, EntriesWrong, Fielded, Global, Value, Wrong, callee_type, fielded, is_sort_at,
-    type_former, value_at,
+    Comparison, EntriesWrong, Fielded, Global, Played, Value, Wrong, callee_type, fielded,
+    played_at, type_former, value_at,
 };
 use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, require, waits};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
@@ -391,7 +391,7 @@ fn before_step<'w, 'b>(
     let asked = checker.asked_at(at.scope, term);
     let typed = ask(checker.infer(asked)).await?;
     let type_ = checker.type_found(typed);
-    if is_sort_at(asked, type_, checker).await? {
+    if played_at(asked, type_, checker).await? == Played::Sort {
         let value = value_at(asked, term, checker).await?;
         return Ok((term, Before::Type(value)));
     }
