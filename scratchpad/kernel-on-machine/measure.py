@@ -47,7 +47,12 @@ is kept there too.
 The library runs in a process of its own, and one folder of tests/ to a
 process, each process under a cap on its memory and its time. A folder
 whose process passes either runs again one program to a process, and a
-program that passes it alone is reported stopped, with no line.
+program that passes it alone is reported stopped, with no line. The cost
+of a process is the kernel's count of the instructions it ran and the
+highest memory it held, both nearly the same in every run whatever else
+the machine runs; its time changes with the machine's load, and is only
+the bound. `--compare` gives the cost of each process both runs ran
+alike, where it moved.
 
 A definition is a statement, by its file and where it begins; one seen
 by several processes (a module of the library) is counted once. Its row
@@ -80,7 +85,10 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 # a run reads.
 BASE = "origin/explore/one-store"
 READ = ["compiler", "tests", "library"]
-LIBPROC = ctypes.CDLL("libproc.dylib") if sys.platform == "darwin" else None
+LIBPROC = ctypes.CDLL("libproc.dylib")
+LIBC = ctypes.CDLL(None, use_errno=True)
+# Of <sys/wait.h>, as on macOS.
+P_PID, WNOHANG, WEXITED, WNOWAIT = 1, 0x01, 0x04, 0x20
 
 FIELDS = ["file", "begins", "name", "order", "steps", "today", "core", "admitted", "terms",
           "engine's order"]
@@ -134,33 +142,47 @@ def programs_under(directory, under=""):
 
 
 class RusageInfo(ctypes.Structure):
-    """`rusage_info_v2` of <sys/resource.h>, read by `proc_pid_rusage`."""
+    """`rusage_info_v4` of <sys/resource.h>, read by `proc_pid_rusage`."""
     _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(name, ctypes.c_uint64) for name in (
         "user_time", "system_time", "pkg_idle_wkups", "interrupt_wkups", "pageins",
         "wired_size", "resident_size", "phys_footprint", "proc_start_abstime",
         "proc_exit_abstime", "child_user_time", "child_system_time", "child_pkg_idle_wkups",
         "child_interrupt_wkups", "child_pageins", "child_elapsed_abstime", "diskio_bytesread",
-        "diskio_byteswritten")]
+        "diskio_byteswritten", "cpu_time_qos_default", "cpu_time_qos_maintenance",
+        "cpu_time_qos_background", "cpu_time_qos_utility", "cpu_time_qos_legacy",
+        "cpu_time_qos_user_initiated", "cpu_time_qos_user_interactive", "billed_system_time",
+        "serviced_system_time", "logical_writes", "lifetime_max_phys_footprint", "instructions",
+        "cycles", "billed_energy", "serviced_energy", "interval_max_phys_footprint",
+        "runnable_time")]
 
 
-def footprint_bytes(pid):
-    """The memory a process holds. On macOS its physical footprint, which
-    counts the pages the system compressed: the resident size leaves them
-    out, so a process that grows under pressure stays small by it."""
-    if sys.platform == "darwin":
-        info = RusageInfo()
-        if LIBPROC.proc_pid_rusage(pid, 2, ctypes.byref(info)) == 0:
-            return info.phys_footprint
-        return 0
-    shown = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True)
-    return int(shown.stdout.strip() or 0) * 1024
+def usage(pid):
+    """The kernel's account of a process, or None where it has none."""
+    info = RusageInfo()
+    return info if LIBPROC.proc_pid_rusage(pid, 4, ctypes.byref(info)) == 0 else None
+
+
+def ended(pid):
+    """Whether the child `pid` has ended. It is left to be reaped, so the
+    kernel's account of it can still be read."""
+    found = ctypes.create_string_buffer(128)  # a siginfo_t, whose si_pid is at 12
+    if LIBC.waitid(P_PID, pid, found, WEXITED | WNOHANG | WNOWAIT) != 0:
+        raise OSError(ctypes.get_errno(), f"waitid of {pid}")
+    return int.from_bytes(found.raw[12:16], "little") != 0
 
 
 def run(root, binary, filter_, asked, cap, seconds):
     """Runs the net of the worktree `root` on one filter: its lines, each
-    file relative to `root`, the highest memory seen, why it was stopped
-    (None where it ended), and what it wrote where it failed. Its process
-    and its file of lines go with it, however the script ends."""
+    file relative to `root`, its cost, why it was stopped (None where it
+    ended), and what it wrote where it failed. Its process and its file of
+    lines go with it, however the script ends.
+
+    The cost is the kernel's count of the instructions the process ran and
+    the highest physical footprint it reached, which counts the pages the
+    system compressed. Both are read once the process ended and are nearly
+    the same in every run, whatever else the machine runs; its time is
+    not, and is only a bound. The cap on memory reads the footprint as the
+    process runs."""
     with tempfile.NamedTemporaryFile(prefix="measure-", suffix=".txt", delete=False) as out:
         lines_path = out.name
     environment = dict(os.environ, LUMINUS_THREADS="2")
@@ -170,28 +192,31 @@ def run(root, binary, filter_, asked, cap, seconds):
                 [binary, "net=measure", f"measure={lines_path}", *asked, filter_],
                 cwd=os.path.join(root, "compiler"), env=environment,
                 stdout=subprocess.DEVNULL, stderr=errors)
-            started, highest, stopped = time.monotonic(), 0, None
+            started, stopped, cost = time.monotonic(), None, None
             try:
-                while process.poll() is None:
-                    highest = max(highest, footprint_bytes(process.pid))
-                    if highest > cap:
+                while not ended(process.pid):
+                    now = usage(process.pid)
+                    if now and now.phys_footprint > cap:
                         stopped = f"past {cap / (1 << 30):g} GB"
                     elif time.monotonic() - started > seconds:
                         stopped = f"past {seconds} s"
                     if stopped:
                         break
                     time.sleep(0.1)
+                else:
+                    end = usage(process.pid)
+                    cost = (end.instructions, end.lifetime_max_phys_footprint) if end else None
             finally:
                 if process.poll() is None:
                     process.kill()
-                    process.wait()
+                process.wait()
             errors.seek(0)
             failed = errors.read() if process.returncode != 0 and not stopped else ""
         with open(lines_path, encoding="utf-8", errors="replace") as written:
             lines = [relative(line, root) for line in written.read().splitlines()]
     finally:
         os.unlink(lines_path)
-    return lines, highest, stopped, failed
+    return lines, cost, stopped, failed
 
 
 def relative(line, root):
@@ -203,7 +228,8 @@ def relative(line, root):
 
 def measure(root, filters, asked, cap, seconds, jobs):
     """Every line of the filters in the worktree `root`, the programs
-    stopped, each with why, and what the runs that failed wrote."""
+    stopped, each with why, what the runs that failed wrote, and the cost
+    of each process (`run`), by the program or folder it ran."""
     tests = os.path.join(root, "tests")
     binary = test_binary(root)
     units = []
@@ -215,29 +241,36 @@ def measure(root, filters, asked, cap, seconds, jobs):
 
     def one(unit):
         filter_, name, program = unit
-        found, highest, why, failed = run(root, binary, filter_, asked, cap, seconds)
-        print(f"  {name}: {highest >> 20} MB" + (f", stopped {why}" if why else ""),
+        found, cost, why, failed = run(root, binary, filter_, asked, cap, seconds)
+        print(f"  {name}: " + (f"stopped {why}" if why else shown_cost(cost)),
               file=sys.stderr, flush=True)
         if why is None:
-            return found, {}, [failed] if failed else []
+            return found, {}, [failed] if failed else [], {name: cost} if cost else {}
         if program:
-            return [], {name: why}, []
+            return [], {name: why}, [], {}
         alone = [(program_name, program_name, True) for program_name in
                  programs_under(os.path.join(tests, name.rstrip("/")), name.rstrip("/") + "/")]
-        found, halted, failures = [], {}, []
-        for more, stopped, failed in map(one, alone):
+        found, halted, failures, costs = [], {}, [], {}
+        for more, stopped, failed, paid in map(one, alone):
             found += more
             halted.update(stopped)
             failures += failed
-        return found, halted, failures
+            costs.update(paid)
+        return found, halted, failures, costs
 
-    lines, stopped, failures = [], {}, []
+    lines, stopped, failures, costs = [], {}, [], {}
     with ThreadPoolExecutor(jobs) as pool:
-        for found, halted, failed in pool.map(one, units):
+        for found, halted, failed, paid in pool.map(one, units):
             lines += found
             stopped.update(halted)
             failures += failed
-    return lines, stopped, failures
+            costs.update(paid)
+    return lines, stopped, failures, costs
+
+
+def shown_cost(cost):
+    instructions, peak = cost
+    return f"{instructions / 1e9:.3f} G instructions, {peak >> 20} MB at most"
 
 
 def parse(line):
@@ -346,7 +379,7 @@ def definitions(lines):
 
 
 def tabulate(run, seeds):
-    lines, stopped, failures = run
+    lines, stopped, failures, costs = run
     measured = definitions(lines)
     rows = collections.Counter()
     apart, faults, ended = collections.Counter(), collections.Counter(), collections.Counter()
@@ -386,6 +419,16 @@ def tabulate(run, seeds):
     most_steps.sort(reverse=True)
     print("\nthe most steps: " + ", ".join(f"{name or '-'} in {file} ({steps})"
                                          for steps, file, name in most_steps[:5]))
+    if costs:
+        print(f"\nthe processes: {shown_cost(total(costs))}; the most: " + ", ".join(
+            f"{name} ({shown_cost(cost)})" for name, cost in
+            sorted(costs.items(), key=lambda item: -item[1][0])[:5]))
+
+
+def total(costs):
+    """The instructions of every process, and the highest peak of one."""
+    return (sum(instructions for instructions, _ in costs.values()),
+            max(peak for _, peak in costs.values()))
 
 
 # How near a row is to the same verdict and the same terms as today's:
@@ -430,7 +473,8 @@ def compare(base, tip, partial):
     """Says how the tip moved from the base, definition by definition.
     Where the tip measured a part (`partial`), the base is read on the
     definitions the tip measured."""
-    (base_lines, base_stopped, _), (tip_lines, tip_stopped, tip_failures) = base, tip
+    (base_lines, base_stopped, _, base_costs), (tip_lines, tip_stopped, tip_failures, tip_costs) = \
+        base, tip
     before, after = by_name(definitions(base_lines)), by_name(definitions(tip_lines))
     if partial:
         before = {key: orders for key, orders in before.items() if key in after}
@@ -493,23 +537,57 @@ def compare(base, tip, partial):
             print(f"\n{title}: " + ", ".join(f"{name} ({why})" for name, why in sorted(stopped.items())))
     if tip_failures:
         print(f"\nruns of the tip that failed: {len(tip_failures)}")
+    compare_costs(base_costs, tip_costs)
+
+
+def compare_costs(base, tip):
+    """The cost of each process both runs ran alike: its instructions and
+    its peak at the base and at the tip, where the instructions moved by
+    more than 1% or the peak by more than 5%, and the total of them all.
+    Two runs of one commit differ by about 0.1% in instructions and 2% in
+    peak: two threads allocate in either order. A run of a part with
+    `--definition` keeps no cost: its processes ran other blocks than the
+    base's."""
+    common = sorted(set(base) & set(tip))
+    if not common:
+        return
+    moved = [name for name in common
+             if abs(tip[name][0] - base[name][0]) > base[name][0] / 100
+             or abs(tip[name][1] - base[name][1]) > base[name][1] / 20]
+    print(f"\nthe cost of the processes both ran, {len(common)}: instructions "
+          f"{ratio(total({n: base[n] for n in common})[0], total({n: tip[n] for n in common})[0])}; "
+          f"moved: {len(moved)}")
+    if moved:
+        print("| process | G instructions, base | tip | tip / base | MB at most, base | tip |\n"
+              "|---|---|---|---|---|---|")
+        for name in sorted(moved, key=lambda n: -abs(tip[n][0] - base[n][0])):
+            (was, was_peak), (now, now_peak) = base[name], tip[name]
+            print(f"| {name} | {was / 1e9:.3f} | {now / 1e9:.3f} | {now / was:.3f} | "
+                  f"{was_peak >> 20} | {now_peak >> 20} |")
+
+
+def ratio(was, now):
+    return f"{was / 1e9:.3f} G at the base, {now / 1e9:.3f} G at the tip ({now / was:.3f})"
 
 
 def write(path, run, partial):
     """Writes a run: `# part` where it measured a part, a line
-    `# stopped NAME: WHY` for each program stopped, then its lines."""
-    lines, stopped, _ = run
+    `# stopped NAME: WHY` for each program stopped, a line
+    `# cost NAME INSTRUCTIONS PEAK` for each process, then its lines."""
+    lines, stopped, _, costs = run
     with open(path, "w", encoding="utf-8") as kept:
         if partial:
             kept.write("# part\n")
         for name, why in sorted(stopped.items()):
             kept.write(f"# stopped {name}: {why}\n")
+        for name, (instructions, peak) in sorted(costs.items()):
+            kept.write(f"# cost {name}\t{instructions}\t{peak}\n")
         kept.write("".join(line + "\n" for line in lines))
 
 
 def read(path):
     """A run as `write` wrote it, and whether it measured a part."""
-    lines, stopped, partial = [], {}, False
+    lines, stopped, costs, partial = [], {}, {}, False
     with open(path, encoding="utf-8") as kept:
         for line in kept.read().splitlines():
             if line == "# part":
@@ -517,9 +595,12 @@ def read(path):
             elif line.startswith("# stopped "):
                 name, _, why = line[len("# stopped "):].partition(": ")
                 stopped[name] = why
+            elif line.startswith("# cost "):
+                name, instructions, peak = line[len("# cost "):].split("\t")
+                costs[name] = (int(instructions), int(peak))
             elif line:
                 lines.append(line)
-    return (lines, stopped, []), partial
+    return (lines, stopped, [], costs), partial
 
 
 def git(*arguments, at=REPOSITORY):
@@ -602,6 +683,8 @@ def main():
     else:
         tip = measure(REPOSITORY, arguments.filters or every_filter(REPOSITORY), asked, cap,
                       arguments.seconds, arguments.jobs)
+        if arguments.definition:
+            tip = tip[:3] + ({},)
         if arguments.keep:
             write(arguments.keep, tip, partial)
         kept = None if partial else keeps(seeds)
