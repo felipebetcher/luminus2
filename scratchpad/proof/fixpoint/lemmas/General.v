@@ -33,3 +33,16 @@ Proof. induction l1 as [|a l1 IH]; cbn; [reflexivity|]. now destruct (p a). Qed.
 
 Lemma find_ext_in {A} (f g : A -> bool) l : (forall x, In x l -> f x = g x) -> find f l = find g l.
 Proof. intros H; induction l as [|a l IH]; cbn; [reflexivity|]. rewrite H by now left. now rewrite IH by (intros; apply H; now right). Qed.
+
+Lemma filter_none_in {A} (p : A -> bool) l : (forall x, In x l -> p x = false) -> filter p l = [].
+Proof. intros H; induction l as [|a l IH]; cbn; [reflexivity|]. rewrite H by now left. apply IH; intros; apply H; now right. Qed.
+
+Lemma existsb_none_in {A} (f : A -> bool) l : (forall x, In x l -> f x = false) -> existsb f l = false.
+Proof. intros H; induction l as [|a l IH]; cbn; [reflexivity|]. rewrite H by now left. apply IH; intros; apply H; now right. Qed.
+
+Lemma existsb_false_in' {A} (f : A -> bool) l x : existsb f l = false -> In x l -> f x = false.
+Proof. intros H Hx. destruct (f x) eqn:E; [|reflexivity]. rewrite <- H. symmetry. apply existsb_exists. now exists x. Qed.
+
+Lemma existsb_orb_and {A} (f : A -> bool) (c : bool) (p : A -> bool) l :
+  existsb (fun z => f z || (c && p z)) l = existsb f l || (c && existsb p l).
+Proof. induction l as [|a l IH]; cbn; [now rewrite andb_false_r|]. rewrite IH. destruct (f a), c, (p a), (existsb f l), (existsb p l); reflexivity. Qed.
