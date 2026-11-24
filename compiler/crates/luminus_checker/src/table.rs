@@ -204,20 +204,36 @@ impl World<'_> {
             Told::KindsOne { .. } => 4,
         };
         // Of a kind's site, the member whose question needed it, then the
-        // kind, then the node the site was written at (`kind_sites`): two
-        // that differ only by their sites are of one member and one kind,
-        // the only things their fault names, so which is read first
-        // changes no fault.
+        // kind, then the site by what it is (`kind_sites`): the node it was
+        // written at, then the scope it was written in. Two that differ only
+        // by their sites are of one member and one kind, the only things
+        // their fault names, so which is read first changes no fault.
         let kind_rank = |kind: luminus_terms::Kind| kind as u8;
-        let written_at = |site: luminus_rules::Cell| {
+        let written = |site: luminus_rules::Cell| {
             self.kind_sites
                 .get(&site)
-                .map(|(_, _, place)| (place.statement, place.node))
+                .map(|(scope, _, place)| ((place.statement, place.node), scope))
         };
-        let site = |told: &Told| match *told {
-            Told::KindIs { site, .. } => (written_at(site), None),
-            Told::KindsOne { one, other, .. } => (written_at(one), written_at(other)),
-            _ => (None, None),
+        let sites = |one: luminus_rules::Cell, other: luminus_rules::Cell| match (
+            written(one),
+            written(other),
+        ) {
+            (Some((place, scope)), Some((other_place, other_scope))) => place
+                .cmp(&other_place)
+                .then_with(|| self.scope_order(scope, other_scope)),
+            (one, other) => one.is_some().cmp(&other.is_some()),
+        };
+        let site = |first: &Told, second: &Told| match (*first, *second) {
+            (Told::KindIs { site, .. }, Told::KindIs { site: other, .. }) => sites(site, other),
+            (
+                Told::KindsOne { one, other, .. },
+                Told::KindsOne {
+                    one: one_other,
+                    other: other_other,
+                    ..
+                },
+            ) => sites(one, one_other).then_with(|| sites(other, other_other)),
+            _ => Ordering::Equal,
         };
         let levels = |pairs: [(Level, Level); 2]| {
             pairs
@@ -276,10 +292,10 @@ impl World<'_> {
                 ) => at
                     .cmp(&other_at)
                     .then(kind_rank(kind).cmp(&kind_rank(other_kind)))
-                    .then_with(|| site(first).cmp(&site(second))),
-                (Told::KindsOne { at, .. }, Told::KindsOne { at: other_at, .. }) => at
-                    .cmp(&other_at)
-                    .then_with(|| site(first).cmp(&site(second))),
+                    .then_with(|| site(first, second)),
+                (Told::KindsOne { at, .. }, Told::KindsOne { at: other_at, .. }) => {
+                    at.cmp(&other_at).then_with(|| site(first, second))
+                }
                 _ => Ordering::Equal,
             })
     }
