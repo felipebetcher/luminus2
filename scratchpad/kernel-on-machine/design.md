@@ -3516,6 +3516,15 @@ of each `Unify` step). The causes, the largest first:
    operand's: a cycle. The second operand's type is now read only where
    the first is a number (`forms/operators.rs`, `comparison`); elsewhere
    the call the comparison writes checks it against the first's.
+4. **An operand with no type of its own waited on its own check** (21
+   more, 17 of them `0 < n` at a fixed integer, whose keys were left
+   open). `0`, checked against the binder `a: FixedInteger(sign, width)`
+   of the comparison's call, waits until the keys are told, and the call
+   checks its arguments in order, so `n`, which tells them, was never
+   checked. The language gives such an operand the type of the other
+   (`language/values.md`, Operators): its type hole is now required to
+   be that type as soon as it is found (`forms/operators.rs`,
+   `typed_as`), in the comparison and in arithmetic alike.
 
 ## The order of the work
 
