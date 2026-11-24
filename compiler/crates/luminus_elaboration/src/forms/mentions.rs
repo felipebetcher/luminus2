@@ -75,6 +75,13 @@ impl<'b> Elaborating<'b> {
         }) {
             return Ok(Named::Variable(level as u32));
         }
+        // The label of the function that is its definition's whole value
+        // names the member, as `self` does.
+        if whole_label(source) == Some(text)
+            && let Some(member) = self.syntax.frame.named(at.index)
+        {
+            return Ok(Named::Own(member));
+        }
         let frame = self.syntax.frame;
         let own = frame.members.iter().position(|laid| {
             !matches!(laid.kind, crate::Laying::Constructor { .. })
@@ -140,6 +147,26 @@ impl<'b> Elaborating<'b> {
             .named(at.index)
             .ok_or_else(|| at.fault(self, Wrong::Malformed))?;
         Ok(written.mention_at(Target::Own(member), None))
+    }
+}
+
+/// The label of the function that is the whole value of the definition a
+/// statement writes, under its marks.
+fn whole_label(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
+    let luminus_syntax::StatementForm::Definition { value, .. } =
+        statement.statement(statement.root())
+    else {
+        return None;
+    };
+    let mut node = value;
+    loop {
+        match statement.expression(node) {
+            luminus_syntax::Expression::Marked { operand, .. } => node = operand,
+            luminus_syntax::Expression::Function {
+                name: Some(name), ..
+            } => return Some(statement.token_text(name)),
+            _ => return None,
+        }
     }
 }
 

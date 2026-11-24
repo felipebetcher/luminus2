@@ -520,14 +520,10 @@ fn signature<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let Parts {
-        label,
         binders: nodes,
         result,
         ..
     } = function_of(at, function, world)?;
-    if label.is_some() {
-        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
-    }
     let Some(result) = result else {
         return Err(at.fault(world, Wrong::Unwritten("a function with no value")));
     };
@@ -586,9 +582,6 @@ fn value<'w, 'b>(
             marked,
         };
         return joins::inner((at, acting), inner, world).await;
-    }
-    if label.is_some() {
-        return Err(at.fault(world, Wrong::Unwritten("a function with a label")));
     }
     let (binders, scope, locals) =
         binders((at, acting), nodes, (at.scope, at.locals), world).await?;
