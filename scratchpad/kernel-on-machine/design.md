@@ -2621,6 +2621,28 @@ search catch it.
       that asks for a weak head says so only in its words:
       `Reader::number_type` reads "a type at its weak head", and the rule
       of a number hands it the type as evaluated (`features/numbers.rs`).
+    - *Built of the node.* What a value is is read at its weak head: the
+      reader alone makes a `WeakHead` (`Reader::weak_head`), a hole at its
+      head read through, and `Store::node` reads one; a read of a value as
+      written says so (`Store::node_as_it_stands`). Of 189 such reads, 100
+      took a weak head their function or its caller had just read, 49
+      write or wait, 27 handle holes by design (conversion that requires,
+      the unifier's `HolesRead`), and 9 decided by a hole they had not
+      read. Seven of those now read the holes at their head through, no
+      definition opened: an operation (`operation_of`), a number
+      (`is_number`), a value's type and whether it is a proof (`type_of`),
+      what a value names (`names_variable`), whether a call goes down on a
+      piece (`goes_down_on_a_piece`), and the canonical walk's visitors
+      that answer whether they met something. Four library definitions
+      then stand as today does (`lookup_*` in `logical.lus`); the measure
+      0.8% more instructions, no difference between orders more. One is
+      the decider's and was read through already (`called_type`). One is
+      not a local read: whether an answer's share is erased reads the
+      answer's type as it stands (`Acting::answer`), and reading it at its
+      weak head would make a typing wait on its own type hole; what is
+      erased is the count's to say where it replays the share, once the
+      type is known. Four reads are not judged yet (`applied`,
+      `variable_level`, `copied`, `declared_closure_in`).
     - *The type of these two.* A value read at its weak head is not
       enough to have identity or a node read whole: its head is the same
       in every order, but its arguments are parts of the term evaluated,
