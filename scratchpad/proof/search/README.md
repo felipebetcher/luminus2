@@ -189,9 +189,10 @@ states and pairs, where it now takes 1,569,805 and 6,443,063.
 | named programs | 23 | 7,717 (8,000) | 21,254 (22,000) | 7,717 | 28,768 |
 | witnesses in their own language | 8 | 226 (300) | 184 (200) | 226 | 606 |
 | facts read whole | 12 | 1,909 (2,000) | 4,237 (5,000) | 1,909 | 6,706 |
-| holes as a store of equations | 89 | 148,289 (150,000) | 996,840 (1,000,000) | 216,489 | 996,234 |
+| holes as a store of equations | 98 | 150,118 (151,000) | 998,719 (1,000,000) | 224,842 | 1,023,102 |
 | holes, random | 60 | 39,009 (40,000) | 381,489 (400,000) | 40,388 | 211,537 |
 | holes nested, random | 60 | 57,984 (60,000) | 1,188,876 (1,200,000) | 61,544 | 420,513 |
+| holes described, nested, random | 20 | 22,029 (23,000) | 670,626 (700,000) | 22,733 | 187,653 |
 | holes read by every value, random | 24 | 35,684 (36,000) | 395,812 (400,000) | 35,991 | 208,595 |
 | holes settled beside defaults, random | 60 | 5,653 (6,000) | 16,854 (17,000) | 5,700 | 20,152 |
 | family verbs | 46 | 37,512 (38,000) | | 37,512 | 197,042 |
@@ -202,7 +203,7 @@ states and pairs, where it now takes 1,569,805 and 6,443,063.
 | family witness | 140 | 101,297 (102,000) | 328,274 (330,000) | 101,297 | 401,056 |
 | family bare | 480 | 101,708 (102,000) | 204,212 (205,000) | 101,708 | 347,940 |
 | random, seed 1 | 200 | 133,398 (134,000) | 538,689 (540,000) | 425,700 | 1,762,784 |
-| in all | | 1,204,010 (1,214,300) | 4,076,721 (4,119,200) | 1,569,805 | 6,443,063 |
+| in all | | 1,227,868 (1,238,300) | 4,749,226 (4,819,200) | 1,600,891 | 6,657,584 |
 
 Nothing failed. `bare` holds 64 systems where the machine refuses a
 round as stuck and Design.v runs it again. On 4eaeac61 the random search
