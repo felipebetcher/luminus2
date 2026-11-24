@@ -224,16 +224,66 @@ pub fn settled_value<V: Value>(acting: Acting, hole: crate::Hole) -> Once<Option
     })
 }
 
-/// `hole` as it is: the value it leads to now, or none where it is open
-/// (`Asking::AsItIs`). It waits for nothing, so its answer follows the
-/// order of the steps: only an action whose type declares it reads it
-/// (`ReadsAbsence`), with what the engine handed it (`Absence`), and only to
-/// tell what the constraint it decides entails there, which every later
-/// filling of the hole keeps.
-pub fn as_it_is<V: Value>(absence: crate::Absence, hole: crate::Hole) -> Once<Option<V>> {
-    once(Verb::Ask(Asking::AsItIs(absence.acting(), hole)), |reply| {
-        read::<V>(reply).expect("a hole as it is is read")
-    })
+/// The holes `holes`, 64 at most, as they are at one instant: which of
+/// them lead to a value now (`Asking::AsTheyAre`), each read in the one
+/// step, so no other task steps between two of the reads and a reader that
+/// keeps the answer reads no hole twice. It waits for nothing, so its
+/// answer follows the order of the steps: only an action whose type
+/// declares it reads it (`ReadsAbsence`), with what the engine handed it
+/// (`Absence`), and only to tell what the constraint it decides entails
+/// there, which every later filling of the holes keeps.
+pub fn as_they_are(absence: crate::Absence, holes: &[crate::Hole]) -> AsTheyAre<'_> {
+    assert!(
+        holes.len() <= 64,
+        "a reading of holes as they are reads 64 at most"
+    );
+    AsTheyAre {
+        acting: absence.acting(),
+        holes,
+        at: 0,
+    }
+}
+
+/// Which of the holes `as_they_are` read lead to a value: bit `i` for the
+/// `i`th.
+#[derive(Clone, Copy, Debug)]
+pub struct Leading(u64);
+
+impl Leading {
+    /// Whether the `index`th hole read leads to a value.
+    pub fn told(self, index: usize) -> bool {
+        index < 64 && self.0 & (1 << index) != 0
+    }
+}
+
+/// A read of several holes as they are, as `as_they_are` makes it: each
+/// hole watched, then the read.
+#[derive(Clone, Copy)]
+pub struct AsTheyAre<'a> {
+    acting: Acting,
+    holes: &'a [crate::Hole],
+    at: usize,
+}
+
+impl Coroutine<Reply> for AsTheyAre<'_> {
+    type Yield = Verb;
+    type Return = Leading;
+
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Leading> {
+        let this = self.get_mut();
+        let verb = match this.holes.get(this.at) {
+            Some(hole) => Verb::Watch(*hole),
+            None if this.at == this.holes.len() => Verb::Ask(Asking::AsTheyAre(this.acting)),
+            None => {
+                let mask = read::<u64>(reply)
+                    .expect("holes as they are are read")
+                    .expect("holes as they are give a word");
+                return CoroutineState::Complete(Leading(mask));
+            }
+        };
+        this.at += 1;
+        CoroutineState::Yielded(verb)
+    }
 }
 
 /// What a rule tells facts of the kind `Fa` with: only the feature that

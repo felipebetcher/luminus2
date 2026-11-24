@@ -1283,6 +1283,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 };
                 self.stays(id, Reply::Read(Ok(read)));
             }
+            // Holes as they are: each watched hole read as `AsItIs` reads
+            // one, in this one step.
+            Asking::AsTheyAre(_) => {
+                let space = self.task(id).space;
+                let mut mask = 0u64;
+                for (index, &hole) in self.task(id).watching.iter().enumerate() {
+                    if let crate::holes::Lead::Term(_) = self.lead_hole(space, hole) {
+                        mask |= 1 << index;
+                    }
+                }
+                self.task_mut(id).watching.clear();
+                self.stays(id, Reply::Read(Ok(Some(luminus_rules::Value::id(mask)))));
+            }
             Asking::AnyFilled => {
                 self.task_mut(id).watching.clear();
                 self.stays(id, Reply::Done);
