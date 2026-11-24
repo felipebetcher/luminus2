@@ -7,8 +7,7 @@
      decision at Root that meets another faults, and then neither keeps a
      task. With the end of a step (`ends_read_groups`), that is `local`
      (`local_of_beside`). A read by head and a decision tell through the
-     meeting, which steps alike as the tell track's lemma `meeting_alike`
-     says, taken here as the premise `meets_alike`.
+     meeting, which steps alike (`meeting_alike`).
    - An attempt replaces its task and adds a group, a task and a waiter, so
      it keeps what the state held where the end of a step does
      (`ends_grow`); it is taken wherever its group has not failed and its
@@ -213,21 +212,14 @@ Proof.
   split; [repeat split; congruence|]. rewrite T1, T2. exact T.
 Qed.
 
-(* What the tell track proves of the meeting (`meeting_alike`): on two
-   states with the same groups and mode, it ends alike but the tasks, to
-   which both add the same equation tasks. *)
-Definition meets_alike : Prop :=
-  forall n s1 s2 g by0 kept br a b, groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
-    alike_meeting s1 s2 (equate L n s1 g by0 kept br a b) (equate L n s2 g by0 kept br a b).
-
 Lemma meeting_depth_groups s1 s2 a b : groups s1 = groups s2 -> meeting_depth L s1 a b = meeting_depth L s2 a b.
 Proof. intros H. unfold meeting_depth, universe, store_values. now rewrite H. Qed.
 
-Lemma beside_equated s x y g by0 kept br a b : meets_alike -> beside s x y ->
+Lemma beside_equated s x y g by0 kept br a b : beside s x y ->
   beside s (equated L x g by0 kept br a b) (equated L y g by0 kept br a b).
 Proof.
-  intros Hm H. pose proof H as ((G & _ & _ & _ & _ & _ & M) & _). unfold equated.
-  rewrite (meeting_depth_groups x y a b G). apply (beside_meeting s x y); [exact H|]. now apply Hm.
+  intros H. pose proof H as ((G & _ & _ & _ & _ & _ & M) & _). unfold equated.
+  rewrite (meeting_depth_groups x y a b G). apply (beside_meeting s x y); [exact H|]. now apply (proj1 (meeting_alike L _)).
 Qed.
 
 Lemma kept_sources_alike s A l : same_but_tasks s A -> kept_sources A l = kept_sources s l.
@@ -241,10 +233,10 @@ Proof.
   destruct (same_path g []); [now apply beside_fault|now apply beside_conflict].
 Qed.
 
-Lemma decided_in_beside s x y g by_ kept xd v : meets_alike -> beside s x y ->
+Lemma decided_in_beside s x y g by_ kept xd v : beside s x y ->
   beside s (decided_in L x g by_ kept xd v) (decided_in L y g by_ kept xd v).
 Proof.
-  intros Hm H. pose proof H as ((G & _ & _ & _ & _ & _ & M) & _). unfold decided_in. cbv zeta.
+  intros H. pose proof H as ((G & _ & _ & _ & _ & _ & M) & _). unfold decided_in. cbv zeta.
   rewrite (marked_as_groups x y _ _ _ G), (decision_of_groups x y _ _ G), M.
   assert (Kt : forall a b, beside s a b ->
             beside s (match mode_of y with Running => a | Explaining => add_equation a g (Equality (of_hole L (decided_hole xd)) v (told_from by_) true) end)
@@ -255,28 +247,28 @@ Proof.
   - destruct (value_eqb w v); apply Kt; [exact H|now apply two_decisions_beside].
   - rewrite G. erewrite (filter_ext' _ _ (groups y)) at 1;
       [|intros h; rewrite (strictly_groups x y _ _ G), (own_decision_groups x y _ _ G); reflexivity].
-    apply beside_equated; [exact Hm|]. apply fold_beside; [|exact H]. intros a b z Hab. now apply two_decisions_beside.
+    apply beside_equated. apply fold_beside; [|exact H]. intros a b z Hab. now apply two_decisions_beside.
 Qed.
 
-Lemma decide_beside s i t s' A : meets_alike -> (exists x v k, program t = Decide x v k) ->
+Lemma decide_beside s i t s' A : (exists x v k, program t = Decide x v k) ->
   same_but_tasks s A -> tasks A = [t] -> step_task L s i t = Some s' ->
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
-  intros Hm (x & v & k & Hp) HA TA Hs.
+  intros (x & v & k & Hp) HA TA Hs.
   unfold step_task in Hs |- *. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   rewrite (made_around_groups A s _ _ (eq_sym (proj1 HA))), (sources_alike s A t HA).
   destruct (made_around s (group_of t) (decided_hole x)); [|discriminate]. injection Hs as <-.
-  eexists; split; [reflexivity|]. unfold decide. apply decided_in_beside; [exact Hm|]. exact (beside_start s i t A _ HA TA).
+  eexists; split; [reflexivity|]. unfold decide. apply decided_in_beside. exact (beside_start s i t A _ HA TA).
 Qed.
 
 (* ------------------------------------------------------------ a read by head *)
 
-Lemma head_of_beside s i t s' A : meets_alike -> (exists x k, program t = HeadOf x k) ->
+Lemma head_of_beside s i t s' A : (exists x k, program t = HeadOf x k) ->
   same_but_tasks s A -> tasks A = [t] -> step_task L s i t = Some s' ->
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
-  intros Hm (x & k & Hp) HA TA Hs. pose proof (proj1 HA) as G.
+  intros (x & k & Hp) HA TA Hs. pose proof (proj1 HA) as G.
   unfold step_task in Hs |- *. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   rewrite (read_alike L A s t (same_sym _ _ HA)), (class_head_groups A s _ _ (eq_sym G)).
@@ -288,7 +280,7 @@ Proof.
   destruct (class_head L s (group_of t) x) as [[h n]|]; [|injection Hs as <-; eexists; split; [reflexivity|exact H1]].
   rewrite (same_class_groups A s _ _ _ (eq_sym G)), (kept_sources_alike s A from HA).
   destruct (same_class s (group_of t) (of_hole L x) (imitation L x h n)); apply some_inj in Hs; subst s';
-    (eexists; split; [reflexivity|]); [exact H1|]. unfold tell. apply beside_equated; [exact Hm|]. apply make_parts_beside. exact H1.
+    (eexists; split; [reflexivity|]); [exact H1|]. unfold tell. apply beside_equated. apply make_parts_beside. exact H1.
 Qed.
 
 (* ------------------------------------------------------------ a fact told *)
