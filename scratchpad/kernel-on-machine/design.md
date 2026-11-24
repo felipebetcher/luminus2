@@ -2684,11 +2684,34 @@ search catch it.
       by the end's rule alone.
     - **A number in the order of creation.** `Half::half`, `Id<T>`
       (`Ord`, `word`, `index`), `Site` and `Import` (`Ord`, `index`) are
-      public; `Dictionary::entries` iterates by such an order. The
-      checker's `told_order` (`table.rs`) and `Unify`'s holes known
-      filled (`conversion.rs`) break ties by them. *The place of a
-      fault.* *Type:* no `Ord`, `word` or `index` on what the engine or a
-      store numbers; a place in the source is a type of its own.
+      public; `Dictionary::entries` iterates by such an order. A hole's
+      name holds none (Holes, above), and `told_order` reads a kind's site
+      by the node it was written at. Read still, where a number of the
+      block in work is one the store that grows gave as it was written:
+      the checker's order of instances and of a level's atoms
+      (`instance_order`, `at_order`, `values.rs`), which compare two sites
+      by their numbers, where the core's order of solutions reads a site
+      by where it was made (`SiteMade`, `order.rs`). One order of sites,
+      the checker's, given the language's order of holes, serves both.
+      *The place of a fault.* *Type:* `Id<T>` is both a place (a member
+      in its block, a statement in its file), whose order is the text's,
+      and a store's number, which has none: two types, the second with no
+      `Ord`, `word` or `index` but where the store reads it.
+    - **No content order of the checker's values.** Two runs of `Unify`
+      or `Taught` differ, where the order of runs finds them equal, in
+      their two values and in what they are read under (`ReadUnder`:
+      clock, refinements, context, depth), and two holes in their scopes
+      (the same `ReadUnder`), and two `FromTable` in their scope and
+      callee: 155,944 runs and 387 solutions over the measure (entry 5).
+      A value is a handle of the store, whose number is the order it was
+      made in, and the checker orders none by what it holds. *The order of
+      runs, and so which choice, stuck space and task of a member run again
+      in the order of the source goes first.* *Type:* an order of the
+      store's values by what they hold, in the checker, given the
+      language's order of holes: a node by its tag, then what it holds of
+      its own, then its parts, a loop over pairs as `order.rs` reads
+      terms, a closure's term read in its source; `pairs` (`runs.rs`) ends
+      on it, and `order.rs` reads a scope by it.
     - **A join told which value came first.** `Join::join(old, new)` and
       `Fact: Ord` are order-free by convention, checked in tests. *Type:*
       a join of an unordered pair; a fact's order by a key of its
