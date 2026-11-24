@@ -42,11 +42,11 @@ use luminus_checker::{
     number_type_at, type_former, value_at,
 };
 use luminus_elaborator::Role;
-use luminus_rules::{
-    Acting, Array, Cell, FactRef, Feature, Refusal, Rules, Within, ask, final_value, post, waits,
-};
+use luminus_rules::{Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, post, waits};
 use luminus_syntax::{Expression, Level, Node, NodeKind, TokenKind};
 use luminus_terms::Term;
+
+use crate::holes::{decided_solution, entry};
 
 use crate::Elaborating;
 use crate::forms::entries::{applied_to, called};
@@ -186,8 +186,10 @@ fn type_of_part<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
-    let Solution::Scoped(term, scope) = checker.solution(final_value(FactRef::Made(part)).await)
-    else {
+    let Some(entry) = entry(part, world).await else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let Some(Solution::Scoped(term, scope)) = decided_solution((part, entry), world).await else {
         return Err(at.fault(world, Wrong::Malformed));
     };
     let asked = checker.asked_at(scope, term);

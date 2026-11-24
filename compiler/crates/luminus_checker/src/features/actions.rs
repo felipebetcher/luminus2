@@ -80,8 +80,8 @@
 //! type. Space: one value for each answer.
 
 use luminus_rules::{
-    Array, Chain, Fact, FactRef, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask,
-    final_value, indices, owned, region, tells, waits,
+    Array, Chain, Fact, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask, final_value,
+    indices, owned, region, tells, waits,
 };
 use luminus_structures::{Handle, InternedSet};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
@@ -1126,7 +1126,7 @@ impl World<'_> {
     }
 
     /// The fact of the elaborator's block that states its actions.
-    pub(crate) fn actions_stated_fact(&self) -> FactRef {
+    pub(crate) fn actions_stated_fact(&self) -> luminus_rules::Owned {
         owned(ElaborateBlock(self.order), ActionsStated)
     }
 

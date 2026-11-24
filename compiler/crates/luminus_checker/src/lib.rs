@@ -107,7 +107,7 @@ pub use crate::features::typing::{
     compared_at, is_sort_at, kind_of, number_type_at, same_solutions, type_former, typed_alone,
     value_at,
 };
-pub use crate::holes::{Holes, Scope, Solution, Solved};
+pub use crate::holes::{Holes, Lead, Scope, Solution, Solved};
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};

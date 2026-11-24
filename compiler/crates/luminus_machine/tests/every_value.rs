@@ -10,9 +10,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Cell, CellKind, Equation, FactRef, Kept, OrderOfRuns, Question, Refusal, Rules,
-    Shape, Value, ValueId, ViewBinding, asked, every_value, fill, final_value, hole, post,
-    settled_value, waits,
+    Acting, Action, Cell, CellKind, Equation, Kept, OrderOfRuns, Question, Refusal, Rules, Shape,
+    Value, ValueId, ViewBinding, asked, every_value, fill, hole, lead, post, settled_value, waits,
 };
 use luminus_structures::{Id, Interner};
 
@@ -24,6 +23,9 @@ enum Term {
 }
 
 const NUMBER: u64 = 1 << 63;
+
+/// A copy of the lead reads a hole as a `Term`, the value told first.
+impl luminus_rules::Leads for Term {}
 
 impl Value for Term {
     fn id(self) -> ValueId {
@@ -237,7 +239,7 @@ fn copy(copy: Copy, acting: Acting, _: &Kept) -> Result<(), Refusal> {
         let from = from.hole().expect("a hole");
         every_value(acting, from, move |value: Term| told(acting, into, value)).await;
     } else {
-        let value: Term = final_value(FactRef::Made(from)).await;
+        let value: Term = lead(from.hole().expect("a hole")).await;
         fill(acting, into, value.next()).await;
     }
     Ok(())
