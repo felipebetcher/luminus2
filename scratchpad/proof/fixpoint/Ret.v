@@ -142,19 +142,21 @@ Proof.
       destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict (Unmet q a) (sources_of L s t)) None M0 D0) (Rep _))
         as [Dr Cr].
       exact (End _ Dr Cr E').
-    - destruct r as [v|d]; [|destruct about as [x|]].
-      + destruct (tell_grows L (replace s i []) (group_of t) (Teller (sources_of L s t) None) None a b j Hl D0 (Rep _)) as [D1 C1].
-        assert (Fo : forall l x0, names_apart x0 -> covered L x0 j ->
-                  names_apart (fold_left (fun s'' e => equated L s'' (group_of t) (Teller (sources_of L s t) about) None false (fst e) (snd e)) l x0) /\
-                  covered L (fold_left (fun s'' e => equated L s'' (group_of t) (Teller (sources_of L s t) about) None false (fst e) (snd e)) l x0) j).
-        { intros l; induction l as [|e l IH]; intros x0 Dx Cx; [split; assumption|]. cbn [fold_left].
-          destruct (tell_grows L x0 (group_of t) (Teller (sources_of L s t) about) None (fst e) (snd e) j Hl Dx Cx) as [D2 C2].
-          exact (IH _ D2 C2). }
-        destruct (Fo told _ D1 C1) as [Df Cf]. unfold tell in E'. exact (End _ Df Cf E').
-      + subst s'. now rewrite faulted_ends in Hf.
-      + destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict Unequal (sources_of L s t)) (Some (OfValue a)) M0 D0) (Rep _))
-          as [Dr Cr].
-        exact (End _ Dr Cr E').
+    - assert (Refused_ : (forall v, r <> Ok v) ->
+                         covered L (step_ends L s') j).
+      { intros Nr. destruct r as [v|d|]; [now destruct (Nr v)| |];
+          (destruct about as [x|]; [subst s'; now rewrite faulted_ends in Hf|]);
+          (destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict Unequal (sources_of L s t)) (Some (OfValue a)) M0 D0) (Rep _))
+             as [Dr Cr]; exact (End _ Dr Cr E')). }
+      destruct r as [v|d|]; [|apply Refused_; intros v E; discriminate E..].
+      destruct (tell_grows L (replace s i []) (group_of t) (Teller (sources_of L s t) None) None a b j Hl D0 (Rep _)) as [D1 C1].
+      assert (Fo : forall l x0, names_apart x0 -> covered L x0 j ->
+                names_apart (fold_left (fun s'' e => equated L s'' (group_of t) (Teller (sources_of L s t) about) None false (fst e) (snd e)) l x0) /\
+                covered L (fold_left (fun s'' e => equated L s'' (group_of t) (Teller (sources_of L s t) about) None false (fst e) (snd e)) l x0) j).
+      { intros l; induction l as [|e l IH]; intros x0 Dx Cx; [split; assumption|]. cbn [fold_left].
+        destruct (tell_grows L x0 (group_of t) (Teller (sources_of L s t) about) None (fst e) (snd e) j Hl Dx Cx) as [D2 C2].
+        exact (IH _ D2 C2). }
+      destruct (Fo told _ D1 C1) as [Df Cf]. unfold tell in E'. exact (End _ Df Cf E').
     - exact (End (replace s i _) D (Rep _) E').
     - exfalso. exact (NB b rest eq_refl). }
   destruct (stack t) as [|fr rest] eqn:St; [apply Back; [intros b rest E; discriminate E|exact Hs]|].
