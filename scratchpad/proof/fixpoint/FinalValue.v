@@ -12,7 +12,7 @@ Definition sound_final_value : Prop := local L is_final_value.
 Definition grows_final_value : Prop := grows L is_final_value.
 Definition closed_final_value (s0 : state) : Prop := closed L s0 is_final_value.
 Definition rises_final_value : Prop := rises L is_final_value.
-Theorem grows_final_value_holds : ends_grow L -> covered_refl L -> wf_clash_free L -> grows_final_value.
+Theorem grows_final_value_holds : ends_grow L -> wf_clash_free L -> grows_final_value.
 Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; left. Qed.
 Theorem sound_final_value_holds : sound_final_value.
 Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now right; left. Qed.

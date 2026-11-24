@@ -60,6 +60,10 @@ first step answers what the try comes to (`try_`). The programs:
   each block, and X5 reads a fact whose value held a hole as its block
   settled it; X8, two blocks that each read the other's fact, ends with
   neither;
+- BS1 to BS3: a barrier in a trial, with a check of its block stuck
+  beside the trial's frame and a second block that tells, attempts and
+  leaves beside it; in BS2 the frame is the block's group, in BS3 a
+  trial opens inside the trial;
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
   place;
@@ -143,7 +147,8 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, with `beside_keeps_reads` on each step beside a barrier's decision,
+step, with `beside_keeps_reads` on each step beside a barrier's decision
+and `block_still_beside_barrier` at each barrier's decision,
 `waits_on_is_enough`, its premise `takes_tell_stays` and the two that
 prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
@@ -156,7 +161,9 @@ a comparison per pair of states that keep the same groups and verdicts,
 so run it on one program. It runs each named program again explaining,
 which takes one order (`explaining_step`), and checks on its end
 `roots_order_free`, `explains_every_refusal` (where the run is refused
-`TakenBack`) and `explains_only_refusals`, and on every state
+`TakenBack`) and `explains_only_refusals`, with
+`quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
+which they are proved from, and on every state `explaining_keeps_a_root`,
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
 counterpart for a group's own step, with `beside_keeps_reads`. A program that gives the rule 11
@@ -181,7 +188,7 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 65,135 states, and 46,220 pairs of steps checked to
+state is well formed: 65,782 states, and 46,782 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
