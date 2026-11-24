@@ -2315,22 +2315,29 @@ Files: `luminus_elaboration` (`unify.rs`, `rename.rs`), the checker's
       pair, where one hole met twice is one hole's two spines
       (`functions` in `equality/casts_open.lus`, `on_tuples`,
       `part_of_valid_is_valid`).
-    - *Open: functions inside a body.* `count` (`loops/telescope.lus`) is
-      refused: the call of a loop's join point passes the current values
-      of its written variables, and `witness`'s value is checked against
-      `Is(i)` of the `i` outside the loop, `Is(v0)` where `Is(p)` is asked.
-      Before that, a type hole the loop makes for its telescope was solved
-      as `Is(p)`, `p` past its scope: no pattern, as `mutable i = p` gives
-      `i` a value, yet refused as an escape. Taking an escape through a
-      place left out for a wait removes the refusal there and writes a
-      mention whose two variables are one (`?X[1, 1]`), so it is not the
-      cause. `excluded_middle` (`propositions/classical.lus`) leaves the
-      type of `.Right(proof)` open inside `function (p) { .Right(proof) }`,
-      the body of `joined: Equal(Yes, No) = function (x) {..}`, with `Yes`
-      and `No` functions of the body: no pair is ever asked of that hole.
+    - *A hole its maker tells at once is decided by its rule.* The type
+      holes of a loop's telescope, and the copy of a type a renaming reads
+      (`holes::told`, `renamable`), are told by the form that makes them,
+      as it makes them (`Stands::Unwritten { told: true }`). Taken as
+      holes a pair may solve, the copy of `witness`'s type in `count`
+      (`loops/telescope.lus`) was solved as `Is(#n)` through the binding
+      `i = n`, where the join point reads it renamed to its own `i`: the
+      call of the join point was checked against `Is` of the `i` outside
+      the loop. Counted among the holes their rule decides, a pair waits
+      on them and reads them through.
+    - *A function whose kind waits on a hole, applied, is its body under
+      the arguments* (`luminus_checker`, `apply`): its kind is no part of
+      what it computes. Applied, it stood as a value waiting on the kind
+      hole, which no pair reads as a hole: `No(x)` in `excluded_middle`
+      (`propositions/classical.lus`), `No` a function of the body whose
+      kind its signature tells, was compared rigidly with `Or(?A, ?B)`, the
+      comparison posted the same pair again, and `?A` was never asked. A
+      side at a kind hole now waits on it, unless it meets a function or
+      a function type, which tells it its kind (`rename.rs`, `kind_met`):
+      a step says `Rigid` only of two heads that are no hole.
     - *The whole measure* against `explore/one-store` at d1a3f965: 0
-      differences between orders; 3 that stood or were the same do worse:
-      `some` (counted apart by decision), `count` and `excluded_middle`.
+      differences between orders, none with no verdict; of what stood or
+      was the same, only `some` does worse (counted apart by decision).
 
 #### C. The type holes
 
