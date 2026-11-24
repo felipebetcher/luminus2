@@ -2100,9 +2100,11 @@ than what it reads or writes:
   `begin_trail` copies the trails of every trial inside; a layer's copy
   is the whole map;
 - in an attempt in the order of the source, each step scans the queue
-  against every such attempt, the live tasks for the earliest of each
-  (`held_from`), and the spaces inside them by the audit's scan
-  (`may_step_by_scan`);
+  against every such attempt;
+- a barrier's choice reads where each run stands from every post ever
+  made inside it, to as many levels as the deepest choice's place has
+  steps, each level building every run's place anew (`run_places`): a
+  run whose runs nest without end pays it at every choice;
 - a read of a hole follows every link with no compression, and a read
   of a fact filters every space that held it; `waits` is computed five
   to eight times for one wake;
@@ -2110,12 +2112,12 @@ than what it reads or writes:
   a paused run is copied as its bytes.
 
 Sampled on the library in the engine's order (`measure.py library
---seeds=`, about 12 s), the core's run is about 6.3 times today's
-elaborator and kernel on the same blocks. Of the core: rule steps 55%; the order of
-the source 24%, `held_from` 14% and the settled scan under
-`step_space_before` 11%; `waits` 9%, with the walk of a hole's links
-7%; keeping a space, which reads its layer whole (`made_out`), 7%. A
-memory hit is under 1%.
+--seeds=`, about 7 s), the core's run is about 3.5 times today's
+elaborator and kernel on the same blocks. Of the core: rule steps 68%;
+a barrier's `run_places` 19%; the order of the source 5%; `waits` 6%,
+with the walk of a hole's links 4%. A memory hit is under 1%. In
+`traits/instance_errors.lus`, `asks` runs to the bound of steps, and
+`run_places` is 99% of its 35 s.
 
 #### F. The proofs
 
