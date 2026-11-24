@@ -184,7 +184,7 @@ how soundness, completeness and the frontier give the end.
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state | `meeting_reads_groups` **proved** (fixpoint/lemmas/Foundations.v); without their premises the other two are false (`meeting_grows_fails`, `meeting_joins_fails`, fixpoint/lemmas/FoundationsCounterexamples.v): two groups of one name, and a view of no group |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | | `rises_ret` **proved**; `rises_tell`, `sound_ret` and `grows_ret` **false** as stated (fixpoint/lemmas/TellAndRetCounterexamples.v, FINDINGS.md); the other four open |
-| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; the other fourteen open |
+| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | | `sound_attempt` and `rises_attempt` **proved**; `grows_attempt` proved from `ends_grow`; the other thirteen open |
 | `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` is **false** with its premise too (`ends_grow_fails_on_a_falling_layer`, FINDINGS.md); over what is covered it is **proved** (`ends_keep_covered`, fixpoint/lemmas/Foundations.v) |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
@@ -194,10 +194,10 @@ how soundness, completeness and the frontier give the end.
 | `frontier_from_rises` | Assembly.v | `rises`, soundness, completeness | moderate |
 | `alike_from_the_fixed_point` | Assembly.v | the three above, `equation_law` | hard: from holding the same items both ways to `alike` (closures, facts by their latest value, tasks each held by the other as `holds_task` reads them) |
 | `ends_from_the_fixed_point` | Information.v | a run is a `path`, rest is `at_rest`, `wf_reached` | **proved** (fixpoint/lemmas/Assembly.v) |
-| `wf_start`, `wf_steps`, `wf_reached`, `wf_items` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` easy; `wf_steps` large: every step keeps each part of `well_formed` (`holes.sh` checks it on every state); `wf_reached` easy from the two; `wf_items` easy: `state_of` gives a state's groups back |
+| `wf_start`, `wf_steps`, `wf_reached`, `wf_items` (the model's track) | Information.v | `well_formed` (Engine.v), its parts read alone (`wf_groups_apart` and the rest) | `wf_start` and `wf_items` **proved** (fixpoint/lemmas/WellFormed.v); `wf_steps` is **false** as stated (`wf_steps_fails`, fixpoint/lemmas/WellFormedCounterexamples.v): `well_formed` holds of states no run reaches, from which a step breaks it, so `wf_reached` needs an invariant a step keeps (fixpoint/FINDINGS.md) |
 | `run_covers` (track D) | Information.v | the verbs' `grows`, `ends_grow`, `covered_transitive` | moderate |
 | `covered_refl`, `covered_transitive` (track D) | Information.v | the laws, `wf` of each state, no clash in the state covering (`clash_free`) | moderate |
-| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | moderate |
+| `ends_covered` (track A) | Information.v | `wf` of the resting state: every refuted group has failed, Root holds no cycle | **false** as stated (`ends_covered_fails`, FINDINGS.md) |
 
 No proof needs a diamond of propagation: `propagation_ends_alike` is the
 fixed point; `every_order_ends_alike` and `trial_ends_alike` are the

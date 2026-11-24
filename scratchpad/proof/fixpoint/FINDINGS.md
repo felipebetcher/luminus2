@@ -83,10 +83,52 @@ An entry gives:
   decides it.
 - Cause: new. A point a run passed is read by a task's equality.
 - Fix proposed: read "a point the run passed" by the task's name, which
-  is decidable and unique (`tasks_apart`). It needs every step of a task
-  to advance its name, where `stays` and `reading` keep it, and a lemma
-  that two derivable tasks of one name are one task. The second is the
-  substance: a step's continuation depends only on reads by threshold.
+  is decidable and unique (`tasks_apart`). It needs two things, which the
+  search measured with a check, now gone, that across all the states of a
+  program one name and group hold one task:
+  - every step of a task advances its name. `stays`, `reading` and an
+    equation's kept tell keep it, so one name holds a task before and
+    after such a step: on contract-4, 311 of the 313 programs hold some
+    name for two tasks. With those three advancing it, 51 do, and every
+    program still ends as before.
+  - a lemma that a derivable task is fixed by its name, stated where it
+    holds. The 51 that remain are of two kinds, and neither is one the
+    fixed point reads: a read answered two ways in a region that fails or
+    faults later (`ret 3 | ret 4` in M6, D2, D3, TH1), which `covered_by_run`
+    covers by the failure and the statements exclude by `fault_free`; and
+    a name used again after a barrier, by a round started again or a
+    second candidate (9h, 9f, K1, H1b), where the fixed point runs from a
+    start to the next barrier alone. So the lemma is: from one start, in
+    one propagation, two derivable tasks of one name and group, outside a
+    group failed at rest, are one task.
+
+### `wf_steps` (fixpoint/Information.v): a step from a state no run reaches
+
+- Counterexample: `wf_steps_fails`, fixpoint/lemmas/WellFormedCounterexamples.v.
+  Two tasks of one group at the points [2;1] and [4;1] of one line: the
+  state is well formed, and the first, making a hole, goes on to [4;1].
+- Cause: new. `well_formed` is not kept by a step from every state it
+  holds of; a run never puts two tasks on one line, one ahead, but
+  nothing in `well_formed` says so.
+- Fix proposed: an invariant a step keeps, and `well_formed` read from
+  it. Each holder of a name, a task or a waiter, owns its point, the
+  later points of its line, and every name under them; no two own a name
+  in common, and no group is named in what a task owns. `wf_steps` then
+  becomes "the invariant is kept", with `wf_reached` from it; the search
+  checks the invariant on every state first.
+
+### `wf_steps`, `wf_reached` (fixpoint/Information.v): an explaining run
+
+- Counterexample: program 4 of `search/holes.sh` (a cycle, refused) run from
+  a start in `Explaining` mode (the start `check` builds, with `Running`
+  replaced): 71 of its 111 states are not well formed.
+- Cause: new. In an explaining run a conflict outside a trial is listed
+  and its group goes on (`met_conflict`), so a refuted group need not
+  have failed, and `refuted_failed` does not hold. The same run reaches
+  two ends from 28 of its states.
+- Fix proposed: `wf_steps` and `wf_reached` of a run from a start in
+  `Running` mode, which is all the fixed point reads; `wf_reached` with
+  `laws L`, which `wf_steps` takes. The explaining run is layer 4's.
 
 ### Layer 4: sources in the explanation
 
@@ -184,3 +226,33 @@ An entry gives:
   (fixpoint/lemmas/Foundations.v). A user of `ends_grow` goes from an
   item of a state to its cover by `covered_refl`, so reflexivity is
   stated once.
+
+### `ends_covered` (fixpoint/Information.v): a round failed, the attempt around it not
+
+- Counterexample: `ends_covered_fails` (fixpoint/lemmas/FoundationsCounterexamples.v),
+  for every language that keeps its laws, through
+  `ends_covered_fails_where_a_round_failed`. The state at rest: Root, an
+  attempt in it, a round in the attempt whose layer holds `x = h(x)`; the
+  round has failed, the attempt has not. It is well formed, at rest and
+  free of faults. The information: the same groups, the round not failed.
+  The state covers every item of it (the round's by its failure), and
+  `step_ends` refutes the round's cycle and fails the attempt around it
+  (`met_conflict`), which the state at rest does not hold failed.
+- Cause: 1. `met_conflict` fails the attempt around a group, never a
+  round, so a run never holds a failed round inside an attempt that has
+  not failed; `well_formed` does not say so.
+- Fix proposed: a part of `well_formed`: no round has failed.
+- Two more gaps in the same statement, argued, not proved:
+  - The information is any state, explaining too; there `step_ends` adds
+    a conflict, which no running state at rest holds. Fix: the premise
+    `mode_of r = Running` (the operator's information runs, `state_of`).
+  - Cause new: `cycle_in` finds the first side of the store whose search
+    finds a cycle, and answers none where that side's class holds no
+    hole. A search cut short counts as a cycle, so a value deeper than
+    `tell_fuel` levels, told equal to another value with no hole, hides a
+    cycle the same view holds: told after `x = h(y)` and before `y = x`,
+    the view never fails; told after both, it fails. So a cover that holds
+    such a value can miss a cycle the information has, and whether a
+    group fails follows the order of the tells. Fix: `cycle_in` takes the
+    first cyclic side whose class holds a hole, and a search cut short in
+    a class with no hole refuses as well (a limit only refuses).
