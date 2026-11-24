@@ -70,7 +70,8 @@ exactly one: a line whose fields fit no row stops the script. Then each
 order drawn is compared with the engine's: what the core says (its fault
 and its place), whether the checker admits what it froze, and the terms
 it froze. A difference is a finding: the core gives one verdict in every
-order.
+order, so a run whose tip differs between orders ends the script with
+status 1, whatever its base shows, and no work lands on it.
 
 A line also says the most bytes its block held at once beyond those
 live before it (`held`, the same on each line of a block), which says
@@ -457,6 +458,7 @@ def tabulate(run, seeds):
         print(f"\nthe processes: {shown_cost(total(costs))}; the most: " + ", ".join(
             f"{name} ({shown_cost(cost)})" for name, cost in
             sorted(costs.items(), key=lambda item: -item[1][0])[:5]))
+    return len(found)
 
 
 def total(costs):
@@ -581,6 +583,7 @@ def compare(base, tip, partial):
     if tip_failures:
         print(f"\nruns of the tip that failed: {len(tip_failures)}")
     compare_costs(base_costs, tip_costs)
+    return len(found_after)
 
 
 def compare_costs(base, tip):
@@ -741,15 +744,17 @@ def main():
             os.makedirs(CACHE, exist_ok=True)
             write(kept, tip, False)
     if not arguments.compare:
-        tabulate(tip, seeds)
-        return
-    if arguments.base and os.path.isfile(arguments.base):
-        base = read(arguments.base)[0]
+        differing = tabulate(tip, seeds)
     else:
-        commit = git("rev-parse", "--verify", f"{arguments.base}^{{commit}}") if arguments.base \
-            else git("merge-base", "HEAD", BASE)
-        base = base_run(commit, seeds, asked[:1], cap, arguments.seconds, arguments.jobs)
-    compare(base, tip, partial)
+        if arguments.base and os.path.isfile(arguments.base):
+            base = read(arguments.base)[0]
+        else:
+            commit = git("rev-parse", "--verify", f"{arguments.base}^{{commit}}") \
+                if arguments.base else git("merge-base", "HEAD", BASE)
+            base = base_run(commit, seeds, asked[:1], cap, arguments.seconds, arguments.jobs)
+        differing = compare(base, tip, partial)
+    if differing:
+        sys.exit(f"\nthe tip differs between orders in {differing}: no work lands on it")
 
 
 main()
