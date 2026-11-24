@@ -42,7 +42,7 @@
 //! a fact frozen somewhere, and nothing for any other tell.
 
 use luminus_rules::Runs;
-use luminus_rules::{Asking, Reply, Rules, ValueId, Verb};
+use luminus_rules::{Asking, Cell, Reply, Rules, ValueId, Verb};
 
 use crate::memory::Event;
 use crate::names::Place;
@@ -50,13 +50,20 @@ use crate::spaces::{Fact, SpaceKind};
 use crate::task::{State, Wait};
 use crate::{Machine, SpaceId, TaskId};
 
-/// A write moved a fact a space froze: the fact, the space that froze it,
-/// and the space whose layer holds what moved it, each by its name.
+/// A fault of the rules, where the run ends.
 #[derive(Clone, Copy, Debug)]
-pub struct Fault {
-    pub fact: Fact,
-    pub frozen_in: Place,
-    pub written_in: Place,
+pub enum Fault {
+    /// A write moved a fact a space froze: the fact, the space that froze
+    /// it, and the space whose layer holds what moved it, each by its name
+    /// (Machine.v `FedBack`).
+    Moved {
+        fact: Fact,
+        frozen_in: Place,
+        written_in: Place,
+    },
+    /// A hole its maker decides, told in the space named by another than
+    /// its rule (Machine.v `Twice`).
+    Twice { hole: Cell, seen_in: Place },
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
@@ -270,7 +277,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     .is_some_and(|held| !self.at_least(fact, held, *value))
             })
             .unwrap_or(space);
-        Some(Fault {
+        Some(Fault::Moved {
             fact,
             frozen_in: frozen.name,
             written_in: self.space(written_in).name,

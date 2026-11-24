@@ -191,7 +191,7 @@ let step mode (l : lang) (m : machine) i (t : task0) =
   match mode, site_of t, t.prog_of, t.stack with
   | Primitive, Some k, _, _ -> Some (primitive_step m i t k)
   | Primitive, None, Ret r, [] -> Some (fill m i t r)
-  | _ -> Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at m i t
+  | _ -> Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at decided m i t
 
 let fault (l : lang) (m : machine) = match Engine.moved_frozen l.improve l.whole m with
   | Some ((y, f), x) -> Some (Engine.faulted m (FedBack (f, y, x)))
@@ -204,7 +204,7 @@ let enabled mode (l : lang) (m : machine) =
   | None ->
       List.concat (List.mapi (fun i t -> Option.to_list (step mode l m i t)) m.tasks)
       @ List.concat_map (fun (h : group) -> if h.gid = [] then [] else
-                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end m h.gid)) m.groups
+                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided m h.gid)) m.groups
 
 (* A step of one task that no other step can see or touch: the order of
    steps is then reduced to taking it first (`explore`).
@@ -260,8 +260,8 @@ let ending_of blocks (m : machine) =
     waited = log (function Waited f -> Some (show_fact f) | _ -> None);
     clashes = log (function Clash (f, v) -> Some (Printf.sprintf "clash %s %d" (show_fact f) (norm v))
                           | Unmet (q, a) -> Some (Printf.sprintf "check q%d %d" q (norm a)) | Gave d -> Some (Printf.sprintf "gave %d" (norm d))
-                          | Waited _ | FedBack _ -> None);
-    fault = List.exists (fun (_, w) -> match w with FedBack _ -> true | _ -> false) m.said }
+                          | Waited _ | FedBack _ | Twice _ -> None);
+    fault = List.exists (fun (_, w) -> match w with FedBack _ | Twice _ -> true | _ -> false) m.said }
 let show_said = function Answer v -> Printf.sprintf "answer %d" v | Refusal -> "refused" | Open -> "undecided"
 let show_ending e =
   if e.fault then "fault" else

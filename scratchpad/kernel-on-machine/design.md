@@ -282,11 +282,23 @@ the call turns around.
   node, an instance, a default, the moves of the token search. The
   structure test holds that `fill` is called by the rule for `Unify`
   alone.
-- **A hole only one rule decides** (a token's request, the moves in front
-  of a statement) says so where it is made, as a fact of the elaborator's
-  told with it. `Unify` meeting one waits on it in place of solving it, as
-  the elaborator's `Purpose::Token` and `Purpose::Late` unknowns are
-  stuck today.
+- **A hole its maker decides** is bound by its rule alone, with
+  `decide`: a node's hole by its form, what a binding gives its name
+  (`Give`), the kind of a function type with no mark (`FindKind`), a type
+  told at once (`told`). The language says which holes these are, by
+  their description (`Equation::decided`, `Stands::decided_by_its_rule`,
+  the one place). The engine holds it (Machine.v `Decides`,
+  `resolve_tell`, `Twice`): a tell leads no further than such a hole; of
+  two holes a tell meets, the other is bound to it; and a tell that would
+  bind it, or a second binding of it to another value, ends the run at
+  the fault of the rules. `Unify` meeting one waits on it in place of
+  solving it (`rename.rs`, `decided`; `unify.rs`, `decided_by_its_rule`),
+  so the fault is never met: over the measure, no definition reaches it,
+  where a rule that refused a second value in the class of such a hole
+  stopped 95. Those are nodes whose term is a mention of another hole:
+  the rule binds the node's hole to that hole, whose class unification
+  grows, so where such a hole leads follows the order, and only its
+  binding is the rule's (the search's D7).
 - **A search that decides a hole is an item of a later stage**, run in a
   trial, which may decide the holes of its frame. An attempt of the
   first stage decides no hole made outside it: what it says of one waits
@@ -2531,6 +2543,13 @@ search catch it.
         equation or a read of every value. A `final_value` of a hole, or
         a `lead` read as a solution, does not compile, but by a value
         forged from a word (below).
+      - *A hole its maker decides is read by its binding.* `Lead::decided`
+        (`decided_solution`) reads where such a hole leads, its class's
+        first value: one value only where its rule bound it to a value.
+        Bound to another hole, a node's whose term mentions it, it leads
+        where that hole's class leads, and unification may tell that hole
+        two values that convert (the 95 definitions above). What its rule
+        bound it to is the read that is the same in every order.
       - *What it moved.* The number writes its type as its type hole's
         mention, read through where its member freezes (`roles.rs`); every
         read through is the settled one (`block.rs`, `settled_through`);

@@ -889,6 +889,20 @@ impl Interpreter<'_> {
                     Reply::Done,
                 );
             }
+            // The rule of a hole its maker decides binding it (`lang.ml`,
+            // `QDecide`); it goes on with 0, as a read that says nothing.
+            Program::Ask(QuestionName::Decide(hole, bound), then, otherwise) => {
+                let hole = value(read, hole).hole().expect("the search decides a hole");
+                (
+                    Verb::Decide(Acting::raw(), hole, value(read, bound).id()),
+                    Waiting::Ask {
+                        reads: Reads::Done,
+                        then,
+                        otherwise,
+                        results,
+                    },
+                )
+            }
             Program::Ask(QuestionName::Each(named), then, otherwise) => {
                 let hole = value(read, named)
                     .hole()
@@ -938,7 +952,9 @@ impl Interpreter<'_> {
                     QuestionName::Depth => (Asking::Depth, Reads::Count),
                     QuestionName::InForce => (Asking::InForce(0), Reads::CodeOf),
                     QuestionName::ValueAt => (Asking::ValueAt(0), Reads::CodeOf),
-                    QuestionName::AnyFilled(_) | QuestionName::Each(_) => {
+                    QuestionName::AnyFilled(_)
+                    | QuestionName::Each(_)
+                    | QuestionName::Decide(..) => {
                         unreachable!("read above")
                     }
                     QuestionName::Settled(named) => (
@@ -1059,6 +1075,12 @@ impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
     }
     fn hole(hole: Cell, _: &W) -> ValueId {
         Code::of_tree(Tree::Cell(hole)).id()
+    }
+    /// A hole made by the description code 77 (`lang.ml`, `decided`).
+    fn decided(description: ValueId, _: &W) -> bool {
+        Code::of(description)
+            .parts()
+            .is_some_and(|(kind, _)| kind == u64::from(MADE + 3))
     }
     /// The order of the values' texts (`lang.ml`, `before`), a hole read by
     /// its description, or as one for every hole where it says nothing.

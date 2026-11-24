@@ -163,6 +163,11 @@ it is, and says where it replaces a scan of the machine by a structure
   final read of a hole reads the head at the root of its bindings. As a
   step ends, a space whose view holds a cycle that the view around it
   does not fails.
+- A hole its maker decides (`Equation::decided`) is bound by its rule
+  alone (`Verb::Decide`), to a value or to another hole. A tell leads no
+  further than such a hole; of two holes a tell meets, the other is bound
+  to it; a tell that would bind it, or a second binding of it to another
+  value, ends the run at the fault of the rules (`Fault::Twice`).
 - A trial gives its frame back by a trail (`trail.rs`), and the memory
   takes an answer again where what its run read still holds
   (`memory.rs`).

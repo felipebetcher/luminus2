@@ -517,6 +517,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn equating(&self, first: ValueId, second: ValueId, world: &'w W) -> Option<Asked>;
     /// What a hole is told where it is bound to another.
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
+    /// Whether the maker of a hole described `description` decides it
+    /// (`Equation::decided`); none where the language declares no equation.
+    fn decided(&self, description: ValueId, world: &'w W) -> bool;
     /// The shape of a value told a hole (`Equation::shape`).
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
     /// The order of values the language's equation gives
@@ -1311,6 +1314,9 @@ impl<'w> Rules<'w, Kept> for Nothing {
     fn hole_value(&self, hole: Cell, _: &'w Kept) -> ValueId {
         hole.id()
     }
+    fn decided(&self, _: ValueId, _: &'w Kept) -> bool {
+        false
+    }
     fn shape(&self, value: ValueId, _: &'w Kept, _: &mut Vec<ValueId>) -> Shape {
         Shape::Rigid(value)
     }
@@ -1378,6 +1384,9 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
     }
     fn hole_value(&self, hole: Cell, _: &'w W) -> ValueId {
         hole.id()
+    }
+    fn decided(&self, _: ValueId, _: &'w W) -> bool {
+        false
     }
     fn shape(&self, value: ValueId, _: &'w W, _: &mut Vec<ValueId>) -> Shape {
         Shape::Rigid(value)
@@ -1654,6 +1663,7 @@ trait FactEntry<'w, W>: 'w {
 trait EquationEntry<'w, W>: 'w {
     fn equating(&self, first: ValueId, second: ValueId, world: &'w W) -> Asked;
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId;
+    fn decided(&self, description: ValueId, world: &'w W) -> bool;
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
     fn order(
         &self,
@@ -1885,6 +1895,9 @@ impl<'w, W: 'w, E: Equation<W>> EquationEntry<'w, W> for EquationOf<E> {
     fn hole_value(&self, hole: Cell, world: &'w W) -> ValueId {
         E::hole(hole, world)
     }
+    fn decided(&self, description: ValueId, world: &'w W) -> bool {
+        E::decided(description, world)
+    }
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         E::shape(value, world, parts)
     }
@@ -1991,6 +2004,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> EquationEntry<'w, Whole>
     }
     fn hole_value(&self, hole: Cell, world: &'w Whole) -> ValueId {
         self.entry.hole_value(hole, world.as_ref())
+    }
+    fn decided(&self, description: ValueId, world: &'w Whole) -> bool {
+        self.entry.decided(description, world.as_ref())
     }
     fn shape(&self, value: ValueId, world: &'w Whole, parts: &mut Vec<ValueId>) -> Shape {
         self.entry.shape(value, world.as_ref(), parts)
@@ -2225,6 +2241,11 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             Some(equation) => equation.hole_value(hole, world),
             None => hole.id(),
         }
+    }
+    fn decided(&self, description: ValueId, world: &'w W) -> bool {
+        self.equation
+            .as_ref()
+            .is_some_and(|equation| equation.decided(description, world))
     }
     fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
         match &self.equation {

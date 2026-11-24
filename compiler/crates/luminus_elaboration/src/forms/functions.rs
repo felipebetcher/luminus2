@@ -50,7 +50,7 @@
 
 use luminus_checker::{FoundKind, KindAt, KindRead, Scope, Solution, Wrong, kind_read, value_at};
 use luminus_rules::{
-    Acting, Action, Array, Cell, Feature, Refusal, Rules, Value, ValueId, Within, ask, fill,
+    Acting, Action, Array, Cell, Feature, Refusal, Rules, Value, ValueId, Within, ask, decide,
     indices, post, waits,
 };
 use luminus_structures::Handle;
@@ -140,7 +140,7 @@ fn find_kind<'w, 'b>(
     let checker = &world.world;
     let (scope, term, hole) = *world.kinds.get(action.0);
     let kind = kind_by_rule(kind_read(checker.asked_at(scope, term), checker).await?);
-    fill(acting, hole, checker.solved(Solution::Kind(kind))).await;
+    decide(acting, hole, checker.solved(Solution::Kind(kind))).await;
     Ok(())
 }
 

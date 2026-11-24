@@ -18,7 +18,7 @@
 use std::any::TypeId;
 
 use luminus_checker::{Scope, Solution, Value, Wrong, value_at};
-use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, fill, waits};
+use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, decide, waits};
 use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
@@ -340,7 +340,7 @@ pub(crate) fn written<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    fill(
+    decide(
         acting,
         at.hole,
         checker.solved(Solution::Scoped(term, at.scope)),

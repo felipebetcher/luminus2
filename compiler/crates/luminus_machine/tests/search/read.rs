@@ -176,6 +176,9 @@ pub enum Question {
     /// The hole a description names: its code, from `MADE`, and the
     /// values (lang.ml `QMade`).
     Made(u32, Vec<Value>),
+    /// A hole its maker decides, bound to a value by its rule (lang.ml
+    /// `QDecide`).
+    Decide(Value, Value),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -395,6 +398,7 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
         ("settled", [value]) => Ok(Question::Settled(value_of(value)?)),
         ("as-it-is", [value]) => Ok(Question::AsItIs(value_of(value)?)),
         ("each", [value]) => Ok(Question::Each(value_of(value)?)),
+        ("decide", [hole, value]) => Ok(Question::Decide(value_of(hole)?, value_of(value)?)),
         ("made", [kind, values @ ..]) => Ok(Question::Made(
             kind.number()?,
             values.iter().map(value_of).collect::<Result<_, _>>()?,
@@ -536,6 +540,11 @@ fn question_expression(question: &Question) -> Expression {
             Expression::List(vec![word("as-it-is"), value_expression(value)])
         }
         Question::Each(value) => Expression::List(vec![word("each"), value_expression(value)]),
+        Question::Decide(hole, value) => Expression::List(vec![
+            word("decide"),
+            value_expression(hole),
+            value_expression(value),
+        ]),
         Question::Made(kind, values) => Expression::List(
             [word("made"), number(*kind)]
                 .into_iter()

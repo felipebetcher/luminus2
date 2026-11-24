@@ -106,6 +106,18 @@
      not convert are the language's fault, and which of them fails follows
      the order (M6), as a rule that reads a hole as it is and tells what
      it read makes the ending follow it (`AsItIs`).
+   - A hole whose maker decides it (`decided`, of its name, which the
+     language reads off its description) is bound by its rule alone, by a
+     code the language reads as `Decides`: its rule's value, a hole
+     among them, which a reader of its binding reads in every order. A
+     tell leads no further than it (`resolve_tell`): of two holes a tell
+     meets, the other is bound to it, and a tell that would bind it tells
+     it otherwise than its rule, as does a binding around of a value other
+     than its own: the fault of the rules (`Twice`), as for a fact read
+     whole moved after its freeze. A hole its rule binds to
+     another hole is that hole, whose class the tells of that hole grow:
+     its binding, not where it leads, is what its rule decided (the
+     holes' programs D1 to D8).
    - A code the language reads as `AnyFilled` is a read of whether any
      of the holes it names has a head: it goes on once one has, and says
      none; it waits on each.
@@ -416,7 +428,8 @@ Inductive met :=
   | Unequal (a b : nat)                 (* an equation whose parts the rule found apart *)
   | Cycle (x v : nat)                   (* a binding whose value reaches its own hole *)
   | Untaken (h v : nat)                 (* the read [h] taken up at value [v], refused *)
-  | FedBack (f : nat) (frozen_in written_in : list nat).  (* a fact a group froze, moved by what a layer holds *)
+  | FedBack (f : nat) (frozen_in written_in : list nat)   (* a fact a group froze, moved by what a layer holds *)
+  | Twice (x : nat) (g : list nat).   (* a hole its maker decides, told in [g] by another than its rule *)
 
 Definition waiter := (list nat * (result -> prog) * task)%type.  (* a group, the attempt waiting for it *)
 Definition item := (list nat * nat * task)%type.                 (* a group, a stage, an item *)
@@ -451,9 +464,10 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
    made it answers at a barrier with no choice left (`freeze`); as the
    read of a hole as it is: what it leads to now, or that it is open; as
    the read of every value of a hole's class, past and future (`Each`);
-   or as the making of the hole the code and the values it names
-   describe (`Makes`). *)
-Inductive role := Question | Action | AnyFilled | Settled | AsItIs | Each | Makes.
+   as the making of the hole the code and the values it names describe
+   (`Makes`); or as the binding a hole's maker decides of the hole to a
+   value, its rule's (`Decides`). *)
+Inductive role := Question | Action | AnyFilled | Settled | AsItIs | Each | Makes | Decides.
 
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -482,6 +496,9 @@ Variable run_at : nat -> list nat.
    frame: the language says so of the candidates it tries in order, where
    a later choice left with no answer tries the next. *)
 Variable to_end : nat -> bool.
+(* Whether its maker decides the hole of this name: its rule alone tells
+   it, and no other step puts a value in its class. *)
+Variable decided : nat -> bool.
 
 (* The one refusal a failed or stuck group gives. *)
 Definition taken_back := conflicted.
@@ -1025,21 +1042,64 @@ Definition equation_posted (m : machine) g (a b : nat) : machine :=
 Definition bound_in (m : machine) g (x v : nat) (skip : list nat -> bool) : machine :=
   let m1 := tell_in m g (hole_key x) v in
   fold_left (fun m' h => if strictly m1 (gid h) g && negb (skip (gid h)) then
-                           match find (bindings (layer h)) x with Some w => equation_posted m' (gid h) w v | None => m' end
+                           match find (bindings (layer h)) x with
+                           | Some w => if decided x && negb (Nat.eqb w v) then faulted m' (Twice x (gid h))
+                                       else equation_posted m' (gid h) w v
+                           | None => m' end
                          else m') (groups m1) m1.
 
+(* Where a tell of [x] leads: as `resolve`, but a hole its maker decides
+   is where it ends, bound or not, since what it is bound to is its
+   rule's, which no tell moves. *)
+Fixpoint walk_tell (fuel : nat) (s : list (nat * nat)) (c : nat) : lead :=
+  match fuel with
+  | 0 => At_hole c
+  | S n => if decided c then At_hole c else
+           match find s c with
+           | None => At_hole c
+           | Some w => match shape_of w with
+                       | Refers c' => walk_tell n s c'
+                       | Rigid h a => At_term w h a
+                       end
+           end
+  end.
+Definition resolve_tell (s : list (nat * nat)) (x : side) : lead :=
+  match x with
+  | Of_hole c => walk_tell (walk_fuel s) s c
+  | Of_value v => match shape_of v with
+                  | Refers c => walk_tell (walk_fuel s) s c
+                  | Rigid h a => At_term v h a
+                  end
+  end.
+
 (* The equation [a = b] told in [g]: the hole one side leads to is bound
-   to what the other leads to, of two holes the one made deeper, or
-   where both lead to values, a task takes them apart. *)
+   to what the other leads to, of two holes the other where one is a hole
+   its maker decides, else the one made deeper; or where both lead to
+   values, a task takes them apart. A side leads no further than a hole
+   its maker decides (`resolve_tell`): a tell that would bind it, to a
+   value or to another such hole, tells it otherwise than its rule, which
+   alone binds it (`Decides`): the fault of the rules (`Twice`). *)
 Definition equated (m : machine) g (a b : side) : machine :=
   let s := store_at m g in
-  match resolve s a, resolve s b with
+  match resolve_tell s a, resolve_tell s b with
   | At_hole x, At_hole y =>
       if Nat.eqb x y then m
+      else if decided x && decided y then faulted m (Twice x g)
+      else if decided x then bound_in m g y x (fun _ => false)
+      else if decided y then bound_in m g x y (fun _ => false)
       else if Nat.ltb (depth_of m g x) (depth_of m g y) || (Nat.eqb (depth_of m g x) (depth_of m g y) && Nat.ltb x y)
            then bound_in m g y x (fun _ => false) else bound_in m g x y (fun _ => false)
-  | At_hole x, At_term w _ _ | At_term w _ _, At_hole x => bound_in m g x w (fun _ => false)
+  | At_hole x, At_term w _ _ | At_term w _ _, At_hole x =>
+      if decided x then faulted m (Twice x g) else bound_in m g x w (fun _ => false)
   | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else equation_posted m g v w
+  end.
+
+(* The hole [x], which its maker decides, bound to [v] by its rule: where
+   [g]'s view binds it already to another value, the fault of the rules. *)
+Definition decides (m : machine) g (x v : nat) : machine :=
+  match find (store_at m g) x with
+  | Some w => if Nat.eqb w v then m else faulted m (Twice x g)
+  | None => bound_in m g x v (fun _ => false)
   end.
 
 (* The script of a group, against the store around it: entailed, or
@@ -1414,6 +1474,17 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       | Makes =>
           let n := described t q us in
           Some (replace (made_in m g n) i [goes_on t (k (Ok n))])
+      (* the rule of a hole its maker decides binds it to its value, and
+         of any other hole tells it; a hole not made around waits, as a
+         tell does *)
+      | Decides =>
+          match us with
+          | [x; v] => if is_hole x && made_around m g (hole_key x)
+                      then let m1 := replace m i [stays t (k (Ok 0))] in
+                           Some (if decided x then decides m1 g x v else equated m1 g (Of_hole x) (Of_value v))
+                      else None
+          | _ => None
+          end
       | _ =>
           (* a question of a later stage is not asked, but by its own check *)
           let checking := match stack t with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end in

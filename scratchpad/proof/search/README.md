@@ -189,7 +189,7 @@ states and pairs, where it now takes 1,569,805 and 6,443,063.
 | named programs | 23 | 7,717 (8,000) | 21,254 (22,000) | 7,717 | 28,768 |
 | witnesses in their own language | 8 | 226 (300) | 184 (200) | 226 | 606 |
 | facts read whole | 12 | 1,909 (2,000) | 4,237 (5,000) | 1,909 | 6,706 |
-| holes as a store of equations | 98 | 150,118 (151,000) | 998,719 (1,000,000) | 224,842 | 1,023,102 |
+| holes as a store of equations | 106 | 152,263 (153,000) | 1,004,626 (1,006,000) | 226,987 | 1,031,123 |
 | holes, random | 60 | 39,009 (40,000) | 381,489 (400,000) | 40,388 | 211,537 |
 | holes nested, random | 60 | 57,984 (60,000) | 1,188,876 (1,200,000) | 61,544 | 420,513 |
 | holes described, nested, random | 20 | 22,029 (23,000) | 670,626 (700,000) | 22,733 | 187,653 |
@@ -203,7 +203,7 @@ states and pairs, where it now takes 1,569,805 and 6,443,063.
 | family witness | 140 | 101,297 (102,000) | 328,274 (330,000) | 101,297 | 401,056 |
 | family bare | 480 | 101,708 (102,000) | 204,212 (205,000) | 101,708 | 347,940 |
 | random, seed 1 | 200 | 133,398 (134,000) | 538,689 (540,000) | 425,700 | 1,762,784 |
-| in all | | 1,227,868 (1,238,300) | 4,749,226 (4,819,200) | 1,600,891 | 6,657,584 |
+| in all | | 1,230,013 (1,240,300) | 4,755,133 (4,825,200) | 1,603,036 | 6,665,605 |
 
 Nothing failed. `bare` holds 64 systems where the machine refuses a
 round as stuck and Design.v runs it again. On 4eaeac61 the random search
@@ -545,6 +545,27 @@ made it alone (the run's holes' rule before), M4 and M5 end two ways too:
 in one order the attempt decides the hole as its own and is kept, in the
 other the frame made it first and the attempt waits for ever on the store
 around to entail what it told.
+
+A hole its maker decides (code 77, Machine.v `decided`) is bound by its
+rule alone (code 78, `Decides`); a tell that would bind it, or a second
+binding of it to another value, is the rules' fault, the run's end in
+every order (`Faults`):
+- D1: bound to `Nat` by its rule, read by another: `Nat`.
+- D2: bound to `Nat` and `Bool` by two rules: fault.
+- D3: `?b` told the hole, then `List(Nat)`, the hole's rule binding it to
+  `Nat`: `?b` is bound to the hole, so its second tell tells the hole:
+  fault, in either order of the two rules.
+- D4: made and bound by one action posted in an attempt and its frame:
+  `Nat`.
+- D5: bound to `next(3)` and to `4`, one number by the equation: two
+  bindings, fault.
+- D6: bound to `Nat` by two rules alike: `Nat`.
+- D7: bound by its rule to `?b`, which two rules tell `next(3)` and `4`:
+  `?b`'s class grows, its binding does not, and it is settled at
+  `next(3)` in every order.
+- D8: a rule tells it `Nat`: fault.
+A rule that refused a second value in the class of such a hole ends D7 at
+the fault: the hole leads where `?b` leads.
 
 At random, three kinds, each with no verdict asked but one in every
 order, and with every check above:

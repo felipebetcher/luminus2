@@ -347,12 +347,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         _ => Some(Wait::Fact(fact)),
                     },
                 },
-                Verb::Fill(_, hole, value) if hole.is_hole() => self
+                Verb::Fill(_, hole, value) | Verb::Decide(_, hole, value) if hole.is_hole() => self
                     .tell_hole_waits(task.space, hole, value)
                     .first()
                     .copied()
                     .map(Wait::Fact),
-                Verb::Fill(_, cell, value) => {
+                Verb::Fill(_, cell, value) | Verb::Decide(_, cell, value) => {
                     self.tell_waits(id, Fact::Made(cell), value).map(Wait::Fact)
                 }
                 Verb::Tell(fact, value) => {
@@ -482,10 +482,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     fact => vec![fact],
                 }
             }
-            (Some(Wait::Fact(_)), State::Perform(Verb::Fill(_, hole, value))) if hole.is_hole() => {
-                self.tell_hole_waits(task.space, hole, value)
-            }
-            (Some(Wait::Fact(_)), State::Perform(Verb::Fill(_, cell, _))) => vec![Fact::Made(cell)],
+            (
+                Some(Wait::Fact(_)),
+                State::Perform(Verb::Fill(_, hole, value) | Verb::Decide(_, hole, value)),
+            ) if hole.is_hole() => self.tell_hole_waits(task.space, hole, value),
+            (
+                Some(Wait::Fact(_)),
+                State::Perform(Verb::Fill(_, cell, _) | Verb::Decide(_, cell, _)),
+            ) => vec![Fact::Made(cell)],
             (Some(Wait::Fact(_)), State::Perform(Verb::Tell(fact, _))) => {
                 vec![self.fact_seen(fact.fact())]
             }
@@ -1034,6 +1038,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Verb::Ask(asking) => self.ask(id, asking),
             Verb::Tell(fact, value) => self.tell(id, fact.fact(), value),
             Verb::Fill(_, hole, value) => self.tell(id, FactRef::Made(hole), value),
+            Verb::Decide(_, hole, value) => {
+                let (space, open) = (self.task(id).space, self.task(id).context.open);
+                let teller = crate::holes::Teller { open: Some(open) };
+                self.decided_by_its_rule(space, hole, value, teller);
+                self.stays(id, Reply::Done);
+            }
             Verb::Require {
                 question,
                 uses,

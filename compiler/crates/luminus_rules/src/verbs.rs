@@ -220,6 +220,9 @@ pub enum Verb {
     Tell(Told, ValueId),
     /// A hole filled.
     Fill(Acting, crate::Cell, ValueId),
+    /// A hole its maker decides bound by its rule (Machine.v `Decides`):
+    /// the one binding a tell never moves.
+    Decide(Acting, crate::Cell, ValueId),
     /// The answer a question must have.
     Require {
         question: Asked,

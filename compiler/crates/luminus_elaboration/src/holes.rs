@@ -60,8 +60,8 @@ use luminus_checker::{
     Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, description, fill, hole, lead,
-    post, require, waits,
+    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, decide, description, hole,
+    lead, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
@@ -354,7 +354,7 @@ pub(crate) fn give<'w, 'b>(
         luminus_checker::Gives::NewValue => written.variable(depth, 0),
     }
     .map_err(|_| malformed())?;
-    fill(
+    decide(
         acting,
         gives,
         checker.solved(Solution::Scoped(term, binding.scope)),
@@ -475,7 +475,7 @@ pub(crate) fn told<'w, 'b>(
     )
     .await?;
     let checker = &world.world;
-    fill(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
+    decide(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
     Ok(cell)
 }
 

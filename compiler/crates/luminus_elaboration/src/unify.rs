@@ -112,6 +112,11 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
                 .intern((Solved::of(first), Solved::of(second))),
         )
     }
+    /// A hole its rule alone decides (`Stands::decided_by_its_rule`).
+    fn decided(description: ValueId, world: &Elaborating<'b>) -> bool {
+        let hole: Hole = *world.described.get(Handle::of(description));
+        hole.stands.decided_by_its_rule()
+    }
     fn hole(hole: Cell, world: &Elaborating<'b>) -> ValueId {
         world.world.solved(Solution::Hole(hole)).id()
     }

@@ -9,7 +9,7 @@
 
 mod search;
 
-use luminus_machine::{Ending, Fact, Machine};
+use luminus_machine::{Ending, Fact, Fault, Machine};
 use luminus_rules::Value;
 use search::language::{self, Code, FIRST_BLOCK, Tree, asked};
 use search::read::{Expression, Program, program_of};
@@ -95,13 +95,20 @@ fn run(system: &'static [(u32, Program)], seed: Option<u64>) -> Run {
         .unwrap_or_else(|error| panic!("in the order of {seed:?}: {error}"));
     match ending {
         Ending::Faulted => {
-            let fault = machine.fault().expect("a run that faulted names its fault");
+            let Some(Fault::Moved {
+                fact,
+                frozen_in,
+                written_in,
+            }) = machine.fault()
+            else {
+                panic!("a run that faulted names a fact moved");
+            };
             assert_eq!(
-                machine.steps(fault.frozen_in),
-                machine.steps(fault.written_in),
+                machine.steps(frozen_in),
+                machine.steps(written_in),
                 "the try froze the set and the try's layer moved it"
             );
-            let Fact::Owned { form, .. } = fault.fact else {
+            let Fact::Owned { form, .. } = fact else {
                 panic!("a block's fact is frozen")
             };
             Run::Fault {

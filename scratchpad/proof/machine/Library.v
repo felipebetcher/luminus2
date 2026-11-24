@@ -44,7 +44,7 @@ Definition apart_atoms (a b : nat) : prog := Ret (Refused 0).
 Definition root_facts (m : machine) :=
   view (match List.find (fun g => same_path (gid g) []) (groups m) with Some g => layer g | None => [] end).
 Definition on_machine_by pick improve final cells declare (rule : nat -> prog) (work : prog) (s : state) :=
-  let m := Machine.run improve final (fun _ => None) cells (fun v => Rigid v []) (in_block work rule) declare apart_atoms (fun _ => Question) Nat.ltb (fun _ => []) (fun _ => false) 5000 pick (conductor [block] (facts s) []) in
+  let m := Machine.run improve final (fun _ => None) cells (fun v => Rigid v []) (in_block work rule) declare apart_atoms (fun _ => Question) Nat.ltb (fun _ => []) (fun _ => false) (fun _ => false) 5000 pick (conductor [block] (facts s) []) in
   (option_map snd (List.find (fun e => Nat.eqb (fst e) block) (verdicts m)), root_facts m, said m).
 Definition first (n : nat) := 0.
 Definition last (n : nat) := n - 1.
@@ -52,7 +52,7 @@ Definition last (n : nat) := n - 1.
 (* Blocks [bs] conducted in that order: each one's verdict, the facts,
    the log. *)
 Definition blocks_on_machine pick improve final cells declare (rule : nat -> prog) (bs : list nat) :=
-  let m := Machine.run improve final (fun _ => None) cells (fun v => Rigid v []) rule declare apart_atoms (fun _ => Question) Nat.ltb (fun _ => []) (fun _ => false) 5000 pick (conductor bs [] []) in
+  let m := Machine.run improve final (fun _ => None) cells (fun v => Rigid v []) rule declare apart_atoms (fun _ => Question) Nat.ltb (fun _ => []) (fun _ => false) (fun _ => false) 5000 pick (conductor bs [] []) in
   (map (fun b => (b, option_map snd (List.find (fun e => Nat.eqb (fst e) b) (verdicts m)))) bs, root_facts m, said m).
 
 Inductive ended :=

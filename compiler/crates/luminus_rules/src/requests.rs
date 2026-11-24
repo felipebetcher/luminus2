@@ -473,6 +473,14 @@ pub fn fill<V: Value>(acting: Acting, hole: Cell, value: V) -> Once<()> {
     once(Verb::Fill(acting, hole, value.id()), |_| ())
 }
 
+/// Binds `hole`, which its maker decides (`Equation::decided`), to
+/// `value`: what its rule decided. Only its rule does: a tell leads no
+/// further than such a hole, and one that would bind it, or a second
+/// binding to another value, is the fault of the rules.
+pub fn decide<V: Value>(acting: Acting, hole: Cell, value: V) -> Once<()> {
+    once(Verb::Decide(acting, hole, value.id()), |_| ())
+}
+
 /// How many variables the rule sees.
 pub fn depth() -> Once<u32> {
     once(Verb::Ask(Asking::Depth), |reply| {

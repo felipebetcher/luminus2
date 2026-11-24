@@ -8,8 +8,9 @@
 //!
 //! The engine never unifies. A tell `x = v` leads each side to an unbound
 //! hole or to a value with a head (`lead`); it binds the unbound hole, of
-//! two the one made deeper, or of two made in one space the one made at
-//! the later place to the other (`spaces::Made`). Where both sides lead to
+//! two the one its maker does not decide, else the one made deeper, or of
+//! two made in one space the later by the language's order of holes, to
+//! the other. Where both sides lead to
 //! values that are not one value, the two classes they lead to are one:
 //! for every pair of them not posted on the teller's line, a task in the
 //! teller's space asks the language's equation, the pair in the
@@ -23,6 +24,14 @@
 //! counted in the spaces around it as a task is (`recount_script`). Where
 //! a layer around comes to bind a hole a space inside binds too, the space
 //! inside gets an equation of the two values (`bound_in`).
+//!
+//! A hole its maker decides (`Rules::decided`) is bound by its rule alone
+//! (`Verb::Decide`), to a value or to another hole: what a reader of its
+//! binding reads in every order. A tell leads no further than such a
+//! hole (`lead_told`): of two holes a tell meets, the other is bound to
+//! it, and a tell that would bind it, or a second binding of it to
+//! another value, ends the run at the fault of the rules (Machine.v
+//! `resolve_tell`, `decides`, `Twice`; `Fault::Twice`).
 //!
 //! As a step ends, a space whose view holds a cycle that the view around
 //! it does not fails, the earliest in the text first (`refute_cycles`).
@@ -222,10 +231,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The equation `hole = value` told in `space` (Machine.v `equated`),
     /// by `teller`.
     pub(crate) fn equated(&mut self, space: SpaceId, hole: Cell, value: ValueId, teller: Teller) {
-        match (self.lead_hole(space, hole), self.lead_value(space, value)) {
+        let lead_value = match self.shape(value, &mut Vec::new()) {
+            Shape::Refers(other) => self.lead_told(space, other),
+            Shape::Rigid(_) => Lead::Term(value),
+        };
+        match (self.lead_told(space, hole), lead_value) {
             (Lead::Hole(a), Lead::Hole(b)) => {
                 if a == b {
                     return;
+                }
+                // A hole its maker decides is bound by its rule alone: the
+                // other is bound to it.
+                match (self.decided(a), self.decided(b)) {
+                    (true, true) => return self.twice(a, space),
+                    (true, false) => {
+                        let to = self.rules.hole_value(a, self.world);
+                        return self.bound_in(space, b, to, None, teller);
+                    }
+                    (false, true) => {
+                        let to = self.rules.hole_value(b, self.world);
+                        return self.bound_in(space, a, to, None, teller);
+                    }
+                    (false, false) => {}
                 }
                 let maker = |hole| {
                     self.maker_around(space, hole)
@@ -253,6 +280,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 let (bound, to) = if a_deeper { (a, b) } else { (b, a) };
                 let to = self.rules.hole_value(to, self.world);
                 self.bound_in(space, bound, to, None, teller);
+            }
+            (Lead::Hole(a), Lead::Term(_)) | (Lead::Term(_), Lead::Hole(a)) if self.decided(a) => {
+                self.twice(a, space)
             }
             (Lead::Hole(a), Lead::Term(term)) | (Lead::Term(term), Lead::Hole(a)) => {
                 self.bound_in(space, a, term, None, teller)
@@ -328,6 +358,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .layer
                 .get(fact)
                 .expect("a holder binds the hole");
+            // Two bindings of a hole its maker decides are two of its rule's.
+            if self.decided(hole) && own != value {
+                return self.twice(hole, holder);
+            }
             self.add_equation(holder, hole, (own, value), teller);
         }
         self.wake(fact);
@@ -357,6 +391,62 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.equation_one(space, hole, (one, other), teller);
                 }
             }
+        }
+    }
+
+    /// Whether the maker of `hole` decides it (`Rules::decided`).
+    pub(crate) fn decided(&self, hole: Cell) -> bool {
+        self.rules.decided(self.names.description(hole), self.world)
+    }
+
+    /// Where a tell of `hole` leads in `space`'s view (Machine.v
+    /// `resolve_tell`): as `lead_hole`, but no further than a hole its
+    /// maker decides, which a tell never moves past.
+    fn lead_told(&self, space: SpaceId, mut hole: Cell) -> Lead {
+        let mut parts = Vec::new();
+        loop {
+            if self.decided(hole) {
+                return Lead::Hole(hole);
+            }
+            let Some(bound) = self.binding_seen(space, hole) else {
+                return Lead::Hole(hole);
+            };
+            parts.clear();
+            match self.shape(bound, &mut parts) {
+                Shape::Refers(next) => hole = next,
+                Shape::Rigid(_) => return Lead::Term(bound),
+            }
+        }
+    }
+
+    /// `hole`, which its maker decides, bound by its rule to `value` in
+    /// `space` (Machine.v `decides`): where the view binds it already to
+    /// another value, the fault of the rules. Any other hole is told it.
+    pub(crate) fn decided_by_its_rule(
+        &mut self,
+        space: SpaceId,
+        hole: Cell,
+        value: ValueId,
+        teller: Teller,
+    ) {
+        if !self.decided(hole) {
+            return self.equated(space, hole, value, teller);
+        }
+        match self.binding_seen(space, hole) {
+            Some(bound) if bound == value => {}
+            Some(_) => self.twice(hole, space),
+            None => self.bound_in(space, hole, value, None, teller),
+        }
+    }
+
+    /// The fault of the rules: `hole`, which its maker decides, is told in
+    /// `space` by another than its rule.
+    fn twice(&mut self, hole: Cell, space: SpaceId) {
+        if self.fault.is_none() {
+            self.fault = Some(crate::Fault::Twice {
+                hole,
+                seen_in: self.space(space).name,
+            });
         }
     }
 

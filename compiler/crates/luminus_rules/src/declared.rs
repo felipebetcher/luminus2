@@ -334,6 +334,16 @@ pub trait Equation<W: ?Sized>: Action {
     /// What the store reads of `value`: the hole it refers to, or its head,
     /// with its arguments pushed onto `parts` in order.
     fn shape(value: crate::ValueId, world: &W, parts: &mut Vec<crate::ValueId>) -> Shape;
+    /// Whether the maker of a hole described `description` decides it:
+    /// its rule alone tells it, so its class holds one value, which a
+    /// reader of its lead reads in every order. The engine binds no such
+    /// hole to another hole, and a second value in its class is the fault
+    /// of the rules (Machine.v `decided`, `decided_twice`). None by
+    /// default.
+    fn decided(description: crate::ValueId, world: &W) -> bool {
+        let _ = (description, world);
+        false
+    }
     /// The language's order of values, by what they hold and never by
     /// when they were made: of the values a hole's equations take as one,
     /// the hole is settled at the least (`settled_value`). It is total: two

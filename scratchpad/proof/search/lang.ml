@@ -27,6 +27,7 @@ type question_e =
   | QAsItIs of value                    (* what a hole leads to now, or that it is open (Machine.v, `AsItIs`) *)
   | QEach of value                      (* every value of a hole's class, each taken up as it joins (Machine.v, `Each`) *)
   | QMade of int * value list           (* the hole description [k] of the values names (Machine.v, `Makes`) *)
+  | QDecide of value * value            (* a hole its maker decides bound to a value by its rule (Machine.v, `Decides`) *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -60,17 +61,19 @@ let block_key i = key_of (block_kind i) []
    names is filled; 71 the value a hole is settled at; 72 what a hole
    leads to now, or that it is open; 73 every value of a hole's class; 74
    to 77 make the hole a description names, the code and the values it
-   is asked on. *)
+   is asked on, 77 a hole its maker decides; 78 binds such a hole to a
+   value, its rule's. *)
 let any_filled = 70
 let settled = 71
 let as_it_is = 72
 let each = 73
 let made = 74
+let decides = 78
 let role_of k =
   if (k >= 50 && k < 70) || k = 1 || k = 4 || k = 30 then Action
   else if k = any_filled then AnyFilled else if k = settled then Settled
   else if k = as_it_is then AsItIs else if k = each then Each
-  else if k >= made && k < made + 4 then Makes else Question
+  else if k >= made && k < made + 4 then Makes else if k = decides then Decides else Question
 
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
@@ -177,6 +180,9 @@ and described_of v =
            | _ -> None)
        | _ -> None)
   | _ -> None
+(* Whether its maker decides the hole: one made by the description code
+   77, whose rule alone tells it (Machine.v, `decided`). *)
+let decided v = match described_of v with Some (k, _) -> k = 3 | None -> false
 let option_text c = if c = 0 then "0" else if c - 1 < Codes.offset then string_of_int c else "(s " ^ value_text (c - 1) ^ ")"
 let rec path_text item n =
   if n = 0 then "0" else let (q, rest) = Codes.of_nat (n - 1) in Printf.sprintf "(s (p %s %s))" (item q) (path_text item rest)
@@ -228,6 +234,7 @@ let question env = function
   | QAsItIs x -> Ruled (as_it_is, [ value env x ])
   | QEach x -> Ruled (each, [ value env x ])
   | QMade (k, xs) -> Ruled (made + k, List.map (value env) xs)
+  | QDecide (x, v) -> Ruled (decides, [ value env x; value env v ])
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -278,6 +285,7 @@ let pq = function
   | QAsItIs x -> "AsItIs " ^ pv x
   | QEach x -> "Each " ^ pv x
   | QMade (k, xs) -> Printf.sprintf "Made %d [%s]" k (String.concat ", " (List.map pv xs))
+  | QDecide (x, v) -> Printf.sprintf "Decide %s %s" (pv x) (pv v)
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"

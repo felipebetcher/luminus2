@@ -45,7 +45,7 @@ pub use listing::{
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{
     AnyFilled, AsTheyAre, Attempt, BlockFact, EveryValue, Leading, Once, Tells, Under, any_filled,
-    as_they_are, ask, ask_on, asked, at_least, attempt, attempt_in, depth, description,
+    as_they_are, ask, ask_on, asked, at_least, attempt, attempt_in, decide, depth, description,
     every_value, fill, final_value, handed, hole, in_force, lead, owned, post, post_on, refusal,
     refused, require, settled_value, symbol, tells, under, variable_type, variable_value,
     whole_value,
