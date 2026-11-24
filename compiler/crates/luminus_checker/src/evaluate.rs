@@ -418,12 +418,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// `function` given `arguments`.
+    /// `function` given `arguments`. A function whose kind waits on a hole
+    /// is applied as any other: its kind is no part of what it computes.
     #[waits]
     pub fn apply<'a>(self, function: Value, arguments: &'a [Value]) -> Result<Value, Wrong> {
         let store = self.store();
         Ok(match store.node(function) {
-            Node::Function { closure, .. } => {
+            Node::Function { closure, .. }
+            | Node::Waits {
+                head: Head::KindHole { closure, .. },
+                spine: Spine::NONE,
+            } => {
                 let block = self.world.source(closure.source);
                 let Form::Function { binders, body, .. } = block.form(closure.term) else {
                     return Err(Wrong::Malformed);

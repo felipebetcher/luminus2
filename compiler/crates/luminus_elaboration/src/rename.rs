@@ -117,9 +117,9 @@
 //! the nodes written.
 
 use luminus_checker::{
-    Closure, Comparison, Context, Elimination, Environment, Global, Head, Holes, Instance, Node,
-    Reader, Refinements, Scope, Solution, Solved, Source, Spine, Unify, Value, Wrong, branchings,
-    passed,
+    Closure, Comparison, Context, Elimination, Environment, FunctionKind, Global, Head, Holes,
+    Instance, Node, Reader, Refinements, Scope, Solution, Solved, Source, Spine, Unify, Value,
+    Wrong, branchings, passed,
 };
 use luminus_rules::{Array, Cell, indices, region, waits};
 use luminus_structures::{Identity as _, Interned};
@@ -1394,6 +1394,29 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 }
 
+/// The kind hole of a pair met by what has a kind: a function type or a
+/// function whose kind waits on it, against a function type or a
+/// function, and the kind of that one.
+fn kind_met(left: Node, right: Node) -> Option<(Cell, FunctionKind)> {
+    match (left, right) {
+        (
+            Node::Waits {
+                head: Head::KindHole { cell, .. },
+                ..
+            },
+            Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+        )
+        | (
+            Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+            Node::Waits {
+                head: Head::KindHole { cell, .. },
+                ..
+            },
+        ) => Some((cell, kind)),
+        _ => None,
+    }
+}
+
 /// The hole at the head of `node`, where it waits on one.
 fn head_hole(node: Node) -> Option<Cell> {
     match node {
@@ -1822,16 +1845,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let store = self.store();
         let one = self.solvable(store.node(left)).await;
         let other = self.solvable(store.node(right)).await;
+        // A kind hole met by a function or a function type is told its
+        // kind (`kind_met`); met by anything else it says nothing of the
+        // other side, and the pair waits on it.
+        let met = kind_met(store.node(left), store.node(right));
         let unsolved = |side: Value, solvable: Option<Flexible>| match solvable {
             None => head_hole(store.node(side)).filter(|&cell| {
-                self.reading.filled(cell).is_some()
-                    || matches!(
-                        store.node(side),
-                        Node::Waits {
-                            head: Head::Hole { .. },
-                            ..
-                        }
-                    )
+                self.reading.filled(cell).is_some() || met.is_none_or(|(hole, _)| hole != cell)
             }),
             Some(_) => None,
         };
@@ -1879,23 +1899,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             (None, Some(other)) => self.solve(other, left, comparison).await,
             (None, None) if !waits.is_empty() => Ok(Unification::Waits(waits)),
             (None, None) => {
-                let told = match (store.node(left), store.node(right)) {
-                    (
-                        Node::Waits {
-                            head: Head::KindHole { cell, .. },
-                            ..
-                        },
-                        Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                    )
-                    | (
-                        Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                        Node::Waits {
-                            head: Head::KindHole { cell, .. },
-                            ..
-                        },
-                    ) => Some((cell, kind)),
-                    _ => None,
-                };
+                let told = met;
                 // A hole met with a kind at a site of the block is told the
                 // kind the block gives the site, unless its rule decides it
                 // or the run told it: then the pair waits on it, and goes on
