@@ -131,7 +131,10 @@ On every state of the named programs, running, it checks
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, `waits_on_is_enough` and `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view, on a class
-that met no conflict. It runs each named
+that met no conflict. With `PAIRS` set, it checks `alike_steps_alike` as
+stated too: each two states one program reaches that `alike_b` takes as
+alike, each step of one against the steps of the other; it costs a
+comparison per pair, so run it on one program. It runs each named
 program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
