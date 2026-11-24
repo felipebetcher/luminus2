@@ -1882,8 +1882,9 @@ Definition fault_now (s : state) : option fault :=
    is held twice; Root is a group and its own parent; no round has failed;
    a layer holds one entry of a fact; a decision names its hole, and the
    decisions of a hole a view holds agree, and so the values of a fact,
-   outside a failed group; and no two holders own a name in common
-   (`names_owned`). *)
+   outside a failed group; no two holders own a name in common
+   (`names_owned`); and a run that is not explaining keeps no conflict
+   (`running_keeps_none`). *)
 Fixpoint distinct_paths (l : list (list nat)) : bool :=
   match l with [] => true | x :: rest => negb (existsb (same_path x) rest) && distinct_paths rest end.
 Fixpoint distinct_choices (l : list chosen) : bool :=
@@ -1958,11 +1959,27 @@ Fixpoint holders_apart (l : list (list (list nat))) : bool :=
                  && holders_apart rest
   end.
 Definition names_owned (s : state) : bool := holders_apart (holders s).
+(* A run that is not explaining keeps no conflict in a group: only the
+   explanation keeps one (`met_conflict`). Nor does what a trial set
+   aside, which a failed trial gives back. *)
+Definition group_keeps_none (h : group) : bool := match met_here h with [] => true | _ :: _ => false end.
+Fixpoint saved_keeps_none (x : saved) : bool :=
+  match x with
+  | Saved _ gs _ _ xs =>
+      forallb group_keeps_none gs &&
+      (fix all (l : list set_aside) : bool := match l with [] => true | Aside _ w :: rest => saved_keeps_none w && all rest end) xs
+  end.
+Definition aside_keeps_none (e : set_aside) : bool := match e with Aside _ w => saved_keeps_none w end.
+Definition running_keeps_none (s : state) : bool :=
+  match mode_of s with
+  | Running => forallb group_keeps_none (groups s) && forallb aside_keeps_none (aside s)
+  | Explaining => true
+  end.
 Definition well_formed (s : state) : bool :=
   groups_apart s && ends_after_main s && opened_fresh s && root_without_cycle s && refuted_failed s &&
   parents_held s && chains_reach_root s && tasks_in_groups s && tasks_apart s && waiters_apart s && choices_apart s &&
   root_held s && rounds_standing s && facts_apart s && decisions_name_holes s && decisions_agree s && views_bounded s &&
-  names_owned s.
+  names_owned s && running_keeps_none s.
 
 (* ------------------------------------------------------------ the step *)
 
