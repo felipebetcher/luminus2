@@ -1280,6 +1280,19 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
     }
 
+    /// `value` opened one step where the hole at its head is told and its
+    /// rule decides it (`opened`).
+    #[waits]
+    fn opened_decided(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let Some(cell) = head_hole(self.store().node(value)) else {
+            return Ok(None);
+        };
+        if !self.decided(cell).await {
+            return Ok(None);
+        }
+        self.opened(value).await
+    }
+
     /// The value that waits on the hole `cell`, with the values `scope` of
     /// its scope and the eliminations `spine`, opened where the reading has
     /// it told: by what the run told it, where the run filled it, so the
@@ -1686,7 +1699,17 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     standing: standing_now,
                 });
             }
-            let further = (self.opened(left).await?, self.opened(right).await?);
+            // Where nothing can be written, a hole its rule decides is read
+            // through, its one value; a hole another step solves is not, as
+            // its value told first would be copied with the levels and the
+            // sites of its own place.
+            let further = match said {
+                Unification::Unwritten(_) => (
+                    self.opened_decided(left).await?,
+                    self.opened_decided(right).await?,
+                ),
+                _ => (self.opened(left).await?, self.opened(right).await?),
+            };
             if matches!(further, (None, None)) {
                 return Ok(Step {
                     said,

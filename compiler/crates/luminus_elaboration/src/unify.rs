@@ -346,13 +346,16 @@ fn unified<'w, 'b>(
             // told. Where every one is told, it is a form not built, counted
             // apart, and no fault of the program.
             Unification::Unwritten(form) => {
-                let heads = Array::of(
-                    heads_as_met(question, world)
-                        .into_iter()
-                        .flatten()
-                        .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell)),
-                    checker,
-                );
+                let mut heads = Array::new();
+                for head in heads_as_met(question, world) {
+                    let Some(head) = head else { continue };
+                    if head.hole().is_some()
+                        && !told.read(checker).contains(&head)
+                        && decided_by_its_rule(head, world).await
+                    {
+                        heads = heads.with(head, checker);
+                    }
+                }
                 if !heads.read(checker).is_empty() {
                     told = read_told((heads, told), absence, world).await;
                     continue;
@@ -660,4 +663,13 @@ fn told_pruned(
         0 => Some(mention),
         spine => function_over(type_?, spine as u32, mention, world),
     }
+}
+
+/// Whether `hole` is one its rule decides (a node's, a binding's): one
+/// value in every order.
+#[waits]
+fn decided_by_its_rule<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> bool {
+    entry_of(hole, world)
+        .await
+        .is_some_and(|entry| entry.stands.decided_by_its_rule())
 }
