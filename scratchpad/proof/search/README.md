@@ -144,45 +144,58 @@ On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, with `beside_keeps_reads` on each step beside a barrier's decision,
-`waits_on_is_enough` and its premise `takes_tell_stays`,
+`waits_on_is_enough`, its premise `takes_tell_stays` and the two that
+prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head
 have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
-alike, each step of one against the steps of the other; it costs a
-comparison per pair, so run it on one program. It runs each named
-program again explaining and checks on every end `roots_order_free`,
-`explains_every_refusal` and `explains_only_refusals`, with
+alike, each step of one against every state the other runs to; it costs
+a comparison per pair of states that keep the same groups and verdicts,
+so run it on one program. It runs each named program again explaining,
+which takes one order (`explaining_step`), and checks on its end
+`roots_order_free`, `explains_every_refusal` (where the run is refused
+`TakenBack`) and `explains_only_refusals`, with
 `quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
 which they are proved from, and on every state `explaining_keeps_a_root`,
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
-counterpart for a group's own step, with `beside_keeps_reads`. The explaining run as a
-whole is not compared across orders: past a conflict, a read answers in
-one order and waits for ever in another, and only its roots are the same
-(`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
+counterpart for a group's own step, with `beside_keeps_reads`. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
 failure. The drawn programs run without these checks.
 
+**The gate of the set.** A whole run (`./holes.sh` with no prefix) ends
+by reading the table "The set and its checks" of `../NECESSARY.md`: each
+statement of the set names the checks that test it, each of which must
+exist and have met its premises somewhere, or says `none:` and why. A
+statement with no check fails the run (`UNCHECKED`), so a statement goes
+to a track only once a machine has failed to break it.
+
+**Where a check goes.** A track adds its checks in a file of its own,
+`checks_<track>.ml`, which registers each with `add_state_check`;
+`holes.sh` compiles every such file after `holes.ml` and before
+`run.ml`, the run, so tracks that add checks side by side touch no line
+in common.
+
 ### What it finds
 
-Every named program but A7
-(`../fixpoint/findings/alike_steps_alike-order.md`) and SC1
-(`../fixpoint/findings/fixing-a-script-entailed-around.md`), and every one of
-the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 65,145 states,
-and 46,288 pairs of steps checked to meet again. Every statement of
-`../necessary/` holds on everything it runs on. `one_head_parts_one`
-holds with its three premises: the view has not failed, the class met no
-conflict, and its values with a head have one head over one number of
-parts; without them, D2L and D2La break it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one
-outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,396 running, 4
-of 127 explaining), ends alike. 600 more random programs
-(`SEED=11 DRAWS=600`) do the same.
+Every named program, and every one of the 200 random ones, ends as
+expected and alike in every order, every state reaches one end and every
+state is well formed: 65,135 states, and 46,220 pairs of steps checked to
+meet again. Every statement of the set holds on everything it runs on.
+Each statement has a check (the gate). With `PAIRS` set,
+`alike_steps_alike` holds on A5 and A7 and breaks on E2
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`); on E2 the run
+takes more than a minute. `one_head_parts_one` holds with its three
+premises: the view has not failed, the class met no conflict, and its
+values with a head have one head over one number of parts; without them,
+D2L and D2La break it explaining
+(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
+the set that does not hold, a group's own step coming undone beside
+another step, ends alike. 600 more random programs (`SEED=11
+DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
 drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on A7,

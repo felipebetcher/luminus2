@@ -222,11 +222,7 @@ Proof.
       apply andb_true_iff in H as [G H]. apply same_path_eq in G. now exists t', a', b'.
     + intros [H|(t' & a' & b' & Hin & J & G & H)]; [now left|right].
       exists t'. split; [exact Hin|]. now rewrite J, G, same_path_refl.
-  - rewrite orb_true_iff, existsb_exists.
-    assert (M : match stack t with ActionOf a :: _ => posted_above s (group_of t) a | _ => false end = true <->
-                match stack t with ActionOf a :: _ => posted_above s (group_of t) a = true | _ => False end)
-      by (destruct (stack t) as [|[] ?]; easy).
-    rewrite M. split; (intros [(u & Hu & H)|H]; [left; exists u; split; [exact Hu|now apply task_alike_b_iff]|now right]).
+  - rewrite existsb_exists. split; (intros (u & Hu & H); exists u; split; [exact Hu|now apply task_alike_b_iff]).
 Qed.
 
 (* ------------------------------------------------------------ covered *)
@@ -611,28 +607,13 @@ Proof.
         destruct Hs as [<-|[<-|[]]]; [left|right]; apply in_flat_map; now exists h. }
       rewrite !D; cbn; auto.
     - intros H x _. apply eqb_true_iff, H. }
-  (* the actions posted *)
-  set (acts := flat_map (fun a => match a with Performed x => [x] | Equated _ _ => [] end)
-                        (flat_map (posted_of s1) (chain s1 g) ++ flat_map (posted_of s2) (chain s2 g))).
-  assert (Posted : forallb (fun a => Bool.eqb (posted_around s1 g (Performed a)) (posted_around s2 g (Performed a))) acts = true <->
-                   forall a, posted_around s1 g (Performed a) = posted_around s2 g (Performed a)).
-  { rewrite forallb_forall. split.
-    - intros H a. destruct (in_dec action_dec a acts) as [Ha|N]; [now apply eqb_true_iff, H|].
-      assert (D : forall s, In s [s1; s2] -> posted_around s g (Performed a) = false).
-      { intros s Hs. unfold posted_around. apply not_true_iff_false. intros M.
-        apply existsb_exists in M as (h & Hh & M). apply existsb_exists in M as (b & Hb & E).
-        apply act_eqb_eq in E; subst b. apply N. unfold acts. apply in_flat_map. exists (Performed a).
-        split; [|now left]. apply in_or_app.
-        destruct Hs as [<-|[<-|[]]]; [left|right]; apply in_flat_map; now exists h. }
-      rewrite !D; cbn; auto.
-    - intros H a _. apply eqb_true_iff, H. }
-  rewrite Classes, Sources, Decisions, Made, Posted. split.
-  - intros ((((((C & S) & K1) & K2) & D) & M) & P).
-    refine (conj C (conj S (conj _ (conj D (conj M P))))). intros w x src. split.
+  rewrite Classes, Sources, Decisions, Made. split.
+  - intros (((((C & S) & K1) & K2) & D) & M).
+    refine (conj C (conj S (conj _ (conj D M)))). intros w x src. split.
     + now apply (kept_alike_b_sound s1 s2).
     + apply (kept_alike_b_sound s2 s1); [|exact K2]. intros v u. now rewrite C.
-  - intros (C & S & K & D & M & P).
-    refine (conj (conj (conj (conj (conj (conj C S) _) _) D) M) P); apply kept_alike_b_complete; intros w x src; apply K.
+  - intros (C & S & K & D & M).
+    refine (conj (conj (conj (conj (conj C S) _) _) D) M); apply kept_alike_b_complete; intros w x src; apply K.
 Qed.
 
 (* Two states are alike as `alike` reads them. *)
