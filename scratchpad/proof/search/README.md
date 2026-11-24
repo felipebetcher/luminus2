@@ -168,17 +168,19 @@ failure. The drawn programs run without these checks.
 ### What it finds
 
 Every named program but A7
-(`../fixpoint/findings/alike_steps_alike-order.md`), and every one of
+(`../fixpoint/findings/alike_steps_alike-order.md`) and SC1
+(`../fixpoint/findings/fixing-a-script-entailed-around.md`), and every one of
 the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 65,109 states,
-and 46,278 pairs of steps checked to meet again. Every statement of
-`../necessary/` holds on everything it runs on. `one_head_parts_one`
+state reaches one end and every state is well formed: 65,148 states,
+and 46,287 pairs of steps checked to meet again. Every statement of
+`../necessary/` holds on everything it runs on but
+`explains_only_refusals`, which EX7 breaks (the same claim). `one_head_parts_one`
 holds with its three premises: the view has not failed, the class met no
 conflict, and its values with a head have one head over one number of
 parts; without them, D2L and D2La break it explaining
 (`../fixpoint/findings/one_head_parts_one-classes.md`). The one
 outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,394 running, 4
+beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,395 running, 4
 of 126 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
