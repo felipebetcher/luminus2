@@ -1574,6 +1574,9 @@ let asks q k = ruled_at q 0 k refuse_of
    as it is and tells what it read makes them. *)
 (* [Faults]: every order ends at a fault of the rules. *)
 type holes_expect = Answers of int | Refuses | Differs | Faults
+  (* [Classes (h, n)]: the answer [h], and the largest class Root holds
+     at the end holds [n] values *)
+  | Classes of int * int
 let holes_programs : (string * (int * built) list * holes_expect) list =
   let eq f = on (fun a b c -> f a b c (retn 0)) in
   let nat = lit nat and bool = lit bool in
@@ -1685,6 +1688,16 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     [ (10, giving 1 [ 20; 21 ] (fun hs -> made 3 [ List.nth hs 0 ] (fun d -> head d ret)));
       (20, on (fun a _ _ -> made 3 [ a ] (fun d -> decide d nat (retn 0))));
       (21, on (fun a _ _ -> made 3 [ a ] (fun d -> tell d nat (retn 0)))) ], Faults;
+    "I1. two runs imitate a told hole ?h = List(Nat): each reads its head and tells ?h List of its part, the part named by what it is, (?h, List, 0): one hole, so ?h's class holds List(Nat) and one imitation",
+    [ (10, giving 1 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret));
+      (20, on (fun a _ _ -> head a (fun hd -> made 0 [ a; hd; lit 0 ] (fun p -> tell a (lst p) (retn 0)))));
+      (21, on (fun a _ _ -> head a (fun hd -> made 0 [ a; hd; lit 0 ] (fun p -> tell a (lst p) (retn 0)))));
+      (22, eq (fun a _ _ -> tell a (lst nat))) ], Classes (list_, 2);
+    "I2. the same, each run making a part of its own: ?h's class grows by one value for each run",
+    [ (10, giving 1 [ 20; 21; 22 ] (fun hs -> head (List.nth hs 0) ret));
+      (20, on (fun a _ _ -> head a (fun _ -> holes 1 (fun ps -> tell a (lst (List.nth ps 0)) (retn 0)))));
+      (21, on (fun a _ _ -> head a (fun _ -> holes 1 (fun ps -> tell a (lst (List.nth ps 0)) (retn 0)))));
+      (22, eq (fun a _ _ -> tell a (lst nat))) ], Classes (list_, 3);
     "S1. a hole told next(3) and 4, one number, is settled at the least of the two by their texts, next(3)",
     [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
@@ -2235,6 +2248,12 @@ and check_holes_opt (name, rules, expected) =
       | _ when e.fault -> false
       | None, _ -> true
       | Some (Answers h), Answer v -> v = h
+      | Some (Classes (h, n)), Answer v ->
+          let values c = match String.index_opt c '{' with
+            | Some i -> let inner = String.sub c i (String.length c - i) in
+                List.length (String.split_on_char ',' inner)
+            | None -> 0 in
+          v = h && List.fold_left (fun m c -> max m (values c)) 0 e.classes = n
       | Some Refuses, Refusal -> true
       | Some Differs, _ -> true
       | _ -> false) ends) all
@@ -2558,7 +2577,7 @@ let shares = [
   ("named programs", 8_000, 22_000);
   ("witnesses in their own language", 300, 200);
   ("facts read whole", 2_000, 5_000);
-  ("holes as a store of equations", 153_000, 1_006_000);
+  ("holes as a store of equations", 162_000, 1_076_000);
   ("holes, random", 40_000, 400_000);
   ("holes nested, random", 60_000, 1_200_000);
   ("holes described, nested, random", 23_000, 700_000);

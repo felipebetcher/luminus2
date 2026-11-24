@@ -189,7 +189,7 @@ states and pairs, where it now takes 1,569,805 and 6,443,063.
 | named programs | 23 | 7,717 (8,000) | 21,254 (22,000) | 7,717 | 28,768 |
 | witnesses in their own language | 8 | 226 (300) | 184 (200) | 226 | 606 |
 | facts read whole | 12 | 1,909 (2,000) | 4,237 (5,000) | 1,909 | 6,706 |
-| holes as a store of equations | 106 | 152,263 (153,000) | 1,004,626 (1,006,000) | 226,987 | 1,031,123 |
+| holes as a store of equations | 108 | 161,387 (162,000) | 1,074,858 (1,076,000) | 236,111 | 1,079,057 |
 | holes, random | 60 | 39,009 (40,000) | 381,489 (400,000) | 40,388 | 211,537 |
 | holes nested, random | 60 | 57,984 (60,000) | 1,188,876 (1,200,000) | 61,544 | 420,513 |
 | holes described, nested, random | 20 | 22,029 (23,000) | 670,626 (700,000) | 22,733 | 187,653 |
@@ -203,7 +203,7 @@ states and pairs, where it now takes 1,569,805 and 6,443,063.
 | family witness | 140 | 101,297 (102,000) | 328,274 (330,000) | 101,297 | 401,056 |
 | family bare | 480 | 101,708 (102,000) | 204,212 (205,000) | 101,708 | 347,940 |
 | random, seed 1 | 200 | 133,398 (134,000) | 538,689 (540,000) | 425,700 | 1,762,784 |
-| in all | | 1,230,013 (1,240,300) | 4,755,133 (4,825,200) | 1,603,036 | 6,665,605 |
+| in all | | 1,239,137 (1,249,300) | 4,825,365 (4,895,200) | 1,612,160 | 6,713,539 |
 
 Nothing failed. `bare` holds 64 systems where the machine refuses a
 round as stuck and Design.v runs it again. On 4eaeac61 the random search
@@ -566,6 +566,16 @@ every order (`Faults`):
 - D8: a rule tells it `Nat`: fault.
 A rule that refused a second value in the class of such a hole ends D7 at
 the fault: the hole leads where `?b` leads.
+
+The unifier's imitation of a told hole tells it its head over new holes,
+one for each part (`Classes`: the answer, and how many values the largest
+class at the end holds):
+- I1: `?h` told `List(Nat)`; two runs each read its head and tell it
+  `List` of its part, the part described by `(?h, head, 0)`: one hole, so
+  `?h`'s class holds `List(Nat)` and one imitation, 2 values, in every
+  order.
+- I2: the same, each run making a part of its own (`NewCell Hole`): 3
+  values, one more for each run that imitates.
 
 At random, three kinds, each with no verdict asked but one in every
 order, and with every check above:

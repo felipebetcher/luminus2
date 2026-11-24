@@ -432,6 +432,13 @@ the memory notes no read of it.
   attempt was kept before the frame made it, and the frame's where the
   frame made it first, which left the attempt waiting for ever: the
   search's M4 and M5 parted by the order.
+- *A hole made the same way by many runs is one.* The unifier's
+  imitation of a told hole `h` tells it its head `H` over new holes, one
+  for each part: described by `(h, H, i)`, part `i` is one hole in every
+  run that imitates `h`, so the class of `h` grows by one imitation, not
+  by one for each run (the search's I1; I2, each run's own part, grows it
+  by one for each run, as a copy of `every_value` did). The description
+  holds nothing of the run: not the pair it unifies, nor where it stands.
 - *Two spaces beside each other that make one hole and tell it values
   that do not convert* are the language's fault, as a rule that reads a
   hole as it is and tells what it read is: which of them fails follows the
