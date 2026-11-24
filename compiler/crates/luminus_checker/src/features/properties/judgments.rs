@@ -251,7 +251,11 @@ impl Walk<'_, '_> {
     /// one: the mention of a member stated `Known::Instance` of that
     /// judgment at that former.
     #[waits]
-    fn instance_type(self, judgment: Judgment, former: Global) -> Result<Option<Value>, Wrong> {
+    pub(super) fn instance_type(
+        self,
+        judgment: Judgment,
+        former: Global,
+    ) -> Result<Option<Value>, Wrong> {
         let block = self.world.block;
         let rules = block.rules();
         for at in 0..rules.len() {

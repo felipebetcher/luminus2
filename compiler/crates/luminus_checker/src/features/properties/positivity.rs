@@ -21,7 +21,10 @@
 //! not.
 //!
 //! A `type` that states `free` has no field used once (LUS2018,
-//! `language/syntax.md`, Inductive types).
+//! `language/syntax.md`, Inductive types). No field held other than
+//! `ghost` mentions a former of its thread (LUS4025,
+//! `language/concurrency.md`, Masks), as `Holds(OfItsThread)` reads it, in
+//! which a type variable mentions none.
 //!
 //! Time: the walk of each field's type, and one visit of each part a
 //! position reads that must not name a type being declared.
@@ -407,6 +410,16 @@ pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Resu
                 field.term,
                 Wrong::NotPositive { field: field_index },
             ));
+        }
+        // No field holds a value of its thread (LUS4025).
+        if field.mark != Some(Class::Ghost) {
+            let sought = Property::Holds(super::Sought::OfItsThread);
+            let held = ask(world.property(sought, field.type_, field.context, read.clock))
+                .await
+                .map_err(|refusal| world.placed(read.at(member, field.term), refusal))?;
+            if held.0 != 0 {
+                return Err(refuse(field.term, Wrong::OfItsThreadStored));
+            }
         }
     }
     // An index is compared and never held.

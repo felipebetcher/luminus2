@@ -108,25 +108,32 @@ pub(crate) enum Property {
     /// Whether it has one value, which every value of it is
     /// (`one_value.rs`).
     OneValue,
-    /// Whether a value of it holds a value of a known former, `sought`,
-    /// in a part the walk enters: the mark of a cell in the frame
-    /// (`language/memory.md`, A local with an address), or the token of an
-    /// invariant open (`language/concurrency.md`, Invariants).
+    /// Whether a value of it holds a value of a former `sought`, in a
+    /// part the walk enters: the mark of a cell in the frame
+    /// (`language/memory.md`, A local with an address), the token of an
+    /// invariant open (`language/concurrency.md`, Invariants), or a value
+    /// of its thread (`language/concurrency.md`, Masks). A value that
+    /// waits, as a type variable, holds none.
     Holds(Sought),
 }
 
-/// A known former a value is sought to hold (`Property::Holds`).
+/// A former a value is sought to hold (`Property::Holds`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Sought {
     Frame,
     Opened,
+    /// A declared former whose values are of their thread: one of a class
+    /// that leaves `NoMask` to an instance, with none.
+    OfItsThread,
 }
 
 impl Sought {
-    fn known(self) -> Known {
+    /// The known name the former sought is, where it is one.
+    fn known(self) -> Option<Known> {
         match self {
-            Sought::Frame => Known::Frame,
-            Sought::Opened => Known::Opened,
+            Sought::Frame => Some(Known::Frame),
+            Sought::Opened => Some(Known::Opened),
+            Sought::OfItsThread => None,
         }
     }
 }
@@ -166,6 +173,7 @@ numbered! {
     OneValue,
     Holds(Sought::Frame),
     Holds(Sought::Opened),
+    Holds(Sought::OfItsThread),
     Judgment(Judgment::Objective),
     Judgment(Judgment::Splits),
     Judgment(Judgment::Capturable),
@@ -955,15 +963,16 @@ impl<'w, 'b> Walk<'w, 'b> {
         let property = self.asked.property;
         let erased = matches!(mark, Some(Class::Ghost | Class::Tracked));
         let known = match property {
-            Property::Judgment(Judgment::NoSize) if erased => Some(Judged::HOLDS),
-            Property::Judgment(Judgment::Plain) if erased => Some(Judged::FAILS),
+            Property::Judgment(Judgment::NoSize) if erased => Some(Judged::HOLDS.word()),
+            Property::Judgment(Judgment::Plain) if erased => Some(Judged::FAILS.word()),
             Property::Judgment(Judgment::NoMask) if mark == Some(Class::Ghost) => {
-                Some(Judged::HOLDS)
+                Some(Judged::HOLDS.word())
             }
+            Property::Holds(Sought::OfItsThread) if mark == Some(Class::Ghost) => Some(0),
             _ => None,
         };
         match known {
-            Some(answer) => next.known(self, property, group, answer.word()),
+            Some(answer) => next.known(self, property, group, answer),
             None => next.ask(
                 self,
                 self.part(property.of_part(mark), type_, context),
@@ -1366,8 +1375,33 @@ impl<'w, 'b> Walk<'w, 'b> {
     #[waits]
     fn holds_leaf(self, shape: Shape, sought: Sought) -> Result<Next, Wrong> {
         match shape {
-            Shape::Declared { global, .. } if self.reader.known(global) == Some(sought.known()) => {
+            Shape::Declared { global, .. }
+                if sought.known().is_some() && self.reader.known(global) == sought.known() =>
+            {
                 Ok(Next::Answer(1))
+            }
+            Shape::Declared {
+                global,
+                instance,
+                arguments,
+            } if sought == Sought::OfItsThread => {
+                let class = self.stated_class(global, instance, arguments).await?;
+                if matches!(class, Some(Class::Ghost | Class::Proposition)) {
+                    return Ok(Next::Answer(0));
+                }
+                let left_to_instance = matches!(
+                    Judgment::NoMask.at_declared(class),
+                    luminus_terms::AtDeclared::Instance(_)
+                );
+                if left_to_instance
+                    && self
+                        .instance_type(Judgment::NoMask, global)
+                        .await?
+                        .is_none()
+                {
+                    return Ok(Next::Answer(1));
+                }
+                self.contained(global, instance, arguments).await
             }
             Shape::Declared {
                 global,

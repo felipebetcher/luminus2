@@ -1118,6 +1118,9 @@ pub enum Wrong {
     /// A type given for a marked sort whose class the sort does not
     /// select (LUS2019, `language/theory.md`, The class).
     NotOfSort,
+    /// A field of a `type` that mentions a former of its thread (LUS4025,
+    /// `language/concurrency.md`, Masks).
+    OfItsThreadStored,
     /// A `type` being declared that stands in a field where it may not:
     /// the field, by its place among the constructor's fields, or none
     /// where it stands in an index of the result (LUS5004,
