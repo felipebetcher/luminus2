@@ -42,9 +42,10 @@ use crate::features::properties::judgments::Judged;
 use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
 use crate::propositions::judgment_goal;
 use crate::questions::Infer;
-use crate::reading::{Hole, Wanted};
+use crate::reading::{Hole, Reading, Wanted};
 use crate::values::{Node, Value, Values};
 use crate::world::{Context, Typed, Wrong};
+use luminus_terms::arithmetic::Problem;
 
 pub struct Decided;
 impl Feature for Decided {}
@@ -76,34 +77,22 @@ pub(crate) fn infer_decided<'w, 'b>(
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     let Some((judgment, part)) = judgment else {
-        // What each type a `depth` reads reaches is asked where the
-        // reading wants it, and the hole read again. Each answer is
-        // kept as its word, in the order given.
-        let mut depths: Array<(Value, u64)> = Array::new();
-        loop {
-            let wanted = {
-                let wanted = refuted(reader, opened, certificate, depths)
-                    .await
-                    .map_err(|wrong| here.refuse(wrong))?;
-                let at = |Wanted { of, bound }: Wanted| {
-                    let context = bound.iter().fold(opened.context, |context, type_| {
-                        world.bind(context, *type_, None)
-                    });
-                    (of, context)
-                };
-                Array::of(wanted.into_iter().map(at), world)
-            };
-            if wanted.is_empty() {
-                return answer(asked, (parts, goal), world).await;
-            }
-            for at in indices(0..wanted.len()) {
-                let (of, context) = wanted.read(world)[at];
-                let reach = ask(world.property(Property::Depth, of, context, asked.clock))
-                    .await
-                    .map_err(|refusal| world.placed(asked, refusal))?;
-                depths = depths.with((of, reach.0), world);
-            }
+        // Each place named is a hypothesis's, once: every one is named
+        // where as many are.
+        let refuted = {
+            let reading = read_goal(here, reader, opened)
+                .await?
+                .ok_or_else(|| here.refuse(Wrong::Unrefuted))?;
+            let hypotheses = world.store.list(opened.hypotheses).len();
+            Certificate::from_words(certificate).is_some_and(|certificate| {
+                matches!(refutes(&reading.problem, &certificate),
+                    Ok(read) if reading.named(&read).len() == hypotheses)
+            })
+        };
+        if !refuted {
+            return Err(here.refuse(Wrong::Unrefuted));
         }
+        return answer(asked, (parts, goal), world).await;
     };
     if !certificate.is_empty() {
         return Err(here.refuse(Wrong::Unrefuted));
@@ -187,17 +176,52 @@ fn goal_opened<'w, 'b>(
     Ok((goal, opened, judgment))
 }
 
-/// Whether `certificate` refutes what the hypotheses and the result of
-/// the opened goal read, and reads every hypothesis, given what the
-/// types a `depth` reads reach, each kept as its word in `depths`; or the
-/// types the reading wants.
+/// What the hypotheses and the result of the opened goal read, given
+/// what the types a `depth` reads reach: each is asked where the reading
+/// wants it, and the goal read again, each answer kept as its word in the
+/// order given. None where the goal is no goal form.
 #[waits]
-fn refuted<'w, 'b, 'a>(
+fn read_goal<'w, 'b>(
+    here: Here<'w, 'b>,
     reader: Reader<'w, 'b>,
     opened: Opened,
-    certificate: &'a [u32],
+) -> Result<Option<Reading>, Refusal> {
+    let world = reader.world;
+    let mut depths: Array<(Value, u64)> = Array::new();
+    loop {
+        let wanted = match read_opened(reader, opened, depths)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?
+        {
+            Ok(reading) => return Ok(reading),
+            Err(wanted) => wanted,
+        };
+        let at = |Wanted { of, bound }: Wanted| {
+            let context = bound.iter().fold(opened.context, |context, type_| {
+                world.bind(context, *type_, None)
+            });
+            (of, context)
+        };
+        let wanted = Array::of(wanted.into_iter().map(at), world);
+        for at in indices(0..wanted.len()) {
+            let (of, context) = wanted.read(world)[at];
+            let reach = ask(world.property(Property::Depth, of, context, here.asked.clock))
+                .await
+                .map_err(|refusal| world.placed(here.asked, refusal))?;
+            depths = depths.with((of, reach.0), world);
+        }
+    }
+}
+
+/// What the hypotheses and the result of the opened goal read, given what
+/// the types a `depth` reads reach, each kept as its word in `depths`; or
+/// the types the reading wants.
+#[waits]
+fn read_opened<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    opened: Opened,
     depths: Array<(Value, u64)>,
-) -> Result<Vec<Wanted>, Wrong> {
+) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
     let world = reader.world;
     let depths = depths
         .read(world)
@@ -214,16 +238,82 @@ fn refuted<'w, 'b, 'a>(
         refinements: reader.world.refinements(opened.context),
         ..reader
     };
-    let read = Hole::new(reader).read_hole((count, depths), hypotheses, proved);
-    let reading = match read.await? {
-        Ok(reading) => reading.ok_or(Wrong::Unrefuted)?,
-        Err(wanted) => return Ok(wanted),
-    };
-    let certificate = Certificate::from_words(certificate).ok_or(Wrong::Unrefuted)?;
-    // Each place named is a hypothesis's, once: every one is named where
-    // as many are.
-    match refutes(&reading.problem, &certificate) {
-        Ok(read) if reading.named(&read).len() == hypotheses.len() => Ok(Vec::new()),
-        _ => Err(Wrong::Unrefuted),
+    Hole::new(reader)
+        .read_hole((count, depths), hypotheses, proved)
+        .await
+}
+
+/// The problem a decided goal of arithmetic reads, read as the check of
+/// its `decided` term reads it (`infer_decided`), so a certificate found
+/// for it is over the one reading: the elaborator searches it.
+pub struct GoalRead(Reading);
+
+impl GoalRead {
+    pub fn problem(&self) -> &Problem {
+        &self.0.problem
     }
+
+    /// The places among the hypotheses of the hypotheses whose statements
+    /// `read` names, in order, each once.
+    pub fn named(&self, read: &crate::certificate::Read) -> Vec<usize> {
+        self.0.named(read)
+    }
+}
+
+/// What the goal `goal` reads, asked where `asked` stands: a closed
+/// function type whose first `locals` binders are locals and whose other
+/// binders are hypotheses, as in a `decided` term. None where it states a
+/// judgment or is no goal form.
+#[waits]
+pub fn goal_read<'w, 'b>(
+    asked: crate::world::Asked,
+    (goal, locals): (Term, u32),
+    world: &'w World<'b>,
+) -> Result<Option<GoalRead>, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let typed = ask(world.infer(here.erased(goal, Context::EMPTY))).await?;
+    let goal_type = Parts::default().part(typed).type_(world);
+    let reader = here.reader_in(Context::EMPTY);
+    let (_, opened, judgment) = goal_opened(here, reader, (goal_type, goal), locals)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    if judgment.is_some() {
+        return Ok(None);
+    }
+    Ok(read_goal(here, reader, opened).await?.map(GoalRead))
+}
+
+/// Whether `goal`, a type read where `asked` stands, is a goal form of
+/// decided arithmetic: a proposition, as data is never searched
+/// (`language/syntax.md`, A proposition left out), read with no
+/// hypothesis as the check of a `decided` term reads its result
+/// (`read_goal`).
+#[waits]
+pub fn reads_a_goal<'w, 'b>(
+    asked: crate::world::Asked,
+    goal: Value,
+    world: &'w World<'b>,
+) -> Result<bool, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let reader = here.reader_in(asked.context);
+    if !reader
+        .is_proposition(goal)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
+    {
+        return Ok(false);
+    }
+    if judgment_goal(reader, goal)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
+        .is_some()
+    {
+        return Ok(false);
+    }
+    let opened = Opened {
+        context: asked.context,
+        hypotheses: world.store.values(&[]),
+        proved: goal,
+    };
+    Ok(read_goal(here, reader, opened).await?.is_some())
 }

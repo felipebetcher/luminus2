@@ -421,6 +421,19 @@ impl<'b> World<'b> {
             .map_or(Variable::CLOSED, |node| node.variable)
     }
 
+    /// The types of the variables of `context`, the outermost first: each
+    /// under the variables before it. O(its depth).
+    pub fn types_of(&self, context: Context) -> Vec<Value> {
+        let mut types = Vec::with_capacity(self.depth(context) as usize);
+        let mut at = context;
+        while let Some(node) = self.context(at) {
+            types.push(node.type_);
+            at = node.parent;
+        }
+        types.reverse();
+        types
+    }
+
     /// The type of the variable `index`, counted from the innermost.
     pub fn type_of(&self, context: Context, index: u32) -> Option<Value> {
         let mut at = context;
@@ -1222,6 +1235,11 @@ pub enum Wrong {
     /// its only solution would hold itself (LUS2002, `language/syntax.md`,
     /// What is left out). The elaborator's.
     Undecided,
+    /// A decided hole of arithmetic whose goal does not follow from the
+    /// hypotheses in scope: they hold and it does not at some values
+    /// (LUS3001, `language/proofs.md`, Decided arithmetic). The
+    /// elaborator's.
+    DoesNotFollow,
 }
 
 /// What a form needs of a feature the checker does not have yet.
