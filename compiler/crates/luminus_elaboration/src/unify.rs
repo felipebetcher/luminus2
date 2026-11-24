@@ -175,7 +175,7 @@ pub(crate) fn read_by_head<'w, 'b>(
 /// Whether `Unify` goes on through the holes it waits on by a `Through`
 /// for each (the prototype), or by a read of which are told now and a
 /// wait on any (`as_they_are`, `any_filled`).
-pub(crate) const THROUGH: bool = false;
+pub(crate) const THROUGH: bool = true;
 
 /// The rule for `Unify`: it reads which holes are told now only where it
 /// does not go on by `Through`.
