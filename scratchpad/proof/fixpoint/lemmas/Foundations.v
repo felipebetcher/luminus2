@@ -291,3 +291,220 @@ Proof.
 Qed.
 
 End Reads.
+
+(* ------------------------------------------------------------ the end of a step keeps what is covered *)
+
+(* `step_ends` only marks groups failed and, in the explanation, adds a
+   conflict and a mark: every layer a read reads stays as it was, and a
+   failed group stays failed. So what a state covers, the state after
+   `step_ends` covers. It reads the layers by `find_group`, which reads the
+   first group of a name, and the items of every group: where no two
+   groups share a name, the group edited is the only one of its name. *)
+Section Kept.
+Variable L : language.
+
+Lemma same_path_eq a b : same_path a b = true -> a = b.
+Proof.
+  revert b; induction a as [|x a IH]; intros [|y b]; cbn; try discriminate; [reflexivity|].
+  intros H; apply andb_prop in H as [H1 H2]. apply PeanoNat.Nat.eqb_eq in H1. now rewrite H1, (IH b H2).
+Qed.
+
+Lemma same_path_refl a : same_path a a = true.
+Proof. induction a as [|x a IH]; cbn; [reflexivity|]. now rewrite PeanoNat.Nat.eqb_refl, IH. Qed.
+
+Lemma find_map {A} (p : A -> bool) (m : A -> A) l :
+  (forall x, p (m x) = p x) -> find p (map m l) = option_map m (find p l).
+Proof. intros H; induction l as [|x l IH]; cbn; [reflexivity|]. rewrite H; now destruct (p x). Qed.
+
+(* Whether the group [g] names has failed. *)
+Definition failed_here (s : state) g : bool := match find_group s g with Some h => is_failed h | None => false end.
+
+(* [s'] reads every layer as [s] does, and holds every group failed that
+   [s] holds failed. *)
+Definition layers_kept (s s' : state) : Prop :=
+  length (groups s') = length (groups s) /\ tasks s' = tasks s /\
+  forall g, up_of s' g = up_of s g /\ layer_facts s' g = layer_facts s g /\ layer_equations s' g = layer_equations s g /\
+            (failed_here s g = true -> failed_here s' g = true).
+
+Lemma climb_kept n s s' g : (forall g, up_of s' g = up_of s g) -> climb n s' g = climb n s g.
+Proof. intros H; revert g; induction n as [|n IH]; intros g; cbn; [reflexivity|]. now rewrite H, IH. Qed.
+
+Lemma chain_kept s s' g : layers_kept s s' -> chain s' g = chain s g.
+Proof. intros (Hn & _ & H); unfold chain; rewrite Hn; apply climb_kept; apply H. Qed.
+
+Lemma store_at_kept s s' g : layers_kept s s' -> store_at s' g = store_at s g.
+Proof.
+  intros K; unfold store_at; rewrite (chain_kept _ _ _ K).
+  destruct K as (_ & _ & H). induction (chain s g) as [|x l IH]; cbn; [reflexivity|]. now rewrite (proj1 (proj2 (proj2 (H x)))), IH.
+Qed.
+
+Lemma same_class_kept s s' g a b : layers_kept s s' -> same_class s' g a b = same_class s g a b.
+Proof. intros K; unfold same_class, class_of; now rewrite (store_at_kept _ _ _ K). Qed.
+
+Lemma decision_of_kept s s' g x : layers_kept s s' -> decision_of L s' g x = decision_of L s g x.
+Proof. intros K; unfold decision_of; now rewrite (store_at_kept _ _ _ K). Qed.
+
+Lemma held_kept s s' g f : layers_kept s s' -> held L s' g f = held L s g f.
+Proof.
+  intros K; unfold held; rewrite (chain_kept _ _ _ K).
+  destruct K as (_ & _ & H). induction (chain s g) as [|x l IH]; cbn; [reflexivity|]. now rewrite (proj1 (proj2 (H x))), IH.
+Qed.
+
+Lemma failed_at_kept s s' g : layers_kept s s' -> failed_at s g = true -> failed_at s' g = true.
+Proof.
+  intros K; unfold failed_at; rewrite (chain_kept _ _ _ K).
+  destruct K as (_ & _ & H). induction (chain s g) as [|x l IH]; cbn; [discriminate|].
+  intros E; apply orb_true_iff in E as [E|E]; apply orb_true_iff; [left|right; now apply IH].
+  exact (proj2 (proj2 (proj2 (H x))) E).
+Qed.
+
+(* What [s] covers, [s'] covers, where it reads the layers alike and holds
+   each item of [s], or fails its group. *)
+Lemma covered_kept s s' j : layers_kept s s' ->
+  (forall i, In i (items_of s) -> In i (items_of s') \/ exists g, item_group i = Some g /\ failed_at s' g = true) ->
+  covered L s j -> covered L s' j.
+Proof.
+  intros K Hi [[g [Hg Hf]]|H]; [left; exists g; split; [exact Hg|]; now apply (failed_at_kept s)|].
+  assert (Hin : forall i, In i (items_of s) -> (exists g, item_group i = Some g /\ failed_at s' g = true) \/ In i (items_of s')).
+  { intros i Hj; destruct (Hi i Hj) as [X|X]; [now right|now left]. }
+  destruct j; cbn -[decision_of held same_class decided_side items_of] in H |- *; try (right; exact I); try (apply Hin; exact H).
+  - right; unfold holds_task in *; pose proof K as (Kn & Kt & Kg).
+    destruct (joined_by t) as [[a b]|]; [|now rewrite Kt].
+    destruct H as [H|(t' & a' & b' & H1 & H2 & H3 & H4)]; [left; now rewrite (same_class_kept s s' _ _ _ K)|right].
+    exists t', a', b'; rewrite Kt, !(same_class_kept s s' _ _ _ K); now repeat split.
+  - right; now rewrite (held_kept _ _ _ _ K).
+  - right; destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]; [|exact I]|].
+    + rewrite (decision_of_kept _ _ _ _ K); exact H.
+    + rewrite (same_class_kept _ _ _ _ _ K); exact H.
+  - destruct a; [apply Hin; exact H|now right].
+Qed.
+Lemma find_group_some s g x : find_group s g = Some x -> In x (groups s) /\ gid x = g.
+Proof.
+  unfold find_group; intros E; destruct (find_some _ _ E) as [Hin Hp]. split; [exact Hin|]. now apply same_path_eq.
+Qed.
+
+Lemma names_apart_one s x y : names_apart s -> In x (groups s) -> In y (groups s) -> gid x = gid y -> x = y.
+Proof.
+  unfold names_apart; generalize (groups s) as l; intros l.
+  induction l as [|z l IH]; intros D Hx Hy E; [destruct Hx|].
+  cbn in D; apply andb_prop in D as [D1 D2]; apply negb_true_iff in D1.
+  assert (N : forall w, In w l -> gid w <> gid z).
+  { intros w Hw Hg. assert (T : existsb (same_path (gid z)) (map gid l) = true).
+    { apply existsb_exists; exists (gid w); split; [now apply in_map|rewrite Hg; apply same_path_refl]. }
+    congruence. }
+  destruct Hx as [<-|Hx], Hy as [<-|Hy]; [reflexivity| |  |now apply IH].
+  - exfalso; apply (N y Hy); congruence.
+  - exfalso; apply (N x Hx); congruence.
+Qed.
+
+Lemma chain_has s g : In g (chain s g).
+Proof. unfold chain; destruct (length (groups s)); cbn; [now left|]. destruct (same_path _ _); now left. Qed.
+
+(* A group edited in place, its layers and its parent kept, failed if it
+   was: what the state covers, the state after the edit covers. *)
+Lemma edit_keeps_covered s a f j :
+  names_apart s ->
+  (forall h, gid (f h) = gid h /\ up (f h) = up h /\ facts (f h) = facts h /\ equations (f h) = equations h /\
+             (is_failed h = true -> is_failed (f h) = true)) ->
+  (forall h i, In i (group_items h) -> In i (group_items (f h)) \/ (is_failed (f h) = true /\ item_group i = Some (gid h))) ->
+  covered L s j -> covered L (edit_group s a f) j.
+Proof.
+  intros D Hf Hi Hc. unfold edit_group. destruct (find_group s a) as [h|] eqn:Ea; [|trivial].
+  destruct (find_group_some _ _ _ Ea) as [Hh Ga].
+  destruct (Hf h) as (G & U & F & Q & Fl).
+  set (m := fun x => if same_path (gid x) (gid (f h)) then f h else x).
+  assert (Fm : forall g, find_group (set_group s (f h)) g = option_map m (find_group s g)).
+  { intros g; unfold find_group, set_group; cbn. apply find_map; intros x; unfold m.
+    destruct (same_path (gid x) (gid (f h))) eqn:E; [|reflexivity]. now rewrite (same_path_eq _ _ E). }
+  assert (Same : forall g x, find_group s g = Some x -> same_path (gid x) (gid (f h)) = true -> x = h).
+  { intros g x E S. destruct (find_group_some _ _ _ E) as [Hx _]. apply (names_apart_one s); auto.
+    rewrite G in S; now apply same_path_eq. }
+  apply (covered_kept s); [| |exact Hc].
+  - split; [cbn; now rewrite length_map|split; [reflexivity|]].
+    intros g; unfold up_of, layer_facts, layer_equations, failed_here; rewrite Fm.
+    destruct (find_group s g) as [x|] eqn:E; cbn; [|repeat split; auto].
+    unfold m; destruct (same_path (gid x) (gid (f h))) eqn:S; [|repeat split; auto].
+    rewrite (Same _ _ E S). repeat split; auto.
+  - intros i Hin. unfold items_of in Hin |- *. cbn [groups set_group with_groups].
+    apply in_app_or in Hin as [Hin|Hin]; [|left; apply in_or_app; right; exact Hin].
+    apply in_flat_map in Hin as [x [Hx Hix]].
+    destruct (same_path (gid x) (gid (f h))) eqn:S.
+    + assert (x = h) by (apply (names_apart_one s); auto; rewrite G in S; now apply same_path_eq). subst x.
+      destruct (Hi h i Hix) as [Hj|[Hfl Hg]].
+      * left; apply in_or_app; left; apply in_flat_map. exists (f h); split; [|exact Hj].
+        apply in_map_iff; exists h; split; [unfold m; now rewrite G, same_path_refl|exact Hh].
+      * right; exists (gid h); split; [exact Hg|].
+        unfold failed_at. apply existsb_exists; exists (gid h); split; [|].
+        -- apply chain_has.
+        -- rewrite Fm, Ga, Ea; cbn; unfold m; rewrite G, same_path_refl; exact Hfl.
+    + left; apply in_or_app; left; apply in_flat_map. exists x; split; [|exact Hix].
+      apply in_map_iff; exists x; split; [unfold m; now rewrite S|exact Hx].
+Qed.
+Lemma names_apart_edit s a f : (forall h, gid (f h) = gid h) -> names_apart s -> names_apart (edit_group s a f).
+Proof.
+  intros G D; unfold edit_group; destruct (find_group s a) as [h|]; [|exact D].
+  unfold names_apart, set_group in *; cbn. rewrite map_map.
+  erewrite map_ext; [exact D|]. intros x; cbn.
+  destruct (same_path (gid x) (gid (f h))) eqn:E; [|reflexivity]. symmetry; now apply same_path_eq.
+Qed.
+
+Lemma with_failed_items h i : In i (group_items h) ->
+  In i (group_items (with_failed h)) \/ (is_failed (with_failed h) = true /\ item_group i = Some (gid h)).
+Proof.
+  unfold group_items; cbn [with_failed gid up kind_of_group opened_at facts equations made posted main ends frozen
+                          heads_read conflicting kept_makers].
+  intros [H|H]; [left; now left|].
+  repeat rewrite in_app_iff in H.
+  destruct H as [H|[H|[H|[H|[H|H]]]]];
+    try (left; right; repeat rewrite in_app_iff; tauto).
+  destruct (main h); cbn in H; [destruct H as [<-|[]]; right; now split|destruct H].
+Qed.
+
+Lemma with_conflicting_items h x i : In i (group_items h) ->
+  In i (group_items (with_conflicting h (x :: conflicting h))) \/
+  (is_failed (with_conflicting h (x :: conflicting h)) = true /\ item_group i = Some (gid h)).
+Proof.
+  intros H; left. unfold group_items in *; cbn [with_conflicting gid up kind_of_group opened_at facts equations made posted
+                                               main ends frozen heads_read conflicting kept_makers] in *.
+  destruct H as [H|H]; [now left|right].
+  repeat rewrite in_app_iff in *.
+  destruct H as [H|[H|[H|[H|[H|[H|[H|[H|H]]]]]]]]; try tauto.
+  do 7 right; left; now right.
+Qed.
+
+Lemma conflicts_keep_covered s c j : covered L s j -> covered L (with_conflicts s (c :: conflicts s)) j.
+Proof.
+  apply covered_kept; [repeat split; auto|].
+  intros i H; left. unfold items_of in *; cbn [with_conflicts groups tasks awaiting choices verdicts aside conflicts] in *.
+  repeat rewrite in_app_iff in *. destruct H as [H|[H|[H|[H|[H|[H|H]]]]]]; try tauto.
+  do 6 right; now right.
+Qed.
+
+Lemma met_conflict_keeps_covered s g c on j : names_apart s ->
+  names_apart (met_conflict s g c on) /\ (covered L s j -> covered L (met_conflict s g c on) j).
+Proof.
+  intros D.
+  assert (Fl : forall a, names_apart (edit_group s a with_failed) /\ (covered L s j -> covered L (edit_group s a with_failed) j)).
+  { intros a; split; [now apply names_apart_edit|]. apply edit_keeps_covered; [exact D| |apply with_failed_items].
+    intros h; repeat split; auto. }
+  unfold met_conflict; destruct (mode_of s); [apply Fl|]. destruct (in_trial s g); [apply Fl|].
+  assert (D1 : names_apart (with_conflicts s (c :: conflicts s))) by exact D.
+  destruct on as [x|]; [|split; [exact D1|apply conflicts_keep_covered]].
+  split; [now apply names_apart_edit|]. intros H.
+  apply edit_keeps_covered; [exact D1| |intros h i; apply with_conflicting_items|now apply conflicts_keep_covered].
+  intros h; repeat split; auto.
+Qed.
+
+Lemma refuted_keeps_covered n s j : names_apart s -> covered L s j -> covered L (refuted L n s) j.
+Proof.
+  revert s; induction n as [|n IH]; intros s D H; cbn [refuted]; [exact H|].
+  destruct (least earlier _) as [g|]; [|exact H].
+  destruct (refutation L s g) as [[x v]|]; [|exact H].
+  destruct (met_conflict_keeps_covered s g (Conflict (Cycle x v) [] []) (Some (OnHole x)) j D) as [D' K].
+  apply IH; [exact D'|now apply K].
+Qed.
+
+(* `ends_grow` as it holds: the end of a step keeps what the state covers. *)
+Theorem ends_keep_covered s j : names_apart s -> covered L s j -> covered L (step_ends L s) j.
+Proof. apply refuted_keeps_covered. Qed.
+End Kept.
