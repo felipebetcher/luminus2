@@ -262,12 +262,13 @@ first. A push of a commit that changes `scratchpad/proof/` runs
 the tree holds changes that are not in the commit (a file not added is
 built here and missing there).
 
-**Helpers.** A helper is looked up before it is written:
-`sh lemmas.sh word ...` lists each lemma of the model, with its file,
-line, name and statement, narrowed to those that have every word. A
-helper that is general (about lists, paths, numbers and the like) goes in
-`fixpoint/lemmas/General.v`, which imports nothing of the proof, and not
-in the file of a track; the next track then finds it there.
+**Helpers.** `sh lemmas.sh word ...` lists each lemma of the model,
+with its file, line, name and statement, narrowed to those that have
+every word. A helper that is general (about lists, paths, numbers and
+the like) goes in `fixpoint/lemmas/General.v`, which imports nothing of
+the proof. While the set of `NECESSARY.md` is open, finishing comes
+first: a lemma proved twice costs less than a search for it, and the
+duplicates are merged once the set is proved.
 
 **Editing `.v` files.** Edit with a tool that replaces exact text, or from
 Python with raw strings (`r"""..."""`). In a Python string that is not

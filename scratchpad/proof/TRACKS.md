@@ -37,9 +37,15 @@ because another track landed first: merge again and push again.
 
 ## A lemma another track owns
 
-Look it up first (`sh lemmas.sh`). If it is not proved yet, take it as a
-premise of your proof, prove the rest, and land. When its owner lands
-it, put it in place of the premise. A track never waits for a lemma.
+If it is not proved yet, take it as a premise of your proof, prove the
+rest, and land; or prove it yourself, if that is quicker. When its owner
+lands it, put it in place of the premise. A track never waits for a
+lemma.
+
+A proof is judged by what it proves, not by how. Two proofs of one
+thing, or a lemma proved twice, cost nothing the Rust will see, and they
+are cleaned once the set is proved. The engine is different: `Engine.v`
+is what the Rust copies, so a cause there gets one mechanism (below).
 
 ## A statement that is false
 
