@@ -58,7 +58,10 @@ Definition group_alike (h k : group) : Prop :=
   same_set (map (fun e => (one e, other e)) (filter by_rule (equations h)))
            (map (fun e => (one e, other e)) (filter by_rule (equations k))) /\
   same_set (kept_makers h) (kept_makers k) /\
-  same_set (made h) (made k) /\ same_set (posted h) (posted k) /\ main h = main k /\ ends h = ends k /\
+  (* the actions posted; which pairs a tell met, no read sees *)
+  same_set (made h) (made k) /\
+  same_set (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
+           (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted k)) /\ main h = main k /\ ends h = ends k /\
   same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k) /\ same_set (conflicting h) (conflicting k).
 (* Two states alike: the same parts, lists read as multisets, a layer's
    equations by their closure, and where something came from read as a
@@ -144,13 +147,6 @@ Definition alike_steps_alike : Prop :=
   forall s1 s2 s1', laws L -> reached s1 -> alike s1 s2 -> step s1 s1' ->
     exists s2', step s2 s2' /\ alike s1' s2'.
 
-(* Two steps of propagation meet again within one step each. *)
-Definition propagation_diamond : Prop :=
-  forall s s1 s2, laws L -> reached s -> mode_of s = Running ->
-    propagation_step s s1 -> propagation_step s s2 -> fault_free s1 -> fault_free s2 ->
-    alike s1 s2 \/
-    exists s3 s4, (propagation_step s1 s3 \/ s3 = s1) /\ (propagation_step s2 s4 \/ s4 = s2) /\ alike s3 s4.
-
 (* Propagation reaches one state in every order. *)
 Definition propagation_ends_alike : Prop :=
   forall s s1 s2, laws L -> reached s -> mode_of s = Running ->
@@ -169,8 +165,8 @@ Definition decision_reads_the_stable_state : Prop :=
     option_rel alike (barrier_step L s1 g) (barrier_step L s2 g).
 
 (* A decision ready at [g] stays ready, and the same, whatever else
-   steps: nothing outside a settled barrier moves what it reads. With the
-   diamond of propagation this is the step of the induction over
+   steps: nothing outside a settled barrier moves what it reads. With
+   propagation ending alike this is the step of the induction over
    barriers. *)
 Definition decision_waits_for_no_one : Prop :=
   forall s s1 s2 g, laws L -> reached s -> mode_of s = Running ->

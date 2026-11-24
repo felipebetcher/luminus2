@@ -499,32 +499,34 @@ little, from being silent.
 
 ### The imitation
 
-**Design** (the type-holes session's, `design.md` C.13, "Where the
-imitation is told: in the join"; now in `Machine.v` on
-`origin/explore/type-holes`). A tell of a value of head `H` to a hole `h`
-tells `h` first `H` over parts, the part `i` the hole named `(h, H, i)`,
-which the engine makes in every space that made `h`, so a part is outer
-wherever `h` is. What the language keeps of a part, its scope, type and
-place, is its description (`Solution::part`). The tell then takes the
-value apart against the imitation, in the same step: each part of the
-value is told to the part hole, and so on down through every head. So:
-- the hole's head is its imitation, the same value in every order;
-- a value of a class meets the class through its imitation alone: one
-  taking apart for each value, not one equation for each pair;
-- two values of one head are taken apart by the tell itself, with no
-  rule run and no task;
+**Design.** A group's view holds the equations told of its holes as a
+set, and a class is their closure: every read of a hole reads its class
+and nothing else, so what was told first never shows. A tell that joins
+two classes meets their canonical members, each the least value of the
+class's head, or the least value where it has no head:
+- two values of one head are taken apart by the tell itself, in the same
+  step, part by part, down through every head, with no rule run and no
+  task;
 - only a pair the tell cannot take apart becomes the language's
   equation, run as a task: two heads that differ, or a value of `Other`
-  or `Waits` shape. Where the class has an imitation, it is handed the
-  pair as `(imitation, value)`, so which side is which is structural and
-  never a number. A class with no imitation keeps every pair of its
-  values, as today, each pair's sides in the order by structure
-  (section 4);
-- a value that waits, alone in its class, is equated with the hole
-  itself: the language's rule waits on what the value waits on, by
-  threshold, and tells the hole the value's head once it has one. So
-  `shape` never reads a hole as it stands, and what it says of a value
+  or `Waits` shape, the two in the order by structure (section 4);
+- a value that waits, in a class with no head, is equated with the
+  class's least hole: the language's rule waits on what the value waits
+  on, by threshold, and tells the hole the value's head once it has one.
+  So `shape` never reads a hole as it stands, and what it says of a value
   never changes.
+
+So a class meets each value told it once, through its canonical member:
+one taking apart or one equation for each value, not one for each pair.
+
+The imitation is made where a rule reads a hole by its head (`head`):
+`head(h)` answers `H` over parts, the part `i` the hole named `(h, H, i)`,
+the same value in every order, and makes the parts in every space that
+made `h`, so a part is outer wherever `h` is. What the language keeps of
+a part, its scope, type and place, is its description
+(`Solution::part`). The imitation then meets the class as any value
+does: its parts are taken apart against the canonical member's. A hole no
+rule reads by its head gets no part holes.
 
 **What a head is.** `Shape::Head` declares that two values of that head
 are one exactly where their parts are one, as the language's conversion
@@ -591,8 +593,8 @@ stuck `match`: the 17,006 reads above.
 **What the engine derives.** From `Solution` alone: the imitation, the
 part holes and their names, taking apart two values of one head, the
 occurs check, whether a value holds a hole (today `holds_a_hole`, three
-copies), and the settled value of a class: its imitation, each part read
-through, recursively. A class with one head needs no order of its values
+copies), and the settled value of a class: its canonical member, each
+part read through, recursively. A class with one head needs no order of its values
 to settle; a class of `Other` values settles at its least by structure.
 Today the core orders every class by `order.rs`, 398 lines.
 
@@ -606,10 +608,14 @@ Today the core orders every class by `order.rs`, 398 lines.
   independent of the language: `Machine.v` reads `shape` as `Refers` or
   `Rigid head args`. Waiting stays the language's: a value that waits is
   the equation's. And every pair is still equated, through the
-  imitation: the search found every program alike in every order with a
-  class equated through its imitation alone (`THROUGH=1`), and the 14
-  programs it failed are those where a producer told a hole a value
-  without imitating it, which no tell of the engine does.
+  canonical member: two values of one class have their parts in one
+  class, part by part (`one_head_parts_one`), and the search finds every
+  program alike in every order (`../proof/search/holes.sh`).
+- *The imitation made in the tell*, every hole told a value of a head
+  bound to its imitation, as `Machine.v` did: what a read sees is the
+  same, a function of the classes alone, but every hole told a head gets
+  part holes, read by a rule or not (14,377 in the library), where the
+  imitation made by `head` gives them only to the holes a rule reads.
 - *A wider `Other`, every call and definition:* sound too, but 9% of
   the reads by head would wait for a barrier, where 1.8% must.
 - *An action per hole that reads every value of its class and imitates
@@ -617,24 +623,20 @@ Today the core orders every class by `order.rs`, 398 lines.
   action for each of 60,407 holes where 22,016 pairs of a hole and a head
   are ever imitated, and a group left waiting on a hole nothing tells.
 
-**Cost** (the type-holes measure). 22,016 imitations, one per hole and
-head; 14,377 part holes; 39,028 rigid values told, each taken apart in
-its tell with no rule run, where today the pairs come to about 2.5
-equations a class: about a quarter fewer equations, and no task for
-them. The part holes are a few hundred kilobytes in a heap near 113 MB.
+**Cost** (the type-holes measure, with the imitation in the tell).
+22,016 imitations, one per hole and head; 14,377 part holes; 39,028
+rigid values told, each taken apart in its tell with no rule run, where
+today the pairs come to about 2.5 equations a class: about a quarter
+fewer equations, and no task for them. Made by `head`, the imitations
+and part holes are at most these, as many as the holes a rule reads by
+head; the meetings are the same, one per value. The part holes are a few hundred kilobytes in a heap near 113 MB.
 In the search the join's programs take a tenth of the states of an
 action per hole (732, 86, 5,661 and 3,497 states against 147,162 to
 221,876).
 
-**Machine.v.** On `origin/explore/type-holes`, in progress: the tell of a
-value of a head to a hole tells the imitation first (`equated`,
-`bound_in`), its parts named by `hole_of` of `(hole, head, place)`, and
-takes the value apart against it atomically, down through rigid heads;
-only a pair that is not rigid becomes the language's equation, as a
-task. Left to add: the parts made in every group that made the hole;
-`shape` with `Other` and `Waits`, and a value that waits, alone in its
-class, equated with its hole; the faults `TwoHeads` and
-`OneHoleTwoUnknowns`, the second for holes a maker described alone.
+**Engine.v.** The holes' store, the meetings and the imitation are
+`../proof/Engine.v`, "the holes" and "the tell": `class_of`,
+`canonical`, `equate`, `meet`, `meet_one`, and `HeadOf`.
 
 ## 3. Reads
 
@@ -1240,13 +1242,6 @@ Rust follows. It replaces `Design.v` and `Machine.v`.
 | places for choices and groups only | 4 | `place_of_action`, `opened_at` |
 | the stuck groups at the least place refused at once | 6 | `refuse_stuck` |
 | the explanation mode | 7 | `Explaining`, `met_conflict`; its theorems are stated in `EngineStatements.v` |
-
-Engine.v departs from section 2 in one place. The tell makes no
-imitation: a class is met through its canonical member (the least value
-of its head), which is what the Rust's union-find keeps, and an
-imitation is made only where `head` reads a hole. What a read sees is the
-same, a function of the classes alone; a hole no rule reads by head
-gets no part holes.
 
 ## Open questions
 

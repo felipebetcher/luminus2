@@ -99,7 +99,7 @@ the engine too.
 | `Attempt` | a language that searches can back out of a conflict | relative | `run_attempt_conflict` (Design.v): to restate | |
 | a round for a question that assumes something of itself | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) | |
 | a task waits in place: it is its continuation | wait in place of doing again | over every design (abstract) | `waiting_is_forced`, `waiting_is_in_place` (Waiting) | |
-| tasks run in any order, with no order of runs | determinism; runtime performance (no sorted list of tasks) | relative (abstract) | `every_order_ends_alike`, `held_back_ends_alike` (Wakes); over the engine `propagation_diamond`, `propagation_ends_alike` | today a comparison of places at each task written, gone |
+| tasks run in any order, with no order of runs | determinism; runtime performance (no sorted list of tasks) | relative (abstract) | `every_order_ends_alike`, `held_back_ends_alike` (Wakes); over the engine `propagation_ends_alike` | today a comparison of places at each task written, gone |
 | an action posted runs once in its group and in each inside | an action does its work once | relative | argued; the search's A1 to A5, E2 | |
 | a conflict fails its attempt, which takes back what it did | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) | |
 | the error from an explanation: the roots at the least place | determinism: the error is the program's, not the order's | over every design (abstract) | `told_first_follows_the_order` (Necessity): the first conflict a run meets follows the order; `blame_follows_the_order` (boundary); over the engine `roots_order_free`, `error_order_free`, `explanation_finds_the_conflict` | only a definition that fails pays: 4 bytes per binding and fact value |
@@ -145,20 +145,45 @@ runs, and named where a theorem uses it.
 | `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
 | `frozen_stays` | easy: `fault_now` checks every freeze | what a barrier froze is what every order holds | the seven programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
-| `propagation_diamond` | false as stated: three tells of one hole whose class has no one head post different equation tasks in two orders (a class meets through the canonical member it holds at the time), so two steps meet again only once those tasks have run | determinism of propagation | every state of every program reaches one end (`holes.sh`) | open: restate as joinability, see "Layer 1" below |
-| `propagation_ends_alike` | easy from the diamond and ending (Newman) | the same | | prove |
+| `propagation_ends_alike` | by a least fixed point, as LVars and Datalog are proved: an information order on states, the operator of what the rules' runs add, soundness and completeness; open at the operator (below) | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove |
 
-**Layer 1: what is open.** Two steps of propagation meet again in one
-step each where they touch different parts of the state, but not two
-tells into one class: the class meets through the canonical member it
-holds at the time, so the equation tasks the two orders post differ,
-and the states are alike only once those tasks have run. What holds is
-joinability: from every state, every run that ends without a fault ends
-in one state (`holes.sh` checks it on every state of every program).
-`propagation_diamond` is to be restated so, and proved either over the
-equation tasks a class's meeting leaves (each one's two values end in one
-class, as the language's equation is an equivalence), or left to the
-search as an assumption, with `propagation_ends_alike` proved from it.
+**Layer 1: the end of propagation as a least fixed point.** The end
+state of propagation is to be the least fixed point of what the rules'
+runs add from given information: facts by their lattices, holes by the
+inclusion of their closures, each task by what it read. Every read is by
+threshold (`reads_are_thresholds`), so the operator is monotone; every
+reached state is below the fixed point, since a step adds only what the
+rules justify; and where nothing can step the state is a fixed point,
+so the least, with the same tasks waiting on the same thresholds. The
+termination of a run stays the assumption it is (`every_order_ends`).
+
+It stops at the operator, for two reasons in the model:
+- `propagation_steps` holds a settled group's own steps (keep, give the
+  body's refusal, start a round again, open a candidate), each a read
+  of stability, which is an absence; and a conflict drops an attempt
+  with its layer (the search's 6k loses `?l = ?U, ?l = Nat`), which
+  takes information away. Neither is what the rules add. The own steps
+  belong with the barriers' decisions, whose induction already reads a
+  stable state; a dropped attempt is the top of the information order
+  for its group, its waiter answered `Refused` by a threshold.
+- An equation task is named by the canonical members its class held
+  when it was posted, so the tasks a run reaches follow the order (three
+  tells into a class with no one head post `(4, next(3))` and
+  `(4, next(next(2)))` in one order, `(next(3), next(next(2)))` and
+  `(4, next(next(2)))` in another). The operator reads an equation task
+  by the two classes it joins, which the language's law makes one: its
+  equation is an equivalence and agrees with taking apart.
+
+`alike` compares the actions posted and leaves out the pairs a tell met,
+which differ between orders to the end and which no read sees.
+
+No proof now needs a diamond of propagation: `propagation_ends_alike`
+is the least fixed point; `every_order_ends_alike` and `trial_ends_alike`
+are the induction over barriers with the fixed point between two of
+them; `alike_steps_alike` is still what `decision_reads_the_stable_state`
+rests on, and no longer what propagation does. `steps_diamond` and
+`decision_waits_for_no_one` are diamonds of the barriers, kept until the
+same argument is written for layer 2.
 
 **Layer 2: barriers.**
 
@@ -201,7 +226,8 @@ proved (`told_first_follows_the_order`, `least_is_order_free`,
 `holds_to_end_is_needed`).
 
 The order to prove them: Necessity.v; the trivial and easy ones of each
-layer; `alike_steps_alike`; the two diamonds; `every_order_ends_alike`;
+layer; `propagation_ends_alike` by its fixed point; `alike_steps_alike`;
+`every_order_ends_alike` by induction over barriers;
 the trials; the explanation once the search holds it.
 
 ## What is assumed, and who makes it true
