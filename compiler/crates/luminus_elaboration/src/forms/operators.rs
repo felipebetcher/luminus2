@@ -283,7 +283,11 @@ pub(crate) fn comparison<'w, 'b>(
         }
     };
     // Each operand, a hole of a type of its own; the type compared is that
-    // of the operands with one, read where nothing runs.
+    // of the first with one, read where nothing runs. The other's type is
+    // read only where the first is a number, to say that two numbers of
+    // two systems meet by a view: elsewhere the call checks it against the
+    // first's, and its own reading may wait on what that tells it, as a
+    // constructor whose type a binder of its call fixes.
     let mut sides = [None; 2];
     let mut compared: Option<(Compared, Asked, Value)> = None;
     let nodes = [left, right];
@@ -297,7 +301,8 @@ pub(crate) fn comparison<'w, 'b>(
         )
         .await?;
         sides[index] = Some(mention);
-        if !has_a_type_of_its_own(at, node) {
+        let number = matches!(compared, None | Some((Compared::Number(_), ..)));
+        if !has_a_type_of_its_own(at, node) || !number {
             continue;
         }
         let (asked, type_) = type_of_part(at, (cell, node), world).await?;

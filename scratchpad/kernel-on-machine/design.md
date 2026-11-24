@@ -3507,6 +3507,15 @@ of each `Unify` step). The causes, the largest first:
    than a value are taken apart as the constructors they stand for
    (`successors_peeled`): `1 + ?n` against `1 + m` is `?n` against `m`,
    where the linear reading waited on `?n`.
+3. **A comparison read the type of its second operand too** (32 more).
+   `take(count, xs) == replicate(count, .Uninitialized)`: the form read
+   the type of each operand to say that two numbers of two systems meet
+   by a view, and the type of `replicate(…)` is found only once its
+   arguments are checked, of which `.Uninitialized` takes its type from
+   the binder `T` the call's result type fixes against the first
+   operand's: a cycle. The second operand's type is now read only where
+   the first is a number (`forms/operators.rs`, `comparison`); elsewhere
+   the call the comparison writes checks it against the first's.
 
 ## The order of the work
 
