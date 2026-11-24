@@ -207,7 +207,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let mark = self.read_mark();
         let value = self.evaluate_form(closure).await?;
-        if kept.is_none() {
+        // Kept by the first run to end computing it: one that waited
+        // meanwhile may find it kept by another, read under other answers.
+        if store.evaluations.get(&key).is_none() {
             let reads = self.read_since(mark);
             store.evaluations.fill(key, Kept { value, reads });
         }
@@ -993,7 +995,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 store.heads.fill(key, Kept { value: at, reads });
             }
         }
-        if kept.is_none() {
+        if store.heads.get(&(self.under(value), holes)).is_none() {
             let reads = self.read_since(mark);
             store
                 .heads
