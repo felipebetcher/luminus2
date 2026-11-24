@@ -734,6 +734,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
     (61, fixed (at_least 5 (atom 1) (tell_fact 6 (atom 2) (retn 0))))], Refuses;
   "EX2. block 0's rule refuses with the value 0, its own refusal and not the engine's, and meets no conflict: refused by the rule",
   [ (10, fixed (try_ (refuse 0)))], Refuses;
+  "EX3. block 0's rule gives the engine's refusal itself: refused",
+  [ (10, fixed (Ret TakenBack))], Refuses;
+  "EX4. block 0's question asks itself, with no assumption: refused",
+  [ (10, fixed (Ask (datum 10 [], fun r -> Ret r)))], Refuses;
+  "EX5. block 0 makes ?x, then attempts ?x = Nat and ?x = Bool in a frame and answers what the frame comes to: refused",
+  [ (10, fixed (made 0 [] (fun x -> Attempt (tell x nat (tell x bool (retn 0)), fun r -> Ret r))))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
