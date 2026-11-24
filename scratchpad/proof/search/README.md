@@ -156,7 +156,9 @@ a comparison per pair of states that keep the same groups and verdicts,
 so run it on one program. It runs each named program again explaining,
 which takes one order (`explaining_step`), and checks on its end
 `roots_order_free`, `explains_every_refusal` (where the run is refused
-`TakenBack`) and `explains_only_refusals`, and on every state
+`TakenBack`) and `explains_only_refusals`, with
+`quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
+which they are proved from, and on every state `explaining_keeps_a_root`,
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
 counterpart for a group's own step, with `beside_keeps_reads`. A program that gives the rule 11

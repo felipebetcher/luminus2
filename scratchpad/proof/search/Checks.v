@@ -88,7 +88,7 @@ Definition names_apart_b (s : state) : bool := distinct_paths (map gid (groups s
 Definition wf_apart_from_tasks (s : state) : bool :=
   groups_apart s && ends_after_main s && root_without_cycle L s && refuted_failed L s && parents_held s &&
   chains_reach_root s && waiters_apart s && choices_apart s && root_held s && rounds_standing s && facts_apart s &&
-  decisions_name_holes L s && decisions_agree L s && views_bounded L s.
+  decisions_name_holes L s && decisions_agree L s && views_bounded L s && running_keeps_none s.
 Definition wf_of_tasks (s : state) : bool := opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s.
 Lemma well_formed_split s : well_formed L s = wf_apart_from_tasks s && wf_of_tasks s.
 Proof.
@@ -96,7 +96,7 @@ Proof.
   generalize (groups_apart s), (ends_after_main s), (opened_fresh s), (root_without_cycle L s), (refuted_failed L s),
     (parents_held s), (chains_reach_root s), (tasks_in_groups s), (tasks_apart s), (waiters_apart s), (choices_apart s),
     (root_held s), (rounds_standing s), (facts_apart s), (decisions_name_holes L s), (decisions_agree L s),
-    (views_bounded L s), (names_owned s); intros; btauto.
+    (views_bounded L s), (names_owned s), (running_keeps_none s); intros; btauto.
 Qed.
 (* The parts that read no task are the same with any tasks. *)
 Lemma climb_with_tasks n s ts g : climb n (with_tasks s ts) g = climb n s g.
