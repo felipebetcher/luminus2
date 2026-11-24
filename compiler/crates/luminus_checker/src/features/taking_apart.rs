@@ -31,12 +31,14 @@ use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Te
 
 use crate::World;
 use crate::convert::Comparison;
+use crate::evaluate::Reader;
 use crate::features::answers::{Event, Fields, Holding, Parts, Stands, event, place};
 use crate::features::{Here, never_built};
 use crate::unify::{Equation, Unifying};
 use crate::values::{
     Closure, Environment, Global, Head, Instance, Node, Value, Values as ValueList,
 };
+use crate::waiting::caught;
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
 /// The `type` applied that a scrutinee is of.
@@ -370,12 +372,16 @@ pub(crate) fn motive_at<'w, 'b>(
 /// another head has no constructors to look at.
 #[waits]
 pub(crate) fn taken_apart<'w, 'b>(here: Here<'w, 'b>, type_: Value) -> Result<TakenApart, Refusal> {
-    let world = here.world;
-    let reader = here.reader();
-    let type_ = here
-        .weak_head(type_)
+    taken_apart_in(here.reader(), type_)
         .await
-        .map_err(|wrong| here.refuse(wrong))?;
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// `taken_apart`, read by `reader`: what it refuses is said, not placed.
+#[waits]
+fn taken_apart_in<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<TakenApart, Wrong> {
+    let world = reader.world;
+    let type_ = reader.weak_head(type_).await?;
     let (former, instance, arguments) = match world.store.node(type_) {
         Node::Rigid {
             global,
@@ -393,21 +399,18 @@ pub(crate) fn taken_apart<'w, 'b>(here: Here<'w, 'b>, type_: Value) -> Result<Ta
             })
         ) =>
         {
-            return Err(here.refuse(Wrong::Missing(Missing::AddressMatched)));
+            return Err(Wrong::Missing(Missing::AddressMatched));
         }
-        _ => return Err(here.refuse(Wrong::NotInductive)),
+        _ => return Err(Wrong::NotInductive),
     };
-    let Some((Declaration::Former { parameters, .. }, _)) = reader
-        .declaration(former)
-        .await
-        .map_err(|wrong| here.refuse(wrong))?
+    let Some((Declaration::Former { parameters, .. }, _)) = reader.declaration(former).await?
     else {
-        return Err(here.refuse(Wrong::NotInductive));
+        return Err(Wrong::NotInductive);
     };
     let block = world.source(former.source);
     let quotient = matches!(block.known(former.member), Some(Known::Quotient { .. }));
     if world.store.list(arguments).len() < parameters as usize {
-        return Err(here.refuse(Wrong::Malformed));
+        return Err(Wrong::Malformed);
     }
     Ok(TakenApart {
         former,
@@ -427,12 +430,22 @@ fn declared_closure<'w, 'b, 'a>(
     taken: TakenApart,
     global: Global,
 ) -> Result<Option<Closure>, Refusal> {
-    let reader = here.reader();
+    declared_closure_in(here.reader(), taken, global)
+        .await
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// `declared_closure`, read by `reader`: what it refuses is said, not placed.
+#[waits]
+fn declared_closure_in<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    taken: TakenApart,
+    global: Global,
+) -> Result<Option<Closure>, Wrong> {
     let (declaration, source) = reader
         .declaration_whole(global)
-        .await
-        .map_err(|wrong| here.refuse(wrong))?
-        .ok_or_else(|| here.refuse(Wrong::Malformed))?;
+        .await?
+        .ok_or(Wrong::Malformed)?;
     let declared = reader
         .evaluate(
             source,
@@ -440,9 +453,8 @@ fn declared_closure<'w, 'b, 'a>(
             Environment::EMPTY,
             declaration.type_(),
         )
-        .await
-        .map_err(|wrong| here.refuse(wrong))?;
-    Ok(match here.world.store.node(declared) {
+        .await?;
+    Ok(match reader.world.store.node(declared) {
         Node::FunctionType { closure, .. } => Some(closure),
         _ => None,
     })
@@ -457,42 +469,46 @@ fn constructed<'w, 'b, 'a>(
     number: u32,
     context: Context,
 ) -> Result<Constructed, Refusal> {
-    let world = here.world;
+    constructed_in(here.reader(), taken, number, context)
+        .await
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// `constructed`, read by `reader`: what it refuses is said, not placed.
+#[waits]
+fn constructed_in<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    taken: TakenApart,
+    number: u32,
+    context: Context,
+) -> Result<Constructed, Wrong> {
+    let world = reader.world;
     let store = &world.store;
-    let reader = here.reader();
-    let refuse = move |wrong| here.refuse(wrong);
     let constructor = taken
         .constructor(world, number)
         .expect("a constructor of the type");
-    let mut arguments = FrozenArray::of(here, &taken.arguments(world)[..taken.parameters]);
+    let mut arguments = FrozenArray::of(reader, &taken.arguments(world)[..taken.parameters]);
     let mut fields = FrozenArray::new();
     let mut context = context;
-    let type_ = match declared_closure(here, taken, constructor).await? {
+    let type_ = match declared_closure_in(reader, taken, constructor).await? {
         Some(closure) => {
             let count = reader.binders(closure);
             if count < taken.parameters {
-                return Err(refuse(Wrong::Malformed));
+                return Err(Wrong::Malformed);
             }
             for _ in taken.parameters..count {
-                let field_type = reader
-                    .binder_type(closure, arguments.read())
-                    .await
-                    .map_err(refuse)?;
-                arguments = arguments.push(here, store.variable(world.depth(context)));
-                fields = fields.push(here, field_type);
+                let field_type = reader.binder_type(closure, arguments.read()).await?;
+                arguments = arguments.push(reader, store.variable(world.depth(context)));
+                fields = fields.push(reader, field_type);
                 context = world.bind_variable(context, (field_type, None), taken.fields);
             }
-            reader
-                .result(closure, arguments.read())
-                .await
-                .map_err(refuse)?
+            reader.result(closure, arguments.read()).await?
         }
         None if taken.parameters == 0 => {
             let (declaration, source) = reader
                 .declaration_whole(constructor)
-                .await
-                .map_err(refuse)?
-                .ok_or_else(|| refuse(Wrong::Malformed))?;
+                .await?
+                .ok_or(Wrong::Malformed)?;
             reader
                 .evaluate(
                     source,
@@ -500,15 +516,13 @@ fn constructed<'w, 'b, 'a>(
                     Environment::EMPTY,
                     declaration.type_(),
                 )
-                .await
-                .map_err(refuse)?
+                .await?
         }
-        None => return Err(refuse(Wrong::Malformed)),
+        None => return Err(Wrong::Malformed),
     };
     let value = reader
         .constructed(constructor, taken.instance, arguments.read())
-        .await
-        .map_err(refuse)?;
+        .await?;
     let fields = fields.to_vec();
     Ok(Constructed {
         value,
@@ -527,40 +541,43 @@ fn index_equations<'w, 'b, 'a>(
     taken: TakenApart,
     other: Value,
 ) -> Result<Vec<Equation>, Refusal> {
-    let world = here.world;
+    index_equations_in(here.reader(), taken, other)
+        .await
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// `index_equations`, read by `reader`: what it refuses is said, not placed.
+#[waits]
+fn index_equations_in<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    taken: TakenApart,
+    other: Value,
+) -> Result<Vec<Equation>, Wrong> {
+    let world = reader.world;
     if taken.arguments(world).len() == taken.parameters {
         return Ok(Vec::new());
     }
-    let reader = here.reader();
-    let refuse = move |wrong| here.refuse(wrong);
-    let other = here
-        .weak_head(other)
-        .await
-        .map_err(|wrong| here.refuse(wrong))?;
+    let other = reader.weak_head(other).await?;
     let Node::Rigid {
         global, arguments, ..
     } = world.store.node(other)
     else {
-        return Err(refuse(Wrong::Malformed));
+        return Err(Wrong::Malformed);
     };
     let other = world.store.list(arguments);
     if global != taken.former || other.len() != taken.arguments(world).len() {
-        return Err(refuse(Wrong::Malformed));
+        return Err(Wrong::Malformed);
     }
-    let Some(closure) = declared_closure(here, taken, taken.former).await? else {
-        return Err(refuse(Wrong::Malformed));
+    let Some(closure) = declared_closure_in(reader, taken, taken.former).await? else {
+        return Err(Wrong::Malformed);
     };
     let mut equations: &[Equation] = &[];
     for position in taken.parameters..other.len() {
         let left_type = reader
             .binder_type(closure, &taken.arguments(world)[..position])
-            .await
-            .map_err(refuse)?;
-        let right_type = reader
-            .binder_type(closure, &other[..position])
-            .await
-            .map_err(refuse)?;
-        equations = here.with(
+            .await?;
+        let right_type = reader.binder_type(closure, &other[..position]).await?;
+        equations = reader.with(
             equations,
             Equation {
                 left: taken.arguments(world)[position],
@@ -582,8 +599,20 @@ pub(crate) fn enter<'w, 'b, 'a>(
     number: u32,
     (scrutinee, scrutinee_type): (Value, Value),
 ) -> Result<Entry, Refusal> {
-    let refuse = move |wrong| here.refuse(wrong);
-    let (value, type_, fields, inner) = constructed(here, taken, number, here.asked.context)
+    enter_in(here.reader(), taken, number, (scrutinee, scrutinee_type))
+        .await
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// `enter`, read by `reader`: what it refuses is said, not placed.
+#[waits]
+fn enter_in<'w, 'b, 'a>(
+    reader: Reader<'w, 'b>,
+    taken: TakenApart,
+    number: u32,
+    (scrutinee, scrutinee_type): (Value, Value),
+) -> Result<Entry, Wrong> {
+    let (value, type_, fields, inner) = constructed_in(reader, taken, number, reader.context)
         .await
         .map(|constructed| {
             (
@@ -593,19 +622,18 @@ pub(crate) fn enter<'w, 'b, 'a>(
                 constructed.context,
             )
         })?;
-    let indices = here.freeze(&index_equations(here, taken, type_).await?);
+    let indices = reader.freeze(&index_equations_in(reader, taken, type_).await?);
     let whole = Equation {
         left: scrutinee,
         right: value,
         left_type: scrutinee_type,
         right_type: type_,
     };
-    let unifying = Unifying::new(here.reader(), inner);
-    let fitted = match unifying.unify(indices).await.map_err(refuse)? {
+    let unifying = Unifying::new(reader, inner);
+    let fitted = match unifying.unify(indices).await? {
         Some((unifying, left)) if left.is_empty() => unifying
             .unify(unifying.freeze(&[whole]))
-            .await
-            .map_err(refuse)?
+            .await?
             .map(|(unifying, after)| (unifying, after, value)),
         Some((unifying, left)) => Some((unifying, left, scrutinee)),
         None => None,
@@ -613,23 +641,20 @@ pub(crate) fn enter<'w, 'b, 'a>(
     let Some((unifying, left, at)) = fitted else {
         // No value of the constructor is at the type: its branch is
         // checked under the equations it began with, nothing solved.
-        let began = here.with(indices, whole);
-        let unifying = Unifying::new(here.reader(), inner);
+        let began = reader.with(indices, whole);
+        let unifying = Unifying::new(reader, inner);
         return Ok(Entry::Omitted(Entered {
             context: inner,
             fields,
-            equations: Array::of(
-                one_typed(unifying, began).await.map_err(refuse)?,
-                here.world,
-            ),
+            equations: Array::of(one_typed(unifying, began).await?, reader.world),
             at: scrutinee,
         }));
     };
-    let context = here.world.refine(inner, unifying.refinements());
+    let context = reader.world.refine(inner, unifying.refinements());
     Ok(Entry::Fits(Entered {
         context,
         fields,
-        equations: Array::of(one_typed(unifying, left).await.map_err(refuse)?, here.world),
+        equations: Array::of(one_typed(unifying, left).await?, reader.world),
         at,
     }))
 }
@@ -708,6 +733,41 @@ pub fn branching<'w, 'b>(
         fields: entered.fields as u32,
         hypotheses: entered.equations.len() as u32,
     })
+}
+
+/// A `match` on `scrutinee` read by `reader` in its context, as the
+/// language's rule checks it (`enter`): the type of the scrutinee, and
+/// what the branch of each constructor is checked with, by number. None
+/// where the type of the scrutinee is not known there, or is no `type`
+/// taken apart. What writes a `match` from a value reads it so, since its
+/// branches state the equations its scrutinee leaves, and a scrutinee
+/// written in another shape than it was checked in leaves others.
+#[waits]
+pub fn branchings<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    scrutinee: Value,
+) -> Result<Option<(Value, &'w [Branching])>, Wrong> {
+    let Some(type_) = caught(reader.type_of(scrutinee).await)?.ok().flatten() else {
+        return Ok(None);
+    };
+    let Ok(taken) = caught(taken_apart_in(reader, type_).await)? else {
+        return Ok(None);
+    };
+    let mut found: &[Branching] = &[];
+    for number in 0..taken.constructor_count(reader.world) as u32 {
+        let (fits, entered) = match enter_in(reader, taken, number, (scrutinee, type_)).await? {
+            Entry::Omitted(entered) => (false, entered),
+            Entry::Fits(entered) => (true, entered),
+        };
+        let branching = Branching {
+            fits,
+            context: entered.context,
+            fields: entered.fields as u32,
+            hypotheses: entered.equations.len() as u32,
+        };
+        found = reader.with(found, branching);
+    }
+    Ok(Some((type_, found)))
 }
 
 /// The equations that are hypotheses: those whose two sides have one

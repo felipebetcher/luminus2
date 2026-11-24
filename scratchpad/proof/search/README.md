@@ -481,7 +481,11 @@ and telling `?b` its value, or `?a` where it is open; R3 waits on any of
 value where it reads `?a` filled and another where it reads it open, and
 R4 tells which of two holes woke it: each ends two ways, which the search
 expects of them (`Differs`), and their pairs that do not meet are no
-failure.
+failure. R5 is the shape the unifier had: it solves `?a = List(?b)` where
+it reads `?a` open and only compares `?a`'s head where it reads it told,
+so `?b` is decided in one order and open in another (`Differs`); R5b
+tells the solution whether `?a` is told or not, and ends `Nat` in every
+order.
 
 Every value of a hole's class (`Each`), each taken up as a run of its
 own as it joins, past and future: V1 tells `?a` `next(3)` and `4` beside

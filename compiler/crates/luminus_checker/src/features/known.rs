@@ -101,6 +101,7 @@ pub(crate) fn stated_known<'w, 'b>(
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
+        reading: crate::evaluate::Reading::Opened,
     };
     let itself = Global {
         source: Source::Work,

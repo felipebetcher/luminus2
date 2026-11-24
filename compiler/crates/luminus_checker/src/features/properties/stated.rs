@@ -84,6 +84,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
+        reading: crate::evaluate::Reading::Opened,
     };
     let type_ = reader
         .evaluate(source, Instance::OWN, Environment::EMPTY, at.term)
@@ -179,6 +180,7 @@ fn passes_no_opened<'w, 'b>(
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
+        reading: crate::evaluate::Reading::Opened,
     };
     let clock = at.clock;
     let binders = match world.source(closure.source).form(closure.term) {

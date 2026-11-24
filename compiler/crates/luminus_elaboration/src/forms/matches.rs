@@ -140,6 +140,7 @@ pub(crate) fn match_form<'w, 'b>(
         Stands::Unwritten {
             of,
             place: at.place(),
+            told: false,
         },
         (at.scope, TypeOfHole::None),
         world,
@@ -1305,6 +1306,7 @@ pub(crate) fn bound<'w, 'b>(
         Stands::Unwritten {
             of,
             place: at.place(),
+            told: false,
         },
         (scope, TypeOfHole::None),
         world,

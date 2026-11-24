@@ -193,7 +193,7 @@ impl<'w> SourceTerms<'w> {
         }
     }
 
-    pub(crate) fn branch_form(self, branch: Branch) -> BranchForm<'w> {
+    pub fn branch_form(self, branch: Branch) -> BranchForm<'w> {
         match self.terms {
             Terms::Block(block) => block.branch_form(branch),
             Terms::Growing(growing) => growing.branch_form(branch),

@@ -730,6 +730,7 @@ fn body_asked<'w, 'b>(
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
+        reading: crate::evaluate::Reading::Opened,
     };
     let type_value = reader
         .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
