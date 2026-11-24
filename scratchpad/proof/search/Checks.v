@@ -46,17 +46,22 @@ Definition option_same {A} (eqb : A -> A -> bool) (a b : option A) : bool :=
 
 (* ------------------------------------------------------------ the steps *)
 
-(* `steps`, each step labelled by what took it. *)
+(* `steps`, each step labelled by what took it; explaining, the one step
+   the explanation takes, as a decision. *)
 Definition labelled_steps (s : state) : list (label * state) :=
   match faulted s with
   | Some _ => []
   | None => match fault_now L s with
             | Some f => [(ByFault, with_fault s f)]
             | None =>
-                map (fun e => let '(i, t, r) := e in (ByTask i t r, step_ends L r))
-                    (flat_map (fun e => match step_task L s (fst e) (snd e) with Some r => [(fst e, snd e, r)] | None => [] end)
-                              (indexed (tasks s))) ++
-                map (fun r => (ByDecision, step_ends L r)) (decision_steps L s)
+                match mode_of s with
+                | Running =>
+                    map (fun e => let '(i, t, r) := e in (ByTask i t r, step_ends L r))
+                        (flat_map (fun e => match step_task L s (fst e) (snd e) with Some r => [(fst e, snd e, r)] | None => [] end)
+                                  (indexed (tasks s))) ++
+                    map (fun r => (ByDecision, step_ends L r)) (decision_steps L s)
+                | Explaining => map (fun r => (ByDecision, step_ends L r)) (explaining_step L s)
+                end
             end
   end.
 
@@ -64,6 +69,7 @@ Lemma labelled_steps_are_steps s : map snd (labelled_steps s) = steps L s.
 Proof.
   unfold labelled_steps, steps, propagation_steps.
   destruct (faulted s); [reflexivity|]. destruct (fault_now L s); [reflexivity|].
+  destruct (mode_of s); [|now rewrite map_map].
   rewrite !map_app, !map_map. f_equal.
   induction (indexed (tasks s)) as [|[i t] rest IH]; [reflexivity|].
   cbn. destruct (step_task L s i t); cbn; [f_equal|]; exact IH.
@@ -340,6 +346,10 @@ Definition alike_b (s1 s2 : state) : bool :=
 Definition wf_clash_free_check (s : state) : verdict := check (wf_b s) (clash_free_b s).
 Definition covered_refl_check (s : state) : verdict :=
   check (wf_b s && clash_free_b s) (forallb (covered_b s) (items_of s)).
+(* What `covered_refl_given` adds to `covered_refl`'s premises: no group
+   keeps a conflict. *)
+Definition keeps_no_conflict_check (s : state) : verdict :=
+  check (wf_b s) (forallb (fun h => match met_here h with [] => true | _ => false end) (groups s)).
 
 (* ------------------------------------------------------------ the steps *)
 

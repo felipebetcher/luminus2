@@ -68,15 +68,19 @@
    (`Unmeasured`), where a walk down it cannot end. Of several faults
    a state holds, the least by structure is named.
 
-   Explanation. A run in `Explaining` mode is the same `steps`, keeping
-   where each tell comes from: the place of its run and the names of what
-   that run read (`source`), never a copy of another's sources. A
-   conflict in an attempt or a trial fails it as in `Running`. A conflict
-   of a block's own work, its try or its group, is kept on the class or
-   fact it met instead (`explained`): a read of that waits for ever, and
-   what is told of it after is taken in. Where that work's store is
-   discarded, the conflict is read through it (`resolved_here`), and the
-   roots of the explanation are the conflicts that rest on no other.
+   Explanation. A run in `Explaining` mode takes one of the steps
+   `Running` may take, by the engine's own names (`explaining_step`),
+   keeping where each tell comes from: the place of its run and the names
+   of what that run read (`source`). A conflict in an attempt or a trial
+   fails it as in `Running`. A conflict of a block's own work, its try or
+   its group, is kept on the class or fact it met instead (`explained`):
+   a read of that waits for ever, what is told of it after is taken in,
+   and it rests on the conflicts met before it of what its run read.
+   Everything the explanation reads goes through the reader's chain, so
+   no block reads another's conflicts. Where the work's store is
+   discarded, a conflict is read through it (`resolved_here`); the roots
+   are the conflicts that rest on no other. The engine refuses with a
+   result of its own (`TakenBack`), which no rule makes.
 
    Groups are named by the place their body starts in the run (`gid`), as
    Machine.v names them; that name is the engine's and no decision reads
@@ -141,7 +145,11 @@ Inductive shape :=
   | Other                                 (* compared only by the language's equation *)
   | Waits.                                (* its head waits on a hole; the language's equation tells it *)
 
-Inductive result := Ok (v : value) | Refused (d : value).
+(* What a run comes to: an answer, a rule's refusal, or the engine's
+   (`TakenBack`): its attempt failed or was stuck. A rule passes the
+   engine's on and never makes it; the language's own result type gives
+   it no constructor. *)
+Inductive result := Ok (v : value) | Refused (d : value) | TakenBack.
 
 (* ------------------------------------------------------------ the rule's verbs *)
 
@@ -255,6 +263,8 @@ Inductive source := FromRun (at_ : option place) | ReadOf (x : subject) | AfterC
 Inductive conflict := Conflict (what : met) (from : list source).
 Definition what_of (c : conflict) : met := match c with Conflict w _ => w end.
 Definition from_of (c : conflict) : list source := match c with Conflict _ l => l end.
+(* The names a list of sources holds. *)
+Definition reads_named (l : list source) : list subject := flat_map (fun x => match x with ReadOf y => [y] | _ => [] end) l.
 
 (* What a layer holds of a fact, with where it comes from. *)
 Record told := Told { holds : value; told_by : list source }.
@@ -754,12 +764,11 @@ Definition resume (s : state) g (r : result) (at_ : option (list nat)) :=
 (* ------------------------------------------------------------ the explanation read
 
    A conflict kept in a block's work names what its runs read
-   (`ReadOf`). Where the work's store is discarded, or at the end, each is
-   read through that store: a name of a class or a fact, through to the
-   places of everything told of it, each once; a name of something
-   another conflict met, as resting on that conflict. The entries of one
-   kind on one class or fact are one conflict, whenever each was met, so
-   the explanation is the store's and not the order's.
+   (`ReadOf`); it rests on each conflict already met of what they read
+   (`met_conflict`). Where the work's store is discarded, or at the end,
+   each is read through that store: a name of a class or a fact, through
+   to the places of everything told of it, each once. The entries of one
+   kind on one class or fact are one conflict.
 
    Cost: a walk of the names a conflict reaches, each class or fact once:
    at most the sources of the view. Only a block that fails pays it. *)
@@ -771,31 +780,24 @@ Definition subject_sources (s : state) g (x : subject) : list source :=
   | OfFact f => match held s g f with Some t => told_by t | None => [] end
   | OfValue v => let c := class_of s g v in flat_map because (filter (fun e => existsb (value_eqb (one e)) c) (store_at s g))
   end.
-Definition reads_in (l : list source) : list subject := flat_map (fun x => match x with ReadOf y => [y] | _ => [] end) l.
 Definition read_none (l : list source) : list source := filter (fun x => match x with ReadOf _ => false | _ => true end) l.
 (* Every source [g]'s view holds: what a walk of names can meet. *)
 Definition view_sources (s : state) g : list source :=
   flat_map because (store_at s g) ++ flat_map (fun h => flat_map (fun e => told_by (snd e)) (layer_facts s h)) (chain s g).
-(* The sources [todo] comes to, read through [g]'s view, each class or
-   fact once: what another conflict than [mine] met rests on it. Each
-   round takes one name, and a class or fact read through gives the
-   names its sources hold, once, so the names of [todo] and of the view
-   bound the rounds (`read_sources`). *)
-Fixpoint read_through (n : nat) (s : state) g (mine : option subject) (seen todo : list subject) (acc : list source) : list source :=
+(* The places [todo] comes to, read through [g]'s view, each class or
+   fact once. Each round takes one name, and a class or fact read through
+   gives the names its sources hold, once, so the names of [todo] and of
+   the view bound the rounds (`read_sources`). *)
+Fixpoint read_through (n : nat) (s : state) g (seen todo : list subject) (acc : list source) : list source :=
   match n, todo with
   | 0, _ | _, [] => acc
   | S m, x :: rest =>
-      if existsb (same_subject s g x) seen then read_through m s g mine seen rest acc else
-      let own := match mine with Some y => same_subject s g x y | None => false end in
-      match (if own then [] else filter (fun e => match snd e with Some y => same_subject s g x y | None => false end) (entries_around s g)) with
-      | [] => let more := subject_sources s g x in read_through m s g mine (x :: seen) (rest ++ reads_in more) (read_none more ++ acc)
-      | es => read_through m s g mine (x :: seen) rest (map (fun e => AfterConflict (what_of (fst e))) es ++ acc)
-      end
+      if existsb (same_subject s g x) seen then read_through m s g seen rest acc else
+      let more := subject_sources s g x in read_through m s g (x :: seen) (rest ++ reads_named more) (read_none more ++ acc)
   end.
-(* A conflict's sources read through: what it names, and what it met. *)
 Definition read_sources (s : state) g (mine : option subject) (from : list source) : list source :=
-  let start := match mine with Some x => [x] | None => [] end ++ reads_in from in
-  read_through (S (length start + length (reads_in (view_sources s g)))) s g mine [] start (read_none from).
+  let start := match mine with Some x => [x] | None => [] end ++ reads_named from in
+  read_through (S (length start + length (reads_named (view_sources s g)))) s g [] start (read_none from).
 (* One conflict of each kind for each class or fact [h] keeps. *)
 Definition same_kind (w w' : met) : bool :=
   match w, w' with Clash f, Clash f' => fact_eqb f f' | Unequal, Unequal | Cycle, Cycle => true | _, _ => false end.
@@ -813,15 +815,21 @@ Definition resolved_here (s : state) h : list conflict :=
 Definition explanation (s : state) : list conflict := conflicts s ++ flat_map (fun h => resolved_here s (gid h)) (groups s).
 
 (* [g] and everything inside it gone, the conflicts kept in it read
-   through its store; what waits for [g] goes_on. *)
+   through its store and kept in the group around, so they stay on the
+   chains of their block; a block's own group, under Root, gives them to
+   the explanation. What waits for [g] goes_on. *)
 Definition cleared (s : state) g :=
   let ins x := within s x g in
+  let read := flat_map (fun h => if ins (gid h) then resolved_here s (gid h) else []) (groups s) in
+  let u := up_of s g in
+  let around := same_path u [] || same_path u g in
   State (filter (fun t => negb (ins (group_of t))) (tasks s))
-        (filter (fun h => negb (ins (gid h))) (groups s))
+        (map (fun h => if negb around && same_path (gid h) u then with_met_here h (map (fun c => (c, None)) read ++ met_here h) else h)
+             (filter (fun h => negb (ins (gid h))) (groups s)))
         (filter (fun e => same_path (fst (fst e)) g || negb (ins (group_of (snd e)))) (awaiting s))
         (filter (fun e => negb (ins (fst e))) (choices s))
         (filter (fun e => negb (ins (trial_of e))) (aside s))
-        (verdicts s) (flat_map (fun h => if ins (gid h) then resolved_here s (gid h) else []) (groups s) ++ conflicts s)
+        (verdicts s) (if around then read ++ conflicts s else conflicts s)
         (faulted s) (mode_of s).
 
 (* A group ends refused: cleared, its frame given back what a trial took,
@@ -837,13 +845,11 @@ Definition ended (s : state) g (r : result) :=
             end in
   resume s2 g r None.
 
-(* The one refusal a failed or stuck group gives. *)
-Definition taken_back : value := Value 0.
-Definition drop (s : state) g := ended s g (Refused taken_back).
+Definition drop (s : state) g := ended s g TakenBack.
 
 (* A conflict met in [g] fails the attempt [g] is in: the top of its
    lattice, where nothing in it steps any more and it ends by its own step
-   (`own_step`), its waiter answered `Refused`. The explanation does the
+   (`own_step`), its waiter answered `TakenBack`. The explanation does the
    same with every attempt and trial, which the run gives up on and goes
    on from. A conflict of a block's own work, its try or its group, is
    the block's error instead: it is kept there with what it met, the top
@@ -857,13 +863,21 @@ Definition explained (s : state) g : bool :=
   | _, _ => false
   end.
 Definition met_conflict (s : state) g (c : conflict) (on : option subject) : state :=
-  if explained s g then edit_group s (attempt_of s g) (fun h => with_met_here h ((c, on) :: met_here h))
+  if explained s g then
+    (* what its run read that another conflict had met already: it rests
+       on that one *)
+    let mine x := match on with Some y => same_subject s g x y | None => false end in
+    let after := flat_map (fun x => if mine x then [] else
+                                    flat_map (fun e => match snd e with
+                                                       | Some y => if same_subject s g x y then [AfterConflict (what_of (fst e))] else []
+                                                       | None => [] end) (entries_around s g))
+                          (reads_named (from_of c)) in
+    edit_group s (attempt_of s g) (fun h => with_met_here h ((Conflict (what_of c) (from_of c ++ after), on) :: met_here h))
   else edit_group s (attempt_of s g) with_failed.
-(* What the explanation holds so far: what every conflict met, kept or
-   still in its work. A decision taken after any rests on them all. *)
-Definition met_so_far (s : state) : list met :=
-  map what_of (conflicts s) ++ flat_map (fun h => map (fun e => what_of (fst e)) (met_here h)) (groups s).
-Definition after_conflicts (s : state) : list source := map AfterConflict (met_so_far s).
+(* What [g]'s block has met so far: the conflicts kept on [g]'s chain,
+   which holds no other block's. A decision taken after any rests on them
+   all. *)
+Definition after_conflicts (s : state) g : list source := map (fun e => AfterConflict (what_of (fst e))) (entries_around s g).
 
 (* ------------------------------------------------------------ the tell *)
 
@@ -900,10 +914,13 @@ Definition taken_apart (a b : value) : option (list (value * value)) :=
   end.
 
 (* The parts of [x]'s imitation at [h], made in [g] and in every group
-   that made [x], so a part is outer wherever [x] is. *)
+   that made [x], so a part is outer wherever [x] is; but not outside the
+   innermost trial around [g], which writes nothing of its frame while
+   it is open: kept, it gives its frame what it made (`keep`). *)
 Definition make_parts (s : state) g (x : hole) (h : head) (n : nat) : state :=
   let parts := map (fun i => Part x h i) (seq 0 n) in
-  let makers := g :: map gid (filter (fun k => existsb (hole_eqb x) (made k)) (groups s)) in
+  let scope := hd [] (filter (fun y => match kind_at s y with Trial _ => true | _ => false end) (chain s g)) in
+  let makers := g :: map gid (filter (fun k => existsb (hole_eqb x) (made k) && within s (gid k) scope) (groups s)) in
   fold_left (fun s' k => fold_left (fun s'' p => made_in s'' k p) parts s') makers s.
 
 (* A hole a maker described, which a group on [g]'s line made, where an
@@ -1088,6 +1105,7 @@ Inductive runs_to (s : state) g (b : block) :
   prog -> list (value * value) -> list hole -> equation_end -> list (value * value) -> list hole -> Prop :=
   | run_accepts r told made : runs_to s g b (Ret (Ok r)) told made Accepts (rev told) (rev made)
   | run_rejects d told made : runs_to s g b (Ret (Refused d)) told made Rejects (rev told) (rev made)
+  | run_taken_back told made : runs_to s g b (Ret TakenBack) told made Rejects (rev told) (rev made)
   | run_head x k h m told made e t' m' :
       class_head s g x = Some (h, m) -> runs_to s g b (k (imitation x h m)) told made e t' m' ->
       runs_to s g b (HeadOf x k) told made e t' m'
@@ -1278,7 +1296,7 @@ Definition leave (s : state) g (b : block) (r : result) : state :=
                                 | inl s' => match told_in s' [] (fst e) (snd e) with Some s'' => inl s'' | None => inr (fst e, snd e) end
                                 | inr x => inr x
                                 end) given (inl s0) with
-  | inl s1 => with_verdicts s1 ((b, match r with Ok v => Ok (settle v) | Refused d => Refused d end) :: verdicts s1)
+  | inl s1 => with_verdicts s1 ((b, match r with Ok v => Ok (settle v) | _ => r end) :: verdicts s1)
   | inr (f, t) => clashed s g f (told_by t)
   end.
 
@@ -1287,7 +1305,7 @@ Definition leave (s : state) g (b : block) (r : result) : state :=
 (* A required answer agrees where the question's join takes the two as
    one. *)
 Definition agrees (q : question) (a : value) (r : result) : bool :=
-  match r with Ok w => match answer_join L q a w with Some _ => true | None => false end | Refused _ => false end.
+  match r with Ok w => match answer_join L q a w with Some _ => true | None => false end | _ => false end.
 
 Definition round_kept (h : group) : bool :=
   match kind_of_group h, main h with
@@ -1317,8 +1335,8 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       match r, about with
       | Ok _, _ => fold_left (fun s' e => equated s' (group_of t) (Teller (sources_of s t) about) None false (fst e) (snd e))
                              told (tell (replace s i []) (group_of t) (sources_of s t) a b)
-      | Refused _, Some x => with_fault (replace s i []) (OneHoleTwoUnknowns x)
-      | Refused _, None => met_conflict (replace s i []) (group_of t) (Conflict Unequal (sources_of s t)) (Some (OfValue a))
+      | _, Some x => with_fault (replace s i []) (OneHoleTwoUnknowns x)
+      | _, None => met_conflict (replace s i []) (group_of t) (Conflict Unequal (sources_of s t)) (Some (OfValue a))
       end
   | ActionOf _ :: _ => replace s i []
   | BlockOf b :: _ => leave (replace s i []) (group_of t) b r
@@ -1330,7 +1348,7 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
 Definition enter_rule (s : state) (i : nat) (t : task) (q : question) (k : result -> prog) : state :=
   match assoc question_eqb (asked t) q with
   | Some (Some a) => replace s i [goes_on t (k (Ok a))]
-  | Some None => replace s i [goes_on t (k (Refused taken_back))]
+  | Some None => replace s i [goes_on t (k TakenBack)]
   | None =>
       let at_ := 0 :: name t in
       let back := Back k (asked t) (name t) in
@@ -1556,7 +1574,7 @@ Definition stable_alone (s : state) g : bool := stable_in s g g.
 Definition throws (h : group) : bool :=
   match kind_of_group h, main h with
   | Round q x _, Some (Answered (Ok v)) => match answer_join L q x v with Some y => negb (value_eqb y x) | None => true end
-  | Round _ _ _, Some (Answered (Refused _)) => true
+  | Round _ _ _, Some (Answered (Refused _)) | Round _ _ _, Some (Answered TakenBack) => true
   | _, _ => false
   end.
 Definition deferring (s : state) (h : group) : bool :=
@@ -1600,7 +1618,7 @@ Definition opened_trial (s : state) g n (a : action) (body : task) (waiting : op
    body. *)
 Definition open_trial (s : state) (c : list nat) (a : action) : state :=
   let n := 5 :: c in
-  opened_trial s c n a (Task (perform L a) [MainOf n] [] n (0 :: n) (block_around s c) (Performing a) (kept_sources s (after_conflicts s))) None.
+  opened_trial s c n a (Task (perform L a) [MainOf n] [] n (0 :: n) (block_around s c) (Performing a) (kept_sources s (after_conflicts s c))) None.
 
 (* An attempt of a choice's run, at [i]: a trial in the attempt's group,
    which the attempt waits for. A candidate a choice tries is kept or
@@ -1641,7 +1659,7 @@ Definition own_step (s : state) g : option state :=
       | None =>
       (* a block's question that has answered, once nothing else of the
          block runs: the block leaves (`leave`) *)
-      if is_failed h then Some (ended s g (Refused taken_back)) else
+      if is_failed h then Some (ended s g TakenBack) else
       match kind_of_group h, least_at (fun t => match program t, stack t with
                                                  | Ret _, [BlockOf _] => same_path (group_of t) g
                                                  | _, _ => false end) (fun _ _ => false) (tasks s) with
@@ -1657,19 +1675,19 @@ Definition own_step (s : state) g : option state :=
           end
       | _, _ =>
       match main h, kind_of_group h with
-      | Some Failed, _ => Some (ended s g (Refused taken_back))
+      | Some Failed, _ => Some (ended s g TakenBack)
       (* a choice's run that found no answer fails the attempt around it *)
-      | Some (Answered (Refused d)), Trial a =>
-          if waited_for then Some (ended s g (Refused d))
-          else Some (met_conflict (ended s g (Refused d)) (up_of s g) (Conflict (Unanswered a) []) None)
-      | Some (Answered (Refused d)), _ => Some (ended s g (Refused d))
       | Some (Answered (Ok v)), Trial a => if holds_to_end L a && choices_left then None else Some (keep s g v)
+      | Some (Answered r), Trial a =>
+          if waited_for then Some (ended s g r)
+          else Some (met_conflict (ended s g r) (up_of s g) (Conflict (Unanswered a) []) None)
       | Some (Answered (Ok v)), Round q x start =>
           match answer_join L q x v with
           | Some y => Some (if value_eqb y x then keep s g v else again s g q y start)
-          | None => Some (ended s g (Refused taken_back))
+          | None => Some (ended s g TakenBack)
           end
       | Some (Answered (Ok v)), _ => if negb (busy || choices_left) then Some (keep s g v) else None
+      | Some (Answered r), _ => Some (ended s g r)
       | None, _ => None
       end
       end
@@ -1713,7 +1731,7 @@ Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
 Definition frozen_now (s : state) y (x : target) : option value :=
   match x with OnHole z => settled_value s y z | OnFact f => held_whole s y f end.
 Definition answered (s : state) y (x : target) (v : value) (t : task) : task :=
-  let after := after_conflicts s in
+  let after := after_conflicts s y in
   if negb (within s (group_of t) y) then t else
   match program t, x with
   | WholeValue f k, OnFact f' => if fact_eqb f f' then reading s t (k v) after else t
@@ -1764,7 +1782,7 @@ Definition refuse_stuck (s : state) (gs : list (list nat)) : state :=
   | Some first =>
       let at_least := filter (fun c => placed_eqb (opened_at_of s c) (opened_at_of s first)) gs in
       fold_left (fun s' c => let s'' := if explained s' c
-                                        then met_conflict s' c (Conflict (Stuck (waited s' c)) (after_conflicts s')) None
+                                        then met_conflict s' c (Conflict (Stuck (waited s' c)) (after_conflicts s' c)) None
                                         else s' in
                              drop s'' c) at_least s
   end.
@@ -1781,7 +1799,7 @@ Definition barrier_step (s : state) g : option state :=
           match least_at (fun t => within s (group_of t) g && reads_open s g t) run_before (tasks s) with
           | Some i => match nth_error (tasks s) i with
                       | Some t => match program t with
-                                  | SettledValue _ k => Some (replace s i [reading s t (k None) (after_conflicts s)])
+                                  | SettledValue _ k => Some (replace s i [reading s t (k None) (after_conflicts s (group_of t))])
                                   | _ => None end
                       | None => None
                       end
@@ -1965,13 +1983,32 @@ Definition group_decision (s : state) g : option state :=
 Definition decision_steps (s : state) : list state :=
   flat_map (fun h => match group_decision s (gid h) with Some s' => [s'] | None => [] end) (groups s).
 
+(* The one step the explanation takes: the task of the earliest name
+   that can step, else the decision of the earliest group that has one.
+   Past a conflict, which conflicts a run meets depends on whether a read
+   came before one or after it, so no explanation of a run that may take
+   any order is the same in every order; the explanation takes one, by
+   the engine's own names, which are positions in the run. Running takes
+   every order, and ends alike in each. *)
+Definition explaining_step (s : state) : list state :=
+  let moves := flat_map (fun e => match step_task s (fst e) (snd e) with Some r => [(name (snd e), r)] | None => [] end)
+                        (indexed (tasks s)) in
+  let decisions := flat_map (fun h => match group_decision s (gid h) with Some r => [(gid h, r)] | None => [] end) (groups s) in
+  match least (fun a b => earlier (fst a) (fst b)) moves, least (fun a b => earlier (fst a) (fst b)) decisions with
+  | Some (_, r), _ | None, Some (_, r) => [r]
+  | None, None => []
+  end.
+
 (* Every state the engine may step to. *)
 Definition steps (s : state) : list state :=
   match faulted s with
   | Some _ => []
   | None => match fault_now s with
             | Some f => [with_fault s f]
-            | None => map step_ends (propagation_steps s ++ decision_steps s)
+            | None => match mode_of s with
+                      | Running => map step_ends (propagation_steps s ++ decision_steps s)
+                      | Explaining => map step_ends (explaining_step s)
+                      end
             end
   end.
 
