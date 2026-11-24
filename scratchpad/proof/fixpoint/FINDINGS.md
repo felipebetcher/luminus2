@@ -259,3 +259,62 @@ An entry gives:
   (fixpoint/lemmas/Foundations.v). A user of `ends_grow` goes from an
   item of a state to its cover by `covered_refl`, so reflexivity is
   stated once.
+
+### `ends_covered` (fixpoint/Information.v): a round failed, the attempt around it not
+
+- Counterexample: `ends_covered_fails` (fixpoint/lemmas/FoundationsCounterexamples.v),
+  for every language that keeps its laws, through
+  `ends_covered_fails_where_a_round_failed`. The state at rest: Root, an
+  attempt in it, a round in the attempt whose layer holds `x = h(x)`; the
+  round has failed, the attempt has not. It is well formed, at rest and
+  free of faults. The information: the same groups, the round not failed.
+  The state covers every item of it (the round's by its failure), and
+  `step_ends` refutes the round's cycle and fails the attempt around it
+  (`met_conflict`), which the state at rest does not hold failed.
+- Cause: 1. `met_conflict` fails the attempt around a group, never a
+  round, so a run never holds a failed round inside an attempt that has
+  not failed; `well_formed` does not say so.
+- Fix proposed: a part of `well_formed`: no round has failed.
+- Two more gaps in the same statement, argued, not proved:
+  - The information is any state, explaining too; there `step_ends` adds
+    a conflict, which no running state at rest holds. Fix: the premise
+    `mode_of r = Running` (the operator's information runs, `state_of`).
+  - Cause new: `cycle_in` finds the first side of the store whose search
+    finds a cycle, and answers none where that side's class holds no
+    hole. A search cut short counts as a cycle, so a value deeper than
+    `tell_fuel` levels, told equal to another value with no hole, hides a
+    cycle the same view holds: told after `x = h(y)` and before `y = x`,
+    the view never fails; told after both, it fails. So a cover that holds
+    such a value can miss a cycle the information has, and whether a
+    group fails follows the order of the tells. Fix: `cycle_in` takes the
+    first cyclic side whose class holds a hole, and a search cut short in
+    a class with no hole refuses as well (a limit only refuses).
+
+### `closed_<verb>` (each verb's file): a task the run passed, by its step
+
+- Counterexample: none; a statement `closed` needs is missing.
+- Cause: new. `closed` takes a task of the information that a run held
+  and its end does not (`covered_by_run`, a point passed). The step of
+  that task on the information adds a task and items, which the end must
+  cover. They are what the task's own step added in the run, but only
+  where the task left the run by its own step. `run_covers` covers the
+  items a run's states held, not how a task left.
+- Fix proposed: a statement beside `run_covers`, say `left_by_its_step`:
+  a task a state of a run holds and its end does not stepped at some
+  state of the run, outside a group failed at the end. It holds where a
+  propagation step takes a task away only by stepping it: `keep` moves a
+  group's tasks only where a block's frame stands over another frame,
+  which no run reaches (the entry of `sound_ret` above), and a fault ends
+  the run. With it, the verbs whose step reads nothing of the state
+  (`MakeHole`, `MakeDecided`, `Require`) are closed from `run_covers`
+  and `ends_covered`; the reads also need the read on the information to
+  answer as it did in the run, which `rises` gives.
+
+### `grows_tell` (fixpoint/Tell.v): an older entry of a fact
+
+- Counterexample: `grows_tell_fails`
+  (fixpoint/lemmas/TellAndRetCounterexamples.v): the falling layer of
+  "`ends_grow`: an older entry of a fact", with a tell of an equation's
+  run, which changes no group. Every verb's `grows` fails the same way.
+- Cause: 1, as that entry.
+- Fix proposed: that entry's.
