@@ -354,12 +354,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             store.magnitude(&magnitude)
         };
-        let Some((from_bits, instance)) = self
-            .world
-            .rules
-            .as_ref()
-            .ok()
-            .and_then(|rules| rules.stated(Stating::FromBits, Some(bits_of)))
+        let Some((from_bits, instance)) = self.world.stated(Stating::FromBits, Some(bits_of))
         else {
             return Ok(None);
         };

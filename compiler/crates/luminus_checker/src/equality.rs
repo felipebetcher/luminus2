@@ -415,13 +415,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         } else {
             Stating::NaturalOf
         };
-        let Some((reads, instance)) = self
-            .world
-            .rules
-            .as_ref()
-            .ok()
-            .and_then(|rules| rules.stated(stating, Some(former)))
-        else {
+        let Some((reads, instance)) = self.world.stated(stating, Some(former)) else {
             return Ok(None);
         };
         let Some(Known::NumberOf { of: system, .. }) = self.known(reads) else {
@@ -456,13 +450,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let Some((view, instance)) = self
-            .world
-            .rules
-            .as_ref()
-            .ok()
-            .and_then(|rules| rules.stated(Stating::View, Some(former)))
-        else {
+        let Some((view, instance)) = self.world.stated(Stating::View, Some(former)) else {
             return Ok(None);
         };
         if !matches!(self.known(view), Some(Known::ViewOf { .. })) {
