@@ -76,11 +76,15 @@
    its group, is kept on the class or fact it met instead (`explained`):
    a read of that waits for ever, what is told of it after is taken in,
    and it rests on the conflicts met before it of what its run read.
-   Everything the explanation reads goes through the reader's chain, so
-   no block reads another's conflicts. Where the work's store is
-   discarded, a conflict is read through it (`resolved_here`); the roots
-   are the conflicts that rest on no other. The engine refuses with a
-   result of its own (`TakenBack`), which no rule makes.
+   Whether it rests on one is read from what it carried when met, so
+   nothing told after it makes it rest on another. Everything the
+   explanation reads goes through the reader's chain, so no block reads
+   another's conflicts. Where the work's store is discarded, a conflict
+   is read through it (`resolved_here`); the roots are the conflicts that
+   rest on no other. The engine refuses with a result of its own
+   (`TakenBack`); a block that answers it meets the conflict `GivenUp`,
+   so a refused block always leaves a conflict, whoever passed the
+   refusal on.
 
    Groups are named by the place their body starts in the run (`gid`), as
    Machine.v names them; that name is the engine's and no decision reads
@@ -146,9 +150,9 @@ Inductive shape :=
   | Waits.                                (* its head waits on a hole; the language's equation tells it *)
 
 (* What a run comes to: an answer, a rule's refusal, or the engine's
-   (`TakenBack`): its attempt failed or was stuck. A rule passes the
-   engine's on and never makes it; the language's own result type gives
-   it no constructor. *)
+   (`TakenBack`): its attempt failed or was stuck, or its question was
+   asked again inside itself with nothing assumed. A rule passes the
+   engine's on; a block that answers it meets `GivenUp`. *)
 Inductive result := Ok (v : value) | Refused (d : value) | TakenBack.
 
 (* ------------------------------------------------------------ the rule's verbs *)
@@ -248,7 +252,8 @@ Inductive met :=
   | Unmet (q : question) (a : value)       (* a required answer, answered otherwise *)
   | Cycle                                  (* a class that holds a value that reaches it *)
   | Stuck (waited : list target)           (* a group refused as stuck *)
-  | Unanswered (a : action).               (* a choice whose run found no answer *)
+  | Unanswered (a : action)                (* a choice whose run found no answer *)
+  | GivenUp.                               (* a block that answered the engine's refusal *)
 
 (* What a run read: a value, read through its class, or a fact. *)
 Inductive subject := OfValue (v : value) | OfFact (f : fact).
@@ -344,7 +349,7 @@ Definition trial_of (e : set_aside) := match e with Aside x _ => x end.
 
 Inductive fault :=
   | FedBack (f : target) (frozen_in : list nat)
-  | TwoHeads (x : hole) (h k : head)
+  | TwoHeads (x : hole) (h k : head * nat)
   | OneHoleTwoUnknowns (x : hole)
   | Twice (x : decided)
   | Unmeasured (v : value).
@@ -409,6 +414,9 @@ Definition as_set {A} (lt : A -> A -> bool) (l : list A) : list A := fold_right 
 (* The order of what the language names by a word and gives no order of
    its own: the word's, a function of what it names. *)
 Definition head_before (a b : head) := match a, b with Head x, Head y => Nat.ltb x y end.
+(* A head with its number of parts: by the head, then the number. *)
+Definition head_parts_before (a b : head * nat) :=
+  head_before (fst a) (fst b) || (negb (head_before (fst b) (fst a)) && Nat.ltb (snd a) (snd b)).
 Definition fact_before (a b : fact) := match a, b with Fact x, Fact y => Nat.ltb x y end.
 
 Section Engine.
@@ -526,7 +534,9 @@ Definition held_whole (s : state) g (f : fact) : option value :=
    What the Rust keeps. Per view, a union-find over the values told, each
    root with the class's canonical member (`canonical`): the least of its
    values with a head where it has one, else the least of its values;
-   and whether it holds a value that waits and no head. A merge is the
+   whether it holds a second head, a head at another number of parts
+   being another head; and whether it holds a value that waits and no
+   head. A merge is the
    union's cost and one comparison of the two members, so the member is
    kept in O(1) per merge, a comparison costing the prefix two values
    share. Each class also keeps the groups inside the view that hold
@@ -537,7 +547,8 @@ Definition held_whole (s : state) g (f : fact) : option value :=
    apart part by part, or one equation of the language's, run as a task.
    No consequence walks a class. A read of a hole's head is one find and
    the class's head; of its settled value, one find per part read
-   through. Which member is canonical no read sees: the Rust may keep any
+   through, with the roots of the classes it is inside on the way down,
+   where a class met again is not read through. Which member is canonical no read sees: the Rust may keep any
    value of the class's head, or the least. *)
 
 Definition store_at (s : state) g : list equality := flat_map (layer_equations s) (chain s g).
@@ -587,10 +598,14 @@ Definition is_cycle (w : met) : bool := match w with Cycle => true | _ => false 
    one of several values that reads no order of the state. *)
 Definition least_by {A} (lt : A -> A -> bool) (l : list A) : option A :=
   match l with [] => None | x :: rest => Some (fold_left (fun lo u => if lt u lo then u else lo) rest x) end.
-(* The heads values have, each once, with its number of parts. *)
+(* The heads values have, each with its number of parts, each such pair
+   once: a head at another number of parts is another head, so what the
+   list holds is a function of the values as a set, and no value of a
+   class is read for having been told first. *)
 Definition heads_in (vs : list value) : list (head * nat) :=
   fold_left (fun acc v => match shape_of L v with
-                          | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h) acc then acc else acc ++ [(h, length ps)]
+                          | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc
+                                             then acc else acc ++ [(h, length ps)]
                           | _ => acc end) vs [].
 Definition the_head (vs : list value) : option (head * nat) := match heads_in vs with [e] => Some e | _ => None end.
 Definition has_head (h : head) (v : value) : bool := match shape_of L v with HeadOver h' _ => head_eqb h h' | _ => false end.
@@ -626,22 +641,29 @@ Definition universe (s : state) (vs : list value) : list value := flat_map subte
 
 (* The value [v]'s class settles at in [g]: where it has a head, its
    canonical member with each part read through; else its least value;
-   else, where it holds no value, its least hole. *)
-Fixpoint settled_in (fuel : nat) (s : state) g (v : value) : value :=
+   else, where it holds no value, its least hole. [above] holds a value
+   of each class the walk is inside: a class met again there settles at
+   its canonical member, not read through. So the walk ends on the
+   classes it reads, each met once on a way down, and its answer is a
+   function of them alone. *)
+Fixpoint settled_in (fuel : nat) (s : state) g (above : list value) (v : value) : value :=
   let cl := class_of s g v in
   match fuel, canonical (values_in cl) with
   | S m, Some c =>
       match the_head (values_in cl), shape_of L c with
-      | Some (h, _), HeadOver _ ps => rebuild L h (map (settled_in m s g) ps)
+      | Some (h, _), HeadOver _ ps =>
+          if existsb (fun u => existsb (value_eqb u) cl) above then c
+          else rebuild L h (map (settled_in m s g (v :: above)) ps)
       | _, _ => c
       end
   | _, Some c => c
   | _, None => match least_by (value_before L) cl with Some u => u | None => v end
   end.
 (* [v] read through [g]'s classes: each hole in it, and [v] itself,
-   settled. *)
+   settled. Each class on a way down holds a value of the universe, and
+   no two of them are one, so the fuel is never what ends the walk. *)
 Definition value_settled (s : state) g (v : value) : value :=
-  settled_in (S (length (universe s [v]))) s g v.
+  settled_in (S (length (universe s [v]))) s g [] v.
 (* The value [x] is settled at in [g]; none where its class holds no
    value. *)
 Definition settled_value (s : state) g (x : hole) : option value :=
@@ -768,7 +790,11 @@ Definition resume (s : state) g (r : result) (at_ : option (list nat)) :=
    (`met_conflict`). Where the work's store is discarded, or at the end,
    each is read through that store: a name of a class or a fact, through
    to the places of everything told of it, each once. The entries of one
-   kind on one class or fact are one conflict.
+   kind on one class or fact are one conflict. Whether a conflict rests
+   on another is read from what it carried when it was met: what is read
+   through the store adds places alone, and the entries of one conflict
+   rest on another only where each of them does. So the first conflict
+   met rests on none, whatever is told after it.
 
    Cost: a walk of the names a conflict reaches, each class or fact once:
    at most the sources of the view. Only a block that fails pays it. *)
@@ -781,6 +807,9 @@ Definition subject_sources (s : state) g (x : subject) : list source :=
   | OfValue v => let c := class_of s g v in flat_map because (filter (fun e => existsb (value_eqb (one e)) c) (store_at s g))
   end.
 Definition read_none (l : list source) : list source := filter (fun x => match x with ReadOf _ => false | _ => true end) l.
+Definition places_in (l : list source) : list source := filter (fun x => match x with FromRun _ => true | _ => false end) l.
+Definition rests (l : list source) : bool := existsb (fun x => match x with AfterConflict _ => true | _ => false end) l.
+Definition after_none (l : list source) : list source := filter (fun x => match x with AfterConflict _ => false | _ => true end) l.
 (* Every source [g]'s view holds: what a walk of names can meet. *)
 Definition view_sources (s : state) g : list source :=
   flat_map because (store_at s g) ++ flat_map (fun h => flat_map (fun e => told_by (snd e)) (layer_facts s h)) (chain s g).
@@ -793,7 +822,7 @@ Fixpoint read_through (n : nat) (s : state) g (seen todo : list subject) (acc : 
   | 0, _ | _, [] => acc
   | S m, x :: rest =>
       if existsb (same_subject s g x) seen then read_through m s g seen rest acc else
-      let more := subject_sources s g x in read_through m s g (x :: seen) (rest ++ reads_named more) (read_none more ++ acc)
+      let more := subject_sources s g x in read_through m s g (x :: seen) (rest ++ reads_named more) (places_in more ++ acc)
   end.
 Definition read_sources (s : state) g (mine : option subject) (from : list source) : list source :=
   let start := match mine with Some x => [x] | None => [] end ++ reads_named from in
@@ -805,7 +834,10 @@ Definition merged_entries (s : state) h : list (conflict * option subject) :=
   let one_with e a := same_kind (what_of (fst a)) (what_of (fst e)) &&
                       match snd a, snd e with Some y, Some x => same_subject s h x y | _, _ => false end in
   fold_left (fun acc e => if existsb (one_with e) acc
-                          then map (fun a => if one_with e a then (Conflict (what_of (fst a)) (from_of (fst a) ++ from_of (fst e)), snd a) else a) acc
+                          then map (fun a => if one_with e a
+                                             then let both := from_of (fst a) ++ from_of (fst e) in
+                                                  (Conflict (what_of (fst a)) (if rests (from_of (fst a)) && rests (from_of (fst e)) then both else after_none both), snd a)
+                                             else a) acc
                           else acc ++ [e])
             (match find_group s h with Some k => met_here k | None => [] end) [].
 Definition resolved_here (s : state) h : list conflict :=
@@ -878,6 +910,16 @@ Definition met_conflict (s : state) g (c : conflict) (on : option subject) : sta
    which holds no other block's. A decision taken after any rests on them
    all. *)
 Definition after_conflicts (s : state) g : list source := map (fun e => AfterConflict (what_of (fst e))) (entries_around s g).
+(* A block [g] answers [r]. The engine's refusal, explained, is a conflict
+   of the block's own: whatever made the refusal (an attempt given up, a
+   question asked inside itself, a rule) and whoever passed it on, the
+   block leaves a conflict, from what its run read and resting on what it
+   met before. *)
+Definition given_up (s : state) g (from : list source) (r : result) : state :=
+  match r with
+  | TakenBack => if explained s g then met_conflict s g (Conflict GivenUp (from ++ after_conflicts s g)) None else s
+  | _ => s
+  end.
 
 (* ------------------------------------------------------------ the tell *)
 
@@ -946,9 +988,11 @@ Definition meeting (s : state) g (by_ : teller) (a b : value) : teller :=
   end.
 
 (* Whether the group [h] inside [g] holds more of the class [c] of [v] than
-   [g] does: equations of its own on it. *)
+   [g] does: a value [c] lacks, which equations of its own on it brought.
+   A class is a set, and its list may name a value once for each equation
+   that reaches it, so it is read by what it holds, never by its length. *)
 Definition holds_more (s : state) h (c : list value) (v : value) : bool :=
-  negb (Nat.eqb (length (values_in (class_of s h v))) (length (values_in c))).
+  existsb (fun u => negb (existsb (value_eqb u) c)) (values_in (class_of s h v)).
 
 (* The tell, in one step.
    [equate]: [a = b] told in [g]. Where the two are one in [g]'s view
@@ -1157,7 +1201,10 @@ Definition equation_law : Prop :=
 
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store
-   around holds no value for. *)
+   around holds no value for. An equation the store around holds
+   already, its two sides one there, is entailed: the store around only
+   grows, so what the script waits on follows what is told, not which
+   of the group and the store around told it first. *)
 Inductive script := Entailed | Pending (xs : list hole).
 Definition script_of (s : state) g : script :=
   match kind_at s g with
@@ -1165,7 +1212,8 @@ Definition script_of (s : state) g : script :=
   | _ =>
       let around := up_of s g in
       match filter (fun x => negb (made_inside s g (OnHole x)) && match class_values s around x with [] => true | _ => false end)
-                   (holes_of (flat_map (fun e => [one e; other e]) (layer_equations s g))) with
+                   (holes_of (flat_map (fun e => [one e; other e])
+                                       (filter (fun e => negb (same_class s around (one e) (other e))) (layer_equations s g)))) with
       | [] => Entailed
       | xs => Pending xs
       end
@@ -1339,7 +1387,7 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       | _, None => met_conflict (replace s i []) (group_of t) (Conflict Unequal (sources_of s t)) (Some (OfValue a))
       end
   | ActionOf _ :: _ => replace s i []
-  | BlockOf b :: _ => leave (replace s i []) (group_of t) b r
+  | BlockOf b :: _ => leave (given_up (replace s i []) (group_of t) (sources_of s t) r) (group_of t) b r
   end.
 
 (* [t] at [i] asks [q]: answered at once where [q] is open above it, else
@@ -1863,7 +1911,7 @@ Definition fault_now (s : state) : option fault :=
       match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))
                               || (hole_eqb (snd a) (snd b) && earlier (fst a) (fst b)))
                   (filter (fun e => Nat.ltb 1 (length (heads_of s (fst e) (snd e))) && negb (settling (fst e) (snd e))) readers) with
-      | Some (g, x) => match as_set head_before (map fst (heads_of s g x)) with h :: k :: _ => Some (TwoHeads x h k) | _ => None end
+      | Some (g, x) => match as_set head_parts_before (heads_of s g x) with h :: k :: _ => Some (TwoHeads x h k) | _ => None end
       | None => None
       end
   end.

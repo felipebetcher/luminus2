@@ -17,6 +17,11 @@
      to it (`keeps_layers`), fail a group where two decisions meet, and
      tell through the meeting (`meeting_grows`). A decision at Root that
      meets another faults, which `grows` leaves out.
+   - A fact told keeps what the state held, but its task: the value of a
+     fact is covered by its layer's own entry (`held_above_first`), which
+     a tell only raises (`rises_to`), and every other item keeps its cover
+     through edits that leave every layer but the facts as it was
+     (`views_kept`); a view that clashes fails its group.
    - A decision steps where its hole is made on its group's chain; on more
      information, where nothing on the less's chain has failed
      (`chain_unfailed`), the hole is made there too
@@ -687,5 +692,271 @@ Proof.
     apply existsb_exists in Hin as (z & Hz & Ez). apply existsb_exists. exists z.
     split; [exact (chains_nest_holds L SJ _ h z WJ HhJ Hz)|]. rewrite <- (hole_eqb_true _ _ E) in Ez.
     exact Ez.
+Qed.
+(* ------------------------------------------------------------ a fact told keeps what was held *)
+
+(* [s'] reads every view of [s] as [s] does, or more, but the facts. *)
+Definition views_kept (s s' : state) : Prop :=
+  length (groups s') = length (groups s) /\ tasks s' = tasks s /\
+  forall g, up_of s' g = up_of s g /\ layer_equations s' g = layer_equations s g /\
+            incl (made_of s g) (made_of s' g) /\ incl (posted_of s g) (posted_of s' g) /\
+            (failed_here s g = true -> failed_here s' g = true).
+
+Lemma chain_views s s' g : views_kept s s' -> chain s' g = chain s g.
+Proof. intros (Hn & _ & H); unfold chain; rewrite Hn; apply climb_kept; apply H. Qed.
+
+Lemma store_views s s' g : views_kept s s' -> store_at s' g = store_at s g.
+Proof.
+  intros K; unfold store_at; rewrite (chain_views _ _ _ K).
+  destruct K as (_ & _ & H). induction (chain s g) as [|x l IH]; cbn; [reflexivity|]. now rewrite (proj1 (proj2 (H x))), IH.
+Qed.
+
+Lemma same_class_views s s' g a b : views_kept s s' -> same_class s' g a b = same_class s g a b.
+Proof. intros K; unfold same_class, class_of; now rewrite (store_views _ _ _ K). Qed.
+
+Lemma decision_views s s' g x : views_kept s s' -> decision_of L s' g x = decision_of L s g x.
+Proof.
+  intros K; unfold decision_of; rewrite (chain_views _ _ _ K).
+  assert (Hq : forall h, layer_equations s' h = layer_equations s h) by (intros h; exact (proj1 (proj2 (proj2 (proj2 K) h)))).
+  cbv zeta. erewrite find_ext by (intros h; rewrite Hq; reflexivity).
+  destruct (find _ _) as [h|]; [|reflexivity]. now rewrite Hq.
+Qed.
+
+Lemma failed_views s s' g : views_kept s s' -> failed_at s g = true -> failed_at s' g = true.
+Proof.
+  intros K; unfold failed_at; rewrite (chain_views _ _ _ K).
+  destruct K as (_ & _ & H). induction (chain s g) as [|x l IH]; cbn; [discriminate|].
+  intros E; apply orb_true_iff in E as [E|E]; apply orb_true_iff; [left|right; now apply IH].
+  exact (proj2 (proj2 (proj2 (proj2 (H x)))) E).
+Qed.
+
+Lemma holds_task_views s s' t : views_kept s s' -> holds_task s t -> holds_task s' t.
+Proof.
+  intros K H. unfold holds_task in *. pose proof K as (_ & T & _). rewrite T.
+  destruct (joined_by t) as [[a b]|].
+  - destruct H as [H|(t' & a' & b' & Ht & J & Eg & E)]; [left; now rewrite (same_class_views s s' _ _ _ K)|right].
+    exists t', a', b'. repeat rewrite (same_class_views s s' _ _ _ K). auto.
+  - destruct H as [H|H]; [now left|right]. destruct (stack t) as [|[] ?]; try exact H.
+    unfold posted_above in *. rewrite (chain_views s s' _ K). apply existsb_exists in H as (y & Hy & E).
+    apply existsb_exists. exists y. split; [exact Hy|]. apply andb_prop in E as [E1 E2]. rewrite E1. cbn.
+    apply existsb_exists in E2 as (z & Hz & E2). apply existsb_exists. exists z. split; [|exact E2].
+    exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 K) y)))) z Hz).
+Qed.
+
+(* What is not a fact's value, a state that reads every view as [s] does,
+   but the facts, and holds every other item of [s] or failed it,
+   covers. *)
+Lemma covered_views s s' j : views_kept s s' ->
+  (forall i, In i (items_of s) -> (forall g f v, i <> IFact g f v) ->
+     In i (items_of s') \/ exists g, item_group i = Some g /\ failed_at s' g = true) ->
+  (forall g f v, j <> IFact g f v) -> covered L s j -> covered L s' j.
+Proof.
+  intros K Hi Nf C.
+  destruct C as [(g & Ig & Fg)|C]; [left; exists g; split; [exact Ig|]; now apply (failed_views s)|].
+  destruct j; cbn -[held decision_of same_class decided_side items_of made_around posted_around] in C;
+    try (destruct (Hi _ C ltac:(intros ? ? ? E; discriminate E)) as [Hi'|(g' & Ig & Fg)];
+         [right; exact Hi'|left; exists g'; split; [exact Ig|exact Fg]]);
+    try (exfalso; eapply Nf; reflexivity);
+    right; cbn -[held decision_of same_class decided_side items_of made_around posted_around].
+  - now apply (holds_task_views s).
+  - exact I.
+  - destruct (by_rule e); [destruct (decided_side L e) as [[x0 v0]|]|];
+      first [rewrite (decision_views s _ _ _ K); exact C | rewrite (same_class_views s _ _ _ _ K); exact C].
+  - unfold made_around in *. rewrite (chain_views s _ _ K). revert C. apply existsb_grows. intros y. apply K.
+  - destruct a; [|exact I]. unfold posted_around in *. rewrite (chain_views s _ _ K). revert C. apply existsb_grows.
+    intros y. apply K.
+Qed.
+
+Definition with_entry (f : fact) (v : told) (h : group) : group :=
+  with_facts h ((f, v) :: filter (fun e => negb (fact_eqb (fst e) f)) (facts h)).
+
+Lemma find_told s g f v hh x : find_group s g = Some hh ->
+  find_group (fact_tell_in s g f v) x = if same_path x g then Some (with_entry f v hh) else find_group s x.
+Proof. intros F. exact (find_group_edit s g (with_entry f v) hh x F (fun k => eq_refl)). Qed.
+
+Lemma told_views s g f v : views_kept s (fact_tell_in s g f v).
+Proof.
+  destruct (find_group s g) as [hh|] eqn:F.
+  2:{ unfold fact_tell_in, edit_group; rewrite F. repeat split; trivial; apply incl_refl. }
+  split; [unfold fact_tell_in, edit_group; rewrite F; cbn; apply length_map|].
+  split; [apply tasks_edit_group|]. intros x.
+  unfold up_of, layer_equations, made_of, posted_of, failed_here. rewrite (find_told s g f v hh x F).
+  destruct (same_path x g) eqn:S; [apply same_path_eq in S; subst x; rewrite F|]; repeat split; trivial; apply incl_refl.
+Qed.
+
+(* Every item but the values of facts, a fact told keeps. *)
+Lemma told_items s g f v i : names_apart s -> In i (items_of s) -> (forall g' f' w, i <> IFact g' f' w) ->
+  In i (items_of (fact_tell_in s g f v)).
+Proof.
+  intros D Hi Nf. destruct (find_group s g) as [hh|] eqn:F; [|unfold fact_tell_in, edit_group; now rewrite F].
+  pose proof (find_group_some s g hh F) as [Hhh Ga].
+  unfold fact_tell_in, edit_group. rewrite F. unfold items_of in Hi |- *. cbn.
+  apply in_app_or in Hi as [Hi|Hi]; apply in_or_app; [left|now right].
+  apply in_flat_map in Hi as (k & Hk & Hj). apply in_flat_map.
+  destruct (same_path (gid k) (gid hh)) eqn:S.
+  - apply same_path_eq in S. rewrite (names_apart_one s k hh D Hk Hhh S) in Hj.
+    exists (with_entry f v hh). split; [apply in_map_iff; exists hh; split; [cbn; now rewrite same_path_refl|exact Hhh]|].
+    unfold group_items in Hj |- *. cbn [with_entry with_facts gid up kind_of_group opened_at facts equations made posted main
+                                         ends frozen heads_read met_here kept_makers] in Hj |- *.
+    destruct Hj as [Hj|Hj]; [now left|right]. apply in_app_or in Hj as [Hj|Hj].
+    + exfalso. apply in_map_iff in Hj as ([f' w] & <- & _). eapply Nf. reflexivity.
+    + apply in_or_app. right. exact Hj.
+  - exists k. split; [|exact Hj]. apply in_map_iff. exists k. split; [|exact Hk]. cbn. now rewrite S.
+Qed.
+
+Lemma told_names_apart s g f v : names_apart s -> names_apart (fact_tell_in s g f v).
+Proof. apply names_apart_edit. reflexivity. Qed.
+
+Lemma fact_eqb_sym a b : fact_eqb a b = fact_eqb b a.
+Proof. destruct a, b; apply Nat.eqb_sym. Qed.
+
+(* Another fact reads the same entry once one is told. *)
+Lemma assoc_without {B} (l : list (fact * B)) f f' : fact_eqb f' f = false ->
+  assoc fact_eqb (filter (fun e => negb (fact_eqb (fst e) f)) l) f' = assoc fact_eqb l f'.
+Proof.
+  intros N. induction l as [|[k w] l IH]; [reflexivity|]. cbn.
+  destruct (fact_eqb k f) eqn:E; cbn.
+  - destruct (fact_eqb f' k) eqn:E'; [|exact IH]. exfalso.
+    destruct f', k, f; cbn in *. apply Nat.eqb_eq in E, E'. subst. rewrite Nat.eqb_refl in N. discriminate.
+  - destruct (fact_eqb f' k); [reflexivity|exact IH].
+Qed.
+
+Lemma explained_running s g : mode_of s = Running -> explained s g = false.
+Proof. intros M. unfold explained. now rewrite M. Qed.
+
+Section Entries.
+Hypothesis Hl : laws L.
+
+(* [r] fails what [s] failed, and holds every entry of [s] as high, or
+   fails its group. *)
+Definition rises_to (s r : state) : Prop :=
+  (forall g, failed_at s g = true -> failed_at r g = true) /\
+  forall g f w, assoc fact_eqb (layer_facts s g) f = Some w ->
+    failed_at r g = true \/ exists w', assoc fact_eqb (layer_facts r g) f = Some w' /\ le L f (holds w) (holds w').
+
+Lemma rises_to_trans s r q : rises_to s r -> rises_to r q -> rises_to s q.
+Proof.
+  intros (F1 & E1) (F2 & E2). split; [auto|]. intros g f w A.
+  destruct (E1 g f w A) as [Fg|(w' & A' & Le)]; [left; now apply F2|].
+  destruct (E2 g f w' A') as [Fg|(w'' & A'' & Le')]; [now left|right].
+  exists w''. split; [exact A''|]. exact (le_trans L Hl _ _ _ _ Le Le').
+Qed.
+
+Lemma rises_to_layers s r : layers_kept s r -> rises_to s r.
+Proof.
+  intros K. split; [intros g; apply failed_at_kept, K|]. intros g f w A. right. exists w.
+  destruct K as (_ & _ & H). rewrite (proj1 (proj2 (H g))). split; [exact A|apply le_refl, Hl].
+Qed.
+
+Lemma rises_to_refl s : rises_to s s.
+Proof. apply rises_to_layers. repeat split; trivial. Qed.
+
+Lemma rises_to_told s g f nv : (forall o, assoc fact_eqb (layer_facts s g) f = Some o -> le L f (holds o) (holds nv)) ->
+  rises_to s (fact_tell_in s g f nv).
+Proof.
+  intros Up. split; [intros x; apply failed_views, told_views|]. intros x f' w A. right.
+  destruct (find_group s g) as [hh|] eqn:F.
+  2:{ exists w. unfold fact_tell_in, edit_group. rewrite F. split; [exact A|apply le_refl, Hl]. }
+  unfold layer_facts in A |- *. rewrite (find_told s g f nv hh x F).
+  destruct (same_path x g) eqn:S; [|exists w; split; [exact A|apply le_refl, Hl]].
+  apply same_path_eq in S. subst x. rewrite F in A. cbn [with_entry with_facts facts assoc].
+  destruct (fact_eqb f' f) eqn:E.
+  - exists nv. split; [reflexivity|]. destruct f', f; cbn in E; apply Nat.eqb_eq in E; subst.
+    apply Up. unfold layer_facts. now rewrite F.
+  - exists w. rewrite (assoc_without _ _ _ E). split; [exact A|apply le_refl, Hl].
+Qed.
+
+Variables (s : state) (t : task).
+
+(* What a tell keeps on its way: the names apart, the mode, the tasks, the
+   entries raised, and what is covered but the values of facts. *)
+Definition on_way (r : state) : Prop :=
+  names_apart r /\ mode_of r = Running /\ rises_to s r /\ tasks r = tasks s /\
+  forall j, (forall u, j <> ITask u) -> (forall g f w, j <> IFact g f w) -> covered L s j -> covered L r j.
+
+Lemma on_way_conflict r g c on : on_way r -> on_way (met_conflict r g c on).
+Proof.
+  intros (D & M & R & T & C).
+  destruct (met_conflict_reads_groups r r g c on eq_refl eq_refl) as (_ & _ & (Tr & _ & _ & _ & _ & _ & Mr)).
+  split; [now apply met_conflict_names_apart|]. split; [congruence|]. split; [exact (rises_to_trans _ _ _ R (rises_to_layers _ _ (met_conflict_layers _ _ _ _)))|].
+  split; [congruence|]. intros j Nt Nf Cs. apply covered_met_conflict; [exact D|]. now apply C.
+Qed.
+
+Lemma on_way_clashed r g f from : on_way r -> on_way (clashed r g f from).
+Proof.
+  intros H. pose proof H as (_ & M & _). unfold clashed. rewrite (explained_running r g M). now apply on_way_conflict.
+Qed.
+
+Lemma on_way_told r g f nv : (forall o, assoc fact_eqb (layer_facts r g) f = Some o -> le L f (holds o) (holds nv)) ->
+  on_way r -> on_way (fact_tell_in r g f nv).
+Proof.
+  intros Up (D & M & R & T & C).
+  split; [now apply told_names_apart|]. split; [unfold fact_tell_in, edit_group; destruct (find_group r g); exact M|].
+  split; [exact (rises_to_trans _ _ _ R (rises_to_told r g f nv Up))|].
+  split; [rewrite <- T; apply (told_views r g f nv)|].
+  intros j Nt Nf Cs. apply (covered_views r); [apply told_views| |exact Nf|now apply C].
+  intros i Hi Ni. left. now apply told_items.
+Qed.
+
+Lemma on_way_told_in r g f v r' : on_way r -> told_in L r g f v = Some r' -> on_way r'.
+Proof.
+  intros H T. pose proof H as (_ & M & _). unfold told_in in T. rewrite (explained_running r g M) in T.
+  destruct (marked r g (OfFact f)); [injection T as <-; exact H|].
+  destruct (negb _); [discriminate|]. cbv zeta in T. injection T as <-.
+  apply fold_invariant; [intros q h Hq; destruct (_ && _); [now apply on_way_clashed|exact Hq]|].
+  destruct (assoc fact_eqb (layer_facts r g) f) as [o|] eqn:A.
+  - destruct (join L f (holds o) (holds v)) as [x|] eqn:J; [|exact H].
+    apply on_way_told; [|exact H]. intros o' A'. rewrite A in A'. injection A' as <-. cbn.
+    exact (proj1 (join_above L f _ _ _ Hl J)).
+  - apply on_way_told; [|exact H]. intros o' A'. rewrite A in A'. discriminate.
+Qed.
+End Entries.
+
+(* A fact told keeps what the state held, but its task: a value only
+   rises in its layer, and every other item keeps its cover. *)
+Lemma tell_fact_grows : ends_grow L -> covered_refl L -> wf_clash_free L -> grows L (fun p => exists f v k, p = TellFact f v k).
+Proof.
+  intros Hends Hrefl Hcf s i t s' Hl Hm Hwf Ht (f & v & k & Hp) Hs _ j Hj Hne.
+  pose proof (wf_names_apart L s Hwf) as D0.
+  (* a state the step leaves, before its end: the names apart, the
+     entries raised, every other task kept, and what is covered but the
+     values of facts *)
+  set (Done := fun q => names_apart q /\ rises_to s q /\ (forall u, In u (tasks s) -> u <> t -> In u (tasks q)) /\
+                        forall j', (forall u, j' <> ITask u) -> (forall g f w, j' <> IFact g f w) -> covered L s j' -> covered L q j').
+  assert (Key : forall q, Done q -> covered L (step_ends L q) j).
+  { intros q (D & R & T & C). apply Hends; [exact Hl|exact D|].
+    destruct j; try (apply C; [intros ? E; discriminate E|intros ? ? ? E; discriminate E|];
+                     apply (Hrefl s); [exact Hl|exact Hwf|now apply Hcf|exact Hj]).
+    - right. apply holds_task_in. apply T; [exact (task_item_back _ _ Hj)|intros ->; now apply Hne].
+    - destruct (fact_item s g f0 v0 Hj) as (h & Hh & <- & Hf).
+      assert (A : assoc fact_eqb (layer_facts s (gid h)) f0 = Some v0).
+      { unfold layer_facts. rewrite (find_group_named s h (wf_groups_apart L s Hwf) Hh). apply assoc_apart; [|exact Hf].
+        pose proof (wf_facts_apart L s Hwf) as Fa. unfold facts_apart in Fa. rewrite forallb_forall in Fa. exact (Fa h Hh). }
+      destruct (proj2 R _ _ _ A) as [Fg|(w' & A' & Le)]; [left; exists (gid h); now split|].
+      right. destruct (held_above_first L q (gid h) f0 w' Hl A') as (w & Hw & J).
+      exists w. split; [exact Hw|]. exact (le_trans L Hl _ _ _ _ Le J). }
+  assert (Rep : forall r, on_way s r -> Done (replace r i [goes_on t k])).
+  { intros r (D & M & R & T & C). split; [exact D|]. split.
+    - destruct R as (F & E). split; [intros g Fg; rewrite (failed_at_of_groups (replace r i [goes_on t k]) r _ eq_refl); now apply F|].
+      intros g f0 w A. rewrite (failed_at_of_groups (replace r i [goes_on t k]) r _ eq_refl). exact (E g f0 w A).
+    - split; [|intros j' Nt Nf Cs; apply covered_with_tasks; [exact Nt|now apply C]].
+      intros u Hu Ne. cbn. right. rewrite T. now apply (in_without _ i t). }
+  assert (Con : forall q g c on, mode_of q = Running -> Done q -> Done (met_conflict q g c on)).
+  { intros q g c on M (D & R & T & C).
+    destruct (met_conflict_reads_groups q q g c on eq_refl eq_refl) as (_ & _ & (Tq & _)).
+    split; [now apply met_conflict_names_apart|]. split; [exact (rises_to_trans Hl _ _ _ R (rises_to_layers Hl _ _ (met_conflict_layers _ _ _ _)))|].
+    split; [intros u Hu Ne; rewrite Tq; now apply T|]. intros j' Nt Nf Cs. apply covered_met_conflict; [exact D|]. now apply C. }
+  assert (W0 : on_way s s) by (split; [exact D0|split; [exact Hm|split; [exact (rises_to_refl Hl s)|split; [reflexivity|auto]]]]).
+  assert (M0 : mode_of (replace s i [goes_on t k]) = Running) by exact Hm.
+  unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  destruct (takes_tell L s (group_of t) f).
+  - destruct (told_in L s (group_of t) f (Told v (sources_of L s t))) as [s1|] eqn:T.
+    + apply some_inj in Hs. subst s'. apply Key, Rep. exact (on_way_told_in Hl s s _ _ _ _ W0 T).
+    + apply some_inj in Hs. subst s'. apply Key. unfold clashed. rewrite (explained_running _ _ M0).
+      apply Con; [exact M0|]. apply Rep, W0.
+  - destruct (negb _); [apply some_inj in Hs; subst s'; apply Key, Con; [exact M0|apply Rep, W0]|].
+    destruct (held L s (group_of t) f) as [w|]; [|discriminate].
+    destruct (join L f (holds w) v) as [u|]; [|apply some_inj in Hs; subst s'; apply Key, Con; [exact M0|apply Rep, W0]].
+    destruct (value_eqb u (holds w)); [|discriminate]. apply some_inj in Hs; subst s'. apply Key, Rep, W0.
 Qed.
 End Heads.

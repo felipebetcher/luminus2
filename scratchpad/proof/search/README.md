@@ -63,10 +63,23 @@ first step answers what the try comes to (`try_`). The programs:
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
   place;
-- EX1, EX2: refused runs whose explanation can end with no root
-  (`../fixpoint/findings/explains_every_refusal-explanation.md`): in EX1
-  two conflicts each rest on the other, and EX2's rule refuses with the
-  value of the engine's own refusal.
+- EX1 to EX6: refused runs, each explained with a root. In EX1, two
+  runs each read what the other then meets. EX2's rule refuses by
+  itself, and is no refusal of the engine's. EX3's rule writes the
+  engine's refusal, EX4's question asks itself, and EX5 answers what a
+  failed frame came to: each block meets `GivenUp`. EX6 tells a fact
+  that met a conflict again, after a read that rests on that conflict;
+- EX7, SC1: a frame tells an equation its block holds already, before or
+  after the block tells it, and is kept: a script reads only what the
+  store around does not entail;
+- C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
+  two decisions of one hole over parts, in the block and in an attempt;
+- HM1: a value `wrap(v)`, which no head takes apart and which the
+  language's equation computes to `v`, stands for conversion with
+  computation; a class's values in a frame are `wrap(List(List(Nat)))`,
+  named twice on the frame's line, and an attempt inside holds
+  `List(List(?r))` in the class, which a tell in the frame meets there
+  (`../fixpoint/FINDINGS.md`, cause 23).
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -130,14 +143,13 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, `waits_on_is_enough` and its premise `takes_tell_stays`,
-`frame_untouched`, and the premises of `reads_see_the_closure_given`
-(`../necessary/Closure.v`): in each view that has not failed, the class
-of each hole its equalities name, where the hole met no conflict, holds
-each head at one number of parts, and the walk down the parts of its
-values meets no value twice; on every state, running
-and explaining, `one_head_parts_one` of every group's view, on a class
-that met no conflict. With `PAIRS` set, it checks `alike_steps_alike` as
+step, with `beside_keeps_reads` on each step beside a barrier's decision,
+`waits_on_is_enough`, its premise `takes_tell_stays` and the two that
+prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
+`frame_untouched`; on every state, running
+and explaining, `one_head_parts_one` of every group's view that has not
+failed, on a class that met no conflict and whose values with a head
+have one head over one number of parts. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
 alike, each step of one against the steps of the other; it costs a
 comparison per pair, so run it on one program. It runs each named
@@ -145,7 +157,7 @@ program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
-counterpart for a group's own step. The explaining run as a
+counterpart for a group's own step, with `beside_keeps_reads`. The explaining run as a
 whole is not compared across orders: past a conflict, a read answers in
 one order and waits for ever in another, and only its roots are the same
 (`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
@@ -155,26 +167,25 @@ failure. The drawn programs run without these checks.
 
 ### What it finds
 
-Every named program, and every one of the 200 random ones, ends as
-expected and alike in every order, every state reaches one end and every
-state is well formed: 62,885 states, and 44,291 pairs of steps checked to
-meet again. Every statement of `../necessary/` holds on everything it
-runs on but four. `explains_every_refusal`: EX1 and EX2 break it.
-`roots_order_free`: EX1 and X11 break it. `barrier_stays`: X11 breaks it
-explaining, where a decision rests on another block's conflict
-(`../fixpoint/findings/barrier_stays-barrier.md`). `frame_untouched`: C1L breaks it, the
-frame's reader of `?a`, moved into the trial, reading `?a`'s head there,
-where `make_parts` makes the part in the frame group, which made `?a`
-(`../fixpoint/findings/frame_untouched-classes.md`). `one_head_parts_one`
-holds on every check; without the premise that the class met no
-conflict, D2L breaks it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). The one outside
-the set that does not hold, a group's own step coming undone beside
-another step (M6, M6b, M6c, 11: 18 of 2,222), ends alike. 600 more random programs
+Every named program but A7
+(`../fixpoint/findings/alike_steps_alike-order.md`) and SC1
+(`../fixpoint/findings/fixing-a-script-entailed-around.md`), and every one of
+the 200 random ones, ends as expected and alike in every order, every
+state reaches one end and every state is well formed: 65,145 states,
+and 46,288 pairs of steps checked to meet again. Every statement of
+`../necessary/` holds on everything it runs on. `one_head_parts_one`
+holds with its three premises: the view has not failed, the class met no
+conflict, and its values with a head have one head over one number of
+parts; without them, D2L and D2La break it explaining
+(`../fixpoint/findings/one_head_parts_one-classes.md`). The one
+outside the set that does not hold, a group's own step coming undone
+beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,396 running, 4
+of 127 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
-drawn programs and 600 more drawn (`SEED=11 DRAWS=600`): a table at the
+drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on A7,
+where `propagation_ends_alike` breaks: a table at the
 end of each run gives, per statement and per verb, how often it ran, how
 often its premises held, how often it held. `covered` reads a hole made
 and an action posted by the view, and `alike` compares views, not
