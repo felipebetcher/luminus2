@@ -793,6 +793,24 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "X12. block 0's try reads ?y settled, not proved; block 1 tells its fact 10 = 3 and leaves beside it: 2",
   [ (10, fixed (try_ (made 0 [] (fun y -> settled_or y (fun _ -> retn 1) (retn 2)))));
     (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))))], Answers 2;
+  (* Steps beside a barrier: of its block, which none should be, and of
+     another block. *)
+  "BS1. block 0's try holds a check waiting on ?a, which nothing tells, beside a frame whose trial reads ?z settled, not proved: refused as stuck; block 1 tells its fact 10 = 3, attempts, and leaves beside it",
+  [ (10, fixed (try_ (giving 1 [ 24 ] (fun hs -> or_99 (check 30 hs (retn 5))))));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (or_99 (retn 0)))));
+    (24, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (30, fixed (made 0 [] (fun z -> settled_or z (fun _ -> retn 1) (retn 2))))], Refuses;
+  "BS2. the same in block 0's group, with no try, and the trial's frame the block's group",
+  [ (10, fixed (giving 1 [ 24; 30 ] (fun _ -> retn 5)));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (or_99 (retn 0)))));
+    (24, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (30, fixed (made 0 [] (fun z -> settled_or z (fun _ -> retn 1) (retn 2))))], Refuses;
+  "BS3. a trial's run posts a check reading ?z's head and a choice of a later stage whose trial tells ?z = Bool, then reads ?z settled and tells ?a nothing: refused as stuck; block 1 leaves beside",
+  [ (10, fixed (try_ (giving 1 [ 30 ] (fun hs -> head (List.hd hs) ret))));
+    (11, fixed (try_ (tell_fact 10 (atom 3) (retn 0))));
+    (24, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (30, on (fun a _ _ -> made 0 [ a ] (fun z -> checks [ 24; 58 ] [ z ] (settled_or z (fun _ -> retn 1) (tell a nat (retn 2))))));
+    (58, on (fun z _ _ -> attempt (tell z bool (retn 0)) (fun _ -> retn 0) (fun _ -> retn 0)))], Refuses;
   ]
 
 (* ------------------------------------------------------------ random programs *)
@@ -1410,6 +1428,19 @@ let reads_kept s s2 g =
   && root && s2.mode_of = s.mode_of
   && List.for_all (fun (b, _) -> gone s2 b) s.verdicts
 
+(* Nothing of a barrier's block steps beside it
+   (`block_still_beside_barrier`, ../necessary/BarrierStays.v): a task
+   outside the barrier whose chain meets the barrier's below Root cannot
+   step, and a group neither inside the barrier nor around it, of its
+   block, has no decision. So every step beside a barrier's decision is
+   another block's. *)
+let block_still = tally "block_still_beside_barrier"
+let apart s x g = List.for_all (fun y -> y = [] || not (within s g y)) (chain s x)
+let block_still_at s g =
+  List.for_all (fun (i, t) -> within s t.group_of g || apart s t.group_of g || step_task language s i t = None)
+    (List.mapi (fun i t -> (i, t)) s.tasks)
+  && List.for_all (fun h -> within s h.gid g || within s g h.gid || apart s h.gid g || decision s h.gid = None) s.groups
+
 (* A group's decision against every other step of [s]: still ready, and
    the same inside the group. *)
 let decisions_stay settled_stays own_settled_stays decision_stays s next =
@@ -1418,6 +1449,9 @@ let decisions_stay settled_stays own_settled_stays decision_stays s next =
         | None -> ()
         | Some d ->
             let g = h.gid in
+            if own_step language s g = None then
+              note block_still (block_still_at s g) (fun () ->
+                  Printf.printf "  group %s, a barrier, beside a step of its own block in:\n" (ints g); show_state s);
             let mine = step_ends language d in
             let mine_print = fingerprint mine in
             List.iter (fun s2 ->
