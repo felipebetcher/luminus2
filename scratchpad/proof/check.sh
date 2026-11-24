@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds what a change reaches and stops at the first file that fails: a
-# file of the model (every .v at the root and under fixpoint/, found here,
+# file of the model (every .v at the root and under fixpoint/ and
+# necessary/, found here,
 # so a new file needs no entry) whose .vo is missing or older than its .v
 # or than the .vo of anything it imports, directly or not.
 # `rocq makefile` writes Makefile.proof, Makefile.proof.conf and
@@ -9,7 +10,7 @@ set -e
 cd "$(dirname "$0")"
 in_switch() { opam exec --switch=luminus-model -- "$@"; }
 
-files=$(ls ./*.v; find fixpoint -name '*.v' | sort)
+files=$(ls ./*.v; find fixpoint necessary -name '*.v' | sort)
 
 # A "/" then two spaces or more is what a "/\" at a line end leaves where a
 # script ate the "\" and the line break (README, "Building").
