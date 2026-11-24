@@ -1637,8 +1637,21 @@ let commuting s next =
 let explaining_settled_stays = tally "barrier_stays, explaining: still ready"
 let explaining_own_settled_stays = tally "a group's own step still ready, explaining"
 let explaining_decision_stays = tally "barrier_stays and own steps, explaining: the same decision"
+(* The lemmas `explains_every_refusal` and `explains_only_refusals` are
+   proved from (necessary/Explanation.v): what the explanation keeps, and
+   whether one of it rests on no other conflict. *)
+let rests l = List.exists (function AfterConflict _ -> true | _ -> false) l
+let kept_of s =
+  s.conflicts @ List.concat_map (fun h -> match find_group s h.gid with Some k -> List.map fst k.met_here | None -> []) s.groups
+let rooted s = List.exists (fun (Conflict (_, from)) -> not (rests from)) (kept_of s)
+let explaining_keeps_a_root = tally "explaining_keeps_a_root"
+let quiet_explanation_is_the_run = tally "quiet_explanation_is_the_run"
+let a_conflict_explained_is_a_refusal = tally "a_conflict_explained_is_a_refusal"
 let () = checks_explaining_hook := (fun s next ->
     commuting s next;
+    note explaining_keeps_a_root
+      (rooted s || (kept_of s = [] && not (List.exists (fun (_, r) -> r = TakenBack) s.verdicts)))
+      (fun () -> show_state s);
     if s.faulted = None then
       decisions_stay explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
 let roots_order_free = tally "roots_order_free"
@@ -1665,7 +1678,17 @@ let explain running_ends =
      | [] -> ());
     let refused = List.for_all (fun (v, _) -> v = "refused") running_ends
     and answers = List.for_all (fun (v, _) -> String.length v > 6 && String.sub v 0 6 = "answer") running_ends in
+    let blocks_of_end (v, classes) = v :: List.filter (fun c -> String.length c > 6 && String.sub c 0 6 = "block ") classes in
     List.iter (fun e ->
+        let (v, classes) = ending e in
+        if kept_of e = [] then
+          note quiet_explanation_is_the_run
+            (List.for_all (fun r -> blocks_of_end r = blocks_of_end (v, classes)) running_ends)
+            (fun () -> Printf.printf "  the explanation ends with %s\n" (String.concat ", " (blocks_of_end (v, classes))))
+        else
+          note a_conflict_explained_is_a_refusal
+            (List.for_all (fun (rv, rc) -> rv = "refused" || List.exists (fun c -> String.length c > 8 && String.sub c (String.length c - 8) 8 = " refused") rc) running_ends)
+            (fun () -> Printf.printf "  the explanation keeps a conflict; roots: %s\n" (roots_text e));
         if refused then note explains_every_refusal (roots language e <> []) (fun () -> show_state e);
         if answers then note explains_only_refusals (roots language e = []) (fun () ->
             Printf.printf "  the run answers; the explanation's roots: %s\n" (roots_text e)))
