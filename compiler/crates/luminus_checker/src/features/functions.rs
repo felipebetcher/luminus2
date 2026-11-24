@@ -11,7 +11,8 @@
 //! function is checked against a function type of its kind, binder for
 //! binder, and its body against the result. A default stands where its
 //! binder does not run (`language/syntax.md`, Defaults). A call gives each binder an
-//! argument of its type, read under the arguments before it, and has the
+//! argument of its type, read under the arguments before it, a type that
+//! takes the binder's mark (read again at each instance), and has the
 //! result's type at the arguments. What may not end is given to no
 //! erased binder, and stands in no function that is erased or tracked
 //! (`termination/`). A function closes its binders and counts its body
@@ -674,6 +675,12 @@ pub(crate) fn infer_application<'w, 'b>(
             argument_binder((here, reader), (closure, values), (read, mark))
                 .await
                 .map_err(|wrong| here.refuse(wrong))?;
+        // A mark is read again at each instance of the binder's type.
+        if let Some(mark) = mark {
+            let at = here.part(argument, asked.context, None);
+            let fit = Fit::Instance(mark);
+            require(world.fits(at, type_, asked.context, fit), &[], ()).await;
+        }
         // The checker computes the argument of a key at a call that is
         // compiled, and each argument of a call of a function it runs
         // (`constants.rs`).
