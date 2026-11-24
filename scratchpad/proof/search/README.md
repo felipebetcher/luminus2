@@ -62,7 +62,11 @@ first step answers what the try comes to (`try_`). The programs:
   neither;
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
-  place.
+  place;
+- EX1, EX2: refused runs whose explanation can end with no root
+  (`../fixpoint/findings/explains_every_refusal-explanation.md`): in EX1
+  two conflicts each rest on the other, and EX2's rule refuses with the
+  value of the engine's own refusal.
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -143,7 +147,9 @@ Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
 state is well formed: 62,711 states, and 44,190 pairs of steps checked to
 meet again. Every statement of `../necessary/` holds on everything it
-runs on; the one that does not, a group's own step coming undone beside
+runs on but `explains_every_refusal`, which EX1 and EX2 break, and
+`roots_order_free`, which EX1 breaks; the one outside the set that does
+not hold, a group's own step coming undone beside
 another step (M6, M6b, M6c, 11: 18 of 2,206), is no statement of the set,
 and those programs end alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.

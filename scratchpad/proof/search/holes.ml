@@ -711,6 +711,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> final_value 1 ret))));
     (60, fixed (tell_fact 0 (atom 2) (retn 0))); (61, fixed (tell_fact 0 (atom 2) (retn 0)));
     (62, fixed (at_least 0 (atom 2) (tell_fact 1 (atom 9) (retn 0))))], Answers 9;
+  "EX1. facts 5 and 6, told once, are told 1; an action at 60 reads 6 at least 1 and tells 5 = 2, one at 61 reads 5 at least 1 and tells 6 = 2: refused",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 6 (atom 1) (giving 0 [ 60; 61 ] (fun _ -> retn 0))))));
+    (60, fixed (at_least 6 (atom 1) (tell_fact 5 (atom 2) (retn 0))));
+    (61, fixed (at_least 5 (atom 1) (tell_fact 6 (atom 2) (retn 0))))], Refuses;
+  "EX2. block 0's rule refuses with the value 0, which is the engine's own refusal (taken_back), and meets no conflict: refused",
+  [ (10, fixed (try_ (refuse 0)))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
