@@ -36,9 +36,9 @@ Proof.
                     rewrite (chain_groups (state_of I) SI y eq_refl) in Hz; exact (chains_nest_holds L SI g y z WI Hy Hz)))
     as [(g' & E & Fy)|Hc].
   { injection E as <-. rewrite (unfailed I J t Hun y Hy) in Fy. discriminate. }
-  unfold decision_in in Hd. cbn [covered] in Hc. destruct (by_rule e); [|exfalso; now apply Hd].
-  destruct (decided_side L e) as [[X' v]|]; [|exfalso; now apply Hd].
-  destruct (hole_eqb X X') eqn:EX; [|exfalso; now apply Hd]. apply Covering.hole_eqb_true in EX. rewrite <- EX in Hc.
+  unfold decision_in in Hd. cbn [covered] in Hc. destruct (by_rule e); [|discriminate Hd].
+  destruct (decided_side L e) as [[X' v]|]; [|discriminate Hd].
+  destruct (hole_eqb X X') eqn:EX; [|discriminate Hd]. apply Covering.hole_eqb_true in EX. rewrite <- EX in Hc.
   rewrite <- (decision_of_with_tasks L (state_of J) [t]) in Hc. fold SJ in Hc.
   destruct (decision_layer L SJ y X v Hc) as (z & e' & Hz & He' & Hd').
   (* so a layer on the more's chain decides [X], and the more's view reads it *)
@@ -46,7 +46,7 @@ Proof.
   { pose proof (wf_tasks_in_groups L SJ WJ) as T. unfold tasks_in_groups in T. cbn in T. rewrite andb_true_r in T.
     apply existsb_exists in T as (h & Hh & Eh). apply same_path_true in Eh. unfold g. rewrite <- Eh. now apply in_map. }
   destruct (decision_somewhere L SJ g X z e' WJ Hg (failed_SJ I J t Hun) (conflicting_SJ L J t Hq g (OnHole X))
-              (chains_nest_holds L SJ g y z WJ HyJ Hz) He' Hd') as (w' & Hw').
+              (chains_nest_holds L SJ g y z WJ HyJ Hz) He' ltac:(rewrite Hd'; discriminate)) as (w' & Hw').
   rewrite Hw'. eexists; reflexivity.
 Qed.
 End Bound.

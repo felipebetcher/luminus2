@@ -1,10 +1,13 @@
-(* What the tell's meeting (`equate`, `meet`, `meet_one`) keeps: every
-   group as it was, but the equations added to its layer and the
-   equations posted in it; every task, with the equation tasks it adds;
-   and everything else. So every read `covered` makes of a state rises
-   through it (`covered_grown`): a view's facts, holes made, failures and
-   chains are the same, its classes and posts only grow, and a decision
-   stays where no equation added is one.
+(* What a step keeps that only grows the groups (`grown`): every group
+   as it was, but the equations added to its layer, the equations
+   posted in it, and an outcome where it had none or a failure; every
+   task, with the tasks it adds; and everything else. The tell's meeting
+   (`equate`, `meet`, `meet_one`) is one such step, a conflict met while
+   running another, a body's first answer a third. Every read `covered`
+   makes of a state rises through it (`covered_grown`): a view's facts,
+   holes made and chains are the same, its classes, posts and failures
+   only grow, what a group failed holds is covered by its failure, and
+   a decision stays where no equation added is one.
 
    Of the equations the meeting adds, only the first may be a decision,
    the one `equate` is asked to tell by rule: its meetings tell by none.
@@ -17,17 +20,22 @@
 From Stdlib Require Import List Bool PeanoNat Arith Lia Relations.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.Information fixpoint.lemmas.Foundations
   fixpoint.lemmas.Classes fixpoint.lemmas.General.
+From Proof Require fixpoint.lemmas.Covering.
 Import ListNotations.
 
 Section Grown.
 Variable L : language.
 
+(* [h']'s outcome is [h]'s, or [h] had none, or [h'] failed. *)
+Definition outcome_grown (h h' : group) : Prop :=
+  (main h' = main h /\ ends h' = ends h) \/ main h = None \/ is_failed h' = true.
+
 (* [h'] is [h] with equations added in front, each of which [ok] takes,
-   and more posted. *)
+   more posted, and its outcome grown. *)
 Definition group_grown (ok : equality -> Prop) (h h' : group) : Prop :=
   gid h' = gid h /\ up h' = up h /\ kind_of_group h' = kind_of_group h /\ opened_at h' = opened_at h /\
   facts h' = facts h /\ (exists new, equations h' = new ++ equations h /\ forall e, In e new -> ok e) /\
-  made h' = made h /\ incl (posted h) (posted h') /\ main h' = main h /\ ends h' = ends h /\
+  made h' = made h /\ incl (posted h) (posted h') /\ outcome_grown h h' /\
   frozen h' = frozen h /\ heads_read h' = heads_read h /\ met_here h' = met_here h /\ kept_makers h' = kept_makers h.
 
 Definition grown (ok : equality -> Prop) (s r : state) : Prop :=
@@ -38,17 +46,26 @@ Definition grown (ok : equality -> Prop) (s r : state) : Prop :=
 (* What the meetings add: no decision. *)
 Definition not_rule (e : equality) : Prop := by_rule e = false.
 
+Lemma outcome_grown_trans h1 h2 h3 : outcome_grown h1 h2 -> outcome_grown h2 h3 -> outcome_grown h1 h3.
+Proof.
+  unfold outcome_grown, is_failed. intros [[M1 E1]|[M1|F1]] [[M2 E2]|[M2|F2]];
+    try (right; left; congruence); try (right; right; assumption).
+  - left; split; congruence.
+  - right; right; now rewrite M2.
+  - rewrite M2 in F1; discriminate F1.
+Qed.
+
 Lemma group_grown_refl ok h : group_grown ok h h.
 Proof.
-  repeat split; try reflexivity; [|apply incl_refl].
+  repeat split; try reflexivity; [| apply incl_refl | left; split; reflexivity].
   exists []; split; [reflexivity|intros _ []].
 Qed.
 
 Lemma group_grown_trans ok h1 h2 h3 : group_grown ok h1 h2 -> group_grown ok h2 h3 -> group_grown ok h1 h3.
 Proof.
-  intros (A1 & B1 & C1 & D1 & E1 & (n1 & F1 & O1) & G1 & P1 & H1 & I1 & J1 & K1 & M1 & N1)
-         (A2 & B2 & C2 & D2 & E2 & (n2 & F2 & O2) & G2 & P2 & H2 & I2 & J2 & K2 & M2 & N2).
-  repeat split; try congruence; [|eapply incl_tran; eassumption].
+  intros (A1 & B1 & C1 & D1 & E1 & (n1 & F1 & O1) & G1 & P1 & H1 & J1 & K1 & M1 & N1)
+         (A2 & B2 & C2 & D2 & E2 & (n2 & F2 & O2) & G2 & P2 & H2 & J2 & K2 & M2 & N2).
+  repeat split; try congruence; [| eapply incl_tran; eassumption | eapply outcome_grown_trans; eassumption].
   exists (n2 ++ n1). split; [rewrite F2, F1, app_assoc; reflexivity|].
   intros e He; apply in_app_or in He as [He|He]; auto.
 Qed.
@@ -155,18 +172,24 @@ Proof.
   destruct (find_group s g), (find_group r g); try contradiction; [apply F|apply incl_refl].
 Qed.
 
-Lemma failed_here_grown x :
-  match find_group r x with Some h => is_failed h | None => false end =
-  match find_group s x with Some h => is_failed h | None => false end.
+Lemma outcome_failed h h' : outcome_grown h h' -> is_failed h = true -> is_failed h' = true.
 Proof.
-  pose proof (find_group_grown x) as F.
-  destruct (find_group s x), (find_group r x); try contradiction; [|reflexivity].
-  unfold is_failed. now rewrite (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 F))))))))).
+  unfold outcome_grown, is_failed. intros [[M _]|[M|F]] H; [now rewrite M|rewrite M in H; discriminate H|exact F].
 Qed.
 
-Lemma failed_at_grown g : failed_at r g = failed_at s g.
+Lemma failed_here_grown x :
+  match find_group s x with Some h => is_failed h | None => false end = true ->
+  match find_group r x with Some h => is_failed h | None => false end = true.
 Proof.
-  unfold failed_at. rewrite chain_grown. apply existsb_ext; intros x. apply failed_here_grown.
+  pose proof (find_group_grown x) as F.
+  destruct (find_group s x), (find_group r x); try contradiction; [|discriminate].
+  apply outcome_failed, F.
+Qed.
+
+Lemma failed_at_grown g : failed_at s g = true -> failed_at r g = true.
+Proof.
+  unfold failed_at. rewrite chain_grown. intros H. apply existsb_exists in H as (x & Hx & E).
+  apply existsb_exists. exists x. split; [exact Hx|]. now apply failed_here_grown.
 Qed.
 
 Lemma held_grown g f : held L r g f = held L s g f.
@@ -220,25 +243,58 @@ Qed.
 
 End Reads.
 
-Lemma group_items_grown ok h h' : group_grown ok h h' -> incl (group_items h) (group_items h').
+(* An item of a group grown is the grown group's, or the grown group
+   failed. *)
+Lemma group_items_grown ok h h' i : group_grown ok h h' -> In i (group_items h) ->
+  In i (group_items h') \/ (is_failed h' = true /\ item_group i = Some (gid h)).
 Proof.
-  intros (A & B & C & D & E & (n & F & _) & M & P & H & I & J & K & N & O).
-  unfold group_items. rewrite A, B, C, D, E, F, M, H, I, J, K, N, O.
-  intros i [Hi|Hi]; [now left|right]. repeat rewrite in_app_iff in Hi |- *.
-  destruct Hi as [Hi|[Hi|[Hi|[Hi|Hi]]]]; [tauto| |tauto| |tauto].
-  - right; left. rewrite map_app, in_app_iff; now right.
-  - do 3 right; left. apply in_map_iff in Hi as (a & <- & Ha). apply in_map, P, Ha.
+  intros (A & B & C & D & E & (n & F & _) & M & P & O & J & K & N & Q) Hi.
+  assert (Main : In i (match main h with Some o => [IMain (gid h) o (ends h)] | None => [] end) ->
+                 In i (match main h' with Some o => [IMain (gid h) o (ends h')] | None => [] end) \/
+                 (is_failed h' = true /\ item_group i = Some (gid h))).
+  { intros Hm. destruct O as [[Mm Me]|[Mm|Mf]].
+    - left. now rewrite Mm, Me.
+    - rewrite Mm in Hm. destruct Hm.
+    - right. split; [exact Mf|]. destruct (main h); [destruct Hm as [<-|[]]; reflexivity|destruct Hm]. }
+  unfold group_items in Hi |- *. rewrite A, B, C, D, E, F, M, J, K, N, Q.
+  destruct Hi as [Hi|Hi]; [left; now left|].
+  repeat rewrite in_app_iff in Hi.
+  destruct Hi as [Hi|[Hi|[Hi|[Hi|[Hi|Hi]]]]].
+  - left; right; repeat rewrite in_app_iff; tauto.
+  - left; right; repeat rewrite in_app_iff. right; left. rewrite map_app, in_app_iff; now right.
+  - left; right; repeat rewrite in_app_iff; tauto.
+  - left; right; repeat rewrite in_app_iff. do 3 right; left. apply in_map_iff in Hi as (a & <- & Ha). apply in_map, P, Ha.
+  - destruct (Main Hi) as [H|H]; [left; right; repeat rewrite in_app_iff; tauto|right; exact H].
+  - left; right; repeat rewrite in_app_iff; tauto.
 Qed.
 
-Lemma items_grown ok s r : grown ok s r -> incl (items_of s) (items_of r).
+Lemma Forall2_partner {A B} (R : A -> B -> Prop) l1 l2 x : Forall2 R l1 l2 -> In x l1 -> exists y, In y l2 /\ R x y.
 Proof.
-  intros (G & T & W & C & X & V & K & _). unfold items_of. rewrite W, C, X, V, K.
-  intros i Hi. apply in_app_or in Hi as [Hi|Hi]; apply in_or_app; [left|right].
-  - apply in_flat_map in Hi as (h & Hh & Hi). revert Hh Hi.
-    generalize G; generalize (groups s) (groups r); intros l1 l2 H.
-    induction H as [|x y l1 l2 Hxy _ IH]; intros Hh Hi; [destruct Hh|].
-    destruct Hh as [<-|Hh]; cbn [flat_map]; apply in_or_app; [left; exact (group_items_grown _ _ _ Hxy i Hi)|right; now apply IH].
-  - apply in_app_or in Hi as [Hi|Hi]; apply in_or_app; [left|now right].
+  intros H; induction H as [|a b l1 l2 Hab _ IH]; intros Hx; [destruct Hx|].
+  destruct Hx as [<-|Hx]; [now exists b; split; [left|]|].
+  destruct (IH Hx) as (y & Hy & R'). exists y; split; [now right|exact R'].
+Qed.
+
+(* A group failed, where no two share its name. *)
+Lemma failed_named s h : names_apart s -> In h (groups s) -> is_failed h = true -> failed_at s (gid h) = true.
+Proof.
+  intros D Hh F. unfold failed_at. apply existsb_exists. exists (gid h). split; [apply chain_has|].
+  rewrite (fixpoint.lemmas.Covering.find_group_named s h D Hh). exact F.
+Qed.
+
+(* An item of a state grown is the grown state's, or inside a group the
+   grown state failed. *)
+Lemma items_grown ok s r i : names_apart s -> grown ok s r -> In i (items_of s) ->
+  In i (items_of r) \/ exists g, item_group i = Some g /\ failed_at r g = true.
+Proof.
+  intros D (G & T & W & C & X & V & K & _) Hi. unfold items_of in Hi |- *. rewrite W, C, X, V, K.
+  apply in_app_or in Hi as [Hi|Hi].
+  - apply in_flat_map in Hi as (h & Hh & Hi). destruct (Forall2_partner _ _ _ h G Hh) as (h' & Hh' & Gh).
+    destruct (group_items_grown ok h h' i Gh Hi) as [Hi'|[F Ig]].
+    + left. apply in_or_app; left. apply in_flat_map. now exists h'.
+    + right. exists (gid h). split; [exact Ig|]. rewrite <- (proj1 Gh).
+      apply failed_named; [exact (names_apart_grown ok s r G D)|exact Hh'|exact F].
+  - left. apply in_or_app; right. apply in_app_or in Hi as [Hi|Hi]; apply in_or_app; [left|now right].
     apply in_map_iff in Hi as (u & <- & Hu). apply in_map, T, Hu.
 Qed.
 
@@ -255,16 +311,19 @@ Proof.
 Qed.
 
 (* Every read `covered` makes rises, where every decision stays. *)
-Lemma covered_grown ok s r j : grown ok s r ->
+Lemma covered_grown ok s r j : names_apart s -> grown ok s r ->
   (forall g x w, decision_of L s g x = Some w -> decision_of L r g x = Some w) ->
   covered L s j -> covered L r j.
 Proof.
-  intros Hg D [(g & Ig & F)|H]; pose proof Hg as (G & _).
-  - left. exists g. split; [exact Ig|]. now rewrite (failed_at_grown ok s r G).
-  - right. destruct j; try (now apply (items_grown ok s r Hg)); try exact H.
+  intros D Hg Dec [(g & Ig & F)|H]; pose proof Hg as (G & _).
+  - left. exists g. split; [exact Ig|]. now apply (failed_at_grown ok s r G).
+  - destruct j; cbn -[In held decision_of same_class decided_side items_of made_around posted_around] in H;
+      try (destruct (items_grown ok s r _ D Hg H) as [H'|(fg & Ifg & Ffg)]; [right; exact H'|left; exists fg; split; assumption]);
+      right; cbn -[In held decision_of same_class decided_side items_of made_around posted_around].
     + now apply (holds_task_grown ok s r).
+    + exact I.
     + destruct H as (w & Hw & J). exists w. now rewrite (held_grown ok s r G).
-    + destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|]; [now apply D|now apply (same_class_grown ok s r G)..].
+    + destruct (by_rule e); [destruct (decided_side L e) as [[x v]|]|]; [now apply Dec|now apply (same_class_grown ok s r G)..].
     + now rewrite (made_around_grown ok s r G).
     + destruct a; [now apply (posted_around_grown ok s r G)|exact I].
 Qed.
@@ -293,13 +352,13 @@ Qed.
 Lemma add_equation_grown ok s g e : names_apart s -> ok e -> grown ok s (add_equation s g e).
 Proof.
   intros D O. apply edit_grown; [exact D|]. intros h _.
-  repeat split; try reflexivity; [|apply incl_refl]. exists [e]. split; [reflexivity|]. intros e' [<-|[]]; exact O.
+  repeat split; try reflexivity; [|apply incl_refl|left; split; reflexivity]. exists [e]. split; [reflexivity|]. intros e' [<-|[]]; exact O.
 Qed.
 
 Lemma posting_grown ok s g a : names_apart s -> grown ok s (posting s g a).
 Proof.
   intros D. apply edit_grown; [exact D|]. intros h _.
-  repeat split; try reflexivity; [|apply incl_tl, incl_refl]. exists []. split; [reflexivity|intros _ []].
+  repeat split; try reflexivity; [|apply incl_tl, incl_refl|left; split; reflexivity]. exists []. split; [reflexivity|intros _ []].
 Qed.
 
 Lemma equation_task_grown ok s g by_ a b : names_apart s -> grown ok s (equation_task L s g by_ a b).
@@ -331,6 +390,23 @@ Proof.
   { match goal with |- grown _ _ (if ?c then _ else _) => destruct c end; [apply grown_refl|now apply IHm]. }
   eapply grown_trans; [exact H2|]. apply fold_grown; [|exact (names_apart_grown _ _ _ (proj1 H2) D1)].
   intros s' h D'. match goal with |- grown _ _ (if ?c then _ else _) => destruct c end; [now apply IHm|apply grown_refl].
+Qed.
+
+(* A conflict met while running fails the attempt it is in. *)
+Lemma met_conflict_grown ok s g c on : mode_of s = Running -> names_apart s -> grown ok s (met_conflict s g c on).
+Proof.
+  intros Hm D. unfold met_conflict, explained. rewrite Hm. apply edit_grown; [exact D|]. intros h _.
+  repeat split; try reflexivity; [| apply incl_refl | right; right; reflexivity]. exists []. split; [reflexivity|intros _ []].
+Qed.
+
+(* A group's body answers, where the group has no outcome yet. *)
+Lemma with_main_grown ok s g h r e : names_apart s -> find_group s g = Some h -> main h = None ->
+  grown ok s (set_group s (with_main h r e)).
+Proof.
+  intros D F M. replace (set_group s (with_main h r e)) with (edit_group s g (fun k => with_main k r e))
+    by (unfold edit_group; now rewrite F).
+  apply edit_grown; [exact D|]. intros k Fk. rewrite F in Fk. injection Fk as <-.
+  repeat split; try reflexivity; [| apply incl_refl | right; left; exact M]. exists []. split; [reflexivity|intros _ []].
 Qed.
 
 (* The equation told by rule, at the top. *)
