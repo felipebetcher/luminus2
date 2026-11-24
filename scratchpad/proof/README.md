@@ -191,7 +191,7 @@ how soundness, completeness and the frontier give the end.
 | `closed_<verb>`: a state at rest is closed under the step (`closed`) | each verb's file | `rises_<verb>`, `grows_<verb>`, the run (`path`); for `Tell`, `HeadOf`, `Decide` and an equation's `Ret`, `equation_law` and `one_head_parts_one` | the heart of it: hard for `Tell`, `HeadOf`, `Decide`, `Ret`; moderate for the rest |
 | `meeting_reads_groups`, `meeting_grows`, `meeting_joins` | Meeting.v | `names_apart`; for `meeting_joins`, a group of the state; for `meeting_reads_groups`, one mode (`meeting_reads_groups_given`) | **proved** (fixpoint/lemmas/Equate.v: the meeting only grows each group, and adds no decision but the one it tells); without their premises they are false (`meeting_grows_fails`, `meeting_joins_fails`, `meeting_reads_groups_fails`, fixpoint/lemmas/FoundationsCounterexamples.v) |
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | `steps_within` (fixpoint/lemmas/Reads.v): a step alike on the state and on its items, but the tasks it may drop | `rises_ret`, `sound_tell`, `sound_ret` **proved**; the other four open (C1) |
-| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), which `wf` now holds the means of: Root a group and its own parent | `rises_attempt` **proved**; the other fifteen open, in the set but the `closed_*` |
+| the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), **proved**, the second where nothing on the less's chain of the task's group has failed in the more (`chain_unfailed`, fixpoint/findings/rises_at_least-reads.md) | `rises_attempt` **proved**; the other fifteen open, in the set but the `closed_*` |
 | `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | `ends_read_groups` **proved**; `ends_grow` reads what is covered, open (A): `covered` now reads a hole made and an action posted by the view |
 | `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
@@ -288,7 +288,6 @@ their own, keeps its name.
 conflicts through the store), `read` (it names what it read), `decision_of`
 and `fault_now`. The proofs that followed the old steps were removed, not
 admitted; each track re-proves those of its row of `TRACKS.md`:
-- heads: `sound_attempt`, over `local_of_alike` (fixpoint/lemmas/Reads.v);
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on.
 Lemmas left with no user are kept for that work: `some_eq` and

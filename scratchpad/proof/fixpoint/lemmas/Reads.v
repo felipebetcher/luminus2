@@ -20,14 +20,19 @@
      covers, the state after covers (`covered_kept`), and the verb grows
      where the end of a step does (`grows_of_views`).
    - A read by `AtLeast`, `FinalValue` or `Bound` the less information
-     answers, the more answers: each layer of the less is covered in the
-     more, the more is clash-free so `held` is the join of its layers
-     (`fold_above`, `fold_below`), and a decision is covered by one that
-     names the same hole (`decided_names`). It rests on two facts of
-     chains (`chains_nest`, `chains_rise`), taken as hypotheses. *)
+     answers, the more answers, where nothing on the less's chain of the
+     task's group has failed in the more (`rises_given`,
+     `chain_unfailed`): that chain is then on the more's (`chains_rise`),
+     each layer of the less is covered in the more, the more is
+     clash-free so `held` is the join of its layers (`fold_above`,
+     `fold_below`), and a decision is covered by the same decision in its
+     layer's view, which the more's view of the task's group reads, the
+     decisions of one layer agreeing (`decision_somewhere`). Without the
+     premise the statement is false (`rises_at_least_fails`,
+     ReadsCounterexamples.v). *)
 From Stdlib Require Import List Bool PeanoNat.
 From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations.
-From Proof Require fixpoint.lemmas.Chains.
+From Proof Require fixpoint.lemmas.Chains fixpoint.lemmas.Covering.
 Import ListNotations.
 
 (* ------------------------------------------------------------ a task replaced *)
@@ -1196,35 +1201,110 @@ Proof.
   intros H. destruct (IH H) as (y & u & Hy & Hu). exists y, u; auto.
 Qed.
 
-(* A group failed on a chain inside [g]'s fails [g]. *)
-Lemma failed_inside s g x : (forall z, In z (chain s x) -> In z (chain s g)) -> failed_at s x = true -> failed_at s g = true.
-Proof.
-  unfold failed_at; intros Hsub H. apply existsb_exists in H as (z & Hz & E). apply existsb_exists. exists z; auto.
-Qed.
-
-(* What the proofs of the reads take of chains, in a well-formed state and
-   between two: a chain read from a group on [g]'s chain stays on [g]'s
-   chain; and [g]'s chain in the less information is on its chain in the
-   more. *)
+(* Of chains, in a well-formed state and between two: a chain read from a
+   group on [g]'s chain stays on [g]'s chain; and where nothing on the
+   less information's chain of a task's group has failed in the more,
+   that chain is on its chain in the more, each group on it being
+   covered, so held there under the same parent. *)
 Definition chains_nest : Prop :=
   forall s g x z, wf L s -> In x (chain s g) -> In z (chain s x) -> In z (chain s g).
+
+(* Nothing on the less information's chain of the task's group has failed
+   in the more. *)
+Definition chain_unfailed (I J : list item) (t : task) : Prop :=
+  forall x, In x (chain (state_of I) (group_of t)) -> failed_at (state_of J) x = false.
+
+(* What the more covers of the less, as `rises` asks it: what is not a
+   task and lies inside no group the more has failed. *)
+Definition covers_outside_failed (I J : list item) : Prop :=
+  forall j, In j I -> (forall u, j <> ITask u) ->
+    (forall g x, item_group j = Some g -> In x (chain (state_of I) g) -> failed_at (state_of J) x = false) ->
+    covered L (state_of J) j.
+
 Definition chains_rise : Prop :=
-  forall I J t, (forall j, In j I -> covered L (state_of J) j) -> failed_at (state_of J) (group_of t) = false ->
+  forall I J t, covers_outside_failed I J -> chain_unfailed I J t ->
     wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) ->
     forall x, In x (chain (with_tasks (state_of I) [t]) (group_of t)) -> In x (chain (with_tasks (state_of J) [t]) (group_of t)).
 
+(* `rises`, given that nothing on the less's chain of the task's group has
+   failed in the more (`chain_unfailed`). Without it a parent of the
+   task's group that the more has failed is not covered, nor what it
+   holds, and the more may hold the group under another parent. *)
+Definition rises_given (P : prog -> Prop) : Prop :=
+  forall I J t s', laws L -> P (program t) ->
+    (forall j, In j I -> (forall u, j <> ITask u) ->
+       (forall g x, item_group j = Some g -> In x (chain (state_of I) g) -> failed_at (state_of J) x = false) ->
+       covered L (state_of J) j) ->
+    failed_at (state_of J) (group_of t) = false -> chain_unfailed I J t ->
+    wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) -> quiet L (state_of J) -> EngineStatements.one_head_each L (state_of J) ->
+    step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
+    exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
+
+Theorem chains_nest_holds : chains_nest.
+Proof. intros s g x z W Hx Hz. exact (Chains.chain_suffix L s g x W (wf_rooted L s W) Hx z Hz). Qed.
+
+Lemma group_item_back s g u k a : In (IGroup g u k a) (items_of s) -> exists h, In h (groups s) /\ gid h = g /\ up h = u.
+Proof.
+  unfold items_of. intros H. apply in_app_or in H as [H|H].
+  - apply in_flat_map in H as (h & Hh & H). unfold group_items in H. destruct H as [E|H].
+    + injection E as E1 E2 _ _. eauto.
+    + exfalso. repeat (apply in_app_or in H as [H|H]); try (apply in_map_iff in H as (? & E & _); discriminate E).
+      destruct (main h); [destruct H as [E|[]]; discriminate E|destruct H].
+  - exfalso. repeat (apply in_app_or in H as [H|H]); apply in_map_iff in H as (? & E & _); discriminate E.
+Qed.
+
+(* Each group on the less's chain is covered, so held in the more under
+   the same parent: the chain climbs alike. *)
+Theorem chains_rise_holds : chains_rise.
+Proof.
+  intros I J t Hcov Hun WI WJ. set (SI := with_tasks (state_of I) [t]). set (SJ := with_tasks (state_of J) [t]).
+  set (g := group_of t). change (forall x, In x (chain SI g) -> In x (chain SJ g)).
+  pose proof (wf_rooted L SI WI) as RI. pose proof (wf_rooted L SJ WJ) as RJ.
+  assert (K : forall n y, In y (chain SI g) -> In y (chain SJ g) -> incl (climb n SI y) (chain SJ g)).
+  { induction n as [|n IH]; intros y HyI HyJ z Hz; [destruct Hz as [<-|[]]; exact HyJ|].
+    rewrite (Chains.climb_step SI) in Hz. destruct (Chains.stops SI y) eqn:Sy; [destruct Hz as [<-|[]]; exact HyJ|].
+    destruct Hz as [<-|Hz]; [exact HyJ|].
+    assert (HuI : In (up_of SI y) (chain SI g)) by exact (Chains.chain_parent L SI g y WI RI HyI Sy).
+    apply (IH (up_of SI y) HuI); [|exact Hz].
+    destruct (find_group SI y) as [h|] eqn:F.
+    - (* [y] is a group of the less: covered, so held in the more under its parent *)
+      assert (U : up_of SI y = up h) by (unfold up_of; now rewrite F).
+      change (find_group (state_of I) y = Some h) in F.
+      destruct (found_from_items I y h F) as (u & k & a & Hi & ->). cbn [up] in U.
+      assert (Fy : forall x, In x (chain (state_of I) y) -> failed_at (state_of J) x = false).
+      { intros x Hx. rewrite (chain_groups (state_of I) SI y eq_refl) in Hx. apply Hun.
+        rewrite (chain_groups (state_of I) SI (group_of t) eq_refl). exact (Chains.chain_suffix L SI g y WI RI HyI x Hx). }
+      destruct (Hcov _ Hi ltac:(discriminate) ltac:(intros g' x E; injection E as <-; exact (Fy x))) as [(g' & E & Fg)|Hin].
+      { injection E as <-. rewrite (Fy y (chain_has _ _)) in Fg. discriminate. }
+      destruct (group_item_back _ _ _ _ _ Hin) as (h' & Hh' & Gh' & Uh').
+      assert (F' : find_group SJ y = Some h').
+      { unfold find_group. destruct (find (fun x => same_path (gid x) y) (groups SJ)) as [x|] eqn:Fx.
+        - apply find_some in Fx as [Hx Ex]. apply same_path_eq in Ex. f_equal.
+          apply (names_apart_one SJ x h' (wf_names_apart L SJ WJ) Hx Hh'). congruence.
+        - exfalso. apply (find_none _ _ Fx h') in Hh'. rewrite Gh', same_path_refl in Hh'. discriminate. }
+      assert (UJ : up_of SJ y = up_of SI y) by (rewrite U; unfold up_of; rewrite F', Uh'; reflexivity).
+      rewrite <- UJ. apply (Chains.chain_parent L SJ g y WJ RJ HyJ). unfold Chains.stops in *. now rewrite UJ.
+    - (* else its parent is Root, on every chain *)
+      assert (U : up_of SI y = []) by (unfold up_of; now rewrite F). rewrite U.
+      exact (Chains.root_in_chain L SJ g WJ RJ). }
+  apply K; [apply chain_has|apply chain_has].
+Qed.
+
 Section Held.
 Hypothesis Hl : laws L.
-Hypothesis Hnest : chains_nest.
-Hypothesis Hrise : chains_rise.
 Variables (I J : list item) (t : task).
 Let SI := with_tasks (state_of I) [t].
 Let SJ := with_tasks (state_of J) [t].
-Hypothesis Hcov : forall j, In j I -> covered L (state_of J) j.
-Hypothesis Hf : failed_at (state_of J) (group_of t) = false.
+Hypothesis Hcov : covers_outside_failed I J.
+Hypothesis Hun : chain_unfailed I J t.
 Hypothesis WI : wf L SI.
 Hypothesis WJ : wf L SJ.
 Hypothesis Hq : quiet L (state_of J).
+
+Lemma unfailed x : In x (chain SI (group_of t)) -> failed_at (state_of J) x = false.
+Proof. intros Hx. apply Hun. now rewrite (chain_groups (state_of I) SI _ eq_refl). Qed.
+Lemma unfailed_SJ x : In x (chain SI (group_of t)) -> failed_at SJ x = false.
+Proof. intros Hx. rewrite (failed_at_of_groups SJ (state_of J) x eq_refl). now apply unfailed. Qed.
 
 Lemma groups_SJ : groups SJ = groups (state_of J). Proof. reflexivity. Qed.
 
@@ -1233,23 +1313,24 @@ Lemma groups_SJ : groups SJ = groups (state_of J). Proof. reflexivity. Qed.
 Lemma held_rises f w : held L SI (group_of t) f = Some w -> exists R, held L SJ (group_of t) f = Some R /\ le L f (holds w) (holds R).
 Proof.
   intros Hw. set (g := group_of t).
-  assert (HfJ : failed_at SJ g = false) by (rewrite (failed_at_of_groups _ _ _ groups_SJ); exact Hf).
+  assert (HfJ : failed_at SJ g = false) by (apply unfailed_SJ, chain_has).
   destruct (clash_free_groups _ _ (eq_sym groups_SJ) (proj2 Hq) g f HfJ) as (w0 & Hw0).
   assert (Hb : forall x v, In x (chain SJ g) -> layer_value SJ f x = Some v -> le L f (holds v) w0) by exact Hw0.
   (* each layer of the less is below a value the more holds on its chain *)
   assert (Hlayer : forall x a, In x (chain SI g) -> layer_value SI f x = Some a ->
             exists r, fold_held L SJ f (chain SJ x) = Some r /\ le L f (holds a) (holds r) /\ In x (chain SJ g)).
-  { intros x a Hx Ha. pose proof (Hrise I J t Hcov Hf WI WJ x Hx) as HxJ.
+  { intros x a Hx Ha. pose proof (chains_rise_holds I J t Hcov Hun WI WJ x Hx) as HxJ.
     pose proof (layer_from_items I [t] x f a Ha) as Hi.
-    destruct (Hcov _ Hi) as [(g' & E & Hg')|(r & Hr & Hle)].
-    - cbn in E; injection E as <-. exfalso.
-      rewrite <- (failed_at_of_groups _ _ _ groups_SJ) in Hg'.
-      rewrite (failed_inside SJ g x (fun z Hz => Hnest SJ g x z WJ HxJ Hz) Hg') in HfJ. discriminate.
+    destruct (Hcov _ Hi ltac:(discriminate)
+                ltac:(intros g' z E Hz; injection E as <-; apply unfailed;
+                      rewrite (chain_groups (state_of I) SI x eq_refl) in Hz; exact (chains_nest_holds SI g x z WI Hx Hz)))
+      as [(g' & E & Hg')|(r & Hr & Hle)].
+    - cbn in E; injection E as <-. exfalso. rewrite (unfailed x Hx) in Hg'. discriminate.
     - exists r. rewrite (held_groups _ SJ _ _ (eq_sym groups_SJ)) in Hr. split; [exact Hr|]. split; [exact Hle|exact HxJ]. }
   destruct (fold_some SI f (chain SI g) w Hw) as (x0 & a0 & Hx0 & Ha0).
   destruct (Hlayer x0 a0 Hx0 Ha0) as (r0 & Hr0 & _ & Hx0J).
   destruct (fold_some SJ f (chain SJ x0) r0 Hr0) as (y0 & b0 & Hy0 & Hb0).
-  assert (Hy0g : In y0 (chain SJ g)) by exact (Hnest SJ g x0 y0 WJ Hx0J Hy0).
+  assert (Hy0g : In y0 (chain SJ g)) by exact (chains_nest_holds SJ g x0 y0 WJ Hx0J Hy0).
   destruct (fold_above L Hl SJ f (chain SJ g) w0 Hb y0 b0 Hy0g Hb0) as (R & HR & _ & _).
   (* every layer of the more's chain is below R *)
   assert (HRb : forall y b, In y (chain SJ g) -> layer_value SJ f y = Some b -> le L f (holds b) (holds R)).
@@ -1260,7 +1341,7 @@ Proof.
   intros x a Hx Ha. destruct (Hlayer x a Hx Ha) as (r & Hr & Har & HxJ).
   apply (le_trans L Hl _ _ (holds r)); [exact Har|].
   apply (fold_below L Hl SJ f (chain SJ x)); [|exact Hr].
-  intros y b Hy Hyb. apply (HRb y b); [exact (Hnest SJ g x y WJ HxJ Hy)|exact Hyb].
+  intros y b Hy Hyb. apply (HRb y b); [exact (chains_nest_holds SJ g x y WJ HxJ Hy)|exact Hyb].
 Qed.
 
 Lemma picks_in {A} (p : item -> option A) l i a : In i l -> p i = Some a -> In a (picks p l).
@@ -1279,7 +1360,7 @@ Proof.
   unfold gone; intros H. apply existsb_exists in H as ([b' r] & He & E). apply existsb_exists. exists (b', r). split; [|exact E].
   change (verdicts SI) with (picks (fun i => match i with IVerdict b r => Some (b, r) | _ => None end) I) in He.
   apply in_picks in He as (i & Hi & Hp). destruct i; try discriminate. injection Hp as -> ->.
-  destruct (Hcov _ Hi) as [(g & E' & _)|Hin]; [discriminate|].
+  destruct (Hcov _ Hi ltac:(discriminate) ltac:(discriminate)) as [(g & E' & _)|Hin]; [discriminate|].
   exact (verdict_in_items _ _ _ Hin).
 Qed.
 
@@ -1295,7 +1376,7 @@ Lemma conflicting_SJ g x : conflicting_in L SJ g x = false.
 Proof. rewrite (conflicting_groups SJ (state_of J)) by reflexivity. apply (proj1 Hq). Qed.
 
 Lemma failed_SJ : failed_at SJ (group_of t) = false.
-Proof. rewrite (failed_at_of_groups SJ (state_of J)) by reflexivity. exact Hf. Qed.
+Proof. exact (unfailed_SJ _ (chain_has _ _)). Qed.
 End Held.
 
 Lemma value_eqb_eq a b : value_eqb a b = true -> a = b.
@@ -1314,29 +1395,55 @@ Proof.
   destruct (same_path x g) eqn:E; [|discriminate]. injection Hp as ->. apply same_path_true in E; now subst.
 Qed.
 
-Lemma is_side_names X Y e' : is_side L Y e' = Some (of_hole L X) -> is_side L X e' <> None.
+(* A decision a view reads is held by an equality of a layer on its
+   chain. *)
+Lemma decision_layer s g x w : decision_of L s g x = Some w ->
+  exists y e, In y (chain s g) /\ In e (layer_equations s y) /\ decision_in L x e <> None.
 Proof.
-  unfold is_side. destruct (value_eqb (one e') (of_hole L Y)) eqn:E1.
-  - intros H; injection H as H. destruct (value_eqb (one e') (of_hole L X)); [congruence|]. rewrite H, value_eqb_same; congruence.
-  - destruct (value_eqb (other e') (of_hole L Y)); [|discriminate]. intros H; injection H as H.
-    rewrite H, value_eqb_same. congruence.
+  unfold decision_of. cbv zeta.
+  match goal with |- context [find ?P (chain s g)] => destruct (find P (chain s g)) as [y|] eqn:F end; [|discriminate].
+  apply find_some in F as [Hy Ne]. intros _. exists y.
+  destruct (flat_map _ (layer_equations s y)) as [|v l] eqn:D; [discriminate Ne|].
+  assert (Hv : In v (flat_map (fun e => match decision_in L x e with Some w => [w] | None => [] end) (layer_equations s y)))
+    by (rewrite D; now left).
+  apply in_flat_map in Hv as (e & He & Hv). exists e. split; [exact Hy|]. split; [exact He|].
+  destruct (decision_in L x e); [discriminate|destruct Hv].
 Qed.
 
-(* A decision of [X] the less holds is covered by one of a side its
-   equality names, which names [X] too. *)
-Lemma decided_names X e w Y v e' : laws L -> is_side L X e = Some w -> decided_side L e = Some (Y, v) ->
-  is_side L Y e' = Some v -> is_side L X e' <> None.
+(* Where a layer on a group's chain decides [x], the group's view reads
+   a decision of [x]: the decisions of one layer agree, the group not
+   failed and [x]'s class not marked (`decisions_agree`). *)
+Lemma decision_somewhere s g x y e : wf L s -> In g (map gid (groups s)) -> failed_at s g = false ->
+  conflicting_in L s g (OnHole x) = false -> In y (chain s g) -> In e (layer_equations s y) -> decision_in L x e <> None ->
+  exists w, decision_of L s g x = Some w.
 Proof.
-  intros ((Hh & _ & Hv & _) & _) He Hd He'.
-  unfold is_side in He. unfold decided_side in Hd.
-  destruct (value_eqb (one e) (of_hole L X)) eqn:E1.
-  - apply value_eqb_eq in E1. rewrite E1, Hh in Hd. injection Hd as <- <-. rewrite He'. congruence.
-  - destruct (value_eqb (other e) (of_hole L X)) eqn:E2; [|discriminate]. apply value_eqb_eq in E2.
-    destruct (shape_of L (one e)) eqn:S1.
-    all: try (rewrite E2, Hh in Hd; injection Hd as <- <-; rewrite He'; congruence).
-    injection Hd as <- <-. rewrite E2 in He'. now apply (is_side_names X x e').
+  intros W Hg Fg Cg Hy He Hd.
+  assert (Pair : forall h e1 w1, In h (chain s g) -> In e1 (layer_equations s h) -> decision_in L x e1 = Some w1 ->
+            In (x, w1) (flat_map (fun e => if by_rule e then match decided_side L e with Some d => [d] | None => [] end else [])
+                                 (store_at s g))).
+  { intros h e1 w1 Hh He1 D1. apply in_flat_map. exists e1. split; [unfold store_at; apply in_flat_map; eauto|].
+    unfold decision_in in D1. destruct (by_rule e1); [|discriminate].
+    destruct (decided_side L e1) as [[x' v]|]; [|discriminate].
+    destruct (hole_eqb x x') eqn:E; [|discriminate]. apply Covering.hole_eqb_true in E. injection D1 as <-. subst. now left. }
+  pose proof (wf_decisions_agree L s W) as A. unfold decisions_agree in A. rewrite forallb_forall in A.
+  apply in_map_iff in Hg as (hg & Gg & Hhg). specialize (A hg Hhg). rewrite Gg, Fg in A. cbv zeta in A. cbn [orb] in A.
+  unfold decision_of. cbv zeta.
+  match goal with |- context [find ?P (chain s g)] => destruct (find P (chain s g)) as [h|] eqn:F end.
+  - apply find_some in F as [Hh Ne]. cbn beta iota.
+    destruct (flat_map _ (layer_equations s h)) as [|w1 rest] eqn:D; [discriminate Ne|]. exists w1.
+    assert (Hin : forall w, In w (w1 :: rest) -> exists e1, In e1 (layer_equations s h) /\ decision_in L x e1 = Some w).
+    { intros w Hw. rewrite <- D in Hw. apply in_flat_map in Hw as (e1 & He1 & Hw). exists e1. split; [exact He1|].
+      destruct (decision_in L x e1); [destruct Hw as [<-|[]]; reflexivity|destruct Hw]. }
+    replace (forallb (value_eqb w1) rest) with true; [reflexivity|]. symmetry. apply forallb_forall. intros w2 Hw2.
+    destruct (Hin w1 (or_introl eq_refl)) as (e1 & He1 & D1). destruct (Hin w2 (or_intror Hw2)) as (e2 & He2 & D2).
+    rewrite forallb_forall in A. specialize (A _ (Pair h e1 w1 Hh He1 D1)). rewrite forallb_forall in A.
+    specialize (A _ (Pair h e2 w2 Hh He2 D2)). cbn [fst snd] in A. rewrite Covering.hole_eqb_refl, Cg in A.
+    cbn in A. now rewrite orb_false_r in A.
+  - exfalso. apply (find_none _ _ F y) in Hy. cbv beta in Hy.
+    destruct (decision_in L x e) as [v|] eqn:E; [|now apply Hd].
+    assert (Hv : In v (flat_map (fun e => match decision_in L x e with Some w => [w] | None => [] end) (layer_equations s y)))
+      by (apply in_flat_map; exists e; rewrite E; split; [exact He|now left]).
+    destruct (flat_map _ (layer_equations s y)); [destruct Hv|discriminate Hy].
 Qed.
-
-
 
 End Rises.

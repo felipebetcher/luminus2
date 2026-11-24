@@ -1105,6 +1105,10 @@ let check_runs (nodes : (Digest.t, node) Hashtbl.t) (kids : (Digest.t, Digest.t 
               record_verb "rises" t (fun () -> v)
                 (fun () -> task_shown t (); shown "the less" sa (); shown "the more" s ()))
             (measured "rises" (fun () -> rises_checks language same (info_of a sa) (items_of s)));
+          List.iter (fun (t, v) ->
+              record_verb "chain_unfailed" t (fun () -> v)
+                (fun () -> task_shown t (); shown "the less" sa (); shown "the more" s ()))
+            (measured "chain_unfailed" (fun () -> chain_unfailed_checks language same (info_of a sa) (items_of s)));
           match (node a).parent with
           | Some p -> let sp = (node p).st in
               record "covered_transitive" (fun () -> covered_transitive_check language same wf sa s (items_of sp))

@@ -104,7 +104,7 @@ the run's `s0`. What each reads:
 | `ends_read_groups` (proved) | the step that first reached each state, against the state of its groups and conflicts alone | the other steps |
 | `meeting_grows`, `meeting_joins`, `meeting_reads_groups` (proved) | every state, the meeting each Tell or Decide task names, in the task's group, from no source and no kept group, at the depth `equated` gives | other depths, tellers and kept groups; meetings no task names |
 | `start_kept` | every state, from its `s0` | |
-| `rises`, per verb | each task of a state's parent, on the parent's items and on the state's; a state at rest also on its `s0`'s | other pairs of one run |
+| `rises`, per verb, and `chain_unfailed`, the premise the reads' `rises` take (`../fixpoint/lemmas/Reads.v`) | each task of a state's parent, on the parent's items and on the state's; a state at rest also on its `s0`'s | other pairs of one run |
 | `covered_transitive` | the same pairs, of the items of the first's parent | other pairs and items |
 | `run_covers`, `left_by_its_step` | every state at rest, its whole run | |
 | `completeness`, `names_are_points` | every state at rest, of the items of every state whose run starts at its `s0` | what is derivable and no state of the search holds |
