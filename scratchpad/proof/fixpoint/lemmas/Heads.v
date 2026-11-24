@@ -535,6 +535,40 @@ Proof.
   intros H. unfold make_parts. apply fold_invariant; [|exact H]. intros r' z H'.
   apply fold_invariant; [|exact H']. intros r'' p H''. now apply made_in_kept_apart.
 Qed.
+
+(* A read by head writes the read, the parts of its imitation, and the
+   imitation's tell: each keeps the names apart and what is covered. *)
+Lemma read_head_kept_apart j r g from x hd n : laws L -> kept_apart j r -> kept_apart j (read_head L r g from x hd n).
+Proof.
+  intros Hl C0. unfold read_head.
+  assert (C1 : kept_apart j (edit_group r g (fun k => with_heads_read k (x :: heads_read k)))).
+  { apply edit_kept_apart; [|exact C0]. intros h.
+    repeat split; try reflexivity; try apply incl_refl; [intros F; exact F|].
+    intros i' Hi; left. unfold group_items in *; cbn in *. destruct Hi as [Hi|Hi]; [now left|right].
+    rewrite !in_app_iff in *. cbn in *. rewrite ?in_app_iff in *. tauto. }
+  destruct (same_class r g (of_hole L x) (imitation L x hd n)); [exact C1|].
+  pose proof (make_parts_kept_apart j _ g x hd n C1) as (D2 & C2).
+  unfold tell. split; [now apply equated_names_apart|].
+  apply meeting_grows_holds; [exact Hl|exact D2|intros E; discriminate E|exact C2].
+Qed.
+
+(* A read by head keeps what the state held, but its task: outside an
+   equation's run it writes the read (`read_head`); inside one it keeps
+   the read in the run's frame, and the step replaces the task alone. *)
+Lemma head_of_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists x k, p = HeadOf x k).
+Proof.
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
+  unfold step_task in Hs. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  destruct (read L s t) as [[p from]|]; [|discriminate].
+  destruct (class_head L s (group_of t) x) as [[hd n]|]; [|discriminate].
+  assert (Rep : forall u, kept_apart j (replace s i [u])).
+  { intros u. split; [exact (wf_names_apart L s Hwf)|]. destruct j;
+      try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
+    right. apply holds_task_in, task_item_back. now apply (items_replace s i t). }
+  assert (Ends : forall r, kept_apart j r -> covered L (step_ends L r) j) by (intros r (D & C); now apply Hends).
+  destruct (stack t) as [|fr rest]; [|destruct fr]; apply some_inj in Hs; subst s'; apply Ends;
+    first [apply Rep | apply read_head_kept_apart; [exact Hl|apply Rep]].
+Qed.
 (* ------------------------------------------------------------ a decision rises *)
 
 (* A hole the less information makes on the chain of the task's group,
