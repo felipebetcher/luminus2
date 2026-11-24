@@ -64,6 +64,9 @@ pub enum Fault {
     /// A hole its maker decides, told in the space named by another than
     /// its rule (Machine.v `Twice`).
     Twice { hole: Cell, seen_in: Place },
+    /// A read of what a hole is bound to by its rule, where its maker does
+    /// not decide it: its binding is whichever value was told first.
+    NotDecided { hole: Cell, read_in: Place },
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {

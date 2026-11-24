@@ -481,6 +481,17 @@ pub fn decide<V: Value>(acting: Acting, hole: Cell, value: V) -> Once<()> {
     once(Verb::Decide(acting, hole, value.id()), |_| ())
 }
 
+/// What `hole`, which its maker decides (`Equation::decided`), is bound
+/// to by its rule, once it is (`decide`): its own binding, the same in
+/// every order, where its class may hold values other rules told, so its
+/// lead (`lead`) follows the order. A hole its maker does not decide has
+/// no such binding, and its read is the fault of the rules.
+pub fn bound<V: Value>(hole: crate::Hole) -> Once<V> {
+    once(Verb::Ask(Asking::Bound(hole)), |reply| {
+        V::of(answer(reply).expect("a binding is no refusal"))
+    })
+}
+
 /// How many variables the rule sees.
 pub fn depth() -> Once<u32> {
     once(Verb::Ask(Asking::Depth), |reply| {

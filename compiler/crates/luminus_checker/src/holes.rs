@@ -106,10 +106,10 @@ impl RuleValue for Solved {
 /// a lead is read by the checker's reader alone, at its weak head
 /// (`Reader::hole_opened`), and gives the rules no form to write a term
 /// from or to branch on. A term's form comes from the solution the hole is
-/// settled at (`luminus_rules::settled_value`), or from what a rule fills
-/// itself. Two readers outside take its form, each by its name, for what
-/// it is: `decided`, a hole whose class holds the one value its rule
-/// tells, and `told_first`, the unifier's copy.
+/// settled at (`luminus_rules::settled_value`), from the binding of a hole
+/// its rule decides (`luminus_rules::bound`), or from what a rule fills
+/// itself. One reader outside takes its form, by its name:
+/// `told_first`, the unifier's copy.
 #[derive(Clone, Copy, Debug)]
 pub struct Lead(Solved);
 
@@ -136,14 +136,6 @@ impl luminus_rules::Leads for Lead {}
 impl Lead {
     /// The solution, as the checker's own readers of a lead read it.
     pub(crate) fn solution(self, world: &World<'_>) -> Solution {
-        world.solution(self.0)
-    }
-
-    /// The solution of a hole that its maker's rule alone tells: the
-    /// class holds that one value, so the lead is the value it is settled
-    /// at, in every order. Only a hole the elaborator says its rule
-    /// decides is read so (`luminus_elaboration`, `holes.rs`).
-    pub fn decided(self, world: &World<'_>) -> Solution {
         world.solution(self.0)
     }
 

@@ -209,6 +209,11 @@ pub enum Asking {
     /// that asked is replied `Read(None)` and goes on. It acts: each run
     /// taken up is posted, as an action is.
     EveryValue(Acting, crate::Hole),
+    /// What a hole its maker decides is bound to by its rule (Machine.v
+    /// `Decides`), once it is: the value its rule decided, the same in
+    /// every order, where its class may hold others. A read of a hole its
+    /// maker does not decide is the fault of the rules.
+    Bound(crate::Hole),
 }
 
 /// What a rule hands the engine: the five verbs of the design, with an
