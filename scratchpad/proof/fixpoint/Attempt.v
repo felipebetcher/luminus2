@@ -15,7 +15,7 @@ Proof.
   intros I J t s' _ (body & k & Hp) _ Hf _ _ _ _ Hs.
   destruct (attempt_step L _ 0 t body k s' Hp Hs) as (_ & Hc & _).
   exists (attempted L (with_tasks (state_of J) (t :: nil)) 0 t body k).
-  unfold step_task. rewrite (failed_at_groups _ (state_of J)) by reflexivity. now rewrite Hf, Hp, Hc.
+  unfold step_task. rewrite (step_not_waiting L _ _ _ _ Hs), (failed_at_groups _ (state_of J)) by reflexivity. now rewrite Hf, Hp, Hc.
 Qed.
 Theorem sound_attempt_holds : sound_attempt.
 Proof. apply local_of_alike, attempt_alike. Qed.
