@@ -210,7 +210,14 @@ on 2,688 checks.
   (`blocks_give_their_try`): a block that catches its try's refusal
   answers in the run while the explanation keeps the try's conflict. A
   failure changes which conflicts the explanation keeps (`explained`).
-  It holds on 107 checks.
+
+Both are proved from three lemmas over whole runs (`_given`,
+`necessary/Explanation.v`), each checked by the search:
+`explaining_keeps_a_root`, of the explaining run alone, on every
+explaining state; `quiet_explanation_is_the_run` and
+`a_conflict_explained_is_a_refusal`, which relate the explaining run to
+a run in any order, on every end. The last two rest on layer 2's
+`every_order_ends_alike`.
 **What the search covers.** Every named program, run explaining, on its
 one end; P2 to P6 and EX1 tell and read from places of their own.
 
