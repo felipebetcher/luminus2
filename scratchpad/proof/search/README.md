@@ -187,8 +187,9 @@ state is well formed: 65,135 states, and 46,220 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`); on E2 the run
-takes more than a minute. `one_head_parts_one` holds with its three
+(`../fixpoint/findings/alike_steps_alike-kept-marks.md`). The pair check
+compares only states that agree on what `alike` compares exactly, and
+reads the graph the search walked, so E2 takes about 35 seconds. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining

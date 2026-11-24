@@ -18,7 +18,30 @@ share where `alike` reads the view. `kept_marks` reads `made_of g` and
 `kept_makers_of g`; `views_alike` compares `made_around`, and
 `group_alike` compares `kept_makers` per layer.
 
-**Fix proposed.** One of: `kept_marks` reads what the view of the group
+**What the pairs left show.** Of the 3,576 pairs of E2 that break, the
+first printed has no marks in it. The attempt has answered and holds
+nothing in one state. In the other it holds its own run of the equation,
+partway: it told the equation before its frame did, so its layer posted
+`Equated` and runs it (`posted_here`). Where the frame told it first, the
+attempt's tell found its view holding the equation and posted nothing.
+The first state keeps the attempt; the second must run the attempt's
+equation to its end first, and that run's holes made, written into the
+attempt and kept into `[1]`, are what the first state's `[1]` lacks. The
+marks above come from the same run. So the cause is one: whether a group
+holds its own run of an equation follows the order, as A7 was for
+actions, because a tell its view already holds posts nothing.
+
+Filtering the marks by what the view around holds made, so that a hole
+`[u]` made already is no kept group's, was tried: it removes 120 of the
+3,576 pairs and breaks M6, M6b and M6c, which mark a hole the frame made
+too (M6c: "whenever the frame made it"). The marks are right; the run
+that writes them is the cause.
+
+**Fix proposed.** For the run: either a group runs an equation its own
+tell names even where its view holds it already, as it runs every action
+its own layer posts; or a run whose two values are one in the view around
+its group ends without writing, before any other step of it, since the
+view around runs it. For the marks alone, one of: `kept_marks` reads what the view of the group
 kept holds and the view around does not, or `alike` compares a layer's
 own `made` and marks. The second keeps steps as they are and makes
 `alike` finer; the first changes when two makers side by side are met,
