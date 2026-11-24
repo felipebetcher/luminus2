@@ -162,8 +162,10 @@ blocks.
 - `roots_order_free` and `error_order_free`: the explanation takes one
   order (`explaining_step`), so a program has one explaining run.
 - `sources_commute`: two steps of tasks in either order keep alike
-  sources. The explaining run takes one order, so no copy of sources can
-  follow the order, and its failing changes no step. The search still
+  sources. An explaining state steps to one state at most
+  (`explaining_steps_one`, `necessary/ExplainingSteps.v`), so at most one
+  of the two orders is on the run, no copy of sources can follow the
+  order, and its failing changes no step. The search still
   checks it on every pair of task steps, explaining.
 - `explanation_is_the_run`, worded up to the sources the explanation
   keeps beside the run.
