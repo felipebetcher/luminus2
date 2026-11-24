@@ -173,7 +173,15 @@ A revision removes the entries it resolves.
     (`holds_more`). The search's language had no value that no head
     takes apart and that its equation takes as one with a head; `wrap`
     stands for conversion with computation.
-24. **A task held by what it is for, which a step read as a task.**
+24. **A script counted what the store around entails** (SC1, EX7). A
+    group's script read every equation of its layer on holes made
+    outside it with no value around as pending, even one the store
+    around holds. Then whether a frame settles followed whether it told
+    an equation before its block or after, and the explanation, which
+    keeps a held tell in the layer for where it came from, refused a
+    frame the run keeps. An equation whose sides are one around is
+    entailed (`script_of`).
+25. **A task held by what it is for, which a step read as a task.**
     `alike` holds an action's run where the action is posted around its
     group, and an equation task by the two classes it joins; a group's
     own step, stability and the stuck refusal read tasks one by one

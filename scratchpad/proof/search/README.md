@@ -69,6 +69,9 @@ first step answers what the try comes to (`try_`). The programs:
   engine's refusal, EX4's question asks itself, and EX5 answers what a
   failed frame came to: each block meets `GivenUp`. EX6 tells a fact
   that met a conflict again, after a read that rests on that conflict;
+- EX7, SC1: a frame tells an equation its block holds already, before or
+  after the block tells it, and is kept: a script reads only what the
+  store around does not entail;
 - C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
   two decisions of one hole over parts, in the block and in an attempt;
 - HM1: a value `wrap(v)`, which no head takes apart and which the
@@ -141,7 +144,8 @@ On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
 step, with `beside_keeps_reads` on each step beside a barrier's decision,
-`waits_on_is_enough` and its premise `takes_tell_stays`,
+`waits_on_is_enough`, its premise `takes_tell_stays` and the two that
+prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
 and explaining, `one_head_parts_one` of every group's view that has not
 failed, on a class that met no conflict and whose values with a head
@@ -175,12 +179,10 @@ in common.
 
 ### What it finds
 
-Every named program but SC1, and every one of the 200 random ones, ends
-as expected and alike in every order, every state reaches one end and
-every state is well formed: 65,138 states, and 46,219 pairs of steps
-checked to meet again. Every statement of the set holds on everything it
-runs on but `explains_only_refusals`, which EX7 breaks; SC1 and EX7 are
-one cause, claimed (`../fixpoint/findings/fixing-a-script-entailed-around.md`).
+Every named program, and every one of the 200 random ones, ends as
+expected and alike in every order, every state reaches one end and every
+state is well formed: 65,135 states, and 46,220 pairs of steps checked to
+meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
 (`../fixpoint/findings/alike_steps_alike-kept-marks.md`); on E2 the run
