@@ -1154,6 +1154,13 @@ Definition kept_marks (s : state) u g : state :=
    ends comes to nothing. A run of it as a task reads the same, by
    threshold, and tells the same. *)
 Inductive equation_end := Accepts | Rejects | Waiting.
+(* The verbs an equation's run steps: those its law reads. At any other
+   it waits for ever, here and in the engine (`waits_for_ever`): what such
+   a verb writes, a rule's run, a check or a post, would stand outside
+   the run's frame, where no state that holds the equation by its two
+   classes holds it. *)
+Definition equation_verb (p : prog) : bool :=
+  match p with Ret _ | HeadOf _ _ | Tell _ _ _ | MakeHole _ _ => true | _ => false end.
 Inductive runs_to (s : state) g (b : block) :
   prog -> list (value * value) -> list hole -> equation_end -> list (value * value) -> list hole -> Prop :=
   | run_accepts r told made : runs_to s g b (Ret (Ok r)) told made Accepts (rev told) (rev made)
@@ -1170,7 +1177,7 @@ Inductive runs_to (s : state) g (b : block) :
       runs_to s g b (k (Described b (Opened w))) told (Described b (Opened w) :: made) e t' m' ->
       runs_to s g b (MakeHole w k) told made e t' m'
   | run_other p told made :
-      match p with Ret _ | HeadOf _ _ | Tell _ _ _ | MakeHole _ _ => False | _ => True end ->
+      equation_verb p = false ->
       runs_to s g b p told made Waiting (rev told) (rev made).
 (* The equation of [a] and [b] in [g]'s view ends at [e], having told
    [told] and made [made]. *)
@@ -1463,6 +1470,10 @@ Definition attempted (s : state) (i : nat) (t : task) (body : prog) (k : result 
 (* A task of a choice's run: its attempts are trials. *)
 Definition choosing (t : task) : bool :=
   match origin_of t with Performing a => Nat.ltb 0 (stage L a) | _ => false end.
+(* A task of an equation's run at a verb its law does not read: it waits
+   for ever, and its group is stuck. *)
+Definition waits_for_ever (t : task) : bool :=
+  match stack t with EquationOf _ _ _ _ :: _ => negb (equation_verb (program t)) | _ => false end.
 Definition opener (t : task) : bool :=
   match program t with Attempt _ _ => choosing t | _ => false end.
 
@@ -1522,6 +1533,7 @@ Definition read (s : state) (t : task) : option (prog * list source) :=
 (* One step of a task; None where it waits. *)
 Definition step_task (s : state) (i : nat) (t : task) : option state :=
   let g := group_of t in
+  if waits_for_ever t then None else
   if failed_at s g then None else
   match program t with
   | Ret r =>
@@ -1632,7 +1644,7 @@ Definition stable_in (s : state) g home : bool :=
   forallb (fun e => let '(i, t) := e in
                     negb (within s (group_of t) g) || failed_at s (group_of t) ||
                     (negb (can_step s i t) &&
-                     (answering t || opener t ||
+                     (answering t || opener t || waits_for_ever t ||
                       let unwritten x := made_inside s home x || has_left s x || conflicting_in s (group_of t) x in
                       match waits_on s t with
                       | [] => false
