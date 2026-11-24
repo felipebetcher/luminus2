@@ -26,7 +26,7 @@
    The search checks `reads_kept` on every step beside a barrier's
    decision, running and explaining (`beside_keeps_reads`,
    search/holes.ml), and `block_still_beside_barrier` at every barrier's
-   decision. *)
+   decision, running (search/checks_barrier.ml). *)
 From Stdlib Require Import List Bool Relations.
 From Proof Require Import Engine EngineStatements fixpoint.lemmas.Assembly fixpoint.lemmas.Covering necessary.Barrier.
 Import ListNotations.

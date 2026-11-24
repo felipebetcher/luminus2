@@ -31,24 +31,69 @@ statement found which kind of defect:
 So the set is the one-step statements of each layer. Statements over
 whole runs are left to the search, and the assembly to after the Rust.
 
+## The set and its checks
+
+This table is the set: one row a statement, with its track and the
+checks of the search (`search/holes.sh`) that test it on what the search
+reaches, or `none:` and why it has none. A whole run of the search fails
+where a check this table names does not exist or met its premises
+nowhere: a statement goes to a track only once the search has failed to
+break it, and a document cannot say that for a machine.
+
+| Statement | Track | Checked by |
+|---|---|---|
+| `sound_ask` | reads | `local Ask` |
+| `grows_ask` | reads | `grows Ask` |
+| `sound_make_hole` | reads | `local MakeHole` |
+| `grows_make_hole` | reads | `grows MakeHole` |
+| `sound_make_decided` | reads | `local MakeDecided` |
+| `grows_make_decided` | reads | `grows MakeDecided` |
+| `sound_post` | reads | `local Post` |
+| `grows_post` | reads | `grows Post` |
+| `sound_require` | reads | `local Require` |
+| `sound_at_least` | reads | `local AtLeast` |
+| `rises_at_least` | reads | `rises AtLeast` |
+| `sound_final_value` | reads | `local FinalValue` |
+| `rises_final_value` | reads | `rises FinalValue` |
+| `sound_bound` | reads | `local Bound` |
+| `rises_bound` | reads | `rises Bound` |
+| `ends_read_groups` | reads | `ends_read_groups` |
+| `sound_tell` | tell | `local Tell` |
+| `grows_tell` | tell | `grows Tell` |
+| `rises_tell` | tell | `rises Tell` |
+| `sound_ret` | tell | `local Ret` |
+| `grows_ret` | tell | `grows Ret` |
+| `meeting_grows` | tell | `meeting_grows` |
+| `meeting_joins` | tell | `meeting_joins` |
+| `meeting_reads_groups` | tell | `meeting_reads_groups` |
+| `sound_head_of` | heads | `local HeadOf` |
+| `grows_head_of` | heads | `grows HeadOf` |
+| `rises_head_of` | heads | `rises HeadOf` |
+| `sound_decide` | heads | `local Decide` |
+| `grows_decide` | heads | `grows Decide` |
+| `rises_decide` | heads | `rises Decide` |
+| `sound_tell_fact` | heads | `local TellFact` |
+| `grows_tell_fact` | heads | `grows TellFact` |
+| `rises_tell_fact` | heads | `rises TellFact` |
+| `sound_attempt` | heads | `local Attempt` |
+| `grows_attempt` | heads | `grows Attempt` |
+| `covered_refl` | heads | `covered_refl` |
+| `frozen_stays` | barrier | `frozen_stays` |
+| `barrier_stays` | barrier | `barrier_stays: still ready`, `barrier_stays and own steps: the same decision`, `beside_keeps_reads`, `block_still_beside_barrier` |
+| `waits_on_is_enough` | waits | `waits_on_is_enough` |
+| `reads_see_the_closure` | waits | `reads_see_the_closure (every list reversed)` |
+| `alike_steps_alike` | order | `alike_steps_alike (every list reversed)` |
+| `one_head_parts_one` | classes | `one_head_parts_one` |
+| `frame_untouched` | classes | `frame_untouched` |
+| `explains_every_refusal` | explanation | `explains_every_refusal` |
+| `explains_only_refusals` | explanation | `explains_only_refusals` |
+
 ## Layer 1, propagation
 
 **The set.** Every one-step statement of `fixpoint/` and `EngineLayer1.v`
-with no proof at the tag:
-- reads: `sound_ask`, `grows_ask`, `sound_make_hole`, `grows_make_hole`,
-  `sound_make_decided`, `grows_make_decided`, `sound_post`, `grows_post`,
-  `sound_require`, `sound_at_least`, `rises_at_least`,
-  `sound_final_value`, `rises_final_value`, `sound_bound`,
-  `rises_bound`, and `ends_read_groups` (`fixpoint/Ends.v`), which the
-  `sound_*` of every verb rest on;
-- tell: `sound_tell`, `grows_tell`, `rises_tell`, `sound_ret`,
-  `grows_ret`, `meeting_grows`, `meeting_joins`,
-  `meeting_reads_groups`;
-- heads: `sound_head_of`, `grows_head_of`, `rises_head_of`,
-  `sound_decide`, `grows_decide`, `rises_decide`, `sound_tell_fact`,
-  `grows_tell_fact`, `rises_tell_fact`, `sound_attempt`,
-  `grows_attempt`, `covered_refl`;
-- barrier: `frozen_stays` (`EngineLayer1.v`).
+with no proof at the tag `engine-model-contract-6`: the rows of the
+tracks reads, tell and heads, and `frozen_stays`, below ("The set and
+its checks").
 
 The lemmas the `sound_*` proofs stood on, which revision 6 broke, are in
 the README ("What revision 6 left to re-prove").
@@ -101,7 +146,7 @@ state the search reaches, which is where its engine findings came from.
   keeps it decides alike, the decision's locality.
   `beside_keeps_reads` is proved (`beside_keeps_reads_given`) from two
   lemmas, both open: `block_still_beside_barrier`, that nothing of the
-  barrier's block steps beside it, which holds on 399 checks; and
+  barrier's block steps beside it, which holds on 243 checks; and
   `another_block_keeps_reads`, that a step of another block keeps what
   the decision reads.
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
@@ -109,10 +154,13 @@ state the search reaches, which is where its engine findings came from.
   of readers. The model tries every task at every step, so no other
   proof relies on it. A failure changes what the index keeps. It holds
   on 19,212 checks.
-- `alike_steps_alike` (EngineStatements.v). No step reads a list's order.
-  The search merges states by `alike`, so its evidence rests on this
-  statement too. A failure changes a step, as TH1 did. It holds on
-  23,420 checks, every list reversed.
+- `alike_steps_alike` (EngineStatements.v). What `alike` takes as one,
+  every step treats as one: a step of one state is matched by a run of
+  the other, running. The search merges states by `alike`, so its
+  evidence rests on this statement too. A failure changes a step, as TH1
+  and A7 did. Every list reversed, it holds on every state; on pairs of
+  reached states (`PAIRS=1`) it holds on A5 and A7 and breaks on E2
+  (`fixpoint/findings/alike_steps_alike-kept-marks.md`).
 - `one_head_parts_one`, `reads_see_the_closure` (EngineStatements.v).
   The store as a union-find with one canonical member per class: the
   Rust keeps nothing else. A failure changes what the meeting takes apart
