@@ -1942,6 +1942,96 @@ mechanism of 8.4, `forms/joins.rs`).
     read through at the head of a side and the decided holes' walks wait
     on each hole they meet.
 
+**Found writing what the source leaves out of the entries**
+(`explore/forms-entries`, the first mechanism of 8.4, whole).
+- **The one mechanism.** What is written is placed on a list of binders
+  by place and by name (`forms/entries.rs`), and each binder it does not
+  fill is left out and found, as the language finds a binder a call leaves
+  out. Each form of the source that leaves something out is that loop
+  with fewer entries:
+  - **a block with no value** is the value of the type expected with
+    every entry left out (`language/syntax.md`, Blocks): a hole of its own
+    for the block's node (`Reading::NoValue`), which reads the weak head of
+    its type and writes the tuple of a tuple type, or the one constructor
+    of a `type` that has one, with no entry. Where nothing tells the type,
+    it is `Unit`, the default of the last stage, and at once where the
+    block is read with no type expected. At any other type the value is
+    left out (`Left::NoValue`): only a contradiction of the hypotheses
+    decides it, and left open it is counted apart, as the decision by a
+    contradiction at a type that is no proposition is not written (where
+    none holds it is LUS2012);
+  - **a function with no `->`** gives `Unit`, its body a block with no
+    value at it; where nothing is expected of it, it runs
+    (`language/syntax.md`, Functions); inside a body, its result is a hole
+    told `Unit`, which a join point mentions again as any result;
+  - **a binder given back**, a bare name in a result, is the binder of the
+    parameter of that name: its type is the parameter's type hole,
+    mentioned again under the binders after it, its mark the parameter's.
+    The result is read knowing where the function's parameters begin
+    (`Reading::Result`); a name of no parameter, or a bare name in another
+    tuple type, is LUS2036;
+  - **`_` in the place of a binder** is the `_` written there (`Left::Hole`
+    at the `_`), so where the binder runs it is LUS2021 at the `_`, by the
+    rule of every `_`; at a key it is the key left out, which the checker
+    computes;
+  - **a former where a type is written** (a node with no type hole) is its
+    type at the parameters its entries leave out: a bare former is the
+    call of it with no entry, so a parameter with a default takes it. At
+    the former of a `type` a value parameter with no default left out
+    makes a some-type (`Leaving::Packed`); a parameter declared a sort is
+    a type, found as at any call. The caller says how a binder is left
+    out, since the hypothesis a branch states is written by the same loop
+    at a node with no type hole and packs nothing.
+- **The causes, at `one-store` f296585e.** Of "a binder given back" (66):
+  26 stand as today; 19 are refused with a `Mismatch`, all but one a `T`
+  given where a `Content(T)` is asked (below); 18 wait on other forms
+  (numbers at a part, a `_` left open, a tuple pattern, `Array`, a token
+  left out). Of "a function with no value" (61): 35 stand as today, 11
+  wait on a token left out, 3 are the `Content(T)` above and 1 a `match`
+  in a binder's type, 2 are LUS1004 at today's place (a run with no
+  `Unit`), and the rest are faults of the count, of a mark or of a value
+  used once, near today's. Of "a block with no value" (37): 4 stand, 12
+  wait on a contradiction (9 that today proves, 3 LUS2012), 11 hold a
+  write that reaches past its block (below), 3 wait on a token left out.
+  Of "a binder left out that unification leaves open" (128), 11 were `_`
+  given for a binder, now "a `_` that unification leaves open", and 10
+  are some-types; the rest wait on a type's one value, decided holes, the
+  table of instances, or a lambda whose binder's type a later entry
+  tells.
+- **A write that reaches past its block was kept inside it.** A branch
+  `{ mutable n = .No; }` rebound `n` for the rest of the branch alone, so
+  the `match` around it changed nothing after it: a block with no value
+  hid this until now. `{ mutable x = 1; }; p: Equal(x, 1) = .Reflexivity`
+  is refused where today stands. A write to a local bound outside its
+  block is counted apart (`forms/functions.rs`, `reaches_past`), but in
+  the body of the function or lambda whose parameter it writes and at an
+  end of a loop, whose join point binds what the loop writes. The
+  measure said three such definitions (`pick` of `loops/runs.lus`,
+  `in_a_match`, `decided`) froze today's terms; not explained.
+- **Left open, found by it.**
+  - **`T` where a `Content(T)` is expected** is its `.Initialized`
+    (`language/memory.md`): a form chosen by the type expected
+    (mechanism 2). `Access(at, value)` with `value: ghost Pair` is a
+    `Mismatch` at `value`'s type, in 21 definitions (`Access(at, 5)` is
+    `NoNumber`).
+  - **A `match` in a binder's type**, `held: tracked match Writes(order)
+    { .Yes { Q } .No { Unit } }` with `Q: tracked Type`, is a `Mismatch`
+    with no place (`atomic.lus`, `fence`; `no_turn` of
+    `matching/written_under_refinement.lus`).
+  - `twice` (`usage/record_of_no_field.lus`) stands where today gives
+    LUS4001.
+  - **A some-type** (15) is counted apart: the tuple of the parameters
+    left out, then `self`, needs each argument written under the fields
+    before it.
+  - **A value with no `Unit`** where the `Unit` of a function with no `->`
+    is expected is the checker's `Mismatch` at the binder's type, where
+    today gives LUS2027 at the value (`usage/no_value.lus`, `valued`).
+  - **A field of one value left out**, `-> (word, unit: Unit = _)`, waits
+    on the decision of a type of one value (`elaboration/signatures.lus`,
+    `with_unit`).
+  - LUS2021's message gives the value unification finds; the core's
+    `HoleWhereItRuns` holds none.
+
 ### Nothing reads what is not known yet
 
 Today 26 places of the elaborator read whether an unknown is solved, open
