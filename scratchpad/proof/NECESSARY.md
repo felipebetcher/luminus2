@@ -119,6 +119,7 @@ run of `search/holes.sh`.
 | `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_given` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
 | `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_given` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
 | `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 530; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 59, over every prefix of programs whose run with `PAIRS=1` fits in a minute (all but H, W and 7) |
+| `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it
 lands: `alike_steps_alike`; `one_head_parts_one`, stated with its
@@ -242,15 +243,19 @@ reversing does not reach.
 ## Layer 3, trials
 
 **The set.** `frame_untouched` (`necessary/Trials.v`). Nothing of a
-trial's frame outside it moves while it is open. A failure changes the
-engine: the frame would have to be stopped or copied otherwise. A group
-of the frame is read by what it holds, not by the group around it (FU1).
-FU2 breaks it: a barrier around the open trial decides, and what it wakes
-writes into the frame (`fixpoint/findings/frame_untouched-explanation.md`).
+trial's frame outside it moves by the trial's own steps while it is
+open (`trials_step`). A failure changes the engine: the frame would have
+to be stopped or copied otherwise. What is told around the frame reaches
+it as it reaches any group (FU2), and a barrier further out may open a
+trial around the whole frame (FU1); neither is the trial's step. Its
+proof needs a run invariant (while a trial is open its frame directly
+holds nothing but the trial) and a footprint lemma for every step, so it
+rests on the search (the table of what the set rests on, above).
 
 **Left out.**
 - `trial_given_back_or_kept`: given `frame_untouched`, it is the restore
-  `ended` does by construction from the copy `opened_trial` set aside.
+  `ended` does by construction from the copy `opened_trial` set aside,
+  the frame keeping what was told around it while the trial was open.
 - `trial_ends_alike`: a whole run; the search checks every order.
 - `holds_to_end_kept_last`: it holds by the definition of `own_step`.
 
