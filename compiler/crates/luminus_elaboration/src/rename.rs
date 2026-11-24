@@ -2048,6 +2048,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if !self.taught && !self.sees(side.cell).await {
             return Ok(Unification::Taught { hole: side.cell });
         }
+        // A told hole at the head of the other side that reads through to
+        // the hole solved makes the two sides one hole: no occurrence. The
+        // pair goes on through it, where one hole met twice is one hole's
+        // two spines (`two_spines`).
+        if let Some(met) = head_hole(self.store().node(value))
+            && met != side.cell
+            && self.reading.told(met)
+            && let Some(opened) = self.opened(value).await?
+            && head_hole(self.store().node(opened)) == Some(side.cell)
+        {
+            return Ok(Unification::Waits(Array::of([met], self.world)));
+        }
         let left_out = self.left_out(side.cell).await?;
         let Some((values, scope)) = self.spine_through(side, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
