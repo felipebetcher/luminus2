@@ -577,6 +577,20 @@ class at the end holds):
 - I2: the same, each run making a part of its own (`NewCell Hole`): 3
   values, one more for each run that imitates.
 
+The engine imitates too (Machine.v, `told_value`): a hole told a value of
+a rigid head is bound to that head over parts named `(hole, head, place)`,
+and the value is taken apart against it in the same step. Only a pair the
+engine cannot take apart, two heads apart or a neutral value, is the
+language's equation, run as a task. `./run.sh wide join` runs the join's
+programs (IMJ) with it on; `HOLE=` a prefix runs the programs of holes
+whose names start with it, `HOLE=` empty all of them. `NOIMITATE=1` turns
+the imitation off and `THROUGH=1` meets a class with an imitation through
+it alone; `NOCONFLUENCE=1` leaves local confluence out and `CAP` bounds
+the states of each program. Each program alone runs in seconds; three,
+IMb, IM1 and IM3, which imitate by an action of their own as well, need
+`CAP=100000`. A class is counted by the values told, the imitation left
+out, and compared between orders as a reader reads it (`classes_read`).
+
 At random, three kinds, each with no verdict asked but one in every
 order, and with every check above:
 - `DRAWS` (400, seed 7): three holes, two producers of one or two

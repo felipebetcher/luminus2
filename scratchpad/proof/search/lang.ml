@@ -83,10 +83,25 @@ let rec value env = function
       | Some (_, a) -> (try List.nth a j with _ -> 0) | None -> 0)
   | Arg (i, j) -> (match Codes.parts (try List.nth env i with _ -> 0) with
       | Some (_, a) -> (try List.nth a j with _ -> 0) | None -> 0)
+(* Two values of the head [through] are taken apart through a hole the
+   language's equation makes (`equate`). *)
+let through = 6
+(* The head [next] computes: [next(n)] is [n + 1], so two values of it
+   that are not one term may be one number, as the language's conversion
+   takes two terms that compute to one value as one. *)
+let next = 5
 (* A value as the holes' store reads it: a term, a hole, or an atom. *)
 let shape_of v =
-  if v >= Codes.term_base then (match Codes.parts v with Some (h, a) -> Rigid (h, a) | None -> Rigid (v, []))
+  if v >= Codes.term_base then (match Codes.parts v with
+      (* next, which computes, and Thr, whose equation makes a hole that
+         every part is told, are no heads whose parts are one exactly where
+         the values are: the engine leaves them to the language's equation *)
+      | Some (h, a) -> if h = next || h = through then Neutral (h, a) else Rigid (h, a)
+      | None -> Rigid (v, []))
   else if Engine.is_hole v then Refers v else Rigid (v, [])
+(* A head over arguments, as a term: what the engine rebuilds an
+   imitation with (Machine.v, `rebuild`). *)
+let rebuild h args = Codes.make h args
 (* The rule that takes an equation of two values apart (Machine.v,
    `equate`), as the checker's conversion does: a hole on either side is
    told the other side, two values alike are passed, two heads apart
@@ -97,37 +112,11 @@ let shape_of v =
    run of the same pair, anywhere in the block, makes the same hole. It
    reads no hole: what a hole holds the engine meets when the hole is
    told. *)
-let through = 6
-(* The head [next] computes: [next(n)] is [n + 1], so two values of it
-   that are not one term may be one number, as the language's conversion
-   takes two terms that compute to one value as one. *)
-let next = 5
 let rec number v =
   if v < Codes.offset then Some v
   else match shape_of v with
-    | Rigid (h, [ x ]) when h = next -> Option.map (fun n -> n + 1) (number x)
+    | Neutral (h, [ x ]) when h = next -> Option.map (fun n -> n + 1) (number x)
     | _ -> None
-(* Whether a hole told a value of a rigid head is first told that head
-   over parts named by (the hole, the head, the place), as the engine's
-   join would tell it (design.md, C.13, the imitation in the join): off
-   but where a run of the search asks it. The heads it imitates are the
-   rigid ones the programs write, List (7) and Pair (8). *)
-let imitating = ref false
-let imitated h = !imitating && (h = 7 || h = 8)
-(* The hole [a] told [b]: where [b] has a rigid head with arguments, [a]
-   is told that head over its named parts first, then [b], which the
-   equation of the two takes apart into the parts. *)
-let told_hole a b k =
-  match if Engine.is_hole b then None else (match Codes.parts b with Some (h, args) -> Some (h, args) | None -> None) with
-  | Some (h, args) when imitated h && args <> [] ->
-      let n = List.length args in
-      let rec parts i acc =
-        if i = n then Tell (Made a, Codes.make h (List.rev acc), Tell (Made a, b, k))
-        else Ask (Ruled (made, [ a; h; i ]), fun r -> match r with
-            | Ok p -> parts (i + 1) (p :: acc)
-            | Refused _ -> Ret (Refused 1)) in
-      parts 0 []
-  | _ -> Tell (Made a, b, k)
 (* A run's value as text, as the corpus writes it, but a hole, written
    `?`: the run of an action, by its question, the view it is asked on and
    the answer its check requires; or the equation of two values, the two
@@ -161,37 +150,25 @@ and described_of v =
            | _ -> None)
        | _ -> None)
   | _ -> None
-(* Whether two values of a class meet only through its imitation: with
-   the join on, a pair of which neither is an imitation (a rigid head over
-   parts named by a hole and that head) is passed at once, as each meets
-   the imitation in an equation of its own (design.md, C.13). *)
-let through_imitation = ref false
+(* The equations the language takes apart, counted for the search. *)
 let equations_run = ref 0
-let is_imitation v =
-  match Codes.parts v with
-  | Some (h, (_ :: _ as args)) -> List.for_all (fun p -> Engine.is_hole p && (match described_of p with
-      | Some (0, [ _; h'; _ ]) -> h' = h | _ -> false)) args
-  | _ -> false
 let equate a b =
-  if !through_imitation && !imitating && not (is_imitation a) && not (is_imitation b)
-     && (match Codes.parts a, Codes.parts b with Some (h, _), Some (k, _) -> h = k && imitated h | _ -> false)
-  then Ret (Ok 0) else begin
   incr equations_run;
   let rec go = function
     | [] -> Ret (Ok 0)
     | (a, b) :: rest when a = b -> go rest
     | (a, b) :: rest when number a <> None && number b <> None ->
         if number a = number b then go rest else Ret (Refused 1)
-    | (a, b) :: rest when Engine.is_hole a -> told_hole a b (go rest)
-    | (a, b) :: rest when Engine.is_hole b -> told_hole b a (go rest)
+    | (a, b) :: rest when Engine.is_hole a -> Tell (Made a, b, go rest)
+    | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
     | (a, b) :: rest -> (match shape_of a, shape_of b with
-        | Rigid (h, xs), Rigid (k, ys) when h = through && k = through && List.length xs = List.length ys ->
+        | Neutral (h, xs), Neutral (k, ys) when h = through && k = through && List.length xs = List.length ys ->
             Ask (Ruled (made, [ a; b ]), fun r -> match r with
                 | Ok n -> go (List.map (fun x -> (x, n)) (xs @ ys) @ rest)
                 | Refused _ -> Ret (Refused 1))
-        | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | (Rigid (h, xs) | Neutral (h, xs)), (Rigid (k, ys) | Neutral (k, ys)) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
         | _ -> Ret (Refused 1)) in
-  go [ (a, b) ] end
+  go [ (a, b) ]
 (* A value as text, written as the corpus writes it (wide.ml, `tree`):
    the language's order on values is the order of their texts, which
    holds what they are and not when they were made. *)

@@ -25,5 +25,8 @@ Extract Constant Cantor.of_nat => "Codes.of_nat".
 Extract Constant fact_of_code =>
   "(fun k -> if k mod 2 = 1 then Made (k / 2) else let (b, n) = Codes.of_nat (k / 2) in Owned (b, n))".
 
+Extract Constant imitating => "(fun () -> !Codes.imitating)".
+Extract Constant through_imitation => "(fun () -> !Codes.through_imitation)".
+
 Extraction "engine.ml" go fact_code fact_of_code at_start key_of cell_name code verdict_of Machine.run Machine.conductor
   Machine.hole_of Machine.described.

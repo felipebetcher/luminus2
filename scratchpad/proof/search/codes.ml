@@ -21,6 +21,12 @@ let of_nat n =
   if n < offset then (0, n)
   else match Hashtbl.find_opt back n with Some p -> p | None -> (0, n)
 
+(* The engine's imitation in the join, and its equations through an
+   imitation alone (Machine.v, `imitating`, `through_imitation`): the
+   search turns each off to compare. *)
+let imitating = ref false
+let through_imitation = ref false
+
 (* Steps of the extracted evaluator: one at each call of `go`. *)
 let steps = ref 0
 let tick () = incr steps

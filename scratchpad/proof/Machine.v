@@ -452,9 +452,12 @@ Record machine := Machine {
   steps : nat;
 }.
 
-(* A value, as the holes' store reads it: a reference to a hole, or a
-   rigid head over arguments. An atom is a head with none. *)
-Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
+(* A value, as the holes' store reads it: a reference to a hole; a rigid
+   head over arguments, which no computation sees through, so that every
+   value of a class that holds one has that head; or a neutral head over
+   arguments, a computation stuck, which a value of another head may
+   equal. An atom is a rigid head with none. *)
+Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat) | Neutral (head : nat) (args : list nat).
 
 (* How the machine reads the code of a question: as a question a rule
    answers; as an action, which is posted, runs once in the group it is
@@ -469,13 +472,24 @@ Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
    value, its rule's (`Decides`). *)
 Inductive role := Question | Action | AnyFilled | Settled | AsItIs | Each | Makes | Decides.
 
+(* Whether a hole told a value of a rigid head is told that head over its
+   parts first (`told_value`), and whether a class that holds such an
+   imitation meets another value through it alone (`equation_posted`):
+   both on in the engine; the search turns each off to compare. *)
+Definition imitating (_ : unit) : bool := true.
+Definition through_imitation (_ : unit) : bool := true.
+
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.       (* each fact read whole, with the value it starts from *)
 Variable cells_of : nat -> list nat.
-(* A value as the terms give it: a hole, or a rigid head over arguments. *)
+(* A value as the terms give it: a hole, a rigid head over arguments, or a
+   neutral one; and the value of a rigid head over arguments. That is all
+   the language says of its values: the engine imitates, names the parts
+   and chooses the equations it posts. *)
 Variable shape_of : nat -> shape.
+Variable rebuild : nat -> list nat -> nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 (* The language's rule for an equation of two values that both have a
@@ -701,6 +715,23 @@ Definition hole_of (t : task) : nat :=
    apart from every hole `hole_of` names. *)
 Definition described (t : task) (q : nat) (us : list nat) : nat :=
   Cantor.to_nat (1, path_code [Cantor.to_nat (4, Cantor.to_nat (block_of t, Cantor.to_nat (q, path_code us)))]).
+(* The part at [i] of the imitation of the hole [x] at the head [h]: a hole
+   the engine names by those three alone, apart from every hole a maker
+   names, so every tell that imitates [x] at [h] makes the one part. *)
+Definition part_name (x h i : nat) : nat :=
+  Cantor.to_nat (1, path_code [Cantor.to_nat (5, Cantor.to_nat (x, Cantor.to_nat (h, i)))]).
+(* The hole a part was named for, where [p] names a part. *)
+Definition part_hole_of (p : nat) : option nat :=
+  match Cantor.of_nat p with
+  | (1, S code) => match Cantor.of_nat code with
+                   | (q, 0) => match Cantor.of_nat q with
+                               | (5, named) => Some (fst (Cantor.of_nat named))
+                               | _ => None
+                               end
+                   | _ => None
+                   end
+  | _ => None
+  end.
 Definition goes_on (t : task) (p : prog) :=
   Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (advance (place_of t)) (stage_of t) (run_of t).
 (* A tell or a read makes no name, and takes no place of its own. *)
@@ -817,7 +848,7 @@ Fixpoint walk (fuel : nat) (s : list (nat * nat)) (c : nat) : lead :=
            | None => At_hole c
            | Some w => match shape_of w with
                        | Refers c' => walk n s c'
-                       | Rigid h a => At_term w h a
+                       | Rigid h a | Neutral h a => At_term w h a
                        end
            end
   end.
@@ -830,7 +861,7 @@ Definition resolve (s : list (nat * nat)) (x : side) : lead :=
   | Of_hole c => walk (walk_fuel s) s c
   | Of_value v => match shape_of v with
                   | Refers c => walk (walk_fuel s) s c
-                  | Rigid h a => At_term v h a
+                  | Rigid h a | Neutral h a => At_term v h a
                   end
   end.
 
@@ -856,7 +887,7 @@ Fixpoint free_holes (fuel : nat) (s : list (nat * nat)) (x : side) : option (lis
 Fixpoint tree_size (fuel v : nat) : nat :=
   match fuel with
   | 0 => 1
-  | S n => match shape_of v with Refers _ => 1 | Rigid _ a => S (list_sum (map (tree_size n) a)) end
+  | S n => match shape_of v with Refers _ => 1 | Rigid _ a | Neutral _ a => S (list_sum (map (tree_size n) a)) end
   end.
 Definition value_size (v : nat) : nat := tree_size (S v) v.
 (* Enough for a walk of [v] resolved under [s]: a store free of cycles
@@ -896,7 +927,7 @@ Fixpoint seen_bindings (seen : list nat) (s : list (nat * nat)) : list (nat * na
 Definition cycle_in (s : list (nat * nat)) : option (nat * nat) :=
   List.find (fun e => let '(x, v) := e in
                       match shape_of v with
-                      | Rigid _ _ => match occurs (enough_for s v) (filter (fun b => negb (Nat.eqb (fst b) x)) s) x (Of_value v) with
+                      | Rigid _ _ | Neutral _ _ => match occurs (enough_for s v) (filter (fun b => negb (Nat.eqb (fst b) x)) s) x (Of_value v) with
                                      | Some false => false
                                      | _ => true
                                      end
@@ -984,11 +1015,6 @@ Definition class_led (m : machine) g (x : side) : option (nat * list nat) :=
       Some (w, flat_map (fun v => match resolve s (Of_value v) with At_term u _ _ => [u] | At_hole _ => [] end)
                         (equal_through (S (length eqs)) eqs [w]))
   end.
-Definition settled_value (m : machine) g (x : nat) : option nat :=
-  match class_led m g (Of_hole x) with
-  | Some (w, led) => Some (fold_left (fun least u => if before u least then u else least) led w)
-  | None => None
-  end.
 (* The class of [x] in [g]'s view: the values its view holds equal to the
    value [x] leads to, each read where it leads; none where [x] leads to
    no value. *)
@@ -1017,37 +1043,23 @@ Definition equating (m : machine) g (a b : nat) : task :=
   let at_ := run_at r ++ g in
   Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g (0 :: at_) 0 (Some (r, length at_)).
 
-(* One equation [a = b] posted in [g], as an action is: a task takes it
-   apart, where it is posted neither in [g] nor in a group around. *)
-Definition equation_one (m : machine) g (a b : nat) : machine :=
-  let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
-  if Nat.eqb lo hi || posted_around m g (Equated lo hi) then m
-  else let m1 := posting m g (Equated lo hi) in with_tasks m1 (equating m1 g lo hi :: tasks m1).
-(* The equation [a = b] posted in [g]: the values [g]'s view holds equal
-   to [a] are one with those it holds equal to [b], so every pair of the
-   two is posted. A value told a hole meets every value of the hole's
-   class, not the first told alone, so which values a class holds, and
-   what their parts are told, is the same in every order: the language's
-   equation may take two values as one and tell their parts nothing, and a
-   part met only with the first value told would be one with that value's
-   part alone (the holes' program S4). *)
-Definition equation_posted (m : machine) g (a b : nat) : machine :=
-  let eqs := equations_of m g in
-  let class v := equal_through (S (length eqs)) eqs [v] in
-  fold_left (fun m' a' => fold_left (fun m'' b' => equation_one m'' g a' b') (class b) m') (class a) m.
-
-(* [x] bound to [v] in [g]'s layer. Each group inside [g] but those [skip]
-   says that binds [x] too is posted the equation of the two values: what
-   [g] binds now stands around its own binding. *)
-Definition bound_in (m : machine) g (x v : nat) (skip : list nat -> bool) : machine :=
-  let m1 := tell_in m g (hole_key x) v in
-  fold_left (fun m' h => if strictly m1 (gid h) g && negb (skip (gid h)) then
-                           match find (bindings (layer h)) x with
-                           | Some w => if decided x && negb (Nat.eqb w v) then faulted m' (Twice x (gid h))
-                                       else equation_posted m' (gid h) w v
-                           | None => m' end
-                         else m') (groups m1) m1.
-
+(* Whether [v] is an imitation: a rigid head over the parts the engine
+   names for one hole at that head, in order. *)
+Fixpoint same_numbers (a b : list nat) : bool :=
+  match a, b with
+  | [], [] => true
+  | x :: a', y :: b' => Nat.eqb x y && same_numbers a' b'
+  | _, _ => false
+  end.
+Definition imitation_of (v : nat) : bool :=
+  match shape_of v with
+  | Rigid h (p :: ps) =>
+      match part_hole_of p with
+      | Some x => same_numbers (p :: ps) (map (part_name x h) (seq 0 (S (length ps))))
+      | None => false
+      end
+  | _ => false
+  end.
 (* Where a tell of [x] leads: as `resolve`, but a hole its maker decides
    is where it ends, bound or not, since what it is bound to is its
    rule's, which no tell moves. *)
@@ -1059,7 +1071,7 @@ Fixpoint walk_tell (fuel : nat) (s : list (nat * nat)) (c : nat) : lead :=
            | None => At_hole c
            | Some w => match shape_of w with
                        | Refers c' => walk_tell n s c'
-                       | Rigid h a => At_term w h a
+                       | Rigid h a | Neutral h a => At_term w h a
                        end
            end
   end.
@@ -1068,31 +1080,170 @@ Definition resolve_tell (s : list (nat * nat)) (x : side) : lead :=
   | Of_hole c => walk_tell (walk_fuel s) s c
   | Of_value v => match shape_of v with
                   | Refers c => walk_tell (walk_fuel s) s c
-                  | Rigid h a => At_term v h a
+                  | Rigid h a | Neutral h a => At_term v h a
                   end
   end.
 
-(* The equation [a = b] told in [g]: the hole one side leads to is bound
-   to what the other leads to, of two holes the other where one is a hole
-   its maker decides, else the one made deeper; or where both lead to
-   values, a task takes them apart. A side leads no further than a hole
-   its maker decides (`resolve_tell`): a tell that would bind it, to a
-   value or to another such hole, tells it otherwise than its rule, which
-   alone binds it (`Decides`): the fault of the rules (`Twice`). *)
-Definition equated (m : machine) g (a b : side) : machine :=
-  let s := store_at m g in
-  match resolve_tell s a, resolve_tell s b with
-  | At_hole x, At_hole y =>
-      if Nat.eqb x y then m
-      else if decided x && decided y then faulted m (Twice x g)
-      else if decided x then bound_in m g y x (fun _ => false)
-      else if decided y then bound_in m g x y (fun _ => false)
-      else if Nat.ltb (depth_of m g x) (depth_of m g y) || (Nat.eqb (depth_of m g x) (depth_of m g y) && Nat.ltb x y)
-           then bound_in m g y x (fun _ => false) else bound_in m g x y (fun _ => false)
-  | At_hole x, At_term w _ _ | At_term w _ _, At_hole x =>
-      if decided x then faulted m (Twice x g) else bound_in m g x w (fun _ => false)
-  | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else equation_posted m g v w
+(* The value [g] settles hole [x] at. A class that holds an imitation
+   settles at it, each part read through to the value its own class
+   settles at, and a part that leads to no value stays itself: so a
+   class with a rigid head settles at one value in every order, whichever
+   of its values was told first. Any other class settles at the least of
+   its values by the language's order. None where [x] leads to no value.
+   The depth is bounded by the store's bindings, as a walk is. *)
+Fixpoint settled_fuel (fuel : nat) (m : machine) g (x : side) : option nat :=
+  match class_led m g x with
+  | None => None
+  | Some (w, led) =>
+      match List.find imitation_of led, fuel with
+      | Some i, S n =>
+          match shape_of i with
+          | Rigid h ps => Some (rebuild h (map (fun p => match settled_fuel n m g (Of_hole p) with Some u => u | None => p end) ps))
+          | _ => Some i
+          end
+      | Some i, 0 => Some i
+      | None, _ => Some (fold_left (fun least u => if before u least then u else least) led w)
+      end
   end.
+Definition settled_value (m : machine) g (x : nat) : option nat :=
+  settled_fuel (walk_fuel (store_at m g)) m g (Of_hole x).
+
+(* How many calls deep a tell goes within one step. Where it stops, what
+   it reached goes to the language's equation as a task, which tells the
+   same: the bound changes how many steps a tell takes, never what it
+   tells. *)
+Definition tell_fuel : nat := 256.
+
+(* Whether the engine takes [a = b] apart itself: two values of one rigid
+   head over as many arguments, which are one exactly where their parts
+   are one. Any other pair is the language's to judge: two heads apart, a
+   neutral value, or an atom. *)
+Definition taken_apart (a b : nat) : option (list (nat * nat)) :=
+  match shape_of a, shape_of b with
+  | Rigid h xs, Rigid k ys =>
+      if Nat.eqb h k && Nat.eqb (length xs) (length ys) then
+        match xs with [] => None | _ => Some (combine xs ys) end
+      else None
+  | _, _ => None
+  end.
+
+(* The language's equation of [a] and [b] posted in [g], as an action is:
+   a task takes it apart, where it is posted neither in [g] nor in a
+   group around. *)
+Definition equation_task (m : machine) g (a b : nat) : machine :=
+  let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
+  if Nat.eqb lo hi || posted_around m g (Equated lo hi) then m
+  else let m1 := posting m g (Equated lo hi) in with_tasks m1 (equating m1 g lo hi :: tasks m1).
+Definition side_value (x : side) : nat := match x with Of_hole c => c | Of_value v => v end.
+
+(* The tell, in one step. [equated] tells [a = b] in [g]: the hole one
+   side leads to is bound to what the other leads to, of two holes the
+   other where one is a hole its maker decides, else the one made deeper;
+   a hole told a value of a rigid head is bound to its imitation first
+   (`told_value`); where both sides lead to values, the two classes meet
+   (`equation_posted`). A side leads no further than a hole its maker
+   decides (`resolve_tell`): a tell that would bind it, to a value or to
+   another such hole, tells it otherwise than its rule, which alone binds
+   it (`Decides`): the fault of the rules (`Twice`).
+
+   [equation_one] meets two values. Where they have one rigid head, the
+   engine takes them apart itself, in the same step: it records the
+   equation, so the class holds both, and tells each pair of parts. Only
+   a pair it cannot take apart is the language's (`equation_task`).
+
+   [equation_posted] meets two classes: where one holds an imitation,
+   every value of the other meets it alone, the imitation named by its
+   content, the same in every order. A class with none meets the other
+   pair by pair, so a value told a hole meets every value of the hole's
+   class, not the first told alone (the holes' program S4).
+
+   [bound_in] binds [x] to [v] in [g]'s layer. Each group inside [g] but
+   those [skip] says that binds [x] too meets the two values: what [g]
+   binds now stands around its own binding.
+
+   [told_value] tells [x], which no rule decides, [w]: where [w] has a
+   rigid head over parts, [x] is bound to that head over parts of its
+   own, named by [x], the head and the place, and [w] meets that
+   imitation, which takes it apart into the parts. So a class with a
+   rigid head leads to its imitation in every order, and a read of where
+   it leads reads holes for its parts, never a value told first (C.13).
+   Where [w] reaches [x], [x] is bound to [w] as it is, a cycle the step
+   ends on (`refuted`): imitated, each part would be told a value that
+   reaches it again, with no end. *)
+Fixpoint equated_f (n : nat) (m : machine) g (a b : side) {struct n} : machine :=
+  match n with
+  | 0 => equation_task m g (side_value a) (side_value b)
+  | S n' =>
+      let s := store_at m g in
+      match resolve_tell s a, resolve_tell s b with
+      | At_hole x, At_hole y =>
+          if Nat.eqb x y then m
+          else if decided x && decided y then faulted m (Twice x g)
+          else if decided x then bound_in_f n' m g y x (fun _ => false)
+          else if decided y then bound_in_f n' m g x y (fun _ => false)
+          else if Nat.ltb (depth_of m g x) (depth_of m g y) || (Nat.eqb (depth_of m g x) (depth_of m g y) && Nat.ltb x y)
+               then bound_in_f n' m g y x (fun _ => false) else bound_in_f n' m g x y (fun _ => false)
+      | At_hole x, At_term w _ _ | At_term w _ _, At_hole x =>
+          if decided x then faulted m (Twice x g) else told_value_f n' m g x w
+      | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else equation_posted_f n' m g v w
+      end
+  end
+with equation_one_f (n : nat) (m : machine) g (a b : nat) {struct n} : machine :=
+  match n with
+  | 0 => equation_task m g a b
+  | S n' =>
+      let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
+      if Nat.eqb lo hi || posted_around m g (Equated lo hi) then m
+      else match taken_apart lo hi with
+           | Some pairs => fold_left (fun m' e => equated_f n' m' g (Of_value (fst e)) (Of_value (snd e))) pairs
+                                     (posting m g (Equated lo hi))
+           | None => equation_task m g lo hi
+           end
+  end
+with equation_posted_f (n : nat) (m : machine) g (a b : nat) {struct n} : machine :=
+  match n with
+  | 0 => equation_task m g a b
+  | S n' =>
+      let eqs := equations_of m g in
+      let class v := equal_through (S (length eqs)) eqs [v] in
+      let imitation v := if through_imitation tt then List.find imitation_of (class v) else None in
+      match imitation a, imitation b with
+      | Some i, _ => fold_left (fun m' b' => equation_one_f n' m' g i b') (class b) m
+      | None, Some j => fold_left (fun m' a' => equation_one_f n' m' g j a') (class a) m
+      | None, None =>
+          fold_left (fun m' a' => fold_left (fun m'' b' => equation_one_f n' m'' g a' b') (class b) m') (class a) m
+      end
+  end
+with bound_in_f (n : nat) (m : machine) g (x v : nat) (skip : list nat -> bool) {struct n} : machine :=
+  match n with
+  | 0 => equation_task m g x v
+  | S n' =>
+      let m1 := tell_in m g (hole_key x) v in
+      fold_left (fun m' h => if strictly m1 (gid h) g && negb (skip (gid h)) then
+                               match find (bindings (layer h)) x with
+                               | Some w => if decided x && negb (Nat.eqb w v) then faulted m' (Twice x (gid h))
+                                           else equation_posted_f n' m' (gid h) w v
+                               | None => m' end
+                             else m') (groups m1) m1
+  end
+with told_value_f (n : nat) (m : machine) g (x w : nat) {struct n} : machine :=
+  match n with
+  | 0 => equation_task m g x w
+  | S n' =>
+      let s := store_at m g in
+      match shape_of w with
+      | Rigid h ((_ :: _) as a) =>
+          if imitating tt && match occurs (enough_for s w) s x (Of_value w) with Some false => true | _ => false end then
+            let parts := map (part_name x h) (seq 0 (length a)) in
+            let m1 := fold_left (fun m' p => made_in m' g p) parts m in
+            let imitation := rebuild h parts in
+            equation_one_f n' (bound_in_f n' m1 g x imitation (fun _ => false)) g imitation w
+          else bound_in_f n' m g x w (fun _ => false)
+      | _ => bound_in_f n' m g x w (fun _ => false)
+      end
+  end.
+Definition equated m g a b := equated_f tell_fuel m g a b.
+Definition bound_in m g x v skip := bound_in_f tell_fuel m g x v skip.
 
 (* The hole [x], which its maker decides, bound to [v] by its rule: where
    [g]'s view binds it already to another value, the fault of the rules. *)

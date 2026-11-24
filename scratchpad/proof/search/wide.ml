@@ -73,7 +73,10 @@ let show_sys sys = String.concat "; " (List.map (fun (k, w) -> Printf.sprintf "%
 
 (* How a run ended: each block's verdict, the blocks' facts, and the log. *)
 type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list;
-                fault : bool; classes : string list }
+                fault : bool; classes : string list;
+                (* the classes as a reader reads them (`classes_read`): what
+                   every order must end with alike *)
+                read_classes : string list }
 (* A run that ended at a fault of the rules: a write moved a fact a group
    froze (Machine.v, `faulted`). *)
 let is_faulted (m : machine) = List.exists (fun (_, w) -> match w with FedBack _ | Twice _ -> true | _ -> false) m.said
@@ -109,7 +112,7 @@ let run_a sys blocks order start : ending option =
           (* a conflict stops the block, which ends refused *)
           | Some (Stops (Conflict _), _) -> Refusal
           | _ -> Open in
-      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = []; fault = false; classes = [] }
+      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = []; fault = false; classes = []; read_classes = [] }
 
 (* ------------------------------------------------------------ M, every order *)
 
@@ -129,7 +132,10 @@ let hole_classes (m : machine) =
       let values = match Engine.resolve shape_of s (Of_hole x) with
         | At_hole c -> [ "open " ^ String.concat " " (List.sort compare (List.filter_map (fun y ->
               if root y = Some c then Some ("?" ^ content y) else None) holes)) ]
-        | At_term (w, _, _) -> List.sort_uniq compare (List.map content (Engine.equal_through (List.length eqs + 1) eqs [ w ])) in
+        (* the values told, the engine's imitation left out: a program
+           counts a class by what it told (I1, I2) *)
+        | At_term (w, _, _) -> List.sort_uniq compare (List.map content (List.filter (fun v -> not (Engine.imitation_of shape_of v))
+                                                                            (Engine.equal_through (List.length eqs + 1) eqs [ w ]))) in
       content x ^ " = {" ^ String.concat ", " values ^ "}")
     holes
 (* The same classes as a reader reads them: each value through its holes,
@@ -138,17 +144,22 @@ let hole_classes (m : machine) =
    which of two holes is bound to which, and whether a class holds a value
    again in another representation (List(?d) beside List(3), ?d being 3),
    follow the order things were told in, and no reader but one of a hole
-   as it is, or of every value of a class, sees them. *)
+   as it is, or of every value of a class, sees them. So do which parts
+   the engine made: a hole told before it met another class has its own
+   imitation, one told after leads to the other's. A class is listed by
+   the holes the program made, each part read through its imitation, and
+   a hole in its own class stands for nothing more. *)
 let classes_read (m : machine) =
   let s = Engine.store_at m [] and eqs = Engine.equations_of m [] in
-  let holes = List.sort_uniq compare (Engine.made_of m []) in
+  let holes = List.filter (fun x -> Engine.part_hole_of x = None) (List.sort_uniq compare (Engine.made_of m [])) in
   let root x = match Engine.resolve shape_of s (Of_hole x) with At_hole c -> Some c | At_term _ -> None in
   let rec class_of fuel x = match Engine.resolve shape_of s (Of_hole x) with
     | At_hole c -> "open " ^ String.concat " " (List.sort compare (List.filter_map (fun y ->
         if root y = Some c then Some ("?" ^ content y) else None) holes))
     | At_term (w, _, _) ->
         "{" ^ String.concat ", " (List.sort_uniq compare (List.map (through fuel)
-                                                            (Engine.equal_through (List.length eqs + 1) eqs [ w ]))) ^ "}"
+                                                            (List.filter (fun v -> match shape_of v with Refers _ -> false | _ -> true)
+                                                               (Engine.equal_through (List.length eqs + 1) eqs [ w ])))) ^ "}"
   and through fuel v =
     if fuel = 0 then content v
     else match shape_of v with
@@ -171,7 +182,7 @@ let ending_of blocks (m : machine) =
                           | Unequal (a, b) -> Some (Printf.sprintf "unequal %d %d" a b) | Cycle (x, v) -> Some (Printf.sprintf "cycle ?%d %d" x v)
                           | Untaken (h, v) -> Some (Printf.sprintf "untaken %d %d" h v)
                           | Waited _ | FedBack _ | Twice _ -> None);
-    fault = is_faulted m; classes = hole_classes m }
+    fault = is_faulted m; classes = hole_classes m; read_classes = classes_read m }
 
 (* A state's fingerprint: its parts as bytes, closures with what they
    hold, each list sorted, each layer read as the latest value of each
@@ -240,7 +251,7 @@ let exact = Sys.getenv_opt "FINGERPRINT" = Some "exact"
 let stepped = ref 0 and fingerprinted = ref 0
 let enabled l m =
   incr stepped;
-  Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided m
+  Engine.enabled l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of before run_at to_end decided m
 let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   incr fingerprinted;
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
@@ -275,8 +286,8 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided m g in
-  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided m g in
+  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of before run_at to_end decided m g in
+  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of before run_at to_end decided m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
       let g = g.gid in
@@ -291,7 +302,7 @@ let check_settled l sys (m : machine) =
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
         List.iteri (fun i t ->
             if not (Engine.within m t.group_of g) then
-              match Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at decided m i t with Some m' -> after m' | None -> ())
+              match Engine.step_task l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of run_at decided m i t with Some m' -> after m' | None -> ())
           m.tasks;
         List.iter (fun h ->
             let h = h.gid in
@@ -347,10 +358,10 @@ let group_step_kind (m : machine) (h : group) (m' : machine) =
     | _ -> "refuse a stuck group"
 let labelled l (m : machine) =
   let ts = List.concat (List.mapi (fun i t ->
-      match Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at decided m i t with
+      match Engine.step_task l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of run_at decided m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
-      match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided m h.gid with
+      match Engine.group_step l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of before run_at to_end decided m h.gid with
       | Some m' -> [ ("group: " ^ group_step_kind m h m', h.gid, m') ] | None -> []) m.groups in
   ts @ gs
 
@@ -408,7 +419,7 @@ let check_confluence l sys m kids =
         let pairs, fails, first = !confluence in
         (* a fault ends the run: a pair that reaches one, or a frozen fact
            moved, which only the fault follows, is quasi-confluent only *)
-        let faulty x = is_faulted x || Engine.moved_frozen l.improve l.whole shape_of before x <> None in
+        let faulty x = is_faulted x || Engine.moved_frozen l.improve l.whole shape_of rebuild before x <> None in
         if faulty es_a.(i) || faulty es_a.(j) then incr faulted_pairs else begin
         let meet = List.exists (fun x -> List.mem x b) a || begin
           let rec find k = if k > 20 then 21 else
@@ -840,9 +851,9 @@ let rec checks_of ?l (m : machine) =
           (let f = Engine.frame_of m h.gid in
            let beside g = within_ g f n_ && not (within_ g h.up n_) in
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
-               not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of run_at decided m i t = None) m.tasks)
+               not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of run_at decided m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
-                Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided m x.gid = None) m.groups)) m.groups in
+                Engine.group_step l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of before run_at to_end decided m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with
     | None -> true
     | Some l ->
@@ -859,7 +870,15 @@ let rec checks_of ?l (m : machine) =
   let round_waiter = List.for_all (fun ((g, _), (u : task0)) -> match find g with
       | Some h -> (match h.kind with Round (_, _, _, st) -> (match st.open_of with _ :: rest -> u.open_of = rest | [] -> false) | _ -> true)
       | None -> true) m.awaiting in
-  let checks = places_fresh m @ [ ("a try names with its block", try_keys); ("a round's waiter asked it", round_waiter); ("nothing beside a trial steps", beside_still); ("a round with an answer throws", rounds_throw); ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
+  (* with the join on, a hole no rule decides that a layer binds to a
+     rigid head over arguments is bound to its imitation: that head over
+     the parts named by the hole, the head and the place (Machine.v,
+     `told_value`) *)
+  let imitates = not !Codes.imitating || List.for_all (fun g -> List.for_all (fun (x, v) ->
+      decided x || (match shape_of v with
+        | Rigid (h, (_ :: _ as a)) -> v = rebuild h (List.mapi (fun i _ -> Engine.part_name x h i) a)
+        | _ -> true)) (Engine.bindings g.layer)) m.groups in
+  let checks = places_fresh m @ [ ("a told rigid value is imitated", imitates); ("a try names with its block", try_keys); ("a round's waiter asked it", round_waiter); ("nothing beside a trial steps", beside_still); ("a round with an answer throws", rounds_throw); ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
     ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
@@ -1044,7 +1063,7 @@ and explore_with l name sys blocks order start =
         let reached = match next with
           | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                   let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped;
-                  [ { e with waited = []; clashes = []; classes = classes_read m } ]
+                  [ { e with waited = []; clashes = []; classes = [] } ]
           | _ ->
               let reached = List.sort_uniq compare (List.concat_map (fun (k', m') -> go ~k:k' m' (depth + 1)) kids) in
               if !checking then begin
@@ -1070,7 +1089,7 @@ and explore_with l name sys blocks order start =
 let run_m sys blocks order start =
   let l = lang sys in
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of l.rule l.declare equate role_of before run_at to_end decided 100000 (fun _ -> 0) m0)
+  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of rebuild l.rule l.declare equate role_of before run_at to_end decided 100000 (fun _ -> 0) m0)
 
 (* ------------------------------------------------------------ the criteria *)
 
@@ -1606,6 +1625,14 @@ type holes_expect = Answers of int | Refuses | Differs | Faults
   (* [Classes (h, n)]: the answer [h], and the largest class Root holds
      at the end holds [n] values *)
   | Classes of int * int
+  (* [Joined (off, on)]: what the program gives with the engine's
+     imitation off and on (Machine.v, `imitating`), where a read of a
+     class reads its imitation *)
+  | Joined of holes_expect * holes_expect
+  (* [Told e]: [e], where the program reads a hole as told (as it is, or
+     each value as told), so what its store holds at the end follows the
+     order, and two machines alike may end apart *)
+  | Told of holes_expect
 (* Argument [j] of the term [x] holds. *)
 let part (x : named) j : named = fun d -> match x d with Var k -> Arg (k, j) | _ -> Lit 0
 (* The parts of an imitation of [x] at the rigid head [h] of [arity]
@@ -1795,9 +1822,9 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
              ret (fun _ -> retn 99));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
       (21, eq (fun a _ _ -> tell a (lit 4))) ], Answers 1;
-    "S3. Pair(next(3), ?b) and Pair(4, Nat): the equation takes them apart, ?b = Nat, and ?a is settled at the first",
+    "S3. Pair(next(3), ?b) and Pair(4, Nat): the equation takes them apart, ?b = Nat, and ?a is settled at the first; with the join, at its imitation read through, Pair(next(3), Nat)",
     [ (10, giving 2 [ 20; 21 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
-         settled_at a (fun r -> same r (t pair [ t next [ lit 3 ]; b ]) (head b ret) (retn 2))));
+         settled_at a (fun r -> same r (t pair [ t next [ lit 3 ]; (if !Codes.imitating then nat else b) ]) (head b ret) (retn 2))));
       (20, eq (fun a b _ -> tell a (t pair [ t next [ lit 3 ]; b ])));
       (21, eq (fun a _ _ -> tell a (t pair [ lit 4; nat ]))) ], Answers 3;
     "W1. a try's body reads ?a settled while a default of a later stage is still to choose: the try chooses it, then settles ?a at 4",
@@ -2098,16 +2125,16 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
     (* A read of every value of a hole's class (Machine.v, `Each`), as the
        unifier reads a told hole through: V1, V3 to V5 copy each value,
        V2 the value told first. *)
-    "V1. ?a told next(3) and 4 beside, one number; a rule reads every value of ?a and tells ?b List of each: ?b settled at List(next(3)) in every order",
+    "V1. ?a told next(3) and 4 beside, one number; a rule reads every value of ?a and tells ?b List of each: ?b settled at List(next(3)) in every order, though what ?b was told follows the order",
     [ (10, giving 3 [ 20; 21; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2))));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
       (21, eq (fun a _ _ -> tell a (lit 4)));
       (60, on (fun a b _ -> each_value a (fun v -> tell b (lst v) (retn 0)) (retn 0))) ], Answers 1;
-    "V2. the same where the rule waits on ?a and tells ?b List of the value ?a leads to, the one told first: the ending follows the order",
+    "V2. the same where the rule waits on ?a and tells ?b List of the value ?a leads to, the one told first: the ending follows the order; with the join, ?b's part is read through to ?a's class, ?b settled at List(next(3)) in every order, though what ?b was told follows the order",
     [ (10, giving 3 [ 20; 21; 60 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r (lst (t next [ lit 3 ])) (retn 1) (retn 2))));
       (20, eq (fun a _ _ -> tell a (t next [ lit 3 ])));
       (21, eq (fun a _ _ -> tell a (lit 4)));
-      (60, on (fun a b _ -> any_filled [ a ] (as_it_is a (fun v -> tell b (lst v) (retn 0)) (retn 0)))) ], Differs;
+      (60, on (fun a b _ -> any_filled [ a ] (as_it_is a (fun v -> tell b (lst v) (retn 0)) (retn 0)))) ], Joined (Differs, Told (Answers 1));
     "V3. ?a told 4 beside the read, next(3) in an attempt that is refused: the value joined in the attempt is taken up there and goes with it, ?b settled at List(4)",
     [ (10, giving 3 [ 21; 60 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
          let after = settled_at b (fun r -> same r (lst (lit 4)) (retn 1) (retn 2)) in
@@ -2171,35 +2198,32 @@ let holes_programs : (string * (int * built) list * holes_expect) list =
       (51, on (fun a _ _ -> attempt (tell a nat (tell a bool (retn 0))) (fun _ -> retn 0) (fun _ -> retn 0))) ], Answers 99;
   ]
 
-(* The imitation in the join (design.md, C.13): every tell of a value of
-   a rigid head to a hole is told that head over its named parts first,
-   as the engine's join would tell it, where the producers tell
-   ([tell_im]) and where the language's equation tells a hole a value
-   (lang.ml, [told_hole]). A hole's lead is then its imitation, the same
-   in every order, so a step that reads the lead takes a part that is a
-   hole, never a copy. [./run.sh wide join] runs them with the join on. *)
-let tell_im x h (args : named list) k =
-  parts_of x h (List.length args) 0 (fun ps -> tell x (t h ps) (tell x (t h args) k))
+(* The imitation in the join (design.md, C.13; Machine.v, `told_value`):
+   the engine tells a hole told a value of a rigid head that head over
+   its named parts first, and takes the value apart against it in the
+   same step. A hole's lead is then its imitation, the same in every
+   order, so a step that reads the lead takes a part that is a hole,
+   never a copy. [./run.sh wide join] runs them with the join on. *)
 let join_programs : (string * (int * built) list * holes_expect) list =
   let nat = lit nat and bool = lit bool in
   [
     "IMJ1. ?d is the part of ?h's lead where a step reads ?h told, and ?h = List(?d) where it reads it open; ?h = List(Nat) beside: ?d is Nat in every order",
     [ (10, giving 2 [ 20; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r nat (retn 1) (retn 2))));
-      (20, on (fun a _ _ -> tell_im a list_ [ nat ] (retn 0)));
-      (22, on (fun a b _ -> as_it_is a (fun v -> tell b (part v 0) (retn 0)) (tell_im a list_ [ b ] (retn 0)))) ], Answers 1;
+      (20, on (fun a _ _ -> tell a (t list_ [ nat ]) (retn 0)));
+      (22, on (fun a b _ -> as_it_is a (fun v -> tell b (part v 0) (retn 0)) (tell a (t list_ [ b ]) (retn 0)))) ], Told (Answers 1);
     "IMJ2. ?h told next(3) and 4, no rigid head: nothing is imitated, ?h settled at next(3)",
     [ (10, giving 1 [ 20; 21 ] (fun hs -> settled_at (List.nth hs 0) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
       (20, on (fun a _ _ -> tell a (t next [ lit 3 ]) (retn 0)));
       (21, on (fun a _ _ -> tell a (lit 4) (retn 0))) ], Answers 1;
     "IMJ3. ?h told List(next(3)) and List(4); a step reads ?h's lead once told and tells ?d its part: ?d settled at next(3) in every order",
     [ (10, giving 2 [ 20; 21; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r (t next [ lit 3 ]) (retn 1) (retn 2))));
-      (20, on (fun a _ _ -> tell_im a list_ [ t next [ lit 3 ] ] (retn 0)));
-      (21, on (fun a _ _ -> tell_im a list_ [ lit 4 ] (retn 0)));
+      (20, on (fun a _ _ -> tell a (t list_ [ t next [ lit 3 ] ]) (retn 0)));
+      (21, on (fun a _ _ -> tell a (t list_ [ lit 4 ]) (retn 0)));
       (22, on (fun a b _ -> head a (fun _ -> as_it_is a (fun v -> tell b (part v 0) (retn 0)) (retn 0)))) ], Answers 1;
     "IMJ4. ?h = Pair(?c, ?d) where a step reads ?h open, ?d the second part of its lead where it reads it told; ?h = Pair(Nat, Bool) beside: ?d is Bool in every order",
     [ (10, giving 3 [ 20; 22 ] (fun hs -> settled_at (List.nth hs 1) (fun r -> same r bool (retn 1) (retn 2))));
-      (20, on (fun a _ _ -> tell_im a pair [ nat; bool ] (retn 0)));
-      (22, on (fun a b c -> as_it_is a (fun v -> tell b (part v 1) (retn 0)) (tell_im a pair [ c; b ] (retn 0)))) ], Answers 1;
+      (20, on (fun a _ _ -> tell a (t pair [ nat; bool ]) (retn 0)));
+      (22, on (fun a b c -> as_it_is a (fun v -> tell b (part v 1) (retn 0)) (tell a (t pair [ c; b ]) (retn 0)))) ], Told (Answers 1);
     "IMJd. ?h, which nothing tells, beside a block that never reads it: nothing waits on it, the block answers",
     [ (10, giving 1 [] (fun _ -> retn 1)) ], Answers 1;
   ]
@@ -2360,22 +2384,24 @@ let random_copies st =
 let holes_system rules : system = List.map (fun (k, b) -> (k, b 0)) rules
 let rec check_holes (name, rules, expected) = check_holes_opt (name, rules, Some expected)
 and check_holes_opt (name, rules, expected) =
+  let rec chosen = function Some (Joined (off, on)) -> chosen (Some (if !Codes.imitating then on else off)) | e -> e in
+  let told, expected = match chosen expected with Some (Told e) -> true, Some e | e -> false, e in
   let sys = holes_system rules in
   by_codes := false;
   (* a program expected to end two ways has pairs that do not meet, and
      machines alike that end apart: they are what it shows, no failure *)
   let confluence_before = !confluence and alike_before = !alike_steps and stays_before = !stays in
   let ends, was_cut, n = explore_with (lang sys) (lazy name) sys [0] [0] [] in
-  if expected = Some Differs then (confluence := confluence_before; alike_steps := alike_before; stays := stays_before);
+  if expected = Some Differs || told then (confluence := confluence_before; alike_steps := alike_before; stays := stays_before);
   dump_system sys was_cut;
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
   if Sys.getenv_opt "SHOW" <> None then Printf.printf "%s (%d states)\n      %s\n%!" name n (String.concat "\n      " (List.map show_ending ends));
   let alike = match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false in
   note c3 (if expected = Some Differs then not alike else alike) all;
-  if expected <> Some Differs then
-    note cc (match ends with e :: rest -> List.for_all (fun e' -> e'.classes = e.classes) rest | [] -> true)
-      (lazy (name ^ "\n      " ^ String.concat "\n      " (List.map (fun e -> String.concat "; " e.classes) ends)));
+  if expected <> Some Differs && not told then
+    note cc (match ends with e :: rest -> List.for_all (fun e' -> e'.read_classes = e.read_classes) rest | [] -> true)
+      (lazy (name ^ "\n      " ^ String.concat "\n      " (List.map (fun e -> String.concat "; " e.read_classes) ends)));
   if expected <> Some Faults then
     note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   note ch (ends <> [] && List.for_all (fun e -> match expected, List.assoc 0 e.verdicts with
@@ -2522,8 +2548,8 @@ let check_nest l = let (name, rules, _) = nest_program l in
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
   note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false) all;
-  note cc (match ends with e :: rest -> List.for_all (fun e' -> e'.classes = e.classes) rest | [] -> true)
-    (lazy (name ^ "\n      " ^ String.concat "\n      " (List.map (fun e -> String.concat "; " e.classes) ends)));
+  note cc (match ends with e :: rest -> List.for_all (fun e' -> e'.read_classes = e.read_classes) rest | [] -> true)
+    (lazy (name ^ "\n      " ^ String.concat "\n      " (List.map (fun e -> String.concat "; " e.read_classes) ends)));
   note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   nest_failures () > before
 let random_nest_part seed count =
@@ -2840,6 +2866,7 @@ let report_holes () =
   Printf.printf "holes: %d programs, %d states; every order alike: %d failed; undecided: %d; as expected: %d failed%s\n"
     (List.length holes_programs) !states c3.fails c5.fails ch.fails
     (match ch.first, c3.first with Some f, _ | None, Some f -> "\n  first: " ^ f | _ -> "");
+  Printf.printf "classes alike in every order: %d failed%s\n" cc.fails (match cc.first with Some f -> "; first in: " ^ f | None -> "");
   let (p, f, first) = !confluence in
   Printf.printf "local confluence: %d pairs, %d failed%s\n" p f (match first with Some x -> "; first in: " ^ x | None -> "");
   let (p, f, first) = !alike_steps in
@@ -2901,9 +2928,9 @@ let () =
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "join" then begin
-    checking := true; imitating := true; through_imitation := Sys.getenv_opt "THROUGH" <> None;
+    checking := Sys.getenv_opt "NOCONFLUENCE" = None; (match Sys.getenv_opt "CAP" with Some c -> cap := int_of_string c | None -> ()); Codes.imitating := Sys.getenv_opt "NOIMITATE" = None; Codes.through_imitation := Sys.getenv_opt "THROUGH" <> None;
     List.iter check_holes (match Sys.getenv_opt "HOLE" with
-        | Some p -> List.filter (fun (n, _, _) -> String.length n >= String.length p && String.sub n 0 (String.length p) = p) (join_programs @ holes_programs)
+        | Some p -> List.filter (fun (n, _, _) -> String.length n >= String.length p && String.sub n 0 (String.length p) = p) (join_programs @ holes_programs @ imitation_programs)
         | None -> join_programs);
     report_holes ();
     Printf.printf "equations taken apart: %d\n" !equations_run end
