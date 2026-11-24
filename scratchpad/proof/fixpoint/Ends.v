@@ -2,7 +2,7 @@
    cycle its group around does not is failed. What it reads is the groups;
    it changes no task; and it keeps everything the state held. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information.
+From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Foundations.
 Import ListNotations.
 
 Section Ends.
@@ -17,4 +17,11 @@ Definition ends_read_groups : Prop :=
 
 Definition ends_grow : Prop :=
   forall s j, laws L -> In j (items_of s) -> covered L (step_ends L s) j.
+
+Theorem ends_read_groups_holds : ends_read_groups.
+Proof.
+  intros s1 s2 H Hc Hm. unfold step_ends; rewrite H.
+  destruct (refuted_reads_groups L (S (length (groups s2))) s1 s2 H Hc Hm) as (G & C & T & W & X & A & V & F & _).
+  repeat split; assumption.
+Qed.
 End Ends.

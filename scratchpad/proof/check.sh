@@ -8,7 +8,8 @@ for file in Model.v Design.v DCore.v DPersists.v DSimulate.v DCutoff.v DKey.v DB
             Engine.v EngineStatements.v EngineLayer1.v Necessity.v \
             fixpoint/Information.v fixpoint/Ret.v fixpoint/Ask.v fixpoint/Require.v fixpoint/AtLeast.v fixpoint/FinalValue.v \
             fixpoint/HeadOf.v fixpoint/Bound.v fixpoint/MakeHole.v fixpoint/MakeDecided.v fixpoint/Tell.v fixpoint/TellFact.v \
-            fixpoint/Decide.v fixpoint/Post.v fixpoint/Attempt.v fixpoint/Meeting.v fixpoint/Ends.v fixpoint/AtBarrier.v \
+            fixpoint/Decide.v fixpoint/Post.v fixpoint/Attempt.v fixpoint/lemmas/Foundations.v fixpoint/Meeting.v fixpoint/Ends.v \
+            fixpoint/lemmas/FoundationsCounterexamples.v fixpoint/AtBarrier.v \
             fixpoint/Assembly.v; do
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
 done

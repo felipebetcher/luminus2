@@ -1,0 +1,89 @@
+(* Three statements of the foundations are false as stated, for every
+   language that keeps its laws.
+   - `ends_grow` and `meeting_grows` ask every item a state holds to be
+     covered after the step. Over a state whose groups share a name,
+     `covered` is not reflexive: the equations of the second group of a
+     name are in `items_of`, but `layer_equations` reads the first. Where
+     no group refutes a cycle, `step_ends` is the identity, and where the
+     two sides are one already, so is `equate`.
+   - `meeting_joins` asks the two sides to be one in [g]'s view. Where [g]
+     is no group of the state, `add_equation` adds nothing, and the view
+     of [g] holds no equation. *)
+From Stdlib Require Import List.
+From Proof Require Import Engine fixpoint.Information fixpoint.Meeting fixpoint.Ends.
+Import ListNotations.
+
+Definition zero_is_one := Equality (Value 0) (Value 1) [] false.
+Definition root_with (es : list equality) := Group [] [] Root None [] es [] [] None [] [] [] [] [].
+(* Two groups named [[]], the second holding [0 = 1]. *)
+Definition two_roots := State [] [root_with []; root_with [zero_is_one]] [] [] [] [] [] None Running.
+(* No group at all. *)
+Definition no_groups := State [] [] [] [] [] [] [] None Running.
+
+Section Counterexamples.
+Variable L : language.
+
+Lemma two_roots_hold_it : In (IEquality [] zero_is_one) (items_of two_roots).
+Proof. cbn; tauto. Qed.
+
+Lemma two_roots_do_not_cover_it : ~ covered L two_roots (IEquality [] zero_is_one).
+Proof. intros [[g [Hg Hf]]|H]; [injection Hg as <-|]; discriminate. Qed.
+
+Lemma two_roots_end_as_they_are : step_ends L two_roots = two_roots.
+Proof. reflexivity. Qed.
+
+Lemma two_roots_meet_as_they_are n : equate L n two_roots [] (Teller [] None) None false (Value 0) (Value 0) = two_roots.
+Proof. destruct n; reflexivity. Qed.
+
+Theorem ends_grow_fails : laws L -> ~ ends_grow L.
+Proof.
+  intros Hl H. apply two_roots_do_not_cover_it.
+  rewrite <- two_roots_end_as_they_are. exact (H _ _ Hl two_roots_hold_it).
+Qed.
+
+Theorem meeting_grows_fails : laws L -> ~ meeting_grows L.
+Proof.
+  intros Hl H. apply two_roots_do_not_cover_it.
+  rewrite <- (two_roots_meet_as_they_are 0). exact (H 0 _ _ _ _ _ _ _ _ Hl two_roots_hold_it).
+Qed.
+
+(* Over no group, the meeting leaves no group. *)
+Lemma no_groups_stay n :
+  (forall s g by0 kept br a b, groups s = [] -> groups (equate L n s g by0 kept br a b) = []) /\
+  (forall s g by_ c1 c2, groups s = [] -> groups (meet L n s g by_ c1 c2) = []) /\
+  (forall s g by_ a b, groups s = [] -> groups (meet_one L n s g by_ a b) = []).
+Proof.
+  assert (Ed : forall s g f, groups s = [] -> groups (edit_group s g f) = []).
+  { intros s g f H; unfold edit_group, find_group; now rewrite H. }
+  assert (Eq : forall s g by_ a b, groups s = [] -> groups (equation_task L s g by_ a b) = []).
+  { intros s g by_ a b H; unfold equation_task; destruct (oriented L a b);
+      destruct (_ || _); [exact H|]. cbn; now apply Ed. }
+  induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
+  - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [exact H|]. now apply Eq.
+  - intros; exact H.
+  - intros; cbn [meet_one]; now apply Eq.
+  - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [exact H|].
+    assert (H1 : groups (add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) br)) = []) by now apply Ed.
+    rewrite H1; cbn [fold_left]. destruct (same_class s g a b); [exact H1|]. now apply IHm.
+  - intros s g by_ c1 c2 H; cbn [meet].
+    assert (H1 : groups (match canonical L (values_in L c1), canonical L (values_in L c2) with
+                         | Some x, Some y => meet_one L m s g by_ x y | _, _ => s end) = []).
+    { destruct (canonical L (values_in L c1)), (canonical L (values_in L c2)); try exact H. now apply IHo. }
+    revert H1; generalize (match canonical L (values_in L c1), canonical L (values_in L c2) with
+                           | Some x, Some y => meet_one L m s g by_ x y | _, _ => s end); intros r H1.
+    repeat match goal with |- context [match ?z with _ => _ end] => destruct z end; try exact H1; now apply Eq.
+  - intros s g by_ a b H; cbn [meet_one]. destruct (oriented L a b) as [x y].
+    destruct (_ || _); [exact H|]. destruct (taken_apart L x y) as [pairs|]; [|now apply Eq].
+    assert (H0 : groups (posting s g (Equated x y)) = []) by now apply Ed.
+    revert H0; generalize (posting s g (Equated x y)); induction pairs as [|p pairs IH]; intros r H0; [exact H0|].
+    cbn; apply IH; now apply IHe.
+Qed.
+
+Theorem meeting_joins_fails : laws L -> ~ meeting_joins L.
+Proof.
+  intros Hl H. specialize (H no_groups [] (Teller [] None) None false (Value 0) (Value 1) Hl).
+  pose proof (proj1 (no_groups_stay tell_fuel) no_groups [] (Teller [] None) None false (Value 0) (Value 1) eq_refl) as G.
+  revert H G; generalize (equate L tell_fuel no_groups [] (Teller [] None) None false (Value 0) (Value 1)).
+  intros [ts gs ws cs xs vs ks f m] H G; cbn in G; subst gs. discriminate H.
+Qed.
+End Counterexamples.
