@@ -849,6 +849,14 @@ fn tested<'b>(
                 }
                 Pattern::Alternatives(sides) => {
                     let sides: Vec<Node> = sides.collect();
+                    // Its sides bind the same names (LUS2056).
+                    let first = sides.first().map(|&side| bound_names(at.statement, side));
+                    if sides
+                        .iter()
+                        .any(|&side| Some(bound_names(at.statement, side)) != first)
+                    {
+                        return Err(at.fault_at(world, pattern, Wrong::NamesDisagree));
+                    }
                     work.extend(sides.into_iter().rev().map(|side| (row, side)));
                     break;
                 }
@@ -860,6 +868,38 @@ fn tested<'b>(
         }
     }
     Ok(rows)
+}
+
+/// The names a pattern binds, sorted, each once; of an or-pattern, its
+/// first side's. O(its nodes).
+fn bound_names<'s>(statement: luminus_syntax::Statement<'s>, pattern: Node) -> Vec<&'s str> {
+    let mut names = Vec::new();
+    let mut work = vec![pattern];
+    while let Some(node) = work.pop() {
+        match statement.pattern(node) {
+            Pattern::Name(name) => names.push(statement.token_text(name)),
+            Pattern::As { pattern, name } => {
+                names.push(statement.token_text(name));
+                work.push(pattern);
+            }
+            Pattern::Alternatives(mut sides) => work.extend(sides.next()),
+            Pattern::Constructor { fields, .. } => {
+                work.extend(
+                    fields
+                        .into_iter()
+                        .flatten()
+                        .map(|entry| statement.entry(entry).value),
+                );
+            }
+            Pattern::UnnamedConstructor { fields } | Pattern::Tuple { fields } => {
+                work.extend(fields.map(|entry| statement.entry(entry).value));
+            }
+            Pattern::Hole | Pattern::Error => {}
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// The term of `place` at a scope as deep as `depth`: the subject's hole
