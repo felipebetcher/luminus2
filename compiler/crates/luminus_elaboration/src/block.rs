@@ -825,6 +825,34 @@ fn declaring(
     }
 }
 
+/// LUS1007 at the name of a statement of `member` that gives a name a
+/// statement before it gives: of the file, or of the block. A constructor
+/// gives the file no name.
+fn given_once(member: Member, laid: Laid, world: &Elaborating<'_>) -> Result<(), Refusal> {
+    if let Laying::Constructor { .. } = laid.kind {
+        return Ok(());
+    }
+    let syntax = world.syntax;
+    for at in std::iter::once(laid.statement).chain(laid.declared) {
+        let statement = syntax.statements[at as usize];
+        let Some(name) = crate::frame::name_token(statement) else {
+            continue;
+        };
+        let before = syntax
+            .names
+            .named_before(statement.token_text(name), at)
+            .is_some();
+        if before || syntax.frame.gives_again(at) {
+            let place = luminus_checker::TokenPlace {
+                statement: at,
+                token: name.word(),
+            };
+            return Err(world.world.token_fault(member, place, Wrong::DefinedTwice));
+        }
+    }
+    Ok(())
+}
+
 /// What the declared type of an `external`, written at `node`, says of
 /// the name that holds the value (`language/syntax.md`, Declared values):
 /// its class, whether it is a key, and the type under the mark.
@@ -976,7 +1004,11 @@ fn run_of<'w, 'b>(
             .expect("a hole of no variable")
     };
     let declaring = match run {
-        Run::Signature => declaring(member, (laid, statement), world)?,
+        Run::Signature => {
+            let declaring = declaring(member, (laid, statement), world)?;
+            given_once(member, laid, world)?;
+            declaring
+        }
         Run::Body { .. } | Run::Defined { .. } => Declaring::Definition,
     };
     match (run, type_node(laid, world.syntax.statements)) {
@@ -1078,9 +1110,20 @@ fn run_of<'w, 'b>(
             Ok(world.members_read.intern(MemberRead::Body(written)))
         }
         (Run::Body { type_, signature }, _) => {
-            // A forward declaration with no definition in its file.
-            let value = value_node(statement)
-                .ok_or_else(|| checker.member_fault(member, Wrong::DeclarationWithoutDefinition))?;
+            // A forward declaration with no definition in its file, said
+            // at its name.
+            let value = match statement.statement(statement.root()) {
+                StatementForm::Definition { value, .. } => value,
+                StatementForm::Declaration { name, .. } => {
+                    let place = luminus_checker::TokenPlace {
+                        statement: laid.statement,
+                        token: name.word(),
+                    };
+                    let wrong = Wrong::DeclarationWithoutDefinition;
+                    return Err(checker.token_fault(member, place, wrong));
+                }
+                _ => return Err(malformed),
+            };
             let node = (laid.statement, value, Reading::Value);
             let typed = (scope(MemberPart::Body)?, TypeOfHole::Given(type_));
             let hole = made(acting, standing_for(node), typed, world).await?;

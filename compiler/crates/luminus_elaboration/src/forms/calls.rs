@@ -242,7 +242,7 @@ fn decides<'b>(at: At<'b>, primary: Node, world: &Elaborating<'b>) -> bool {
     let text = at.statement.token_text(name);
     text == "decide"
         && world.named_here(at, text).is_none()
-        && world.scope_of(at).of_file(text, false).is_none()
+        && world.scope_of(at).of_file(text).is_none()
 }
 
 /// Where `primary` is the name of a root or of a module, that the scope
@@ -271,7 +271,7 @@ fn path_written<'b>(
         return Ok(None);
     }
     let scope = world.scope_of(at);
-    let start = match scope.of_file(text, true) {
+    let start = match scope.of_file(text) {
         Some(start @ (OfFile::Root | OfFile::Stands(Stands::Module(_)))) => start,
         _ => return Ok(None),
     };

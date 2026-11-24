@@ -36,7 +36,7 @@
 //! what each statement that makes no member binds (`paths.rs`); a lookup
 //! O(1) expected.
 
-use luminus_structures::Map;
+use luminus_structures::{Map, Set};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Postfix, Statement, StatementForm};
 use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
 
@@ -82,6 +82,9 @@ impl Stated {
 pub struct Frame {
     /// What each statement that makes no member binds, by its index.
     bound: Map<u32, Bound>,
+    /// The statements that give a name a statement of the block before
+    /// gives, besides a definition of a name declared ahead.
+    again: Set<u32>,
     /// The frame itself: the members, their clocks, the imports and the
     /// termination of each definition.
     pub block: Block,
@@ -183,6 +186,22 @@ pub(crate) fn type_defined(statement: Statement<'_>) -> Option<TypeDefined<'_>> 
         parameters: stated_parameters(statement, &written, constructors),
         constructors,
     })
+}
+
+/// The name a statement of the top level gives the file, where it gives
+/// one: a definition, a forward declaration or an `external`.
+pub(crate) fn name_given(statement: Statement<'_>) -> Option<&str> {
+    name_token(statement).map(|name| statement.token_text(name))
+}
+
+/// The token of the name a statement of the top level gives the file.
+pub(crate) fn name_token(statement: Statement<'_>) -> Option<luminus_syntax::Token> {
+    match statement.statement(statement.root()) {
+        StatementForm::Definition { name, .. }
+        | StatementForm::Declaration { name, .. }
+        | StatementForm::External { name, .. } => Some(name),
+        _ => None,
+    }
 }
 
 /// How many of the binders of a `type`, `binders`, are parameters, and
@@ -300,11 +319,23 @@ impl Frame {
                     .or_insert(index);
             }
         }
+        // The names the statements laid so far give, and the statements
+        // that give one again.
+        let mut given: Set<&str> = Set::default();
+        let mut again = Set::default();
         for &index in block {
             let statement = statements[index as usize];
             if let Some(binds) = crate::paths::bound(statement, index, names) {
                 bound.insert(index, binds);
                 continue;
+            }
+            let defines_ahead = matches!(statement.statement(statement.root()),
+                StatementForm::Definition { name, .. } if ahead.contains_key(statement.token_text(name)));
+            if let Some(name) = name_given(statement)
+                && !given.insert(name)
+                && !defines_ahead
+            {
+                again.insert(index);
             }
             let laid = |kind| Laid {
                 statement: index,
@@ -429,6 +460,7 @@ impl Frame {
         let block = builder.freeze().expect("a frame of placeholders");
         Frame {
             bound,
+            again,
             ..Frame::new(block, members, statements)
         }
     }
@@ -459,6 +491,7 @@ impl Frame {
         }
         Frame {
             bound: Map::new(),
+            again: Set::default(),
             block,
             members,
             named,
@@ -484,6 +517,12 @@ impl Frame {
             .get(&statement)
             .and_then(|lists| lists.get(place))
             .map(|list| &list[..])
+    }
+
+    /// Whether `statement` gives a name a statement of the block before
+    /// it gives (LUS1007).
+    pub fn gives_again(&self, statement: u32) -> bool {
+        self.again.contains(&statement)
     }
 
     /// What a statement that makes no member binds, where it is one.

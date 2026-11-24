@@ -75,7 +75,7 @@ impl<'b> Elaborating<'b> {
         if let Some(named) = self.named_here(at, text) {
             return Ok(named);
         }
-        match self.scope_of(at).of_file(text, false) {
+        match self.scope_of(at).of_file(text) {
             Some(OfFile::Stands(stands)) => self.stands_written(at, stands),
             Some(OfFile::Root) => Err(at.fault(self, Wrong::ModuleWhereValueIsAsked)),
             None => Err(at.fault(self, Wrong::Unbound)),
@@ -116,7 +116,8 @@ impl<'b> Elaborating<'b> {
         }
         let own = frame.members.iter().position(|laid| {
             !matches!(laid.kind, crate::Laying::Constructor { .. })
-                && named_as(self.syntax.statements[laid.statement as usize]) == Some(text)
+                && crate::frame::name_given(self.syntax.statements[laid.statement as usize])
+                    == Some(text)
         });
         own.map(|index| Named::Own(luminus_terms::Member::of_index(index)))
     }
@@ -215,16 +216,6 @@ fn whole_label(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
             } => return Some(statement.token_text(name)),
             _ => return None,
         }
-    }
-}
-
-/// The name a statement defines.
-fn named_as(statement: luminus_syntax::Statement<'_>) -> Option<&str> {
-    match statement.statement(statement.root()) {
-        luminus_syntax::StatementForm::Definition { name, .. }
-        | luminus_syntax::StatementForm::Declaration { name, .. }
-        | luminus_syntax::StatementForm::External { name, .. } => Some(statement.token_text(name)),
-        _ => None,
     }
 }
 

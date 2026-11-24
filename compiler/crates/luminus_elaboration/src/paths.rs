@@ -3,9 +3,8 @@
 //! Modules and visibility).
 //!
 //! - **A name the block does not bind** is, in this order: a name a
-//!   statement before its own gives the file; a root, where a field
-//!   follows it; a `public` name of a module bare in the file, the first
-//!   that has it. Each is one lookup, as rustc's resolver reads its
+//!   statement before its own gives the file; a root; a `public` name of
+//!   a module bare in the file, the first that has it. Each is one lookup, as rustc's resolver reads its
 //!   prelude as the last scope (`rustc_resolve`, `visit_scopes`).
 //! - **A path** is a root or a name that stands for a module, then its
 //!   fields, each a step: from a root, the text of the path so far, one
@@ -86,13 +85,14 @@ pub(crate) struct FileScope<'b> {
 
 impl<'b> FileScope<'b> {
     /// What `written`, a name the block does not bind, stands for: a name
-    /// of the file, then a root where `followed` (a field follows it),
-    /// then a `public` name of a module bare in the file.
-    pub(crate) fn of_file(self, written: &str, followed: bool) -> Option<OfFile<'b>> {
+    /// of the file, then a root, then a `public` name of a module bare in
+    /// the file. No root is named as a `public` name bare in every file
+    /// (LUS1013), so the last two are one scope outside the file.
+    pub(crate) fn of_file(self, written: &str) -> Option<OfFile<'b>> {
         if let Some(stands) = self.names.named_before(written, self.before) {
             return Some(OfFile::Stands(stands));
         }
-        if followed && self.program.is_root(written) {
+        if self.program.is_root(written) {
             return Some(OfFile::Root);
         }
         self.names.bare(written).map(OfFile::Stands)
@@ -269,7 +269,7 @@ fn stands_for<'b>(
     let Some((head, steps)) = path_of(statement, value) else {
         return Ok(None);
     };
-    let Some(start) = scope.of_file(statement.token_text(head), !steps.is_empty()) else {
+    let Some(start) = scope.of_file(statement.token_text(head)) else {
         return Ok(None);
     };
     let of_another = |stands: &Stands| match stands {
