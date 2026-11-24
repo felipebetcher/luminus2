@@ -28,9 +28,10 @@ is your call, and you will keep building on it.
   no `--release`. After a change in the kernel that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two
   minutes of CPU each time, to run the programs a quarter faster.
-- A run that proves a point takes seconds, so give each command a limit
-  of a minute or less. A run that reaches it is the finding: something
-  costs more than it should.
+- A run that proves a point is short, so give each command a limit of a
+  minute or less; the limit only stops a run. Cost is read in counts the
+  machine's load does not move: steps, instructions and the bytes held. A
+  count past what the change should cost is the finding; a time never is.
 - Use as few outside libraries as the work allows. BLAKE3 and SQLite are
   settled.
 - Write in English, in plain short sentences. Write only what the code
