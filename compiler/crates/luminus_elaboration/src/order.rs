@@ -71,7 +71,7 @@ fn kind_rank(kind: Kind) -> u8 {
     }
 }
 
-fn terms(first: Term, second: Term, ordered: Ordered<'_, '_>) -> Ordering {
+pub(crate) fn terms(first: Term, second: Term, ordered: Ordered<'_, '_>) -> Ordering {
     let written = ordered.world.world.growing();
     let mut pending = vec![(first, second)];
     while let Some((one, other)) = pending.pop() {
@@ -231,7 +231,7 @@ fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) ->
 
 /// Two holes, by what their makers said they are; a hole no maker the
 /// space sees described comes last.
-fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Ordering {
+pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Ordering {
     if first == second {
         return Ordering::Equal;
     }

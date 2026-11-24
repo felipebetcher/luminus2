@@ -171,7 +171,7 @@ pub(crate) fn mention_written(at: At<'_>, global: Global, world: &Elaborating<'_
 /// callee's type, and the arguments of the call up to the hole of the
 /// binder, its last, interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FromTable(Handle<TableItem>);
+pub struct FromTable(pub(crate) Handle<TableItem>);
 
 /// What a `FromTable` carries.
 pub(crate) type TableItem = (Called, (u32, luminus_syntax::Node, Locals), Box<[Term]>);

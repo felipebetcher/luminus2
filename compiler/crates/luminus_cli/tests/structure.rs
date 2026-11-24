@@ -1198,9 +1198,9 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_machine/src/names.rs",
-        &["EQUATION"],
-        "the step under a tell's place that the equations it made stand under, after \
-         every step a task takes there: a place, which bounds nothing",
+        &["RUN"],
+        "the bit a step that is a run carries, above every step of the text: a place, \
+         which bounds nothing",
     ),
     (
         "luminus_machine/src/lib.rs",

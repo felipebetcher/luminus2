@@ -10,6 +10,12 @@
 //! its holes otherwise in another order, and two equations of one space
 //! would name theirs alike. A place keeps the order of the text.
 //!
+//! A run stands at a place of its own: one step under the name of the
+//! space it is posted in, the step that is the run (`run_place`), whoever
+//! posted it. It is given once, as the run starts. Two runs are ordered by
+//! the language's order of their values (`Rules::order_of_runs`), which
+//! `earlier` is handed; a step of the text comes before a run's.
+//!
 //! Each list is a chain that shares its tail (`luminus_structures::Chains`), so a
 //! context kept for an asker copies five words. Scopes, keys and cells are
 //! interned, so equal ones are one handle. A place is not: every ask makes
@@ -23,9 +29,9 @@
 use luminus_rules::{Asked, Cell, CellKind, Stage, ValueId};
 use luminus_structures::{Chains, Id, Interner, List, MapRoot, Numbering, PersistentMaps};
 
-/// The step under a tell's place that the equations it made stand under:
-/// after every step a task takes there.
-const EQUATION: u32 = u32::MAX;
+/// The bit a step that is a run carries; the rest is the run's key. A step
+/// of the text never reaches it.
+const RUN: u32 = 1 << 31;
 
 /// A place: the steps of the rule being run, then the places of the asks
 /// above it, innermost first. The innermost step is a counter beside the
@@ -230,12 +236,12 @@ impl Names {
         }
     }
 
-    /// Where the `nth` equation made stands, told at `told`: `nth ::
-    /// EQUATION :: told`, after every place of the teller's steps there,
-    /// and before its next step.
-    pub fn equation_place(&mut self, told: Place, nth: u32) -> Place {
-        let marked = self.child(told, EQUATION);
-        self.child(marked, nth)
+    /// Where the run of `run` stands, posted in a space named `space`: the
+    /// step that is the run, under the space's name (Machine.v `run_at`).
+    pub fn run_place(&mut self, space: Place, run: Key) -> Place {
+        let index = u32::try_from(run.index()).expect("a key fits a step");
+        assert!(index < RUN, "a key fits a step");
+        self.child(space, RUN | index)
     }
 
     pub fn here(&self, place: Place) -> u32 {
@@ -287,12 +293,19 @@ impl Names {
     }
 
     /// Whether `a` comes before `b` in the text: Design.v `earlier`, the
-    /// outermost step first. The deeper place's innermost steps past the
-    /// other's depth are passed over, then both are walked out together,
-    /// the outermost step where they differ kept, up to the tail they
-    /// share. Time: O(the steps of each below the tail they share), with
-    /// nothing allocated.
-    pub fn earlier(&self, a: Place, b: Place) -> bool {
+    /// outermost step first, two runs by `runs`, the language's order of
+    /// their values, a step of the text before a run's. The deeper place's
+    /// innermost steps past the other's depth are passed over, then both
+    /// are walked out together, up to the tail they share; the outermost
+    /// steps that differ decide, and where `runs` finds two runs equal, the
+    /// next steps in. Time: O(the steps of each below the tail they share),
+    /// and one reading of `runs` for each pair of runs it reads.
+    pub fn earlier(
+        &self,
+        a: Place,
+        b: Place,
+        runs: &dyn Fn(Key, Key) -> std::cmp::Ordering,
+    ) -> bool {
         let (depth_a, depth_b) = (self.depth_of_place(a), self.depth_of_place(b));
         let (mut a_steps, mut b_steps) = (self.walk(a), self.walk(b));
         for _ in depth_b..depth_a {
@@ -301,15 +314,27 @@ impl Names {
         for _ in depth_a..depth_b {
             b_steps.next();
         }
-        let mut outermost_difference = None;
+        let mut differences = Vec::new();
         while !a_steps.shares_tail(&b_steps) {
             match (a_steps.next(), b_steps.next()) {
-                (Some(x), Some(y)) if x != y => outermost_difference = Some(x < y),
+                (Some(x), Some(y)) if x != y => differences.push((x, y)),
                 (Some(_), Some(_)) => {}
                 _ => break,
             }
         }
-        outermost_difference.unwrap_or(depth_a < depth_b)
+        for (x, y) in differences.into_iter().rev() {
+            let order = match (x & RUN != 0, y & RUN != 0) {
+                (true, true) => runs(
+                    Id::from_index((x & !RUN) as usize),
+                    Id::from_index((y & !RUN) as usize),
+                ),
+                (one, other) => one.cmp(&other).then(x.cmp(&y)),
+            };
+            if order.is_ne() {
+                return order.is_lt();
+            }
+        }
+        depth_a < depth_b
     }
 
     /// The steps of a place, innermost first, as a walk out.
@@ -498,7 +523,8 @@ mod tests {
                 more.push(names.advance(child));
                 more.push(names.advance(*place));
                 if round % 2 == 0 {
-                    more.push(names.equation_place(*place, 1));
+                    let marked = names.child(*place, u32::MAX >> 1);
+                    more.push(names.child(marked, 1));
                 }
             }
             places.extend(more);
@@ -520,7 +546,11 @@ mod tests {
                 let (mut x, mut y) = (names.steps(a), names.steps(b));
                 x.reverse();
                 y.reverse();
-                assert_eq!(names.earlier(a, b), x < y, "{x:?} against {y:?}");
+                assert_eq!(
+                    names.earlier(a, b, &|_, _| std::cmp::Ordering::Equal),
+                    x < y,
+                    "{x:?} against {y:?}"
+                );
             }
         }
     }

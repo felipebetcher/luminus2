@@ -9,12 +9,10 @@
 //! tasks noted where it is read: no write can move a task without the
 //! order hearing of it.
 //!
-//! Time: O(1) to note a write. Where the order is read, O(log n · the
-//! depth of a place) for each task written since, n the tasks in the
-//! order; then O(the tasks before the first one inside the space asked).
-//! Space: the steps of each task's place.
-
-use std::collections::BTreeSet;
+//! Time: O(1) to note a write. Where the order is read, for each task
+//! written since, O(log n) comparisons of places and O(n) to move the
+//! list, n the tasks in the order; then O(the tasks before the first one
+//! inside the space asked). Space: a place for each task.
 
 use luminus_structures::{Map, Slots};
 
@@ -64,23 +62,36 @@ impl Tasks {
     pub(crate) fn ids(&self) -> impl Iterator<Item = TaskId> + '_ {
         self.slots.ids()
     }
+
+    /// The tasks written since this was last read.
+    pub(crate) fn take_written(&mut self) -> Vec<TaskId> {
+        std::mem::take(&mut self.written)
+    }
 }
 
 /// The tasks that may be the earliest inside a space, every live task but
 /// those that wait for an attempt they opened, in the order of their
-/// places, outermost step first, and of their handles at one place.
+/// places, and of their handles at one place: a list kept sorted by the
+/// order of places, which reads two runs by the language's order of their
+/// values (`Machine::earlier`).
 #[derive(Default)]
 pub(crate) struct ByPlace {
-    order: BTreeSet<(Vec<u32>, TaskId)>,
-    /// Where each task in the order stands: its place, and its steps.
-    places: Map<TaskId, (Place, Vec<u32>)>,
+    order: Vec<(Place, TaskId)>,
+    /// Where each task in the order stands.
+    places: Map<TaskId, Place>,
 }
 
 impl ByPlace {
-    /// The tasks written since the last read put where they now stand; a
-    /// task written where it stood stays.
-    pub(crate) fn take_up(&mut self, tasks: &mut Tasks, names: &Names) {
-        let mut written = std::mem::take(&mut tasks.written);
+    /// The tasks `written` put where they now stand, `tasks` read as they
+    /// are; a task written where it stood stays. `before` is the order of
+    /// two places.
+    pub(crate) fn take_up(
+        &mut self,
+        mut written: Vec<TaskId>,
+        tasks: &Tasks,
+        names: &Names,
+        before: &dyn Fn(Place, Place) -> bool,
+    ) {
         written.sort_unstable();
         written.dedup();
         for id in written {
@@ -88,21 +99,27 @@ impl ByPlace {
                 .get(id)
                 .filter(|task| !matches!(task.state, State::Waiting(_)))
                 .map(|task| task.context.place);
-            if let (Some(now), Some((place, _))) = (now, self.places.get(&id))
+            if let (Some(now), Some(place)) = (now, self.places.get(&id))
                 && names.same_place(now, *place)
             {
                 continue;
             }
-            if let Some((_, steps)) = self.places.remove(&id) {
-                self.order.remove(&(steps, id));
+            if self.places.remove(&id).is_some() {
+                let at = self
+                    .order
+                    .iter()
+                    .position(|(_, other)| *other == id)
+                    .expect("a task in the order");
+                self.order.remove(at);
             }
             let Some(now) = now else {
                 continue;
             };
-            let mut steps = names.steps(now);
-            steps.reverse();
-            self.order.insert((steps.clone(), id));
-            self.places.insert(id, (now, steps));
+            let at = self.order.partition_point(|(place, other)| {
+                before(*place, now) || (!before(now, *place) && *other < id)
+            });
+            self.order.insert(at, (now, id));
+            self.places.insert(id, now);
         }
     }
 

@@ -15,9 +15,11 @@ What a feature is written against, and all it sees of the engine:
   a choice), an effect, posted and run once in each space, which keeps no
   answer; `Equation` (the action that takes apart two values of holes,
   which the engine posts where they meet at a hole, what a value's shape
-  is, the value of a hole, and the order of values by what they hold,
-  which decides the value a hole is settled at: a language declares one
-  with `equation`)
+  is, the value of a hole, the order of values by what they hold, which
+  decides the value a hole is settled at, and the order of runs by what
+  their actions hold, the place in the source first, which places every
+  run of an action or an equation among the others: a language declares
+  one with `equation`)
   and `Fact` (what it holds, and where it is read
   whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins, when it is final and whether it holds a hole, given the
