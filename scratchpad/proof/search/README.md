@@ -40,12 +40,26 @@ expectation follows Engine.v and the program says so:
   whether the attempt decided first, the frame did, or the attempt was
   kept first (D9 to D9d).
 
+### The statements of `../necessary/`
+
+On every state of the named programs, running, it checks
+`alike_steps_alike` (every list of the state reversed, the steps the same
+up to `alike`), `barrier_stays` and its counterpart for a group's own
+step, `waits_on_is_enough` and `frame_untouched`. It runs each named
+program again explaining and checks on every end `roots_order_free`,
+`explains_every_refusal` and `explains_only_refusals`, and on every state
+`sources_commute` (two steps of tasks in either order). A program that
+gives the rule 11 runs a second block (X1). Each statement prints how
+often its premises held and how often it failed, and the first failure.
+The drawn programs run without these checks; with them the run takes
+about 16 seconds. What they find is in `../NECESSARY.md`.
+
 ### What it finds
 
-Every one of the 109 named programs and of the 200 random ones ends as
-expected and alike in every order, every state reaches one end and every
-state is well formed: 63,957 states, and 44,702 pairs of steps checked to
-meet again. 600 more random programs
+Every named program but X1, and every one of the 200 random ones, ends
+as expected and alike in every order, every state reaches one end and
+every state is well formed: 60,710 states, and 42,827 pairs of steps
+checked to meet again. X1 ends three ways (`../NECESSARY.md`, layer 2). 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 Evidence, not proof. Every program up to a size, over a small alphabet,

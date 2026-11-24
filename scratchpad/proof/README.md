@@ -134,6 +134,10 @@ the engine too.
 
 ## The statements, by layer, and which to prove
 
+`NECESSARY.md` says which of them, with the statements of `necessary/`
+(`Barrier.v`, `Trials.v`, `Explanation.v`), are proved before the Rust
+starts, and why the rest can wait.
+
 Each is weighed by how hard it is, what it guards, and what the search
 already shows. "Prove" means a Rocq proof over `steps`; "search" means
 it stays a stated assumption, checked by the search on every program it
