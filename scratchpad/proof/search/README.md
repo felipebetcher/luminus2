@@ -239,9 +239,10 @@ Each statement has a check (the gate). With `PAIRS` set,
 step but a group's own, which breaks 48 of 486 pairs
 (`../fixpoint/findings/alike_steps_alike-kept-marks.md`). On WT3 its
 `Ret` case breaks 324 of 18,213, where the search's language breaks
-`equation_law` (`../fixpoint/findings/equation_law-search.md`). The pair
-check compares only states that agree on what `alike` compares exactly,
-and reads the graph the search walked, so E2 takes about 25 seconds. `one_head_parts_one` holds with its three
+`equation_law` (`../fixpoint/findings/equation_law-search.md`); on TB1
+its barrier's case breaks 4 of 106
+(`../fixpoint/findings/alike_steps_alike-aside-classes.md`). Each case's
+count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
