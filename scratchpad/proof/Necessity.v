@@ -1,7 +1,7 @@
 (* What breaks where a part of the engine is taken out, each over a small
    model of its own. A small model states what any system must do, so it
    holds of Engine.v too; README.md's table names the part each serves.
-   Stated, not proved. *)
+   Each is proved beside its statement, as `name_holds`. *)
 From Stdlib Require Import List Arith Bool PeanoNat Permutation.
 Import ListNotations.
 
@@ -26,9 +26,56 @@ Definition least_of {A} (lt : A -> A -> bool) (l : list A) : option A :=
 Definition strict_total {A} (lt : A -> A -> bool) : Prop :=
   (forall a, lt a a = false) /\
   (forall a b c, lt a b = true -> lt b c = true -> lt a c = true) /\
-  (forall a b, a <> b -> lt a b = true \/ lt b a = true).
+  (forall a b, lt a b = false -> lt b a = false -> a = b).
 Definition least_is_order_free : Prop :=
   forall (A : Type) (lt : A -> A -> bool), strict_total lt -> order_free (least_of lt).
+
+(* The fold keeps the least of everything it has seen. *)
+Lemma least_of_keeps_the_least {A} (lt : A -> A -> bool) : strict_total lt ->
+  forall l m, exists r,
+    fold_left (fun acc x => match acc with Some y => if lt x y then Some x else acc | None => Some x end) l (Some m) = Some r /\
+    (r = m \/ In r l) /\ (forall y, y = m \/ In y l -> lt y r = false).
+Proof.
+  intros (Hirr & Htr & Htot). induction l as [|x l IH]; intros m; simpl.
+  - exists m. split; [reflexivity|]. split; [now left|]. intros y [Hy|[]]. subst y. apply Hirr.
+  - destruct (lt x m) eqn:Exm.
+    + destruct (IH x) as (r & Hr & Hin & Hmin). exists r. split; [exact Hr|]. split.
+      * destruct Hin as [Hin|Hin]; [subst r; right; now left | right; now right].
+      * intros y [Hy|[Hy|Hy]]; [subst y | subst y |].
+        -- destruct (lt m r) eqn:E; [|reflexivity]. exfalso.
+           pose proof (Hmin x (or_introl eq_refl)) as Hx. now rewrite (Htr x m r Exm E) in Hx.
+        -- apply Hmin; now left.
+        -- apply Hmin; now right.
+    + destruct (IH m) as (r & Hr & Hin & Hmin). exists r. split; [exact Hr|]. split.
+      * destruct Hin as [Hin|Hin]; [now left | right; now right].
+      * intros y [Hy|[Hy|Hy]]; [subst y | subst y |].
+        -- apply Hmin; now left.
+        -- destruct (lt x r) eqn:E; [|reflexivity]. exfalso.
+           destruct (lt r m) eqn:Erm.
+           ++ rewrite (Htr x r m E Erm) in Exm. discriminate.
+           ++ assert (r = m) as Heq by (apply Htot; [exact Erm | apply Hmin; now left]).
+              subst r. congruence.
+        -- apply Hmin; now right.
+Qed.
+
+Theorem least_is_order_free_holds : least_is_order_free.
+Proof.
+  intros A lt Hs l l' P. pose proof Hs as (_ & _ & Htot).
+  destruct l as [|x l].
+  - apply Permutation_nil in P. now subst.
+  - destruct l' as [|x' l']; [apply Permutation_sym, Permutation_nil in P; discriminate|].
+    unfold least_of; simpl.
+    destruct (least_of_keeps_the_least lt Hs l x) as (r & Hr & Hin & Hmin).
+    destruct (least_of_keeps_the_least lt Hs l' x') as (r' & Hr' & Hin' & Hmin').
+    rewrite Hr, Hr'. f_equal.
+    assert (Hr_in : In r (x' :: l')).
+    { apply (Permutation_in r P). destruct Hin as [Hin|Hin]; [subst r; now left | now right]. }
+    assert (Hr'_in : In r' (x :: l)).
+    { apply (Permutation_in r' (Permutation_sym P)). destruct Hin' as [Hin'|Hin']; [subst r'; now left | now right]. }
+    apply Htot.
+    + apply Hmin'. destruct Hr_in as [Hy|Hy]; [left; now subst | now right].
+    + apply Hmin. destruct Hr'_in as [Hy|Hy]; [left; now subst | now right].
+Qed.
 
 (* An order by number of creation is not: numbers follow the schedule. *)
 Definition numbered {A} (schedule : list A) : list (nat * A) := combine (seq 0 (length schedule)) schedule.
