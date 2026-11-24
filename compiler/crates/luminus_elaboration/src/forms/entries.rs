@@ -339,6 +339,10 @@ pub(crate) fn applied<'w, 'b>(
     Ok(written.application(called.term, arguments.read(world)))
 }
 
+/// Terms the elaborator wrote for a call, each with the name of the
+/// binder it fills.
+pub(crate) type Named = Array<(&'static str, Term)>;
+
 /// The application of `called` to `given`, terms the elaborator wrote for
 /// the node of `at`, each with a name: each fills the binder of its name,
 /// and else the next binder written, in order, as a call of the function
@@ -347,7 +351,7 @@ pub(crate) fn applied<'w, 'b>(
 #[waits]
 pub(crate) fn applied_to<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (called, given): (Called, Array<(&'static str, Term)>),
+    (called, given): (Called, Named),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;

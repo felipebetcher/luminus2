@@ -1538,6 +1538,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          the rule refuses",
     ),
     (
+        "luminus_elaboration/src/forms/roles.rs",
+        &["WIDEST"],
+        "no bound: the number of the constructor of `Width` of 64 bits, as `Width` declares them",
+    ),
+    (
         "luminus_elaboration/src/lib.rs",
         &["FUEL"],
         "the checker's bound, which the runs of the core's rules take",
