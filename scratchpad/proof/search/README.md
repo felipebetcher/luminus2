@@ -60,6 +60,17 @@ first step answers what the try comes to (`try_`). The programs:
   each block, and X5 reads a fact whose value held a hole as its block
   settled it; X8, two blocks that each read the other's fact, ends with
   neither;
+- BS1 to BS3: a barrier in a trial, with a check of its block stuck
+  beside the trial's frame and a second block that tells, attempts and
+  leaves beside it; in BS2 the frame is the block's group, in BS3 a
+  trial opens inside the trial;
+- B1 to B5: a barrier beside other blocks' work. B1 has three blocks,
+  each with a barrier; in B2 a barrier waits beside a read of another
+  block's fact until that block leaves; in B3 a block's default opens a
+  trial in its frame while another block's barrier decides; in B4
+  another block's cycle is refused at its step's end; in B5 another
+  block's fact met a conflict, so its block is refused, leaves no value,
+  and the read of it waits until the reader is refused as stuck;
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
   place;
@@ -143,7 +154,9 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, with `beside_keeps_reads` on each step beside a barrier's decision,
+step, with `beside_keeps_reads` on each step beside a barrier's decision
+whose state has no fault and holds the barrier unfailed,
+and `block_still_beside_barrier` at each barrier's decision,
 `waits_on_is_enough`, its premise `takes_tell_stays` and the two that
 prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
@@ -161,7 +174,14 @@ which takes one order (`explaining_step`), and checks on its end
 which they are proved from, and on every state `explaining_keeps_a_root`,
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
-counterpart for a group's own step, with `beside_keeps_reads`. A program that gives the rule 11
+counterpart for a group's own step, with `beside_keeps_reads`. Once a
+program has run, running and again explaining, it checks
+`decision_reads_kept`: each barrier's decision against every state the
+program reaches that keeps what the decision read. On every state,
+running and explaining, it checks three invariants a barrier's locality
+rests on: no task in Root, no group of another block inside a group's
+frame, and no group of a block that has left. `explains_only_refusals`
+is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
 failure. The drawn programs run without these checks.
@@ -173,8 +193,17 @@ exist and have met its premises somewhere, or says `none:` and why. A
 statement with no check fails the run (`UNCHECKED`), so a statement goes
 to a track only once a machine has failed to break it.
 
+**Breaking a check.** `BREAK=name` breaks the check of that name on
+purpose, to show it runs and can fail: for `decision_reads_kept` the
+second decision loses a task inside the barrier, and for each invariant
+the state checked gets a task in Root, a group of block 99 inside a
+block's group, or a verdict for a block that holds a group.
+
 **Where a check goes.** A track adds its checks in a file of its own,
-`checks_<track>.ml`, which registers each with `add_state_check`;
+`checks_<track>.ml`, which registers each with `add_state_check` (each
+state a named program reaches, running), `add_explaining_check` (each
+state of its explaining run), `add_barrier_check` (each barrier's
+decision) or `add_run_end_check` (the end of each run);
 `holes.sh` compiles every such file after `holes.ml` and before
 `run.ml`, the run, so tracks that add checks side by side touch no line
 in common.
@@ -183,7 +212,7 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 65,135 states, and 46,220 pairs of steps checked to
+state is well formed: 66,875 states, and 47,760 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on A5 and A7 and breaks on E2
