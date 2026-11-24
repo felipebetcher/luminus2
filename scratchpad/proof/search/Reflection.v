@@ -128,6 +128,55 @@ Proof.
   rewrite (value_eqb_false _ _ (proj1 (H e (or_introl eq_refl)))). apply IH. intros e' He'. apply H. now right.
 Qed.
 
+(* ------------------------------------------------------------ names of no group *)
+
+(* A name of no group but [] is the head of its chain, which goes on as
+   the chain of every other such name. *)
+Definition rest_of_none (s : state) : list (list nat) :=
+  match length (groups s) with 0 => [] | S n => climb n s [] end.
+
+Lemma chain_unnamed s g : find_group s g = None -> g <> [] -> chain s g = g :: rest_of_none s.
+Proof.
+  intros F N. unfold chain, rest_of_none. destruct (length (groups s)) as [|n]; [reflexivity|]. cbn [climb].
+  unfold up_of at 1. rewrite F. destruct (same_path [] g) eqn:E; [apply same_path_eq in E; congruence|].
+  unfold up_of. now rewrite F.
+Qed.
+
+Lemma name_of_none_unnamed s : find_group s (name_of_none s) = None.
+Proof.
+  unfold find_group. destruct (find _ _) as [h|] eqn:F; [|reflexivity]. exfalso.
+  apply find_some in F as [Hh E]. apply same_path_eq in E.
+  pose proof (proj1 (list_max_le (map (@length nat) (map gid (groups s))) _) (le_n _)) as M.
+  rewrite Forall_forall in M. specialize (M (length (gid h)) (in_map _ _ _ (in_map _ _ _ Hh))).
+  rewrite E in M. unfold name_of_none in M. rewrite repeat_length in M. lia.
+Qed.
+
+Lemma name_of_none_nonempty s : name_of_none s <> [].
+Proof. discriminate. Qed.
+
+(* A statement of every name holds where it holds of the names read,
+   when each name of no group reads what [name_of_none] reads. *)
+Lemma names_read_cover s (P : list nat -> Prop) :
+  (forall g, find_group s g = None -> g <> [] -> P (name_of_none s) -> P g) ->
+  (forall g, P g) <-> (forall g, In g (names_read s) -> P g).
+Proof.
+  intros Inv. split; [auto|]. intros H g.
+  destruct (find_group s g) as [h|] eqn:F.
+  - apply H. right; right. unfold find_group in F. apply find_some in F as [Hh E]. apply same_path_eq in E.
+    subst g. now apply in_map.
+  - destruct g as [|n g]; [apply H; now left|]. apply Inv; [exact F|discriminate|]. apply H. right; now left.
+Qed.
+
+(* What two names of no group read: no layer of their own, then the same. *)
+Lemma unnamed_alike s g : find_group s g = None -> g <> [] ->
+  failed_at s g = failed_at s (name_of_none s) /\ store_at s g = store_at s (name_of_none s) /\
+  entries_around s g = entries_around s (name_of_none s).
+Proof.
+  intros F N. pose proof (name_of_none_unnamed s) as F'.
+  unfold failed_at, store_at, entries_around, layer_equations.
+  rewrite !chain_unnamed by auto using name_of_none_nonempty. cbn [existsb flat_map]. rewrite F, F'. auto.
+Qed.
+
 Section Reflection.
 Variable L : language.
 Variable same : forall {A : Type}, A -> A -> bool.
@@ -201,6 +250,130 @@ Proof.
     rewrite (option_same_iff _ _ _ _ value_eqb_eq). apply option_rel_eq.
   - reflexivity.
   - destruct a; [reflexivity|split; easy].
+Qed.
+
+(* ------------------------------------------------------------ the order of a fact's values *)
+
+Section Order.
+Hypothesis laws_hold : laws L.
+
+(* Two values below a third join, below it. *)
+Lemma join_below f a b w :
+  join L f a w = Some w -> join L f b w = Some w -> exists d, join L f a b = Some d /\ join L f d w = Some w.
+Proof.
+  destruct laws_hold as ((_ & _ & _ & _ & _ & _ & Hassoc & _) & _). intros A B.
+  specialize (Hassoc f a b w). rewrite B, A in Hassoc.
+  destruct (join L f a b) as [d|]; [now exists d|discriminate].
+Qed.
+
+Lemma join_above_left f a b d : join L f a b = Some d -> join L f a d = Some d.
+Proof.
+  destruct laws_hold as ((_ & _ & _ & _ & Hidem & _ & Hassoc & _) & _). intros J.
+  specialize (Hassoc f a a b). rewrite Hidem, J in Hassoc. now rewrite <- Hassoc.
+Qed.
+
+Lemma join_above_right f a b d : join L f a b = Some d -> join L f b d = Some d.
+Proof.
+  destruct laws_hold as ((_ & _ & _ & _ & _ & Hcomm & _) & _). intros J. rewrite Hcomm in J.
+  exact (join_above_left _ _ _ _ J).
+Qed.
+
+(* Where the values a view's layers hold of a fact have a bound, their
+   join, which `view_join` reads, is defined and is one. *)
+Lemma view_join_bound s g f w0 :
+  (forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v -> join L f (holds v) w0 = Some w0) ->
+  match view_join L s g f with
+  | Unheld => forall x, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = None
+  | HeldAt c => join L f c w0 = Some w0 /\
+                forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v -> join L f (holds v) c = Some c
+  | Clashed => False
+  end.
+Proof.
+  destruct laws_hold as ((_ & _ & _ & _ & Hidem & _) & _).
+  unfold view_join. generalize (chain s g) as l. induction l as [|h l IH]; intros B; cbn [fold_right].
+  - intros x [].
+  - specialize (IH (fun x v Hx => B x v (or_intror Hx))).
+    destruct (fold_right _ Unheld l) as [|c|]; destruct (assoc fact_eqb (layer_facts s h) f) as [v|] eqn:A;
+      try contradiction.
+    + split; [exact (B h v (or_introl eq_refl) A)|]. intros x v' [<-|Hx] A'.
+      * rewrite A in A'. injection A' as <-. apply Hidem.
+      * now rewrite IH in A'.
+    + intros x [<-|Hx]; auto.
+    + destruct IH as [Cw IH].
+      destruct (join_below f c (holds v) w0 Cw (B h v (or_introl eq_refl) A)) as (d & J & Dw). rewrite J.
+      split; [exact Dw|]. intros x v' [<-|Hx] A'.
+      * rewrite A in A'. injection A' as <-. exact (join_above_right _ _ _ _ J).
+      * exact (below_climbs L f _ _ _ laws_hold (IH x v' Hx A') (join_above_left _ _ _ _ J)).
+    + destruct IH as [Cw IH]. split; [exact Cw|]. intros x v' [<-|Hx] A'; [congruence|]. exact (IH x v' Hx A').
+Qed.
+
+End Order.
+
+(* ------------------------------------------------------------ clash_free, quiet, one_head_each *)
+
+Lemma assoc_key {B} (l : list (fact * B)) f v : assoc fact_eqb l f = Some v -> In f (map fst l).
+Proof.
+  intros A. destruct (in_dec fact_dec f (map fst l)) as [H|N]; [exact H|]. now rewrite assoc_absent in A.
+Qed.
+
+Lemma assoc_present {B} (l : list (fact * B)) f : In f (map fst l) -> exists v, assoc fact_eqb l f = Some v.
+Proof.
+  induction l as [|[k v] l IH]; intros H; [contradiction|]. cbn.
+  destruct (fact_eqb f k) eqn:E; [now exists v|]. destruct H as [H|H]; [cbn in H; subst f; now rewrite (proj2 (fact_eqb_eq k k) eq_refl) in E|].
+  now apply IH.
+Qed.
+
+(* The bound of one fact, at one name. *)
+Lemma bound_at_iff s g f :
+  laws L -> In f (flat_map (fun x => map fst (layer_facts s x)) (chain s g)) ->
+  existsb (fun w => forallb (fun v => option_same value_eqb (join L f v w) (Some w))
+                            (flat_map (fun x => match assoc fact_eqb (layer_facts s x) f with Some v => [holds v] | None => [] end) (chain s g)))
+          (match view_join L s g f with
+           | HeldAt w => w :: flat_map (fun x => match assoc fact_eqb (layer_facts s x) f with Some v => [holds v] | None => [] end) (chain s g)
+           | _ => flat_map (fun x => match assoc fact_eqb (layer_facts s x) f with Some v => [holds v] | None => [] end) (chain s g)
+           end) = true <->
+  exists w, forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v -> join L f (holds v) w = Some w.
+Proof.
+  intros Laws Hf.
+  set (vs := flat_map (fun x => match assoc fact_eqb (layer_facts s x) f with Some v => [holds v] | None => [] end) (chain s g)).
+  assert (Vs : forall u, In u vs <-> exists x v, In x (chain s g) /\ assoc fact_eqb (layer_facts s x) f = Some v /\ holds v = u).
+  { intros u. unfold vs. rewrite in_flat_map. split.
+    - intros (x & Hx & Hu). destruct (assoc _ _ _) as [v|] eqn:A; [|contradiction]. destruct Hu as [<-|[]]. now exists x, v.
+    - intros (x & v & Hx & A & <-). exists x. split; [exact Hx|]. rewrite A. now left. }
+  assert (Below : forall w, forallb (fun v => option_same value_eqb (join L f v w) (Some w)) vs = true <->
+                            forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v -> join L f (holds v) w = Some w).
+  { intros w. rewrite forallb_forall. split.
+    - intros H x v Hx A. apply option_rel_eq, (option_same_iff _ _ _ _ value_eqb_eq), H, Vs. now exists x, v.
+    - intros H u Hu. apply Vs in Hu as (x & v & Hx & A & <-). apply (option_same_iff _ _ _ _ value_eqb_eq), option_rel_eq.
+      exact (H x v Hx A). }
+  rewrite existsb_exists. split.
+  - intros (w & _ & H). exists w. now apply Below.
+  - intros (w0 & H). pose proof (view_join_bound Laws s g f w0 H) as J.
+    apply in_flat_map in Hf as (x & Hx & Hk). destruct (assoc_present _ _ Hk) as (v & A).
+    destruct (view_join L s g f) as [|c|]; [now rewrite J in A|exists c|contradiction].
+    split; [now left|]. apply Below, J.
+Qed.
+
+Theorem clash_free_b_iff s : laws L -> clash_free_b L s = true <-> clash_free L s.
+Proof.
+  intros Laws. unfold clash_free_b, clash_free. cbv zeta. rewrite forallb_forall.
+  set (P := fun g => forall f, failed_at s g = false ->
+                     exists w, forall x v, In x (chain s g) -> assoc fact_eqb (layer_facts s x) f = Some v ->
+                                           join L f (holds v) w = Some w).
+  transitivity (forall g, In g (names_read s) -> P g).
+  - split; intros H g Hg; specialize (H g Hg); unfold P in *; rewrite ?orb_true_iff, ?forallb_forall in *.
+    + intros f Ff. destruct H as [Fa|H]; [congruence|].
+      destruct (in_dec fact_dec f (flat_map (fun x => map fst (layer_facts s x)) (chain s g))) as [Hf|N].
+      * now apply (bound_at_iff s g f Laws Hf), H.
+      * exists (Value 0). intros x v Hx A. exfalso. apply N, in_flat_map. exists x. split; [exact Hx|]. exact (assoc_key _ _ _ A).
+    + destruct (failed_at s g) eqn:Fa; [now left|right]. intros f Hf.
+      apply (bound_at_iff s g f Laws Hf), H, eq_refl.
+  - transitivity (forall g, P g); [|unfold P; split; intros H g; [intros f|]; apply H].
+    symmetry. apply names_read_cover. intros g F N H f Fa.
+    destruct (unnamed_alike s g F N) as (Ea & _). rewrite Ea in Fa. destruct (H f Fa) as (w & B). exists w.
+    intros x v Hx A. rewrite chain_unnamed in Hx by auto. destruct Hx as [<-|Hx].
+    + unfold layer_facts in A. now rewrite F in A.
+    + apply (B x v); [|exact A]. rewrite chain_unnamed by auto using name_of_none_unnamed, name_of_none_nonempty. now right.
 Qed.
 
 (* ------------------------------------------------------------ alike *)
