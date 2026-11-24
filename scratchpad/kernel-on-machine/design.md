@@ -3723,20 +3723,25 @@ definitions standing today that it took out of the two rows:
    (`language/values.md`, Operators): its type hole is now required to
    be that type as soon as it is found (`forms/operators.rs`,
    `typed_as`), in the comparison and in arithmetic alike.
+5. **A hole whose scope holds a binding's value** (15 stand, and 22
+   refused as stuck before now get as far as a form not written). A pair
+   solves `?h` with a value that mentions `?m`, and `?m`'s scope holds, at
+   the place of a binding `x = e;` or `p: P = _;`, that binding's value,
+   which is no variable: `?m`'s mention could not be written, and the
+   pair waited on `?m` for good. `?h`'s scope binds the same binding at
+   that place, which its inversion leaves out; the mention now keeps the
+   place where the scope as it is held holds the same value there
+   (`rename.rs`, `scope_kept`, `Inversion::bound`), as Lean's
+   `checkAssignment` reads a let-variable. In four lines: `same: k == k =
+   _; congruence(function (n) { plus(m, n) }, same)` stuck, and stood
+   with no binding. A definition that stood before takes 0.8% fewer
+   steps; the library's 8.7% more instructions are the definitions that
+   go further, and its heap fell from 194 to 113 MB.
 
-At edc234c8 the two rows hold 120 and 109 definitions, 181 of them
-standing today. What is left, by the same two logs, the largest first:
+At edc234c8 the two rows held 120 and 109 definitions, 181 of them
+standing today, of which the fifth cause took out 42. What is left, by
+the same two logs, the largest first:
 
-- **A hole whose scope holds a binding's value** (42). A pair solves a
-  hole `?h` with a value that mentions another hole `?m`; `?m`'s scope
-  holds, at the place of a binding `x = e;` or `p: P = _;`, that
-  binding's value, which is no variable, so `?m`'s mention cannot be
-  written and the pair waits on `?m` for good (`rename.rs`, `hole_met`,
-  `scope_kept`). The place is one `?h`'s inversion leaves out, as it holds
-  the same binding there; mapping a place that holds the value of a
-  place the inversion leaves out to that place writes the mention. In
-  four lines: `same: k == k = _; congruence(function (n) { plus(m, n) },
-  same)` sticks, and stands with no binding.
 - **The decisions of a decided hole other than arithmetic** (74). Today
   proves the hole with a decider of its goal's head (decided equality
   23, `Valid` 9, `Full` 9, `Filled` 4, `Plain` 4, `Objective` 1), the
