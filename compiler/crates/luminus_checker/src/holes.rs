@@ -520,7 +520,7 @@ mod tests {
     }
 
     /// What each test does, as the try of a block.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
     enum Scenario {
         /// A value read under a binder waits on a hole, and opens to its
         /// term read under the values of its scope once it is told; or
@@ -595,6 +595,53 @@ mod tests {
     }
 
     impl Action for Played {}
+
+    /// Two scenarios played by the scenario, and two pairs to unify by
+    /// the member whose question compared them and their comparison: a
+    /// test asks one pair of a member in one comparison.
+    impl luminus_rules::OrderOfRuns<World<'_>> for Played {
+        fn place(
+            self,
+            _: &[luminus_rules::ViewBinding],
+            _: &World<'_>,
+            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        ) -> Option<u64> {
+            None
+        }
+        fn order(
+            (first, _): (Self, &[luminus_rules::ViewBinding]),
+            (second, _): (Self, &[luminus_rules::ViewBinding]),
+            _: &World<'_>,
+            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        ) -> std::cmp::Ordering {
+            first.0.cmp(&second.0)
+        }
+    }
+
+    impl luminus_rules::OrderOfRuns<World<'_>> for crate::Unify {
+        fn place(
+            self,
+            _: &[luminus_rules::ViewBinding],
+            _: &World<'_>,
+            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        ) -> Option<u64> {
+            None
+        }
+        fn order(
+            (first, _): (Self, &[luminus_rules::ViewBinding]),
+            (second, _): (Self, &[luminus_rules::ViewBinding]),
+            world: &World<'_>,
+            _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+        ) -> std::cmp::Ordering {
+            let key = |pair| {
+                (
+                    world.unify_member(pair).index(),
+                    world.unify_comparison(pair) as u8,
+                )
+            };
+            key(first).cmp(&key(second))
+        }
+    }
 
     /// What the scenario played found: a block's fact, told once.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]

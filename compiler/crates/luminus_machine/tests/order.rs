@@ -444,6 +444,26 @@ impl Value for Member {
 
 impl Action for Member {}
 
+/// A member stands at its place: the first, then the second.
+impl luminus_rules::OrderOfRuns<Kept> for Member {
+    fn place(
+        self,
+        _: &[luminus_rules::ViewBinding],
+        _: &Kept,
+        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+    ) -> Option<u64> {
+        Some(u64::from(self.0))
+    }
+    fn order(
+        _: (Self, &[luminus_rules::ViewBinding]),
+        _: (Self, &[luminus_rules::ViewBinding]),
+        _: &Kept,
+        _: &dyn Fn(luminus_rules::Cell) -> Option<ValueId>,
+    ) -> std::cmp::Ordering {
+        std::cmp::Ordering::Equal
+    }
+}
+
 #[waits]
 fn member<'w>(member: Member, acting: Acting, world: &'w Kept) -> Result<(), Refusal> {
     match member.0 {

@@ -2118,17 +2118,34 @@ R4). What is left of it:
      380,894 times: 302,579 between `Decide` and `FromHypothesis`, two
      kinds `runs.rs` did not list, which fell to the one kind that
      compares every pair equal; 17,644 between two pairs to unify; 2,590
-     between two equations. Every kind of action the core posts is now a
-     kind of `Run`, placed at the hole it decides and ordered by it; one
-     not listed stops the run at its first comparison outside the tests,
-     where it compared equal to every other before. Two pairs to unify are
-     read by the holes at their heads, their member and their comparison:
-     what else a `Unify` holds, its two values and the clock, refinements,
-     context and depth they are read under, only the checker reads
-     (`luminus_checker`, `ReadUnder`), so the order that makes it total is
-     the checker's: a content order of the pair a `Unify` asks of, which
-     `pairs` ends on. Two equations are read by `order.rs`'s `solutions`,
-     which reads a solution's term and not the scope it is written at.
+     between two equations. An order is now part of what a kind of action
+     is (`luminus_rules::OrderOfRuns`): the place in the source its run
+     stands at, and how two of its runs compare by what they hold. Every
+     `perform` needs it, so the compiler refuses a kind with no order; the
+     listing keeps each kind's order with where the kind was first listed,
+     and two runs compare by place, then by that, then by the kind's own
+     order. Two runs of two kinds never stand at one place. Two pairs to
+     unify are read by the holes at their heads, their member and their
+     comparison: what else a `Unify` holds, its two values and the clock,
+     refinements, context and depth they are read under, only the checker
+     reads (`luminus_checker`, `ReadUnder`), so the order that makes it
+     total is the checker's: a content order of the pair a `Unify` asks
+     of, which `pairs` ends on (C.13).
+   - *Two equations found equal.* Of the solutions `order.rs` finds equal
+     over the measure (14,323, the settled values' reads among them), 100
+     are one term under two scopes, which differ only in the context,
+     clock and refinements the checker reads (C.13); every other is two
+     terms whose parts are one and whose nodes differ only in a hole or a
+     site: two holes whose makers said the same of them, or two sites made
+     at the same place (`SiteMade`), in 10,100 mentions, 9,155 holes and
+     108 sorts. Reading more of what a hole's maker said (the depth and
+     member of its scope, its type hole, the hole of what it gives) parts
+     136 of them. The rest are distinct cells described alike, which
+     `order.rs` takes as one node in one place, one once either is
+     decided: by the principle that what is equal by its shape is the
+     same object, they would be one hole, which asks the engine to name a
+     hole by what its maker says it is (Machine.v `hole_of`), not yet
+     decided.
    - *What it keeps of the order of the text:* choices, faults and stuck
      spaces stand in the order of the nodes their runs are about. A rule
      that walks several nodes in one run (a body's statements, a call's

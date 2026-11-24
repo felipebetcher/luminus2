@@ -1057,6 +1057,36 @@ impl Value for RequiresRefusal {
 
 impl luminus_rules::Action for RequiresRefusal {}
 
+/// The runs of a kind of action by what each holds, read by `$key`.
+macro_rules! ordered_by {
+    ($kind:ty, |$run:ident| $key:expr) => {
+        impl luminus_rules::OrderOfRuns<Kept> for $kind {
+            fn place(
+                self,
+                _: &[luminus_rules::ViewBinding],
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> Option<u64> {
+                None
+            }
+            fn order(
+                (first, _): (Self, &[luminus_rules::ViewBinding]),
+                (second, _): (Self, &[luminus_rules::ViewBinding]),
+                _: &Kept,
+                _: &dyn Fn(Cell) -> Option<ValueId>,
+            ) -> std::cmp::Ordering {
+                let key = |$run: $kind| $key;
+                key(first).cmp(&key(second))
+            }
+        }
+    };
+}
+
+ordered_by!(FirstTry, |run| (run.0.h.index(), run.0.g.index()));
+ordered_by!(SecondTry, |run| (run.0.h.index(), run.0.g.index()));
+ordered_by!(FillFive, |run| run.0.index());
+ordered_by!(RequiresRefusal, |run| run.0);
+
 #[waits]
 fn requires_refusal(action: RequiresRefusal, _: Acting, _: &Kept) -> Result<(), Refusal> {
     require(RefusesWith(action.0), &[], 1).await;
