@@ -9,7 +9,11 @@
    - A well-formed state is read back from its items, but its tasks
      (`state_of_items`), so each of these verbs steps alike on the state
      and on what it holds, the task alone (`steps_alike`), and reads only
-     the state's items (`local_of_alike`). *)
+     the state's items (`local_of_alike`).
+   - A step of `MakeHole`, `MakeDecided`, `Post` or `Ask` keeps every item
+     of the state but its task, and no two groups of one name
+     (`grows_of_kept`): an edit keeps the group's name and items, and a
+     round's group is fresh (`opened_fresh`). *)
 From Stdlib Require Import List Bool PeanoNat.
 From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations.
 Import ListNotations.
@@ -466,3 +470,142 @@ Proof.
   split; cbn; [reflexivity|]. rewrite TA; reflexivity.
 Qed.
 End Local.
+
+(* ------------------------------------------------------------ a step that keeps every item *)
+
+Lemma distinct_one (gs : list group) x h :
+  distinct_paths (map gid gs) = true -> In x gs -> In h gs -> same_path (gid x) (gid h) = true -> x = h.
+Proof.
+  induction gs as [|a gs IH]; simpl; [contradiction|].
+  rewrite andb_true_iff, negb_true_iff; intros [Hn Hd] Hx Hh E.
+  destruct Hx as [<-|Hx], Hh as [<-|Hh]; auto.
+  - apply same_path_true in E. exfalso. pose proof (existsb_false_in _ _ (gid h) Hn ltac:(now apply in_map)) as X.
+    rewrite <- E, same_path_refl in X. discriminate X.
+  - apply same_path_true in E. exfalso. pose proof (existsb_false_in _ _ (gid x) Hn ltac:(now apply in_map)) as X.
+    rewrite E, same_path_refl in X. discriminate X.
+Qed.
+
+Lemma tasks_edit_group s g e : tasks (edit_group s g e) = tasks s.
+Proof. unfold edit_group; destruct (find_group s g); reflexivity. Qed.
+
+Section Grows.
+Variable L : language.
+
+(* An edit of a group that keeps its name and every item it held keeps
+   every item of the state, and the names apart. *)
+Lemma edit_keeps s g e :
+  names_apart s -> (forall h, gid (e h) = gid h) ->
+  (forall h j, In j (group_items h) -> In j (group_items (e h))) ->
+  names_apart (edit_group s g e) /\ forall j, In j (items_of s) -> In j (items_of (edit_group s g e)).
+Proof.
+  intros Hn Hg Hk. unfold edit_group.
+  destruct (find_group s g) as [h|] eqn:F; [|split; auto].
+  assert (Hh : In h (groups s)) by (apply (find_some _ _ F)).
+  unfold set_group, with_groups, names_apart, items_of in *; cbn. rewrite Hg.
+  split.
+  - rewrite map_map. erewrite map_ext_in; [exact Hn|]. intros x Hx; cbn.
+    destruct (same_path (gid x) (gid h)) eqn:E; [|reflexivity].
+    rewrite (distinct_one _ x h Hn Hx Hh E). apply Hg.
+  - intros j Hj. apply in_app_or in Hj as [Hj|Hj]; apply in_or_app; [left|now right].
+    apply in_flat_map in Hj as (x & Hx & Hj). apply in_flat_map.
+    destruct (same_path (gid x) (gid h)) eqn:E.
+    + rewrite (distinct_one _ x h Hn Hx Hh E) in *. exists (e h). split; [apply in_map_iff; exists h; now rewrite same_path_refl|now apply Hk].
+    + exists x. split; [apply in_map_iff; exists x; now rewrite E|exact Hj].
+Qed.
+
+(* A verb whose step keeps every item but its task, and the names apart,
+   keeps what the state held. *)
+Lemma grows_of_kept (P : prog -> Prop) :
+  (forall s i t s', wf L s -> nth_error (tasks s) i = Some t -> P (program t) -> step_task L s i t = Some s' ->
+     names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s')) ->
+  ends_grow L -> grows L P.
+Proof.
+  intros Hk Hends s i t s' Hl _ Hwf Ht Hp Hs _ j Hj Hne.
+  destruct (Hk s i t s' Hwf Ht Hp Hs) as [Hn Hi]. apply Hends; auto.
+Qed.
+
+Lemma made_in_keeps s g x : names_apart s ->
+  names_apart (made_in s g x) /\ forall j, In j (items_of s) -> In j (items_of (made_in s g x)).
+Proof.
+  intros Hn. apply edit_keeps; [exact Hn| |].
+  - intros h; destruct (existsb _ _); reflexivity.
+  - intros h j Hj; destruct (existsb _ _); [exact Hj|].
+    unfold group_items in *; cbn in *. rewrite !in_app_iff in *. cbn in *. rewrite ?in_app_iff in *. tauto.
+Qed.
+
+Lemma posting_keeps s g a : names_apart s ->
+  names_apart (posting s g a) /\ forall j, In j (items_of s) -> In j (items_of (posting s g a)).
+Proof.
+  intros Hn. apply edit_keeps; [exact Hn|reflexivity|].
+  intros h j Hj. unfold group_items in *; cbn in *. rewrite !in_app_iff in *. cbn in *. rewrite ?in_app_iff in *. tauto.
+Qed.
+
+Lemma names_apart_replace s i ts : names_apart (replace s i ts) = names_apart s.
+Proof. reflexivity. Qed.
+
+Lemma kept_replace s i t ts j : nth_error (tasks s) i = Some t -> In j (items_of s) -> j <> ITask t -> In j (items_of (replace s i ts)).
+Proof. apply items_replace. Qed.
+
+Lemma items_with_choice s c j : In j (items_of s) -> In j (items_of (with_choices s (c :: choices s))).
+Proof.
+  unfold items_of, with_choices; simpl. rewrite !in_app_iff. simpl. rewrite ?in_app_iff. tauto.
+Qed.
+
+Ltac step_open Hs Hp := unfold step_task in Hs; destruct (failed_at _ _); [discriminate|]; rewrite Hp in Hs.
+
+Lemma make_hole_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists w k, program t = MakeHole w k) ->
+  step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
+Proof.
+  intros Hwf Ht (w & k & Hp) Hs. step_open Hs Hp. injection Hs as <-.
+  destruct (made_in_keeps s (group_of t) (Described (works_for t) (Opened w)) (wf_names_apart L s Hwf)) as [Hn Hk].
+  split; [exact Hn|]. intros j Hj Hne. apply (items_replace _ _ t); [unfold made_in; now rewrite tasks_edit_group|now apply Hk|exact Hne].
+Qed.
+
+Lemma make_decided_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists w k, program t = MakeDecided w k) ->
+  step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
+Proof.
+  intros Hwf Ht (w & k & Hp) Hs. step_open Hs Hp. injection Hs as <-.
+  destruct (made_in_keeps s (group_of t) (decided_hole (DecidedHole (works_for t) w)) (wf_names_apart L s Hwf)) as [Hn Hk].
+  split; [exact Hn|]. intros j Hj Hne. apply (items_replace _ _ t); [unfold made_in; now rewrite tasks_edit_group|now apply Hk|exact Hne].
+Qed.
+
+Lemma post_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists a k, program t = Post a k) ->
+  step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
+Proof.
+  intros Hwf Ht (a & k & Hp) Hs. step_open Hs Hp. pose proof (wf_names_apart L s Hwf) as Hn0.
+  destruct (posted_around s (group_of t) (Performed a)).
+  { injection Hs as <-. split; [exact Hn0|]. intros j Hj Hne. now apply (items_replace _ _ t). }
+  destruct (posting_keeps s (group_of t) (Performed a) Hn0) as [Hn Hk].
+  assert (Ht' : nth_error (tasks (posting s (group_of t) (Performed a))) i = Some t) by (unfold posting; now rewrite tasks_edit_group).
+  destruct (Nat.eqb (stage L a) 0); injection Hs as <-; (split; [exact Hn|]); intros j Hj Hne.
+  - apply (items_replace _ _ t); [exact Ht'|now apply Hk|exact Hne].
+  - apply (items_with_choice (replace (posting s (group_of t) (Performed a)) i [goes_on t k])). apply (items_replace _ _ t); [exact Ht'|now apply Hk|exact Hne].
+Qed.
+
+Lemma same_path_comm a b : same_path a b = same_path b a.
+Proof.
+  destruct (same_path a b) eqn:E, (same_path b a) eqn:F; auto.
+  - apply same_path_true in E; subst. now rewrite same_path_refl in F.
+  - apply same_path_true in F; subst. now rewrite same_path_refl in E.
+Qed.
+
+Lemma ask_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists q k, program t = Ask q k) ->
+  step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
+Proof.
+  intros Hwf Ht (q & k & Hp) Hs. step_open Hs Hp. injection Hs as <-. pose proof (wf_names_apart L s Hwf) as Hn0.
+  unfold enter_rule. destruct (assoc question_eqb (asked t) q) as [[a|]|]; [| |destruct (assumption L q) as [x|]].
+  1,2,4: split; [exact Hn0|]; intros j Hj Hne; now apply (items_replace _ _ t).
+  split.
+  - (* the round's name is fresh *)
+    pose proof (wf_opened_fresh L s Hwf) as Hf. unfold opened_fresh in Hf. rewrite forallb_forall in Hf.
+    specialize (Hf t (nth_error_In _ _ Ht)). rewrite Hp in Hf. rewrite negb_true_iff in Hf.
+    assert (Fresh : existsb (same_path (0 :: name t)) (map gid (groups s)) = false).
+    { destruct (existsb (same_path (0 :: name t)) (map gid (groups s))) eqn:E; [|reflexivity]. exfalso.
+      apply existsb_exists in E as (y & Hy & Ey). apply in_map_iff in Hy as (h & <- & Hh).
+      pose proof (existsb_false_in _ _ h Hf Hh) as X. cbn [existsb] in X. rewrite same_path_comm, Ey in X. discriminate X. }
+    unfold names_apart in *. change (distinct_paths ((0 :: name t) :: map gid (groups s)) = true).
+    cbn [distinct_paths]. now rewrite Fresh, Hn0.
+  - intros j Hj Hne. pose proof (items_replace s i t [] j Ht Hj Hne) as Hr.
+    unfold items_of in Hr |- *; simpl in *. rewrite !in_app_iff in *; simpl in *. rewrite ?in_app_iff in *. simpl in *. rewrite ?in_app_iff in *. tauto.
+Qed.
+End Grows.
