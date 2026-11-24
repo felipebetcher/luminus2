@@ -60,6 +60,10 @@ first step answers what the try comes to (`try_`). The programs:
   each block, and X5 reads a fact whose value held a hole as its block
   settled it; X8, two blocks that each read the other's fact, ends with
   neither;
+- BS1 to BS3: a barrier in a trial, with a check of its block stuck
+  beside the trial's frame and a second block that tells, attempts and
+  leaves beside it; in BS2 the frame is the block's group, in BS3 a
+  trial opens inside the trial;
 - P2 to P6: tells and reads from actions, each at a place of its own, so
   that where each thing comes from is seen: a run of a question has no
   place;
@@ -143,7 +147,8 @@ The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
 On every state of the named programs, running, it checks
 `alike_steps_alike` (every list of the state reversed, the steps the same
 up to `alike`), `barrier_stays` and its counterpart for a group's own
-step, with `beside_keeps_reads` on each step beside a barrier's decision,
+step, with `beside_keeps_reads` on each step beside a barrier's decision
+and `block_still_beside_barrier` at each barrier's decision,
 `waits_on_is_enough`, its premise `takes_tell_stays` and the two that
 prove it (`reached_structured`, `kinds_stay`, ../necessary/TakesTell.v),
 `frame_untouched`; on every state, running
@@ -157,7 +162,8 @@ program again explaining and checks on every end `roots_order_free`,
 `explains_every_refusal` and `explains_only_refusals`, and on every state
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
-counterpart for a group's own step, with `beside_keeps_reads`. The explaining run as a
+counterpart for a group's own step, with `beside_keeps_reads` and
+`block_still_beside_barrier`. The explaining run as a
 whole is not compared across orders: past a conflict, a read answers in
 one order and waits for ever in another, and only its roots are the same
 (`../fixpoint/FINDINGS.md`, cause 17). A program that gives the rule 11
@@ -171,16 +177,16 @@ Every named program but A7
 (`../fixpoint/findings/alike_steps_alike-order.md`) and SC1
 (`../fixpoint/findings/fixing-a-script-entailed-around.md`), and every one of
 the 200 random ones, ends as expected and alike in every order, every
-state reaches one end and every state is well formed: 65,145 states,
-and 46,288 pairs of steps checked to meet again. Every statement of
+state reaches one end and every state is well formed: 65,987 states,
+and 46,973 pairs of steps checked to meet again. Every statement of
 `../necessary/` holds on everything it runs on. `one_head_parts_one`
 holds with its three premises: the view has not failed, the class met no
 conflict, and its values with a head have one head over one number of
 parts; without them, D2L and D2La break it explaining
 (`../fixpoint/findings/one_head_parts_one-classes.md`). The one
 outside the set that does not hold, a group's own step coming undone
-beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,396 running, 4
-of 127 explaining), ends alike. 600 more random programs
+beside another step (M6, M6b, M6c, 11 and HM1: 34 of 2,671 running, 4
+of 169 explaining), ends alike. 600 more random programs
 (`SEED=11 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
