@@ -30,9 +30,9 @@
 //! - **The proof.** Each step of the explanation is a term: an equation
 //!   given is its hypothesis, a symmetry and a transitivity are calls of
 //!   the lemmas the library plays those roles with, a congruence is one call
-//!   of `congruence` over the function of the tuple of all the arguments,
-//!   which captures nothing, along the tuple of a proof of each argument
-//!   (the row of `Equal` at a tuple type), and a field of an equation of two calls of one
+//!   of `congruence` over the function of the tuple of the compared
+//!   arguments, the others written as the left call's, along the tuple of
+//!   a proof of each (the row of `Equal` at a tuple type), and a field of an equation of two calls of one
 //!   constructor is that field of its proof, which the row of `Equal` at
 //!   constructors gives. Two constructors of one type made equal are
 //!   refuted by the `match` with no branch on the proof of their equation,
@@ -1605,14 +1605,15 @@ impl<'w, 'b> Writer<'w, 'b> {
     }
 
     /// The congruence of the two calls of `step` along its pairs, at once:
-    /// `congruence` over the function of the tuple of the arguments, which
-    /// captures nothing (`language/syntax.md`, What no lambda captures),
-    /// at the tuples of the two calls' arguments, along the tuple of a
-    /// proof for each argument, the pair's where they differ and
-    /// `.Reflexivity` where they are one node, which the row of `Equal`
-    /// at a tuple type reads. The tuple type is of the left call's
-    /// argument types, which read no compared argument; two calls of a
-    /// tuple type are that tuple of proofs.
+    /// `congruence` over the function of the tuple of the compared
+    /// arguments, the others written as the left call's, at the tuples of
+    /// the two calls' compared arguments, along the tuple of a proof for
+    /// each, the pair's where they differ and `.Reflexivity` where they
+    /// are one node, which the row of `Equal` at a tuple type reads. A
+    /// compared argument is read by no other binder, so the tuple type is
+    /// of their types at the left call; the function captures only what
+    /// the left call's other arguments name (`language/syntax.md`, What no
+    /// lambda captures). Two tuples are the tuple of the proofs.
     #[waits]
     fn congruence(
         self,
@@ -1632,14 +1633,21 @@ impl<'w, 'b> Writer<'w, 'b> {
         let argument = move |entry: Called, at: u32| {
             self.reading.arguments.read(world)[(entry.start + at) as usize]
         };
-        // For each argument: its type at the left call, under the fields
-        // before it, the two values and the proof.
+        let places = &self.reading.places.read(world)
+            [head.start as usize..(head.start + head.count) as usize];
+        let compared: Vec<u32> = (0..left.count)
+            .filter(|&at| matches!(places[at as usize], Place::Compared { .. }))
+            .collect();
+        let compared = Array::of(compared, world);
+        // For each compared argument: its type at the left call, under the
+        // compared ones before it, the two values and the proof.
         let mut types: Array<Term> = Array::new();
         let mut froms: Array<Term> = Array::new();
         let mut tos: Array<Term> = Array::new();
         let mut proofs: Array<Term> = Array::new();
-        for at in indices(0..left.count as usize) {
-            let (from, to) = (argument(left, at as u32), argument(right, at as u32));
+        for at in indices(0..compared.len()) {
+            let position = compared.read(world)[at];
+            let (from, to) = (argument(left, position), argument(right, position));
             let from_entry = self.entry(from);
             let (Some(type_), Some(here), Some(from_term), Some(to_term)) = (
                 self.value(from_entry.written_type, at as u32).await?,
@@ -1651,7 +1659,7 @@ impl<'w, 'b> Writer<'w, 'b> {
             };
             let pair = self.pairs.read(world)[start as usize..(start + count) as usize]
                 .iter()
-                .find(|&&(position, _)| position == at as u32)
+                .find(|&&(differs, _)| differs == position)
                 .map(|&(_, by)| terms.read(world)[by as usize]);
             let proof = match pair {
                 Some(proof) => proof,
@@ -1672,19 +1680,32 @@ impl<'w, 'b> Writer<'w, 'b> {
         ) else {
             return Ok(None);
         };
+        let Ok(whole) = written.variable(self.base + 1, 0) else {
+            return Ok(None);
+        };
+        // The body: each compared argument a field of the tuple, any other
+        // the left call's.
+        let mut arguments: Array<Term> = Array::new();
+        for at in indices(0..left.count as usize) {
+            let term = match compared.read(world).iter().position(|&p| p == at as u32) {
+                Some(field) => written.projection(whole, field as u32),
+                None => match self
+                    .value(self.entry(argument(left, at as u32)).written, 1)
+                    .await?
+                {
+                    Some(term) => term,
+                    None => return Ok(None),
+                },
+            };
+            arguments = arguments.with(term, world);
+        }
+        let body = written.application(callee, arguments.read(world));
         let binders: Vec<Binder> = types
             .read(world)
             .iter()
             .map(|&type_| binder(type_))
             .collect();
         let tuple_type = written.tuple_type(&binders);
-        let Ok(whole) = written.variable(self.base + 1, 0) else {
-            return Ok(None);
-        };
-        let fields: Vec<Term> = (0..left.count)
-            .map(|field| written.projection(whole, field))
-            .collect();
-        let body = written.application(callee, &fields);
         let function = written.function(luminus_terms::Kind::Erased, &[binder(tuple_type)], body);
         Ok(Some(written.application(
             self.lemmas.congruence,

@@ -2623,10 +2623,15 @@ hole that write a proof term, not a certificate.
   The checker reads the binder as any hypothesis. The same carries the
   facts today's elaborator adds (views, ranges, lengths): one way to give
   the arithmetic a fact, whoever finds it.
-- **A congruence captures nothing**: it is one `congruence` over
-  `function (w: (A1, .., An)) { f(w.0, .., w.n) }`, at the tuples of the
-  two calls' arguments, along the tuple of a proof of each, which the row
-  of `Equal` at a tuple type reads. The lambda of one argument that
+- **A congruence captures only what the call's fixed arguments name**: it
+  is one `congruence` over `function (w: (A1, .., Ak)) { f(.., w.i, ..) }`,
+  each compared argument a field of the tuple and each other argument the
+  left call's, at the tuples of the two calls' compared arguments, along
+  the tuple of a proof of each, which the row of `Equal` at a tuple type
+  reads. A compared argument is read by no other binder, so the tuple
+  type is of their types at the left call; a fixed one is read by a later
+  binder (`natural(width, x)`), and as a field it would make the body
+  ill-typed. The lambda of one argument that
   differs, which today's elaborator writes, captures the other arguments,
   and a capture of a value whose type is not objective is LUS4028
   (`language/syntax.md`, What no lambda captures): `tuples` in
