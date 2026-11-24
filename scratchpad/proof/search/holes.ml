@@ -740,6 +740,8 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (Ask (datum 10 [], fun r -> Ret r)))], Refuses;
   "EX5. block 0 makes ?x, then attempts ?x = Nat and ?x = Bool in a frame and answers what the frame comes to: refused",
   [ (10, fixed (made 0 [] (fun x -> Attempt (tell x nat (tell x bool (retn 0)), fun r -> Ret r))))], Refuses;
+  "EX6. block 0's try tells fact 5, told once, 1 and 2, then reads fact 8 whole and tells fact 5 = 3: refused",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (whole_value 8 (fun _ -> tell_fact 5 (atom 3) (retn 0)))))))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
