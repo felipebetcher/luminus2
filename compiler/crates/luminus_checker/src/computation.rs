@@ -39,8 +39,8 @@ use crate::World;
 use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{
-    Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
-    WeakHead,
+    Elimination, Environment, Global, Head, HolesThrough, Instance, Node, Refinements, Source,
+    Spine, Value, WeakHead,
 };
 use crate::world::{Clock, Context, Wrong};
 use luminus_rules::{FrozenArray, InRun, waits};
@@ -164,11 +164,11 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The call `value` is, at its weak head, where it calls a definition
     /// written `#[unfolds_only_when_closed]`. O(1).
-    pub(crate) fn held_definition(self, value: Value) -> Option<(Global, Instance, Spine)> {
+    pub(crate) fn held_definition(self, value: WeakHead) -> Option<(Global, Instance, Spine)> {
         let Node::Waits {
             head: Head::Global(global, instance),
             spine,
-        } = self.store().node_as_it_stands(value)
+        } = self.store().node(value)
         else {
             return None;
         };
@@ -424,7 +424,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         let mut value = value;
         loop {
-            if let Some((global, _, found)) = self.rigid_parts(value)
+            let read = self.holes_read(value).await?;
+            if let Some((global, _, found)) = self.rigid_parts(read)
                 && global == member
                 && found.len() == count
             {
@@ -433,7 +434,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if let Node::Waits {
                 head: Head::Global(global, _),
                 spine,
-            } = store.node_as_it_stands(value)
+            } = store.node(read)
                 && global == member
             {
                 let given = match store.eliminations(spine)[..] {
@@ -447,7 +448,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(given);
                 }
             }
-            match self.open(value).await? {
+            match self.open(read.value()).await? {
                 Some(opened) => value = opened,
                 None => return Ok(None),
             }
@@ -460,7 +461,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn list_parts(self, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
         let list = self.weak_head(list).await?;
         let Some((constructor, _, arguments)) =
-            self.rigid_parts(list.value())
+            self.rigid_parts(list)
                 .map(|(constructor, instance, arguments)| {
                     (constructor, instance, self.freeze(&arguments))
                 })
@@ -478,7 +479,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn is_nil(self, list: Value) -> Result<bool, Wrong> {
         let list = self.weak_head(list).await?;
-        let Some((constructor, _, _)) = self.rigid_parts(list.value()) else {
+        let Some((constructor, _, _)) = self.rigid_parts(list) else {
             return Ok(false);
         };
         Ok(self.list_constructor(constructor).await? == Some(0))
@@ -657,11 +658,11 @@ pub(crate) fn calls_through(block: crate::sources::SourceTerms<'_>, term: Term) 
 
 /// Whether `value` is a piece of a variable: the variable projected or
 /// applied, once or more, and nothing else.
-fn is_piece(store: &crate::values::Store, value: Value) -> bool {
+fn is_piece(store: &crate::values::Store, value: HolesThrough) -> bool {
     let Node::Waits {
         head: Head::Variable(_),
         spine,
-    } = store.node_as_it_stands(value)
+    } = store.node(value)
     else {
         return false;
     };

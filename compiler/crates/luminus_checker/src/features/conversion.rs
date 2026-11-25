@@ -58,9 +58,9 @@ impl Feature for Conversion {}
 /// one at least a hole whose head it did not read (`holes.rs`): an
 /// action, posted by the comparison, since what makes the two one fills
 /// holes. Its mode is the comparison's there: where it is `Fits`, the
-/// left fits where the right is asked. Its performer reads the holes of
-/// the pair as they are (`luminus_rules::as_it_is`), so it declares that
-/// it reads an absence (`luminus_elaboration`, `unify.rs`).
+/// left fits where the right is asked. Its performer reads a hole of the
+/// pair by its head, and waits in place where the hole has none
+/// (`luminus_elaboration`, `unify.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Unify(Handle<Unifying>);
 
@@ -77,8 +77,6 @@ pub struct Unifying {
 impl luminus_rules::Action for Unify {
     type Owner = Conversion;
 }
-
-impl luminus_rules::ReadsAbsence for Unify {}
 
 impl World<'_> {
     /// That two values compare as `comparison`, with `levels`, read under

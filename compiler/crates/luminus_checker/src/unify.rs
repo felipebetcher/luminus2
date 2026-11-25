@@ -40,7 +40,9 @@ use luminus_terms::Declaration;
 use crate::World;
 use crate::convert::Comparison;
 use crate::evaluate::Reader;
-use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
+use crate::values::{
+    Closure, Elimination, Global, Head, Node, Refinements, Statement, Value, WeakHead,
+};
 use crate::world::{Context, Wrong};
 
 /// Two values a branch takes to be one, each with its type.
@@ -170,10 +172,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.same(equation.left, equation.right).await? {
             return Ok(Step::Dropped);
         }
-        let left = self.reader.weak_head(equation.left).await?.value();
-        let right = self.reader.weak_head(equation.right).await?.value();
+        let left = self.reader.weak_head(equation.left).await?;
+        let right = self.reader.weak_head(equation.right).await?;
         let store = self.reader.store();
-        let variable = |value: Value| match store.node_as_it_stands(value) {
+        let variable = |value: WeakHead| match store.node(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine,
@@ -191,12 +193,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
         });
         if !sides.is_empty() {
             for &(level, value) in sides {
-                match self.occurs(level, value, true, &[]).await?.0 {
+                match self.occurs(level, value.value(), true, &[]).await?.0 {
                     Occurs::No => {
                         return Ok(Step::Solved(store.refine(
                             self.reader.refinements,
                             level,
-                            value,
+                            value.value(),
                         )));
                     }
                     Occurs::UnderConstructors => return Ok(Step::Never),
@@ -205,7 +207,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             return Ok(Step::Waits);
         }
-        let rigid = |value: Value| {
+        let rigid = |value: WeakHead| {
             self.reader
                 .rigid_parts(value)
                 .map(|(global, instance, arguments)| (global, instance, self.freeze(&arguments)))
@@ -252,14 +254,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     .await?,
                 ))
             }
-            _ => match (
-                store.node_as_it_stands(left),
-                store.node_as_it_stands(right),
-            ) {
+            _ => match (store.node(left), store.node(right)) {
                 (Node::Tuple(one), Node::Tuple(other)) => {
-                    let Node::TupleType(closure) = store.node_as_it_stands(
-                        self.reader.weak_head(equation.left_type).await?.value(),
-                    ) else {
+                    let Node::TupleType(closure) =
+                        store.node(self.reader.weak_head(equation.left_type).await?)
+                    else {
                         return Ok(Step::Waits);
                     };
                     Ok(Step::Split(
@@ -296,7 +295,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
             .reader
             .evaluate(source, instance, crate::values::Environment::EMPTY, type_)
             .await?;
-        Ok(match self.reader.store().node_as_it_stands(value) {
+        let value = self.reader.weak_head(value).await?;
+        Ok(match self.reader.store().node(value) {
             Node::FunctionType { closure, .. } => Some(closure),
             _ => None,
         })

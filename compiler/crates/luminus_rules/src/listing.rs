@@ -2438,17 +2438,13 @@ mod tests {
     use crate::waits;
     use luminus_structures::NoStores;
 
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
+    /// A question about no node of the source: it stands nowhere.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum, crate::PlacedNowhere)]
     struct Size(u32);
     impl Question for Size {
         type Answer = u32;
         fn assumption(self) -> Option<u32> {
             Some(self.0)
-        }
-    }
-    impl Placed<Kept> for Size {
-        fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
-            None
         }
     }
     #[waits]
@@ -2493,14 +2489,11 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
+    #[derive(
+        Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder, crate::PlacedNowhere,
+    )]
     struct Pick(u32);
     impl Action for Pick {}
-    impl Placed<Kept> for Pick {
-        fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
-            None
-        }
-    }
     impl Choice<Kept> for Pick {
         const STAGE: Stage = Stage(2);
         const HOLDS_TO_END: bool = true;

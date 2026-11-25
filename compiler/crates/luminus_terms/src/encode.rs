@@ -4,8 +4,9 @@
 //! words of its form to `out`, from where `out` ends, and gives the tag
 //! and the free range of the node; the store keeps the node as it keeps
 //! nodes. A store gives the free range of its nodes through `Ranges`,
-//! and whether each mentions an unknown, which the encoder joins over the
-//! parts as it reads their ranges (`Encoder::mentions_unknown`).
+//! whether each mentions an unknown, and how high each stands, which the
+//! encoder joins over the parts as it reads their ranges
+//! (`Encoder::mentions_unknown`, `Encoder::height`).
 //!
 //! A variable, a mention, a sort and an unknown are a node alone, which
 //! each store makes itself.
@@ -27,6 +28,8 @@ use crate::store::{
 pub(crate) trait Ranges {
     fn free_range(&self, node: Id<Node>) -> u32;
     fn mentions_unknown(&self, node: Id<Node>) -> bool;
+    /// The height of the tree of the node: one for a node of no part.
+    fn height(&self, node: Id<Node>) -> u32;
 }
 
 /// A builder keeps no bit: its unknowns are read through its solutions.
@@ -37,6 +40,9 @@ impl Ranges for Table<Node> {
     fn mentions_unknown(&self, _: Id<Node>) -> bool {
         false
     }
+    fn height(&self, _: Id<Node>) -> u32 {
+        0
+    }
 }
 
 /// The words of one form, appended to `out`, read against `ranges`, and
@@ -45,6 +51,8 @@ pub(crate) struct Encoder<'a, R: ?Sized> {
     pub(crate) ranges: &'a R,
     pub(crate) out: &'a mut Vec<u32>,
     pub(crate) mentions_unknown: bool,
+    /// The height of the highest part read.
+    pub(crate) height: u32,
 }
 
 /// A node's tag and free range, its words written.
@@ -62,6 +70,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
     /// whether it mentions an unknown.
     fn part(&mut self, node: Id<Node>) -> u32 {
         self.mentions_unknown |= self.ranges.mentions_unknown(node);
+        self.height = self.height.max(self.ranges.height(node));
         self.ranges.free_range(node)
     }
 

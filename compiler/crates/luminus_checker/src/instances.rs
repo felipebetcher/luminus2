@@ -85,7 +85,8 @@ pub fn field_held<'w, 'b>(
     let as_field = Holds::Field { index };
     let mut held = reader.project(value, index).await.map_err(refuse)?;
     loop {
-        held = match store.node_as_it_stands(held) {
+        let read = reader.holes_read(held).await.map_err(refuse)?;
+        held = match store.node(read) {
             Node::Rigid { global, .. } => return Ok(Some(Holds::Member(global))),
             Node::Waits {
                 head: Head::Global(global, _),
@@ -101,7 +102,7 @@ pub fn field_held<'w, 'b>(
                 if global.source != instance.source {
                     return Ok(Some(Holds::Member(global)));
                 }
-                match reader.open(held).await.map_err(refuse)? {
+                match reader.open(read.value()).await.map_err(refuse)? {
                     Some(opened) => opened,
                     None => return Ok(Some(as_field)),
                 }

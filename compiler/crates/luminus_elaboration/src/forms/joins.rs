@@ -35,7 +35,7 @@ use luminus_syntax::{Node, NodeKind, Statement, Token};
 use luminus_terms::{Binder, Bound, Default, JoinEnds, Kind, Kinded, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, BinderHoles, binders_holed, kind_hole, part};
+use crate::forms::{At, BinderHoles, binders_holed, function_type_kind_hole, kind_hole, part};
 use crate::holes::{KindOf, Local, Locals, Reading, TypeOfHole};
 
 /// A function written inside a body, `function`, a node of `at`'s
@@ -94,19 +94,22 @@ pub(crate) fn inner<'w, 'b>(
     // it from its signature (`language/theory.md`, Three kinds of
     // function). Its signature is of its kind.
     let alone = matches!(at.reading, Reading::Inferred | Reading::Subject);
-    let of = match alone {
-        true => KindOf::FunctionType,
-        false => KindOf::Function,
-    };
     // A function with no value, where nothing is expected of it, runs.
-    let kind = match (inner.marked, inner.result, alone) {
-        (Some(kind), _, _) => Kinded::Is(kind),
-        (None, None, true) => Kinded::Is(Kind::Runs),
-        (None, _, _) => Kinded::Waits(kind_hole((at, acting), of, world).await?),
+    let (kind, found) = match (inner.marked, inner.result, alone) {
+        (Some(kind), _, _) => (Kinded::Is(kind), None),
+        (None, None, true) => (Kinded::Is(Kind::Runs), None),
+        (None, _, true) => {
+            let hole = function_type_kind_hole((at, acting), world).await?;
+            (Kinded::Waits(hole.hole()), Some(hole))
+        }
+        (None, _, false) => (
+            Kinded::Waits(kind_hole((at, acting), KindOf::Function, world).await?),
+            None,
+        ),
     };
     let written = checker.growing();
     let signature = written.function_type(kind, binders.read(world), result);
-    if let (Kinded::Waits(hole), true) = (kind, alone) {
+    if let Some(hole) = found {
         crate::forms::functions::kind_found((at.scope, signature, hole), world).await?;
     }
     // Checked and never inferred: its type is its signature.

@@ -36,7 +36,7 @@ is a change of this document and of `MIGRATION.md`.
 | `Machine::facts(&self) -> Vec<(Owned, Erased)>` | each fact Root holds, with its value read as its `Holds` | `facts` of Root |
 | `Machine::counts(&self) -> Counts`, `steps_taken` | what the run did, counted; no step reads it | the search's counts |
 | `Ending` | `Done`, `Stopped` (the limit), `Faulted` | |
-| `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Twice`, `Unmeasured`, `Alike` | `fault` |
+| `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Unmeasured`, `Alike` | `fault` |
 | `Counts` | rules run, rounds, rounds again, answered at once, meetings, equation tasks, part holes made, barriers taken | `RUST.md`, what is counted |
 
 ## What the inside reads of a language
@@ -90,11 +90,12 @@ one constructor of `Engine.v`'s `prog`:
 | `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
 | `Description(hole)` | the description `MakeHole` named | `Datum`, of the description's kind |
 | `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
-| `MakeHole { description, decides, .. }` | `MakeHole`, `MakeDecided` | `Made` |
+| `MakeHole { description, making, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells | `Made` |
 | `Tell(acting, hole, value)` | `Tell` | `Done` |
 | `TellFact(fact, value)` | `TellFact` | `Done` |
 | `Decide(acting, decided, value)` | `Decide` | `Done` |
 | `Open(acting)`, `Close(answer)` | `Attempt` | `Run` to the body, then `Ended` to the run copied at `Open` |
+| `InOrder(order)` | none: a read of content, which steps nothing | `Ordered`, from `engine::in_order` |
 
 A rule cannot write a verb that acts: `Acting` has no constructor outside
 `luminus_rules`, and the listing makes one only for an action, a choice,
@@ -105,7 +106,9 @@ the language's equation and a block's try. A question's run that yields
 
 Only through `luminus_rules::engine`, which `clippy.toml` refuses
 everywhere and the machine allows where it mints:
-- `hole(number, decides)`: a hole, numbered by the engine; `number` and
+- `hole(number, making)`: a hole, numbered by the engine, made as the
+  description's type says (`Making`: told, decided, or a name, which the
+  inside keeps as any hole and no rule tells); `number` and
   `decided_number` read it back. The number is the engine's; its order is
   `earlier` of names, never a rule's.
 - `erased(kind, word)` and `parts_of`: a datum handed back with its kind,
@@ -127,7 +130,10 @@ everywhere and the machine allows where it mints:
   of an equation, a fault, a root), it calls `compare`,
   `compare_values`, `compare_heads` or `compare_descriptions`, with a
   `Contents` of `Runs::stores` and its own order of holes
-  (`Contents::with_holes`, by description).
+  (`Contents::with_holes`, by description). A rule that reads in order a
+  set that may hold a hole hands it over (`in_order`): the inside answers
+  at once with `engine::in_order` and those same contents, the array
+  kept in `Runs::kept`.
 - **A place is the language's.** The inside reads a run's place from
   `place` and a hole's from `describes`, and orders places as the text.
 - **One solution, one equation.** A listing declares at most one
@@ -175,8 +181,9 @@ The model says more, and the face lacks what reads it:
   place (`tests/reference/README.md`). The face gives each refused
   block's error to the world (`Runs::fault`), which the tests keep and
   read back from the block's verdict, and compare with the candidates.
-  The other roots of a block it does not give: the face needs them read,
-  by block.
+  `Machine::errors` gives what the world said of every root of a refused
+  block, which the core reads for each member's error; its body is the
+  inside's.
 - **Which root a verdict carries.** The engine tells the world each root
   of each refused block (`Runs::fault`, engine.md section 10), and
   `Machine::verdict` gives a refused block "what the world says of its

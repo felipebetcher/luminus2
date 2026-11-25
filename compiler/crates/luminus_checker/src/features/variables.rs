@@ -1,7 +1,7 @@
 //! Variables: a variable has the type its binder gave it, and runs what
 //! the binder says to rule 6 (`actions.rs`).
 
-use luminus_rules::{Feature, Refusal, waits};
+use luminus_rules::{Feature, Refusal, region, waits};
 use luminus_terms::Form;
 
 use crate::World;
@@ -19,14 +19,12 @@ pub(crate) fn infer_variable<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
+    let here = Here::new(world, asked).in_run(region().await);
     let Form::Variable(index) = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    if world
-        .join_point(asked.context, (asked.source, asked.term))
-        .is_some()
-    {
+    let join = here.reader().join_point((asked.source, asked.term)).await;
+    if join.map_err(|wrong| here.refuse(wrong))?.is_some() {
         return Err(here.refuse(Wrong::JoinPoint));
     }
     let type_ = world

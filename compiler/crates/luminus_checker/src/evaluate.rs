@@ -48,8 +48,9 @@ use crate::World;
 use crate::holes::Holes;
 use crate::member_facts::Now;
 use crate::values::{
-    Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Kept, Node, ReadUnder,
-    Refinements, Source, Spine, Statement, StatementClosure, Store, Value, WeakHead,
+    AtItsHead, Closure, Elimination, Environment, FunctionKind, Global, Head, HolesThrough,
+    Instance, Kept, Node, ReadUnder, Refinements, Source, Spine, Statement, StatementClosure,
+    Store, Value, Waiting, WeakHead,
 };
 use crate::waiting::caught;
 use crate::world::{Clock, Context, Wrong};
@@ -131,6 +132,26 @@ impl<'w, 'b> Reader<'w, 'b, ()> {
             refinements: read.refinements,
             context: read.context,
             depth: read.depth,
+            reading: Reading::Opened,
+        }
+    }
+}
+
+impl<'b> World<'b> {
+    /// The reader in the run of `region`, at `clock`, in `context`.
+    pub(crate) fn reader_in<'w>(
+        &'w self,
+        region: Region<'w>,
+        clock: Clock,
+        context: Context,
+    ) -> Reader<'w, 'b> {
+        Reader {
+            world: self,
+            region,
+            clock,
+            refinements: self.refinements(context),
+            context,
+            depth: self.depth(context),
             reading: Reading::Opened,
         }
     }
@@ -285,7 +306,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 kind: Kinded::Waits(cell),
                 ..
             } if cell.is_hole() => store.value(Node::Waits {
-                head: Head::KindHole { cell, closure },
+                head: Waiting::KindHole {
+                    hole: cell,
+                    closure,
+                },
                 spine: Spine::NONE,
             }),
             Form::FunctionType { kind, .. } => store.value(Node::FunctionType {
@@ -383,7 +407,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             // A move gives new tokens, which nothing opens.
             Form::Cut { .. } | Form::Mend { .. } => self.store().value(Node::Waits {
-                head: Head::Moved(closure),
+                head: Head::Moved(closure).into(),
                 spine: Spine::NONE,
             }),
             Form::Unknown { unknown, renaming } => self.hole(unknown, renaming, environment)?,
@@ -416,7 +440,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.built(global, instance, &[], natural)
             }
             _ => store.value(Node::Waits {
-                head: Head::Global(global, instance),
+                head: Head::Global(global, instance).into(),
                 spine: Spine::NONE,
             }),
         })
@@ -430,7 +454,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(match store.node_as_it_stands(function) {
             Node::Function { closure, .. }
             | Node::Waits {
-                head: Head::KindHole { closure, .. },
+                head: Waiting::KindHole { closure, .. },
                 spine: Spine::NONE,
             } => {
                 let block = self.world.source(closure.source);
@@ -513,7 +537,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .ok_or(Wrong::Malformed)?
             }
             Node::Waits { head, spine } => store.value(Node::Waits {
-                head,
+                head: head.into(),
                 spine: store.extend(spine, Elimination::Project(field)),
             }),
             _ => return Err(Wrong::Malformed),
@@ -545,7 +569,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let at = self.weak_head(at).await?;
         match store.node(at) {
             Node::Waits { head, spine } => Ok(store.value(Node::Waits {
-                head,
+                head: head.into(),
                 spine: store.extend(spine, Elimination::Field { type_, field }),
             })),
             _ => Err(Wrong::Malformed),
@@ -570,7 +594,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             .fold(Spine::NONE, |spine, elimination| {
                 store.extend(spine, elimination)
             });
-        Ok(Some((store.value(Node::Waits { head, spine }), field)))
+        Ok(Some((
+            store.value(Node::Waits {
+                head: head.into(),
+                spine,
+            }),
+            field,
+        )))
     }
 
     /// How many parameters the `type` of a constructor has: the
@@ -612,7 +642,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         let scrutinee = self.weak_head(scrutinee).await?;
         let parts = self
-            .rigid_parts(scrutinee.value())
+            .rigid_parts(scrutinee)
             .map(|(global, _, arguments)| (global, self.freeze(&arguments)));
         if let Some((global, arguments)) = parts {
             let declared = loop {
@@ -629,13 +659,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         // A proof the checker is not shown takes the branch its type
         // takes; a value that waits is read so where its head is.
         if let Node::Proof { .. } = store.node(scrutinee)
-            && let Some(arguments) = self.taken_by_type(scrutinee.value()).await?
+            && let Some(arguments) = self.taken_by_type(scrutinee).await?
         {
             return self.branch_value(closure, 0, arguments).await;
         }
         match store.node(scrutinee) {
             Node::Waits { head, spine } => Ok(store.value(Node::Waits {
-                head,
+                head: head.into(),
                 spine: store.extend(spine, Elimination::Match(closure)),
             })),
             // A proof whose type takes no one branch gives a proof of the
@@ -661,7 +691,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// (`equality.rs`, `taken_by_its_type`); none where it takes none, or
     /// its type is not found.
     #[waits]
-    fn taken_by_type(self, scrutinee: Value) -> Result<Option<&'w [Value]>, Wrong> {
+    fn taken_by_type<Read>(self, scrutinee: AtItsHead<Read>) -> Result<Option<&'w [Value]>, Wrong> {
         let taken = self.taken_by_its_type(scrutinee).await;
         Ok(match caught(taken)? {
             Ok(Some(taken)) => Some(self.freeze(&taken)),
@@ -799,7 +829,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 // of the sequence from here.
                 SequenceStatement::Join { value, ends, .. } => {
                     let head = store.value(Node::Waits {
-                        head: Head::Join(at(before)),
+                        head: Head::Join(at(before)).into(),
                         spine: Spine::NONE,
                     });
                     environment = store.push(environment, head);
@@ -826,7 +856,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // constructor, and otherwise to a proof of the motive.
                     let by_type = match store.node(scrutinee) {
                         Node::Proof { .. } => self
-                            .taken_by_type(scrutinee.value())
+                            .taken_by_type(scrutinee)
                             .await?
                             .map(|arguments| (0, arguments)),
                         _ => None,
@@ -834,7 +864,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let parts = match by_type {
                         Some((number, arguments)) => Some((number, arguments)),
                         None => match self
-                            .rigid_parts(scrutinee.value())
+                            .rigid_parts(scrutinee)
                             .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
                         {
                             Some((global, arguments)) => {
@@ -869,7 +899,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         }
                         (None, Node::Waits { head, spine }) => {
                             return Ok(store.value(Node::Waits {
-                                head,
+                                head: head.into(),
                                 spine: store.extend(spine, Elimination::Take(at(before))),
                             }));
                         }
@@ -912,7 +942,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let name = store.value(Node::Waits {
-            head: Head::Join(join),
+            head: Head::Join(join).into(),
             spine: Spine::NONE,
         });
         let environment = store.push(closure.environment, name);
@@ -964,7 +994,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn is_variable(self, value: Value, level: u32) -> Result<bool, Wrong> {
         let head = self.weak_head(value).await?;
-        Ok(self.store().variable_level(head.value()) == Some(level))
+        Ok(self.store().variable_level(head) == Some(level))
     }
 
     /// `value` opened as `weak_head` opens it, a hole at its head read
@@ -1026,18 +1056,31 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value` with each hole at its head read through, once told, and
-    /// nothing else opened: no definition is unfolded.
+    /// each variable there that a binding defines read as its definition
+    /// (form C, `holes.rs`): what a name of the scope stands for, as a
+    /// binding's hole was read before its name was a variable. Nothing
+    /// else is opened: no member's definition is unfolded, and no
+    /// refinement a branch taught is read.
     #[waits]
-    pub fn holes_read(self, value: Value) -> Result<Value, Wrong> {
+    pub fn holes_read(self, value: Value) -> Result<HolesThrough, Wrong> {
         let mut value = value;
         loop {
-            let Node::Waits { head, spine } = self.store().node_as_it_stands(value) else {
-                return Ok(value);
+            let store = self.store();
+            let Node::Waits { head, spine } = store.node_as_it_stands(value) else {
+                return Ok(HolesThrough::read(value));
             };
             value = match head {
-                Head::Hole { cell, scope } => self.hole_opened(cell, scope, spine).await?,
-                Head::KindHole { cell, closure } => self.kind_opened(cell, closure, spine).await?,
-                _ => return Ok(value),
+                Waiting::Hole { hole, scope } => self.hole_opened(hole, scope, spine).await?,
+                Waiting::KindHole { hole, closure } => {
+                    self.kind_opened(hole, closure, spine).await?
+                }
+                Waiting::Head(Head::Variable(level)) => {
+                    match store.defined(self.refinements, level) {
+                        Some(definition) => self.eliminated(definition, spine).await?,
+                        None => return Ok(HolesThrough::read(value)),
+                    }
+                }
+                Waiting::Head(_) => return Ok(HolesThrough::read(value)),
             };
         }
     }
@@ -1051,6 +1094,21 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         self.region.spend(1).map_err(|Spent| Wrong::Bound)?;
+        let head = match head {
+            Waiting::Head(head) => head,
+            Waiting::Hole { hole, scope } => {
+                return match holes {
+                    Holes::Wait => self.hole_opened(hole, scope, spine).await.map(Some),
+                    Holes::Require => Ok(None),
+                };
+            }
+            Waiting::KindHole { hole, closure } => {
+                return match holes {
+                    Holes::Wait => self.kind_opened(hole, closure, spine).await.map(Some),
+                    Holes::Require => Ok(None),
+                };
+            }
+        };
         let opened = match head {
             Head::Variable(level) => match store.refined(self.refinements, level) {
                 Some(solution) => {
@@ -1065,23 +1123,60 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Cast(cast) => self.cast_opened(cast, spine).await?,
             Head::Join(statement) => self.join_opened(statement, spine).await?,
             Head::Repeated(_) | Head::Moved(_) => None,
-            Head::Hole { cell, scope } => {
-                return match holes {
-                    Holes::Wait => self.hole_opened(cell, scope, spine).await.map(Some),
-                    Holes::Require => Ok(None),
-                };
-            }
-            Head::KindHole { cell, closure } => {
-                return match holes {
-                    Holes::Wait => self.kind_opened(cell, closure, spine).await.map(Some),
-                    Holes::Require => Ok(None),
-                };
-            }
         };
         match opened {
             Some(opened) => Ok(Some(opened)),
             None => self.match_by_type(head, spine).await,
         }
+    }
+
+    /// `value` with the variable at its head opened to the definition a
+    /// binding gives it (`Learned::Defined`), where `other` is not that
+    /// variable: conversion needs what it stands for. None where its head
+    /// is no defined variable, or `other` is the same variable, whose
+    /// spines are compared as they stand.
+    #[waits]
+    pub(crate) fn definition_opened(
+        self,
+        value: WeakHead,
+        other: WeakHead,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        if let (
+            Node::Waits {
+                head: Head::Variable(level),
+                ..
+            },
+            Node::Waits {
+                head: Head::Variable(other),
+                ..
+            },
+        ) = (store.node(value), store.node(other))
+            && level == other
+        {
+            return Ok(None);
+        }
+        self.definition_through(value.value()).await
+    }
+
+    /// `value`, whose head as it stands is a variable a binding defines,
+    /// opened to that definition with its eliminations; none where its
+    /// head is no such variable. What a writer that needs the value a name
+    /// stands for reads, as Lean's `checkAssignment` expands a let-variable.
+    #[waits]
+    pub fn definition_through(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let Node::Waits {
+            head: Waiting::Head(Head::Variable(level)),
+            spine,
+        } = store.node_as_it_stands(value)
+        else {
+            return Ok(None);
+        };
+        let Some(definition) = store.defined(self.refinements, level) else {
+            return Ok(None);
+        };
+        self.eliminated(definition, spine).await.map(Some)
     }
 
     /// A value that waits, at the first `match` in its spine read as the
@@ -1105,10 +1200,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         for &elimination in &eliminations[..at] {
             before = store.extend(before, elimination);
         }
-        let scrutinee = store.value(Node::Waits {
-            head,
+        // Its head is no hole: the reader has read one through.
+        let scrutinee = HolesThrough::read(store.value(Node::Waits {
+            head: head.into(),
             spine: before,
-        });
+        }));
         // A type not found takes no branch by its type.
         let Some(arguments) = self.taken_by_type(scrutinee).await? else {
             return Ok(None);

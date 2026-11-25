@@ -68,14 +68,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(rep.0, rep.1).await?;
-        let Node::FunctionType { closure, .. } = self
-            .store()
-            .node_as_it_stands(self.weak_head(declared).await?.value())
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
         else {
             return Ok(None);
         };
         let result = self.result(closure, self.freeze(&[type_, value])).await?;
-        let type_ = self.weak_head(type_).await?.value();
+        let type_ = self.weak_head(type_).await?;
         let applied = self
             .applied(type_)
             .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)));
@@ -121,7 +119,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             (LayoutLink::Scalar, Some(Table::Byte), _) => {
                 // `List(Byte)`: the list of the byte alone.
-                let result = self.weak_head(result).await?.value();
+                let result = self.weak_head(result).await?;
                 let Some((list, instance, items)) = self
                     .rigid_parts(result)
                     .map(|(list, instance, items)| (list, instance, self.freeze(&items)))
@@ -173,13 +171,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let [chain, ..] = *fields else {
                     return Err(Wrong::Malformed);
                 };
-                self.record_rep(rep, type_, value, chain, result).await
+                self.record_rep(rep, type_.value(), value, chain, result)
+                    .await
             }
             (LayoutLink::Tagged | LayoutLink::Untagged | LayoutLink::Niche, _, _) => {
                 let Some(&chain) = fields.first() else {
                     return Err(Wrong::Malformed);
                 };
-                self.choice_rep(rep, type_, value, chain, result).await
+                self.choice_rep(rep, type_.value(), value, chain, result)
+                    .await
             }
             _ => Ok(None),
         }
@@ -189,7 +189,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn rep_at(self, (rep, instance): (Global, Instance), type_: Value, value: Value) -> Value {
         let store = self.store();
         store.value(Node::Waits {
-            head: Head::Global(rep, instance),
+            head: Head::Global(rep, instance).into(),
             spine: store.extend(
                 Spine::NONE,
                 Elimination::Apply(store.values(&[type_, value])),
@@ -208,8 +208,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
+        let type_head = self.weak_head(type_).await?;
         let Some((closure, given)) = self
-            .record_closure_at(type_, Some(value))
+            .record_closure_at(type_head, Some(value))
             .await?
             .map(|(closure, given)| (closure, FrozenArray::of(self, &given)))
         else {
@@ -235,7 +236,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             match next {
                 Next::End => {
-                    let result = self.weak_head(result).await?.value();
+                    let result = self.weak_head(result).await?;
                     let Some((unit, instance, _)) = self.rigid_parts(result) else {
                         return Ok(None);
                     };
@@ -263,9 +264,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let head = self.rep_at(rep, field_type, field);
                     heads = heads.with(self, head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Node::TupleType(pair) = self
-                        .store()
-                        .node_as_it_stands(self.weak_head(result).await?.value())
+                    let Node::TupleType(pair) = self.store().node(self.weak_head(result).await?)
                     else {
                         return Ok(None);
                     };
@@ -302,7 +301,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some(number) = self.constructor_number(value.value()).await? else {
+        let Some(number) = self.constructor_number(value).await? else {
             return Ok(None);
         };
         // The `Result`s around the record, from the outside in.
@@ -331,7 +330,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Choice::Pair(record, rest) => {
                     let result_head = self.weak_head(result).await?;
                     let Some((sides, instance, [this, other])) = self
-                        .rigid_parts(result_head.value())
+                        .rigid_parts(result_head)
                         .and_then(|(sides, instance, sided)| {
                             Some((sides, instance, <[Value; 2]>::try_from(sided).ok()?))
                         })
@@ -418,9 +417,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(read, instance).await?;
-        let Node::FunctionType { closure, .. } = self
-            .store()
-            .node_as_it_stands(self.weak_head(declared).await?.value())
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
         else {
             return Ok(None);
         };

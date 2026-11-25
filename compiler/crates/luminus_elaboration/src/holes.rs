@@ -57,11 +57,12 @@
 
 use luminus_checker::{
     Asked, Check, Comparison, Count, CountAsked, EntriesWrong, Hold, Infer, Scope, SolutionNode,
-    Solved, Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone, value_at,
+    Solved, SolvedHead, Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone,
+    value_at,
 };
 use luminus_rules::{
-    Acting, Action, Datum, Hole, Refusal, ask, bound, decide, description, hole, post, require,
-    waits,
+    Acting, Action, ContentOrder, Datum, DecidedHole, Description, Hole, Place, Refusal, ask,
+    bound, decide, description, hole, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
@@ -70,7 +71,7 @@ use crate::Elaborating;
 use crate::forms::NodeForm;
 
 /// What a hole stands for.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Stands {
     /// A node of the source: its statement, by its index among the
     /// statements of the file, the node, how it is read, and the names
@@ -134,6 +135,14 @@ pub enum Stands {
         number: u32,
         fields: u32,
     },
+    /// The part `index` of the imitation of the hole `of` at `head`, which
+    /// the engine makes where a rule reads `of` by its head
+    /// (`Solution::part`): any rule may tell it.
+    Part {
+        of: Hole,
+        head: SolvedHead,
+        index: u32,
+    },
 }
 
 /// What the source leaves out at a node (`Stands::LeftOut`). A binder
@@ -141,7 +150,7 @@ pub enum Stands {
 /// the node's own, or the binder the table fills by an instance applied
 /// at the call (`table.rs`), so the binders of two applications written
 /// at one node are two holes.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Left {
     /// The binder of this place that the call at the node leaves out.
     Binder { index: u32, within: Hole },
@@ -163,7 +172,7 @@ pub enum Left {
 /// language's rule of a function type that writes no mark (`FindKind`,
 /// `forms/functions.rs`), or the type expected of a function, through
 /// unification.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum KindOf {
     FunctionType,
     Function,
@@ -194,7 +203,7 @@ pub enum KindOf {
 /// A block with no value has a value still, read off its node
 /// (`NoValue`): the value of the type expected with every entry left out
 /// (`language/syntax.md`, Blocks; `forms/entries.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Reading {
     Value,
     Result(u32),
@@ -213,7 +222,7 @@ pub enum Reading {
 /// A loop whose body is read: its node, the level of its join point's
 /// name, the names of its written variables in the order of the scope,
 /// interned in the world, and the hole of the type of its value.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Looping {
     pub node: luminus_syntax::Node,
     pub level: u32,
@@ -223,11 +232,11 @@ pub struct Looping {
 
 /// What the source names each variable of a scope, by level. Interned in
 /// the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Local]>>);
 
 /// A variable of a scope, as the source names it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Local {
     /// A value, by the name the source gives it, or none, and the hole of
     /// its type where the elaborator made one, over the scope before it.
@@ -256,21 +265,49 @@ impl Local {
 
 /// What a hole is, as its maker says: the description it is made with
 /// (`luminus_rules::hole`), which lives and dies with it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct HoleDescription {
     pub stands: Stands,
+    /// Where it stands in the source, as its maker reads it off what it
+    /// stands for (`Elaborating::made_at`), or a part off the hole it is a
+    /// part of: what a stuck group and a fault are reported at.
+    pub at: Option<Place>,
     /// Where it is read.
     pub scope: Scope,
     /// The hole that is its type; none for a type hole.
     pub type_: Option<Hole>,
     /// Where it is the value of a binding of a sequence, the hole of what
     /// the binding gives its name (`Stands::Binding`).
-    pub gives: Option<Hole>,
+    pub gives: Option<DecidedHole>,
     /// The refinements in force where it was made, as the contexts its
     /// pairs are read in hold them: its scope's, or a pruned hole's origin's,
     /// since pruning writes them again over the variables it keeps. A pair
     /// read under more is what a branch taught (`rename.rs`, `sees`).
     pub under: luminus_checker::Refinements,
+}
+
+/// What the maker of a hole any rule may tell says of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct Described(pub(crate) Handle<HoleDescription>);
+
+/// What the maker of a hole its rule alone decides says of it: a node's,
+/// a binding's, a kind the language's rule finds, a type its maker tells
+/// (`Stands::decided_by_its_rule`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct DescribedDecided(pub(crate) Handle<HoleDescription>);
+
+impl<'b> Description<Elaborating<'b>> for Described {
+    type Made = Hole;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        world.described.get(self.0).at
+    }
+}
+
+impl<'b> Description<Elaborating<'b>> for DescribedDecided {
+    type Made = DecidedHole;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        world.described.get(self.0).at
+    }
 }
 
 /// That the node a hole stands for is written: an action, posted where
@@ -280,15 +317,15 @@ pub struct HoleDescription {
 /// alone, whether or not the hole's space still stands.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Elaborate {
-    pub(crate) written: Handle<(Hole, SourcePlace, luminus_terms::Member)>,
+    pub(crate) written: Handle<(DecidedHole, SourcePlace, luminus_terms::Member)>,
     /// The form of the node, its subject: the function of the form
     /// performs it.
     pub form: NodeForm,
 }
 
 impl Elaborating<'_> {
-    /// The hole an `Elaborate` writes the node of.
-    pub(crate) fn elaborated_hole(&self, action: Elaborate) -> Hole {
+    /// The hole an `Elaborate` writes the node of, which its form decides.
+    pub(crate) fn elaborated_hole(&self, action: Elaborate) -> DecidedHole {
         self.elaborations.get(action.written).0
     }
 
@@ -320,7 +357,12 @@ impl Action for Elaborate {
 pub struct Give(pub(crate) Handle<Giving>);
 
 /// What a `Give` carries.
-pub(crate) type Giving = (Hole, Hole, luminus_checker::Gives, luminus_terms::Member);
+pub(crate) type Giving = (
+    DecidedHole,
+    Hole,
+    luminus_checker::Gives,
+    luminus_terms::Member,
+);
 
 impl Action for Give {}
 
@@ -336,7 +378,7 @@ pub(crate) fn give<'w, 'b>(
     let checker = &world.world;
     let (gives, value, given, member) = *world.givings.get(action.0);
     let malformed = move || checker.member_fault(member, Wrong::Malformed);
-    let binding = entry(gives, world).await;
+    let binding = entry(gives.hole(), world).await;
     let written = checker.growing();
     let depth = checker.scope_depth(binding.scope);
     let term = match given {
@@ -381,7 +423,9 @@ pub(crate) enum TypeOfHole {
 /// A hole made at `scope`, standing for `stands`, of the type `typed`
 /// says, made with what it is; a type hole made with it is made first,
 /// and names what the hole stands for. A hole that stands for a node has
-/// its node written by `Elaborate`, posted here.
+/// its node written by `Elaborate`, posted here. It is made under what a
+/// branch taught where it stands, the definitions of the scope left out
+/// (`Scope::scope_taught`).
 #[waits]
 pub(crate) fn made<'w, 'b>(
     acting: Acting,
@@ -389,8 +433,20 @@ pub(crate) fn made<'w, 'b>(
     (scope, typed): (Scope, TypeOfHole),
     world: &'w Elaborating<'b>,
 ) -> Result<Hole, Refusal> {
-    let under = world.world.scope_refinements(scope);
+    let under = world.world.scope_taught(scope);
     made_under(acting, stands, (scope, typed, under), world).await
+}
+
+/// `made`, of a hole its caller decides itself: a binding's.
+#[waits]
+pub(crate) fn made_decided<'w, 'b>(
+    acting: Acting,
+    stands: Stands,
+    scope: Scope,
+    world: &'w Elaborating<'b>,
+) -> Result<DecidedHole, Refusal> {
+    let described = world.description(stands, scope, (None, None, world.world.scope_taught(scope)));
+    Ok(decided_made(acting, described, world).await)
 }
 
 /// `made`, the hole made under the refinements `under` (`HoleDescription::under`).
@@ -415,32 +471,21 @@ pub(crate) fn made_under<'w, 'b>(
     let type_ = match (typed, type_stands) {
         (TypeOfHole::Given(type_), _) => Some(type_),
         (_, Some(stands)) => Some(
-            hole(
+            described_made(
                 acting,
-                world.described.intern(HoleDescription {
-                    stands,
-                    scope,
-                    type_: None,
-                    gives: None,
-                    under,
-                }),
+                world.description(stands, scope, (None, None, under)),
+                world,
             )
             .await,
         ),
         (_, None) => None,
     };
-    described_made(
+    Ok(described_made(
         acting,
-        HoleDescription {
-            stands,
-            scope,
-            type_,
-            gives: None,
-            under,
-        },
+        world.description(stands, scope, (type_, None, under)),
         world,
     )
-    .await
+    .await)
 }
 
 /// A hole of `scope` told `term`, a term written there, that stands for
@@ -456,17 +501,12 @@ pub(crate) fn told<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Hole, Refusal> {
     let of = world.stands.intern(of);
-    let cell = made(
-        acting,
-        Stands::Unwritten {
-            of,
-            place,
-            told: true,
-        },
-        (scope, TypeOfHole::None),
-        world,
-    )
-    .await?;
+    let stands = Stands::Unwritten {
+        of,
+        place,
+        told: true,
+    };
+    let cell = made_decided(acting, stands, scope, world).await?;
     let checker = &world.world;
     decide(
         acting,
@@ -474,7 +514,7 @@ pub(crate) fn told<'w, 'b>(
         checker.solved(SolutionNode::Scoped(term, scope)),
     )
     .await;
-    Ok(cell)
+    Ok(cell.hole())
 }
 
 /// `hole`, or where it stands for a node, a hole of its own scope told its
@@ -521,33 +561,43 @@ pub(crate) fn renamable<'w, 'b>(
 pub(crate) fn made_giving<'w, 'b>(
     acting: Acting,
     stands: Stands,
-    (scope, type_, gives): (Scope, Hole, Hole),
+    (scope, type_, gives): (Scope, Hole, DecidedHole),
     world: &'w Elaborating<'b>,
 ) -> Result<Hole, Refusal> {
-    described_made(
+    let under = world.world.scope_taught(scope);
+    let stands = world.made_for(stands);
+    Ok(described_made(
         acting,
-        HoleDescription {
-            stands: world.made_for(stands),
-            scope,
-            type_: Some(type_),
-            gives: Some(gives),
-            under: world.world.scope_refinements(scope),
-        },
+        world.description(stands, scope, (Some(type_), Some(gives), under)),
         world,
     )
-    .await
+    .await)
 }
 
-/// A hole made with the description `described`; one that stands for a
-/// node has its node written by `Elaborate`, posted here.
+/// A hole made with `described`, of the description's type its standing
+/// says (`Described`, `DescribedDecided`).
 #[waits]
-fn described_made<'w, 'b>(
+pub(crate) fn described_made<'w, 'b>(
     acting: Acting,
     described: HoleDescription,
     world: &'w Elaborating<'b>,
-) -> Result<Hole, Refusal> {
+) -> Hole {
+    match described.stands.decided_by_its_rule() {
+        true => decided_made(acting, described, world).await.hole(),
+        false => hole(acting, Described(world.described.intern(described))).await,
+    }
+}
+
+/// A hole its rule alone decides, made with `described`; one that stands
+/// for a node has its node written by `Elaborate`, posted here.
+#[waits]
+fn decided_made<'w, 'b>(
+    acting: Acting,
+    described: HoleDescription,
+    world: &'w Elaborating<'b>,
+) -> DecidedHole {
     let HoleDescription { stands, scope, .. } = described;
-    let made = hole(acting, world.described.intern(described)).await;
+    let made = hole(acting, DescribedDecided(world.described.intern(described))).await;
     if let Stands::Node {
         statement, node, ..
     } = stands
@@ -562,32 +612,41 @@ fn described_made<'w, 'b>(
         })
         .await;
     }
-    Ok(made)
+    made
 }
 
-/// What the maker of `hole` said it is.
+/// What the maker of `hole` said it is, of the type its maker made it
+/// with.
 #[waits]
 pub(crate) fn entry<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> HoleDescription {
-    let described: Handle<HoleDescription> = description(hole).await;
-    *world.described.get(described)
+    entry_in(hole, &world.described).await
 }
 
-/// The solution of `cell`, described `entry`, a hole its rule alone
-/// decides (`Stands::decided_by_its_rule`), once its rule has bound it:
-/// that binding, the term its rule wrote, the same in every order, where
-/// its class may hold more (a term that mentions another hole binds it to
-/// that hole's class). None for a hole of any other standing, whose form
-/// only its settled value gives.
+/// `entry`, read in the descriptions `described`.
+#[waits]
+pub(crate) fn entry_in<'w>(
+    hole: Hole,
+    described: &'w luminus_structures::Interned<HoleDescription>,
+) -> HoleDescription {
+    let handle = match hole.decided() {
+        Some(_) => description::<DescribedDecided>(hole).await.0,
+        None => description::<Described>(hole).await.0,
+    };
+    *described.get(handle)
+}
+
+/// The solution of `hole`, a hole its rule alone decides, once its rule
+/// has bound it: that binding, the term its rule wrote, the same in every
+/// order, where its class may hold more (a term that mentions another
+/// hole binds it to that hole's class). None for a hole any rule may
+/// tell, whose form only its settled value gives.
 #[waits]
 pub(crate) fn decided_solution<'w, 'b>(
-    (cell, entry): (Hole, HoleDescription),
+    hole: Hole,
     world: &'w Elaborating<'b>,
 ) -> Option<SolutionNode> {
-    let hole = cell.hole()?;
-    if !entry.stands.decided_by_its_rule() {
-        return None;
-    }
-    let solved: Solved = bound(hole).await;
+    let decided = hole.decided()?;
+    let solved: Solved = bound(decided).await;
     Some(world.world.solution(solved))
 }
 
@@ -641,7 +700,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         && let HoleDescription {
             stands: Stands::Binding { mark, .. },
             ..
-        } = crate::holes::entry(gives, world).await
+        } = crate::holes::entry(gives.hole(), world).await
     {
         let given = luminus_checker::binding_gives(checker, answered, mark);
         let giving = (gives, cell, given, asked.member());
@@ -726,7 +785,7 @@ pub(crate) fn count_hole<'w, 'b>(
         left_out_held(asked, (entry, typed, standing), world).await?;
         return Ok(Uses::default());
     };
-    let written = written_question((asked, read), (cell, entry, type_), world).await?;
+    let written = written_question((asked, read), (cell, type_), world).await?;
     // The hole's typing answered what the term written there answers.
     let uses = ask(checker.count(written, typed, standing))
         .await
@@ -739,11 +798,11 @@ pub(crate) fn count_hole<'w, 'b>(
 #[waits]
 fn written_question<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, entry, type_): (Hole, HoleDescription, Option<luminus_checker::Value>),
+    (cell, type_): (Hole, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<TypingQuestion, Refusal> {
     let checker = &world.world;
-    let Some(SolutionNode::Scoped(term, _)) = decided_solution((cell, entry), world).await else {
+    let Some(SolutionNode::Scoped(term, _)) = decided_solution(cell, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = read.of_term(term, Source::Written);
@@ -776,7 +835,7 @@ fn written_typed<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let written = written_question((asked, read), (cell, entry, type_), world).await?;
+    let written = written_question((asked, read), (cell, type_), world).await?;
     let expected = checker.typing_asked(written).expected();
     let answered = luminus_checker::typed(written).await;
     let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;
@@ -926,7 +985,8 @@ impl Stands {
     /// it: a hole that stands for a node, by its form; the kind of a
     /// function type that writes no mark, by the language's rule
     /// (`FindKind`); and what a binding gives its name, by the rule for the
-    /// binding (`Give`).
+    /// binding (`Give`). Its maker reads it alone, to choose the type of
+    /// the hole's description; every other reader reads `Hole::decided`.
     pub(crate) fn decided_by_its_rule(self) -> bool {
         matches!(
             self,
@@ -942,6 +1002,30 @@ impl Stands {
 }
 
 impl Elaborating<'_> {
+    /// What the maker of a hole that stands for `stands` at `scope` says
+    /// of it: its type, the hole of what a binding gives where it is a
+    /// binding's value, and the refinements it is made under; where it
+    /// stands is read off what it stands for (`made_at`).
+    pub(crate) fn description(
+        &self,
+        stands: Stands,
+        scope: Scope,
+        (type_, gives, under): (
+            Option<Hole>,
+            Option<DecidedHole>,
+            luminus_checker::Refinements,
+        ),
+    ) -> HoleDescription {
+        HoleDescription {
+            stands,
+            at: self.made_at(stands).1.map(crate::runs::place),
+            scope,
+            type_,
+            gives,
+            under,
+        }
+    }
+
     /// What a hole made to stand as `stands` does stands for: a `_` at a
     /// node is no node a form writes, but what the source leaves out there,
     /// which unification and the stages after it find.

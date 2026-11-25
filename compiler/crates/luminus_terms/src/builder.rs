@@ -947,6 +947,7 @@ impl TermBuilder {
             ranges: &self.store.nodes,
             out: &mut self.store.extra,
             mentions_unknown: false,
+            height: 0,
         });
         self.large(tag, range, start)
     }

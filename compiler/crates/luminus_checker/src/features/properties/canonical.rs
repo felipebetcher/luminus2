@@ -27,7 +27,7 @@ use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Source, Spine,
-    StatementClosure, Value, Values as ValueList,
+    StatementClosure, Value, Values as ValueList, Waiting,
 };
 use crate::world::{Context, Wrong};
 
@@ -218,15 +218,18 @@ impl<'w, 'b> Walk<'w, 'b> {
         // A visitor that answers whether it met something reads a hole as
         // what it was told, waited on until then; one that writes the
         // value again keeps the hole and its scope.
-        let value = match visitor {
-            Visitor::Above { .. } | Visitor::Names { .. } | Visitor::Declared { .. } => {
-                self.reader.holes_read(value).await?
-            }
-            Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => value,
-        };
         let store = self.store();
+        let (value, node) = match visitor {
+            Visitor::Above { .. } | Visitor::Names { .. } | Visitor::Declared { .. } => {
+                let read = self.reader.holes_read(value).await?;
+                (read.value(), Node::from(store.node(read)))
+            }
+            Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => {
+                (value, store.node_as_it_stands(value))
+            }
+        };
         let mut visitor = visitor;
-        let node = match store.node_as_it_stands(value) {
+        let node = match node {
             Node::Sort { .. } | Node::Natural { .. } => return Ok((value, visitor)),
             Node::FunctionType { kind, closure } => {
                 let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
@@ -366,39 +369,44 @@ impl<'w, 'b> Walk<'w, 'b> {
             }
             Node::Waits { head, spine } => {
                 let head = match head {
-                    Head::Variable(level) => Head::Variable(visitor.variable(self, level)?),
-                    Head::Global(global, instance) => {
-                        visitor.global(&self, global);
-                        Head::Global(global, instance)
-                    }
-                    Head::Join(statement) => {
-                        let (statement, after) = self.visit_statement(statement, visitor).await?;
-                        visitor = after;
-                        Head::Join(statement)
-                    }
-                    Head::Cast(cast) => {
-                        let (from, after) = self.visit(cast.from, visitor).await?;
-                        let (to, after) = self.visit(cast.to, after).await?;
-                        let (value, after) = self.visit(cast.value, after).await?;
-                        visitor = after;
-                        Head::Cast(Cast { from, to, value })
-                    }
-                    Head::Moved(closure) => {
+                    Waiting::Head(head) => Waiting::Head(match head {
+                        Head::Variable(level) => Head::Variable(visitor.variable(self, level)?),
+                        Head::Global(global, instance) => {
+                            visitor.global(&self, global);
+                            Head::Global(global, instance)
+                        }
+                        Head::Join(statement) => {
+                            let (statement, after) =
+                                self.visit_statement(statement, visitor).await?;
+                            visitor = after;
+                            Head::Join(statement)
+                        }
+                        Head::Cast(cast) => {
+                            let (from, after) = self.visit(cast.from, visitor).await?;
+                            let (to, after) = self.visit(cast.to, after).await?;
+                            let (value, after) = self.visit(cast.value, after).await?;
+                            visitor = after;
+                            Head::Cast(Cast { from, to, value })
+                        }
+                        Head::Moved(closure) => {
+                            let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                            visitor = after;
+                            Head::Moved(closure)
+                        }
+                        Head::Repeated(closure) => {
+                            let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                            visitor = after;
+                            Head::Repeated(closure)
+                        }
+                    }),
+                    // A hole a walk that writes the value again meets: kept
+                    // as it stands, what it reads renamed.
+                    Waiting::KindHole { hole, closure } => {
                         let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
                         visitor = after;
-                        Head::Moved(closure)
+                        Waiting::KindHole { hole, closure }
                     }
-                    Head::Repeated(closure) => {
-                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
-                        visitor = after;
-                        Head::Repeated(closure)
-                    }
-                    Head::KindHole { cell, closure } => {
-                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
-                        visitor = after;
-                        Head::KindHole { cell, closure }
-                    }
-                    Head::Hole { cell, scope } => {
+                    Waiting::Hole { hole, scope } => {
                         let values = self.freeze(&store.environment_values(scope));
                         let mut rebuilt = Environment::EMPTY;
                         for &value in values {
@@ -406,8 +414,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                             visitor = after;
                             rebuilt = store.push(rebuilt, value);
                         }
-                        Head::Hole {
-                            cell,
+                        Waiting::Hole {
+                            hole,
                             scope: rebuilt,
                         }
                     }

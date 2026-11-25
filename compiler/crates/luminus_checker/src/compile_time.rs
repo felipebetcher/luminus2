@@ -74,7 +74,11 @@ impl World<'_> {
             .store
             .lookup(node.environment, 0)
             .ok_or(Wrong::Malformed)?;
-        if self.store.variable_level(value) != Some(level) {
+        let read = self
+            .reader_in(region, clock, context)
+            .holes_read(value)
+            .await?;
+        if self.store.variable_level(read) != Some(level) {
             let names = region.freeze(&self.named(value).await?);
             for &name in names {
                 if !self.closed_variable(region, clock, context, name).await? {
@@ -84,7 +88,8 @@ impl World<'_> {
             return Ok(true);
         }
         let wholes = self
-            .taken_from(region, clock, self.refinements(context), level)
+            .reader_in(region, clock, context)
+            .taken_from(level)
             .await?;
         for &whole in wholes {
             if self.closed_variable(region, clock, context, whole).await? {
@@ -168,7 +173,7 @@ pub(crate) fn value_form<'w, 'b>(
                     None => None,
                 };
                 let marks = match read {
-                    Some(read) => match store.node_as_it_stands(read) {
+                    Some(read) => match store.node(read) {
                         Node::TupleType(closure) => world.binder_marks(closure),
                         _ => Vec::new(),
                     },
@@ -308,9 +313,7 @@ fn value_form_call<'w, 'b>(
                         .evaluate(source, instance, Environment::EMPTY, declaration.type_())
                         .await?;
                     matches!(
-                        world
-                            .store
-                            .node_as_it_stands(reader.weak_head(type_).await?.value()),
+                        world.store.node(reader.weak_head(type_).await?),
                         Node::FunctionType { .. }
                     ) && chosen_type(reader, type_).await?
                 }

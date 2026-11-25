@@ -64,8 +64,6 @@ pub enum Fault {
     /// A conflict at a hole that two makers side by side each made and
     /// told.
     OneHoleTwoUnknowns(Erased),
-    /// Two decisions of one decided hole that Root's view holds.
-    Twice(Erased),
     /// A value whose parts do not lie below it by the language's measure.
     Unmeasured(Erased),
     /// Two distinct choices the order by structure finds equal.
@@ -149,6 +147,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .read::<Q::Answer>()
                 .expect("a block's answer of its question's kind")
         }))
+    }
+
+    /// What the world said of each root of the block asked as `block`,
+    /// where the explanation refused it (`Runs::fault`): one refusal for
+    /// each root, the roots by the least place of their sources, then by
+    /// the order by structure, so the list is a function of the roots.
+    /// Empty for a block that answered, or one its own rule refused.
+    pub fn errors<Q: Question>(&self, block: Q) -> Vec<Refusal> {
+        let _ = block;
+        unimplemented!("{INSIDE}")
     }
 
     /// The fault of the rules the run ended at.

@@ -268,9 +268,8 @@ Qed.
 
 Lemma kept_rises_two_decisions r g x : names_apart r -> mode_of r = Running -> kept_rises r (two_decisions L r g x).
 Proof.
-  intros D M. unfold two_decisions. destruct (same_path g []).
-  - split; [exact D|]. split; [exact M|]. intros F. discriminate F.
-  - apply kept_rises_way; [apply (on_way_conflict L Hl); now apply on_way_refl|apply met_conflict_faulted].
+  intros D M. unfold two_decisions.
+  apply kept_rises_way; [apply (on_way_conflict L Hl); now apply on_way_refl|apply met_conflict_faulted].
 Qed.
 
 Lemma kept_rises_decide r g from x v : names_apart r -> mode_of r = Running -> kept_rises r (decide L r g from x v).

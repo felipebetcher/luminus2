@@ -63,7 +63,6 @@ use luminus_rules::{
     Array, Datum, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, ask, indices,
     region, waits,
 };
-use luminus_structures::Identity as _;
 use luminus_structures::{Boxed, Handle, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Table, Term};
 
@@ -71,7 +70,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value,
-    Values as ValueList,
+    Values as ValueList, WeakHead,
 };
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -772,15 +771,15 @@ impl<'w, 'b> Walk<'w, 'b> {
     #[waits]
     fn shape(self, type_: Value) -> Result<(Value, Shape), Wrong> {
         let type_ = self.reader.weak_head(type_).await?;
-        self.shape_at_head(type_.value()).await
+        self.shape_at_head(type_).await
     }
 
     /// The shape of a type at its weak head, and the type.
     #[waits]
-    fn shape_at_head(self, type_: Value) -> Result<(Value, Shape), Wrong> {
-        let mut type_ = type_;
+    fn shape_at_head(self, read: WeakHead) -> Result<(Value, Shape), Wrong> {
+        let mut type_ = read.value();
         let store = self.store();
-        if let Node::Waits { head, spine } = store.node_as_it_stands(type_)
+        if let Node::Waits { head, spine } = store.node(read)
             && !matches!(head, Head::Join(_))
             && let Some((Elimination::Match(closure), before)) =
                 store.eliminations(spine).split_last()
@@ -792,7 +791,10 @@ impl<'w, 'b> Walk<'w, 'b> {
             let spine = before.iter().fold(Spine::NONE, |spine, elimination| {
                 store.extend(spine, *elimination)
             });
-            let scrutinee = store.value(Node::Waits { head, spine });
+            let scrutinee = store.value(Node::Waits {
+                head: head.into(),
+                spine,
+            });
             let closure = *closure;
             return Ok((
                 type_,
@@ -803,7 +805,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 },
             ));
         }
-        let shape = match store.node_as_it_stands(type_) {
+        let shape = match store.node(read) {
             Node::Sort { .. } => Shape::Sort,
             Node::FunctionType { kind, closure } => Shape::Function {
                 kind: self.reader.kind(kind).await?,
@@ -1005,9 +1007,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         arguments: &'a [Value],
     ) -> Result<Vec<bool>, Wrong> {
         let declared = self.reader.declared_type(global, instance).await?;
-        let Node::FunctionType { closure, .. } = self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(declared).await?.value())
+        let Node::FunctionType { closure, .. } =
+            self.store().node(self.reader.weak_head(declared).await?)
         else {
             return Ok(Vec::new());
         };
@@ -1018,11 +1019,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                 .reader
                 .binder_type(closure, &arguments[..position])
                 .await?;
-            let binder = self.reader.weak_head(binder).await?.value();
-            sorts = sorts.push(
-                self,
-                matches!(self.store().node_as_it_stands(binder), Node::Sort { .. }),
-            );
+            let binder = self.reader.weak_head(binder).await?;
+            sorts = sorts.push(self, matches!(self.store().node(binder), Node::Sort { .. }));
         }
         Ok(sorts.to_vec())
     }
@@ -1039,18 +1037,14 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut sort = self.reader.declared_type(global, instance).await?;
         let arguments = self.store().list(arguments);
         // Applied to all it takes, of none where it takes none.
-        if let Node::FunctionType { closure, .. } = self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(sort).await?.value())
+        if let Node::FunctionType { closure, .. } =
+            self.store().node(self.reader.weak_head(sort).await?)
         {
             sort = self.reader.result(closure, arguments).await?;
         } else if !arguments.is_empty() {
             return Err(Wrong::Malformed);
         }
-        match self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(sort).await?.value())
-        {
+        match self.store().node(self.reader.weak_head(sort).await?) {
             Node::Sort { class, .. } => Ok(class),
             _ => Err(Wrong::NotAType),
         }
@@ -1189,12 +1183,14 @@ impl<'w, 'b> Walk<'w, 'b> {
         let store = self.store();
         let range = self.world.source(closure.source).free_range(closure.term);
         for index in 0..range {
-            let inner = store.lookup(closure.environment, index);
-            let outer = store.lookup(environment, index);
-            if let Some(inner) = inner
-                && !inner.identical(&outer.unwrap_or(inner))
-                && self.mentions_declared(inner).await?
-            {
+            let (Some(inner), Some(outer)) = (
+                store.lookup(closure.environment, index),
+                store.lookup(environment, index),
+            ) else {
+                continue;
+            };
+            let same = self.reader.converts(inner, outer).await?;
+            if !same && self.mentions_declared(inner).await? {
                 return Ok(Next::Answer(0));
             }
         }
@@ -1239,10 +1235,12 @@ impl<'w, 'b> Walk<'w, 'b> {
         instance: Instance,
     ) -> Result<Option<Closure>, Wrong> {
         let declared = self.reader.declared_type(constructor, instance).await?;
-        Ok(match self.store().node_as_it_stands(declared) {
-            Node::FunctionType { closure, .. } => Some(closure),
-            _ => None,
-        })
+        Ok(
+            match self.store().node(self.reader.weak_head(declared).await?) {
+                Node::FunctionType { closure, .. } => Some(closure),
+                _ => None,
+            },
+        )
     }
 
     /// A constructor at `parameters` over new variables for its fields,
@@ -1293,10 +1291,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let Some(type_) = self.type_of_waiting(value, context).await? else {
             return Ok(None);
         };
-        match self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(type_).await?.value())
-        {
+        match self.store().node(self.reader.weak_head(type_).await?) {
             Node::Sort { class, .. } => Ok(Some(class)),
             _ => Err(Wrong::NotAType),
         }
@@ -1551,11 +1546,12 @@ impl<'w, 'b> Walk<'w, 'b> {
     #[waits]
     fn former_start(self) -> Result<Next, Wrong> {
         let property = self.asked.property;
+        let type_ = self.reader.weak_head(self.asked.type_).await?;
         let Node::Rigid {
             global,
             instance,
             arguments,
-        } = self.store().node_as_it_stands(self.asked.type_)
+        } = self.store().node(type_)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1682,11 +1678,12 @@ impl<'w, 'b> Walk<'w, 'b> {
         fields: &'a [usize],
         answers: &'a [u64],
     ) -> Result<Next, Wrong> {
+        let type_ = self.reader.weak_head(self.asked.type_).await?;
         let Node::Rigid {
             global,
             instance,
             arguments,
-        } = self.store().node_as_it_stands(self.asked.type_)
+        } = self.store().node(type_)
         else {
             return Err(Wrong::Malformed);
         };

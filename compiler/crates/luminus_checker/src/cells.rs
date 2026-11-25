@@ -29,7 +29,7 @@ use luminus_structures::natural;
 use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Stating, Table};
 
 use crate::evaluate::Reader;
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
+use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value, WeakHead};
 use crate::world::Wrong;
 use luminus_rules::{Chain, FrozenArray, InRun, waits};
 
@@ -62,7 +62,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub(crate) fn table_former(self, type_: Value) -> Result<Option<KnownFormer>, Wrong> {
         let type_ = self.weak_head(type_).await?;
-        let Some((global, instance, arguments)) = self.applied(type_.value()) else {
+        let Some((global, instance, arguments)) = self.applied(type_) else {
             return Ok(None);
         };
         Ok(match self.known(global) {
@@ -160,7 +160,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let cells = self.evaluate(source, instance, environment, cells).await?;
         let cells = self.weak_head(cells).await?;
         let Some((list, list_instance, list_arguments)) = self
-            .rigid_parts(cells.value())
+            .rigid_parts(cells)
             .map(|(list, instance, arguments)| (list, instance, self.freeze(&arguments)))
         else {
             return Err(Wrong::Malformed);
@@ -170,7 +170,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => return Err(Wrong::Malformed),
         };
         let Some((content_former, content_instance, held)) = self
-            .rigid_parts(content.value())
+            .rigid_parts(content)
             .map(|(former, instance, held)| (former, instance, self.freeze(&held)))
         else {
             return Err(Wrong::Malformed);
@@ -220,7 +220,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let count = self.weak_head(count).await?;
             let Node::Natural { magnitude, .. } = self.store().node(count) else {
                 return Ok(self.store().value(Node::Waits {
-                    head: Head::Repeated(closure),
+                    head: Head::Repeated(closure).into(),
                     spine: crate::values::Spine::NONE,
                 }));
             };
@@ -414,7 +414,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     None => None,
                 };
                 if reader
-                    .record_closure_at(inner.value(), inner_value)
+                    .record_closure_at(inner, inner_value)
                     .await?
                     .is_some()
                 {
@@ -429,7 +429,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         }
         let Some((closure, mut values)) = reader
-            .record_closure_at(record.value(), record_value)
+            .record_closure_at(record, record_value)
             .await?
             .map(|(closure, values)| (closure, FrozenArray::of(self, &values)))
         else {
@@ -487,7 +487,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub(crate) fn record_closure(
         self,
-        record: Value,
+        record: WeakHead,
     ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
         self.record_closure_at(record, None).await
     }
@@ -499,11 +499,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub(crate) fn record_closure_at(
         self,
-        record: Value,
+        record: WeakHead,
         value: Option<Value>,
     ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
         let store = self.store();
-        Ok(match store.node_as_it_stands(record) {
+        Ok(match store.node(record) {
             Node::TupleType(closure) => Some((closure, Vec::new())),
             Node::Rigid {
                 global,
@@ -523,7 +523,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     },
                     (_, Some(value)) => {
                         let value = self.weak_head(value).await?;
-                        let Some((constructor, ..)) = self.rigid_parts(value.value()) else {
+                        let Some((constructor, ..)) = self.rigid_parts(value) else {
                             return Ok(None);
                         };
                         match self.declaration(constructor).await? {
@@ -537,7 +537,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                     _ => return Ok(None),
                 };
                 let declared = self.declared_type(constructor, instance).await?;
-                let Node::FunctionType { closure, .. } = store.node_as_it_stands(declared) else {
+                let declared = self.weak_head(declared).await?;
+                let Node::FunctionType { closure, .. } = store.node(declared) else {
                     return Ok(None);
                 };
                 let arguments = store.list(arguments);
@@ -572,12 +573,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     #[waits]
     fn names_variable_at(self, value: Value, level: u32) -> Result<bool, Wrong> {
-        let value = self.holes_read(value).await?;
+        let read = self.holes_read(value).await?;
         let store = self.store();
         let parts = {
             let mut parts: Vec<Value> = Vec::new();
             let mut closures: Vec<Closure> = Vec::new();
-            match store.node_as_it_stands(value) {
+            match store.node(read) {
                 Node::Sort { .. } | Node::Natural { .. } | Node::Family(_) => {}
                 Node::FunctionType { closure, .. }
                 | Node::Function { closure, .. }
@@ -601,12 +602,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         Head::Join(statement) => {
                             closures.push(store.statement_closure(statement).closure);
                         }
-                        Head::Repeated(closure)
-                        | Head::Moved(closure)
-                        | Head::KindHole { closure, .. } => closures.push(closure),
-                        Head::Hole { scope, .. } => {
-                            parts.extend(store.environment_values(scope));
-                        }
+                        Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {
@@ -666,10 +662,11 @@ pub(crate) fn mentioned_before<'w, 'b>(
     for at in 0..position + 1 {
         let mut direct: &[usize] = &[];
         for before in 0..at {
+            let variable = reader.holes_read(binders[before].variable).await?;
             let Node::Waits {
                 head: Head::Variable(level),
                 ..
-            } = reader.store().node_as_it_stands(binders[before].variable)
+            } = reader.store().node(variable)
             else {
                 return Err(Wrong::Malformed);
             };

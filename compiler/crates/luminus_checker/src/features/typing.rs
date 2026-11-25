@@ -11,7 +11,7 @@ use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::properties::Fit;
 use crate::features::{evaluated, weak_head};
 use crate::questions::{Check, Infer};
-use crate::values::Node;
+use crate::values::{Node, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
 
 /// A form no feature answers yet.
@@ -185,7 +185,7 @@ pub fn binder_slot<'w, 'b>(
     };
     let head = crate::features::weak_head(at, type_, world).await?;
     let Some(argument) = reader
-        .applied(head.value())
+        .applied(head)
         .and_then(|(_, _, arguments)| arguments.first().copied())
     else {
         return Ok(None);
@@ -228,14 +228,14 @@ pub fn played_at<'w, 'b>(
     }
     let reader = here.reader();
     let number = reader
-        .number_type(head.value())
+        .number_type(head)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     if number != NumberType::Other {
         return Ok(Played::Number(number));
     }
     let known = reader
-        .applied(head.value())
+        .applied(head)
         .and_then(|(global, ..)| reader.known(global));
     Ok(match known {
         Some(Known::List) => Played::List,
@@ -258,7 +258,7 @@ pub fn played_at<'w, 'b>(
 pub struct CalleeType {
     pub kind: crate::values::FunctionKind,
     /// The function type, read.
-    value: crate::values::Value,
+    value: WeakHead,
 }
 
 /// `type_`, the type of a callee, read as a type where `at` stands: none
@@ -270,7 +270,7 @@ pub fn callee_type<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Option<CalleeType>, Refusal> {
     let read = crate::features::read_type(at, type_, world).await?;
-    Ok(match world.store.node_as_it_stands(read) {
+    Ok(match world.store.node(read) {
         Node::FunctionType { kind, .. } => Some(CalleeType { kind, value: read }),
         _ => None,
     })
@@ -322,7 +322,7 @@ pub fn builds_erased<'w, 'b>(
         Property,
         class::{Answer, TypeClass},
     };
-    let (built, context) = match world.store.node_as_it_stands(callee.value) {
+    let (built, context) = match world.store.node(callee.value) {
         Node::FunctionType { closure, .. } => {
             let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
             let reader = here.reader();
@@ -338,7 +338,7 @@ pub fn builds_erased<'w, 'b>(
             let result = reader.result(closure, variables.read(world)).await;
             (result.map_err(|wrong| here.refuse(wrong))?, context)
         }
-        _ => (callee.value, at.context),
+        _ => (callee.value.value(), at.context),
     };
     let class = crate::features::property_at(at, (Property::Class, built, context), world).await?;
     let class = TypeClass::of_word(class);
@@ -358,18 +358,18 @@ impl CalleeType {
 /// as a call does. A function type or a tuple type, read.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct CalleeBinders {
-    value: crate::values::Value,
+    value: WeakHead,
 }
 
 impl CalleeBinders {
     /// The binders of `value`, a function type or a tuple type.
-    pub(crate) fn of(value: crate::values::Value) -> CalleeBinders {
+    pub(crate) fn of(value: WeakHead) -> CalleeBinders {
         CalleeBinders { value }
     }
 
     /// What the binders are read under.
     pub(crate) fn closure(self, world: &World<'_>) -> crate::values::Closure {
-        match world.store.node_as_it_stands(self.value) {
+        match world.store.node(self.value) {
             Node::FunctionType { closure, .. } | Node::TupleType(closure) => closure,
             _ => unreachable!("a callee's binders are of a function type or a tuple type"),
         }

@@ -15,30 +15,30 @@
 
 use std::any::TypeId;
 
-pub use crate::datum::{Answer, ValueId};
+pub use crate::datum::{Answer, Making, ValueId};
 pub use crate::driving::{Conflict, Met, Waited};
 pub use crate::listing::{Candidate, Declared, FrameRef, Posing, Rules, Step};
-pub use crate::verbs::{Owned, Posed, Reply, Verb};
+pub use crate::verbs::{InOrder, Owned, Posed, Reply, Verb};
 
 use crate::datum::{DecidedHole, Descriptions, Erased, Hole, Refusal, TakenBack};
 
-/// The hole the engine numbers `number`, made by a maker that decides it
-/// or not. The number is the engine's, and no rule reads it.
+/// The hole the engine numbers `number`, made as `making` says. The
+/// number is the engine's, and no rule reads it.
 #[must_use]
-pub fn hole(number: u32, decides: bool) -> Hole {
-    Hole::numbered(number, decides)
+pub fn hole(number: u32, making: Making) -> Hole {
+    Hole::numbered(number, making)
 }
 
 /// The engine's number of a hole, as `hole` made it.
 #[must_use]
 pub fn number(hole: Hole) -> u32 {
-    hole.word >> 1
+    hole.word >> 2
 }
 
 /// The engine's number of a decided hole.
 #[must_use]
 pub fn decided_number(hole: DecidedHole) -> u32 {
-    hole.word >> 1
+    hole.word >> 2
 }
 
 /// The engine's refusal (`Engine.v`, `TakenBack`).
@@ -71,4 +71,16 @@ pub fn word(id: ValueId) -> u64 {
 #[must_use]
 pub fn descriptions(said: &dyn Fn(Hole) -> Erased) -> Descriptions<'_> {
     Descriptions { said }
+}
+
+/// What the engine replies to `in_order`: the set's items sorted by
+/// `contents`, the world's stores with the engine's order of holes
+/// (`Contents::with_holes`), kept as an array in the world's `kept`.
+#[must_use]
+pub fn in_order(
+    order: InOrder,
+    kept: &luminus_structures::Kept,
+    contents: &luminus_structures::Contents<'_>,
+) -> Reply {
+    Reply::Ordered((order.put)(kept, order.set, contents))
 }

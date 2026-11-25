@@ -10,7 +10,11 @@
 use std::any::TypeId;
 use std::ops::Coroutine;
 
-use crate::datum::{Answer, Datum, DecidedHole, Erased, Hole, Refusal, ValueId, datum_of, word_of};
+use luminus_structures::{Contents, Kept};
+
+use crate::datum::{
+    Answer, Datum, DecidedHole, Erased, Hole, Making, Refusal, ValueId, datum_of, word_of,
+};
 
 /// A coroutine of replies that answers `A`: a request of the engine, and a
 /// guard as it runs. It is `Copy`: a trial copies its frame as bytes.
@@ -149,12 +153,13 @@ pub enum Verb {
     /// it one (`SettledValue`). Replied `Settled`.
     SettledValue(Acting, Hole),
     /// The hole a description names in the block (`MakeHole`,
-    /// `MakeDecided`, by whether the description's type decides it);
-    /// replied `Made`.
+    /// `MakeDecided`, by whether the description's type decides it; a
+    /// name is a hole `MakeHole` makes that no rule tells); replied
+    /// `Made`.
     MakeHole {
         acting: Acting,
         description: Erased,
-        decides: bool,
+        making: Making,
     },
     /// The hole told a value (`Tell`); replied `Done`.
     Tell(Acting, Hole, ValueId),
@@ -162,6 +167,11 @@ pub enum Verb {
     TellFact(Owned, ValueId),
     /// A decided hole bound by its rule (`Decide`); replied `Done`.
     Decide(Acting, DecidedHole, ValueId),
+    /// The items of a set of the world in the order by structure, which
+    /// the engine compares with its order of holes (`in_order`); replied
+    /// `Ordered`. A read of content, which waits on nothing and steps
+    /// nothing: `Engine.v` has no verb for it.
+    InOrder(InOrder),
     /// An attempt begins (`Attempt`): replied `Run` to the body, and later
     /// `Ended` to the run as it was when it opened.
     Open(Acting),
@@ -187,8 +197,43 @@ pub enum Reply {
     Settled(Option<Erased>),
     /// A hole made.
     Made(Hole),
+    /// The items of a set, in order, as an array the engine made in the
+    /// world's store: its word, read back only by `in_order`.
+    Ordered(u64),
     /// A body may run.
     Run,
     /// What an attempt gave.
     Ended(Answer),
+}
+
+/// A set of the world handed to the engine to be read in the order by
+/// structure (`in_order`): its kind, its datum, and the function that
+/// reads it of that kind, which only the request writes. Two are one
+/// where they name one set.
+#[derive(Clone, Copy)]
+pub struct InOrder {
+    pub(crate) kind: TypeId,
+    pub(crate) set: ValueId,
+    pub(crate) put: fn(&Kept, ValueId, &Contents<'_>) -> u64,
+}
+
+impl PartialEq for InOrder {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.set == other.set
+    }
+}
+
+impl Eq for InOrder {}
+
+impl std::hash::Hash for InOrder {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.kind.hash(state);
+        self.set.hash(state);
+    }
+}
+
+impl std::fmt::Debug for InOrder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("InOrder")
+    }
 }

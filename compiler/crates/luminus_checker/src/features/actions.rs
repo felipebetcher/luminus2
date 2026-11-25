@@ -245,15 +245,29 @@ impl Acts {
         self.bound
     }
 
-    /// The share of the answer of type `type_`: a type runs nothing
-    /// (rule 1 of Rules), so what it mentions gives no reason to be an
-    /// action and is no variable of the program.
-    pub(crate) fn answer(self, world: &World<'_>, type_: Value) -> Acting {
-        match world.store.node_as_it_stands(type_) {
-            Node::Sort { .. } => self.acting.erased(),
-            _ => self.acting,
-        }
+    /// The share of the answer, its type not read: where it is read
+    /// (`share`), a type runs nothing.
+    pub(crate) fn answer(self) -> Acting {
+        self.acting
     }
+}
+
+/// The share of the answer `typed` where it is read: a type runs nothing
+/// (rule 1 of Rules), so what it mentions gives no reason to be an action
+/// and is no variable of the program. Its type is read at its weak head
+/// only where the share has something to erase.
+#[waits]
+fn share<'w, 'b>(here: Here<'w, 'b>, typed: Typed) -> Result<Acting, Wrong> {
+    let answer = here.world.answer(typed);
+    let acting = answer.acting;
+    if acting.erased() == acting {
+        return Ok(acting);
+    }
+    let type_ = here.weak_head(answer.type_).await?;
+    Ok(match here.world.store.node(type_) {
+        Node::Sort { .. } => acting.erased(),
+        _ => acting,
+    })
 }
 
 /// Takes what `typed` runs where `stands` says, read where `asked`
@@ -264,8 +278,10 @@ pub(crate) fn place<'w, 'b>(
     (mut acts, typed, stands): (Acts, Typed, Stands),
     world: &'w World<'b>,
 ) -> Result<Acts, Refusal> {
-    let here = Here::new(world, asked);
-    let acting = world.answer(typed).acting;
+    let here = Here::new(world, asked).in_run(region().await);
+    let acting = share(here, typed)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let depth = world.depth(asked.context);
     acts.bound = (None, Bound::Closed, false);
     match stands {
@@ -665,7 +681,7 @@ fn called<'w, 'b>(
     let context = asked.context;
     let depth = world.depth(context);
     let head = read_type(asked, callee.type_, world).await?;
-    let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(head) else {
+    let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let kind = here
@@ -678,7 +694,7 @@ fn called<'w, 'b>(
     // A join point is no function value: its call runs what its
     // function mentions.
     if !callee.builds {
-        if callee.join.is_none() && takes_or_gives(asked, (head, context), world).await? {
+        if callee.join.is_none() && takes_or_gives(asked, (head.value(), context), world).await? {
             own.acts = Some(Reason::Own);
             term = false;
         } else {
@@ -824,11 +840,7 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
                         })
                 }
                 Head::Join(_) => true,
-                Head::Cast(_)
-                | Head::Repeated(_)
-                | Head::Moved(_)
-                | Head::Hole { .. }
-                | Head::KindHole { .. } => false,
+                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) => false,
             }
         }
         _ => false,
@@ -878,7 +890,8 @@ pub(crate) fn member_acts<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let refuse = move |wrong| world.member_fault(member, wrong);
-    let acting = world.answer(body).acting;
+    let here = Here::new(world, asked).in_run(region().await);
+    let acting = share(here, body).await.map_err(refuse)?;
     if acting.new_value {
         return Err(refuse(Wrong::NoTermWhereNothingRuns));
     }

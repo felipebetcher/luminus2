@@ -350,6 +350,212 @@ The elaboration's world names its own stores and the checker's through
 its field: `contents!(Elaborating<'_>: table_items, defaults, ...,
 world.store.values, ...)`.
 
+**A kind nobody wrote: a name** (E `forms/functions.rs:549-559`, the
+maker; C `world.rs:28`, `:144`, what it keeps). A function type with a
+result and no mark has the kind the block gives it (`KindAt`), a
+question in rounds, so a reader asks it and never waits on it as on a
+hole. It was `symbol()`, a fresh number. It is a name: a hole the engine
+makes from a description and no rule tells (`luminus_rules::Name`),
+one for one description and compared by it.
+
+Today:
+```rust
+    // A kind nobody wrote is a site of the block: a name, which no attempt
+    // decides, asked of the block (`KindAt`). A function with no value,
+    // where nothing is expected of it, runs.
+    let kind = match (marked, result_written) {
+        (Some(kind), _) => Kinded::Is(kind),
+        (None, false) => Kinded::Is(Kind::Runs),
+        (None, true) => Kinded::Waits(luminus_rules::symbol().await),
+    };
+    let written = world.world.growing();
+    let term = written.function_type(kind, binders.read(world), result);
+    if let Kinded::Waits(site) = kind {
+        let place = crate::holes::place_of(at.index, at.node);
+        world.world.kind_sites.fill(site, (at.scope, term, place));
+    }
+...
+// C world.rs
+pub type KindSite = (
+    crate::holes::Scope,
+    luminus_terms::Term,
+    luminus_terms::SourcePlace,
+);
+...
+    pub kind_sites: Filled<luminus_rules::Hole, KindSite>,
+```
+After, in E:
+```rust
+    // A kind nobody wrote is a site of the block: a name, which no rule
+    // tells, asked of the block (`KindAt`). A function with no value,
+    // where nothing is expected of it, runs.
+    let (kind, site) = match (marked, result_written) {
+        (Some(kind), _) => (Kinded::Is(kind), None),
+        (None, false) => (Kinded::Is(Kind::Runs), None),
+        (None, true) => {
+            let made = world.world.kind_sites_made.intern(KindSiteMade {
+                place: crate::holes::place_of(at.index, at.node),
+                scope: at.scope,
+            });
+            let site: Name = hole(acting, KindSiteDescribed(made)).await;
+            (Kinded::Waits(site.hole()), Some((site, made)))
+        }
+    };
+    let term = world.world.growing().function_type(kind, binders.read(world), result);
+    if let Some((site, made)) = site {
+        world.world.kind_sites.fill(site, (made, term));
+    }
+...
+// E runs.rs, beside the descriptions' places
+impl<'b> Description<Elaborating<'b>> for KindSiteDescribed {
+    type Made = Name;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        Some(place(world.world.kind_sites_made.get(self.0).place))
+    }
+}
+```
+and in C (`world.rs`):
+```rust
+/// Where a kind nobody wrote is: the function type written at `place`,
+/// read in `scope`. One node read under one scope is one function type,
+/// so these two make one site. Interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct KindSiteMade {
+    pub place: SourcePlace,
+    pub scope: crate::holes::Scope,
+}
+
+/// What the maker of a kind site says: its hole is a name, which no rule
+/// tells and `KindAt` answers.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct KindSiteDescribed(pub Handle<KindSiteMade>);
+
+/// A kind site: where it was made, and the function type it is the kind
+/// of.
+pub type KindSite = (Handle<KindSiteMade>, luminus_terms::Term);
+...
+    pub kind_sites_made: Interned<KindSiteMade>,
+    pub kind_sites: Filled<Name, KindSite>,
+```
+`kind_sites` is filled where the name is made, before any term holds it,
+so every reader that has the name finds its entry: `kind_at`'s `NoEntry`
+arm goes, and the read is `.expect("a kind site is kept where it is
+made")`. `KindAt` holds a `Name`; `FunctionKind::Site`, `Need::KindIs`,
+`Need::KindsOne`, `Told::KindIs` and `Told::KindsOne` too.
+
+**A property's answer that is not a number: `depth`** (C
+`features/properties/depth.rs:58-87`, `mod.rs:391-428`). A property's
+answer is a number the walk joins with no world. `depth`'s is the bounds
+a type reaches, which it packed into the number by the word of their
+handle, and a round of it kept the answer it assumed because the engine
+handed that one first (`OfType::join`, `either`, which for `depth` keeps
+`whole`). Both go: `depth` is a question of its own, its answer a datum
+that holds the bounds' handle, and its join takes two answers in no
+order.
+
+Today:
+```rust
+pub struct OfType(Handle<PropertyAsked>, bool, u8);
+pub struct Answered(pub(crate) u64);
+
+impl Question for OfType {
+    type Answer = Answered;
+    type Owner = Properties;
+    // A round moves its answer one way, from what it assumed.
+    fn join(self, first: Answered, second: Answered) -> Option<Answered> {
+        if self.1 {
+            Some(Answered(
+                Property::of_code(self.2).either(first.0, second.0),
+            ))
+        } else {
+            (first == second).then_some(first)
+        }
+    }
+    fn assumption(self) -> Option<Answered> {
+        self.1
+            .then(|| Answered(Property::of_code(self.2).assumed()))
+    }
+}
+...
+    pub(crate) fn reach_word(&self, reach: &Reach) -> u64 {
+        match reach {
+            Reach::Atom => ATOM,
+            Reach::Bounds(bounds) if bounds.is_empty() => NOTHING,
+            Reach::Bounds(bounds) => {
+                u64::of(self.properties.bounds.intern(bounds.clone().into()).id())
+            }
+        }
+    }
+```
+After:
+```rust
+impl Question for OfType {
+    type Answer = Answered;
+    type Owner = Properties;
+    /// A round moves its answer one way from what it assumed; every
+    /// property but `depth`, which is asked as `Reaches`, joins two
+    /// answers in no order (`either`).
+    fn join(self, one: Answered, other: Answered) -> Option<Answered> {
+        if self.1 {
+            Some(Answered(Property::of_code(self.2).either(one.0, other.0)))
+        } else {
+            (one == other).then_some(one)
+        }
+    }
+    fn assumption(self) -> Option<Answered> {
+        self.1.then(|| Answered(Property::of_code(self.2).assumed()))
+    }
+}
+
+/// What a type reaches (`depth.rs`), asked as a property is, with an
+/// answer of its own: the bounds are interned in the world, and a
+/// property's answer is a number.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct Reaches(Handle<PropertyAsked>, bool);
+
+/// What a type reaches: none of the bounds where it reaches no mask,
+/// else the bounds in the order the walk met them; or an atom, above
+/// every level the arithmetic reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Reached {
+    bounds: Option<Handle<Box<[Bound]>>>,
+    atom: bool,
+}
+
+impl Reached {
+    pub(crate) const NOTHING: Reached = Reached { bounds: None, atom: false };
+}
+
+impl Question for Reaches {
+    type Answer = Reached;
+    type Owner = Properties;
+    /// A `type` met again inside its own fields reaches nothing more than
+    /// the walk around it: a round assumes `NOTHING`, which joined with
+    /// any answer is `NOTHING`, so the round settles at once at what it
+    /// found, whichever of the two the engine names first. Two other
+    /// answers that differ refuse.
+    fn join(self, one: Reached, other: Reached) -> Option<Reached> {
+        match (one, other) {
+            _ if one == other => Some(one),
+            (Reached::NOTHING, _) | (_, Reached::NOTHING) => Some(Reached::NOTHING),
+            _ => None,
+        }
+    }
+    fn assumption(self) -> Option<Reached> {
+        self.1.then_some(Reached::NOTHING)
+    }
+}
+```
+The walk keeps a part's answer as what it is: `Next::Answer` holds a
+`PartAnswer`, a `Number(u64)` of every other property or a `Reach(Reach)`
+of `depth`, and `Walk::join` joins two reaches in the world as
+`reach_join` does. `reach_word` and `reach` become `Reached::of(&Reach,
+&World)` and `Reached::read(self, &World) -> Reach`, which intern and
+read the bounds by their handle; `ATOM` and the word of a handle go.
+`Property::Depth` stays a property of the walk; `World::depth` asks
+`Reaches` where it asked `OfType` of `Property::Depth`, and its callers
+read a `Reached`.
+
 ### The rules
 
 **A hand `impl Value`.** Delete it, and add `Datum` to the type's
@@ -392,7 +598,18 @@ checker's own `Value` keeps its name.
 **Questions.** A `join` that says the default goes:
 `(first == second).then_some(first)`, and `Some(())` for an answer of
 `()`. `KindAt` (C `features/functions.rs`) and `OfType` (C
-`features/properties/mod.rs`) keep theirs.
+`features/properties/mod.rs`) keep theirs, which take two answers in no
+order (`one`, `other`): a join that keeps one of its arguments for being
+first is written as a lattice where the round's assumption absorbs, as
+`Reaches` (the example).
+- a question's answer that holds a handle where a number was (`depth`'s bounds in a property's `u64`): a question of its own whose answer is a datum that holds the handle, as `Reaches`.
+
+**Kind sites.** A kind nobody wrote is a `Name` made by the maker of its
+function type (the example), never a fresh number:
+- `luminus_rules::symbol()` goes; its one caller makes `hole(acting, KindSiteDescribed(..))`.
+- a site told apart from a hole by `site.is_hole()` (C `features/functions.rs:373`, `holes.rs:654`, `evaluate.rs:287`; E `block.rs`, done): `hole.named()`, `Some(name)` for a site and `None` for a hole. A kind hole (`Head::KindHole`, decided by `FindKind`) is a `Hole` whose `named()` is `None`.
+- `cell.hole()` where it skipped a site (E `block.rs:528`): `if cell.named().is_some() { continue; }`.
+- freezing (E `measure.rs:541`) finds a site's place through `kind_sites` and `kind_sites_made`, with no engine: a name is kept beside what it stands for, as its maker wrote it.
 
 **Refusals.** No `Reason` remains.
 - `Refusal::Data(x.id())` becomes `luminus_rules::refusal(x)`; `Refusal::Data(id) => X::of(id)` becomes `refusal.data::<X>()`; an arm `Refusal::Reason(_) => None` goes with its match.
@@ -421,8 +638,7 @@ checker's own `Value` keeps its name.
 renamer's memo keyed by `ValueId`: T3.
 
 ### To bring back
-- C `features/properties/depth.rs:65-83`: the bounds of `depth` packed into a property's `u64` answer by their handle's word. A property's answer is a number, joined with no world, so the bounds cannot cross as a handle in it: `depth` needs an answer of its own type.
-- `symbol()` (E `forms/functions.rs:550`), with the `NoEntry` of `kind_at` (E `forms/functions.rs:148`) for a site with no entry: the engine makes no names. A kind site is a name, not a hole: the checker reads `Kinded::Waits` of a name by asking `KindAt` (C `features/functions.rs:373`, `site.is_hole()`), and a frozen block keeps it (E `block.rs:582`), where a hole is read through. With every `Hole` a hole, the site needs a name of the language's own that a term can hold, or a hole the unifier never tells: a question of the design, which spans `luminus_terms`' unknowns and T3's unifier.
+- A second place a function type with no mark is read under one scope, where its two terms differ: `kind_sites.fill` gives one name two terms, which `Filled` refuses in a build with debug assertions.
 
 ## T2. Places, choices and orders
 
@@ -684,6 +900,148 @@ it once the machine is dropped, through a new `Elaborating::world_mut`.
 The bytes of a frozen block that states roles change once, and its
 `frozen:` digest with them, the same in every order.
 
+**A term in the store its source names: `Closure`** (C `values.rs:203`).
+A `Term` and a `Site` are numbers of their store alone, and each block
+is a store of its own, so the kind of the handle does not say where it
+is. What holds one holds its source beside it, in an earlier field: that
+field is marked `#[store]`, and the fields after it compare inside the
+store it names (`luminus_structures`, `NamesLocalStore`,
+`Contents::within`). They compare only where the two sources were equal,
+so one store serves both sides.
+
+Today:
+```rust
+/// A term read under an environment.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Closure {
+    pub source: Source,
+    pub instance: Instance,
+    pub term: Term,
+    pub environment: Environment,
+}
+```
+After:
+```rust
+/// A term read under an environment.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct Closure {
+    /// The store `term` is a node of.
+    #[store]
+    pub source: Source,
+    pub instance: Instance,
+    pub term: Term,
+    pub environment: Environment,
+}
+
+/// The store of terms a source names: the block in work, the store that
+/// grows, or the imported block, by its handle.
+impl NamesLocalStore for Source {
+    fn store<'a>(&self, contents: &Contents<'a>) -> &'a dyn LocalStore {
+        match *self {
+            Source::Work => contents.local::<InWork>(),
+            Source::Written => contents.local::<Grown>(),
+            Source::Imported(held) => &*contents.get(held).0,
+        }
+    }
+}
+
+/// What names the block in work, and the store of terms that grows,
+/// among the world's local stores (`contents!`).
+pub struct InWork;
+pub struct Grown;
+```
+and the world's line (C `waiting.rs`, beside `Runs`):
+```rust
+luminus_rules::contents!(World<'_>:
+    compared, asked, scopes, action_sets, told_sets, tables, faults,
+    store.values, store.terms, store.held, layouts.layouts, properties.bounds,
+    // every `Arena`, `Interned` and `InternedSets` of the world, as T1 lists them
+    ; local: InWork = block, Grown = store.written
+);
+```
+`Contents::get` (the content of a handle, as the order by structure reads
+it) is `luminus_structures`'; `Held` derives `ContentOrder` by its
+block's `shape`, so two imported blocks compare by what they hold.
+
+In `luminus_terms`, the two stores say how a term and a site of theirs
+compare, and the two handles ask the store in force; these are the hand
+orders of `form.rs` the structure test lists (`HAND_ORDERS`):
+```rust
+impl ContentOrder for Term {
+    fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> Ordering {
+        contents.in_local_store(TypeId::of::<Term>(), self.word(), other.word())
+    }
+}
+
+impl ContentOrder for Site {
+    fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> Ordering {
+        contents.in_local_store(TypeId::of::<Site>(), self.word(), other.word())
+    }
+}
+
+/// A frozen block: a term by a walk of both from their roots, form by
+/// form (its tag, its data, then its parts in order), a site by its
+/// index, which freezing numbers as its walk meets it.
+impl LocalStore for Block { /* … */ }
+
+/// The store that grows: a term by the same walk, an unknown in it by its
+/// own order (a hole by what its maker said); a site by where it was made
+/// (`SiteMade`): a place, then the unknown told, then a path, whose second
+/// site is of the block the first one's mention names (`OfSite`).
+impl<U: ContentOrder> LocalStore for GrowingTerms<U> { /* … */ }
+```
+`Term::word` and `Site::word` give the `u64` a store reads back, and are
+read only by the two stores' `compare`.
+
+**What may hold a hole, read in order: `ToldSet`** (C `table.rs:160-170`,
+`:498-535`; `features/block.rs:463-488`). A kind's site is a `Name`, and a
+level's site may be made by an unknown told at levels of its own
+(`SiteMade::Told`), so what is told of the levels holds holes, which only
+the engine compares. The block's try reads the set in order through it
+(`luminus_rules::in_order`), and every reader takes the items so read.
+
+Today:
+```rust
+impl ToldSet {
+    /// What the set holds, in the order of what each is.
+    pub(crate) fn items(self, world: &World<'_>) -> Vec<Told> {
+        world
+            .told_sets
+            .items_by(self.0, |first, second| world.told_order(first, second))
+            .into_iter()
+            .copied()
+            .collect()
+    }
+}
+...
+pub(crate) fn settle(world: &World<'_>, told: ToldSet, definable: &[Site]) -> Result<Table, Refused> {
+    let mut settling = Settling::new(world, definable);
+    let mut table = settling.read(&told.items(world))?;
+...
+fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
+    let items = luminus_rules::Array::of(told.items(world), world);
+```
+After (`told_order` goes):
+```rust
+/// What the rules told of the block's levels, in the order by structure,
+/// which the engine reads: a site in it may be a hole's (`in_order`).
+#[waits]
+pub(crate) fn told_items<'w, 'b>(told: ToldSet, _: &'w World<'b>) -> Array<Told> {
+    in_order(told.0).await
+}
+...
+pub(crate) fn settle(world: &World<'_>, told: &[Told], definable: &[Site]) -> Result<Table, Refused> {
+    let mut settling = Settling::new(world, definable);
+    let mut table = settling.read(told)?;
+...
+fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
+    let items = told_items(told, world).await;
+    ...
+    table::settle(world, items.read(world), definable.read(world))
+```
+`Told` derives `ContentOrder`, its sites `Name`s (T1), `Blame` and
+`Level` by structure.
+
 ### The rules
 
 **Places.** Each `runs_of!` entry becomes an
@@ -734,11 +1092,25 @@ key a hand order sorted. Beyond the crates' own types:
 and the `fn order` of `impl Equation for Equate`; the rest of that impl
 is T3's.
 
+**A handle of a local store.** A `Term` or a `Site` is compared only
+inside a structure that holds, in an earlier field marked `#[store]`, what
+names its store (the example):
+- a structure that holds a `Source` and a `Term` (`Closure`, `Asked`, `Whole`): `#[store]` on `source`, which comes before the term; move the field up where it does not.
+- a structure that holds a `Term` and no source: it holds a term of one store its world always reads (the store that grows, for the core's own data): it names it in a field of its own, or its hand order is brought back.
+- `Global` holds a `Member` and no term: it needs no `#[store]`.
+- a world names its local stores after `; local:` in its `contents!`, each by a type of its own, as the example.
+
+**What may hold a hole, read in order.** A rule never builds `Contents`
+to sort what may hold a hole: it reads the set through the engine,
+`in_order(set).await`, and hands the items down (the example). Where
+nothing sorted can hold a hole (`ActionTold`, members; `RoleRead`),
+`items_by` with `Contents::of(world.stores())` stays.
+
 **Hand orders of the checker.** Each becomes the order by structure,
 `a.content_cmp(&b, &Contents::of(world.stores()))`, read where the order
 is used; the hand function goes:
 - `ActionTold::order`: the example;
-- `told_order` (C `table.rs:198`): `Told` derives `ContentOrder`, and `ToldSet::items` sorts by it;
+- `told_order` (C `table.rs:198`): `Told` derives `ContentOrder`, and its set is read by `told_items` through the engine (the example);
 - `scope_order` (C `holes.rs:290`): goes with `told_order` and `order.rs`; `Scope` and what it holds derive `ContentOrder`;
 - `at_order`, `level_order`, `instance_order`, `source_order` (C `values.rs`): `World::level` sorts its atoms by `(at, Reverse(steps))` by structure, an `At`'s site by where it was made;
 - `table.rs:576`, a `BTreeMap<Site, _>`: a `Map`, walked in the order of `definable`, the block's sites as its frozen block lists them.
@@ -772,8 +1144,7 @@ T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
 
 ### To bring back
 - A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
-- **A term compares in the store of its source.** Every choice reaches the checker's values: `Defaulted` and `FromTable` hold a `CalleeBinders`, whose `Value` is a node of the checker's store, and `Taught` a `Unify`, whose pair is read under a context. A value's closure (C `values.rs`, `Closure { source, term, .. }`) holds a `Term` of the store its `source` names: the store that grows, the block in work or an imported block (`Source::Imported(Handle<Held>)`). A `Term`'s hand order walks one store, and `contents!` names a store by the kind of its handle, so the walk cannot find a frozen block's nodes from the `Term` alone. Either `Closure` writes its order by hand (a second hand order, beside `form.rs`'s), or a `Term` of a frozen block becomes a datum that names its block. Until this is settled, `Term`'s and `Site`'s hand orders in `form.rs` and the derive over the checker's values are not written.
-- **A kind site in what is told of levels** (C `table.rs`, `Told::KindIs`, `Told::KindsOne`). `told_order` compared two sites by the place and scope `kind_sites` gives them. By structure a `Hole` compares by `Contents::holes`, which only the engine hands, and `ToldSet::items` is read by the block's try with `Contents::of(self.stores())`, which has none: two sites would panic there. This is the kind site of T1's `symbol()`, and is settled with it.
+- **The sites of an `Instance`** (C `values.rs`, `InstanceNode { parent, site }`). Each site is "in the block of the parent": the first in the store of the terms that mentioned it, each further one in the block the site before it names (`OfSite::mentioned`). An `Instance` holds no source, so which store its first site is of (the store that grows, or the block in work) is read from where the instance is made, and its order walks the chain with `Contents::within` at each level. Bring back the first store before writing `Instance`'s order.
 
 ## T3. The unifier on `head`
 
@@ -1223,19 +1594,29 @@ maker from `made_at(stands)`, so its place is read with no other hole.
 - `solution_shape` reads no hole and waits on nothing: it is a function of the value. Where today's reading of a head would wait (a call of the block in work, a fact of the block), the value is `Shape::Other`; where it would wait on a hole, `Shape::Waits`. What it says of a value never changes.
 - `solution_depth` is kept beside each solution as it is made, from its shape's parts, so a part folded from outside the term (an `Equal`'s row) is below it by construction.
 - `Solved`, `SolutionNode`, `SolvedHead` and what they hold derive `ContentOrder` (T2's rule; T3 writes these lines with the types).
+- a head is a node of the store that grows with each part written as the lowest sort, which stands under no binder (`GrowingTerms::with_parts`, one level, over `Form::parts_as`'s one table), with its scope and its number of parts: two terms of one head are one node by the store's sharing. `with_parts` writes a part that is a hole as its mention, each variable in place, and `solution_shape` reads such a mention as that hole, so the imitation's parts are its part holes.
+- what is a head, by the term as written: a variable and a chain of applications and projections down to one; a mention of a member; a call conversion does not open, read off the declaration of another block at once (a `type`, a constructor, an external, a definition held shut); a sort, a tuple, a number, an offset, a list. A mention of a hole, and a chain down to one, is `Waits`, and so is a call that may open where its term mentions a hole. A call of the block in work or of a definition that opens, a `match`, a sequence, and what binds a variable (a function, a function type, a tuple type) are `Other`, as are the forms only the checker writes.
+- `solution_depth` is the height of a term's tree, kept with its node in the store that grows (`GrowingTerms::height`), as whether it mentions an unknown is: each part of a head is a node below it, or a hole, of depth none.
+- `part_scope` is the head's own scope: no head has a part under a binder (below, brought back).
 
 **Descriptions and makers.**
 - whether a hole is decided (`decided_by_its_rule` through `entry`, `Unifying::decided`, `unify.rs::decided_by_its_rule`): `hole.decided().is_some()`, no description read. `Stands::decided_by_its_rule` stays, read by the maker alone, to choose the description's type.
 - a maker (`made`, `made_under`, `told`, `made_giving`, `described_made`): interns the `HoleDescription` with `at`, and makes it as `DescribedDecided` where `stands.decided_by_its_rule()`, else as `Described`. A maker whose caller decides the hole itself (`told`, a `Binding`, a `Kind` of a function type) gives back the `DecidedHole`; `Elaborate` holds one, and its forms `decide` it. `decide` and `bound` take a `DecidedHole` only.
 - a raw `luminus_rules::description(hole)` (`rename.rs` `sees`, `made_under`, `decided`, `left_out`): `entry(hole, world)`.
 - E `block.rs:595`: `match at.decided() { Some(decided) => bound::<Solved>(decided), None => settled_value::<Solved>(acting, at) }`.
+- a maker writes a `HoleDescription` through `Elaborating::description`, which reads `at` off the standing (`made_at`); a caller that decides the hole itself makes it by `made_decided` (a binding's hole, the kind of a function type through `function_type_kind_hole`, `told`). `Give` and `FindKind` hold the `DecidedHole`.
+- `At::hole` stays a `Hole`: an `At` is also made for a hole no form decides (a call's binder in `table.rs`, an operand in `operators.rs`). `forms::written`, where a form decides its node, reads it as decided, and refuses as malformed where it is not.
+- a part of an imitation stands as `Stands::Part { of, head, index }`, any rule may tell it, and its `at` is where `of` stands (`hole_place`); `made_at` gives a part no place, its description does.
+- `entry` reads through `entry_in(hole, described)`, which the walks use with the descriptions they hold.
 
 **Form C.**
-- `scope_given` (C `holes.rs:220`) keeps the name a variable, and adds what the binding gives it as a definition beside it: a refinement of the variable to the mention of the binding's hole, which records that it is a definition.
+- `scope_given` (C `holes.rs:220`) keeps the name a variable, and adds what the binding gives it as a definition beside it: a refinement of the variable to the mention of the binding's hole, which records that it is a definition (`RefinementNode::learned`, `Learned::Defined`; `Store::define`, `Store::defined`). `Store::refined`, what a weak head reads, gives only what a branch taught.
+- what a branch taught is compared without the definitions: `refinements_extend` reads `Store::taught` of both sides, so a pair read inside a binding sees a hole made outside it. A prune keeps each refinement of a variable it keeps as it was learned (`Store::learn`).
 - `scope_defined`, `scope_taught`: new, as the example. `made_giving` and `made` make a hole under `scope_taught`.
 - `left_out` reads `scope_defined`; `invert` maps a place left out to the variable the mention gives it there.
-- a definition is opened where conversion needs what it stands for, never by the weak head of the variable: the `Head::Variable` arm of `Reader::open_where` (C `evaluate.rs`) opens a refinement a branch taught and not a definition; conversion opens a definition where two heads differ and one is a defined variable.
-- a decider that closes a goal over the locals it reads reads a defined local's definition (E `decided.rs`, C `goal_read`).
+- a definition is opened where conversion needs what it stands for, never by the weak head of the variable: the `Head::Variable` arm of `Reader::open_where` (C `evaluate.rs`) opens a refinement a branch taught and not a definition; conversion opens a definition where two heads differ and one is a defined variable (`convert.rs`, `heads`, `Reader::definition_opened`). Two sides at one defined variable compare their spines as they stand.
+- a decider that closes a goal over the locals it reads reads a defined local's definition: `written_out` (E `decided.rs`) writes a defined place through, and the walk that waits on each hole (`HolesRead::waiting`) opens a variable a binding defines to its definition where it meets it (`Unifying::defined_through`, `Reader::definition_through`), as Lean's `checkAssignment` expands a let-variable. C `goal_read` reads the closed goal it is given and needs nothing.
+- `Reader::holes_read` (C `evaluate.rs`), the read of a value that opens no member's definition (`is_number`, `operation_of`, `type_of`, `written_same`, a canonical visitor that answers, the piece a recursion goes down on), reads a variable a binding defines as its definition, as it read the binding's hole when the name was one. Without it those readers see a bare variable where the base saw the number or the call the binding gave: the cause found for the prototype's 5 `Mismatch` in `fixed_integers.lus`, not run yet.
 - `scope_kept` (E `rename.rs:1214`): a value of the scope that waits on a hole at its head gives `Unrenamed::Waits` on that hole, which the rule reads by `head`; it is never taken as bound for want of a value.
 
 ### Do not
@@ -1249,11 +1630,15 @@ maker from `made_at(stands)`, so its place is read with no other hole.
 `Choice` for `Unify` and `Taught`, `order.rs`: T2. E `block.rs:601`
 (`lead` of a stuck hole, which the engine now reports) and
 `faults.rs:115`: T5. Every read of a value outside `unify.rs`,
-`rename.rs` and E `holes.rs`: T4.
+`rename.rs` and E `holes.rs`: T4. `ContentOrder` of what the
+descriptions and solutions hold from other crates (`Term`, `Kind`,
+`Scope`, `Refinements`, `Global`, `Class`, `SourcePlace`), `InText` of
+the syntax's nodes and tokens, `ContentOrder` of `Unify` and of
+`CalleeBinders`: T2.
 
-### To bring back
-- `part_scope` of a part under a binder needs the scope bound with the binder's type, and `World::scope_bound` takes an evaluated value, which waits. If it cannot be written from the head as written, bring it back.
-- A fold of `solution_shape` that needs an evaluation that waits (a proof's head by its type, where the type needs inference): bring back before writing it `Other`.
+### Brought back
+- **A part under a binder.** Its scope binds the binder at its type, a value, and evaluating a type that mentions a member of the block in work waits on that member's facts (`Reader::mention`), so `part_scope` cannot be written from the head as written while `Solution::part` waits on nothing. A function type, a function and a tuple type are therefore `Other`: two of them in one class meet through the language's equation, and a rule that reads such a hole by its head waits for the barrier that settles it. That is sound and slower: the measure must count how many reads by head meet a class of function types. The two ways out are the interface's: `Solution::part` may wait (the engine runs it as part of `head`), or a part's description keeps the head and the index and its scope is read where the description is read (`entry`, which waits). A function stays `Other` either way: conversion compares a function by eta, not by its head (`engine.md` section 2, the five classes of eta).
+- **The folds of `solution_shape`.** An `Equal` by its row and a proof by its type need the type of a term, which waits on inference; a `Natural` beside an `Offset` needs a head of one step, whose depth is the number's magnitude, past 32 bits for some numbers. None is written: each is a head of its own form, and a class that holds two of them and is read by its head ends at `Fault::TwoHeads` (156, 116 and 10 classes in the prototype's measure, `engine.md` section 2). Before the switch, the measure counts how many of those classes a rule reads by head; each fold is written where the count says it is met.
 
 ## T4. The checker's reads of a value
 
@@ -1411,19 +1796,24 @@ pub enum Waiting {
     KindHole { hole: Hole, closure: Closure },
 }
 
-/// A node, its head `H`: `Waiting` as the store holds it, `Head` as a
-/// reader reads it.
-pub enum Node<H = Waiting> { /* as today, with */ Waits { head: H, spine: Spine }, /* … */ }
+/// A node, what it waits on `WaitsOn`: `Waiting` as the store holds it,
+/// `Head` as a reader reads it.
+pub enum Node<WaitsOn = Waiting> { /* as today, with */ Waits { head: WaitsOn, spine: Spine }, /* … */ }
 
-/// A value at its head, every hole there read through: a `WeakHead`, or
-/// what `Reader::holes_read` gives, which opens no definition.
-pub trait AtItsHead: Copy {
-    fn value(self) -> Value;
-}
+/// A value at its head, every hole there read through; `Read` says how
+/// far the reader opened it. Only the reader makes one. Its marker is a
+/// `fn() -> Read`, so a frame that holds one is `Copy` and shareable for
+/// any `Read`, and it has identity as its value has.
+pub struct AtItsHead<Read>(Value, PhantomData<fn() -> Read>);
+/// `Reader::weak_head`: what waits at the head opened.
+pub type WeakHead = AtItsHead<Opened>;
+/// `Reader::holes_read`: the holes at the head read through, no
+/// definition opened.
+pub type HolesThrough = AtItsHead<HolesRead>;
 
 impl Store {
     /// The node of a value read at its head. O(1).
-    pub fn node(&self, read: impl AtItsHead) -> Node<Head>;
+    pub fn node<Read>(&self, read: AtItsHead<Read>) -> Node<Head>;
     /// The node of `value` as it stands: for the reader, the store, the
     /// walk that writes a value again, conversion that requires, and the
     /// unifier, listed by the structure test.
@@ -1438,6 +1828,9 @@ impl Reader<'_, '_> {
 ```
 `Store::node` is the one place a `Waiting::Hole` read at a head is
 `unreachable!`; only the reader makes a `WeakHead` or a `HolesThrough`.
+One generic type in place of a trait: `.value()` is inherent, so no file
+imports a trait to read it, and a function generic over `Read` takes
+either.
 
 **An `identical` whose "no" changes the outcome becomes `converts`.**
 
@@ -1490,29 +1883,48 @@ one node costs what it cost.
 - a read of a value whose head cannot be a hole (a type the checker built, a value of a closed term): still `store.node` of a weak head. The census's "same branch, told or not" sites are of this kind.
 - the walk that writes a value again (`canonical.rs` `visit`, `describe.rs`, `evaluate.rs:527`, `number_values.rs:687`): reads as it stands, and keeps a hole with its scope renamed, in one arm over `Waiting::Hole` and `Waiting::KindHole`; a visitor has no case for a hole.
 - conversion that requires (`convert.rs` `at_hole`, `written_same`, `held_step`) and the store (`values.rs`: `mentions_hole`, making a value): read as they stand, as they do.
-- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own.
+- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own. `waiting.rs` reads the reply by `head` and no node.
+- a helper that reads the node of a value it is handed (`applied`, `rigid_parts`, `variable_level`, `number_type`, `literal_number`, `float_literal`, `as_equality`, `record_closure_at`, `held_definition`, `taken_by_its_type`, `constructor_number`, `integer_constructor`): takes the read, an `AtItsHead<Read>` or the one kind it needs, so its caller reads first. A value read only to compare it, or to hand it on, is `.value()`.
+- a loop that opens a value a step at a time and reads each step before a definition opens (`judgment_goal`, `applied_as`, the decided arithmetic, `field_held`, the closure's numbers): `holes_read` at each step, `open(read.value())`.
+- a value a type with no datum keeps from a weak head (`CalleeType`, `CalleeBinders`): it holds the `WeakHead`; `AtItsHead` has identity as its value has.
+- a read on `World`, which has no reader (`join_point`, `taken_from`, `copied`, `closed_variable`): a method of a reader, or a reader made in the run by `World::reader_in(region, clock, context)`.
+- a walk that names what a value mentions and reads each hole it meets through `head`, round by round (`World::named`): the reader's own, in `holes.rs` beside `holes_told`.
+- a function whose kind waits on a hole, read by the rule that tells the kind (`check_function`): its closure is the closure of its term (`Here::evaluate`'s), never a read of the value, which would wait on the hole the rule tells.
 - E `closure.rs` (8) and `views.rs` (2) read a value outside the unifier: by the rules above.
 
 **`identical`.** Conversion's own (C `convert.rs` 218, 276, 303, 477,
-491, 697, 1235) stays. The five whose "no" changes the outcome read
-`Reader::converts`: `equality.rs:1024` (the example),
-`features/properties/stated.rs:135`, `features/properties/mod.rs:1226`,
-`world.rs:1696-1699` (`wholes`, compared by its caller's reader), and
-`arithmetic.rs` 115, 329, 433, 434. `layout.rs:1897` and
-`equality.rs:921` are judged by the same test: where a "no" only goes on
-to compare, it stays; where it changes what is done, it reads
-`converts`.
+491, 697, 1235) stays. Each other is one of three:
+- its "no" changes what is done: it reads `Reader::converts`.
+  `equality.rs` `cast_opened` (the example), `features/properties/mod.rs`
+  `again`, and `taken_from` (a method of the reader, `world.rs`), which
+  compares each field of a refinement with the variable.
+- it asks whether a read moved, not whether two values are one: the read
+  says it, and nothing compares. `arithmetic.rs` `read_linear` reads
+  `open`'s answer in place of a weak head against the value it read;
+  `stated.rs` `ends_in` gives the result past the binders as an
+  `Option`, in place of a result against the head it ended from.
+- its "no" only goes on to compare: it stays, a shortcut. `equality.rs`
+  `fields_row`, `layout.rs:1897`, `linear_same`'s guard against
+  comparing the asked pair again, and `add_atom`: the atoms of a form are
+  paired by `atoms_cancel`, in `linear_same` in the comparison's own mode
+  and in `closed_number` in the mode that tells nothing. A `converts`
+  inside `read_linear` would compare in the mode that tells nothing
+  inside a comparison that requires, and wait on a hole the requirement
+  itself tells.
 
 **`Parts::answer`** (C `features/actions.rs:252`) reads no type: whether
-the answer's share is erased is read where the share is read (`place`
-and its two other readers), on the type at its weak head, as `count`
-replays a share once its type is known.
+the answer's share is erased is read where the share is read, by
+`share`, on the type at its weak head, as `count` replays a share once
+its type is known. `place` and `member_acts` read it; `binding_gives`
+reads `new_value` alone, which erasure keeps. `share` reads the type only
+where erasing changes the share.
 
 **The list.** A structure test, beside
 `the_engine_is_reached_where_it_is_listed`, names the files that call
 `node_as_it_stands` or match `Waiting::Hole` or `Waiting::KindHole`: C
-`values.rs`, `evaluate.rs`, `holes.rs`, `waiting.rs`, `convert.rs`,
-`canonical.rs`, `describe.rs`, `number_values.rs`, and E `rename.rs`. A
+`values.rs`, `evaluate.rs`, `holes.rs`, `convert.rs`, `canonical.rs`,
+`describe.rs`, `number_values.rs`, and E `rename.rs`
+(`a_value_is_read_as_it_stands_where_it_is_listed`, `luminus_cli`). A
 new file there is a change of the design, brought back.
 
 ### Do not
@@ -1863,13 +2275,62 @@ and `kinds_found`:
         .collect()
 ```
 
+**A question about no node: one derive** (C `questions.rs:22-28`; E
+`runs.rs`, after T2). Every question is listed with its place. One about
+no node of the source says so on its type, and the derive writes
+`Placed` for every world with no place; one about a node writes its
+`Placed` by hand. A type that writes neither is not listed.
+
+Today (C `questions.rs`, and E `runs.rs` after T2):
+```rust
+/// What type a term has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
+...
+impl<'b> Placed<Elaborating<'b>> for ElaborateMember {
+    fn place(self, _: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
+}
+```
+After:
+```rust
+/// What type a term has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
+...
+// E block.rs, on the type; the impl in runs.rs goes
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct ElaborateMember {
+    pub member: Member,
+}
+```
+`Asked` holds no place and gains none: a term holds no place of the
+source, and a place inside the question would make two asks of one term
+two questions. A question's rule runs in its asker's task, so a run of
+`Infer` stands at the innermost placed question or action above it: in
+the core, the `Elaborate` of the node that asked, the node today's
+`faults.rs` read from `under`.
+
+**A block's members in its own work** (E `block.rs`, landed with this
+section: `elaborate_block`, `elaborate_member`, `read_member`,
+`settled_through`). Read it as the example; what it changed, and what
+follows elsewhere:
+- `elaborate_member` runs the signature, tells `Signature`, runs the body, tells `Body`, each with `?`: a refusal is the action's, a conflict of the block's work. `stands` and its `attempt_in` go (`read_member` reads the run), and so do `Verdict`, `Ended`, `EndBlock`, `end_block`, `world.verdicts`, `world.ends` and their listing.
+- the try reads no member's verdict. It asks the ends itself, in rounds (`ask(ends)`, a refusal naming a member the one error of its statement), over every member: once the try is past `actions_found`, every member's work has told what it found.
+- a hole settled at no value waits on its head (`head::<Solved>`), which never comes, so the block's work is stuck at the hole and the engine refuses it there; the `lead` goes.
+- `ElaborateMember` holds its member alone: the block's question is the unit `ElaborateBlock`.
+
 ### The rules
 - `Order` goes where it is the engine's: the `order` field of the checker's `World` and the parameter of `World::new`, `proposing`, `of_written`, `in_work`, `in_work_stating`, `made`; `AdmitBlock` keeps `proposes`; `ElaborateBlock(Order)` becomes the unit `ElaborateBlock`; `block_question()` takes nothing; its `Half` and both `Question::order` go. A test that writes `World::new(&block, luminus_rules::Order::Any)` writes `World::new(&block)`. `luminus_cli`'s own `Order` is not this one.
 - A second run to find a fault goes: the checker's `Order::Source` run, and its "refused in one order" `Stopped`.
-- `attempt_in(acting, order, body)` goes from the members (E `block.rs:367`, `:650`): a member runs in its block's own work, not in an attempt (below). An `attempt` elsewhere stays `attempt(acting, body)`.
-- A block's members run in its own work, not each in an attempt (E `block.rs`, `stands`, `end_block`). The explanation goes on past every conflict of a block's own work, so each member that goes wrong on its own leaves a root, and the engine calls `Runs::fault` for each root of each refused block (`engine.md` section 10, "What reports on its own"). `faults.rs` keeps, of the roots that stand in one member, the least by place. A member in an attempt that fails would leave no root: an attempt's conflict is never explained.
+- `attempt_in(acting, order, body)` goes from the members (E `block.rs`, done): a member runs in its block's own work, not in an attempt (below). An `attempt` elsewhere stays `attempt(acting, body)`.
+- A block's members run in its own work, not each in an attempt (E `block.rs`, the example). The explanation goes on past every conflict of a block's own work, so each member that goes wrong on its own leaves a root, and the engine calls `Runs::fault` for each root of each refused block (`engine.md` section 10, "What reports on its own"). `faults.rs` keeps, of the roots that stand in one member, the least by place. A member in an attempt that fails would leave no root: an attempt's conflict is never explained.
 - A cycle stays one block (`language/theory.md`, Blocks): its levels, its actions and its termination are the cycle's as one. Inside it, a member whose work reads what another member got wrong waits on it for ever in the explanation, and reports nothing of its own; the other's error stands for both. That is the documented cost, against running each member in an attempt (`engine.md` section 10, "What reports on its own").
-- A question is `Placed`, as an action is: the listing takes no question without it. The checker's and the core's questions of a node (`Infer`, `Elaborate`, `ElaborateMember`) give the node's place; every other question gives `None`. A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong. `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`.
+- A question is `Placed`, as an action is: the listing takes no question without it. Every question of the checker, and the core's `ElaborateMember`, is about no node: `#[derive(PlacedNowhere)]` beside `Datum` (the example), never a hand impl that gives `None`. The core's actions about a node (`Elaborate`, `Give`, `FindKind`, the six choices) keep their hand `Placed` (T2). A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong.
+- `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`. Its member is the one written at the least place's statement (`member_stated_at`); with no place (a refusal of a member's work outside every `Elaborate`, which its rule placed itself), the member its refusal names (`checker.fault_of(refusal)?.member`, the refusal of `Met::Unmet` or `Met::Unequal`); else `block_fault(None, Wrong::Malformed)`.
+- A member's facts are told once its part is read, never told as failed: `Told` holds a declaration and its source, no `Option` (C `member_facts.rs`); `tell_member(fact, (declaration, source))`, and `told_declaration(told)` gives the `Declaration`.
+- Each member's error is read off the refused block's roots: `machine.errors(block)` gives what the world said of each (`luminus_machine`); E `measure.rs` keeps, for each member, the least by place of those that name it (`faults::member_errors`, which reads each refusal's fault and its node or token), and a member none names stands. Where the block answered, `members_said(elaborated)` gives what its ends and its levels refused, as today.
 - A verdict is read typed: `Machine::conduct(rules, world, &[posed(block)])`, `machine.verdict(block)`; no `Settled::of`, no `asked`.
 - The machine's log of failures is read nowhere: `failures()`, `failed_under`, `Failure` and `Reason::Conflicted` go. What a refusal needs is in the `Conflict`.
 - A conflict is read by its parts: `posed.read::<Q>()`, `owned.form::<F>()`, `erased.read::<D>()`; never by `TypeId`.

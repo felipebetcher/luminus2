@@ -17,7 +17,9 @@ crate, `engine`, and a language never names it.
   and its type holds the handle. `Hole::raw`, behind the feature `raw`,
   makes a hole for a test that reads values with holes and runs no rule. What crosses back
   to a reader that names its type is `Erased`, read as that type or as
-  none. A hole (`Hole`, `DecidedHole`) and the engine's refusal
+  none. A hole (`Hole`, `DecidedHole`, and `Name`, a hole no rule
+  tells, which a term holds where the language names something by its
+  description) and the engine's refusal
   (`Refusal::TakenBack`) are made by the engine alone.
 - What a language declares (`declared.rs`), per kind of thing: a
   `Question` (its answer, how two answers join, what it assumes of
@@ -47,7 +49,10 @@ crate, `engine`, and a language never names it.
   acts); the reads of a hole: `head` (its imitation, the same in every
   order, once its class holds a head), `bound` (what its rule decided),
   `description` (what its maker said) and `settled_value` (read through,
-  at a barrier: it reads an absence, so it takes what acts); and what
+  at a barrier: it reads an absence, so it takes what acts); the read of
+  a set of the world in the order by structure, `in_order`, which the
+  engine sorts since it alone compares a hole, the one way a rule orders
+  what may hold one; and what
   acts: `hole`, `tell`, `decide`, `Tells::tell` (the capability to tell
   one kind of fact) and `attempt`, which runs a body in a group of its
   own and brackets it with the engine's verbs. What acts is `Acting`,

@@ -143,9 +143,7 @@ struct Opened {
 fn opened<'w, 'b>(reader: Reader<'w, 'b>, goal: Value, locals: u32) -> Result<Opened, Wrong> {
     let world = reader.world;
     let store = reader.store();
-    let Node::FunctionType { closure, .. } =
-        store.node_as_it_stands(reader.weak_head(goal).await?.value())
-    else {
+    let Node::FunctionType { closure, .. } = store.node(reader.weak_head(goal).await?) else {
         return Err(Wrong::Malformed);
     };
     let count = reader.binders(closure);

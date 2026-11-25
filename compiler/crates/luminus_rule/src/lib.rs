@@ -12,7 +12,8 @@
 //! identity (`identity.rs`). `#[derive(ContentOrder)]` gives it the order
 //! by structure of its parts (`content_order.rs`). `#[derive(Datum)]`
 //! gives a type that packs into one word the parts the engine holds it
-//! by (`datum.rs`).
+//! by (`datum.rs`). `#[derive(PlacedNowhere)]` says a question or an
+//! action stands at no place of the source (`placed_nowhere.rs`).
 //!
 //! Time: O(the tokens of the function).
 
@@ -21,6 +22,7 @@ mod call;
 mod content_order;
 mod datum;
 mod identity;
+mod placed_nowhere;
 mod waits;
 
 use proc_macro::TokenStream;
@@ -41,11 +43,21 @@ pub fn identity(item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// `ContentOrder` by the variant and then each part in order
+/// `ContentOrder` by the variant and then each part in order, the parts
+/// after a field marked `#[store]` inside the store it names
 /// (`content_order.rs`).
-#[proc_macro_derive(ContentOrder)]
+#[proc_macro_derive(ContentOrder, attributes(store))]
 pub fn content_order(item: TokenStream) -> TokenStream {
     content_order::derive(item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// `Placed` with no place, in every world: a question or an action about
+/// no node of the source (`placed_nowhere.rs`).
+#[proc_macro_derive(PlacedNowhere)]
+pub fn placed_nowhere(item: TokenStream) -> TokenStream {
+    placed_nowhere::derive(item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

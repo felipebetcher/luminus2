@@ -11,8 +11,9 @@
 //!   (`Give`, a kind found, a goal decided, a hypothesis taken), each hole
 //!   by what its maker said it is; a default at the hole its term is; a
 //!   pair to unify at the first in the source of the holes at its heads.
-//! - An action that names no node (a member, the block's end) has none,
-//!   and stands after every one that does.
+//! - An action that names no node (a member's work) stands nowhere
+//!   (`#[derive(PlacedNowhere)]`, beside its type), and after every one
+//!   that does.
 //!
 //! A place reads the action, the world and what makers said; never
 //! whether a hole is told.
@@ -25,7 +26,6 @@ use luminus_rules::{Descriptions, Hole, Place, Placed};
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::block::{ElaborateMember, EndBlock};
 use crate::decided::Decide;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
@@ -45,18 +45,6 @@ pub(crate) fn place(source: SourcePlace) -> Place {
     }
 }
 
-impl<'b> Placed<Elaborating<'b>> for ElaborateMember {
-    fn place(self, _: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
-        None
-    }
-}
-
-impl<'b> Placed<Elaborating<'b>> for EndBlock {
-    fn place(self, _: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
-        None
-    }
-}
-
 impl<'b> Placed<Elaborating<'b>> for Elaborate {
     fn place(self, world: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
         Some(place(world.elaborated_place(self)))
@@ -72,13 +60,13 @@ impl<'b> Placed<Elaborating<'b>> for FromTable {
 
 impl<'b> Placed<Elaborating<'b>> for Give {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(world.givings.get(self.0).0, descriptions)
+        world.hole_place(world.givings.get(self.0).0.hole(), descriptions)
     }
 }
 
 impl<'b> Placed<Elaborating<'b>> for FindKind {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(world.kinds.get(self.0).2, descriptions)
+        world.hole_place(world.kinds.get(self.0).2.hole(), descriptions)
     }
 }
 

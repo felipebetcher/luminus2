@@ -37,7 +37,7 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::questions::Infer;
-use crate::values::{Head, Node, Spine, Value, Values};
+use crate::values::{Head, Node, Spine, Value, Values, WeakHead};
 use crate::world::{Asked, Context, Missing, Typed, Wrong};
 
 pub struct Memory;
@@ -159,7 +159,7 @@ pub(crate) fn cell_stands<'w, 'b>(
         .read_type(cell)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let Node::TupleType(closure) = world_node(here, head) else {
+    let Node::TupleType(closure) = here.world.store.node(head) else {
         return Err(mismatch());
     };
     let Form::TupleType { binders: written } = here.world.source(closure.source).form(closure.term)
@@ -188,10 +188,6 @@ pub(crate) fn cell_stands<'w, 'b>(
     let stated = reader.binder_type(closure, values).await.map_err(refuse)?;
     needed = here.with(needed, (context, binder.type_, stated));
     Ok(needed.to_vec())
-}
-
-fn world_node<R: Copy>(here: Here<'_, '_, R>, value: Value) -> Node {
-    here.world.store.node_as_it_stands(value)
 }
 
 /// An array where code runs.
@@ -231,7 +227,7 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let _reader = here.reader();
     let type_stated = stated[0];
     let (array, held, length) = array_stated(here, type_stated, (repeated, items_count)).await?;
-    match world.store.node_as_it_stands(length) {
+    match world.store.node(length) {
         Node::Natural { magnitude, .. } => {
             let count = luminus_structures::natural::from_word(items.len() as u64);
             if !repeated && world.store.words(magnitude) != count.as_slice() {
@@ -275,7 +271,7 @@ fn array_stated<'w, 'b>(
     here: Here<'w, 'b>,
     type_stated: Value,
     (repeated, items_count): (bool, usize),
-) -> Result<(Value, Value, Value), Refusal> {
+) -> Result<(Value, Value, WeakHead), Refusal> {
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
     let array = here.weak_head(type_stated).await.map_err(refuse)?;
@@ -288,7 +284,7 @@ fn array_stated<'w, 'b>(
         return Err(refuse(Wrong::Malformed));
     }
     let length = here.weak_head(length).await.map_err(refuse)?;
-    Ok((array.value(), held, length.value()))
+    Ok((array.value(), held, length))
 }
 
 /// A list of cells seen as an array.
@@ -329,7 +325,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     let Node::Waits {
         head: Head::Global(global, _),
         spine: Spine::NONE,
-    } = world.store.node_as_it_stands(known)
+    } = world.store.node(known)
     else {
         return Err(refuse(Wrong::Malformed));
     };
@@ -379,7 +375,7 @@ fn cells_proved<'w, 'b>(
         .read_type(statement_type)
         .await
         .map_err(refuse)?;
-    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(statement_type) else {
+    let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
         return Err(refuse(Wrong::Malformed));
     };
     if reader.binders(closure) != 3 {
@@ -393,12 +389,10 @@ fn cells_proved<'w, 'b>(
 
 /// The value of `statement`, at its weak head.
 #[waits]
-fn statement_known<'w, 'b>(here: Here<'w, 'b>, statement: Term) -> Result<Value, Wrong> {
+fn statement_known<'w, 'b>(here: Here<'w, 'b>, statement: Term) -> Result<WeakHead, Wrong> {
     let asked = here.asked;
     let known = here.evaluate(asked.context, statement).await?;
-    here.weak_head(known)
-        .await
-        .map(crate::values::WeakHead::value)
+    here.weak_head(known).await
 }
 
 /// The array type `type_`, of type `type_type` checked to be a type, at

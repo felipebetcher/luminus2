@@ -108,7 +108,7 @@ pub use crate::features::typing::{
     kind_of, played_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::features::uses::Uses;
-pub use crate::holes::{Holes, Lead, Scope, SolutionNode, Solved};
+pub use crate::holes::{HeadOfSolution, Holes, Scope, SolutionNode, Solved, SolvedHead};
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{DeclarationPart, MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
@@ -116,8 +116,9 @@ pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuesti
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
-    Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Node, ReadUnder,
-    Refinements, Source, Spine, Store, Value, Values, WeakHead,
+    AtItsHead, Closure, Elimination, Environment, FunctionKind, Global, Head, HolesThrough,
+    Instance, Learned, Node, ReadUnder, Refinements, Source, Spine, Store, Value, Values, Waiting,
+    WeakHead,
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{

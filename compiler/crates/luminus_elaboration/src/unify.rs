@@ -20,8 +20,9 @@
 //!     keeps, the pruned one filled with it, and the pair read again;
 //!   - both sides have a head: compared again in the action's mode, and
 //!     a `Unify` posted for each pair of parts met at a hole;
-//!   - no rule fits until one of some holes is filled: the rule waits on
-//!     any of them (`any_filled`), and reads the pair again;
+//!   - no rule fits until one of some holes has a head: the rule reads the
+//!     first its reading lacks by its head (`head`), waiting in place, and
+//!     reads the pair again;
 //!   - the pair cannot be one: a conflict.
 //!
 //!   A conflict of the pair stands at the node of the hole at the head of
@@ -38,99 +39,123 @@
 //!   is another hole of the solved hole's scope is told as that hole. A
 //!   solution with a spine is a function over the spine's binders, of the
 //!   kind of the solved hole's type, read with `Final`.
-//! - **Why the rule tells the same in every order.** The rule is the one
-//!   that reads a hole's absence in propagation
-//!   (`scratchpad/kernel-on-machine/design.md`, Instants), so it declares
-//!   it (`ReadsAbsence`), and the engine hands it, and no other rule, what
-//!   makes the read (`Absence`). Each step is split in two (`rename.rs`):
+//! - **Why the rule tells the same in every order.** Each step is split
+//!   in two (`rename.rs`):
 //!   - what it tells comes from the pair as it stands, every hole taken as
 //!     flexible: a hole at a head is solved, and a hole met is written as
 //!     its mention or pruned, told or not. A hole solved that is told meets
-//!     what it was told as an equation (`Equate`), whose values it is
-//!     settled at the least of. No such step can read whether a hole is
-//!     told: the walks that tell are handed no read of it;
+//!     what it was told in its class, where the engine takes the two apart
+//!     or hands them to the language's equation. No such step reads
+//!     whether a hole is told: the walks that tell are handed no read of
+//!     it;
 //!   - only where nothing is told of the pair as it stands does the step go
-//!     on, through the holes the pair waits on that its reading has told
-//!     (`HolesRead`): the told ones among those it read all at one instant
-//!     (`as_they_are`), and what its own run filled, read as the run told
-//!     it. Going on takes the pair further apart and tells nothing in place
-//!     of what the pair as it stands tells.
+//!     on, through the holes the pair waits on: the first its reading
+//!     lacks is read by `head`, which waits in place until the hole's
+//!     class holds a head, and the pair is read again with it read through
+//!     (`HolesRead`). No reading answers while the first hole it found open
+//!     stays open, so waiting on that one alone wakes the rule exactly
+//!     where a wait on any of them would have answered
+//!     (`../proof/Necessity.v`, `waiting_on_the_first_is_enough`). Going on
+//!     takes the pair further apart and tells nothing in place of what the
+//!     pair as it stands tells.
 //!
 //!   The trial of what a branch taught is posted in every order, and decides
-//!   its hole only where nothing else did: it runs at a barrier, where a
-//!   hole's absence is read once and for all, and compares with a hole told
-//!   there, so it is kept with no change or given up.
-//! - **`Equate`**, the language's `Equation`, an action the engine posts
-//!   where two values meet at a hole: two values of one hole, at its one
-//!   scope, are the same value (`luminus_checker::same_solutions`, which
-//!   requires `Converts`).
+//!   its hole only where nothing else did: it runs at a barrier, where the
+//!   hole's settled value is read once and for all, and compares with a
+//!   hole told there, so it is kept with no change or given up.
+//! - **The language's equation** (`Solution` for `Solved`): the engine
+//!   meets two values of one hole and takes apart two of one head; a pair
+//!   it cannot take apart, two heads that differ or a value that is
+//!   `Other` or `Waits`, is the same value at the hole's one scope
+//!   (`luminus_checker::same_solutions`, which requires `Converts`).
 //!
 //! Time: each reading O(the nodes written, and the values read to write
-//! them); one reading more for each prune, and for each wait on a set of
-//! holes, which a filling of any of them ends; each prune O(the variables kept, each an inversion and
-//! a rename of its type).
+//! them); one reading more for each prune, and for each hole read by its
+//! head, which the reading then holds; each prune O(the variables kept,
+//! each an inversion and a rename of its type).
 
 use luminus_checker::{
-    Comparison, Lead, SolutionNode, Solved, Unify, Wrong, same_solutions, unify_rigid,
+    Comparison, SolutionNode, Solved, SolvedHead, Unify, Wrong, same_solutions, unify_rigid,
 };
 use luminus_rules::{
-    Absence, Acting, Action, Array, Choice, ContentOrder, Datum, Equation, Hole, ReadsAbsence,
-    Refusal, Shape, Stage, any_filled, as_they_are, indices, lead, post, region, tell, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Descriptions, Hole, Refusal, Shape,
+    Solution, Stage, head, indices, post, settled_value, tell, waits,
 };
-use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
 
 use crate::Elaborating;
-use crate::holes::{HoleDescription, Stands, TypeOfHole, entry as entry_of, made_under};
+use crate::holes::{Described, HoleDescription, Stands, TypeOfHole, entry as entry_of, made_under};
 use crate::rename::{HolesRead, Prune, Step, Unification, heads_as_met, pruned_scope, unification};
 
-/// That two values told to one hole are one: the language's equation, the
-/// two in the order of solutions (`order.rs`), so the pair is one action
-/// however it was met. A conflict in it stands at the hole the engine met
-/// the pair at that comes first (`faults.rs`, `Met::Unequal`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct Equate(pub(crate) Handle<(Solved, Solved)>);
+/// The values a hole is told, as the engine's holes read them: another
+/// hole of its scope, a term written under its scope, or a kind
+/// (`luminus_checker`, `holes.rs`). Each is read off the value alone.
+impl<'b> Solution<Elaborating<'b>> for Solved {
+    /// A node of the store that grows with a hole for each part, at the
+    /// scope of the hole, or a kind.
+    type Head = SolvedHead;
+    /// A part of an imitation is a hole any rule may tell.
+    type Described = Described;
 
-impl Action for Equate {}
+    fn hole(hole: Hole, world: &Elaborating<'b>) -> Solved {
+        world.world.solved(SolutionNode::Hole(hole))
+    }
 
-impl<'b> Equation<Elaborating<'b>> for Equate {
-    fn equating(first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Equate {
-        Equate(
-            world
-                .equations
-                .intern((Solved::of(first), Solved::of(second))),
-        )
+    fn shape(self, world: &Elaborating<'b>, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
+        world.world.solution_shape(self, parts)
     }
-    /// A hole its rule alone decides (`Stands::decided_by_its_rule`).
-    fn decided(description: ValueId, world: &Elaborating<'b>) -> bool {
-        let hole: HoleDescription = *world.described.get(Handle::of(description));
-        hole.stands.decided_by_its_rule()
+
+    fn with_parts(head: SolvedHead, parts: &[Solved], world: &Elaborating<'b>) -> Solved {
+        world.world.with_parts(head, parts)
     }
-    fn hole(hole: Hole, world: &Elaborating<'b>) -> ValueId {
-        world.world.solved(SolutionNode::Hole(hole)).id()
+
+    fn depth(self, world: &Elaborating<'b>) -> u32 {
+        world.world.solution_depth(self)
     }
-    fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
-        world.world.solution_shape(Solved::of(value), parts)
+
+    /// The part `index` of the imitation of `of` at `head`: a hole any
+    /// rule may tell, at the scope the head gives that part, standing
+    /// where `of` stands, under what a branch taught there.
+    fn part(
+        of: Hole,
+        head: SolvedHead,
+        index: u32,
+        world: &Elaborating<'b>,
+        descriptions: Descriptions<'_>,
+    ) -> Described {
+        let scope = world.world.part_scope(head, index);
+        Described(world.described.intern(HoleDescription {
+            stands: Stands::Part { of, head, index },
+            at: world.hole_place(of, descriptions),
+            scope,
+            type_: None,
+            gives: None,
+            under: world.world.scope_taught(scope),
+        }))
     }
 }
 
+/// That two values of one hole are one, where the engine cannot take the
+/// pair apart: two heads that differ, or a value that is `Other` or
+/// `Waits` (`luminus_checker::same_solutions`, which requires
+/// `Converts`).
 #[waits]
 pub(crate) fn equate<'w, 'b>(
-    action: Equate,
+    first: Solved,
+    second: Solved,
     _: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let (first, second) = *world.equations.get(action.0);
     same_solutions((first, second), &world.world).await
 }
 
 #[waits]
 pub(crate) fn unify<'w, 'b>(
     action: Unify,
-    absence: Absence,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    unified((action, false), absence, world).await
+    unified((action, false), acting, world).await
 }
 
 /// That a pair a branch taught, read under a refinement its flexible
@@ -145,10 +170,6 @@ impl Action for Taught {}
 impl<'b> Choice<Elaborating<'b>> for Taught {
     const STAGE: Stage = crate::forms::entries::DEFAULT;
 }
-
-/// The rule for `Unify`, in a trial: it reads holes as they are as
-/// `Unify` does.
-impl ReadsAbsence for Taught {}
 
 #[waits]
 pub(crate) fn taught<'w, 'b>(
@@ -165,11 +186,10 @@ pub(crate) fn taught<'w, 'b>(
 #[waits]
 fn unified<'w, 'b>(
     (question, taught): (Unify, bool),
-    absence: Absence,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    let acting = absence.acting();
     // What the run has read of the holes, what it filled, and what it
     // waits on in place of solving or pruning.
     let mut told: Array<Hole> = Array::new();
@@ -191,26 +211,27 @@ fn unified<'w, 'b>(
                 .read(checker)
                 .iter()
                 .copied()
-                .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell)),
+                .filter(|hole| !told.read(checker).contains(hole)),
             checker,
         );
         // The trial of what a branch taught decides its hole only where
-        // nothing else did: it runs at a barrier, where the hole's absence
-        // is read once and for all, and a hole told there is read through
-        // and compared, so the trial is kept with no change or given up.
+        // nothing else did: it runs at a barrier, where the hole's settled
+        // value is read once and for all, and a hole with a value there is
+        // read through and compared, so the trial is kept with no change
+        // or given up. A class of values that all wait settles at its least
+        // value by structure, so the hole is read through there and not
+        // solved.
         if let Unification::Solve { hole, .. } = said
             && taught
             && !told.read(checker).contains(&hole)
+            && settled_value::<Solved>(acting, hole).await.is_some()
         {
-            let before = told.read(checker).len();
-            told = read_now((Array::of([hole], checker), told), absence, world).await;
-            if told.read(checker).len() > before {
-                continue;
-            }
+            told = told.with(hole, checker);
+            continue;
         }
         match said {
             Unification::Same if standing.read(checker).is_empty() => return Ok(()),
-            Unification::Same => told = read_told((standing, told), absence, world).await,
+            Unification::Same => told = read_told((standing, told), world).await,
             Unification::Rigid(left, right) => {
                 if let Err(refused) = unify_rigid(question, (left, right), checker).await {
                     return Err(placed(met_at(question, world).await, refused, world));
@@ -218,7 +239,7 @@ fn unified<'w, 'b>(
                 if standing.read(checker).is_empty() {
                     return Ok(());
                 }
-                told = read_told((standing, told), absence, world).await;
+                told = read_told((standing, told), world).await;
             }
             // The kind is one part of the pair: the rest is compared once
             // it is read through, as the run told it.
@@ -229,9 +250,10 @@ fn unified<'w, 'b>(
             }
             Unification::Solve { hole, spine, body } => {
                 let (_, entry) = described(hole, world).await;
-                let type_ = match spine {
-                    0 => None,
-                    _ => Some(type_told((question, entry.type_), world).await?),
+                let type_ = match (spine, entry.type_) {
+                    (0, _) => None,
+                    (_, Some(type_)) => Some(type_read((question, type_), world).await?),
+                    (_, None) => return Err(malformed(question, world)),
                 };
                 let other = match checker.growing().form(body) {
                     Form::Unknown { unknown, .. } => Some(entry_of(unknown, world).await),
@@ -253,14 +275,14 @@ fn unified<'w, 'b>(
                     if standing.read(checker).is_empty() {
                         return Ok(());
                     }
-                    told = read_told((standing, told), absence, world).await;
+                    told = read_told((standing, told), world).await;
                     continue;
                 }
                 filled = filled.with((hole, solved), checker);
             }
             Unification::Prune { prune, flexible } => {
                 let pruned_hole = world.pruning(prune).hole();
-                match pruned((question, prune), (absence, reading), world).await? {
+                match pruned((question, prune), (acting, reading), world).await? {
                     Some(solved) => filled = filled.with((pruned_hole, solved), checker),
                     // No hole can be made over the variables kept: the pair
                     // waits on the hole and on `flexible`, and goes on
@@ -275,28 +297,26 @@ fn unified<'w, 'b>(
                             ]
                             .into_iter()
                             .flatten()
-                            .filter(|cell| !told.read(checker).contains(cell)),
+                            .filter(|hole| !told.read(checker).contains(hole)),
                             checker,
                         );
                         if !holes.read(checker).is_empty() {
-                            told = read_told((holes, told), absence, world).await;
+                            told = read_told((holes, told), world).await;
                         }
                     }
                 }
             }
             // In the trial of what a branch taught, each hole met is read
-            // once told, and the pair again.
+            // once it has a head, and the pair again.
             Unification::Waits(holes) if taught => {
                 for index in indices(0..holes.read(checker).len()) {
-                    let waits_on = holes.read(checker)[index];
-                    if let Some(hole) = waits_on.hole() {
-                        lead::<Lead>(hole).await;
-                    }
-                    told = told.with(waits_on, checker);
+                    let hole = holes.read(checker)[index];
+                    let _: Solved = head(hole).await;
+                    told = told.with(hole, checker);
                 }
             }
             Unification::Waits(holes) => {
-                told = read_told((holes, told), absence, world).await;
+                told = read_told((holes, told), world).await;
             }
             Unification::Conflict => {
                 return Err(conflict(question, met_at(question, world).await, world));
@@ -304,7 +324,7 @@ fn unified<'w, 'b>(
             // What a branch taught waits on the hole, and decides it last.
             Unification::Taught { hole } => {
                 post(Taught(question)).await;
-                told = read_told((Array::of([hole], checker), told), absence, world).await;
+                told = read_told((Array::of([hole], checker), told), world).await;
             }
             // A solution the store cannot write yet tells nothing: the pair
             // waits on the holes at its heads, and goes on through them once
@@ -314,15 +334,12 @@ fn unified<'w, 'b>(
                 let mut heads = Array::new();
                 for head in heads_as_met(question, world) {
                     let Some(head) = head else { continue };
-                    if head.hole().is_some()
-                        && !told.read(checker).contains(&head)
-                        && decided_by_its_rule(head, world).await
-                    {
+                    if !told.read(checker).contains(&head) && head.decided().is_some() {
                         heads = heads.with(head, checker);
                     }
                 }
                 if !heads.read(checker).is_empty() {
-                    told = read_told((heads, told), absence, world).await;
+                    told = read_told((heads, told), world).await;
                     continue;
                 }
                 let member = checker.unify_member(question);
@@ -333,88 +350,27 @@ fn unified<'w, 'b>(
     }
 }
 
-/// `told`, with those of `holes` that lead to a value, read as they are
-/// all at one instant (`as_they_are`); where none of them does, read so
-/// again once any of them is filled (Agda's `UnblockOnAny`): one wait for
-/// the set, and one reading again for each hole of it filled. A pair waits
-/// only on holes the reading has not told, so the reading grows.
+/// `told`, with the first of `holes` it does not hold, once that hole's
+/// class has a head (`head`): the rule waits there, in place, and the
+/// pair is read again. No reading answers while the first hole it found
+/// open stays open, so waiting on that one alone wakes the rule exactly
+/// where a wait on any of them would have answered. A pair waits only on
+/// holes its reading has not told, so each wait grows the reading by one.
 #[waits]
 fn read_told<'w, 'b>(
     (holes, told): (Array<Hole>, Array<Hole>),
-    absence: Absence,
     world: &'w Elaborating<'b>,
 ) -> Array<Hole> {
     let checker = &world.world;
-    let region = region().await;
-    let cells = region.freeze(
-        &holes
-            .read(checker)
-            .iter()
-            .copied()
-            .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell))
-            .collect::<Vec<Hole>>(),
-    );
-    let holes = region.freeze(
-        &cells
-            .iter()
-            .filter_map(|cell| cell.hole())
-            .collect::<Vec<luminus_rules::Hole>>(),
-    );
-    let [first, others @ ..] = holes else {
+    let Some(&first) = holes
+        .read(checker)
+        .iter()
+        .find(|hole| !told.read(checker).contains(hole))
+    else {
         unreachable!("a pair no rule fits waits on a hole its reading has not told");
     };
-    let before = told.read(checker).len();
-    let told = read_now((holes_array(cells, world), told), absence, world).await;
-    if told.read(checker).len() > before {
-        return told;
-    }
-    any_filled(*first, others).await;
-    read_now((holes_array(cells, world), told), absence, world).await
-}
-
-/// `cells` as an array kept in the world.
-fn holes_array(cells: &[Hole], world: &Elaborating<'_>) -> Array<Hole> {
-    Array::of(cells.iter().copied(), &world.world)
-}
-
-/// `told`, with those of `holes` that lead to a value now, read as they
-/// are all at one instant (`as_they_are`), 64 at a time: a hole read told
-/// stays told, so a reading of more than 64 sees a store that holds at
-/// least what its first 64 saw.
-#[waits]
-fn read_now<'w, 'b>(
-    (holes, told): (Array<Hole>, Array<Hole>),
-    absence: Absence,
-    world: &'w Elaborating<'b>,
-) -> Array<Hole> {
-    let checker = &world.world;
-    let region = region().await;
-    let cells = region.freeze(
-        &holes
-            .read(checker)
-            .iter()
-            .copied()
-            .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell))
-            .collect::<Vec<Hole>>(),
-    );
-    let holes = region.freeze(
-        &cells
-            .iter()
-            .filter_map(|cell| cell.hole())
-            .collect::<Vec<luminus_rules::Hole>>(),
-    );
-    let mut told = told;
-    for chunk in indices(0..holes.len().div_ceil(64)) {
-        let from = chunk * 64;
-        let read = &holes[from..holes.len().min(from + 64)];
-        let leading = as_they_are(absence, read).await;
-        for (index, &cell) in cells[from..from + read.len()].iter().enumerate() {
-            if leading.told(index) {
-                told = told.with(cell, checker);
-            }
-        }
-    }
-    told
+    let _: Solved = head(first).await;
+    told.with(first, checker)
 }
 
 /// Where a conflict of the pair `question` stands, read once one is met:
@@ -480,25 +436,25 @@ fn placed(
     }
 }
 
-/// The type a hole is told first, a term at its scope: the unifier's copy
-/// (`Lead::told_first`).
+/// The type of a hole, at its head (`head`): a term at the hole's scope
+/// whose parts are mentions of the type's part holes. A part met where a
+/// solution or a prune renames it is a hole met, as any.
 #[waits]
-fn type_told<'w, 'b>(
-    (question, type_): (Unify, Option<Hole>),
+fn type_read<'w, 'b>(
+    (question, type_): (Unify, Hole),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
-    let malformed = move || checker.member_fault(checker.unify_member(question), Wrong::Malformed);
-    let Some(type_) = type_ else {
-        return Err(malformed());
-    };
-    let Some(type_) = type_.hole() else {
-        return Err(malformed());
-    };
-    match lead::<Lead>(type_).await.told_first(checker) {
+    match checker.solution(head::<Solved>(type_).await) {
         SolutionNode::Scoped(term, _) => Ok(term),
-        _ => Err(malformed()),
+        _ => Err(malformed(question, world)),
     }
+}
+
+/// The refusal of a `Unify` whose holes are not as their makers said.
+fn malformed(question: Unify, world: &Elaborating<'_>) -> Refusal {
+    let checker = &world.world;
+    checker.member_fault(checker.unify_member(question), Wrong::Malformed)
 }
 
 /// What a hole, `entry` what it is, is told: another hole of its scope
@@ -523,7 +479,7 @@ fn solution_of(
                 // Two holes told as one are one class, whose value either's
                 // solution gives; a hole its form decides is never one of
                 // them, so another hole is told its mention, a term.
-                if other.scope == entry.scope && identity && !other.stands.decided_by_its_rule() {
+                if other.scope == entry.scope && identity && unknown.decided().is_none() {
                     return Some(SolutionNode::Hole(unknown));
                 }
             }
@@ -557,27 +513,19 @@ fn function_over(type_: Term, spine: u32, body: Term, world: &Elaborating<'_>) -
 #[waits]
 fn pruned<'w, 'b>(
     (question, prune): (Unify, Prune),
-    (absence, reading): (Absence, HolesRead<'w>),
+    (acting, reading): (Acting, HolesRead<'w>),
     world: &'w Elaborating<'b>,
 ) -> Result<Option<Solved>, Refusal> {
     let checker = &world.world;
-    let acting = absence.acting();
-    let malformed = move || checker.member_fault(checker.unify_member(question), Wrong::Malformed);
     let hole = world.pruning(prune).hole();
-    let entry = entry_of(hole, world).await;
-    // A hole its node's form decides is not pruned: the pair waits on it.
-    if entry.stands.decided_by_its_rule() {
+    // A hole its rule decides is not pruned: the pair waits on it.
+    if hole.decided().is_some() {
         return Ok(None);
     }
-    // The pruned hole's type, as told first: the unifier's copy.
+    let entry = entry_of(hole, world).await;
+    // The pruned hole's type, at its head.
     let type_ = match entry.type_ {
-        Some(type_) => match type_.hole() {
-            Some(type_) => match lead::<Lead>(type_).await.told_first(checker) {
-                SolutionNode::Scoped(term, _) => Some(term),
-                _ => return Err(malformed()),
-            },
-            None => return Err(malformed()),
-        },
+        Some(type_) => Some(type_read((question, type_), world).await?),
         None => None,
     };
     let Some((scope, kept_type)) =
@@ -602,7 +550,7 @@ fn pruned<'w, 'b>(
         .await;
     }
     let Some(told) = told_pruned(prune, new, type_, world) else {
-        return Err(malformed());
+        return Err(malformed(question, world));
     };
     let solved = checker.solved(SolutionNode::Scoped(told, entry.scope));
     tell(acting, hole, solved).await;
@@ -635,11 +583,4 @@ fn told_pruned(
         0 => Some(mention),
         spine => function_over(type_?, spine as u32, mention, world),
     }
-}
-
-/// Whether `hole` is one its rule decides (a node's, a binding's): one
-/// value in every order.
-#[waits]
-fn decided_by_its_rule<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> bool {
-    entry_of(hole, world).await.stands.decided_by_its_rule()
 }

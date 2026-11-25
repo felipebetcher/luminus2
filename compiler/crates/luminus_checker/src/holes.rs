@@ -8,12 +8,12 @@
 //!   scope there; a final read follows a hole told a hole to the term at
 //!   the end.
 //! - **A mention evaluates** to a value that waits on the hole
-//!   (`Head::Hole`), with the values of its scope where it stands: for
+//!   (`Waiting::Hole`), with the values of its scope where it stands: for
 //!   each variable of the scope, the value of the variable the mention's
 //!   renaming gives it.
 //! - **A kind may wait on a hole**: a function type or a function whose
 //!   term holds a hole for its kind evaluates to a value that waits on it
-//!   (`Head::KindHole`), and opens to the function type or the function
+//!   (`Waiting::KindHole`), and opens to the function type or the function
 //!   of the kind the hole is told (`SolutionNode::Kind`), read as a hole's head is.
 //!   The rule of a function takes the kind of the type expected, and
 //!   requires the hole to be that kind by requiring the value with the
@@ -29,17 +29,26 @@
 //!   is told, so an attempt that never tells one is stuck on it; a
 //!   comparison needs it of the block's end (`convert.rs`,
 //!   `Need::KindIs`).
-//! - **Its head is read** through the hole's lead (`Lead`), which waits
-//!   in place until the hole is told (`Wanted::Hole`, `waiting.rs`). The
-//!   lead is the solution told first, so only the checker's reader reads
-//!   its form, to read the value's weak head, which every solution of the
-//!   class shares; a term's form comes from the solution the hole is
-//!   settled at. What a
-//!   hole stands for is told in the space of an attempt, and another
-//!   attempt may tell it another term, while the store of values is shared
-//!   by every attempt: a value kept for every rule keeps what each hole it
-//!   read was told, and is another reader's only where that reader reads
-//!   the same (`Reads`).
+//! - **Its head is read** through `head`, which waits in place until the
+//!   hole's class holds a head, and gives the hole's imitation: the head
+//!   over a hole for each part, the same in every order (`Wanted::Hole`,
+//!   `waiting.rs`). What the holes read of a solution is its shape
+//!   (`solution_shape`), a function of the solution alone: a term is a
+//!   head over its parts where conversion compares it so, a value that
+//!   waits on a hole `Waits`, and a value conversion compares otherwise
+//!   `Other`. What a hole stands for is told in the space of an attempt,
+//!   and another attempt may tell it another term, while the store of
+//!   values is shared by every attempt: a value kept for every rule keeps
+//!   what each hole it read was told, and is another reader's only where
+//!   that reader reads the same (`Reads`).
+//! - **A binding is a variable with its definition beside it** (form C,
+//!   `scratchpad/kernel-on-machine/engine.md`, The unifier reads no
+//!   absence): a scope after a binding keeps its name a variable, and
+//!   what the binding gives it is a definition beside it (`scope_given`,
+//!   `Learned::Defined`), which conversion opens where it needs what the
+//!   variable stands for and no weak head opens. A hole's own refinements
+//!   leave the definitions out (`scope_taught`), and which places of a
+//!   scope are defined is read off the scope alone (`scope_defined`).
 //! - **Conversion that meets a hole** with no head read, in the mode that
 //!   requires (`Holes::Require`), needs the pair met to be one
 //!   (`convert.rs`, `Need::Unify`), which the rule that compared requires
@@ -51,28 +60,32 @@
 //!
 //! Time: O(the values of a hole's scope and the variables between the
 //! outermost one its mention names and the mention) to read one where it
-//! is mentioned; `mentions_hole` O(1).
+//! is mentioned; `mentions_hole` O(1); `solution_shape` O(the parts of
+//! one node, and the nodes of a chain of eliminations down to its head);
+//! `solution_depth` O(1), the height of a term kept with its node;
+//! `scope_defined` and `scope_taught` O(the refinements of the scope).
 
-use luminus_rules::{Datum, Hole, Shape, waits};
-use luminus_structures::Handle;
+use luminus_rules::{ContentOrder, Datum, Hole, Shape, waits};
+use luminus_structures::{Handle, Identified, Set};
 use luminus_terms::{Form, Kind, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{
-    Closure, Environment, FunctionKind, Head, Instance, Node, ReadUnder, Source, Spine, Value,
+    Closure, Elimination, Environment, FunctionKind, Head, Instance, Learned, Node, ReadUnder,
+    Refinements, Source, Spine, Value, Waiting,
 };
 use crate::waiting::Wanted;
-use crate::world::{Asked, Wrong};
+use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What a hole is told (`scratchpad/kernel-on-machine/design.md`, What a
 /// hole is told): one of three cases, interned in the world, so that it
 /// crosses to the engine as the word of its handle and equal solutions are
 /// one word.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum SolutionNode {
     /// Another hole, told only where its scope is the solved hole's: the
-    /// engine binds the two as one (`Shape::Refers`).
+    /// engine binds the two as one (`Shape::Hole`).
     Hole(Hole),
     /// A term of the store that grows, written under the scope.
     Scoped(Term, Scope),
@@ -88,46 +101,30 @@ pub enum SolutionNode {
 pub struct Scope(Handle<(ReadUnder<()>, luminus_terms::Member)>);
 
 /// A solution, as the engine holds it: the handle of its interned case.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Solved(Handle<SolutionNode>);
 
-/// What a hole's class leads with (`luminus_rules::lead`): the solution
-/// told first, which follows the order of the steps. Two solutions of one
-/// class convert, so they have one weak head and need not have one form:
-/// a lead is read by the checker's reader alone, at its weak head
-/// (`Reader::hole_opened`), and gives the rules no form to write a term
-/// from or to branch on. A term's form comes from the solution the hole is
-/// settled at (`luminus_rules::settled_value`), from the binding of a hole
-/// its rule decides (`luminus_rules::bound`), or from what a rule fills
-/// itself. One reader outside takes its form, by its name:
-/// `told_first`, the unifier's copy.
-#[derive(Clone, Copy, Debug, Datum)]
-pub struct Lead(Solved);
+/// What a head of a solution is besides its parts: a node of the store
+/// that grows, its parts left out, with the scope it stands at, or a
+/// kind. Interned in the world; a head at another number of parts is
+/// another head.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct SolvedHead(Handle<HeadOfSolution>);
 
-impl luminus_structures::Identity for Lead {
-    fn identical(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-    fn hash_identity<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::hash::Hash::hash(&self.0, state);
-    }
-}
-
-impl luminus_rules::Leads for Lead {}
-
-impl Lead {
-    /// The solution, as the checker's own readers of a lead read it.
-    pub(crate) fn solution(self, world: &World<'_>) -> SolutionNode {
-        world.solution(self.0)
-    }
-
-    /// The solution told first, whose form follows the order of the steps:
-    /// what the unifier copies where it goes on through a told hole
-    /// (`scratchpad/kernel-on-machine/design.md`, Open: the copy), and what
-    /// a test that runs in one order reads.
-    pub fn told_first(self, world: &World<'_>) -> SolutionNode {
-        world.solution(self.0)
-    }
+/// What a `SolvedHead` holds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub enum HeadOfSolution {
+    /// A node of the store that grows, each of its parts written as the
+    /// lowest sort, which stands under no binder: the same node for two
+    /// terms of one head (`GrowingTerms::with_parts`). Its parts are as
+    /// many as `Form::parts_as` lists.
+    Node {
+        node: Term,
+        scope: Scope,
+        parts: u32,
+    },
+    /// A kind, of no part.
+    Kind(Kind),
 }
 
 impl World<'_> {
@@ -193,12 +190,14 @@ impl World<'_> {
     }
 
     /// The scope under one more variable, of the type `type_`, its binder
-    /// written with `mark`, which a binding gives the value of the hole
-    /// `given`, whose scope is the
-    /// one `scope_bound` makes: the variable itself there, with no value.
-    /// What a binding gives its name, its value or a new value, is known
-    /// once the checker has checked the value (`binding_gives`), and what
-    /// reads it waits on `given` until then.
+    /// written with `mark`, which a binding defines as the value of the
+    /// hole `given`, whose scope is the one `scope_bound` makes: the
+    /// variable stays a variable, and the mention of `given` there is its
+    /// definition beside it (`Learned::Defined`), which conversion opens
+    /// where it needs what the variable stands for. What a binding gives
+    /// its name, its value or a new value, is known once the checker has
+    /// checked the value (`binding_gives`), and what opens the definition
+    /// waits on `given` until then.
     pub fn scope_given(
         &self,
         scope: Scope,
@@ -206,16 +205,41 @@ impl World<'_> {
         given: Hole,
     ) -> Scope {
         let (under, member) = self.scope_parts(scope);
-        let bound = self.bound(under.context, type_);
-        let value = self.store.value(Node::Waits {
-            head: Head::Hole {
-                cell: given,
+        let bound = self.with_mark(self.bound(under.context, type_), mark);
+        let definition = self.store.value(Node::Waits {
+            head: Waiting::Hole {
+                hole: given,
                 scope: self.environment(bound),
             },
             spine: Spine::NONE,
         });
-        let context = self.with_mark(self.bind(under.context, type_, Some(value)), mark);
-        self.scope_where(context, under.clock, member)
+        let level = self.depth(under.context);
+        let refinements = self
+            .store
+            .define(self.refinements(bound), level, definition);
+        self.scope_where(self.refine(bound, refinements), under.clock, member)
+    }
+
+    /// For each variable of `scope`, by level, whether the scope holds a
+    /// binding's definition beside it (`scope_given`). O(the refinements
+    /// of the scope).
+    pub fn scope_defined(&self, scope: Scope) -> Vec<bool> {
+        let mut defined = vec![false; self.scope_depth(scope) as usize];
+        for (level, _, learned) in self.store.refinement_values(self.scope_refinements(scope)) {
+            if learned == Learned::Defined
+                && let Some(place) = defined.get_mut(level as usize)
+            {
+                *place = true;
+            }
+        }
+        defined
+    }
+
+    /// The refinements of `scope` a branch taught, the definitions left
+    /// out: what a hole made at `scope` is made under (`Hole::under`).
+    /// O(the refinements of the scope).
+    pub fn scope_taught(&self, scope: Scope) -> Refinements {
+        self.store.taught(self.scope_refinements(scope))
     }
 
     /// The values of the variables of `scope`, where it is read: each
@@ -229,15 +253,13 @@ impl World<'_> {
         self.depth(self.scope_parts(scope).0.context)
     }
 
-    /// Whether `inner` holds every refinement `outer` holds: it is
-    /// `outer`, or `outer` with more learned after. O(the refinements of
-    /// `inner`).
-    pub fn refinements_extend(
-        &self,
-        inner: crate::values::Refinements,
-        outer: crate::values::Refinements,
-    ) -> bool {
-        let mut at = inner;
+    /// Whether `inner` holds every refinement a branch taught that `outer`
+    /// holds: what it taught is `outer`'s, or `outer`'s with more learned
+    /// after. A definition is no refinement a branch taught, so neither's
+    /// is read. O(the refinements of the two).
+    pub fn refinements_extend(&self, inner: Refinements, outer: Refinements) -> bool {
+        let outer = self.store.taught(outer);
+        let mut at = self.store.taught(inner);
         loop {
             if at == outer {
                 return true;
@@ -249,8 +271,9 @@ impl World<'_> {
         }
     }
 
-    /// The refinements in force where a hole of `scope` is read.
-    pub fn scope_refinements(&self, scope: Scope) -> crate::values::Refinements {
+    /// The refinements in force where a hole of `scope` is read, the
+    /// definitions of its bindings among them.
+    pub fn scope_refinements(&self, scope: Scope) -> Refinements {
         self.scope_parts(scope).0.refinements
     }
 
@@ -320,32 +343,200 @@ impl World<'_> {
         }
     }
 
-    /// What the store of holes reads of a solution (`Equation::shape`): a
-    /// hole refers to it; a term is a head, its word, with a part for each
-    /// part of it at the same scope, and a mention of a hole has one part,
-    /// the hole, so the engine's occurrence checks see every hole a term
-    /// names; a kind is a head with no part. O(the parts of one node).
-    pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<ValueId>) -> Shape {
+    /// What the holes read of `solved` (`Solution::shape`), off the value
+    /// alone, with no wait; what it says of a value never changes. A hole
+    /// is `Shape::Hole`, a kind a head of no part. A term is read at its
+    /// node as written, no hole read through:
+    /// - a mention of a hole is `Shape::Waits`, and so is a chain of
+    ///   eliminations down to one, and a call that may open to one;
+    /// - a variable, a chain of applications and projections down to one,
+    ///   a mention of a member, a call conversion does not open (of a
+    ///   `type`, a constructor, an external, a definition held shut), a
+    ///   sort, a tuple, a number, an offset and a list are each a head
+    ///   over the parts `Form::parts_as` lists, pushed in order, a part
+    ///   that mentions a hole in place written as the hole;
+    /// - every other term is `Shape::Other`, compared by the language's
+    ///   equation alone: a call that opens, of the block in work or of a
+    ///   definition, a `match`, a sequence, and what binds a variable (a
+    ///   function, a function type, a tuple type), whose parts stand under
+    ///   binders at a scope only an evaluation that waits gives
+    ///   (`scratchpad/kernel-on-machine/MIGRATION.md`, T3, `part_scope`).
+    ///
+    /// Each part of a head stands at the head's scope. O(the parts of one
+    /// node, and the nodes of a chain of eliminations).
+    pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
+        let (term, scope) = match self.solution(solved) {
+            SolutionNode::Hole(hole) => return Shape::Hole(hole),
+            SolutionNode::Kind(kind) => {
+                return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
+            }
+            SolutionNode::Scoped(term, scope) => (term, scope),
+        };
+        let written = self.growing();
+        match self.term_shape(term) {
+            TermShape::Waits => return Shape::Waits,
+            TermShape::Other => return Shape::Other,
+            TermShape::Head => {}
+        }
+        let depth = self.scope_depth(scope);
+        let mut count = 0;
+        written
+            .form(term)
+            .parts(|branch| written.branch_form(branch), &mut |part, _| {
+                count += 1;
+                parts.push(match self.mentioned_in_place(part, depth) {
+                    Some(hole) => self.solved(SolutionNode::Hole(hole)),
+                    None => self.solved(SolutionNode::Scoped(part, scope)),
+                });
+            });
+        let lowest = written.sort_at(None, None);
+        let node = written
+            .with_parts(term, &vec![lowest; count])
+            .expect("a head is a form `with_parts` writes");
+        Shape::Head(self.solved_head(HeadOfSolution::Node {
+            node,
+            scope,
+            parts: count as u32,
+        }))
+    }
+
+    /// `head` over `parts`: its node written over each part's term, a part
+    /// that is a hole written as its mention at the head's scope, each
+    /// variable in place. O(the parts).
+    pub fn with_parts(&self, head: SolvedHead, parts: &[Solved]) -> Solved {
+        let (node, scope) = match *self.heads.get(head.0) {
+            HeadOfSolution::Kind(kind) => return self.solved(SolutionNode::Kind(kind)),
+            HeadOfSolution::Node { node, scope, .. } => (node, scope),
+        };
+        let written = self.growing();
+        let depth = self.scope_depth(scope);
+        let in_place: Vec<u32> = (0..depth).rev().collect();
+        let terms: Vec<Term> = parts
+            .iter()
+            .map(|&part| match self.solution(part) {
+                SolutionNode::Hole(hole) => written
+                    .unknown(depth, hole, &in_place)
+                    .expect("a variable of the scope is below its depth"),
+                SolutionNode::Scoped(term, _) => term,
+                SolutionNode::Kind(_) => unreachable!("a kind is a part of no head"),
+            })
+            .collect();
+        let term = written
+            .with_parts(node, &terms)
+            .expect("a head is written over as many parts as it has");
+        self.solved(SolutionNode::Scoped(term, scope))
+    }
+
+    /// How deep a solution goes: a hole none, a kind one, a term the
+    /// height of its tree, kept with its node, so each part of a head,
+    /// a node below it or a hole, is below it. O(1).
+    pub fn solution_depth(&self, solved: Solved) -> u32 {
         match self.solution(solved) {
-            SolutionNode::Hole(cell) => return Shape::Refers(cell),
-            SolutionNode::Kind(_) => {}
-            SolutionNode::Scoped(term, scope) => {
-                let written = &self.store.written;
-                match written.form(term) {
-                    Form::Unknown { unknown, .. } => {
-                        parts.push(self.solved(SolutionNode::Hole(unknown)).id());
-                    }
-                    form if written.mentions_unknown(term) => {
-                        form.parts(|branch| written.branch_form(branch), &mut |part, _| {
-                            parts.push(self.solved(SolutionNode::Scoped(part, scope)).id())
-                        })
-                    }
-                    _ => {}
+            SolutionNode::Hole(_) => 0,
+            SolutionNode::Kind(_) => 1,
+            SolutionNode::Scoped(term, _) => self.growing().height(term),
+        }
+    }
+
+    /// The scope of the part `index` of `head`: the head's own, since no
+    /// head has a part under a binder (`solution_shape`).
+    pub fn part_scope(&self, head: SolvedHead, _index: u32) -> Scope {
+        match *self.heads.get(head.0) {
+            HeadOfSolution::Node { scope, .. } => scope,
+            HeadOfSolution::Kind(_) => unreachable!("a kind has no part"),
+        }
+    }
+
+    /// The handle of `head`.
+    fn solved_head(&self, head: HeadOfSolution) -> SolvedHead {
+        SolvedHead(self.heads.intern(head))
+    }
+
+    /// The hole `term` mentions with each variable of a scope `depth` deep
+    /// in place: a part that is that hole.
+    fn mentioned_in_place(&self, term: Term, depth: u32) -> Option<Hole> {
+        let Form::Unknown { unknown, renaming } = self.growing().form(term) else {
+            return None;
+        };
+        let in_place = renaming.len() == depth
+            && renaming
+                .iter()
+                .enumerate()
+                .all(|(level, index)| index == depth - 1 - level as u32);
+        in_place.then_some(unknown)
+    }
+
+    /// What a term of the store that grows is to the holes, by its node as
+    /// written: down a chain of applications and projections to what
+    /// stands at its head. O(the chain).
+    fn term_shape(&self, term: Term) -> TermShape {
+        let written = self.growing();
+        let mut at = term;
+        let mut eliminated = false;
+        loop {
+            match written.form(at) {
+                Form::Unknown { .. } => return TermShape::Waits,
+                Form::Variable(_) => return TermShape::Head,
+                Form::Mention(target, _) => {
+                    return match eliminated {
+                        false => TermShape::Head,
+                        true if !self.call_opens(target) => TermShape::Head,
+                        true if written.mentions_unknown(term) => TermShape::Waits,
+                        true => TermShape::Other,
+                    };
                 }
+                Form::Application { function, .. } => {
+                    eliminated = true;
+                    at = function;
+                }
+                Form::Projection { value, .. } => {
+                    eliminated = true;
+                    at = value;
+                }
+                Form::Sort(..)
+                | Form::Tuple { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                    if !eliminated =>
+                {
+                    return TermShape::Head;
+                }
+                _ if written.mentions_unknown(term) => return TermShape::Waits,
+                _ => return TermShape::Other,
             }
         }
-        Shape::Rigid(solved.id())
     }
+
+    /// Whether a call of what `target` names, a term of the store that
+    /// grows names, may open: a member of the block in work, whose
+    /// definition is the elaborator's to find, or a definition of another
+    /// block not held shut (`#[unfolds_only_when_closed]`).
+    fn call_opens(&self, target: luminus_terms::Target) -> bool {
+        let luminus_terms::Target::Imported(import) = target else {
+            return true;
+        };
+        let (block, member) = self.source(Source::Written).imported(import);
+        let global = crate::values::Global {
+            source: self.store.source(block),
+            member,
+        };
+        match self.declaration_at_once(global) {
+            Some((luminus_terms::Declaration::Definition { .. }, _)) => {
+                !self.source(global.source).only_when_closed(member)
+            }
+            Some(_) => false,
+            None => true,
+        }
+    }
+}
+
+/// What a term is to the holes (`World::term_shape`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TermShape {
+    Head,
+    Waits,
+    Other,
 }
 
 /// What a comparison does where it meets a hole whose head it has not
@@ -384,7 +575,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             store.push(scope, around[index as usize])
         });
         Ok(store.value(Node::Waits {
-            head: Head::Hole { cell, scope },
+            head: Waiting::Hole { hole: cell, scope },
             spine: Spine::NONE,
         }))
     }
@@ -401,9 +592,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(self.world.source(source).form(term));
         };
         let SolutionNode::Scoped(told, _) = self
-            .reply::<Lead>(Wanted::Hole(unknown))
-            .await?
-            .solution(self.world)
+            .world
+            .solution(self.reply::<Solved>(Wanted::Hole(unknown)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -416,9 +606,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn hole_opened(self, cell: Hole, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
         let SolutionNode::Scoped(term, _) = self
-            .reply::<Lead>(Wanted::Hole(cell))
-            .await?
-            .solution(self.world)
+            .world
+            .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -464,8 +653,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             }
             seen = seen.insert(cell, (), world);
-            let lead = self.reply::<Lead>(Wanted::Hole(cell)).await?;
-            if let SolutionNode::Scoped(inner, _) = lead.solution(world) {
+            let imitation = self.reply::<Solved>(Wanted::Hole(cell)).await?;
+            if let SolutionNode::Scoped(inner, _) = world.solution(imitation) {
                 pending = pending.extended(written.unknowns(inner), world);
             }
         }
@@ -478,9 +667,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn kind_opened(self, cell: Hole, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
         let SolutionNode::Kind(kind) = self
-            .reply::<Lead>(Wanted::Hole(cell))
-            .await?
-            .solution(self.world)
+            .world
+            .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -492,6 +680,161 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let value = self.store().value(node);
         self.eliminated(value, spine).await
+    }
+}
+
+impl World<'_> {
+    /// The variables `value` names, by level, read as it stands: nothing is
+    /// computed, so what a value names is what was written into it. A
+    /// hole names what its solution names, read in its scope once it is
+    /// told, and each hole that solution reaches is waited on: a hole
+    /// stands for what it is told, not for every variable it could be
+    /// told. Rounds: the values written are walked, each read once, and
+    /// each hole met is then read through, its solution walked in the
+    /// next round. O(the values reached and the holes they reach).
+    #[luminus_rules::waits]
+    pub fn named<'w>(&'w self, value: Value) -> Result<Vec<u32>, Wrong> {
+        let world = self;
+        let region = luminus_rules::region().await;
+        let mut levels: luminus_rules::Array<u32> = luminus_rules::Array::new();
+        let mut holes: luminus_rules::Array<(luminus_rules::Hole, Environment)> =
+            luminus_rules::Array::new();
+        let mut round: luminus_rules::Array<Value> = luminus_rules::Array::of([value], world);
+        let mut next = 0;
+        loop {
+            let (found, met) = world.named_as_written(round.read(world))?;
+            levels = levels.extended(found, world);
+            for (cell, scope) in met {
+                if !holes.read(world).iter().any(|&(held, _)| held == cell) {
+                    holes = holes.with((cell, scope), world);
+                }
+            }
+            let Some(&(cell, scope)) = holes.read(world).get(next) else {
+                break;
+            };
+            next += 1;
+            let imitation: crate::holes::Solved = crate::waiting::read_as(
+                world
+                    .reply(region, crate::waiting::Wanted::Hole(cell))
+                    .await?,
+            );
+            let crate::holes::SolutionNode::Scoped(term, _) = world.solution(imitation) else {
+                return Err(Wrong::Malformed);
+            };
+            // What the solution mentions of the scope, and each hole it
+            // reaches, told before it is read.
+            let reader = world.reader_in(region, Clock::FINISHED, Context::EMPTY);
+            reader.holes_told(term).await?;
+            let closure = Closure {
+                source: crate::values::Source::Written,
+                instance: crate::values::Instance::OWN,
+                term,
+                environment: scope,
+            };
+            round = luminus_rules::Array::of(world.closure_named(closure, 0)?, world);
+        }
+        let mut named: Vec<u32> = levels.read(world).to_vec();
+        named.sort_unstable();
+        named.dedup();
+        Ok(named)
+    }
+
+    /// The values of `closure`'s environment its term may read, the `before`
+    /// variables it binds first counted.
+    fn closure_named(&self, closure: Closure, before: u32) -> Result<Vec<Value>, Wrong> {
+        let range = self.source(closure.source).free_range(closure.term) + before;
+        (0..range)
+            .map(|index| {
+                self.store
+                    .lookup(closure.environment, index)
+                    .ok_or(Wrong::Malformed)
+            })
+            .collect()
+    }
+
+    /// The variables `values` name as they are written, and the holes they
+    /// meet, each with its scope: a loop over a stack of the values still
+    /// to read, each read once.
+    #[allow(clippy::type_complexity)]
+    fn named_as_written(
+        &self,
+        values: &[Value],
+    ) -> Result<(Vec<u32>, Vec<(luminus_rules::Hole, Environment)>), Wrong> {
+        let world = self;
+        let store = &world.store;
+        let mut levels = Vec::new();
+        let mut holes = Vec::new();
+        let mut seen: Set<Identified<Value>> = Set::default();
+        let mut stack = values.to_vec();
+        let in_closure =
+            |closure: Closure, before: u32, stack: &mut Vec<Value>| -> Result<(), Wrong> {
+                let range = world.source(closure.source).free_range(closure.term) + before;
+                for index in 0..range {
+                    stack.push(
+                        store
+                            .lookup(closure.environment, index)
+                            .ok_or(Wrong::Malformed)?,
+                    );
+                }
+                Ok(())
+            };
+        while let Some(value) = stack.pop() {
+            if !seen.insert(Identified(value)) {
+                continue;
+            }
+            match store.node_as_it_stands(value) {
+                Node::FunctionType { closure, .. }
+                | Node::Function { closure, .. }
+                | Node::TupleType(closure) => in_closure(closure, 0, &mut stack)?,
+                Node::Tuple(values)
+                | Node::Rigid {
+                    arguments: values, ..
+                } => stack.extend_from_slice(store.list(values)),
+                Node::Offset { rest, .. } => stack.push(rest),
+                Node::Allocated { call, .. } => stack.push(call),
+                Node::Waits { head, spine } => {
+                    match head {
+                        Waiting::Head(Head::Variable(level)) => levels.push(level),
+                        Waiting::Head(Head::Global(..)) => {}
+                        Waiting::Head(Head::Join(statement)) => {
+                            let statement = store.statement_closure(statement);
+                            in_closure(statement.closure, statement.before, &mut stack)?;
+                        }
+                        Waiting::Head(Head::Cast(cast)) => {
+                            stack.extend([cast.from, cast.to, cast.value])
+                        }
+                        Waiting::Head(Head::Repeated(closure) | Head::Moved(closure))
+                        | Waiting::KindHole { closure, .. } => {
+                            in_closure(closure, 0, &mut stack)?;
+                        }
+                        // A hole is read through in the next round.
+                        Waiting::Hole { hole, scope } => holes.push((hole, scope)),
+                    }
+                    for elimination in store.eliminations(spine) {
+                        match elimination {
+                            Elimination::Apply(values) => {
+                                stack.extend_from_slice(store.list(values))
+                            }
+                            Elimination::Project(_) | Elimination::Field { .. } => {}
+                            Elimination::Match(closure) => in_closure(closure, 0, &mut stack)?,
+                            Elimination::Take(statement) => {
+                                let statement = store.statement_closure(statement);
+                                in_closure(statement.closure, statement.before, &mut stack)?;
+                            }
+                        }
+                    }
+                }
+                // A sort, a proof, a number and a function no term writes
+                // name nothing that is chosen.
+                Node::Sort { .. }
+                | Node::Proof { .. }
+                | Node::Ap { .. }
+                | Node::Family(_)
+                | Node::Natural { .. }
+                | Node::Word { .. } => {}
+            }
+        }
+        Ok((levels, holes))
     }
 }
 
@@ -511,18 +854,18 @@ mod tests {
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
         Acting, Action, Datum, Fact, Feature, Hole, Question, Refusal, Rules, Single, ask,
-        final_value, hole, lead, owned, posed, post, region, require, tell, tells, waits,
+        final_value, head, hole, owned, posed, post, region, require, tell, tells, waits,
     };
     use luminus_structures::Identity as _;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
-    use super::{Lead, SolutionNode, Solved};
+    use super::{SolutionNode, Solved};
     use crate::World;
     use crate::convert::Comparison;
     use crate::evaluate::Reader;
     use crate::features::conversion::{Conversion, Unify};
     use crate::values::FunctionKind;
-    use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
+    use crate::values::{Environment, Instance, Node, ReadUnder, Source, Value, Waiting};
     use crate::waiting::passed;
     use crate::world::{Asked, Clock, Context};
 
@@ -720,14 +1063,14 @@ mod tests {
             ) {
                 (
                     Node::Waits {
-                        head: Head::Hole { cell, .. },
+                        head: Waiting::Hole { hole: cell, .. },
                         ..
                     },
                     _,
                 ) => tell(acting, cell, told_term(world, sort)).await,
                 (
                     Node::Waits {
-                        head: Head::KindHole { cell, .. },
+                        head: Waiting::KindHole { hole: cell, .. },
                         ..
                     },
                     Node::FunctionType {
@@ -798,7 +1141,7 @@ mod tests {
                 let applied = written.application(function, &[sort]);
                 let value = evaluated(applied, world).await?;
                 let Node::Waits {
-                    head: Head::Hole { scope, .. },
+                    head: Waiting::Hole { scope, .. },
                     ..
                 } = world.store.node_as_it_stands(value)
                 else {
@@ -849,7 +1192,7 @@ mod tests {
                 let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
                 let value = evaluated(waits, world).await?;
                 let Node::Waits {
-                    head: Head::KindHole { closure, .. },
+                    head: Waiting::KindHole { closure, .. },
                     ..
                 } = world.store.node_as_it_stands(value)
                 else {
@@ -889,9 +1232,9 @@ mod tests {
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 tell(acting, cell, told_term(world, a)).await;
-                let lead: Lead = lead(cell.hole().expect("a hole")).await;
+                let imitation: Solved = head(cell).await;
                 assert_eq!(
-                    lead.told_first(world),
+                    world.solution(imitation),
                     SolutionNode::Scoped(a, closed_scope(world))
                 );
                 Ok(type_.structure())

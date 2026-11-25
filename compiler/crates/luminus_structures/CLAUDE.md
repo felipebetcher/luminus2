@@ -75,6 +75,11 @@ uses it. Nothing here knows a term or a rule.
   order of a map follows the work that filled it, never the hash of a
   key, which for a key that holds an address changes from one run to the
   next. `clippy.toml` refuses the standard map and set.
+- `ContentOrder` (`content.rs`): the order by structure, by what data
+  hold and never by when they were made; a handle compares what it
+  points to in the store its world names (`Stores`, `contents!`), and a
+  handle of a local store (a term or a site of one block) inside the
+  store a field before it names (`LocalStore`, `NamesLocalStore`).
 - `strongly_connected`: the strongly connected parts of a graph, each
   after those it reaches, with a stack of its own.
 - `GrowingStack` and `deeper`: a recursion that goes on to a new stack
