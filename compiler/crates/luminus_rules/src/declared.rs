@@ -184,11 +184,15 @@ pub trait Solution<W: ?Sized>: Datum + ContentOrder {
     fn depth(self, world: &W) -> u32;
     /// What the part `index` of the imitation of `of` at `head` is: its
     /// scope, its type and its place, as the language keeps them, read
-    /// from what `of`'s maker said (`described`).
+    /// from what `of`'s maker said (`descriptions`). `before` are the
+    /// parts of the imitation made before it, in order: a part under a
+    /// binder of the head stands where that binder is of the type an
+    /// earlier part is, which names it with no evaluation.
     fn part(
         of: Hole,
         head: Self::Head,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Self::Described;

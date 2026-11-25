@@ -860,7 +860,14 @@ impl Solution<World> for Value {
             _ => 0,
         }
     }
-    fn part(of: Hole, head: u32, index: u32, world: &World, _: Descriptions<'_>) -> Opened {
+    fn part(
+        of: Hole,
+        head: u32,
+        index: u32,
+        _: &[Hole],
+        world: &World,
+        _: Descriptions<'_>,
+    ) -> Opened {
         Opened(world.openings.intern(Opening::Part { of, head, index }))
     }
 }

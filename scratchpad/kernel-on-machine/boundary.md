@@ -64,7 +64,7 @@ crosses as its `TypeId`.
 | `shape(value, world, parts) -> Shape<ValueId>` | `shape_of` | a hole, a head (its word) over parts, `Other`, `Waits` |
 | `with_parts(head, parts, world)` | `rebuild` | the imitation |
 | `depth(value, world)` | `depth` | the measure every walk down a value ends on |
-| `part(of, head, index, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said |
+| `part(of, head, index, before, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said; `before` the part holes of the same imitation made before it, in order, so the engine makes a head's parts from the first |
 | `compare_values(one, other, contents)`, `compare_heads` | `value_before` | two values, two heads, by structure |
 | `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands |
 | `compare_descriptions(one, other, contents)` | the order of holes | two holes, by what their makers said |
