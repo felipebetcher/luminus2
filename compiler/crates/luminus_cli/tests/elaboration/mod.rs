@@ -15,7 +15,9 @@
 //! fails with the programs that fail so, a program counted once for each:
 //! a code reported and not marked, marked and not reported, or with other
 //! data, and what the core found and no code says, by its kind and its
-//! name (`luminus_names::Unsayable`). It fails where a program fails.
+//! name (`luminus_names::Unsayable`). A way whose place is in the library
+//! is written `library:`: the program rests on a definition of the library
+//! the core did not stand. It fails where a program fails.
 //!
 //! ```text
 //! cargo test -p luminus_cli --test programs -- net=core [FILTER]...
@@ -131,14 +133,25 @@ fn checked(name: &str, path: &std::path::Path) -> Result<Found, String> {
         report,
     };
     let (mut how, mut kinds) = crate::against_marks(&program, &checked)?;
+    let library = runner::real(&runner::library());
+    for diagnostic in checked.report.diagnostics() {
+        // An error of the library a program rests on is the library's.
+        let (file, _) = checked.marked_at(diagnostic.place);
+        if file.starts_with(&library) {
+            kinds.retain(|kind| *kind != format!("reported {}", diagnostic.code));
+            kinds.push(format!("library: {}", diagnostic.code));
+        }
+    }
     for unsaid in checked.report.unsaid() {
         let (file, line) = checked.marked_at(unsaid.place);
+        let of_library = file.starts_with(&library);
         let file = file.file_name().unwrap_or_default().to_string_lossy();
         let (kind, what) = (unsaid.why.kind(), unsaid.why.what());
         how.push_str(&format!("  {file}, line {line}: {kind}: {what}\n"));
         // A run that stopped is counted by why, up to what it holds.
         let what = what.split([':', '(', '{']).next().unwrap_or(what).trim();
-        kinds.push(format!("{kind}: {what}"));
+        let whose = if of_library { "library: " } else { "" };
+        kinds.push(format!("{whose}{kind}: {what}"));
     }
     Ok(Found { how, kinds })
 }
