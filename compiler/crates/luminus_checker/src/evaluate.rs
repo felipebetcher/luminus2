@@ -1026,17 +1026,26 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value` with each hole at its head read through, once told, and
-    /// nothing else opened: no definition is unfolded.
+    /// each variable there that a binding defines read as its definition
+    /// (form C, `holes.rs`): what a name of the scope stands for, as a
+    /// binding's hole was read before its name was a variable. Nothing
+    /// else is opened: no member's definition is unfolded, and no
+    /// refinement a branch taught is read.
     #[waits]
     pub fn holes_read(self, value: Value) -> Result<Value, Wrong> {
         let mut value = value;
         loop {
-            let Node::Waits { head, spine } = self.store().node_as_it_stands(value) else {
+            let store = self.store();
+            let Node::Waits { head, spine } = store.node_as_it_stands(value) else {
                 return Ok(value);
             };
             value = match head {
                 Head::Hole { cell, scope } => self.hole_opened(cell, scope, spine).await?,
                 Head::KindHole { cell, closure } => self.kind_opened(cell, closure, spine).await?,
+                Head::Variable(level) => match store.defined(self.refinements, level) {
+                    Some(definition) => self.eliminated(definition, spine).await?,
+                    None => return Ok(value),
+                },
                 _ => return Ok(value),
             };
         }
