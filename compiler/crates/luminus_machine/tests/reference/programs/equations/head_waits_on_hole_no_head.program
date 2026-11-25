@@ -1,0 +1,5 @@
+; as `equations/head_waits_on_hole`, ?y = 5: sel(5) is next(4), which no head takes apart, so ?a's class holds a value that waits and no head once its run ends; the barrier answers the read with its least value
+;~ ANSWER (next 4)
+(rule 10 _ (giving (a y) (20 21) (head a h (ret h))))
+(rule 20 (a y) (tell a (sel y) (ret 0)))
+(rule 21 (_ y) (tell y 5 (ret 0)))

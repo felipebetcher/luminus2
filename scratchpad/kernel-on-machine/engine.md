@@ -608,10 +608,14 @@ Where two makers side by side meet at a hole, the task runs all the
 same, so that its refusal is the fault `OneHoleTwoUnknowns` at the end
 of a step.
 
-**A class with no head.** A class whose values are all `Other` has no
-imitation. `head` of it waits; at a barrier the class is settled at its
-least value in the order by structure (section 4), and the read is
-answered with it, a decision that reads that no head will come. The
+**A class with no head.** A class that holds a value and no head has no
+imitation. `head` of it waits; at a barrier, where no equation's run on
+the reader's chain has a member of the class (`settling`), the class is
+settled at its least value in the order by structure (section 4), and
+the read is answered with it, a decision that reads that no head will
+come. A value that waits is read so once its run has ended: its hole
+known, the run told the class what the value is, and where that is no
+head (a type whose kind was learnt late, a proof), no head comes. The
 unifier goes through no such hole (section 3); what waits is the
 checker's reader where it needs the head of a value that opens to a
 stuck `match`: the 17,006 reads above.
@@ -1360,8 +1364,8 @@ first that applies (`barrier_step`):
 1. the least choice inside it, by stage, then place, then the order by
    structure, opens its trial;
 2. else every read at a barrier is answered: a fact read whole, a hole's
-   settled value, and the head of a class whose values no head takes
-   apart, each frozen at the innermost group on the reader's line where
+   settled value, and the head of a class that holds a value and no head
+   and that no equation's run on the reader's chain settles, each frozen at the innermost group on the reader's line where
    it was told or made (`freeze`); a frozen value that moves after is the
    fault `FedBack`;
 3. else the least settled read of an open hole, by place, answers "not

@@ -409,13 +409,14 @@ impl World {
     }
 
     /// The value of `term`, as the search interns it: a head over no
-    /// parts is its atom, and `sel(y)` is Nat where `y` is Bool and Bool
-    /// where `y` is any other head.
+    /// parts is its atom, and `sel(y)` is Nat where `y` is Bool, `next(4)`
+    /// where `y` is 5, and Bool where `y` is any other head.
     pub fn value(&self, term: Term) -> Value {
         match term {
             Term::Node(head, parts) if parts.is_empty() => Value::atom(head),
             Term::Select(inner) => match (inner.atom_number(), self.term(inner)) {
                 (Some(BOOL), _) => Value::atom(NAT),
+                (Some(5), _) => self.interned(Term::Next(Value::atom(4))),
                 (Some(_), _) | (None, Some(Term::Node(..))) => Value::atom(BOOL),
                 _ => self.interned(Term::Select(inner)),
             },

@@ -21,7 +21,8 @@
 //! Time: keeping a group, what its layer holds told into the group around,
 //! and the views of what moves built again; ending one, what is inside it;
 //! a trial, a copy of what is inside its frame. A barrier's decision reads
-//! the choices and the tasks inside it.
+//! the choices and the tasks inside it, and for each read of a head of a
+//! class with no head, the equations' runs of its block (`settling`).
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
 use luminus_rules::{Place, Refusal, Runs};
@@ -810,17 +811,34 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .map(|_| (y, target))
             }
             Program::Verb(Verb::Head(hole)) => {
-                let summary = self.store(task.group.block).summary(
-                    &self.reading,
-                    task.group.group,
-                    self.reading.hole_value(hole),
-                );
-                (summary.values > 0 && summary.heads[0].is_none() && summary.least_waits.is_none())
-                    .then(|| answering(Target::Hole(hole)))
-                    .flatten()
+                let value = self.reading.hole_value(hole);
+                let summary =
+                    self.store(task.group.block)
+                        .summary(&self.reading, task.group.group, value);
+                (summary.values > 0
+                    && summary.heads[0].is_none()
+                    && !self.settling(task.group, value))
+                .then(|| answering(Target::Hole(hole)))
+                .flatten()
             }
             _ => None,
         }
+    }
+
+    /// Whether an equation's run on `at`'s chain, in no failed group, has
+    /// a member of `value`'s class in `at`'s view, and may yet tell the
+    /// class a head (`settling`).
+    fn settling(&self, at: At, value: ValueId) -> bool {
+        let chain = self.chain(at);
+        let store = self.store(at.block);
+        self.state.tasks.iter().flatten().any(|task| {
+            chain.contains(&task.group)
+                && !self.failed_at(task.group)
+                && crate::tasks::equation_run(&task.stack).is_some_and(|(one, other)| {
+                    store.same_class(at.group, one, value)
+                        || store.same_class(at.group, other, value)
+                })
+        })
     }
 
     /// What `at` holds of `target` to freeze it at (`frozen_now`).

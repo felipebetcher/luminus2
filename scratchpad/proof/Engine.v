@@ -2091,10 +2091,21 @@ Definition choice_before (a b : action) : bool :=
    (placed_lt (place_of_action L a) (place_of_action L b) ||
     (placed_eqb (place_of_action L a) (place_of_action L b) && action_before L a b))).
 
+(* Whether an equation's run on [g]'s chain, in no failed group, has a
+   member of [x]'s class in [g]'s view: it may yet tell the class a
+   head. *)
+Definition settling (s : state) g (x : hole) : bool :=
+  existsb (fun t => negb (failed_at s (group_of t)) && existsb (same_path (group_of t)) (chain s g) &&
+                    match equation_run (stack t) with
+                    | Some (a, b) => same_class s g a (of_hole L x) || same_class s g b (of_hole L x)
+                    | None => false
+                    end) (tasks s).
 (* What [t], inside [g], waits to read at a barrier, with the group that
    answers it: a fact read whole; a hole's settled value; the head of a
-   class whose values no head takes apart. The innermost group on [t]'s
-   line inside [g], but a round, where it was told or made. *)
+   class that holds a value and no head, where no equation's run on the
+   reader's chain may yet tell it one: a value that waits whose run has
+   ended is read as any other. The innermost group on [t]'s line inside
+   [g], but a round, where it was told or made. *)
 Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
   let at_ x := option_map (fun y => (y, x))
                  (find (fun y => within s y g && negb (is_round s y) &&
@@ -2107,9 +2118,9 @@ Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
                         | None => None end
   | HeadOf x _ =>
       let vs := class_values s (group_of t) x in
-      match vs with
-      | _ :: _ => if forallb (fun v => match shape_of L v with Other => true | _ => false end) vs then at_ (OnHole x) else None
-      | [] => None
+      match vs, heads_in vs with
+      | _ :: _, [] => if settling s (group_of t) x then None else at_ (OnHole x)
+      | _, _ => None
       end
   | _ => None
   end.

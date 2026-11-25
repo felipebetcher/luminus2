@@ -37,7 +37,8 @@ open Engine
    language's equation takes it as one with that number; [thr(...)],
    whose equation goes through a hole it makes; [loop(k)], which the
    equation takes as one with 24(loop(k)), a stream with no hole in it;
-   [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, else Bool;
+   [sel(?y)], whose head waits on ?y: Nat where ?y is Bool, next(4) where
+   ?y is 5, else Bool;
    [wrap(v)], which computes to [v], so the language's equation takes it
    as one with a head over parts; [checked(k)], whose equation requires
    a question, which would open a check outside its run; and [asking(k)],
@@ -72,7 +73,7 @@ let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
 let is_hole_v v = match term v with HoleT _ -> true | _ -> false
-let sel y = match term y with Atom 4 -> nat | Atom _ | Node _ -> bool | _ -> intern (Sel y)
+let sel y = match term y with Atom 4 -> nat | Atom 5 -> next (atom 4) | Atom _ | Node _ -> bool | _ -> intern (Sel y)
 
 (* The data a language declares: a question, an action and a description
    are a code over values. *)
