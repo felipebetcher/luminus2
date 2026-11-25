@@ -106,7 +106,9 @@ the language's equation and a block's try. A question's run that yields
 
 Only through `luminus_rules::engine`, which `clippy.toml` refuses
 everywhere and the machine allows where it mints:
-- `hole(number, decides)`: a hole, numbered by the engine; `number` and
+- `hole(number, making)`: a hole, numbered by the engine, made as the
+  description's type says (`Making`: told, decided, or a name, which the
+  inside keeps as any hole and no rule tells); `number` and
   `decided_number` read it back. The number is the engine's; its order is
   `earlier` of names, never a rule's.
 - `erased(kind, word)` and `parts_of`: a datum handed back with its kind,

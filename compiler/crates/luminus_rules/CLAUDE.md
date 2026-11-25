@@ -17,7 +17,9 @@ crate, `engine`, and a language never names it.
   and its type holds the handle. `Hole::raw`, behind the feature `raw`,
   makes a hole for a test that reads values with holes and runs no rule. What crosses back
   to a reader that names its type is `Erased`, read as that type or as
-  none. A hole (`Hole`, `DecidedHole`) and the engine's refusal
+  none. A hole (`Hole`, `DecidedHole`, and `Name`, a hole no rule
+  tells, which a term holds where the language names something by its
+  description) and the engine's refusal
   (`Refusal::TakenBack`) are made by the engine alone.
 - What a language declares (`declared.rs`), per kind of thing: a
   `Question` (its answer, how two answers join, what it assumes of

@@ -213,8 +213,9 @@ pub enum Shape<H> {
 }
 
 /// What a maker says a hole is: two makers in one block that say the same
-/// make one hole. Its type says whether its rule alone decides the hole
-/// (`Made`, a `Hole` or a `DecidedHole`).
+/// make one hole. Its type says how the hole is made (`Made`): a `Hole`
+/// any rule may tell, a `DecidedHole` its rule alone decides, or a `Name`
+/// no rule tells.
 pub trait Description<W: ?Sized>: Datum + ContentOrder {
     type Made: Made;
     /// Where the hole stands: a stuck group and a fault are reported there.

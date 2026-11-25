@@ -12,7 +12,9 @@ use std::ops::Coroutine;
 
 use luminus_structures::{Contents, Kept};
 
-use crate::datum::{Answer, Datum, DecidedHole, Erased, Hole, Refusal, ValueId, datum_of, word_of};
+use crate::datum::{
+    Answer, Datum, DecidedHole, Erased, Hole, Making, Refusal, ValueId, datum_of, word_of,
+};
 
 /// A coroutine of replies that answers `A`: a request of the engine, and a
 /// guard as it runs. It is `Copy`: a trial copies its frame as bytes.
@@ -151,12 +153,13 @@ pub enum Verb {
     /// it one (`SettledValue`). Replied `Settled`.
     SettledValue(Acting, Hole),
     /// The hole a description names in the block (`MakeHole`,
-    /// `MakeDecided`, by whether the description's type decides it);
-    /// replied `Made`.
+    /// `MakeDecided`, by whether the description's type decides it; a
+    /// name is a hole `MakeHole` makes that no rule tells); replied
+    /// `Made`.
     MakeHole {
         acting: Acting,
         description: Erased,
-        decides: bool,
+        making: Making,
     },
     /// The hole told a value (`Tell`); replied `Done`.
     Tell(Acting, Hole, ValueId),

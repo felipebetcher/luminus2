@@ -345,13 +345,14 @@ pub fn settled_value<S: Datum>(acting: Acting, hole: Hole) -> Handed<Option<S>> 
 }
 
 /// The hole `description` names: two makers in one block that say the
-/// same make one hole. Its type says whether its rule alone decides it.
+/// same make one hole. Its type says how it is made: a hole any rule may
+/// tell, one its rule alone decides, or a name no rule tells.
 pub fn hole<W: ?Sized, D: Description<W>>(acting: Acting, description: D) -> Handed<D::Made> {
     once(
         Verb::MakeHole {
             acting,
             description: Erased::of(description),
-            decides: <D::Made as Made>::DECIDES,
+            making: <D::Made as Made>::MAKING,
         },
         |reply| match reply {
             Reply::Made(hole) => made::<D::Made>(hole),

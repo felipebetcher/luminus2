@@ -34,8 +34,8 @@ mod runs;
 mod verbs;
 
 pub use datum::{
-    Datum, DecidedHole, Descriptions, Erased, Hole, Made, Place, Refusal, Stage, TakenBack, Word,
-    refusal, refused,
+    Datum, DecidedHole, Descriptions, Erased, Hole, Made, Name, Place, Refusal, Stage, TakenBack,
+    Word, refusal, refused,
 };
 pub use declared::{
     Action, Choice, Description, Fact, FactLaw, Feature, Kind, Lattice, Placed, Question,
