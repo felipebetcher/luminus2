@@ -1,0 +1,5 @@
+; block 0's try asks questions 81 and 80, each at its place, which tell fact 5, told once, 2 and 1: refused, its error at 80 and 81
+;~ REFUSED
+(rule 10 _ (try (asks 81 (list) _ (asks 80 (list) _ (ret 0)))))
+(rule 80 _ (fact-tell 5 1 (ret 0)))
+(rule 81 _ (fact-tell 5 2 (ret 0)))

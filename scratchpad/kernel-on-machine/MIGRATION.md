@@ -1860,7 +1860,9 @@ and `kinds_found`:
 ### The rules
 - `Order` goes where it is the engine's: the `order` field of the checker's `World` and the parameter of `World::new`, `proposing`, `of_written`, `in_work`, `in_work_stating`, `made`; `AdmitBlock` keeps `proposes`; `ElaborateBlock(Order)` becomes the unit `ElaborateBlock`; `block_question()` takes nothing; its `Half` and both `Question::order` go. A test that writes `World::new(&block, luminus_rules::Order::Any)` writes `World::new(&block)`. `luminus_cli`'s own `Order` is not this one.
 - A second run to find a fault goes: the checker's `Order::Source` run, and its "refused in one order" `Stopped`.
-- `attempt_in(acting, order, body)` becomes `attempt(acting, body)`, once the first item to bring back is settled.
+- `attempt_in(acting, order, body)` becomes `attempt(acting, body)`.
+- Each member whose error is reported on its own is a block of its own (E `block.rs`, `stands`, `end_block`): the engine calls `Runs::fault` for each refused block with that block's error (`engine.md` section 10, "An error for each block"), so a failed member reports its own error and none hides another's. What a member needs of another, its type frozen, crosses as a fact the other gives when it leaves. Members that infer through each other's holes are one block, and report one error. An attempt inside a member is the member's own work: a refusal its rule catches is handled there, and reports nothing.
+- A question about a node is `Placed`, as an action is: the checker's and the core's questions of a node (`Infer`, `Elaborate`, `ElaborateMember`) give the node's place. A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong. `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`.
 - A verdict is read typed: `Machine::conduct(rules, world, &[posed(block)])`, `machine.verdict(block)`; no `Settled::of`, no `asked`.
 - The machine's log of failures is read nowhere: `failures()`, `failed_under`, `Failure` and `Reason::Conflicted` go. What a refusal needs is in the `Conflict`.
 - A conflict is read by its parts: `posed.read::<Q>()`, `owned.form::<F>()`, `erased.read::<D>()`; never by `TypeId`.
@@ -1873,10 +1875,6 @@ and `kinds_found`:
 ### Left to others
 `Refusal::Reason` and every other `Reason`: T1. `HoleDescription`,
 `Described`, `DescribedDecided`: T3.
-
-### To bring back
-- **A failed attempt is never explained.** `Engine.v` explains a conflict only in a block's own work (its group, its try, Root); a conflict in an attempt fails it and gives `TakenBack`. The elaboration runs each member in an attempt (E `block.rs`, `stands`, `end_block`), so that one fault does not hide the next member's, and reads each member's refusal from it. After T5 a failed member gives `TakenBack`, and no `Runs::fault` is called for it, since the block answers. This is a question of the design (`engine.md` section 10): each member's work a block of its own, or the explanation of an attempt's failure. T5 leaves `block.rs` until it is settled there.
-- **A question's run has no place.** `Engine.v` gives a source a place only for a run of an action (`place_of_action`). The checker performs no action, so a conflict of `AdmitBlock` has no place, and its error is the least by structure where it was the first in the source. Also a question of the design.
 
 ## T6. The old kernel's one file
 
