@@ -186,11 +186,15 @@ session waits for another:
 - a build on at most three cores (`CARGO_BUILD_JOBS=3`): the Mac has
   ten, and three sessions build at once at most.
 
-**What a change is checked against.** The tests and `language/`: what a
-test says the compiler must say of its program, and where the two
-disagree, the language. Today's elaborator and kernel are a reference to
-read, not a compiler to run in a check: the new one is written from the
-language, and agreeing with today's is not the aim.
+**What a change is checked against.** The language. The aim is to accept
+the programs `language/` says are right and refuse the others, with the
+error it says. Neither today's compiler nor the new one before a change
+is taken as right: a verdict a change moves, either way, is read against
+`language/`, and the change says why the new verdict is the language's.
+A test's annotation is a claim about the language; where it disagrees
+with `language/`, the language decides and the test is fixed. Today's
+elaborator and kernel are a reference to read, not a compiler to run in
+a check.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
