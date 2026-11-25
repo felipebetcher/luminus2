@@ -40,6 +40,12 @@ pub(crate) fn one_order() -> bool {
     one_order_level() > 0
 }
 
+/// Whether two values of one head are taken apart and two heads refused
+/// at the tell: below level 2, and at level 5, which is level 3 with them.
+pub(crate) fn takes_apart() -> bool {
+    one_order_level() < 2 || one_order_level() == 5
+}
+
 /// 2 adds: two values of one class meet by the language's equation alone,
 /// never taken apart, and a read of a hole answers the least value of its
 /// class that has a head, else the least value, never an imitation.

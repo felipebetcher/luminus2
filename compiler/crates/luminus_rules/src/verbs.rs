@@ -148,6 +148,12 @@ pub enum Verb {
     /// The first of two holes that holds a value, with it, once either
     /// does (the prototype of one order); replied `Either`.
     HeadOfEither(Hole, Hole),
+    /// What the hole holds now, none where it is open; it never waits
+    /// (the prototype of one order). Replied `Settled`.
+    Told(Hole),
+    /// The hole's imitation where its class holds a head, else its value
+    /// (the prototype of one order: a reader that needs a weak head).
+    Imitation(Hole),
     /// What its rule decided, once it has (`Bound`); replied `Datum`.
     Bound(DecidedHole),
     /// What the hole's maker said; it never changes. Replied `Datum`.

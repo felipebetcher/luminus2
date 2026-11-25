@@ -67,7 +67,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     ),
                 };
                 for (target, value) in &work.frozen {
-                    if self.conflicting_in(at, *target)
+                    let first_stays = crate::one_order_level() >= 3
+                        && match target {
+                            Target::Hole(hole) => {
+                                self.frozen_first
+                                    .get(&(at.block, at.group.0, *hole))
+                                    .copied()
+                                    == Some(self.store(at.block).first_value(
+                                        &self.reading,
+                                        at.group,
+                                        *hole,
+                                    ))
+                            }
+                            Target::Fact(_) => false,
+                        };
+                    if first_stays
+                        || self.conflicting_in(at, *target)
                         || self.frozen_now(at, *target) == Some(*value)
                     {
                         continue;

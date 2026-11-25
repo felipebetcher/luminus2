@@ -810,7 +810,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .settled_value(&self.reading, y.group, hole)
                     .map(|_| (y, target))
             }
-            Program::Verb(Verb::Head(hole) | Verb::HeadOfEither(hole, _)) => {
+            // The prototype of one order: a read through the imitation is
+            // never frozen at a barrier where `LUMINUS_HEAD_NOT_FROZEN` is set.
+            Program::Verb(Verb::Imitation(_))
+                if std::env::var_os("LUMINUS_HEAD_NOT_FROZEN").is_some() =>
+            {
+                None
+            }
+            Program::Verb(
+                Verb::Head(hole) | Verb::Imitation(hole) | Verb::HeadOfEither(hole, _),
+            ) => {
                 let value = self.reading.hole_value(hole);
                 let summary =
                     self.store(task.group.block)
@@ -860,6 +869,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             return;
         };
         if !self.work(at).frozen.iter().any(|(t, _)| *t == target) {
+            if let Target::Hole(hole) = target {
+                let first = self
+                    .store(at.block)
+                    .first_value(&self.reading, at.group, hole);
+                self.frozen_first
+                    .insert((at.block, at.group.0, hole), first);
+            }
             self.work_mut(at).frozen.push((target, value));
         }
         for id in self.task_ids() {
@@ -878,7 +894,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 {
                     Reply::Settled(Some(self.reading.value(value)))
                 }
-                (Program::Verb(Verb::Head(hole)), Target::Hole(frozen)) if hole == frozen => {
+                (Program::Verb(Verb::Head(hole) | Verb::Imitation(hole)), Target::Hole(frozen))
+                    if hole == frozen =>
+                {
                     Reply::Datum(self.reading.value(value))
                 }
                 (Program::Verb(Verb::HeadOfEither(hole, _)), Target::Hole(frozen))
@@ -1075,6 +1093,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             },
             Decision::Barrier(step) => {
                 self.counts.barriers += 1;
+                if std::env::var_os("LUMINUS_TRACE").is_some() {
+                    let kind = match &step {
+                        BarrierStep::Trial(_, action) => format!("trial of {:?}", action.kind()),
+                        BarrierStep::Freeze(frozen) => format!("freeze of {}", frozen.len()),
+                        BarrierStep::NotProved(_) => "not proved".to_owned(),
+                        BarrierStep::Refuse(_) => "refuse stuck".to_owned(),
+                    };
+                    eprintln!("TRACE decision {kind}");
+                }
                 match step {
                     BarrierStep::Trial(group, action) => self.open_trial(group, action),
                     BarrierStep::Freeze(frozen) => {

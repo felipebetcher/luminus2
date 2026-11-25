@@ -79,7 +79,8 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Descriptions, Hole, Refusal, Shape,
-    Solution, Stage, head, head_of_either, indices, post, settled_value, tell, waits,
+    Solution, Stage, head, head_of_either, indices, post, settled_value, tell, told as told_now,
+    waits,
 };
 use luminus_terms::{Binder, Form, Term};
 
@@ -255,6 +256,36 @@ fn unified<'w, 'b>(
                 filled = filled.with((hole, solved), checker);
             }
             Unification::Solve { hole, spine, body } => {
+                // The prototype of one order, level 3: before a hole is
+                // solved, the pair is read through every hole of it that
+                // holds a value, the solved one and those of its solution,
+                // so the occurs check meets what they were told.
+                if std::env::var("LUMINUS_ONE_ORDER")
+                    .is_ok_and(|level| level == "3" || level == "4" || level == "5")
+                    && std::env::var_os("LUMINUS_NO_READ_THROUGH").is_none()
+                {
+                    let mentioned = Array::of(
+                        std::iter::once(hole)
+                            .chain(checker.growing().unknowns(body))
+                            .filter(|cell| cell.named().is_none()),
+                        checker,
+                    );
+                    let mut grew = false;
+                    for index in indices(0..mentioned.read(checker).len()) {
+                        let cell = mentioned.read(checker)[index];
+                        if told.read(checker).contains(&cell) {
+                            continue;
+                        }
+                        let now: Option<Solved> = told_now(cell).await;
+                        if now.is_some() {
+                            told = told.with(cell, checker);
+                            grew = true;
+                        }
+                    }
+                    if grew {
+                        continue;
+                    }
+                }
                 let (_, entry) = described(hole, world).await;
                 let type_ = match (spine, entry.type_) {
                     (0, _) => None,
@@ -377,8 +408,17 @@ fn read_told<'w, 'b>(
         unreachable!("a pair no rule fits waits on a hole its reading has not told");
     };
     // The prototype of one order waits on either of the first two holes.
-    let either = std::env::var_os("LUMINUS_ONE_ORDER").is_some_and(|level| level != "0");
-    let read = match open.next().filter(|_| either) {
+    let either = std::env::var_os("LUMINUS_ONE_ORDER").is_some_and(|level| level != "0")
+        && std::env::var_os("LUMINUS_NO_EITHER").is_none();
+    let second = open.next();
+    // A hole that stands for a node is decided by its node's form alone:
+    // the pair waits on it, and on either of two only where it is none.
+    let node = matches!(
+        entry_of(first, world).await.stands,
+        crate::holes::Stands::Node { .. }
+    );
+    let either = either && !(node && std::env::var_os("LUMINUS_NODE_WAITS").is_some());
+    let read = match second.filter(|_| either) {
         None => {
             let _: Solved = head(first).await;
             first
@@ -388,7 +428,22 @@ fn read_told<'w, 'b>(
             read
         }
     };
-    told.with(read, checker)
+    let mut told = told.with(read, checker);
+    // Woken, the reading takes every hole it waited for that holds a
+    // value by now, so the pair is read again once.
+    if either && std::env::var_os("LUMINUS_ONE_AT_A_TIME").is_none() {
+        for index in indices(0..holes.read(checker).len()) {
+            let hole = holes.read(checker)[index];
+            if told.read(checker).contains(&hole) {
+                continue;
+            }
+            let now: Option<Solved> = told_now(hole).await;
+            if now.is_some() {
+                told = told.with(hole, checker);
+            }
+        }
+    }
+    told
 }
 
 /// Where a conflict of the pair `question` stands, read once one is met:
@@ -463,8 +518,13 @@ fn type_read<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
+    let read: Solved = if std::env::var("LUMINUS_IMITATION").is_ok_and(|at| at.contains("type")) {
+        luminus_rules::imitation(type_).await
+    } else {
+        head(type_).await
+    };
     checker
-        .solution_term(head::<Solved>(type_).await)
+        .solution_term(read)
         .ok_or_else(|| malformed(question, world))
 }
 

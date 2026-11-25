@@ -279,6 +279,25 @@ fn either<V: Datum>(reply: Reply) -> (Hole, V) {
     }
 }
 
+/// What `hole` holds now, none where it is open: it never waits (the
+/// prototype of one order).
+pub fn told<S: Datum>(hole: Hole) -> Handed<Option<S>> {
+    once(Verb::Told(hole), |reply| match reply {
+        Reply::Settled(datum) => datum.map(|datum| {
+            datum
+                .read()
+                .unwrap_or_else(|| panic!("a datum read as `{}`", std::any::type_name::<S>()))
+        }),
+        other => unreachable!("what a hole holds is read: {other:?}"),
+    })
+}
+
+/// The hole's imitation where its class holds a head, else its value
+/// (the prototype of one order).
+pub fn imitation<S: Datum>(hole: Hole) -> Handed<S> {
+    once(Verb::Imitation(hole), erased::<S>)
+}
+
 /// What a decided hole's rule decided it is, once it has.
 pub fn bound<S: Datum>(hole: DecidedHole) -> Handed<S> {
     once(Verb::Bound(hole), erased::<S>)

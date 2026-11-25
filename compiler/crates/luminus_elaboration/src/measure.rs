@@ -509,6 +509,11 @@ fn said_of(refusal: Refusal, world: &Elaborating<'_>) -> CoreSaid {
     let Some(fault) = world.world().fault_of(refusal) else {
         return CoreSaid::Stopped(format!("{refusal:?}"));
     };
+    if std::env::var_os("LUMINUS_TRACE").is_some() {
+        let mut said = world.world().describe(fault);
+        said.truncate(600);
+        eprintln!("TRACE fault {said}");
+    }
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }

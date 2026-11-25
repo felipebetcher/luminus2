@@ -113,7 +113,18 @@ pub fn same_solutions<'w, 'b>(
         _ => None,
     };
     let scope = match (written(first), written(second)) {
-        (Some(scope), Some(other)) if scope != other => return Err(apart()),
+        (Some(scope), Some(other)) if scope != other => {
+            let (one, two) = (world.scope_depth(scope), world.scope_depth(other));
+            if std::env::var_os("LUMINUS_TRACE").is_some() {
+                eprintln!("TRACE equation of two scopes, depths {one} and {two}");
+            }
+            // The prototype of one order: two values written at scopes of
+            // one depth are read at the first.
+            if one != two || !std::env::var("LUMINUS_SCOPES").is_ok_and(|at| at == "depth") {
+                return Err(apart());
+            }
+            scope
+        }
         (Some(scope), _) | (None, Some(scope)) => scope,
         (None, None) => match solution_scope(first, world).await? {
             Some(scope) => scope,

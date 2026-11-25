@@ -107,6 +107,9 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         Some(*world.described.get(handle))
     };
     let made = |described: Option<Erased>| world.made_at(entry(described?)?.stands).1;
+    if std::env::var_os("LUMINUS_TRACE").is_some() {
+        eprintln!("TRACE conflict {:?}", conflict.met);
+    }
     let refusal = match conflict.met {
         Met::Stuck(waited) => {
             let holes: Vec<Stands> = waited

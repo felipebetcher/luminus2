@@ -203,6 +203,9 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     pub(crate) hole_rounds: Map<ValueId, u32>,
     pub(crate) current_round: u32,
     pub(crate) max_round: u32,
+    /// The prototype of one order, level 3 and above: the first value of
+    /// each hole a group froze, which is what a freeze keeps there.
+    pub(crate) frozen_first: Map<(u32, u32, Hole), Option<ValueId>>,
 }
 
 /// A step the engine may take (`Engine.v`, `steps`): a task's, or a
@@ -234,6 +237,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             hole_rounds: Map::new(),
             current_round: 0,
             max_round: 0,
+            frozen_first: Map::new(),
         }
     }
 

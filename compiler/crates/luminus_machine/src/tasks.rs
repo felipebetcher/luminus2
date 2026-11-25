@@ -181,6 +181,8 @@ pub(crate) enum Plan {
     /// A read of a hole whose class holds a value and no head, answered
     /// with that value at once (`one_order`), and whether of either of two.
     ReadNow(Hole, ValueId, bool),
+    /// What a hole holds now, none where it is open (`Told`).
+    Told(Hole, Option<ValueId>),
     Make(Hole),
     Tell(Hole, ValueId),
     Unmeasured(ValueId),
@@ -411,7 +413,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 | Verb::TellFact(fact, _)
                 | Verb::WholeValue(_, fact),
             ) => vec![Target::Fact(fact)],
-            Program::Verb(Verb::Head(hole) | Verb::SettledValue(_, hole)) => {
+            Program::Verb(
+                Verb::Head(hole) | Verb::Imitation(hole) | Verb::SettledValue(_, hole),
+            ) => {
                 let mut parts = Vec::new();
                 store
                     .class_members(at.group, self.reading.hole_value(hole))
@@ -453,11 +457,34 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     pub(crate) fn wakes_on_any(&self, id: u32) -> bool {
         matches!(
             self.task(id).program,
-            Program::Verb(Verb::Head(_) | Verb::HeadOfEither(..) | Verb::SettledValue(..))
+            Program::Verb(
+                Verb::Head(_)
+                    | Verb::Imitation(_)
+                    | Verb::HeadOfEither(..)
+                    | Verb::SettledValue(..)
+            )
         )
     }
 
     // ------------------------------------------------------------ the step
+
+    /// What `hole` holds now in `at`, as a read gives it: at level 3 its
+    /// class's first value, at level 2 the least with a head, else the
+    /// least.
+    fn value_now(&self, at: At, hole: Hole) -> Option<ValueId> {
+        let store = self.store(at.block);
+        if crate::one_order_level() == 4 {
+            let summary = store.summary(&self.reading, at.group, self.reading.hole_value(hole));
+            return summary
+                .least_headed
+                .or_else(|| store.first_value(&self.reading, at.group, hole));
+        }
+        if crate::one_order_level() >= 3 {
+            return store.first_value(&self.reading, at.group, hole);
+        }
+        let summary = store.summary(&self.reading, at.group, self.reading.hole_value(hole));
+        summary.least_headed.or(summary.least)
+    }
 
     /// The read of `hole` by its head, in `at`; none where it waits.
     fn head_plan(&self, at: At, hole: Hole, either: bool) -> Option<Plan> {
@@ -466,6 +493,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         let store = self.store(at.block);
         let summary = store.summary(&self.reading, at.group, self.reading.hole_value(hole));
+        if crate::one_order_level() >= 3 {
+            if summary.heads[0].is_none() && std::env::var_os("LUMINUS_NO_HEAD_WAITS").is_some() {
+                return None;
+            }
+            return self
+                .value_now(at, hole)
+                .map(|value| Plan::ReadNow(hole, value, either));
+        }
         if crate::one_order_level() >= 2 {
             return summary
                 .least_headed
@@ -525,6 +560,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .then_some(Plan::Read(Reply::Value(held)))
             }
             Verb::Head(hole) => self.head_plan(at, hole, false),
+            Verb::Told(hole) => Some(Plan::Told(hole, self.value_now(at, hole))),
+            Verb::Imitation(hole) => {
+                if self.conflicting_in(at, Target::Hole(hole)) {
+                    return None;
+                }
+                match store.class_head(&self.reading, at.group, hole) {
+                    Some((head, parts)) => Some(Plan::Head(hole, head, parts, false)),
+                    None if std::env::var_os("LUMINUS_NO_HEAD_WAITS").is_some() => None,
+                    None => self
+                        .value_now(at, hole)
+                        .map(|value| Plan::ReadNow(hole, value, false)),
+                }
+            }
             Verb::HeadOfEither(one, other) => self
                 .head_plan(at, one, true)
                 .or_else(|| self.head_plan(at, other, true)),
@@ -624,6 +672,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     false => Reply::Datum(self.reading.value(value)),
                     true => Reply::Either(hole, self.reading.value(value)),
                 };
+                self.goes_on(id, reply);
+            }
+            Plan::Told(hole, value) => {
+                let read = Subject::Value(self.reading.hole_value(hole));
+                self.read_by(id, read);
+                let reply = Reply::Settled(value.map(|value| self.reading.value(value)));
                 self.goes_on(id, reply);
             }
             Plan::Head(hole, head, parts, either) => {

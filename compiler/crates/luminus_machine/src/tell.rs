@@ -119,6 +119,8 @@ impl<L: Language> Store<L> {
         one: L::Value,
         other: L::Value,
     ) {
+        self.stamp(one);
+        self.stamp(other);
         let equality = Equality {
             one,
             other,
@@ -326,7 +328,7 @@ impl<L: Language> Store<L> {
             language.shape(other, &mut other_parts),
         ) {
             (Shape::Head(one_head), Shape::Head(other_head))
-                if crate::one_order_level() < 2
+                if crate::takes_apart()
                     && one_head == other_head
                     && one_parts.len() == other_parts.len() =>
             {

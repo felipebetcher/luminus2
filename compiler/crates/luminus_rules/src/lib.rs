@@ -54,8 +54,8 @@ pub use luminus_structures::{
 };
 pub use requests::{
     Attempt, BlockFact, Handed, Tells, ask, at_least, attempt, bound, decide, description,
-    final_value, handed, head, head_of_either, hole, in_order, owned, post, require, settled_value,
-    tell, tells, whole_value,
+    final_value, handed, head, head_of_either, hole, imitation, in_order, owned, post, require,
+    settled_value, tell, tells, told, whole_value,
 };
 pub use runs::{
     Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, Fuel,

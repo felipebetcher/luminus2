@@ -12,9 +12,11 @@ under a limit of 60 s, `definition=` left out for `*`.
 - `fed-back-hole.tsv`: 129 definitions that end at `FedBack(Hole)` at
   `40bcc17d`. The first 64 are one in six of every such definition of
   the test folders, `actions/` to `literals/`; the other 65 are drawn
-  from the definitions of one program in four, every program of
-  `tests/` but `syntax/` in the order the net lists them, from the second
-  folder of the list on.
+  evenly from those of the folders `literals/` to `usage/` among the
+  definitions of one program in four: the programs of `tests/` but
+  `syntax/`, a folder holding `main.lus` one program, the rest one each
+  `.lus`, sorted by path, `float_keyed_precision`, `floats`, `computed`
+  and `deep_rows` left out, every fourth from the second.
 - `stands.tsv`: 119 definitions that stand at `40bcc17d`, drawn evenly
   from those of the same one program in four.
 - `programs.tsv`: two programs measured whole.

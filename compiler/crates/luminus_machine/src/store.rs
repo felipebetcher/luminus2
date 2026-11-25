@@ -275,6 +275,9 @@ pub(crate) struct Store<L: Language> {
     /// Explaining, the conflicts the block's discarded work met, read
     /// through its store (`Engine.v`, `InWork`).
     pub(crate) explained: Vec<ConflictOf<L>>,
+    /// The prototype of one order: when each value was first told, so a
+    /// read gives a class's first value.
+    pub(crate) told_at: Map<L::Value, u64>,
 }
 
 impl<L: Language> Clone for Store<L> {
@@ -290,6 +293,7 @@ impl<L: Language> Clone for Store<L> {
             tasks: self.tasks.clone(),
             changes: self.changes.clone(),
             work: self.work,
+            told_at: self.told_at.clone(),
         }
     }
 }
@@ -325,7 +329,36 @@ impl<L: Language> Store<L> {
             tasks: Vec::new(),
             changes: Vec::new(),
             work: Work::default(),
+            told_at: Map::new(),
         }
+    }
+
+    /// `value` as told now, where it was not told before (`told_at`).
+    pub(crate) fn stamp(&mut self, value: L::Value) {
+        if self.told_at.get(&value).is_none() {
+            let next = self.told_at.len() as u64;
+            self.told_at.insert(value, next);
+        }
+    }
+
+    /// The value of `hole`'s class in `group`'s view told first, of those
+    /// that are no hole.
+    pub(crate) fn first_value(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        hole: L::Hole,
+    ) -> Option<L::Value> {
+        let mut parts = Vec::new();
+        self.class_members(group, language.hole_value(hole))
+            .into_iter()
+            .filter(|member| {
+                !matches!(
+                    language.shape(*member, &mut parts),
+                    crate::language::Shape::Hole(_)
+                )
+            })
+            .min_by_key(|member| self.told_at.get(member).copied().unwrap_or(u64::MAX))
     }
 
     /// The block's group.

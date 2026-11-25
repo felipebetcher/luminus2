@@ -381,7 +381,13 @@ pub(crate) fn answer_of<'w, 'b>(
         Wanted::Layout(layout) => Erased::of(ask(layout).await?),
         // The hole's imitation: its class's head over a hole for each
         // part, the same in every order (`holes.rs`, `SolutionNode`).
-        Wanted::Hole(hole) => Erased::of(head::<crate::holes::Solved>(hole).await),
+        Wanted::Hole(hole) => {
+            if std::env::var("LUMINUS_IMITATION").is_ok_and(|at| at.contains("reader")) {
+                Erased::of(luminus_rules::imitation::<crate::holes::Solved>(hole).await)
+            } else {
+                Erased::of(head::<crate::holes::Solved>(hole).await)
+            }
+        }
         Wanted::Kind(site) => Erased::of(ask(crate::KindAt(site)).await?),
         Wanted::Member(fact) => {
             let Single(told) = final_value(world.member_fact(fact)).await;

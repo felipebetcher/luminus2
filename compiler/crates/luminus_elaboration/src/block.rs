@@ -428,11 +428,19 @@ fn settled_through<'w, 'b>(
                 Some(decided) => luminus_rules::bound::<Solved>(decided).await,
                 // The prototype of one order reads what the hole holds,
                 // waiting until it holds a value.
-                None if std::env::var("LUMINUS_ONE_ORDER").is_ok_and(|level| level == "2") => {
+                None if std::env::var("LUMINUS_ONE_ORDER").is_ok_and(|level| {
+                    level == "2" || level == "3" || level == "4" || level == "5"
+                }) && std::env::var_os("LUMINUS_SETTLED_BASE").is_none() =>
+                {
                     let _: Solved = head(at).await;
                     match settled_value::<Solved>(acting, at).await {
                         Some(solved) => solved,
-                        None => return Err(checker.member_fault(member, Wrong::Malformed)),
+                        None => {
+                            if std::env::var_os("LUMINUS_TRACE").is_some() {
+                                eprintln!("TRACE settled none after a value");
+                            }
+                            return Err(checker.member_fault(member, Wrong::Malformed));
+                        }
                     }
                 }
                 None => match settled_value::<Solved>(acting, at).await {
@@ -473,7 +481,58 @@ fn settled_through<'w, 'b>(
                 _ => None,
             },
         )
-        .map_err(|_| checker.member_fault(member, Wrong::Malformed))
+        .map_err(|error| {
+            if std::env::var_os("LUMINUS_TRACE").is_some()
+                && matches!(error, luminus_terms::WriteError::TooDeep)
+            {
+                // The prototype's trace: a cycle of told holes, each with
+                // what it stands for and the head of what it was told.
+                let cells: Vec<Hole> = pending.read(checker).to_vec();
+                let next_of = |cell: &Hole| -> Vec<Hole> {
+                    told.get(cell, checker)
+                        .and_then(|solved| checker.solution_term(solved))
+                        .map(|term| written.unknowns(term))
+                        .unwrap_or_default()
+                };
+                for start in &cells {
+                    let mut path = vec![*start];
+                    let mut at = *start;
+                    let mut seen = vec![*start];
+                    loop {
+                        let Some(next) = next_of(&at)
+                            .into_iter()
+                            .find(|n| *n == *start || !seen.contains(n))
+                        else {
+                            break;
+                        };
+                        if next == *start {
+                            let label = |hole: &Hole| {
+                                cells.iter().position(|c| c == hole).unwrap_or(usize::MAX)
+                            };
+                            for hole in &path {
+                                let term = told
+                                    .get(hole, checker)
+                                    .and_then(|solved| checker.solution_term(solved));
+                                let shown = term.map(|term| {
+                                    let mut text = format!("{:?}", written.form(term));
+                                    text.truncate(160);
+                                    let inner: Vec<usize> =
+                                        written.unknowns(term).iter().map(label).collect();
+                                    format!("{text} holes {inner:?}")
+                                });
+                                eprintln!("TRACE cycle hole {} told {shown:?}", label(hole));
+                            }
+                            eprintln!("TRACE end");
+                            return checker.member_fault(member, Wrong::Malformed);
+                        }
+                        seen.push(next);
+                        path.push(next);
+                        at = next;
+                    }
+                }
+            }
+            checker.member_fault(member, Wrong::Malformed)
+        })
 }
 
 /// What the run `run` of `member` read (`run_of`), in the block's own
