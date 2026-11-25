@@ -177,6 +177,11 @@ The model says more, and the face lacks what reads it:
   read back from the block's verdict, and compare with the candidates.
   The other roots of a block it does not give: the face needs them read,
   by block.
+- **Which root a verdict carries.** The engine tells the world each root
+  of each refused block (`Runs::fault`, engine.md section 10), and
+  `Machine::verdict` gives a refused block "what the world says of its
+  error": which of its roots' refusals that is, the face does not say.
+  The tests take any of the block's own roots.
 - **A block whose rule opens no try.** In `Engine.v` a block's rule runs
   in the block's group, and opens the block's try only where its first
   step is an attempt; most programs of the reference open none. The
