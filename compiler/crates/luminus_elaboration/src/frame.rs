@@ -537,6 +537,23 @@ impl Frame {
         self.named.get(&statement).copied()
     }
 
+    /// The roles the members of the block play, each with its member: a
+    /// `#[role(name)]` on the statement that defines it
+    /// (`luminus_names::declared`). O(the members and their attributes).
+    pub(crate) fn roles(&self, statements: &[Statement<'_>]) -> Vec<(luminus_names::Role, Member)> {
+        let mut roles = Vec::new();
+        for (index, laid) in self.members.iter().enumerate() {
+            if matches!(laid.kind, Laying::Constructor { .. }) {
+                continue;
+            }
+            let statement = &statements[laid.statement as usize];
+            for (role, _) in luminus_names::declared(std::slice::from_ref(statement)) {
+                roles.push((role, Member::of_index(index)));
+            }
+        }
+        roles
+    }
+
     /// The constructor of `former`, a `type` of the block, named `name`,
     /// or with no name where `name` is none.
     pub fn constructor(&self, former: Member, name: Option<&str>) -> Option<Member> {

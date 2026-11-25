@@ -354,6 +354,23 @@ fn freeze(
             builder.close_cycle(&cycle);
         }
     }
+    // What the rules know of each member that plays a role, with the
+    // roles it names beside itself: of the block, or played before it.
+    let roles = frame.roles(world.syntax().statements);
+    for &(role, member) in &roles {
+        let mut companion = |named: luminus_names::Role| {
+            if let Some(&(_, own)) = roles.iter().find(|(played, _)| *played == named) {
+                return Some(luminus_terms::Target::Own(own));
+            }
+            let syntax = world.syntax();
+            let (block, member) = syntax.names.role_played(syntax.program, named)?;
+            Some(builder.import(block, member))
+        };
+        let known = role.known(&mut companion);
+        if known.is_some() {
+            builder.state_known(member, known);
+        }
+    }
     // Which members are actions, as the block's try stated them.
     let actions = world.world().elaborated_actions(elaborated);
     for (index, &acts) in actions.iter().enumerate() {

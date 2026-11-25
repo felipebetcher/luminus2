@@ -18,6 +18,7 @@
 
 use luminus_structures::Map;
 use luminus_syntax::{Expression, Statement, StatementForm};
+use luminus_terms::{Instruction, Known, NumberOf, Operation, Target};
 
 macro_rules! roles {
     (@expected) => {
@@ -506,5 +507,447 @@ impl Role {
                 | Self::Minimum
                 | Self::Maximum
         )
+    }
+}
+
+impl Role {
+    /// What the rules know of a member that plays the role, where a rule
+    /// of the kernel reads it (`luminus_kernel`, `known.rs`); none for a
+    /// role only the elaborator reads. The roles it names beside itself
+    /// are found by `companion`, which answers none where the run has it
+    /// not. Whoever elaborates a block states it on the member.
+    pub fn known(self, mut companion: impl FnMut(Role) -> Option<Target>) -> Option<Known> {
+        let name = self;
+        // An operation of the system `of`.
+        let operation =
+            |operation, of: Option<Target>| of.map(|of| Known::Operation { operation, of });
+        match name {
+            Role::Unit => Some(Known::Unit),
+            Role::Empty => Some(Known::Empty),
+            Role::Equivalent => Some(Known::Equivalent),
+            Role::Objective => Some(Known::Judged(luminus_terms::Judgment::Objective)),
+            Role::Splits => Some(Known::Judged(luminus_terms::Judgment::Splits)),
+            Role::Capturable => Some(Known::Judged(luminus_terms::Judgment::Capturable)),
+            Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
+            Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
+            Role::NoMask => Some(Known::Judged(luminus_terms::Judgment::NoMask)),
+            Role::View => Some(Known::View),
+            Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
+            Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
+            Role::Array => {
+                companion(Role::List)
+                    .zip(companion(Role::Content))
+                    .map(|(list, content)| Known::Former {
+                        table: Some(luminus_terms::Table::Array),
+                        memory: None,
+                        cells: Some([list, content]),
+                    })
+            }
+            Role::Thread
+            | Role::Shell
+            | Role::Access
+            | Role::Pointer
+            | Role::Byte
+            | Role::Unaligned
+            | Role::Float => Some(laid_out_former(name)),
+            Role::LayoutOf => Some(Known::Layout),
+            Role::Rep => companion(Role::LayoutOf).map(|layout| Known::Rep { layout }),
+            Role::RepCells | Role::FixedIntegerBytes | Role::AddressRep => {
+                let word = match name {
+                    Role::RepCells => luminus_terms::RepWord::Cells,
+                    Role::FixedIntegerBytes => luminus_terms::RepWord::Integer,
+                    _ => luminus_terms::RepWord::Address,
+                };
+                companion(Role::Rep).map(|rep| Known::RepWord { word, rep })
+            }
+            Role::Allocate => Some(Known::Allocates),
+            Role::Opened => Some(Known::Opened),
+            Role::Fence
+            | Role::Load
+            | Role::Store
+            | Role::CompareExchange
+            | Role::ReadModifyWrite
+            | Role::RiseLoad
+            | Role::RiseStore => Some(Known::Instruction(Instruction::Atomic)),
+            Role::SequentialLoad
+            | Role::SequentialStore
+            | Role::SequentialCompareExchange
+            | Role::SequentialReadModifyWrite => {
+                Some(Known::Instruction(Instruction::Sequential { at: 0 }))
+            }
+            Role::FixedIntegerSum
+            | Role::FixedIntegerDifference
+            | Role::FixedIntegerProduct
+            | Role::FixedIntegerQuotient
+            | Role::FixedIntegerRemainder
+            | Role::DecideFixedIntegerLess
+            | Role::DecideFixedIntegerLessOrEqual
+            | Role::DecideFixedIntegerEqual
+            | Role::DecideFixedIntegerNotEqual
+            | Role::FloatSum
+            | Role::FloatDifference
+            | Role::FloatProduct
+            | Role::FloatQuotient
+            | Role::AddressOf
+            | Role::DecideAddressEqual
+            | Role::DecideAddressNotEqual => Some(Known::Instruction(Instruction::Value)),
+            Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
+            Role::AtOffset | Role::Retype => Some(Known::AddressAtOffset),
+            Role::Outer => Some(Known::Outer),
+            Role::Pack | Role::Unpack => {
+                companion(Role::Unaligned).map(|unaligned| Known::Packing {
+                    packs: name == Role::Pack,
+                    unaligned,
+                })
+            }
+            Role::BitsOf => companion(Role::Natural).map(|of| Known::NumberOf {
+                number: NumberOf::Bits,
+                of,
+            }),
+            Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
+            Role::Natural => Some(Known::Natural),
+            Role::List => Some(Known::List),
+            Role::Content => Some(Known::Content),
+            Role::ArrayLength => Some(Known::ArrayLength),
+            Role::Frame => Some(Known::Frame),
+            Role::EndCell => Some(Known::EndCell),
+            Role::Held => Some(Known::Held),
+            Role::Sign => Some(Known::Sign),
+            Role::Width => Some(Known::Width),
+            Role::Part => Some(Known::Part),
+            Role::Rational => Some(Known::Rational),
+            // A fraction type: its member `fraction`, then what names it.
+            Role::PartFraction | Role::RationalFraction => {
+                let signed = name == Role::RationalFraction;
+                let (of, top, bottom) = if signed {
+                    (Role::Rational, Role::RationalTop, Role::RationalBottom)
+                } else {
+                    (Role::Part, Role::PartTop, Role::PartBottom)
+                };
+                companion(of)
+                    .zip(companion(top))
+                    .zip(companion(bottom))
+                    .map(|((of, top), bottom)| Known::Fraction {
+                        of,
+                        top,
+                        bottom,
+                        signed,
+                    })
+            }
+            Role::PartTopIsPositive => companion(Role::PartFraction).map(|of| Known::FractionLaw {
+                law: luminus_terms::FractionLaw::TopPositive,
+                of,
+            }),
+            Role::PartBottomIsPositive | Role::RationalBottomIsPositive => {
+                companion(fraction_of(name)).map(|of| Known::FractionLaw {
+                    law: luminus_terms::FractionLaw::BottomPositive,
+                    of,
+                })
+            }
+            Role::PartFractionKeepsRatio | Role::RationalFractionKeepsRatio => {
+                companion(fraction_of(name)).map(|of| Known::FractionLaw {
+                    law: luminus_terms::FractionLaw::KeepsRatio {
+                        above: name == Role::PartFractionKeepsRatio,
+                    },
+                    of,
+                })
+            }
+            Role::PartsOfEqualCrossProductsAreEqual
+            | Role::RationalsOfEqualCrossProductsAreEqual => {
+                companion(fraction_of(name)).map(|of| Known::FractionLaw {
+                    law: luminus_terms::FractionLaw::OneSpelling,
+                    of,
+                })
+            }
+            Role::PartSum | Role::RationalSum => {
+                operation(Operation::Sum, companion(fraction_of(name)))
+            }
+            Role::PartHalf => operation(Operation::Half, companion(fraction_of(name))),
+            Role::PartRest => operation(Operation::Difference, companion(fraction_of(name))),
+            Role::PartQuotient | Role::RationalDivided => {
+                operation(Operation::Quotient, companion(fraction_of(name)))
+            }
+            Role::PartInverse | Role::RationalInverse => {
+                operation(Operation::Inverse, companion(fraction_of(name)))
+            }
+            Role::RationalNegation => operation(Operation::Negation, companion(fraction_of(name))),
+            Role::RationalDifference => {
+                operation(Operation::Difference, companion(fraction_of(name)))
+            }
+            Role::PartProduct | Role::RationalProduct => {
+                let sum = if name == Role::PartProduct {
+                    Role::PartSum
+                } else {
+                    Role::RationalSum
+                };
+                let of = companion(fraction_of(name));
+                let sum = companion(sum);
+                sum.and_then(|sum| operation(Operation::Product { sum }, of))
+            }
+            Role::PartLess | Role::RationalLess => {
+                operation(Operation::Less, companion(fraction_of(name)))
+            }
+            Role::PartLessOrEqual | Role::RationalLessOrEqual | Role::IntegerLessOrEqual => {
+                let of = if name == Role::IntegerLessOrEqual {
+                    companion(Role::Integer)
+                } else {
+                    companion(fraction_of(name))
+                };
+                let (unit, empty) = (companion(Role::Unit), companion(Role::Empty));
+                unit.zip(empty)
+                    .and_then(|(unit, empty)| operation(Operation::LessOrEqual { unit, empty }, of))
+            }
+            Role::NaturalSum => operation(Operation::Sum, companion(Role::Natural)),
+            Role::TruncatedDifference => operation(Operation::Difference, companion(Role::Natural)),
+            Role::Half => operation(Operation::Half, companion(Role::Natural)),
+            Role::QuotientCount => operation(Operation::QuotientCount, companion(Role::Natural)),
+            Role::RemainderCount => operation(Operation::RemainderCount, companion(Role::Natural)),
+            Role::Equal => companion(Role::Unit)
+                .zip(companion(Role::Empty))
+                .map(|(unit, empty)| Known::Equal { unit, empty }),
+            Role::Quotient => {
+                companion(Role::Equivalent).map(|equivalent| Known::Quotient { equivalent })
+            }
+            Role::Computes => companion(Role::Equal).map(|equal| Known::Computes { equal }),
+            Role::Gives => Some(Known::Gives),
+            Role::Integer => companion(Role::Natural).map(|natural| Known::Integer { natural }),
+            Role::FixedInteger => companion(Role::Sign)
+                .zip(companion(Role::Width))
+                .map(|(sign, width)| Known::FixedInteger { sign, width }),
+            Role::NaturalProduct | Role::PowerOfTwo | Role::IntegerProduct => {
+                let (of, sum) = if name == Role::IntegerProduct {
+                    (Role::Integer, Role::IntegerSum)
+                } else {
+                    (Role::Natural, Role::NaturalSum)
+                };
+                let (of, sum) = (companion(of), companion(sum));
+                sum.and_then(|sum| {
+                    let made = if name == Role::PowerOfTwo {
+                        Operation::PowerOfTwo { sum }
+                    } else {
+                        Operation::Product { sum }
+                    };
+                    operation(made, of)
+                })
+            }
+            Role::NaturalLessOrEqual => {
+                let (of, unit, empty) = (
+                    companion(Role::Natural),
+                    companion(Role::Unit),
+                    companion(Role::Empty),
+                );
+                unit.zip(empty)
+                    .and_then(|(unit, empty)| operation(Operation::LessOrEqual { unit, empty }, of))
+            }
+            Role::SignedDifference => {
+                let (of, integer) = (companion(Role::Natural), companion(Role::Integer));
+                integer.and_then(|integer| operation(Operation::SignedDifference { integer }, of))
+            }
+            Role::NaturalOf | Role::IntegerOf => {
+                let (of, fixed) = if name == Role::NaturalOf {
+                    (companion(Role::Natural), companion(Role::FixedInteger))
+                } else {
+                    (companion(Role::Integer), companion(Role::FixedInteger))
+                };
+                of.zip(fixed).map(|(of, fixed)| Known::NumberOf {
+                    number: if name == Role::NaturalOf {
+                        NumberOf::Natural { fixed }
+                    } else {
+                        NumberOf::Integer { fixed }
+                    },
+                    of,
+                })
+            }
+            Role::IntegerNegation => operation(Operation::Negation, companion(Role::Integer)),
+            Role::IntegerSum => operation(Operation::Sum, companion(Role::Integer)),
+            Role::NaturalTotalQuotient => operation(Operation::Quotient, companion(Role::Natural)),
+            Role::NaturalTotalRemainder => {
+                operation(Operation::Remainder, companion(Role::Natural))
+            }
+            Role::IntegerTotalQuotient => operation(Operation::Quotient, companion(Role::Integer)),
+            Role::IntegerTotalRemainder => {
+                operation(Operation::Remainder, companion(Role::Integer))
+            }
+            Role::FlooredQuotient => {
+                operation(Operation::FlooredQuotient, companion(Role::Integer))
+            }
+            Role::Modulo => operation(Operation::Modulo, companion(Role::Integer)),
+            Role::IntegerMinimum => operation(Operation::Minimum, companion(Role::Integer)),
+            Role::IntegerMaximum => operation(Operation::Maximum, companion(Role::Integer)),
+            // Names the compiler reads, that no rule of the kernel knows.
+            Role::ViewEqual
+            | Role::ViewDiffer
+            | Role::ViewNotDiffer
+            | Role::ViewInRange
+            | Role::ViewInjective
+            | Role::Symmetry
+            | Role::Transitivity
+            | Role::Congruence
+            | Role::Not
+            | Role::Decision
+            | Role::DecideNot
+            | Role::NaturalFirstPairsAreAccessible
+            | Role::Lexicographic
+            | Role::PartTop
+            | Role::PartBottom
+            | Role::RationalTop
+            | Role::RationalBottom
+            | Role::DecidePartLess
+            | Role::DecidePartLessOrEqual
+            | Role::DecidePartEqual
+            | Role::Accessible
+            | Role::EveryNaturalIsAccessible
+            | Role::Length
+            | Role::Append
+            | Role::Take
+            | Role::Drop
+            | Role::Update
+            | Role::Contents
+            | Role::ContentAt
+            | Role::FrameCell
+            | Role::Forget
+            | Role::SplitPart
+            | Role::JoinPart
+            | Role::Thaw
+            | Role::Freeze
+            | Role::Kept
+            | Role::BytesOfValidValue
+            | Role::Text
+            | Role::TextOf
+            | Role::TextFrozen
+            | Role::ConstantFrozen
+            | Role::ReadAt
+            | Role::MoveOutAt
+            | Role::WriteAt
+            | Role::IndexOf
+            | Role::AtCell
+            | Role::FilledCells
+            | Role::Solid
+            | Role::PrependKeepsCellsFilled
+            | Role::ValueWithoutArrayIsFilled
+            | Role::Replicate
+            | Role::Convert
+            | Role::Absurd
+            | Role::FloatLiteral
+            | Role::Valid
+            | Role::ToBytes
+            | Role::LengthOfBytesIsSize
+            | Role::ToBytesReadsBack
+            | Role::Bounded
+            | Role::HeldBounded
+            | Role::Number
+            | Role::Piece
+            | Role::AddressAs
+            | Role::ReadCellsMakeValidArray
+            | Role::FromNumbers
+            | Role::Numbers
+            | Role::Whole
+            | Role::NumbersAtReadAsInteger
+            | Role::NumberAt
+            | Role::NumberAtReadsAsByte
+            | Role::NumbersReadAsInteger
+            | Role::PiecesOfRetypedAddressAreSame
+            | Role::RetypedSmallerAddressKeepsBound
+            | Role::RetypedAddressIsBounded
+            | Role::SizeOf
+            | Role::NaturalDifference
+            | Role::NaturalQuotient
+            | Role::NaturalRemainder
+            | Role::NaturalLess
+            | Role::IntegerDifference
+            | Role::IntegerQuotient
+            | Role::IntegerRemainder
+            | Role::IntegerLess
+            | Role::FixedIntegerMinimum
+            | Role::FixedIntegerMaximum
+            | Role::FixedIntegerLess
+            | Role::FixedIntegerLessOrEqual
+            | Role::DecideNaturalLess
+            | Role::DecideNaturalLessOrEqual
+            | Role::DecideNaturalEqual
+            | Role::DecideIntegerLess
+            | Role::DecideIntegerLessOrEqual
+            | Role::DecideIntegerEqual
+            | Role::Full
+            | Role::Filled
+            | Role::Read
+            | Role::MoveOut
+            | Role::Write
+            | Role::Before
+            | Role::BeforeOrSame
+            | Role::Same
+            | Role::DecideBefore
+            | Role::DecideBeforeOrSame
+            | Role::DecideSame
+            | Role::DecideNotSame
+            | Role::Order
+            | Role::DecidableOrder
+            | Role::DecidableEquality
+            | Role::Addition
+            | Role::Subtraction
+            | Role::Multiplication
+            | Role::Division
+            | Role::Remainder
+            | Role::Less
+            | Role::LessOrEqual
+            | Role::Minimum
+            | Role::Maximum
+            | Role::SumOf
+            | Role::DifferenceOf
+            | Role::ProductOf
+            | Role::QuotientOf
+            | Role::RemainderOf
+            | Role::NamedPiece
+            | Role::Frozen
+            | Role::Option
+            | Role::Effects
+            | Role::Event
+            | Role::Exited
+            | Role::Result => None,
+        }
+    }
+}
+
+/// How the backend's table lays out a declared former of the library,
+/// and what it is to the rules of a record in a cell
+/// (`language/compilation.md`, Layout; `language/memory.md`).
+fn laid_out_former(name: Role) -> Known {
+    use luminus_terms::Table;
+    let table = match name {
+        Role::Byte => Some(Table::Byte),
+        Role::Pointer | Role::Thread => Some(Table::Address),
+        Role::Array => Some(Table::Array),
+        Role::Unaligned => Some(Table::Unaligned),
+        Role::Float => Some(Table::Float),
+        _ => None,
+    };
+    let memory = match name {
+        Role::Pointer => Some(luminus_terms::MemoryFormer::Pointer),
+        Role::Access => Some(luminus_terms::MemoryFormer::Access),
+        Role::Shell => Some(luminus_terms::MemoryFormer::Shell),
+        _ => None,
+    };
+    Known::Former {
+        table,
+        memory,
+        cells: None,
+    }
+}
+
+/// The member `fraction` of the fraction type a name of it is of.
+fn fraction_of(name: Role) -> Role {
+    match name {
+        Role::RationalBottomIsPositive
+        | Role::RationalFractionKeepsRatio
+        | Role::RationalsOfEqualCrossProductsAreEqual
+        | Role::RationalSum
+        | Role::RationalProduct
+        | Role::RationalNegation
+        | Role::RationalDifference
+        | Role::RationalDivided
+        | Role::RationalInverse
+        | Role::RationalLess
+        | Role::RationalLessOrEqual => Role::RationalFraction,
+        _ => Role::PartFraction,
     }
 }

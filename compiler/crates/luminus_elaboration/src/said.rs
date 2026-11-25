@@ -108,7 +108,7 @@ pub fn elaborate(
     let whole =
         said.diagnostics.is_empty() && said.unsaid.is_empty() && said.not_checked.is_empty();
     let (types, roles) = match &admitted {
-        Some(admitted) => (types_of(syntax, admitted), roles_of(syntax, block)),
+        Some(admitted) => (types_of(syntax, admitted), frame.roles(statements)),
         None => (Vec::new(), Vec::new()),
     };
     let rules = std::mem::take(&mut said.rules);
@@ -495,20 +495,6 @@ fn types_of(syntax: Syntax<'_>, block: &Arc<Block>) -> Vec<(Arc<Block>, Member, 
         }
     }
     types
-}
-
-/// The roles the statements of the block declare, each with the member
-/// its statement names (`luminus_names::declared`).
-fn roles_of(syntax: Syntax<'_>, block: &[u32]) -> Vec<(luminus_names::Role, Member)> {
-    block
-        .iter()
-        .flat_map(|&index| {
-            let statement = &syntax.statements[index as usize];
-            luminus_names::declared(std::slice::from_ref(statement))
-                .into_iter()
-                .filter_map(move |(role, _)| Some((role, syntax.frame.named(index)?)))
-        })
-        .collect()
 }
 
 /// The name of what was wrong, with no value it holds.
