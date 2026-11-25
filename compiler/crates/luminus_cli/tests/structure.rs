@@ -3165,6 +3165,11 @@ fn every_table_of_the_elaborator_is_listed() {
 /// with what trials that failed pushed, so no answer may read it whole.
 const ARENAS_TAKEN_APART: &[(&str, &str)] = &[
     (
+        "luminus_machine/tests/reference/language.rs errors",
+        "the test of the reference reads every root the world was told once the run is over, \
+         each matched with the model's whatever its order",
+    ),
+    (
         "luminus_kernel/src/oracle/conductor.rs walks",
         "the old kernel, run as one rule, gives back the one walk it pushed; it goes \
          with the old kernel",

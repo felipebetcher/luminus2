@@ -275,8 +275,9 @@ impl Runs for World {
     fn spent(&self, (): ()) -> Refusal {
         refusal(Value::atom(77))
     }
-    /// A refused block's error, kept, its handle the block's refusal: a
-    /// test reads it back from the verdict (`error`).
+    /// A root of a refused block, kept, its handle the refusal: a test
+    /// reads one back from the block's verdict (`error`), and all of them
+    /// once the run is over (`into_errors`).
     fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
         use luminus_rules::Met;
         let met = match conflict.met {
@@ -335,6 +336,11 @@ pub struct Error {
 }
 
 impl World {
+    /// Every error the world was told, once its run is over.
+    pub fn into_errors(self) -> Vec<Error> {
+        self.errors.into_values()
+    }
+
     /// The error a block was refused with, where its refusal is one.
     pub fn error(&self, refusal: Refusal) -> Option<&Error> {
         refusal

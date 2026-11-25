@@ -72,15 +72,18 @@ fn every_program_ends_as_the_model_says() {
             continue;
         }
         let path = case.path.display().to_string();
-        let world = World::new(case.program.clone());
         for seed in std::iter::once(None).chain(SEEDS.map(Some)) {
-            let blocks = language::blocks(&world);
-            let mut machine = Machine::conduct(language::listing(), &world, &blocks);
-            if let Some(seed) = seed {
-                machine.draw_order(seed);
-            }
-            let ended = machine.run(LIMIT);
-            if let Err(why) = ends_as_modelled(&case, &world, &machine, ended) {
+            let world = World::new(case.program.clone());
+            let ended = {
+                let blocks = language::blocks(&world);
+                let mut machine = Machine::conduct(language::listing(), &world, &blocks);
+                if let Some(seed) = seed {
+                    machine.draw_order(seed);
+                }
+                let ended = machine.run(LIMIT);
+                ends_as_modelled(&case, &world, &machine, ended)
+            };
+            if let Err(why) = ended.and_then(|()| every_root_reported(&case, world.into_errors())) {
                 differing.push(format!("{path}, order {seed:?}: {why}"));
             }
         }
@@ -185,10 +188,10 @@ fn verdict_is(world: &World, expected: &Verdict, found: Option<Result<Value, Ref
     }
 }
 
-/// Whether a block refused with an error was refused with one the model
-/// gives it: of its roots at the least place, each a candidate the order
-/// by structure may take. A block the model gives an error is refused
-/// with one.
+/// Whether a block refused with an error was refused with one of the
+/// roots the model gives it, and a block the model gives roots is refused
+/// with one. Which of them its verdict carries the world decides, of the
+/// roots it is told (`Runs::fault`).
 fn error_is_modelled(
     case: &Case,
     world: &World,
@@ -198,20 +201,45 @@ fn error_is_modelled(
     let Explanation::Blocks(blocks) = &case.model.explanation else {
         return Ok(());
     };
-    let candidates = blocks
+    let roots = blocks
         .iter()
         .find(|(b, _)| *b == block)
-        .map_or(&[][..], |(_, explained)| &explained.error[..]);
+        .map_or(&[][..], |(_, explained)| &explained.roots[..]);
     let error = match found {
         Some(Err(refusal)) => world.error(refusal),
         _ => None,
     };
-    match (error, candidates) {
+    match (error, roots) {
         (None, []) => Ok(()),
-        (Some(error), candidates) if candidates.iter().any(|root| is_root(error, root)) => Ok(()),
-        (error, candidates) => Err(format!(
-            "block {block} refused with the error {error:?}, where the model gives {candidates:?}"
+        (Some(error), roots) if roots.iter().any(|root| is_root(error, root)) => Ok(()),
+        (error, roots) => Err(format!(
+            "block {block} refused with the error {error:?}, where the model's roots are {roots:?}"
         )),
+    }
+}
+
+/// Whether the world was told each root of each refused block, once
+/// (`Runs::fault`; `engine.md` section 10, "What reports on its own").
+fn every_root_reported(case: &Case, reported: Vec<Error>) -> Result<(), String> {
+    let Explanation::Blocks(blocks) = &case.model.explanation else {
+        return Ok(());
+    };
+    let mut unmatched = reported.clone();
+    let mut missing = Vec::new();
+    for root in blocks.iter().flat_map(|(_, explained)| &explained.roots) {
+        match unmatched.iter().position(|error| is_root(error, root)) {
+            Some(at) => {
+                unmatched.remove(at);
+            }
+            None => missing.push(root),
+        }
+    }
+    if missing.is_empty() && unmatched.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the roots {missing:?} were not reported, and {unmatched:?} were reported of none"
+        ))
     }
 }
 
