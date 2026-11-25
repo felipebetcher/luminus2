@@ -1390,12 +1390,17 @@ Fixpoint keeping (st : list frame) (w : kept_write) : option (list frame) :=
   | EquationOf a b about kept :: rest => Some (EquationOf a b about (kept ++ [w]) :: rest)
   | _ => None
   end.
-Fixpoint in_equation (st : list frame) : bool :=
+(* The two members of the equation whose run the frames are, under the
+   frames of the questions the run asks. Every reader of an equation's run
+   finds it so. *)
+Fixpoint equation_run (st : list frame) : option (value * value) :=
   match st with
-  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest => in_equation rest
-  | EquationOf _ _ _ _ :: _ => true
-  | _ => false
+  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest => equation_run rest
+  | EquationOf a b _ _ :: _ => Some (a, b)
+  | _ => None
   end.
+Definition in_equation (st : list frame) : bool :=
+  match equation_run st with Some _ => true | None => false end.
 (* How many writes the run has kept, and the frames with only the first
    [n] of them: what a round started again throws away. *)
 Fixpoint kept_length (st : list frame) : nat :=
@@ -2170,9 +2175,9 @@ Definition fault_now (s : state) : option fault :=
          more *)
       let settling g x := let members := class_of s g (of_hole L x) in
                           existsb (fun t => negb (failed_at s (group_of t)) &&
-                                            match stack t with
-                                            | EquationOf a b _ _ :: _ => existsb (value_eqb a) members || existsb (value_eqb b) members
-                                            | _ => false end) (tasks s) in
+                                            match equation_run (stack t) with
+                                            | Some (a, b) => existsb (value_eqb a) members || existsb (value_eqb b) members
+                                            | None => false end) (tasks s) in
       match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))
                               || (hole_eqb (snd a) (snd b) && earlier (fst a) (fst b)))
                   (filter (fun e => Nat.ltb 1 (length (heads_of s (fst e) (snd e))) && negb (settling (fst e) (snd e))) readers) with

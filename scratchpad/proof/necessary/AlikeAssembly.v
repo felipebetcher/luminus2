@@ -15,10 +15,7 @@
    and the barrier's step, are stated here and not proved. Each rests on
    the search's check of pairs of reached states (`PAIRS=1 sh
    search/holes.sh`, a tally for each; NECESSARY.md, "What the set rests
-   on", gives the counts). A group's own step breaks there on E2
-   (fixpoint/findings/alike_steps_alike-kept-marks.md): an attempt keeps
-   in one state, and in the other it must first run an equation of its
-   own, which writes what the first state lacks. A proof of either case
+   on", gives the counts). A proof of either case
    needs what every case of a task needs besides its own share
    (AlikeTaskSteps.v): that the end of a step keeps alike states alike,
    and that a read through the layers of a chain answers alike; and, for

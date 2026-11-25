@@ -85,7 +85,7 @@ Ltac keeps := unfold made_in, posting, edit_group;
   first [reflexivity | match goal with |- context [find_group ?a ?b] => destruct (find_group a b) end; reflexivity].
 
 Lemma plain_joined t : in_equation (stack t) = false -> joined_by t = None.
-Proof. unfold joined_by. destruct (stack t) as [|[] ?]; intros J; try discriminate; reflexivity. Qed.
+Proof. unfold joined_by, in_equation. destruct (equation_run (stack t)); [discriminate|reflexivity]. Qed.
 
 Lemma plain_keeping st w : in_equation st = false -> keeping st w = None.
 Proof. induction st as [|[] st IH]; intros J; try discriminate; try reflexivity; cbn in J |- *; now rewrite IH. Qed.
