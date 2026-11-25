@@ -11,7 +11,7 @@ use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::properties::Fit;
 use crate::features::{evaluated, weak_head};
 use crate::questions::{Check, Infer};
-use crate::values::{Node, WeakHead};
+use crate::values::{FunctionKind, Node, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
 
 /// A form no feature answers yet.
@@ -102,11 +102,32 @@ pub fn same_solutions<'w, 'b>(
 ) -> Result<(), Refusal> {
     use crate::holes::SolutionNode;
     let apart = || world.block_fault(None, Wrong::Malformed);
-    match (world.solution(first), world.solution(second)) {
-        (SolutionNode::Kind(one), SolutionNode::Kind(other)) => {
-            return if one == other { Ok(()) } else { Err(apart()) };
+    // Two kinds are one as conversion takes two kinds where the facts of
+    // the block are told: a site is the block's to find, at its end.
+    let kind_of = |solved| match world.solution(solved) {
+        SolutionNode::Kind(kind) => Some(FunctionKind::Is(kind)),
+        SolutionNode::KindAt(site) => Some(FunctionKind::Site(site)),
+        _ => None,
+    };
+    match (kind_of(first), kind_of(second)) {
+        (Some(one), Some(other)) => {
+            let Some(need) = crate::convert::kinds_one(one, other) else {
+                return Err(apart());
+            };
+            let Some(need) = need else { return Ok(()) };
+            let ((FunctionKind::Site(site), _) | (_, FunctionKind::Site(site))) = (one, other)
+            else {
+                unreachable!("two kinds need nothing");
+            };
+            let (made, _) = world
+                .kind_sites
+                .get(&site)
+                .expect("a kind site is kept where it is made");
+            let member = world.scope_member(world.kind_sites_made.get(made).scope);
+            let needs = luminus_rules::Array::new().with(need, &world.kept);
+            return crate::features::conversion::needed(member, needs, world).await;
         }
-        (SolutionNode::Kind(_), _) | (_, SolutionNode::Kind(_)) => return Err(apart()),
+        (Some(_), _) | (_, Some(_)) => return Err(apart()),
         _ => {}
     }
     // Two heads of one key over as many parts: the engine meets the
@@ -114,7 +135,7 @@ pub fn same_solutions<'w, 'b>(
     // level sites. A head is written with each part the lowest sort, and
     // where two heads differ beside one key they reach no variable, so
     // they read alike at the scope of either solution.
-    let heads = {
+    let (heads, binders_apart) = {
         let (mut one_parts, mut other_parts) = (Vec::new(), Vec::new());
         match (
             world.solution_shape(first, &mut one_parts),
@@ -125,11 +146,17 @@ pub fn same_solutions<'w, 'b>(
                     && world.head_key(one) == world.head_key(other)
                     && one_parts.len() == other_parts.len() =>
             {
-                world.head_term(one).zip(world.head_term(other))
+                (world.head_term(one).zip(world.head_term(other)), false)
             }
-            _ => None,
+            (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other)) => {
+                (None, world.binders_apart(one, other))
+            }
+            _ => (None, false),
         }
     };
+    if binders_apart {
+        return Err(apart());
+    }
     let written = |solved| match world.solution(solved) {
         SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => Some(scope),
         _ => None,

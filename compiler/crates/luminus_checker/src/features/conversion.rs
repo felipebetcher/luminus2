@@ -124,7 +124,11 @@ impl World<'_> {
 /// Tells what `needs` needs of the levels, named by `member`, and posts a
 /// `Unify` for each pair met at a hole.
 #[waits]
-fn needed<'w, 'b>(member: Member, needs: Array<Need>, world: &'w World<'b>) -> Result<(), Refusal> {
+pub(crate) fn needed<'w, 'b>(
+    member: Member,
+    needs: Array<Need>,
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     tell(world.told_of(member, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {
         if let Need::Unify(pair, comparison, levels) = needs.read(&world.kept)[index] {
