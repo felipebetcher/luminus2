@@ -1,0 +1,5 @@
+; the same, the reader of ?a: its head, List
+;~ ANSWER 7
+(rule 10 _ (giving (a u) (20 21) (head a h (ret h))))
+(rule 20 (a u) (tell a (List u) (ret 0)))
+(rule 21 (a) (tell a (List Nat) (ret 0)))

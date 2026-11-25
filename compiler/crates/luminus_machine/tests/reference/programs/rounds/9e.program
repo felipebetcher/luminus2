@@ -1,0 +1,5 @@
+; the same, and ?u = Nat beside the round: refused
+;~ REFUSED
+(rule 10 _ (giving (u y) (21) (asks 25 (list u y) v (ret v))))
+(rule 21 (u) (tell u Nat (ret 0)))
+(rule 25 args (ruled 25 args r (if (= r 0) (let (u) args (holes 1004 (list) (x) (tell x u (tell x Bool (ret 4))))) (holes 1004 (list) (x) (tell x Nat (ret r)))) s (give s)))

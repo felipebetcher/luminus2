@@ -1,0 +1,5 @@
+; the same with List(Nat) and List(Bool): the conflict is below the head, the fault the same
+;~ FAULT
+(rule 10 _ (giving (a) (20 21) (hole 100 (list a) e (head e h (ret h)))))
+(rule 20 (a) (attempt (hole 100 (list a) e (tell e (List Nat) (ret 0))) _ (ret 0) _ (ret 1)))
+(rule 21 (a) (attempt (hole 100 (list a) e (tell e (List Bool) (ret 0))) _ (ret 0) _ (ret 1)))

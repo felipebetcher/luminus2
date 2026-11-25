@@ -1,0 +1,5 @@
+; a clash, ?a = List(?U) and ?a = Nat: refused
+;~ REFUSED
+(rule 10 _ (giving (a u) (20 21) (head u h (ret h))))
+(rule 20 (a u) (tell a (List u) (ret 0)))
+(rule 21 (a) (tell a Nat (ret 0)))

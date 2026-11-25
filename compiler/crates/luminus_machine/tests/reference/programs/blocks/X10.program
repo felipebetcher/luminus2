@@ -1,0 +1,4 @@
+; both blocks make a hole by one description, tell it next(3), and read its head; block 1 also tells it 4: next(3), and block 1 4
+;~ ANSWER (next 3)
+(rule 10 _ (try (hole 100 (list) y (tell y (next 3) (head y h (ret h))))))
+(rule 11 _ (try (hole 100 (list) y (tell y (next 3) (tell y 4 (head y h (ret h)))))))

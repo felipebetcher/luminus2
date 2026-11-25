@@ -1,0 +1,4 @@
+; the same in the block's group
+;~ ANSWER 3
+(rule 10 _ (giving (a) (50) (head a h (ret h))))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))

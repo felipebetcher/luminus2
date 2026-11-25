@@ -1,0 +1,4 @@
+; a first run tells ?x = ?u and ?x = Bool of its own ?x, the second ?x = Nat: refused as stuck
+;~ REFUSED
+(rule 10 _ (giving (u y) () (asks 25 (list u y) v (ret v))))
+(rule 25 args (ruled 25 args r (if (= r 0) (let (u) args (holes 1004 (list) (x) (tell x u (tell x Bool (ret 4))))) (holes 1004 (list) (x) (tell x Nat (ret r)))) s (give s)))

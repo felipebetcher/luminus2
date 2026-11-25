@@ -6,14 +6,14 @@ open Holes
 
 let () =
   let prefix = if Array.length Sys.argv > 1 then Sys.argv.(1) else "" in
-  let chosen = List.filter (fun (n, _, _) -> String.length n >= String.length prefix && String.sub n 0 (String.length prefix) = prefix) programs in
+  let chosen = List.filter (fun (_, (n, _, _)) -> String.length n >= String.length prefix && String.sub n 0 (String.length prefix) = prefix) programs in
   List.iter check chosen;
   let draws = try int_of_string (Sys.getenv "DRAWS") with Not_found -> if prefix = "" then 200 else 0 in
   let st = Random.State.make [| (try int_of_string (Sys.getenv "SEED") with Not_found -> 7) |] in
   let saved = !cap in
   cap := min !cap 20_000;
   checking := false;
-  for _ = 1 to draws do check (random_program st) done;
+  for i = 1 to draws do check (random_program st i) done;
   cap := saved;
   Printf.printf "%d programs, %d drawn: %d failures, %d cut short, %d states ill formed; %d states, %d pairs checked for local confluence\n"
     (List.length chosen) draws !failures !cut_short !ill_formed !total_states !total_pairs;

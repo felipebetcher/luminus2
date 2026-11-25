@@ -1,0 +1,7 @@
+; a round tells ?y = Bool, its frame ?y = ?w and ?w = Nat; a round inside reads the part of its own ?x = List(?w): refused
+;~ REFUSED
+(rule 10 _ (giving (y w) (20 21) (asks 25 (list y w) v (ret v))))
+(rule 20 (y w) (tell y w (ret 0)))
+(rule 21 (_ w) (tell w Nat (ret 0)))
+(rule 25 args (ruled 25 args r (if (= r 0) (let (y) args (tell y Bool (ruled 26 args v (ret v) _ (ret 0)))) (ret r)) s (give s)))
+(rule 26 args (ruled 26 args r (if (= r 0) (let (_ w) args (holes 1005 (list) (x) (tell x (List w) (parts x ps (head (nth ps 0) h (if (= h Bool) (ret 1) (holes 9999 (list) (z) (head z _ (ret 0))))))))) (ret r)) s (give s)))

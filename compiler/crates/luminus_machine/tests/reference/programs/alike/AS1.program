@@ -1,0 +1,6 @@
+; F1 beside an equation through a hole it makes: the steps of TellFact taken from states alike
+;~ ANSWER 2
+(rule 10 _ (try (giving () (29 20 21) (fact-at-least 0 2 (ret 2)))))
+(rule 20 _ (fact-tell 0 1 (ret 0)))
+(rule 21 _ (fact-tell 0 2 (ret 0)))
+(rule 29 _ (holes 800 (list) (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0)))))

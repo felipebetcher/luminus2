@@ -4,6 +4,11 @@
 # own, and runs it: ./holes.sh [PREFIX].
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
+REFERENCE="${REFERENCE:-$(cd "$here/../../../compiler/crates/luminus_machine/tests/reference" && pwd)}"
+export REFERENCE
+# A whole run that writes the model writes all of it: no file is left of
+# a program that is gone.
+if [ "$MODEL" = 1 ] && [ $# -eq 0 ]; then rm -rf "$REFERENCE/model"; fi
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 mkdir "$build/fixpoint"

@@ -1,0 +1,7 @@
+; actions at two places tell ?a = Nat; a third reads ?a's head and tells ?b it; one at a fourth tells ?b = Bool: refused
+;~ REFUSED
+(rule 10 _ (try (giving (a b) (60 61 62 63) (head b h (ret h)))))
+(rule 60 (a) (tell a Nat (ret 0)))
+(rule 61 (a) (tell a Nat (ret 0)))
+(rule 62 (a b) (head a h (tell b h (ret 0))))
+(rule 63 (_ b) (tell b Bool (ret 0)))

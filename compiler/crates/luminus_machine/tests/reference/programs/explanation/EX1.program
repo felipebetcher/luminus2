@@ -1,0 +1,5 @@
+; facts 5 and 6, told once, are told 1; an action at 60 reads 6 at least 1 and tells 5 = 2, one at 61 reads 5 at least 1 and tells 6 = 2: refused
+;~ REFUSED
+(rule 10 _ (try (fact-tell 5 1 (fact-tell 6 1 (giving () (60 61) (ret 0))))))
+(rule 60 _ (fact-at-least 6 1 (fact-tell 5 2 (ret 0))))
+(rule 61 _ (fact-at-least 5 1 (fact-tell 6 2 (ret 0))))

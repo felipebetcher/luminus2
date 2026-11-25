@@ -1,0 +1,8 @@
+; two rules post one action, whose run posts a default ?a = Nat; a default ?a = Bool at a later place: Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a) (22 51 23) (head a h (ret h))))
+(rule 22 args (check 60 args (ret 0)))
+(rule 23 args (check 60 args (ret 0)))
+(rule 60 args (check 50 args (ret 0)))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))
+(rule 51 (a) (attempt (tell a Bool (ret 0)) _ (ret 0) _ (ret 0)))

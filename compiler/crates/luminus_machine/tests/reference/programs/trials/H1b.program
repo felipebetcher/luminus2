@@ -1,0 +1,7 @@
+; the same, each candidate kept once its body answered: p keeps h1, q finds nothing, refused
+;~ REFUSED
+(rule 10 _ (giving (a) (50 51) (head a h (ret h))))
+(rule 50 (a)
+  (attempt (tell a 1 (ret 0)) _ (ret 0)
+    _ (attempt (tell a 2 (ret 0)) _ (ret 0) _ (refuse 1))))
+(rule 51 (a) (attempt (tell a 2 (ret 0)) _ (ret 0) _ (refuse 1)))

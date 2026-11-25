@@ -1,0 +1,5 @@
+; ?a told next(3) and next(next(2)), its head read: answered at the barrier with the least by structure
+;~ ANSWER (next (next 2))
+(rule 10 _ (giving (a) (20 21) (head a h (ret h))))
+(rule 20 (a) (tell a (next 3) (ret 0)))
+(rule 21 (a) (tell a (next (next 2)) (ret 0)))

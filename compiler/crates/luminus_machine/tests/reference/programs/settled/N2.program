@@ -1,0 +1,5 @@
+; a reader of ?a settled tells ?b what it read; a decider of ?b reads it at the second freeze: Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a b) (20 24) (settled b v (ret v) (ret 2))))
+(rule 20 (a) (tell a Nat (ret 0)))
+(rule 24 (a b) (settled a v (tell b v (ret 0)) (refuse 0)))

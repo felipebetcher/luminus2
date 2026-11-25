@@ -1,0 +1,3 @@
+; ?h, which nothing tells, beside a block that never reads it: the block answers
+;~ ANSWER 1
+(rule 10 _ (giving (a) () (ret 1)))

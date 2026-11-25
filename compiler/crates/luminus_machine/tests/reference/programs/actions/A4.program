@@ -1,0 +1,7 @@
+; the frame's action waits on ?b; an attempt binds ?b and posts it again, then the frame binds ?b
+;~ ANSWER 7
+(rule 10 _ (giving (a b) (61)
+  (attempt (tell b Nat (tell a (List Bool) (check 61 (list a b) (ret 0))))
+    _ (tell b Nat (head a h (ret h)))
+    _ (tell b Nat (head a h (ret h))))))
+(rule 61 (a b) (head b h (tell a (List h) (ret 0))))

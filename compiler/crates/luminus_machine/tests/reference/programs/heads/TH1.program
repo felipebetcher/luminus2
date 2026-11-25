@@ -1,0 +1,5 @@
+; ?a told the atoms 20 and 21, one number, two heads, read by head: the fault TwoHeads
+;~ FAULT
+(rule 10 _ (giving (a) (20 21) (head a h (ret h))))
+(rule 20 (a) (tell a 20 (ret 0)))
+(rule 21 (a) (tell a 21 (ret 0)))

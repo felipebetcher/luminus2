@@ -1,0 +1,5 @@
+; ?a told settled(?b) and settled(?c): the equation reads ?b settled, which nothing tells; a barrier says "not proved" to no equation's run, which waits there: refused as stuck
+;~ REFUSED
+(rule 10 _ (giving (a b c) (20 21) (ret 0)))
+(rule 20 (a b) (tell a (settled b) (ret 0)))
+(rule 21 (a _ c) (tell a (settled c) (ret 0)))

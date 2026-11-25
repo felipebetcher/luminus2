@@ -1,0 +1,6 @@
+; a search of two candidates: ?a = Bool is refused by a check of the frame, ?a = Nat is kept
+;~ ANSWER 5
+(rule 10 _ (giving (a) (24 30) (ret 5)))
+(rule 24 (a) (head a h (if (= h Nat) (ret 0) (refuse 3))))
+(rule 30 (a) (attempt (tell a Bool (ret 0)) _ (ret 0)
+               _ (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0))))

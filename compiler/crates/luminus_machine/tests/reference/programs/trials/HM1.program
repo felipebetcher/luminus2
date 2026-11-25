@@ -1,0 +1,10 @@
+; an attempt holds List(List(?r)) in a class whose values in its frame are wrap(List(List(Nat))), named twice on the frame's line; List(List(?s)) told into the class in the frame meets ?r's head inside in every order; the frame tells ?s, which the block never entails: refused as stuck, 99
+;~ ANSWER 99
+(rule 10 _ (giving (a p b s) (60)
+  (attempt (check 61 (list a p b s)
+             (attempt (holes 600 (list) (r)
+                        (tell a (wrap (List (List Nat))) (tell a (List (List r)) (ret 0))))
+                      v (ret v) _ (ret 99)))
+           v (ret v) _ (ret 99))))
+(rule 60 (_ p b s) (tell p (wrap (List (List Nat))) (tell b (List (List s)) (ret 0))))
+(rule 61 (a p b) (tell p (wrap (List (List Nat))) (tell a p (tell a b (ret 0)))))

@@ -1,0 +1,7 @@
+; ?a told List(next(3)), ?b List(4) and List(?c), then ?a = ?b: ?c settled at 4
+;~ ANSWER 1
+(rule 10 _ (giving (a b c) (20 21 22 23) (settled c r (if (= r 4) (ret 1) (ret 2)) (refuse 0))))
+(rule 20 (a) (tell a (List (next 3)) (ret 0)))
+(rule 21 (_ b) (tell b (List 4) (ret 0)))
+(rule 22 (_ b c) (tell b (List c) (ret 0)))
+(rule 23 (a b) (tell a b (ret 0)))

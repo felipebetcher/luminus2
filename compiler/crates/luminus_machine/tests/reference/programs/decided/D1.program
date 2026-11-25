@@ -1,0 +1,4 @@
+; a decided hole bound to Nat by its rule, read by another rule
+;~ ANSWER 3
+(rule 10 _ (giving (a) (20) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d Nat (ret 0))))

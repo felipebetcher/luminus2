@@ -1,0 +1,5 @@
+; a default's trial waits on ?b; inside it a second's trial wakes an attempt's body by ?a = Nat, then clashes: refused as stuck
+;~ ANSWER 99
+(rule 10 _ (giving (a b) (50 51) (attempt (head a h (ret h)) v (ret v) _ (ret 99))))
+(rule 50 (_ b) (attempt (head b _ (ret 0)) _ (ret 0) _ (ret 0)))
+(rule 51 (a) (attempt (tell a Nat (tell a Bool (ret 0))) _ (ret 0) _ (ret 0)))

@@ -1,0 +1,5 @@
+; the same inside an attempt: the attempt fails, 99
+;~ ANSWER 99
+(rule 10 _ (giving (a) () (attempt (checks (20 21) (list a) (make-decided (list a) d (head (decided d) h (ret h)))) v (ret v) _ (ret 99))))
+(rule 20 (a) (make-decided (list a) d (decide d (List Nat) (ret 0))))
+(rule 21 (a) (make-decided (list a) d (decide d (List Bool) (ret 0))))

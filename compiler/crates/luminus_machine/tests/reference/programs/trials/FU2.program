@@ -1,0 +1,8 @@
+; a try makes ?a, ?x, ?h; a frame inside posts 60 and opens a frame that tells ?a = List(?x) and posts choice 50, whose trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?a = List(Nat) in the outer frame, which the trial's frame takes in, each layer by its nesting
+;~ ANSWER 2
+(rule 10 _ (try (giving (a x h) ()
+  (attempt (check 60 (list a x h)
+             (attempt (tell a (List x) (check 50 (list a x h) (ret 0))) v (ret v) _ (ret 1)))
+           v (ret v) _ (ret 2)))))
+(rule 50 (_ _ h) (head h k (ret k)))
+(rule 60 (a) (fact-whole 8 w (tell a (List Nat) (ret 0))))

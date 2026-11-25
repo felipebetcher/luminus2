@@ -1,0 +1,5 @@
+; in an attempt, ?y = ?z and ?z = Nat; around, ?z = List(?y): the attempt fails
+;~ ANSWER 99
+(rule 10 _ (giving (y z) (20)
+  (attempt (tell y z (tell z Nat (head y h (ret h)))) v (ret v) _ (ret 99))))
+(rule 20 (y z) (tell z (List y) (ret 0)))

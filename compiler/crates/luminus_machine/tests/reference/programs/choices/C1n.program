@@ -1,0 +1,5 @@
+; a default that tells with no attempt of its own: the engine's trial gives it up where it does not fit, Nat beside
+;~ ANSWER 3
+(rule 10 _ (giving (a) (20 50) (head a h (ret h))))
+(rule 20 (a) (tell a Nat (ret 0)))
+(rule 50 (a) (tell a Bool (ret 0)))

@@ -1,0 +1,5 @@
+; no Second: the least that agrees, ghost and erased
+;~ ANSWER 0
+(rule 10 _ (asks 40 (list) _ (asks 41 (list) v (ret v))))
+(rule 40 _ (asks 41 (list) k (if (= k 0) (ret 0) (ret 2))))
+(rule 41 _ (asks 40 (list) c (if (= c 0) (ret 0) (ret 1))))

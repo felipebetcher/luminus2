@@ -1,0 +1,12 @@
+; ?y = ?z and ?y = ?w side by side in a frame that made ?z, ?y = ?w outside; ?w = Nat outside
+;~ ANSWER 3
+(rule 10 _ (holes 1002 (list) (y w)
+  (tell y w
+    (check 23 (list y w)
+      (attempt (holes 1003 (list) (z)
+                 (checks (21 22) (list y w z)
+                   (attempt (head y h (ret h)) v (ret v) _ (ret 99))))
+        v (ret v) _ (ret 98))))))
+(rule 21 (y _ z) (tell y z (ret 0)))
+(rule 22 (y w) (tell y w (ret 0)))
+(rule 23 (_ w) (tell w Nat (ret 0)))

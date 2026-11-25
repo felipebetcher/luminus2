@@ -1,0 +1,4 @@
+; two descriptions of one value make two holes: ?e = Nat and ?f = Bool
+;~ ANSWER 4
+(rule 10 _ (giving (a) (20) (hole 101 (list a) f (head f h (ret h)))))
+(rule 20 (a) (hole 100 (list a) e (hole 101 (list a) f (tell e Nat (tell f Bool (ret 0))))))

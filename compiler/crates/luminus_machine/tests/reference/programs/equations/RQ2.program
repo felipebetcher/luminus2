@@ -1,0 +1,4 @@
+; ?x told rounding(11) and rounding(12): the equation asks question 41, whose rule tells fact 5, told once, what it assumes; the round goes again from 1, and what its first pass told goes with it: fact 5 is 1
+;~ ANSWER 1
+(rule 10 _ (try (hole 100 (list) x (tell x (rounding 11) (tell x (rounding 12) (fact-final 5 v (ret v)))))))
+(rule 41 _ (asks 41 (list) v (fact-tell 5 v (ret 1))))

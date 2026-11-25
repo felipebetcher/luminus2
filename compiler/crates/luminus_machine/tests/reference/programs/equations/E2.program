@@ -1,0 +1,5 @@
+; an equation through a hole it makes, in an attempt and again in its frame while the attempt lives
+;~ ANSWER 3
+(rule 10 _ (giving (a x) (24)
+  (attempt (tell a (thr x Nat) (tell a (thr Nat x) (ret 0))) _ (head x h (ret h)) _ (ret 99))))
+(rule 24 (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0))))

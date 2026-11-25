@@ -1,0 +1,5 @@
+; a decided hole bound to next(3) and to 4: two decisions in one group, refused
+;~ REFUSED
+(rule 10 _ (giving (a) (20 21) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d (next 3) (ret 0))))
+(rule 21 (a) (make-decided (list a) d (decide d 4 (ret 0))))

@@ -1,0 +1,5 @@
+; a round reads its own ?x through ?x = ?u, and ?u = Nat beside it: Nat
+;~ ANSWER 3
+(rule 10 _ (giving (u y) (21) (asks 25 (list u y) v (ret v))))
+(rule 21 (u) (tell u Nat (ret 0)))
+(rule 25 args (asks 25 args _ (let (u) args (holes 1004 (list) (x) (tell x u (head x h (ret h)))))))

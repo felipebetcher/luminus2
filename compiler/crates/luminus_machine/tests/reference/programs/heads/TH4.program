@@ -1,0 +1,6 @@
+; ?x told 20 and 21 and read by head; beside it an attempt tells ?z = 20 and ?z = 21, whose equation is left in the attempt where a conflict of Nat and Bool fails it: the fault TwoHeads in every order
+;~ FAULT
+(rule 10 _ (giving (x) (20 27) (attempt (holes 802 (list) (z0 z1) (checks (23) (list z0 z1) (tell z1 Nat (tell z1 Bool (ret 0))))) v (ret v) _ (ret 99))))
+(rule 20 (a) (tell a 20 (tell a 21 (ret 0))))
+(rule 27 (a) (head a _ (ret 0)))
+(rule 23 (z) (tell z 20 (tell z 21 (ret 0))))

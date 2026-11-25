@@ -1,0 +1,5 @@
+; two rules make the element of ?a: one tells ?a = List(?e), the other ?e = Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a) (20 21) (hole 100 (list a) e (head e h (ret h)))))
+(rule 20 (a) (hole 100 (list a) e (tell a (List e) (ret 0))))
+(rule 21 (a) (hole 100 (list a) e (tell e Nat (ret 0))))

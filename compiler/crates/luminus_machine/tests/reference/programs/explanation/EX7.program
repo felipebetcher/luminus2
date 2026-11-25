@@ -1,0 +1,4 @@
+; block 0 makes ?a and ?b and tells ?a = ?b, then tells it again in a frame that answers 1, and answers what the frame comes to: 1
+;~ ANSWER 1
+(rule 10 _ (giving (a b) ()
+  (tell a b (try (tell a b (ret 1))))))

@@ -1,0 +1,5 @@
+; ?h told List(next(3)) and List(4): one imitation, its part one with both numbers, settled at 4
+;~ ANSWER 1
+(rule 10 _ (giving (a) (20 21) (parts a ps (settled (nth ps 0) r (if (= r 4) (ret 1) (ret 2)) (refuse 0)))))
+(rule 20 (a) (tell a (List (next 3)) (ret 0)))
+(rule 21 (a) (tell a (List 4) (ret 0)))

@@ -1,0 +1,5 @@
+; block 0 tells its fact 5 = 1 and then 2, a conflict of its try, refused; block 1's try reads ?y settled, not proved, then tells its fact 15 = 1 and then 2: refused
+;~ REFUSED
+(rule 10 _ (try (fact-tell 5 1 (fact-tell 5 2 (ret 0)))))
+(rule 11 _ (try (hole 100 (list) y
+  (settled y _ (ret 1) (fact-tell 15 1 (fact-tell 15 2 (ret 2)))))))

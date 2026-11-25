@@ -1,0 +1,5 @@
+; Pair(next(3), ?b) and Pair(4, Nat): ?a settled at its imitation read through, Pair(4, Nat), and ?b is Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a b) (20 21) (settled a r (if (= r (Pair 4 Nat)) (head b h (ret h)) (ret 2)) (refuse 0))))
+(rule 20 (a b) (tell a (Pair (next 3) b) (ret 0)))
+(rule 21 (a) (tell a (Pair 4 Nat) (ret 0)))

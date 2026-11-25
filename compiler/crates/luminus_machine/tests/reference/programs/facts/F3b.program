@@ -1,0 +1,6 @@
+; fact 5 told 1, 2 and 3 by three rules: a conflict of the try, refused
+;~ REFUSED
+(rule 10 _ (try (giving () (20 21 22) (ret 0))))
+(rule 20 _ (fact-tell 5 1 (ret 0)))
+(rule 21 _ (fact-tell 5 2 (ret 0)))
+(rule 22 _ (fact-tell 5 3 (ret 0)))

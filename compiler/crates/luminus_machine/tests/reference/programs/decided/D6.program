@@ -1,0 +1,5 @@
+; two rules bind a decided hole to Nat alike: one binding
+;~ ANSWER 3
+(rule 10 _ (giving (a) (20 21) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d Nat (ret 0))))
+(rule 21 (a) (make-decided (list a) d (decide d Nat (ret 0))))

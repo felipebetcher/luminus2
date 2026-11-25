@@ -1,0 +1,6 @@
+; a round tells ?x = ?u and ?x = Bool side by side, of its own ?x, reads ?x's head and is kept: ?u = Bool
+;~ ANSWER 4
+(rule 10 _ (giving (a) () (ruled 25 (list a) _ (head a h (ret h)) _ (head a h (ret h)))))
+(rule 25 args (ruled 25 args r (if (= r 0) (let (u) args (holes 1006 (list) (x) (checks (27 28) (list x u) (head x h (if (= h Bool) (ret 0) (holes 9999 (list) (z) (head z _ (ret 0)))))))) (ret r)) s (give s)))
+(rule 27 (x u) (tell x u (ret 0)))
+(rule 28 (x) (tell x Bool (ret 0)))

@@ -1,0 +1,4 @@
+; a round's first run tells ?y = Bool of a hole made outside, its second ?y = Nat: refused as stuck
+;~ REFUSED
+(rule 10 _ (giving (a b) () (ruled 25 (list a b) _ (head b h (ret h)) _ (head b h (ret h)))))
+(rule 25 args (ruled 25 args r (if (= r 0) (let (_ y) args (tell y Bool (ret 4))) (let (_ y) args (tell y Nat (ret r)))) s (give s)))

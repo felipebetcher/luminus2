@@ -1,0 +1,4 @@
+; two attempts nested, the inner reading ?a of the outer, which a default of the outer decides: Nat
+;~ ANSWER 3
+(rule 10 _ (attempt (giving (a) (50) (attempt (head a h (ret h)) v (ret v) _ (ret 99))) v (ret v) _ (ret 99)))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))

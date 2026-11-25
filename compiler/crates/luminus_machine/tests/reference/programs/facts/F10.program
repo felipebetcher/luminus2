@@ -1,0 +1,5 @@
+; a rule waits on fact 0 at least 2, then tells fact 1 = 9; another tells fact 0 = 2; the block reads fact 1 final: 9
+;~ ANSWER 9
+(rule 10 _ (try (giving () (20 21) (fact-final 1 v (ret v)))))
+(rule 20 _ (fact-at-least 0 2 (fact-tell 1 9 (ret 0))))
+(rule 21 _ (fact-tell 0 2 (ret 0)))

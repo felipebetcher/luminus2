@@ -1,0 +1,4 @@
+; block 0's try reads ?y settled, not proved; block 1 tells its fact 10 = 3 and leaves beside it: 2
+;~ ANSWER 2
+(rule 10 _ (try (hole 100 (list) y (settled y _ (ret 1) (ret 2)))))
+(rule 11 _ (try (fact-tell 10 3 (ret 0))))

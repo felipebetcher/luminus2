@@ -1,0 +1,7 @@
+; ?x told asking(1) and asking(3): the equation asks question 72, tells fact 5 = 3 and posts action 60, which tells fact 7, and accepts: 3
+;~ ANSWER 3
+(rule 10 _ (try (hole 100 (list) x
+  (tell x (asking 1) (tell x (asking 3)
+    (fact-final 5 v (fact-final 7 _ (ret v))))))))
+(rule 72 _ (ret 0))
+(rule 60 _ (fact-tell 7 1 (ret 0)))

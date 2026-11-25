@@ -1,0 +1,4 @@
+; the same, nothing told outside: the attempt is refused as stuck
+;~ ANSWER 99
+(rule 10 _ (giving (a) ()
+  (attempt (holes 1001 (list) (l) (tell l (List a) (tell l (List Nat) (head a h (ret h))))) v (ret v) _ (ret 99))))

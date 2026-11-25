@@ -1,0 +1,6 @@
+; ?h told List(next(3)) and List(4); a step reads ?h's part and tells ?d it: ?d settled at 4, the class's head
+;~ ANSWER 1
+(rule 10 _ (giving (a b) (20 21 22) (settled b r (if (= r 4) (ret 1) (ret 2)) (refuse 0))))
+(rule 20 (a) (tell a (List (next 3)) (ret 0)))
+(rule 21 (a) (tell a (List 4) (ret 0)))
+(rule 22 (a b) (parts a ps (tell b (nth ps 0) (ret 0))))

@@ -1,0 +1,5 @@
+; D1 beside an equation through a hole it makes: the steps of MakeDecided and Decide taken from states alike
+;~ ANSWER 3
+(rule 10 _ (giving (a) (29 20) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d Nat (ret 0))))
+(rule 29 _ (holes 800 (list) (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0)))))

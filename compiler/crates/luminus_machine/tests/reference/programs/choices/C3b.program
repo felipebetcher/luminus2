@@ -1,0 +1,4 @@
+; the default posted inside that attempt: it binds ?a there, which the store around never entails: refused as stuck
+;~ ANSWER 99
+(rule 10 _ (giving (a) () (attempt (check 50 (list a) (head a h (ret h))) v (ret v) _ (ret 99))))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))

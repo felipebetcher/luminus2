@@ -1,0 +1,5 @@
+; the same, read by no rule: no fault, the block answers
+;~ ANSWER 1
+(rule 10 _ (giving (a) (20 21) (ret 1)))
+(rule 20 (a) (tell a 20 (ret 0)))
+(rule 21 (a) (tell a 21 (ret 0)))

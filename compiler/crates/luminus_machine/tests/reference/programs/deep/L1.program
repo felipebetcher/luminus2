@@ -1,0 +1,4 @@
+; a value 300 deep told beside two holes told one, in either order: the tell steps, by the value's own depth
+;~ ANSWER 7
+(rule 10 _ (giving (a b c) (20) (tell a (nest 300 7 Nat) (head a h (ret h)))))
+(rule 20 (_ b c) (tell b c (ret 0)))

@@ -1,0 +1,4 @@
+; block 0 reads block 1's fact 10 final; block 1 leaves it at 3: stuck, refused
+;~ REFUSED
+(rule 10 _ (try (fact-final 10 v (ret v))))
+(rule 11 _ (try (fact-tell 10 3 (ret 0))))

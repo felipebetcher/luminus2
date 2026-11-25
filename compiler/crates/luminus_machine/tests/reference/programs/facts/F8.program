@@ -1,0 +1,5 @@
+; a choice's trial adds 4 to fact 8 before the freeze: 4
+;~ ANSWER 4
+(rule 10 _ (try (giving () (20 50) (fact-whole 8 v (ret v)))))
+(rule 20 _ (fact-tell 8 1 (ret 0)))
+(rule 50 _ (attempt (fact-tell 8 4 (ret 0)) _ (ret 0) _ (ret 0)))

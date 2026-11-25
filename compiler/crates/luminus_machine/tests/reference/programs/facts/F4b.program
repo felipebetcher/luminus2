@@ -1,0 +1,5 @@
+; the same, the rule tells 1: the attempt is stuck and refused, 8
+;~ ANSWER 8
+(rule 10 _ (try (giving () (20)
+  (attempt (fact-tell 0 2 (ret 7)) v (ret v) _ (ret 8)))))
+(rule 20 _ (fact-tell 0 1 (ret 0)))

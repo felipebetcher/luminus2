@@ -1,0 +1,6 @@
+; block 0 makes ?h and posts choice 51; a frame posts choice 50, whose trial waits on ?h's head; the block then opens 51 around the frame, which moves under it whole: 0
+;~ ANSWER 0
+(rule 10 _ (giving (h) (51) (attempt (check 50 (list h) (ret 0)) v (ret v) _ (ret 1))))
+(rule 50 args (check 60 args (ret 0)))
+(rule 51 _ (ret 0))
+(rule 60 (a) (head a h (ret h)))

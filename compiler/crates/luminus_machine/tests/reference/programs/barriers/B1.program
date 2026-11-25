@@ -1,0 +1,5 @@
+; three blocks, each try reads ?y settled, not proved: 2
+;~ ANSWER 2
+(rule 10 _ (try (hole 100 (list) y (settled y _ (ret 1) (ret 2)))))
+(rule 11 _ (try (hole 100 (list) y (settled y _ (ret 1) (ret 2)))))
+(rule 12 _ (try (hole 100 (list) y (settled y _ (ret 1) (ret 2)))))

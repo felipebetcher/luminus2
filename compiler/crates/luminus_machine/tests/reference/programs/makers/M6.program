@@ -1,0 +1,5 @@
+; two attempts beside each other make the hole and tell it Nat and Bool: the fault OneHoleTwoUnknowns in every order
+;~ FAULT
+(rule 10 _ (giving (a) (20 21) (hole 100 (list a) e (head e h (ret h)))))
+(rule 20 (a) (attempt (hole 100 (list a) e (tell e Nat (ret 0))) _ (ret 0) _ (ret 1)))
+(rule 21 (a) (attempt (hole 100 (list a) e (tell e Bool (ret 0))) _ (ret 0) _ (ret 1)))

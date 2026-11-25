@@ -1,0 +1,4 @@
+; ?x told checked(1) and checked(2), whose equation requires question 71: a verb its law does not read, where the equation waits for ever: refused as stuck
+;~ REFUSED
+(rule 10 _ (hole 100 (list) x (tell x (checked 1) (tell x (checked 2) (ret 0)))))
+(rule 71 _ (ret 0))

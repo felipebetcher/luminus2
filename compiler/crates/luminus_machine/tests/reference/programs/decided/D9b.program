@@ -1,0 +1,4 @@
+; the same, the frame deciding once a barrier answers a settled read of an open hole
+;~ ANSWER 99
+(rule 10 _ (giving (a b) (20) (make-decided (list a) d (attempt (decide d Bool (ret 0)) _ (head (decided d) h (ret h)) _ (ret 99)))))
+(rule 20 (a b) (settled b _ (ret 0) (make-decided (list a) d (decide d Nat (ret 0)))))

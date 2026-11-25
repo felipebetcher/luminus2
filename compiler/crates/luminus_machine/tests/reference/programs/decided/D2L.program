@@ -1,0 +1,5 @@
+; the same, to List(Nat) and List(Bool): refused
+;~ REFUSED
+(rule 10 _ (giving (a) (20 21) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d (List Nat) (ret 0))))
+(rule 21 (a) (make-decided (list a) d (decide d (List Bool) (ret 0))))

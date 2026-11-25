@@ -1,0 +1,3 @@
+; the frame tells the decided hole Bool; an attempt decides it Bool and is kept; the frame then decides Nat: refused
+;~ REFUSED
+(rule 10 _ (giving (a) () (make-decided (list a) d (tell (decided d) Bool (attempt (decide d Bool (ret 0)) _ (decide d Nat (head (decided d) h (ret h))) _ (ret 99))))))

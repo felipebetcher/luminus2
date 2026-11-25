@@ -1,0 +1,8 @@
+; ?w = ?z told in a frame that made ?z, read in a frame inside it; ?w = Nat outside
+;~ ANSWER 3
+(rule 10 _ (holes 1002 (list) (w)
+  (check 23 (list w)
+    (attempt (holes 1003 (list) (z)
+               (tell w z (attempt (head w h (ret h)) v (ret v) _ (ret 99))))
+      v (ret v) _ (ret 98)))))
+(rule 23 (w) (tell w Nat (ret 0)))

@@ -1,0 +1,7 @@
+; block 0's try holds a check waiting on ?a, which nothing tells, beside a frame whose trial reads ?z settled, not proved: refused as stuck; block 1 tells its fact 10 = 3, attempts, and leaves beside it
+;~ REFUSED
+(rule 10 _ (try (giving (a) (24)
+  (attempt (check 30 (list a) (ret 5)) v (ret v) _ (ret 99)))))
+(rule 11 _ (try (fact-tell 10 3 (attempt (ret 0) v (ret v) _ (ret 99)))))
+(rule 24 (a) (head a _ (ret 0)))
+(rule 30 _ (hole 100 (list) z (settled z _ (ret 1) (ret 2))))

@@ -1,0 +1,4 @@
+; an attempt inside the block reads ?a, made outside it, which a default of the block decides: Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a) (50) (attempt (head a h (ret h)) v (ret v) _ (ret 99))))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))

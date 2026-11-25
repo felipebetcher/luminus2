@@ -1,0 +1,3 @@
+; block 0's rule refuses with the value 0, its own refusal and not the engine's, and meets no conflict: refused by the rule
+;~ REFUSED
+(rule 10 _ (try (refuse 0)))

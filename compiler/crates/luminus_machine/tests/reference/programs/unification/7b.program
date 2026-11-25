@@ -1,0 +1,7 @@
+; the same, ?y = Nat: refused
+;~ REFUSED
+(rule 10 _ (giving (a r y) (20 21 22 23) (head r h (ret h))))
+(rule 20 (a r) (tell a (List r) (ret 0)))
+(rule 21 (_ r y) (head y h (if (= h Bool) (tell r Nat (ret 0)) (tell r Bool (ret 0)))))
+(rule 22 (a) (tell a (List Nat) (ret 0)))
+(rule 23 (_ _ y) (tell y Nat (ret 0)))

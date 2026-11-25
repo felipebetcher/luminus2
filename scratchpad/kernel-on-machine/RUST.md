@@ -16,10 +16,11 @@ at the peak. A count past what the step should cost is the finding
 The model runs. `../proof/search/holes.sh` extracts `Engine.v` to OCaml
 and runs every named program in every order. The Rust is checked
 against that extraction, program by program:
-- **the programs**: the named programs of `holes.ml` and the drawn
+- **the programs**: the named programs, one file each, and the drawn
   ones, written once as data (their rules and their expected ending)
-  and run by both. The Rust ports them as tests of `luminus_machine`,
-  each a program and what the engine must say of it (`tests/CLAUDE.md`);
+  and run by both (`luminus_machine/tests/reference/`). The Rust runs
+  them as tests of `luminus_machine`, each a program and what the
+  engine must say of it (`tests/CLAUDE.md`);
 - **what is compared**: for each program, every block's verdict, the
   fault, each fact Root holds and each hole a block settled, in every
   order the Rust's drawn orders take; explaining, the roots and the

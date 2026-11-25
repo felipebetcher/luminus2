@@ -1,0 +1,4 @@
+; the same, the default telling List(Nat): the frame's reader, moved into the trial, takes ?a apart there: List
+;~ ANSWER 7
+(rule 10 _ (giving (a) (50) (head a h (ret h))))
+(rule 50 (a) (attempt (tell a (List Nat) (ret 0)) _ (ret 0) _ (ret 0)))

@@ -1,0 +1,6 @@
+; two runs read ?h's head and tell ?h its imitation: nothing moves, List
+;~ ANSWER 7
+(rule 10 _ (giving (a) (20 21 22) (head a h (ret h))))
+(rule 20 (a) (parts a ps (tell a (List (nth ps 0)) (ret 0))))
+(rule 21 (a) (parts a ps (tell a (List (nth ps 0)) (ret 0))))
+(rule 22 (a) (tell a (List Nat) (ret 0)))

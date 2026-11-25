@@ -1,0 +1,5 @@
+; a trial tells ?a = List(Bool) of a hole made outside its frame, ?a = Nat beside the frame: the candidate fails, the frame is kept
+;~ ANSWER 5
+(rule 10 _ (giving (a) (20) (attempt (check 30 (list a) (ret 5)) v (ret v) _ (ret 99))))
+(rule 20 (a) (tell a Nat (ret 0)))
+(rule 30 (a) (attempt (tell a (List Bool) (ret 0)) _ (ret 0) _ (ret 0)))

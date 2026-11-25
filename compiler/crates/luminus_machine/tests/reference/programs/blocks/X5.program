@@ -1,0 +1,9 @@
+; block 1 tells its fact 15 = List(?x), then ?x = Nat; block 0 reads the fact, and the head of its part: Nat
+;~ ANSWER 3
+(rule 10 _ (try (fact-final 15 v
+  (case v _ ps
+    (if (= (length ps) 1)
+        (let (p) ps (if (hole? p) (head p h (ret h)) (ret p)))
+        (refuse 5))
+    (refuse 5)))))
+(rule 11 _ (try (hole 100 (list) x (fact-tell 15 (List x) (tell x Nat (ret 0))))))

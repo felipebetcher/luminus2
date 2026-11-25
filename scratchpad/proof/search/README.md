@@ -3,7 +3,9 @@
 ## Engine.v's programs (`holes.sh`)
 
 `./holes.sh [PREFIX]` extracts `../Engine.v` (`EngineExtract.v`), builds
-`holes.ml` against it and runs every named program of the holes, the
+`holes.ml` against it and runs every named program, each a file of
+`compiler/crates/luminus_machine/tests/reference/programs/` (its README
+says their language): the holes, the
 imitation, the barrier, trials, rounds, decided holes, facts, two and
 three blocks, M1 to M7, E1 and E2 in every order, then 200 random
 programs of three holes checked against an independent unifier (`DRAWS`,
