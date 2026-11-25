@@ -770,4 +770,5 @@ def main():
         sys.exit(f"\nthe tip differs between orders in {differing}: no work lands on it")
 
 
-main()
+if __name__ == "__main__":
+    main()
