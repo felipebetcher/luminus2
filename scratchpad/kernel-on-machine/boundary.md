@@ -35,6 +35,7 @@ is a change of this document and of `MIGRATION.md`.
 | `Machine::fault(&self) -> Option<Fault>` | the fault of the rules the run ended at | `fault_now` |
 | `Machine::facts(&self) -> Vec<(Owned, Erased)>` | each fact Root holds, with its value read as its `Holds` | `facts` of Root |
 | `Machine::counts(&self) -> Counts`, `steps_taken` | what the run did, counted; no step reads it | the search's counts |
+| `Machine::every_order(&mut self, cap) -> Reached` | every order from the run's state, each step enabled taken from a copy, alike states one: the states, meetings, equations, part holes and barriers the model counts; the run left as it was | the search |
 | `Ending` | `Done`, `Stopped` (the limit), `Faulted` | |
 | `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Unmeasured`, `Alike` | `fault` |
 | `Counts` | rules run, rounds, rounds again, answered at once, meetings, equation tasks, part holes made, barriers taken | `RUST.md`, what is counted |
@@ -167,11 +168,10 @@ The model says more, and the face lacks what reads it:
 - **Every order, for the counts.** The model's counts (states, meetings,
   equation tasks, part holes, barriers) are taken over every order at
   once, alike states merged (`RUST.md`, The reference). `Counts` counts
-  one run, so it is no match for them. The face needs a machine that can
-  be copied whole; every step enabled in a state, each a task's step, a
-  group's decision or the fault, taken one at a time on a copy; and a
-  fingerprint of a state by what `alike` reads, as
-  `../proof/search/holes.ml` (`fingerprint`) takes it.
+  one run, so it is no match for them. `Machine::every_order` takes them
+  as the search does: the state copied whole, every step enabled in it
+  taken on a copy, and a state's fingerprint by what `alike` reads
+  (`luminus_machine`, `orders.rs`).
 - **The value a hole is settled at.** The model gives, for each hole
   Root made and for each hole a block's group made when the block left,
   the value it is settled at, or none. The face reads no hole once the
