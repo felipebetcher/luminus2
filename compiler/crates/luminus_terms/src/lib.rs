@@ -3,6 +3,7 @@
 pub mod arithmetic;
 mod block;
 mod builder;
+mod compared;
 mod encode;
 mod form;
 mod growing;

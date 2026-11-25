@@ -794,7 +794,7 @@ fn new_node(tag: Tag, field: u32, payload: u32) -> Node {
 /// A place in the source a sort or a mention is written at, as its writer
 /// numbers it: a statement, and a node of it. It keys the site written
 /// there, and stays beside the terms.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
 pub struct SourcePlace {
     pub statement: u32,
     pub node: u32,
