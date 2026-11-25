@@ -65,7 +65,7 @@ Definition own_work (s : state) g : option block :=
    name that can step (`explaining_step`). *)
 Definition taken (s : state) (t : task) : Prop :=
   exists i r, nth_error (tasks s) i = Some t /\ step_task L s i t = Some r /\
-    forall j u r', nth_error (tasks s) j = Some u -> step_task L s j u = Some r' -> earlier (name u) (name t) = false.
+    forall j u r', nth_error (tasks s) j = Some u -> step_task L s j u = Some r' -> earlier L (name u) (name t) = false.
 (* [b]'s own work returns a refusal in [s], explaining: a task taken that
    returns one to an action, a required answer or an equation, or its
    question's run refused. *)

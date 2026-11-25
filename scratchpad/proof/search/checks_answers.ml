@@ -161,7 +161,7 @@ let () = add_state_check (fun s next ->
 let explaining_task s =
   List.fold_left (fun acc (i, t) ->
       if step_task language s i t = None then acc else
-        match acc with Some (_, u) when not (earlier t.name u.name) -> acc | _ -> Some (i, t))
+        match acc with Some (_, u) when not (earlier language t.name u.name) -> acc | _ -> Some (i, t))
     None (List.mapi (fun i t -> (i, t)) s.tasks)
 
 let () = add_explaining_check (fun s ->

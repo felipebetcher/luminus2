@@ -409,10 +409,10 @@ Fixpoint same_path (a b : list nat) : bool :=
   match a, b with [], [] => true | x :: a', y :: b' => Nat.eqb x y && same_path a' b' | _, _ => false end.
 (* A name is a position in a run, read from the right: the run's own name,
    then the position in it. A step that names advances the position by two,
-   so a position is even; an action's run is named under the odd mark 1,
-   an equation's under 3, and a trial of a group under 5, so no two runs
-   share a name and every group a step opens has a name no group holds
-   (`well_formed`). *)
+   so a position is even; an action's run is named under the odd mark 1
+   and the action, an equation's under 3 and its two values, and a trial
+   of a group under 5, so no two runs share a name and every group a step
+   opens has a name no group holds (`well_formed`). *)
 Definition advance (p : list nat) : list nat := match p with h :: t => S (S h) :: t | [] => [2] end.
 Definition word_of_value (v : value) : nat := match v with Value w => w end.
 Definition word_of_action (a : action) : nat := match a with Action w => w end.
@@ -420,14 +420,17 @@ Definition without {A} (i : nat) (l : list A) := firstn i l ++ skipn (S i) l.
 Definition indexed {A} (l : list A) := combine (seq 0 (length l)) l.
 Definition least {A} (lt : A -> A -> bool) (l : list A) : option A :=
   fold_left (fun acc x => match acc with Some y => if lt x y then Some x else acc | None => Some x end) l None.
-Fixpoint earlier_path (p q : list nat) : bool :=
-  match p, q with
-  | [], _ :: _ => true
-  | h :: t, h' :: t' => Nat.ltb h h' || (Nat.eqb h h' && earlier_path t t')
-  | _, _ => false
+(* What a word of a name holds, read from the run's name outward: the
+   name of a block's run, a position or a mark, the action of a run under
+   the mark 1, or the values of an equation under 3, the first of two or
+   the last. *)
+Inductive name_word := RunWord | PositionWord | ActionWord | ValueWord (first : bool).
+Definition after_word (k : name_word) (h : nat) : name_word :=
+  match k with
+  | PositionWord => if Nat.eqb h 1 then ActionWord else if Nat.eqb h 3 then ValueWord true else PositionWord
+  | ValueWord true => ValueWord false
+  | _ => PositionWord
   end.
-(* The engine's own order of its names: what is earlier in the run. *)
-Definition earlier (p q : list nat) := earlier_path (rev p) (rev q).
 (* A list read as a set: in the order [lt], each once, where [lt] is
    strict and total. What a list holds, named so, reads no order it was
    built in. *)
@@ -443,6 +446,26 @@ Definition fact_before (a b : fact) := match a, b with Fact x, Fact y => Nat.ltb
 
 Section Engine.
 Variable L : language.
+
+(* The engine's own order of its names: what is earlier in the run. A
+   number by its value; an action or a value by the language's order by
+   structure, never by its word: a word says nothing of what it names but
+   that it is that, so its order would be the order a language first met
+   its values in, which a run before this one may have decided. Two names
+   agree up to where they differ, so they read the word there alike. *)
+Fixpoint earlier_from (k : name_word) (p q : list nat) : bool :=
+  match p, q with
+  | [], _ :: _ => true
+  | h :: t, h' :: t' =>
+      if Nat.eqb h h' then earlier_from (after_word k h) t t'
+      else match k with
+           | ActionWord => action_before L (Action h) (Action h')
+           | ValueWord _ => value_before L (Value h) (Value h')
+           | _ => Nat.ltb h h'
+           end
+  | _, _ => false
+  end.
+Definition earlier (p q : list nat) := earlier_from RunWord (rev p) (rev q).
 
 (* Where a run stands: at the innermost question it answers that the
    language places, else at its action's place. A question's rule runs in

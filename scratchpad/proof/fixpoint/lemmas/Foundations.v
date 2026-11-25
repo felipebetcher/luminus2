@@ -410,7 +410,7 @@ Proof.
               = filter (fun g => match refutation L s2 g with Some _ => true | None => false end) (map gid (groups s2)))
       by (rewrite H; apply filter_ext'; intros; now rewrite (refutation_groups _ _ _ H)).
     rewrite F.
-    destruct (least earlier (filter _ (map gid (groups s2)))) as [g|]; [|repeat split; assumption].
+    destruct (least (earlier L) (filter _ (map gid (groups s2)))) as [g|]; [|repeat split; assumption].
     rewrite (refutation_groups _ _ _ H).
     destruct (refutation L s2 g) as [[x v]|]; [|repeat split; assumption].
     unfold kept_sources; rewrite Hm.
