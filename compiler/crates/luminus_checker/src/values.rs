@@ -1319,7 +1319,7 @@ pub(crate) mod tests {
         assert!(store.mentions_hole(store.value(Node::Tuple(store.values(&[hole])))));
         let applied = store.extend(Spine::NONE, Elimination::Apply(store.values(&[hole])));
         assert!(store.mentions_hole(store.value(Node::Waits {
-            head: Head::Variable(0),
+            head: Head::Variable(0).into(),
             spine: applied,
         })));
         assert!(!store.mentions_hole(store.variable(0)));

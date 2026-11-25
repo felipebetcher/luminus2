@@ -675,7 +675,7 @@ mod tests {
     use crate::evaluate::Reader;
     use crate::features::conversion::{Conversion, Unify};
     use crate::values::FunctionKind;
-    use crate::values::{Environment, Head, Instance, Node, ReadUnder, Source, Value};
+    use crate::values::{Environment, Instance, Node, ReadUnder, Source, Value, Waiting};
     use crate::waiting::passed;
     use crate::world::{Asked, Clock, Context};
 
@@ -873,14 +873,14 @@ mod tests {
             ) {
                 (
                     Node::Waits {
-                        head: Head::Hole { cell, .. },
+                        head: Waiting::Hole { hole: cell, .. },
                         ..
                     },
                     _,
                 ) => tell(acting, cell, told_term(world, sort)).await,
                 (
                     Node::Waits {
-                        head: Head::KindHole { cell, .. },
+                        head: Waiting::KindHole { hole: cell, .. },
                         ..
                     },
                     Node::FunctionType {
@@ -951,7 +951,7 @@ mod tests {
                 let applied = written.application(function, &[sort]);
                 let value = evaluated(applied, world).await?;
                 let Node::Waits {
-                    head: Head::Hole { scope, .. },
+                    head: Waiting::Hole { scope, .. },
                     ..
                 } = world.store.node_as_it_stands(value)
                 else {
@@ -1002,7 +1002,7 @@ mod tests {
                 let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
                 let value = evaluated(waits, world).await?;
                 let Node::Waits {
-                    head: Head::KindHole { closure, .. },
+                    head: Waiting::KindHole { closure, .. },
                     ..
                 } = world.store.node_as_it_stands(value)
                 else {
