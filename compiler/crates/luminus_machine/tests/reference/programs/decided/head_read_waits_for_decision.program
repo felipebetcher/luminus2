@@ -1,0 +1,5 @@
+; ?d's class is told Pair(3, 4) and its rule decides Pair(?a, ?b): its head is read by its decision in every order, so its first part is ?a, which the meeting tells 3
+;~ ANSWER 1
+(rule 10 _ (giving (a b) (20 21) (make-decided (list a) d (parts (decided d) ps (if (= (nth ps 0) a) (ret 1) (ret 0))))))
+(rule 20 (a b) (make-decided (list a) d (decide d (Pair a b) (ret 0))))
+(rule 21 (a) (make-decided (list a) d (tell (decided d) (Pair 3 4) (ret 0))))

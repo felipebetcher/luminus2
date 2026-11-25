@@ -359,7 +359,7 @@ Definition same_but_tasks (a b : state) : Prop :=
 Lemma read_alike s1 s2 t : same_but_tasks s1 s2 -> read L s1 t = read L s2 t.
 Proof.
   intros (G & _ & _ & _ & V & _ & M). unfold read.
-  destruct (program t); try reflexivity; unfold seen, held, gone, conflicting_in, marked, decision_of, class_head, heads_of, class_values;
+  destruct (program t); try reflexivity; unfold seen, held, gone, conflicting_in, marked, head_read_of, decision_of, class_head, heads_of, class_values;
     rewrite ?(marked_as_groups _ _ _ _ _ G), ?(chain_groups _ _ _ G), ?(store_at_groups _ _ _ G), ?(class_of_groups _ _ _ _ G);
     try (erewrite existsb_ext; [|intros; rewrite (chain_groups _ _ _ G); reflexivity]);
     destruct s1, s2; cbn in *; subst; reflexivity.

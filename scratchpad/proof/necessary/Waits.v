@@ -176,13 +176,20 @@ Proof.
       * injection Hheld as Hw. rewrite <- Hw. destruct (is_final L f (holds w)); [discriminate|reflexivity].
       * reflexivity.
     + reflexivity.
-  - (* HeadOf *)
-    destruct (Hun (OnHole x) (holes_of_has s _ x Hl)) as (Hc & Hsame & _ & _).
+  - (* HeadOf: a decided hole waits on its decision, else on its class *)
+    destruct (Hun (OnHole x) (holes_of_has s _ x Hl)) as (Hc & Hsame & _ & Hdec).
     unfold read in *. rewrite Hp in *. rewrite <- Hc.
     destruct (conflicting_in L s (group_of t) (OnHole x)); [reflexivity|].
+    unfold head_read_of in *. rewrite <- Hdec.
     unfold class_head in *. unfold class_values in *.
-    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh; [destruct (keeping _ _); discriminate|].
-    rewrite (the_head_none_same L _ _ (values_in_same _ _ _ _ Hsame) Eh). reflexivity.
+    destruct (the_head L (values_in L (class_of s (group_of t) (of_hole L x)))) as [[h n]|] eqn:Eh.
+    + destruct (is_decided x); [|cbn in *; destruct (keeping _ _); discriminate].
+      destruct (decision_of L s (group_of t) x) as [w|]; [|reflexivity].
+      destruct (shape_of L w); cbn in *; try (destruct (keeping _ _)); discriminate.
+    + rewrite (the_head_none_same L _ _ (values_in_same _ _ _ _ Hsame) Eh).
+      destruct (is_decided x); [|reflexivity].
+      destruct (decision_of L s (group_of t) x) as [w|]; [|reflexivity].
+      destruct (shape_of L w); cbn in *; try discriminate; reflexivity.
   - (* Bound *)
     destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (Hc & _ & _ & Hdec).
     unfold read in *. rewrite Hp in *. rewrite <- Hc, <- Hdec.

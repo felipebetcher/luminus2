@@ -1,0 +1,4 @@
+; ?d is never decided and its class is told next(3): a read of its head waits for its decision, which no barrier answers in its place: refused as stuck
+;~ REFUSED
+(rule 10 _ (giving (a) (21) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 21 (a) (make-decided (list a) d (tell (decided d) (next 3) (ret 0))))

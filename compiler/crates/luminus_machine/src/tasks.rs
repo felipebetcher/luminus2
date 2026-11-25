@@ -35,7 +35,7 @@ use crate::engine::{At, Engine, Name, Target};
 use crate::explanation::{Met, Source, Sources, Subject};
 use crate::groups::{GroupKind, RoundStart, Work};
 use crate::language::Language;
-use crate::reading::taken_back;
+use crate::reading::{HeadRead, Imitated, taken_back};
 use crate::store::{Equality, Held, Kind, holes_in};
 use crate::tell::Teller;
 
@@ -69,7 +69,7 @@ pub(crate) enum Kept {
     Tell(ValueId, ValueId),
     Made(Hole),
     /// A hole's head read, with the head and its number of parts.
-    Read(Hole, ValueId, u32),
+    Read(Imitated, ValueId, u32),
     Fact(Owned, ValueId),
     Post(Posed),
     Decide(DecidedHole, ValueId),
@@ -176,7 +176,7 @@ pub(crate) enum Plan {
     Ask(Posed),
     Require(Posed, ValueId),
     Read(Reply),
-    Head(Hole, ValueId, u32),
+    Head(Imitated, ValueId, u32),
     Make(Hole),
     Tell(Hole, ValueId),
     Unmeasured(ValueId),
@@ -489,8 +489,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 if self.conflicting_in(at, Target::Hole(hole)) {
                     return None;
                 }
-                let (head, parts) = store.class_head(&self.reading, at.group, hole)?;
-                Some(Plan::Head(hole, head, parts))
+                match self
+                    .reading
+                    .head_read(hole, |decided| store.decision_of(at.group, decided.hole()))?
+                {
+                    HeadRead::Decision(decision) => {
+                        Some(Plan::Read(Reply::Datum(self.reading.value(decision))))
+                    }
+                    HeadRead::Class(imitated) => {
+                        let (head, parts) = store.class_head(&self.reading, at.group, hole)?;
+                        Some(Plan::Head(imitated, head, parts))
+                    }
+                }
             }
             Verb::Bound(decided) => {
                 if self.conflicting_in(at, Target::Hole(decided.hole())) {
@@ -571,6 +581,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     Program::Verb(Verb::Bound(decided)) => {
                         Subject::Value(self.reading.hole_value(decided.hole()))
                     }
+                    Program::Verb(Verb::Head(hole)) => {
+                        Subject::Value(self.reading.hole_value(hole))
+                    }
                     _ => unreachable!("a read by threshold"),
                 };
                 self.read_by(id, read);
@@ -579,7 +592,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Plan::Head(hole, head, parts) => {
                 let imitation = self.reading.imitation(hole, head, parts);
                 let reply = Reply::Datum(self.reading.value(imitation));
-                let read = Subject::Value(self.reading.hole_value(hole));
+                let read = Subject::Value(self.reading.hole_value(hole.hole()));
                 self.read_by(id, read);
                 match keeping(&mut self.task_mut(id).stack) {
                     Some(kept) => kept.push(Kept::Read(hole, head, parts)),
@@ -695,13 +708,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         &mut self,
         at: At,
         from: Sources,
-        hole: Hole,
+        hole: Imitated,
         head: ValueId,
         parts: u32,
     ) {
         let holes = self.reading.parts(hole, head, parts);
         let (reading, store) = self.split(at.block);
-        store.read_head(reading, at.group, from, hole, head, &holes);
+        store.read_head(reading, at.group, from, hole.hole(), head, &holes);
     }
 
     /// An action posted in `at` by a run of `block` that read `depends`:

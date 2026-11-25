@@ -147,10 +147,13 @@ Qed.
 Lemma view_class_head x : class_head L s2 g x = class_head L s g x.
 Proof. unfold class_head, class_values, class_of. now rewrite view_store. Qed.
 
+Lemma view_head_read x : head_read_of L s2 g x = head_read_of L s g x.
+Proof. unfold head_read_of. now rewrite view_class_head, view_decision. Qed.
+
 Lemma view_read : read L s2 t = read L s t.
 Proof.
   unfold read. fold g. destruct (program t); try reflexivity;
-    rewrite ?view_conflicting, ?view_seen, ?view_class_head, ?view_decision; reflexivity.
+    rewrite ?view_conflicting, ?view_seen, ?view_head_read, ?view_class_head, ?view_decision; reflexivity.
 Qed.
 
 Lemma view_kinds y : In y (chain s g) -> kind_at s2 y = kind_at s y.
@@ -215,7 +218,7 @@ Proof.
   - (* Ret *) both.
   - (* the reads *) both.
   - both.
-  - (* HeadOf *) rewrite (view_class_head s s2 t W W2 V). both.
+  - (* HeadOf *) rewrite (view_head_read s s2 t W W2 V). both.
   - both.
   - (* Tell *) destruct (keeping (stack t) _); [split; discriminate|];
       (destruct (holes_in L (S (depth L v)) v) as [hs|]; [|split; discriminate]);

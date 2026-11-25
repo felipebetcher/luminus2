@@ -1,0 +1,4 @@
+; ?d is decided Pair(?a, ?b) by its rule, and its parts are read: they are ?a and ?b, the holes its decision wrote, and no part hole of an imitation names them again
+;~ ANSWER 1
+(rule 10 _ (giving (a b) (20) (make-decided (list a) d (parts (decided d) ps (if (= (nth ps 0) a) (ret 1) (ret 0))))))
+(rule 20 (a b) (make-decided (list a) d (decide d (Pair a b) (ret 0))))

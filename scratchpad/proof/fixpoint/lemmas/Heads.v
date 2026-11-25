@@ -298,9 +298,13 @@ Proof.
   intros (x & k & Hp) HA TA Hs. pose proof (proj1 HA) as G.
   unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
-  rewrite (read_alike L A s t (same_sym _ _ HA)), (class_head_groups A s _ _ (eq_sym G)).
+  assert (HR : head_read_of L A (group_of t) x = head_read_of L s (group_of t) x)
+    by (unfold head_read_of; now rewrite (class_head_groups A s _ _ (eq_sym G)), (decision_of_groups A s _ _ (eq_sym G))).
+  rewrite (read_alike L A s t (same_sym _ _ HA)), HR.
   destruct (read L s t) as [[p from]|]; [|discriminate].
-  destruct (class_head L s (group_of t) x) as [[h n]|]; [|discriminate]. cbv zeta in Hs |- *.
+  destruct (head_read_of L s (group_of t) x) as [[w|h n]|]; [| |discriminate]; cbv zeta in Hs |- *.
+  { rewrite (reading_alike s A t p from HA). apply some_inj in Hs; subst s'.
+    eexists; split; [reflexivity|exact (beside_start s i t A _ HA TA)]. }
   rewrite (reading_alike s A t p from HA), (kept_sources_alike s A from HA).
   destruct (keeping (stack t) (KeptRead x h n)).
   { apply some_inj in Hs; subst s'; eexists; split; [reflexivity|exact (beside_start s i t A _ HA TA)]. }
@@ -637,12 +641,13 @@ Proof.
   intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
   unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   destruct (read L s t) as [[p from]|]; [|discriminate].
-  destruct (class_head L s (group_of t) x) as [[hd n]|]; [|discriminate].
   assert (Rep : forall u, kept_apart j (replace s i [u])).
   { intros u. split; [exact (wf_names_apart L s Hwf)|]. destruct j;
       try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
     right. apply holds_task_in, task_item_back. now apply (items_replace s i t). }
   assert (Ends : forall r, kept_apart j r -> covered L (step_ends L r) j) by (intros r (D & C); now apply Hends).
+  destruct (head_read_of L s (group_of t) x) as [[w|hd n]|]; [| |discriminate].
+  { apply some_inj in Hs; subst s'; apply Ends, Rep. }
   destruct (keeping (stack t) (KeptRead x hd n)); apply some_inj in Hs; subst s'; apply Ends;
     first [apply Rep | apply read_head_kept_apart; [exact Hl|apply Rep]].
 Qed.

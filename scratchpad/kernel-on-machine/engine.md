@@ -609,6 +609,16 @@ Where two makers side by side meet at a hole, the task runs all the
 same, so that its refusal is the fault `OneHoleTwoUnknowns` at the end
 of a step.
 
+**A part has one hole.** A node's hole is decided by its form, which
+writes the node over holes of its own, one for each part. `head` of a
+decided hole reads its decision: it waits for it, and where the
+decision is a head, answers it as it is, so its parts are the holes the
+form wrote. Only a hole that is not decided, or whose decision is no
+head, is answered with its imitation, whose part holes the engine names
+(`reading.rs`, `Imitated`, which only `head_read` makes). Named again,
+a part would stand at two holes, and every scope under its binders at
+two handles, which the language's equation refuses as two scopes.
+
 **A class with no head.** A class that holds a value and no head has no
 imitation. `head` of it waits; at a barrier the class is settled at its
 least value in the order by structure (section 4), and the read is

@@ -2,7 +2,7 @@
 (block 0 refused)
 (explanation 0 (unequal (-)))
 (error 0 (unequal (-)))
-(states 122)
+(states 98)
 (meetings 2)
 (equations 0)
 (parts 0)

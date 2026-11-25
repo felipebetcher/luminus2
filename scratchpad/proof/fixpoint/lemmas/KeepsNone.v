@@ -406,8 +406,9 @@ Proof.
   - take E. exact C.
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
-  - destruct (read L s t) as [[p0 from0]|], (class_head L s (group_of t) x) as [[h n]|]; try discriminate.
-    destruct (keeping _ _); take E; first [exact C|now apply calm_read_head].
+  - destruct (read L s t) as [[p0 from0]|], (head_read_of L s (group_of t) x) as [[w|h n]|]; try discriminate.
+    + take E. exact C.
+    + destruct (keeping _ _); take E; first [exact C|now apply calm_read_head].
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - take E. now apply calm_made_by.
   - take E. now apply calm_made_by.

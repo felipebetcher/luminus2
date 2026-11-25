@@ -45,7 +45,11 @@
    the hole's own imitation at the class's head, H over the parts
    (x, H, i), made in every group that made x: a function of x and the
    head alone (`HeadOf`). A decided hole is read by its decision, its
-   rule's (`Bound`); its class is any class.
+   rule's (`Bound`), and so is its head: the read waits for the decision,
+   and where that is a head, reads it as it is, so its parts are the holes
+   its rule wrote, and no part hole names one of them again; where it is
+   no head, the class's imitation is read as any hole's. Its class is any
+   class.
 
    Order. Propagation needs none. A barrier takes one decision, the first
    that applies: the least choice (stage, then place, then the order by
@@ -727,6 +731,20 @@ Definition decision_of (s : state) g (x : hole) : option value :=
   | Some h => match decisions h with w :: rest => if forallb (value_eqb w) rest then Some w else None | [] => None end
   | None => None
   end.
+
+(* How [x]'s head is read in [g]: a decided hole by its decision, where
+   that is a head, which names its parts; else by the imitation at the
+   class's head. None where it waits: a decided hole for its decision, any
+   other for a head. *)
+Inductive head_read := HeadOfDecision (w : value) | HeadOfClass (h : head) (n : nat).
+Definition head_read_of (s : state) g (x : hole) : option head_read :=
+  let imitated := option_map (fun e => HeadOfClass (fst e) (snd e)) (class_head s g x) in
+  if is_decided x then
+    match decision_of s g x with
+    | Some w => match shape_of L w with HeadOver _ _ => Some (HeadOfDecision w) | _ => imitated end
+    | None => None
+    end
+  else imitated.
 
 (* What a walk from [seen] through [g]'s classes meets: each value's
    class, and the parts of each of its members, round by round until a
@@ -1671,7 +1689,11 @@ Definition read (s : state) (t : task) : option (prog * list source) :=
       end
   | HeadOf x k =>
       if conflicting_in s g (OnHole x) then None else
-      match class_head s g x with Some (h, n) => Some (k (imitation x h n), [ReadOf (OfValue (of_hole L x))]) | None => None end
+      match head_read_of s g x with
+      | Some (HeadOfDecision w) => Some (k w, [ReadOf (OfValue (of_hole L x))])
+      | Some (HeadOfClass h n) => Some (k (imitation x h n), [ReadOf (OfValue (of_hole L x))])
+      | None => None
+      end
   | Bound x k =>
       if conflicting_in s g (OnHole (decided_hole x)) then None else
       match decision_of s g (decided_hole x) with Some w => Some (k w, [ReadOf (OfValue (of_hole L (decided_hole x)))]) | None => None end
@@ -1855,8 +1877,9 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ =>
       match read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None => None end
   | HeadOf x _ =>
-      match read s t, class_head s g x with
-      | Some (p, from), Some (h, n) =>
+      match read s t, head_read_of s g x with
+      | Some (p, from), Some (HeadOfDecision _) => Some (replace s i [reading s t p from])
+      | Some (p, from), Some (HeadOfClass h n) =>
           match keeping (stack t) (KeptRead x h n) with
           | Some st => Some (replace s i [Task p st (asked t) g (advance (name t))
                                               (works_for t) (origin_of t) (kept_sources s from ++ depends t)])
@@ -2109,8 +2132,9 @@ Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
                         | None => None end
   | HeadOf x _ =>
       let vs := class_values s (group_of t) x in
+      let waits_for_its_rule := is_decided x && match decision_of s (group_of t) x with Some _ => false | None => true end in
       match vs, heads_in vs with
-      | _ :: _, [] => at_ (OnHole x)
+      | _ :: _, [] => if waits_for_its_rule then None else at_ (OnHole x)
       | _, _ => None
       end
   | _ => None

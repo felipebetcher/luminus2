@@ -1,0 +1,5 @@
+; ?d is decided next(3), which no head takes apart, and its class is told 4: its head is read at the class's head
+;~ ANSWER 4
+(rule 10 _ (giving (a) (20 21) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d (next 3) (ret 0))))
+(rule 21 (a) (make-decided (list a) d (tell (decided d) 4 (ret 0))))

@@ -592,6 +592,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 waiting.push(id);
             }
         }
+        // A decided hole's head waits on its decision too, which a
+        // decision wakes by the hole alone (`head_read`).
+        if let Program::Verb(Verb::Head(hole)) = self.task(id).program
+            && hole.decided().is_some()
+        {
+            let waiting = self
+                .state
+                .waits
+                .entry(Key::Hole(group.block, hole))
+                .or_default();
+            if !waiting.contains(&id) {
+                waiting.push(id);
+            }
+        }
     }
 
     // ------------------------------------------------------------ groups

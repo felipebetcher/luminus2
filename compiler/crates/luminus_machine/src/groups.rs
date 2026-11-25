@@ -821,7 +821,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let summary =
                     self.store(task.group.block)
                         .summary(&self.reading, task.group.group, value);
-                (summary.values > 0 && summary.heads[0].is_none())
+                // A decided hole's head waits for its decision, which no
+                // barrier reads in its place (`head_read`).
+                let decided = || {
+                    self.reading
+                        .head_read(hole, |decided| {
+                            self.store(task.group.block)
+                                .decision_of(task.group.group, decided.hole())
+                        })
+                        .is_some()
+                };
+                (summary.values > 0 && summary.heads[0].is_none() && decided())
                     .then(|| answering(Target::Hole(hole)))
                     .flatten()
             }

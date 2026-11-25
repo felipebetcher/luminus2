@@ -58,14 +58,22 @@ Proof.
     destruct (Hseen _ _ _ Hw) as (w2 & Hw2 & Hup).
     pose proof (Hfinal f (holds w) (holds w2) (holds w2) Hf Hup) as Heq.
     exists [ReadOf (OfFact f)]. unfold read. rewrite Hp, (proj2 (Hconf _ _)), Hw2, Heq, Hf. reflexivity.
-  - (* a hole's head *)
+  - (* a hole's head: a decided one by its decision where that is a head,
+       which stays; else at its class's head *)
     rewrite (proj1 (Hconf _ _)) in Hread.
-    destruct (class_head L s (group_of t) x) as [[h n]|] eqn:Hc; try discriminate.
-    injection Hread as <- <-.
-    destruct (Hhead _ _ _ Hc) as [Hc2 | Htwo].
-    + left. exists [ReadOf (OfValue (of_hole L x))]. unfold read. rewrite Hp, (proj2 (Hconf _ _)).
-      now rewrite Hc2.
-    + right. now exists x, k.
+    unfold head_read_of in Hread.
+    destruct (is_decided x) eqn:Hx;
+      [destruct (decision_of L s (group_of t) x) as [w|] eqn:Hd; [|discriminate];
+       destruct (shape_of L w) as [y|h0 ps| |] eqn:Hs|].
+    all: try (injection Hread as <- <-; left; exists [ReadOf (OfValue (of_hole L x))];
+              unfold read; rewrite Hp, (proj2 (Hconf _ _)); unfold head_read_of;
+              rewrite Hx, (Hdec _ _ _ Hd), Hs; reflexivity).
+    all: destruct (class_head L s (group_of t) x) as [[h n]|] eqn:Hc; try discriminate;
+         injection Hread as <- <-;
+         destruct (Hhead _ _ _ Hc) as [Hc2 | Htwo];
+         [left; exists [ReadOf (OfValue (of_hole L x))]; unfold read; rewrite Hp, (proj2 (Hconf _ _));
+          unfold head_read_of; rewrite Hx; try rewrite (Hdec _ _ _ Hd), Hs; rewrite Hc2; reflexivity
+         | right; now exists x, k].
   - (* a decided hole's decision *)
     left. rewrite (proj1 (Hconf _ _)) in Hread.
     destruct (decision_of L s (group_of t) (decided_hole x)) as [w|] eqn:Hd; try discriminate.

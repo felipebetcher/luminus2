@@ -17,6 +17,13 @@
 //! the block, how each is made, where the language lists their
 //! descriptions' kinds, then the descriptions by structure.
 //!
+//! **A part has one hole.** A hole's head is read by `head_read`: a
+//! decided hole by its decision, where that is a head, whose parts are the
+//! holes its rule wrote; any other at its class's imitation. Only
+//! `head_read` makes an `Imitated`, and only an `Imitated` has parts named
+//! (`parts`, `imitation`), so the engine never names a second hole for a
+//! part a rule's decision names already.
+//!
 //! **The order of holes.** A description may hold holes, a part the hole
 //! it is a part of, and the language compares two descriptions through the
 //! engine's order of the holes inside them. So each hole takes its place
@@ -47,6 +54,26 @@ use luminus_rules::{Contents, Erased, Hole, Place, Runs};
 use luminus_structures::{Label, Map, OrderList};
 
 use crate::language::{Language, Shape};
+
+/// A hole whose head is read at its class's imitation: one that is not
+/// decided, or whose decision is no head (`head_read`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Imitated(Hole);
+
+impl Imitated {
+    pub(crate) fn hole(self) -> Hole {
+        self.0
+    }
+}
+
+/// How a hole's head is read (`Engine.v`, `head_read_of`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HeadRead {
+    /// A decided hole's decision, a head over the parts its rule wrote.
+    Decision(ValueId),
+    /// The imitation at its class's head.
+    Class(Imitated),
+}
 
 /// What names a hole: its block and what its maker said, how it is made,
 /// whether it is a part of an imitation, and the order by structure of
@@ -160,9 +187,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         })
     }
 
+    /// How `hole`'s head is read, `decision` reading a decided hole's
+    /// decision in the view; none where a decided hole waits for its
+    /// decision (`head_read_of`).
+    pub(crate) fn head_read(
+        &self,
+        hole: Hole,
+        decision: impl FnOnce(luminus_rules::DecidedHole) -> Option<ValueId>,
+    ) -> Option<HeadRead> {
+        let Some(decided) = hole.decided() else {
+            return Some(HeadRead::Class(Imitated(hole)));
+        };
+        let decision = decision(decided)?;
+        Some(match self.shape(decision, &mut Vec::new()) {
+            Shape::Head(_) => HeadRead::Decision(decision),
+            _ => HeadRead::Class(Imitated(hole)),
+        })
+    }
+
     /// The parts of the imitation of `hole` at `head` with `parts` parts,
     /// each described with the parts made before it.
-    pub(crate) fn parts(&self, hole: Hole, head: ValueId, parts: u32) -> Vec<Hole> {
+    pub(crate) fn parts(&self, hole: Imitated, head: ValueId, parts: u32) -> Vec<Hole> {
+        let hole = hole.0;
         let mut made: Vec<Hole> = Vec::new();
         for index in 0..parts {
             let description = self.rules.part(
@@ -184,14 +230,25 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         made
     }
 
-    /// The imitation of `hole` at `head` over its parts (`imitation`).
-    pub(crate) fn imitation(&self, hole: Hole, head: ValueId, parts: u32) -> ValueId {
+    /// The imitation of `hole` at `head` over its parts (`imitation`):
+    /// the head rebuilt over its part holes is that head again, over them
+    /// (the language's law of `with_parts`).
+    pub(crate) fn imitation(&self, hole: Imitated, head: ValueId, parts: u32) -> ValueId {
         let values: Vec<ValueId> = self
             .parts(hole, head, parts)
             .into_iter()
             .map(|part| self.hole_value(part))
             .collect();
-        self.with_parts(head, &values)
+        let imitation = self.with_parts(head, &values);
+        debug_assert!(
+            {
+                let mut read = Vec::new();
+                matches!(self.shape(imitation, &mut read), Shape::Head(found) if found == head)
+                    && read == values
+            },
+            "a head rebuilt over holes is that head over them"
+        );
+        imitation
     }
 
     /// Where the run of `posed`, a question, an action or a choice, stands.
