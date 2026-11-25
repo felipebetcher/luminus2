@@ -174,7 +174,10 @@ one crate's tests, one program of the reference. The long checks (the
 whole `compiler/check.sh`, the measure with `--permute`) run at the close
 of a phase, in a worktree of their own, on a fixed commit, one at a time
 behind a lock of the machine. What fails there comes back to its owner
-as a finding; no session waits for them.
+as a finding; no session waits for them. A run over the library or the
+programs (`cargo test -p luminus_cli`, a count on the library) takes the
+lock too, even filtered to one program: it checks the library first, on
+every core, in 4 to 6 GB.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
