@@ -885,6 +885,19 @@ impl Store {
         })
     }
 
+    /// The level of `value` where it is a variable as it stands, with no
+    /// elimination: what the unifier, which reads a value as it stands,
+    /// reads of a value of a scope or a spine. O(1).
+    pub fn level_as_it_stands(&self, value: Value) -> Option<u32> {
+        match self.node_as_it_stands(value) {
+            Node::Waits {
+                head: Waiting::Head(Head::Variable(level)),
+                spine: Spine::NONE,
+            } => Some(level),
+            _ => None,
+        }
+    }
+
     /// The level of the variable `read` is, with nothing applied.
     pub fn variable_level<Read>(&self, read: AtItsHead<Read>) -> Option<u32> {
         match self.node(read) {

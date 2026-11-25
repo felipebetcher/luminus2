@@ -572,15 +572,21 @@ of 70,172 classes with a head get two or more.
 
 | Cause | Classes | What `shape` does |
 |---|---|---|
-| an `Equal` beside what it stands for (its row) | 156 | folds an `Equal` to what it stands for |
-| a proof beside a variable whose type is a proposition | 116 | folds a proof to the head "a proof of `P`", by its type |
+| an `Equal` beside what it stands for (its row) | 156 | an `Equal` is `Other`: conversion compares it by its row, and the row is no term of the store, but a value read by the head of its type |
+| a proof beside a variable whose type is a proposition | 116 | a proof a decider or a hypothesis tells is `Other`: the rule that tells it read its type a proposition, and two proofs of one proposition are one, whatever they are |
 | an equation in scope (two variables, two constructors) | 17 | nothing |
-| a number (`Natural` beside `Offset`) | 10 | folds a number to its value |
-| eta (a function beside another head) | 5 | nothing |
+| a number (`Natural` beside `Offset`) | 10 | a number, an offset and the constructors of the `Natural` are its zero or the successor of the number one less, a number counting its magnitude in its depth |
+| eta (a function beside another head) | 5 | a function is `Other`: conversion compares it by eta |
 
-So `shape` must fold an `Equal` by what it stands for, a proof by its
-type, and a number by its value. Twenty-two classes are left, from an
-equation in scope or from eta. The engine checks what is left: a class
+A fold to one head is written where it is a function of the value: the
+`Natural`'s. An `Equal`'s row and a proof's type are not: the one is
+read by the weak head of a type, the other by inference, and a proof
+has no head to fold to, since the imitation writes one term for a head
+of no part and the proofs of one proposition are many terms. Those are
+`Other`, so a class of them has no head and a read of it waits for the
+barrier that settles it. Seventeen classes are left, from an equation in
+scope, and the proofs no rule tells as proofs: a lemma's call the
+unifier tells a hole beside a hypothesis. The engine checks what is left: a class
 that a rule reads by head and that holds two heads, whichever came first,
 ends the run at the fault of the rules (`Fault::TwoHeads`), naming both.
 A run that reaches the read and the second head reaches the fault in

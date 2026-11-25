@@ -145,21 +145,22 @@ pub(crate) fn solution_scope<'w, 'b>(
 ) -> Result<Option<crate::holes::Scope>, Refusal> {
     use crate::holes::SolutionNode;
     // The bindings from the part out to a value that names a scope.
-    let mut bindings = Vec::new();
+    let mut bindings = luminus_rules::Array::new();
     let mut at = solved;
     let mut scope = loop {
         match world.solution(at) {
             SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => break scope,
             SolutionNode::Bound(_, binding) => {
-                bindings.push(binding);
+                bindings = bindings.with(binding, world);
                 at = world.binding_parts(binding).0;
             }
             _ => return Ok(None),
         }
     };
-    let bindings = luminus_rules::Array::of(bindings.into_iter().rev(), world);
-    for index in luminus_rules::indices(0..bindings.len()) {
-        let (around, part, _) = world.binding_parts(bindings.read(world)[index]);
+    // From the outermost binding in.
+    for step in luminus_rules::indices(0..bindings.len()) {
+        let binding = bindings.read(world)[bindings.len() - 1 - step];
+        let (around, part, _) = world.binding_parts(binding);
         let Some(term) = world.solution_term(around) else {
             return Ok(None);
         };

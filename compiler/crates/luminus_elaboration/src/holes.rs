@@ -691,7 +691,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         }
     }
     let answered = match node_of(entry) {
-        Some(place) => written_typed((asked, read), (cell, entry, place, type_), world).await?,
+        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
         None => alone_typed(asked, (entry, type_), world).await?,
     };
     // The value of a binding: what the binding gives its name follows from
@@ -826,12 +826,7 @@ fn written_question<'w, 'b>(
 #[waits]
 fn written_typed<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, entry, place, type_): (
-        Hole,
-        HoleDescription,
-        SourcePlace,
-        Option<luminus_checker::Value>,
-    ),
+    (cell, place, type_): (Hole, SourcePlace, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
@@ -1002,6 +997,21 @@ impl Stands {
 }
 
 impl Elaborating<'_> {
+    /// What the maker of `hole` said, read at once from what the engine
+    /// hands a reader that does not wait (`descriptions`), of the type the
+    /// maker made it with.
+    pub(crate) fn described_in(
+        &self,
+        hole: Hole,
+        descriptions: luminus_rules::Descriptions<'_>,
+    ) -> Option<HoleDescription> {
+        let described = match hole.decided() {
+            Some(_) => descriptions.of::<DescribedDecided>(hole)?.0,
+            None => descriptions.of::<Described>(hole)?.0,
+        };
+        Some(*self.described.get(described))
+    }
+
     /// What the maker of a hole that stands for `stands` at `scope` says
     /// of it: its type, the hole of what a binding gives where it is a
     /// binding's value, and the refinements it is made under; where it

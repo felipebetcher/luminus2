@@ -34,9 +34,17 @@
 //!   over a hole for each part, the same in every order (`Wanted::Hole`,
 //!   `waiting.rs`). What the holes read of a solution is its shape
 //!   (`solution_shape`), a function of the solution alone: a term is a
-//!   head over its parts where conversion compares it so, a value that
-//!   waits on a hole `Waits`, and a value conversion compares otherwise
-//!   `Other`. What a hole stands for is told in the space of an attempt,
+//!   head over its parts where conversion compares it so, folded so that
+//!   one head stands where conversion sees one value (the `Natural`'s
+//!   zero and successor), a value that waits on a hole `Waits`, and a
+//!   value conversion compares otherwise `Other` (an `Equal` by its row, a
+//!   function by eta, a proof by its type). A head names no scope: every
+//!   value of a class stands at the class's. What `with_parts` writes is
+//!   read at the scope of its class (`SolutionNode::Rebuilt`), and a part
+//!   under binders keeps the value it is a part of, its scope read where
+//!   the equation needs it (`Binding`, `solution_scope`); a part hole of an
+//!   imitation stands under the binders at the types of the part holes
+//!   before it (`part_scope`). What a hole stands for is told in the space of an attempt,
 //!   and another attempt may tell it another term, while the store of
 //!   values is shared by every attempt: a value kept for every rule keeps
 //!   what each hole it read was told, and is another reader's only where
@@ -62,7 +70,7 @@
 //! outermost one its mention names and the mention) to read one where it
 //! is mentioned; `mentions_hole` O(1); `solution_shape` O(the parts of
 //! one node, and the nodes of a chain of eliminations down to its head);
-//! `solution_depth` O(1), the height of a term kept with its node;
+//! `solution_depth` O(1), the depth of a term kept with its node;
 //! `scope_defined` and `scope_taught` O(the refinements of the scope).
 
 use luminus_rules::{ContentOrder, Datum, Hole, Shape, waits};
@@ -939,9 +947,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Form::Unknown { unknown, .. } = self.world.source(source).form(term) else {
             return Ok(self.world.source(source).form(term));
         };
-        let SolutionNode::Scoped(told, _) = self
+        let Some(told) = self
             .world
-            .solution(self.reply::<Solved>(Wanted::Hole(unknown)).await?)
+            .solution_term(self.reply::<Solved>(Wanted::Hole(unknown)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -953,9 +961,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// hole stands for read under them, once the hole is told.
     #[waits]
     pub fn hole_opened(self, cell: Hole, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
-        let SolutionNode::Scoped(term, _) = self
+        let Some(term) = self
             .world
-            .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
+            .solution_term(self.reply::<Solved>(Wanted::Hole(cell)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1002,7 +1010,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             seen = seen.insert(cell, (), world);
             let imitation = self.reply::<Solved>(Wanted::Hole(cell)).await?;
-            if let SolutionNode::Scoped(inner, _) = world.solution(imitation) {
+            if let Some(inner) = world.solution_term(imitation) {
                 pending = pending.extended(written.unknowns(inner), world);
             }
         }
@@ -1066,7 +1074,7 @@ impl World<'_> {
                     .reply(region, crate::waiting::Wanted::Hole(cell))
                     .await?,
             );
-            let crate::holes::SolutionNode::Scoped(term, _) = world.solution(imitation) else {
+            let Some(term) = world.solution_term(imitation) else {
                 return Err(Wrong::Malformed);
             };
             // What the solution mentions of the scope, and each hole it
@@ -1581,10 +1589,7 @@ mod tests {
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 tell(acting, cell, told_term(world, a)).await;
                 let imitation: Solved = head(cell).await;
-                assert_eq!(
-                    world.solution(imitation),
-                    SolutionNode::Scoped(a, closed_scope(world))
-                );
+                assert_eq!(world.solution_term(imitation), Some(a));
                 Ok(type_.structure())
             }
         }
