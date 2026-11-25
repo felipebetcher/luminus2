@@ -430,7 +430,32 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         ))
     }
 
+    /// The key of a copy set aside, with the copies set aside inside it,
+    /// however deep: a loop over them, each after those inside it.
     fn aside_key(&self, aside: &Aside<crate::engine::Words<'w, W, R>>) -> u64 {
+        // each copy with the one it is inside, each after it
+        let mut all: Vec<(&Aside<_>, Option<usize>)> = vec![(aside, None)];
+        let mut next = 0;
+        while next < all.len() {
+            let outer = all[next].0;
+            all.extend(outer.saved.asides.iter().map(|inner| (inner, Some(next))));
+            next += 1;
+        }
+        let mut inside: Vec<Vec<u64>> = vec![Vec::new(); all.len()];
+        let mut key = 0;
+        for index in (0..all.len()).rev() {
+            let (aside, outer) = all[index];
+            let found = self.saved_key(aside, std::mem::take(&mut inside[index]));
+            match outer {
+                Some(outer) => inside[outer].push(found),
+                None => key = found,
+            }
+        }
+        key
+    }
+
+    /// The key of a copy set aside, the keys of those inside it given.
+    fn saved_key(&self, aside: &Aside<crate::engine::Words<'w, W, R>>, inside: Vec<u64>) -> u64 {
         let saved: &Saved<_> = &aside.saved;
         let gids: Map<GroupIndex, Name> = saved
             .groups
@@ -464,7 +489,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .map(|(at, action): &(At, Posed)| hashed((self.gid_of(*at), action)))
                     .collect(),
             ),
-            multiset(saved.asides.iter().map(|a| self.aside_key(a)).collect()),
+            multiset(inside),
         ))
     }
 }

@@ -203,47 +203,73 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.keep_read(at, up, read);
     }
 
-    /// The frames a copy set aside holds given back.
+    /// The frames a copy set aside holds given back, with those of the
+    /// copies set aside inside it, however deep.
     pub(crate) fn drop_aside(&mut self, aside: Aside<Words<'w, W, R>>) {
-        let Saved {
-            tasks,
-            waiters,
-            asides,
-            ..
-        } = aside.saved;
-        for task in tasks {
-            self.drop_task(task);
-        }
-        for waiter in waiters {
-            self.drop_task(waiter.task);
-        }
-        for inner in asides {
-            self.drop_aside(inner);
+        let mut todo = vec![aside];
+        while let Some(aside) = todo.pop() {
+            let Saved {
+                tasks,
+                waiters,
+                asides,
+                ..
+            } = aside.saved;
+            for task in tasks {
+                self.drop_task(task);
+            }
+            for waiter in waiters {
+                self.drop_task(waiter.task);
+            }
+            todo.extend(asides);
         }
     }
 
+    /// A copy of a copy set aside, its runs copied in the listing's
+    /// tables, with the copies set aside inside it, however deep: each
+    /// copied alone, then put in the copy it is inside.
     pub(crate) fn copy_aside(&mut self, aside: &Aside<Words<'w, W, R>>) -> Aside<Words<'w, W, R>> {
-        Aside {
-            trial: aside.trial,
-            saved: self.copy_saved(&aside.saved),
+        let mut all: Vec<(&Aside<_>, Option<usize>)> = vec![(aside, None)];
+        let mut next = 0;
+        while next < all.len() {
+            let outer = all[next].0;
+            all.extend(outer.saved.asides.iter().map(|inner| (inner, Some(next))));
+            next += 1;
         }
-    }
-
-    fn copy_saved(&mut self, saved: &Saved<Words<'w, W, R>>) -> Saved<Words<'w, W, R>> {
-        Saved {
-            tasks: saved.tasks.iter().map(|t| self.copy_task(t)).collect(),
-            groups: saved.groups.clone(),
-            waiters: saved
+        let mut copies: Vec<Option<Aside<_>>> = Vec::with_capacity(all.len());
+        for (aside, _) in &all {
+            let saved = &aside.saved;
+            let tasks = saved.tasks.iter().map(|t| self.copy_task(t)).collect();
+            let waiters = saved
                 .waiters
                 .iter()
                 .map(|w| Waiter {
                     task: self.copy_task(&w.task),
                     ..w.clone()
                 })
-                .collect(),
-            choices: saved.choices.clone(),
-            asides: saved.asides.iter().map(|a| self.copy_aside(a)).collect(),
+                .collect();
+            copies.push(Some(Aside {
+                trial: aside.trial,
+                saved: Saved {
+                    tasks,
+                    groups: saved.groups.clone(),
+                    waiters,
+                    choices: saved.choices.clone(),
+                    asides: Vec::new(),
+                },
+            }));
         }
+        // each copy into the one it is inside, the last first
+        for index in (1..all.len()).rev() {
+            let copy = copies[index].take().expect("a copy not put yet");
+            let outer = all[index].1.expect("a copy inside another");
+            copies[outer]
+                .as_mut()
+                .expect("a copy around")
+                .saved
+                .asides
+                .insert(0, copy);
+        }
+        copies[0].take().expect("the copy asked for")
     }
 
     /// The run waiting for `at` takes up `answer`, at `name` where one is
