@@ -1104,6 +1104,27 @@ parts do not lie below it is the fault `Unmeasured`. Where the model
 writes a fuel, it is that measure; a meeting it would cut short goes to
 the language's equation (`meeting_depth`), so none is dropped.
 
+**What every state keeps** (`well_formed`). Each part is an invariant
+the Rust holds by its types where it can, and else checks in its debug
+net (section 11) on every state:
+- names: no two groups share one, nor two tasks, nor two waiters a
+  group, and no choice is held twice; the group a task's step opens has a
+  name no group holds; no two holders own a name in common
+  (`names_owned`);
+- the tree: Root is a group and its own parent, every other group is
+  inside another, its chain ends at Root, and every task is in a group;
+- every trial set aside is a group: a trial ends with what it set aside
+  (`asides_held`);
+- bodies: a group whose body has not ended keeps no end, and a task
+  returns to a group's body only where the group has no outcome yet, or
+  has failed (`bodies_unanswered`); no round has failed;
+- the store: a layer holds one entry of a fact; Root holds no cycle, and
+  every other group whose view holds a cycle its group around does not has
+  failed; a decision names its hole, and the decisions of a hole a view
+  holds agree, and so do the values of a fact, outside a failed group;
+- the explanation: a run that is not explaining keeps no conflict, in its
+  groups or in what its trials set aside (`running_keeps_none`).
+
 ## 8. The tell
 
 **`equate`: `a = b` told in a group.** Where the group's own layer joins

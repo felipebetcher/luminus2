@@ -106,30 +106,37 @@ changes at 8.5.
 
 ## What the Rust can take as proved
 
-From `../proof/NECESSARY.md` ("The set and its checks" and "What the
-set rests on"), as it stands when the Rust starts. A statement proved
-needs no test of its own in the Rust beyond the reference above; one
-that rests on the search is a check the Rust keeps in its debug net
-(`engine.md` section 8), on the programs of the reference.
+From the final check of `explore/engine-model` at `b14033e5`: `check.sh`
+builds; `Print Assumptions` finds the proof of every statement of the
+set but one closed under the global context; the search runs 190 named
+programs and 200 drawn, 86,272 states and 64,922 pairs of steps, with no
+failure; and the pair check holds on 2,165,344 pairs of every named
+program. A statement proved outright needs no test of its own in the
+Rust beyond the reference above. A premise that rests on the search, and
+the one statement with no proof, are checks the Rust keeps in its debug
+net (`engine.md` section 11), on the programs of the reference. Each
+count is the search's check of it on that run.
 
 | What | Statements | The Rust may take it | What rests on the search |
 |---|---|---|---|
-| a step reads only the state's items | `sound_` of every verb but `Ret`, `ends_read_groups` | as proved | |
-| a step of propagation only adds | `grows_` of every verb but `Ret`, `meeting_grows`, `meeting_joins` | as proved | |
-| a step enabled on less is enabled on more | `rises_` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | proved from `chain_unfailed`, a premise the contract takes | `chain_unfailed`, 127,459 checks |
-| what is kept is what is read | `covered_refl` | proved of running states (`covered_running`) | |
-| a meeting reads the groups alone | `meeting_reads_groups` | proved from the two modes equal | |
-| a frozen value that moves is a fault | `frozen_stays` | as proved | |
-| a read sees the closure | `reads_see_the_closure` | as proved | |
-| the index of readers is enough | `waits_on_is_enough` | proved from `reached_structured` and `kinds_stay` | both, 25,841 and 173,552 checks |
-| a barrier's decision stays beside other steps | `barrier_stays` | proved from `beside_keeps_reads` and `decision_reads_kept` | both |
-| two values of one head in a class have their parts in one class | `one_head_parts_one` | proved from `reached_met` | `reached_met` |
-| an explanation has a root exactly where the run refuses | `explains_every_refusal`, `explains_only_refusals` | proved from `explaining_keeps_a_root`, `quiet_explanation_is_the_run`, `a_conflict_explained_is_a_refusal` | all three, 3,034, 116 and 29 checks |
-| the return to a frame | `sound_ret`, `grows_ret` | not proved | their checks |
-| no step reads a list's order | `alike_steps_alike` | proved by verb from cases, most of them lemmas | the pair checks of each verb, with `PAIRS=1` |
-| a trial's own step moves nothing of its frame | `frame_untouched` | not proved | `frame_untouched`, 3,358 checks |
+| a step reads only the state's items | `sound_` of every verb, `ends_read_groups` | proved | |
+| a step of propagation only adds | `grows_` of every verb, `meeting_grows`, `meeting_joins` | proved | |
+| a step enabled on less is enabled on more | `rises_` of `AtLeast`, `FinalValue`, `Bound`, `Tell`, `HeadOf`, `Decide`, `TellFact` | proved | |
+| what is kept is what is read; a meeting reads the groups alone | `covered_refl`, `meeting_reads_groups` | proved | |
+| a frozen value that moves is a fault; a read sees the closure | `frozen_stays`, `reads_see_the_closure` | proved | |
+| the index of readers is enough | `waits_on_is_enough` | proved from two premises | `reached_structured` 46,919; `kinds_stay` 349,341 |
+| a barrier's decision stays beside other steps | `barrier_stays` | proved from two premises | `beside_keeps_reads` 686; `decision_reads_kept` 17,934 |
+| two values of one head in a class have their parts in one class | `one_head_parts_one` | proved from one premise | `reached_met` 131,561 |
+| no step reads a list's order | `alike_steps_alike` | proved from its cases, a premise for each verb, a group's own step, the barrier's step and the faults | the pair check of each case, 2,165,344 pairs in all; `wf_reached` 86,272; `running_sources_none` 46,919 |
+| a refused run explains with a root | `explains_every_refusal` | proved from two premises | `explaining_keeps_a_root` 3,796; `quiet_explanation_is_the_run` 136 |
+| a run that answers explains with none | `explains_only_refusals` | proved from one premise | `a_conflict_explained_is_a_refusal` 36 |
+| a trial's own step moves nothing of its frame | `frame_untouched` | not proved | `frame_untouched` 3,375 |
 | every order ends alike | `every_order_ends_alike`, the induction over barriers | not in the set | every program in every order |
 
-The search covers values as deep as its programs and up to three blocks.
-What lies past that, deeper values and more blocks, rests on the Rust's
-own measure (step 8).
+The premises of `waits_on_is_enough`, `barrier_stays`,
+`one_head_parts_one` and the two `explains_` are facts of every state a
+run reaches, which an induction over runs would prove; those of
+`alike_steps_alike` are lemmas of one step each, at the scale of the old
+machine's diamond for the barrier's step. The search covers values as
+deep as its programs and up to three blocks. What lies past that rests
+on the Rust's own measure (step 8).
