@@ -85,7 +85,15 @@ pub(crate) fn elaborate_block<'w, 'b>(
     let members = Array::of((0..count).map(Member::of_index), checker);
     let mut said = Array::of(std::iter::repeat_n(None, count), checker);
     // Which members are actions, found once every member's work has told
-    // what it found, and stated for what reads them after.
+    // what it found, and stated for what reads them after. A member's work
+    // tells its body last, after its questions: the try waits on each, so
+    // a barrier a member's work waits at before its body is checked, as
+    // its signature's, reads nothing whole.
+    for index in indices(0..members.len()) {
+        let member = members.read(checker)[index];
+        let part = DeclarationPart::Body;
+        let Single(_) = final_value(owned(question, MemberFact { member, part })).await;
+    }
     let (actions, again) = actions_found((count, acting), world).await;
     checker.state_actions(actions.read(checker)).await;
     // What the block asks of its members at its end. A refusal there that

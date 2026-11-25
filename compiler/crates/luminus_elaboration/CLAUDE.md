@@ -230,8 +230,9 @@ nothing.
 - **Which members are actions** is found by the try (`actions_found`,
   `block.rs`), since it depends on the bodies of the whole cycle: a
   member's work reads each member of the block as no action and tells
-  what it found (`luminus_checker`, `actions.rs`); once nothing in the
-  block's work can move the try reads that whole, finds the least set by
+  what it found (`luminus_checker`, `actions.rs`); once every member's
+  work has told its body, which it tells last, and nothing in the block's
+  work can move, the try reads that whole, finds the least set by
   one walk from the members with a reason of their own, each at its rank,
   and states it, which freezing writes into the block it hands in. A
   member whose work read as none a member found an action has its
