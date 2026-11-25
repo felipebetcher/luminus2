@@ -10,7 +10,7 @@
 use std::any::TypeId;
 use std::ops::Coroutine;
 
-use luminus_structures::{Contents, Kept};
+use luminus_structures::Contents;
 
 use crate::datum::{
     Answer, Datum, DecidedHole, Erased, Hole, Making, Refusal, ValueId, datum_of, word_of,
@@ -147,8 +147,6 @@ pub enum Verb {
     Head(Hole),
     /// What its rule decided, once it has (`Bound`); replied `Datum`.
     Bound(DecidedHole),
-    /// What the hole's maker said; it never changes. Replied `Datum`.
-    Description(Hole),
     /// The imitation read through, at a barrier; none where nothing gives
     /// it one (`SettledValue`). Replied `Settled`.
     SettledValue(Acting, Hole),
@@ -168,11 +166,6 @@ pub enum Verb {
     TellFact(Owned, ValueId),
     /// A decided hole bound by its rule (`Decide`); replied `Done`.
     Decide(Acting, DecidedHole, ValueId),
-    /// The items of a set of the world in the order by structure, which
-    /// the engine compares with its order of holes (`in_order`); replied
-    /// `Ordered`. A read of content, which waits on nothing and steps
-    /// nothing: `Engine.v` has no verb for it.
-    InOrder(InOrder),
     /// An attempt begins (`Attempt`): replied `Run` to the body, and later
     /// `Ended` to the run as it was when it opened.
     Open(Acting),
@@ -191,16 +184,13 @@ pub enum Reply {
     Answer(Answer),
     /// A fact's value.
     Value(ValueId),
-    /// A datum read back by the type its reader names: an imitation, a
-    /// decision, a description.
+    /// A datum read back by the type its reader names: an imitation or a
+    /// decision.
     Datum(Erased),
     /// A settled value, or none.
     Settled(Option<Erased>),
     /// A hole made.
     Made(Hole),
-    /// The items of a set, in order, as an array the engine made in the
-    /// world's store: its word, read back only by `in_order`.
-    Ordered(u64),
     /// A body may run.
     Run,
     /// What an attempt gave.
@@ -247,37 +237,5 @@ impl std::hash::Hash for DescriptionOrder {
 impl std::fmt::Debug for DescriptionOrder {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("DescriptionOrder")
-    }
-}
-
-/// A set of the world handed to the engine to be read in the order by
-/// structure (`in_order`): its kind, its datum, and the function that
-/// reads it of that kind, which only the request writes. Two are one
-/// where they name one set.
-#[derive(Clone, Copy)]
-pub struct InOrder {
-    pub(crate) kind: TypeId,
-    pub(crate) set: ValueId,
-    pub(crate) put: fn(&Kept, ValueId, &Contents<'_>) -> u64,
-}
-
-impl PartialEq for InOrder {
-    fn eq(&self, other: &Self) -> bool {
-        self.kind == other.kind && self.set == other.set
-    }
-}
-
-impl Eq for InOrder {}
-
-impl std::hash::Hash for InOrder {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.kind.hash(state);
-        self.set.hash(state);
-    }
-}
-
-impl std::fmt::Debug for InOrder {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("InOrder")
     }
 }

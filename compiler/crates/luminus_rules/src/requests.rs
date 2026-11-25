@@ -25,8 +25,10 @@ use crate::datum::{
     Answer, Datum, DecidedHole, Erased, Hole, Made, Refusal, ValueId, datum_of, made, word_of,
 };
 use crate::declared::{Action, Description, Fact, Question, ReadAsTold, ReadWhole};
-use crate::runs::{Frame, Mark, Pushed, Run, Start, Waitable, begin, taken};
-use crate::verbs::{Acting, InOrder, Owned, Reply, Verb, posed_of};
+use crate::runs::{
+    Frame, InOrder, Mark, Pushed, ReadDescription, ReadInOrder, Run, Start, Waitable, begin, taken,
+};
+use crate::verbs::{Acting, Owned, Reply, Verb, posed_of};
 
 /// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
 /// writes an `.await` (`luminus_rule`, `waits.rs`).
@@ -266,29 +268,26 @@ pub fn bound<S: Datum>(hole: DecidedHole) -> Handed<S> {
     once(Verb::Bound(hole), erased::<S>)
 }
 
-/// What the maker of `hole` said it is; it never changes.
-pub fn description<D: Datum>(hole: Hole) -> Handed<D> {
-    once(Verb::Description(hole), erased::<D>)
+/// What the maker of `hole` said it is; it never changes, so it is read
+/// where it is awaited, and waits on nothing (`runs/content.rs`).
+pub fn description<D: Datum>(hole: Hole) -> ReadDescription<D> {
+    ReadDescription::new(hole)
 }
 
 /// The items of `set`, a set of the world, in the order by structure: a
 /// hole among what they hold compared by what its maker said, which the
 /// engine alone reads, so the engine sorts them. The one way a rule reads
 /// in order what may hold a hole; where nothing can, `items_by` with the
-/// world's own contents (`Contents::of`) needs no verb. It reads content
-/// alone, so it waits on nothing and needs nothing that acts. O(n log n)
-/// comparisons.
+/// world's own contents (`Contents::of`) needs no engine. It reads
+/// content alone, so it is read where it is awaited, waits on nothing and
+/// needs nothing that acts (`runs/content.rs`). O(n log n) comparisons.
 pub fn in_order<T: ContentOrder + Copy + Eq + Hash + 'static>(
     set: InternedSet<T>,
-) -> Handed<Array<T>> {
-    once(
-        Verb::InOrder(InOrder {
-            kind: TypeId::of::<InternedSet<T>>(),
-            set: word_of(set),
-            put: put_in_order::<T>,
-        }),
-        ordered::<T>,
-    )
+) -> ReadInOrder<T> {
+    ReadInOrder::new(InOrder {
+        set: word_of(set),
+        put: put_in_order::<T>,
+    })
 }
 
 /// The items of the set `set` names, sorted by `contents`, kept as an
@@ -313,17 +312,6 @@ fn put_in_order<T: ContentOrder + Copy + Eq + Hash + 'static>(
         });
     let items = sets.items_by(datum_of(set), |one, other| one.content_cmp(other, contents));
     Array::of(items.into_iter().copied(), kept).word()
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the crossing of an array from the engine"
-)]
-fn ordered<T: Copy + 'static>(reply: Reply) -> Array<T> {
-    match reply {
-        Reply::Ordered(word) => Array::from_word(word),
-        other => unreachable!("a set is read in order: {other:?}"),
-    }
 }
 
 /// The hole's imitation read through, at a barrier: what a term is written

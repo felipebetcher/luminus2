@@ -281,7 +281,7 @@ impl<'run> Region<'run> {
             }
             None => {
                 stacks.fuel.left = 0;
-                stacks.spent = true;
+                stacks.stopped = Some(super::Stopped::Spent);
                 Err(Spent)
             }
         }

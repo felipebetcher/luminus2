@@ -358,24 +358,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// `run` taken up with `reply` until it waits on a verb of the model,
-    /// or answers. A description, and a set read in order, are answered
-    /// where they are asked: they read content, which never changes. A guard that says no passes to the next rule; one that
+    /// or answers. The engine lends the run its reading (`Content`): a
+    /// description, and a set read in order, are read in the run where
+    /// they are asked, as calls, since they read content, which never
+    /// changes. A guard that says no passes to the next rule; one that
     /// says yes starts its rule.
     pub(crate) fn take_up(&mut self, mut run: Run, mut reply: Reply) -> (Program, Option<Run>) {
         loop {
-            let step: Step =
-                self.reading
+            let reading = &self.reading;
+            let frames = &mut self.frames;
+            let step: Step = luminus_rules::engine::reading(reading, || {
+                reading
                     .rules
-                    .resume(&mut self.frames, run.frame, reply, self.reading.world);
+                    .resume(frames, run.frame, reply, reading.world)
+            });
             match step {
-                Step::Yielded(Verb::Description(hole)) => {
-                    reply = Reply::Datum(self.reading.holes.description(hole));
-                }
-                Step::Yielded(Verb::InOrder(order)) => {
-                    reply = self.reading.ordered(|contents| {
-                        luminus_rules::engine::in_order(order, self.reading.world.kept(), contents)
-                    });
-                }
                 Step::Yielded(Verb::Close(answer)) => {
                     self.reading.rules.remove(&mut self.frames, run.frame);
                     return (Program::Ret(answer), None);

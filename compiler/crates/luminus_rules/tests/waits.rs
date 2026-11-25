@@ -7,7 +7,7 @@
 
 use luminus_rules::engine::{ValueId, parts_of};
 use luminus_rules::{
-    Chain, Datum, Driven, Erased, FrozenArray, FrozenList, FrozenMap, Fuel, Paused, Question,
+    Chain, Datum, Driven, Erased, FrozenArray, FrozenList, FrozenMap, Fuel, Kept, Paused, Question,
     Refusal, Region, Reply, Verb, ask, drive, region_in_use, region_measure, take_up, waits,
 };
 
@@ -45,7 +45,9 @@ fn finished<T>(mut driven: Driven<'_, T>) -> (T, Vec<u32>) {
                 asked.push(number);
                 driven = take_up(paused, reply);
             }
-            Driven::Spent(()) => panic!("the tests give every run all the fuel"),
+            Driven::Spent(()) | Driven::Unlent(()) => {
+                panic!("the tests give every run all the fuel, and read no content unlent")
+            }
         }
     }
 }
@@ -612,7 +614,9 @@ fn counted_to<T>(mut driven: Driven<'_, T, u32>) -> (T, u32) {
     loop {
         match driven {
             Driven::Done(value, count, _) => return (value, count),
-            Driven::Spent(_) => panic!("the tests give every run all the fuel"),
+            Driven::Spent(_) | Driven::Unlent(_) => {
+                panic!("the tests give every run all the fuel, and read no content unlent")
+            }
             Driven::Waits(verb, paused) => driven = take_up(paused, replied(verb).1),
         }
     }
@@ -1101,4 +1105,57 @@ fn a_run_that_waits_again_and_again_holds_what_its_calls_in_progress_froze() {
         held <= 4096,
         "the chunks held at once, {held} bytes, follow one call's kilobyte, not the {count} pauses"
     );
+}
+
+/// A reader of content, as the engine lends one: each set read in order
+/// is the array it holds.
+struct Lends {
+    sorted: u64,
+}
+
+impl luminus_rules::engine::Content for Lends {
+    fn description(&self, _: luminus_rules::Hole) -> Erased {
+        unreachable!("the tests read no description")
+    }
+
+    fn in_order(&self, _: luminus_rules::engine::InOrder) -> u64 {
+        self.sorted
+    }
+}
+
+/// The first item of a set read in order, then a question.
+#[waits]
+fn sorted_then_asked<'k>(kept: &'k Kept, waits: bool) -> u32 {
+    let set = luminus_structures::InternedSet::<u32>::of_root(None);
+    let items = luminus_rules::in_order(set).await;
+    items.read(kept)[0] + tenfold(1, waits).await
+}
+
+#[test]
+fn a_read_of_content_is_a_call_where_a_reader_is_lent_and_ends_the_run_where_none_is() {
+    let kept = Kept::new();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test lends the array the engine's reader would"
+    )]
+    let lends = Lends {
+        sorted: luminus_rules::Array::of([4_u32, 9], &kept).word(),
+    };
+    for waits in [false, true] {
+        let (value, asked) = luminus_rules::engine::reading(&lends, || {
+            finished(drive((), Fuel::calls(u64::MAX), |root| {
+                root.begin(sorted_then_asked(&kept, waits))
+            }))
+        });
+        assert_eq!(
+            (value, asked.len()),
+            (4 + 10, usize::from(waits)),
+            "the read waits on nothing"
+        );
+    }
+    assert!(matches!(
+        drive((), Fuel::calls(u64::MAX), |root| root
+            .begin(sorted_then_asked(&kept, false))),
+        Driven::Unlent(())
+    ));
 }

@@ -533,11 +533,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Verb::Post(action) => Some(Plan::Post(action)),
             Verb::Open(_) => (!self.choosing(task)).then_some(Plan::Open),
             Verb::SettledValue(..) | Verb::WholeValue(..) => None,
-            Verb::Description(_) | Verb::Close(_) | Verb::InOrder(_) => {
-                unreachable!(
-                    "a description, a close and a read in order are answered where they are asked"
-                )
-            }
+            Verb::Close(_) => unreachable!("a close is answered where it is asked"),
         }
     }
 

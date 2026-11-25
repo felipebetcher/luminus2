@@ -186,6 +186,7 @@ pub(crate) fn resumed<'w, W: Runs, A: Datum>(
                     world.ended(state, 0);
                     "spent".to_owned()
                 }
+                Driven::Unlent(_) => unlent(),
             }
         };
         let (first, second) = (ending(), ending());
@@ -219,7 +220,14 @@ fn ran<'w, W: Runs, A: Datum>(
             world.ended(state, W::FUEL);
             Ran::Answered(Err(world.spent(state)))
         }
+        Driven::Unlent(_) => unlent(),
     }
+}
+
+/// A rule's run that read content no reader was lent for: the engine
+/// lends its reader to every run it drives (`engine::reading`).
+fn unlent() -> ! {
+    panic!("the engine lends its reader of content to every run it drives")
 }
 
 /// Of the pauses taken up on a thread, test builds try one in this many.

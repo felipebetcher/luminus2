@@ -92,14 +92,17 @@ one constructor of `Engine.v`'s `prog`:
 | `WholeValue(acting, fact)` | `WholeValue` | `Value` |
 | `Head(hole)` | `HeadOf` | `Datum`, of the `solution()` kind |
 | `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
-| `Description(hole)` | the description `MakeHole` named | `Datum`, of the description's kind |
 | `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
 | `MakeHole { description, making, order, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells; `order` is the description's kind's order by structure (`engine::compare_described`, `described_kind`) | `Made` |
 | `Tell(acting, hole, value)` | `Tell` | `Done` |
 | `TellFact(fact, value)` | `TellFact` | `Done` |
 | `Decide(acting, decided, value)` | `Decide` | `Done` |
 | `Open(acting)`, `Close(answer)` | `Attempt` | `Run` to the body, then `Ended` to the run copied at `Open` |
-| `InOrder(order)` | none: a read of content, which steps nothing | `Ordered`, from `engine::in_order` |
+
+A description and a set read in order are no verbs: they read content,
+which never changes, and step nothing. The inside lends its reader of them
+(`engine::Content`, by `engine::reading`) around each run it takes up, and
+a run reads them where it awaits them, as calls (`runs/content.rs`).
 
 A rule cannot write a verb that acts: `Acting` has no constructor outside
 `luminus_rules`, and the listing makes one only for an action, a choice,
@@ -141,9 +144,9 @@ everywhere and the machine allows where it mints:
   (`Contents::with_holes`): by block, then by how a hole is made, a
   decided hole first, then by the name of its description's kind, then
   by its description. A rule that reads in order a
-  set that may hold a hole hands it over (`in_order`): the inside answers
-  at once with `engine::in_order` and those same contents, the array
-  kept in `Runs::kept`.
+  set that may hold a hole hands it over (`in_order`): the inside's
+  reader answers it in the run with `engine::in_order` and those same
+  contents, the array kept in `Runs::kept`.
 - **Every question and action has a rule.** `Engine.v`'s `rule` and
   `perform` are total, and `rules/DRules.v`'s `rule_of` refuses where no
   rule of the listing is left. So what no rule applies to, every guard

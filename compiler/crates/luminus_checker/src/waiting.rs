@@ -18,8 +18,9 @@
 //!
 //! **The words of a fault**, written once the rules ended, run a
 //! waiting computation with no rule to drive it (`for_words`): where it
-//! would wait for an answer, the run is dropped, and the words say
-//! nothing of what it would have given.
+//! would wait for an answer, or read content that only the engine lends
+//! (`luminus_rules::engine::Content`), the run is dropped, and the words
+//! say nothing of what it would have given.
 //!
 //! A computation is a pure function of its arguments and the replies it
 //! holds, so what a rule says, and what it asks, follow from its
@@ -428,7 +429,7 @@ where
         begin,
     ) {
         Driven::Done(result, _, _) => result.ok(),
-        Driven::Waits(..) | Driven::Spent(_) => None,
+        Driven::Waits(..) | Driven::Spent(_) | Driven::Unlent(_) => None,
     };
     READS.with(|reads| reads.borrow_mut().truncate(floor));
     gave

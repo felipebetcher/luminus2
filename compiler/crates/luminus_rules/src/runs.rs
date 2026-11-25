@@ -25,7 +25,10 @@
 //! nothing copied. Taken up with the reply (`take_up`), they are moved
 //! back, and the frame on top reads the reply. A copy of a paused run
 //! copies the bytes of its frames and shares what the run froze, and each
-//! copy is taken up on its own: that is what a trial needs.
+//! copy is taken up on its own: that is what a trial needs. A read of
+//! content that never changes, what a hole's maker said or a set in the
+//! order by structure, is no verb: the driver lends its reader, and the
+//! read is a call where it is awaited (`runs/content.rs`).
 //!
 //! A run's frame stack is a growable array of bytes, its own. A frame is the bytes of
 //! a coroutine, then a header: how to resume it, its size, where the
@@ -123,10 +126,12 @@ use luminus_structures::Shareable;
 
 use crate::verbs::{Reply, Verb};
 
+mod content;
 mod frozen;
 mod gives_back;
 mod region;
 
+pub use content::{Content, InOrder, ReadDescription, ReadInOrder, reading};
 pub use frozen::{FrozenArray, FrozenList, FrozenMap};
 use gives_back::GivesBack;
 pub use region::{
@@ -277,6 +282,8 @@ pub(crate) struct Thread {
     regions: UnsafeCell<Regions>,
     /// The bytes the regions of its runs hold, for the measure.
     held: region::HeldBytes,
+    /// The reader of content its driver lends the runs (`content.rs`).
+    content: content::Lent,
 }
 
 std::thread_local! {
@@ -292,6 +299,7 @@ std::thread_local! {
             }),
             regions: UnsafeCell::new(Regions::new()),
             held: region::HeldBytes::new(),
+            content: std::cell::Cell::new(None),
         }
     };
 }
@@ -707,12 +715,15 @@ where
     let at = stacks.reserve::<C>();
     if stacks.fuel.spends == Spends::Calls {
         if stacks.fuel.left == 0 {
-            stacks.spent = true;
+            stacks.stopped = Some(Stopped::Spent);
         } else {
             stacks.fuel.left -= 1;
         }
     }
-    if stacks.spent || stacks.nested >= DEPTH || luminus_structures::here() <= stacks.native_floor {
+    if stacks.stopped.is_some()
+        || stacks.nested >= DEPTH
+        || luminus_structures::here() <= stacks.native_floor
+    {
         // SAFETY: `reserve` made the frame for this type.
         let serial = unsafe { stacks.seal(at, mark, resume_frame::<'run, 'frame, C>, make()) };
         return Start::Waits(Waiting {
@@ -822,11 +833,20 @@ pub(crate) struct RunStacks {
     result_of: Option<u64>,
     /// The next serial of a frame.
     serial: u64,
-    /// The fuel the run in work has left, and whether it spent past it:
-    /// then every frame yields up to the driver, which ends the run
-    /// (`Driven::Spent`).
+    /// The fuel the run in work has left, and whether it is stopped: then
+    /// every frame yields up to the driver, which ends the run.
     pub(crate) fuel: Fuel,
-    pub(crate) spent: bool,
+    pub(crate) stopped: Option<Stopped>,
+}
+
+/// Why a run is stopped, which its driver ends whatever its frames do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Stopped {
+    /// It began a waiting call or did work past its fuel
+    /// (`Driven::Spent`).
+    Spent,
+    /// It read content its driver lent no reader of (`Driven::Unlent`).
+    Unlent,
 }
 
 /// What a run's fuel counts, as its world says (`Runs::SPENDS`).
@@ -861,12 +881,15 @@ impl Fuel {
 
 /// What a driven run came to: its value, its state and the fuel it left;
 /// or the verb it waits on and the run, saved with its state; or that it
-/// began a waiting call past its fuel, and was ended there.
+/// began a waiting call past its fuel, and was ended there; or that it
+/// read content its driver lent no reader of (`content.rs`), and was
+/// ended there.
 #[must_use]
 pub enum Driven<'outer, T, S = ()> {
     Done(T, S, u64),
     Waits(Verb, Paused<'outer, T, S>),
     Spent(S),
+    Unlent(S),
 }
 
 impl<T: Clone, S: Copy> Clone for Driven<'_, T, S> {
@@ -875,6 +898,7 @@ impl<T: Clone, S: Copy> Clone for Driven<'_, T, S> {
             Driven::Done(value, state, fuel) => Driven::Done(value.clone(), *state, *fuel),
             Driven::Waits(verb, paused) => Driven::Waits(*verb, paused.clone()),
             Driven::Spent(state) => Driven::Spent(*state),
+            Driven::Unlent(state) => Driven::Unlent(*state),
         }
     }
 }
@@ -1073,7 +1097,7 @@ impl Opened {
         let state = swap_state(thread, state);
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let stacks = unsafe { &mut *stacks_of(thread).as_ptr() };
-        debug_assert!(stacks.waits.is_none() && stacks.reply.is_none() && !stacks.spent);
+        debug_assert!(stacks.waits.is_none() && stacks.reply.is_none() && stacks.stopped.is_none());
         if stacks.native_floor == 0 {
             stacks.native_floor = luminus_structures::native_floor();
         }
@@ -1124,7 +1148,7 @@ impl Drop for Opened {
         }
         stacks.nested = self.nested;
         stacks.fuel = self.fuel;
-        stacks.spent = false;
+        stacks.stopped = None;
         stacks.waits = None;
         stacks.reply = None;
         // SAFETY: no other reference to the regions is alive, and no
@@ -1135,15 +1159,26 @@ impl Drop for Opened {
     }
 }
 
-/// What the run in work on `thread` gives where its root ended: spent,
-/// where it spent past its fuel on the way (`Region::spend`).
+/// What the run in work on `thread` gives where its root ended: where it
+/// was stopped on the way, as its driver ends it (`Region::spend`).
 fn done<'outer, T, S: Copy + 'static>(thread: NonNull<Thread>, value: T) -> Driven<'outer, T, S> {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &*stacks_of(thread).as_ptr() };
-    if stacks.spent {
-        return Driven::Spent(state_now(thread));
+    match stacks.stopped {
+        Some(stopped) => ended(thread, stopped),
+        None => Driven::Done(value, state_now(thread), stacks.fuel.left),
     }
-    Driven::Done(value, state_now(thread), stacks.fuel.left)
+}
+
+/// The run in work on `thread`, ended by its driver as it was stopped.
+fn ended<'outer, T, S: Copy + 'static>(
+    thread: NonNull<Thread>,
+    stopped: Stopped,
+) -> Driven<'outer, T, S> {
+    match stopped {
+        Stopped::Spent => Driven::Spent(state_now(thread)),
+        Stopped::Unlent => Driven::Unlent(state_now(thread)),
+    }
 }
 
 /// Each frame of `frames` made to give back to the start of its region:
@@ -1193,7 +1228,7 @@ impl RunStacks {
             result_of: None,
             serial: 0,
             fuel: Fuel::calls(0),
-            spent: false,
+            stopped: None,
         }
     }
 
@@ -1334,8 +1369,8 @@ fn go_on<'outer, T, S: Copy + 'static>(
     loop {
         // SAFETY: no other borrow of the stacks is alive between resumes.
         let state = unsafe { &mut *stacks.as_ptr() };
-        if state.spent {
-            return Driven::Spent(state_now(thread));
+        if let Some(stopped) = state.stopped {
+            return ended(thread, stopped);
         }
         if let Some(verb) = state.waits.take() {
             let (serial, fuel) = (state.serial, state.fuel);

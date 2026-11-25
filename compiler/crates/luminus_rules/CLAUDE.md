@@ -52,15 +52,18 @@ crate, `engine`, and a language never names it.
   `final_value` (a fact read as it is told) and `whole_value` (a fact
   read whole, which reads that nothing more is told, so it takes what
   acts); the reads of a hole: `head` (its imitation, the same in every
-  order, once its class holds a head), `bound` (what its rule decided),
-  `description` (what its maker said) and `settled_value` (read through,
-  at a barrier: it reads an absence, so it takes what acts); the read of
-  a set of the world in the order by structure, `in_order`, which the
-  engine sorts since it alone compares a hole, the one way a rule orders
-  what may hold one; and what
+  order, once its class holds a head), `bound` (what its rule decided)
+  and `settled_value` (read through, at a barrier: it reads an absence,
+  so it takes what acts); and what
   acts: `hole`, `tell`, `decide`, `Tells::tell` (the capability to tell
   one kind of fact) and `attempt`, which runs a body in a group of its
-  own and brackets it with the engine's verbs. What acts is `Acting`,
+  own and brackets it with the engine's verbs. Two reads are of content
+  that never changes, and no verb: `description` (what a hole's maker
+  said) and `in_order` (a set of the world in the order by structure,
+  which the engine sorts since it alone compares a hole, the one way a
+  rule orders what may hold one). The engine lends its reader of them to
+  every run it drives, and a run reads them where it awaits them, as a
+  call, with no pause (`runs/content.rs`). What acts is `Acting`,
   which the listing makes only for the function of an action, a choice,
   the language's equation and a block's try: a question's function,
   given none, cannot act, and `handed` builds no verb that acts.

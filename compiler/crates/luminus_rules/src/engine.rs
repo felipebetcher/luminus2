@@ -18,7 +18,8 @@ use std::any::TypeId;
 pub use crate::datum::{Answer, Making, ValueId};
 pub use crate::driving::{Conflict, Met, Waited};
 pub use crate::listing::{Candidate, Declared, FrameRef, Posing, Rules, Step};
-pub use crate::verbs::{DescriptionOrder, InOrder, Owned, Posed, Reply, Verb};
+pub use crate::runs::{Content, InOrder, reading};
+pub use crate::verbs::{DescriptionOrder, Owned, Posed, Reply, Verb};
 
 use crate::datum::{DecidedHole, Descriptions, Erased, Hole, Refusal, TakenBack};
 
@@ -73,16 +74,17 @@ pub fn descriptions(said: &dyn Fn(Hole) -> Erased) -> Descriptions<'_> {
     Descriptions { said }
 }
 
-/// What the engine replies to `in_order`: the set's items sorted by
-/// `contents`, the world's stores with the engine's order of holes
-/// (`Contents::with_holes`), kept as an array in the world's `kept`.
+/// What the engine reads for `in_order` (`Content::in_order`): the set's
+/// items sorted by `contents`, the world's stores with the engine's order
+/// of holes (`Contents::with_holes`), kept as an array in the world's
+/// `kept`, by its word.
 #[must_use]
 pub fn in_order(
     order: InOrder,
     kept: &luminus_structures::Kept,
     contents: &luminus_structures::Contents<'_>,
-) -> Reply {
-    Reply::Ordered((order.put)(kept, order.set, contents))
+) -> u64 {
+    (order.put)(kept, order.set, contents)
 }
 
 /// Two descriptions of the kind `order` is of, by the order by structure.

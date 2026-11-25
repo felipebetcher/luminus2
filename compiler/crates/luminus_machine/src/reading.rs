@@ -350,6 +350,19 @@ pub(crate) fn taken_back() -> luminus_rules::Refusal {
     engine::taken_back()
 }
 
+/// What a run reads that never changes, lent to every run the engine
+/// drives (`Engine::take_up`): what a maker said, and a set sorted with
+/// the engine's order of holes.
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> engine::Content for Reading<'w, W, R> {
+    fn description(&self, hole: Hole) -> Erased {
+        self.holes.description(hole)
+    }
+
+    fn in_order(&self, order: engine::InOrder) -> u64 {
+        self.ordered(|contents| engine::in_order(order, self.world.kept(), contents))
+    }
+}
+
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Language for Reading<'w, W, R> {
     type Value = ValueId;
     type Head = ValueId;
