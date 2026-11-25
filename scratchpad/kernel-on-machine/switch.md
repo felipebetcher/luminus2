@@ -188,8 +188,18 @@ the limits of this note's Checks (`RUST.md`).
    (stage 2), then row 3.
 6. *The engine's order*: two runs of one `Decide` at one barrier
    (`released`), `read_back`, the early default with its barrier order in
-   `Engine.v`; then the proofs left open.
-7. *The rows left*, grouped by the files they own: `decide` (4) with the
+   `Engine.v`; the search's well-formedness broken where a hole is read
+   settled beside a choice whose trial takes the block's tasks
+   (`one_action_open_in_two_trials.program`); the engine comparing two
+   actions within one kind only, where the model's order is total; then
+   the proofs left open.
+7. *Names beside the type*: `syntax.md` compares types up to the names
+   of their fields, and the root `CLAUDE.md` keeps a name beside the
+   structure. The head key keeps binder names for now, so types that
+   differ only in names are still refused (`pairs`, `first_down`,
+   `on_functions`), as before it; a given default is still a part of a
+   head.
+8. *The rows left*, grouped by the files they own: `decide` (4) with the
    goal not decided (17); arrays (7) with `constant` values (9); a sort
    at a level no site writes (11) with what unification cannot write
    back (13); a `type` inside a term (12) with a constructor read against
