@@ -2064,20 +2064,29 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if !self.taught && !self.sees(side.cell).await {
             return Ok(Unification::Taught { hole: side.cell });
         }
-        // A told hole at the head of the other side that reads through to
-        // the hole solved makes the two sides one hole: no occurrence. The
-        // pair goes on through it, where one hole met twice is one hole's
-        // two spines (`two_spines`).
-        if let Some(met) = head_hole(self.store().node_as_it_stands(value))
-            && met != side.cell
-            && self.reading.told(met)
-            && let Some(opened) = self.opened(value).await?
-            && head_hole(self.store().node_as_it_stands(opened)) == Some(side.cell)
+        // A told hole at the head of the other side that reads through,
+        // told hole after told hole, to the hole solved makes the two sides
+        // one hole: no occurrence. The pair goes on through the first,
+        // where one hole met twice is one hole's two spines (`two_spines`).
+        if let Some(first) = head_hole(self.store().node_as_it_stands(value))
+            && first != side.cell
         {
-            return Ok(Unification::Waits(Blocked::at_heads(Array::of(
-                [met],
-                self.world,
-            ))));
+            let mut through = value;
+            while let Some(met) = head_hole(self.store().node_as_it_stands(through)) {
+                if met == side.cell {
+                    return Ok(Unification::Waits(Blocked::at_heads(Array::of(
+                        [first],
+                        self.world,
+                    ))));
+                }
+                if !self.reading.told(met) {
+                    break;
+                }
+                let Some(opened) = self.opened(through).await? else {
+                    break;
+                };
+                through = opened;
+            }
         }
         let left_out = self.left_out(side.cell).await;
         let Some((values, scope)) = self.spine_through(side, left_out).await? else {
