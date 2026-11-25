@@ -35,7 +35,7 @@
 //! a head one weak head.
 
 use luminus_checker::{NumberType, Played, Scope, Wrong, fits_word, played_at, value_at};
-use luminus_elaborator::Role;
+use luminus_names::Role;
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Feature, Refusal, Rules, Stage, Within,
     indices, post, require, waits,

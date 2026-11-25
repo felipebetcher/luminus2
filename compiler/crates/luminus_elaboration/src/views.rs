@@ -20,7 +20,7 @@ use std::sync::Arc;
 use luminus_checker::{
     Comparison, Elimination, Node, Reader, Scope, Value, WeakHead, Wrong, atoms_read, value_at,
 };
-use luminus_elaborator::{InstanceAt, Role};
+use luminus_names::{InstanceAt, Role};
 use luminus_rules::{Array, Hole, Refusal, indices, region, waits};
 use luminus_terms::{Known, Member, SourcePlace, Target, Term};
 

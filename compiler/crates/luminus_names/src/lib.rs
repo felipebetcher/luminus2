@@ -1,5 +1,6 @@
-//! What a block gives the blocks after it, the names of a file, the
-//! module a file is once it is checked, and the modules of a run.
+//! The names of a run, which both elaborators read: what a block gives
+//! the blocks after it, the names of a file, the module a file is once it
+//! is checked, the modules of a run, and the roles (`roles.rs`).
 //!
 //! A module is never a term (`language/syntax.md`, Modules and
 //! visibility): a path through one is resolved where it is written, to
@@ -22,24 +23,26 @@
 //! a file reads nothing of a module of its run it does not reach, so its
 //! module is a fact of its text, its name and the modules below it. The
 //! `Header` also says whether the file is under the root `std`, whose
-//! declarations may play roles (`roles.rs`). A module is ordered among the modules by its
-//! height and its name (`Module::order`), the same in every run, for the
-//! rank of a definition (LUS2051).
+//! declarations may play roles (`roles.rs`). A module is ordered among the
+//! modules by its height and its name (`Module::order`), the same in every
+//! run, for the rank of a definition (LUS2051).
 //!
 //! The names hold the rules of computation in force: those of the lemmas
 //! of the blocks before, in the order of the blocks of the file; the rules
-//! on a head of another module are that module's (`Elaboration::rules`). A
-//! lemma whose type states `Computes` is asked `rule_stands` once its
-//! block is frozen (`definition.rs`), LUS2051 where it is none or where
-//! the head of its left side is of another module, and a rule a comparison
-//! reads is stated in the block as a mention of its lemma
-//! (`elaboration.rs`, `stated`).
+//! on a head of another module are that module's (`luminus_elaborator`,
+//! `Elaboration::rules`). A lemma whose type states `Computes` is asked
+//! `rule_stands` once its block is frozen (`luminus_elaborator`,
+//! `definition.rs`), LUS2051 where it is none or where the head of its
+//! left side is of another module, and a rule a comparison reads is stated
+//! in the block as a mention of its lemma (`luminus_elaborator`,
+//! `elaboration.rs`, `stated`).
 //!
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
 //! is not `public` and LUS2011 for one the module has not, and a
-//! constructor through `Elaboration::may_write`. Each lookup of a name in
-//! another module is kept (`Elaborated::names_read`).
+//! constructor through `Elaboration::may_write` (`luminus_elaborator`).
+//! Each lookup of a name in another module is kept
+//! (`Elaborated::names_read`).
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -50,8 +53,10 @@ use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
 
-use crate::roles::{Role, Roles};
 use luminus_structures::{Map, Set};
+
+mod roles;
+pub use roles::{Expected, Role, Roles, declared};
 
 /// A token or a node of a statement.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -200,7 +205,7 @@ pub enum InstanceAt<'n> {
 
 /// What a module holds at a slot: the instance, and the names of its
 /// instances whose type failed.
-pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
+pub type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
 /// What elaborating a block gives.
 pub struct Elaborated {
@@ -238,9 +243,9 @@ pub struct Elaborated {
     /// The roles it read of other modules, each once: with `reads` and
     /// `names_read`, what it depended on outside its file.
     pub roles_read: Vec<Role>,
-    /// The instances its members are, each by its slot (`operators.rs`,
-    /// The table of instances), a former of the block itself at the
-    /// address zero.
+    /// The instances its members are, each by its slot
+    /// (`luminus_elaborator`, `operators.rs`, The table of instances), a
+    /// former of the block itself at the address zero.
     pub instances: Vec<(Slot, Member)>,
     /// The names of the instances of the block whose type failed, which
     /// have no slot: a hole that finds none rests on them.
@@ -265,10 +270,10 @@ pub struct ExternalSymbol {
     pub place: Place,
 }
 
-pub(crate) struct Named {
-    pub(crate) statement: u32,
-    pub(crate) public: bool,
-    pub(crate) stands: Stands,
+pub struct Named {
+    pub statement: u32,
+    pub public: bool,
+    pub stands: Stands,
 }
 
 /// What a file is in its run, said by whoever orders the run.
@@ -338,7 +343,7 @@ impl Below {
     }
 
     /// Whether the module of roles of this number is below.
-    pub(crate) fn reaches_roles_of(&self, module: u32) -> bool {
+    pub fn reaches_roles_of(&self, module: u32) -> bool {
         self.roles
             .get(module as usize / 64)
             .is_some_and(|word| word & (1 << (module % 64)) != 0)
@@ -348,11 +353,11 @@ impl Below {
 /// The names of a file that the blocks elaborated so far give. A lookup
 /// and an addition are O(1) expected.
 pub struct Names {
-    pub(crate) header: Header,
-    pub(crate) entries: Map<String, Named>,
+    pub header: Header,
+    pub entries: Map<String, Named>,
     /// The constructors of each `type`, by the address of its block and
     /// its member.
-    pub(crate) types: Map<(usize, Member), Vec<Constructor>>,
+    pub types: Map<(usize, Member), Vec<Constructor>>,
     /// The rules of computation in force after the blocks added: those
     /// of the lemmas of each block that stands before, in the order
     /// `blocks` gives the blocks of the file. So the rules a block is
@@ -361,32 +366,32 @@ pub struct Names {
     /// names of exactly the blocks before it. A rule is stated in the
     /// file of the head of its left side, so these are every rule on a
     /// head of the file, and no rule on any other.
-    pub(crate) rules: Rules,
+    pub rules: Rules,
     /// The roles the blocks added play, each with its block and member.
-    pub(crate) roles: Map<Role, (Arc<Block>, Member)>,
+    pub roles: Map<Role, (Arc<Block>, Member)>,
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
     played: Map<(usize, Member), Role>,
     /// The role of each member that plays one a rule asks for by the
     /// member it names (`Known::stating`), by that kind and the address
     /// of the block and the member named: how the run answers
-    /// `Run::stated` (`elaboration.rs`).
-    pub(crate) stated: Map<(Stating, Option<(usize, Member)>), Role>,
+    /// `Run::stated` (`luminus_elaborator`, `elaboration.rs`).
+    pub stated: Map<(Stating, Option<(usize, Member)>), Role>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
-    /// (`copies.rs`).
-    pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
+    /// (`luminus_elaborator`, `copies.rs`).
+    pub external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
-    /// instances of the file (`operators.rs`).
-    pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
+    /// instances of the file (`luminus_elaborator`, `operators.rs`).
+    pub instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
-    pub(crate) instances_failed: Vec<(String, Failure)>,
+    pub instances_failed: Vec<(String, Failure)>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
-    pub(crate) order: Map<usize, u32>,
+    pub order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
-    pub(crate) blocks: Vec<Arc<Block>>,
+    pub blocks: Vec<Arc<Block>>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module that writes them (`Program::add`).
@@ -406,7 +411,7 @@ type Written = Map<(usize, Member), (Reach, String)>;
 /// name, a `public` name of a module bare in it, or a `public` name of a
 /// module it binds, behind that name.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) enum Reach {
+pub enum Reach {
     Own,
     Bare,
     Behind,
@@ -414,7 +419,7 @@ pub(crate) enum Reach {
 
 impl Stands {
     /// The module, where it stands for one.
-    pub(crate) fn module(&self) -> &Arc<Module> {
+    pub fn module(&self) -> &Arc<Module> {
         match self {
             Self::Module(module) => module,
             _ => unreachable!("asked of what stands for a module"),
@@ -471,7 +476,7 @@ impl Names {
     /// so the same file writes it the same way. The table grows with the
     /// names, each offered once (`offer`), and each lookup is O(1)
     /// expected.
-    pub(crate) fn written(&self, block: &Arc<Block>, member: Member) -> Option<(Reach, &str)> {
+    pub fn written(&self, block: &Arc<Block>, member: Member) -> Option<(Reach, &str)> {
         self.written
             .get(&(Arc::as_ptr(block) as usize, member))
             .map(|(reach, text)| (*reach, text.as_str()))
@@ -611,7 +616,7 @@ impl Names {
     }
 
     /// The block of a shape the file wrote, by its address.
-    pub(crate) fn shape(&self, address: usize) -> Option<&Arc<Block>> {
+    pub fn shape(&self, address: usize) -> Option<&Arc<Block>> {
         self.shapes.get(&address)
     }
 
@@ -628,7 +633,7 @@ impl Names {
     }
 
     /// Whether a block is of this file.
-    pub(crate) fn holds(&self, block: usize) -> bool {
+    pub fn holds(&self, block: usize) -> bool {
         self.order.contains_key(&block)
     }
 
@@ -674,7 +679,7 @@ impl Names {
 
     /// The role a member of a block of the file plays, where it plays one.
     /// O(1) expected.
-    pub(crate) fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
+    pub fn role_of(&self, block: &Arc<Block>, member: Member) -> Option<Role> {
         self.played
             .get(&(Arc::as_ptr(block) as usize, member))
             .copied()
@@ -739,7 +744,7 @@ impl Names {
 
     /// What `role_played` finds, and whether it read the module of roles
     /// that declares it, which the file then reads.
-    pub(crate) fn role_looked_up<'n>(
+    pub fn role_looked_up<'n>(
         &'n self,
         program: &'n Program,
         role: Role,
@@ -765,7 +770,7 @@ impl Names {
     }
 
     /// Whether a module below the file states a rule of computation.
-    pub(crate) fn rules_below(&self) -> bool {
+    pub fn rules_below(&self) -> bool {
         self.header.below.rules
     }
 
@@ -839,7 +844,7 @@ fn public_members(names: &Names) -> Vec<(usize, Member, String)> {
 
 /// A file that is checked: its names, frozen.
 pub struct Module {
-    pub(crate) names: Names,
+    pub names: Names,
 }
 
 impl Drop for Module {
@@ -947,7 +952,7 @@ pub struct Program {
     /// that holds the names of its constructors, the same in each.
     shapes: PersistentMap<usize, Arc<Module>>,
     /// The one declaration of each role (`roles.rs`).
-    pub(crate) roles: Arc<Roles>,
+    pub roles: Arc<Roles>,
 }
 
 impl Program {
@@ -996,7 +1001,7 @@ impl Program {
 
     /// A module that writes the shape a block is, which holds the names
     /// of its constructors.
-    pub(crate) fn shape(&self, block: usize) -> Option<&Arc<Module>> {
+    pub fn shape(&self, block: usize) -> Option<&Arc<Module>> {
         self.shapes.get(&block)
     }
 
@@ -1044,7 +1049,7 @@ impl Program {
     /// The instance a module of the run declares at a slot, and the names
     /// of its instances whose type failed: the module of a block, by its
     /// address. O(1) expected.
-    pub(crate) fn instance(&self, address: usize, slot: Slot) -> Option<InModule<'_>> {
+    pub fn instance(&self, address: usize, slot: Slot) -> Option<InModule<'_>> {
         let module = self.home(address)?;
         Some((
             module.names.instances.get(&slot),
@@ -1053,7 +1058,7 @@ impl Program {
     }
 
     /// The rules on a head of another module.
-    pub(crate) fn rules(&self, head: Symbol) -> Option<&Rules> {
+    pub fn rules(&self, head: Symbol) -> Option<&Rules> {
         self.home(head.block())
             .map(|module| &module.names.rules)
             .filter(|rules| !rules.is_empty())

@@ -54,7 +54,7 @@ use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
 use crate::paths::OfFile;
 use crate::{Elaborating, Syntax};
-use luminus_elaborator::Stands;
+use luminus_names::{Role, Stands};
 
 pub struct Calls;
 impl Feature for Calls {}
@@ -444,8 +444,8 @@ fn projected<'w, 'b>(
 
 /// Whether `primary`, the callee of a call of the node of `at`, names the
 /// function of an operation, which a call of it whose entries are its two
-/// operands is read as (`luminus_elaborator`, `operators.rs`): a form
-/// chosen by the type of its operands, the next mechanism's.
+/// operands is read as (`Role::of_an_operation`): a form chosen by the
+/// type of its operands, the next mechanism's.
 fn of_an_operation<'b>(at: At<'b>, primary: Node, world: &Elaborating<'b>) -> bool {
     let Expression::Name(name) = at.statement.expression(primary) else {
         return false;
@@ -455,7 +455,7 @@ fn of_an_operation<'b>(at: At<'b>, primary: Node, world: &Elaborating<'b>) -> bo
             let Syntax { names, program, .. } = world.syntax;
             names
                 .played(program, block, member)
-                .is_some_and(luminus_elaborator::of_an_operation)
+                .is_some_and(Role::of_an_operation)
         }
         _ => false,
     }

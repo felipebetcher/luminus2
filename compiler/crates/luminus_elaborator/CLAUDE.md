@@ -192,7 +192,7 @@ a type that holds no value of the region, so nothing the attempt made is
 read after it is gone.
 
 **Visibility** is two lookups and nothing else. A name of another module
-is read through `Module::field` (`names.rs`), which answers LUS1005 for
+is read through `Module::field` (`luminus_names`), which answers LUS1005 for
 one that is not `public` and LUS2011 for one the module has not. A
 constructor is written through `Elaboration::may_write`: where a value is
 built (`constructors.rs`, `constructing`), a branch is written (`rows.rs`,
@@ -201,7 +201,8 @@ reads through any constructor a field that is copied, and is LUS4022 for
 one used once (`expression.rs`, `taken_out`).
 
 **Roles.** A member of the library the rules or the checker read plays
-a role (`roles.rs`), a variant of `Role`, read by one lookup. A
+a role, a variant of `Role` (`luminus_names`), read by one lookup
+(`roles.rs`). A
 declaration under `std` plays one by `#[role(name)]` (`attributes.rs`):
 a second declaration is LUS1007, a shape the rule does not read LUS1015
 (`definition.rs`, `state_role`), and a form whose role the run lacks is

@@ -1,7 +1,7 @@
 //! What the block in work reads in a role (`luminus_checker::Statings`):
 //! the member a declaration states plays the role of a member, or the
 //! instance of a judgment or of `View` at a former, as the names give it
-//! (`luminus_elaborator`, `Names::stated_member`). The checker asks where
+//! (`luminus_names`, `Names::stated_member`). The checker asks where
 //! a rule of it reads a role the block does not state, and keeps the
 //! mention written here, which the block frozen states (`measure.rs`,
 //! `freeze`). A pure function of the names: the same in every order.
@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use luminus_elaborator::{Names, Program};
+use luminus_names::{Names, Program};
 use luminus_terms::{Block, Member, SourcePlace, Stating, Target, Term};
 
 /// The names a block in work reads its roles from, and the place its

@@ -30,7 +30,7 @@
 use std::sync::Arc;
 
 use luminus_checker::Wrong;
-use luminus_elaborator::{Export, Failure, Found, Gives, Module, Names, Program, Reached, Stands};
+use luminus_names::{Export, Failure, Found, Gives, Module, Names, Program, Reached, Stands};
 use luminus_syntax::{Expression, Node, Pattern, Postfix, Statement, StatementForm, Token};
 
 /// Where a fault of names stands.

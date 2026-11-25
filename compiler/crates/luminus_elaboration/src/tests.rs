@@ -5,8 +5,8 @@
 //! `ElaborateBlock` with a function of the test's for `Elaborate`.
 
 use luminus_checker::{Context, Scope, SolutionNode, Solved, Source, Value, Wrong, value_at};
-use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
+use luminus_names::{Below, Header, Names, Program};
 use luminus_rules::{
     Acting, Action, Array, Datum, Dictionary, Fact, Feature, Hole, PlacedNowhere, Question,
     Refusal, Rules, Single, attempt, final_value, owned, posed, post, require, settled_value, tell,

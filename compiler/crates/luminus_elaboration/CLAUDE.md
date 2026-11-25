@@ -14,8 +14,8 @@ nothing.
   `Elaborate` of each form (`forms`). No rule of typing is written here: what the
   elaborator adds is the reading of the source, the holes it opens and
   its searches.
-- **The names** are the tables of today's elaborator (`luminus_elaborator`,
-  `names.rs`): the names of the file the blocks before give, and the
+- **The names** are the tables both elaborators read (`luminus_names`):
+  the names of the file the blocks before give, and the
   modules of the run, each complete before the run and read by
   lookups, which the world holds (`Syntax`). What a name of the file and
   a path stand for is read over them here, before the run or where a

@@ -1,0 +1,14 @@
+# The names
+
+The names of a run, which both elaborators read and the driver fills
+(`luminus_cli`): what each name of a file stands for, given by the blocks
+before, the module a file is once checked, the modules of a run and the
+paths that reach them, the table of instances, and the roles the compiler
+reads (`roles.rs`), with the run's table of who declares each. Each is
+complete before the block that reads it is elaborated, and is read by
+lookups. Visibility is checked here and nowhere else.
+
+What `luminus_elaborator` gives a block (`Elaborated`) is added to the
+names of its file (`Names::add`), so the rules of computation in force,
+the symbols of declared functions and the roles a block states are
+held here too.

@@ -49,7 +49,7 @@ mod unify;
 mod views;
 
 use luminus_checker::{Blocks, Conversion, Solved, Typing, UnknownForm, World};
-use luminus_elaborator::{Names, Program};
+use luminus_names::{Names, Program};
 use luminus_rules::{Kept, Refusal, Rules, Runs};
 use luminus_structures::Interned;
 use luminus_syntax::Statement;

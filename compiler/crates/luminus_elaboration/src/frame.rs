@@ -40,7 +40,7 @@ use luminus_structures::{Map, Set};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Postfix, Statement, StatementForm};
 use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
 
-use luminus_elaborator::{Names, Program};
+use luminus_names::{Names, Program};
 
 use crate::marks::{Marking, marking};
 use crate::paths::Bound;

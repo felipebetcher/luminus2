@@ -23,7 +23,7 @@
 //! Time: O(the variables of the scope) for a name; a lookup for the rest.
 
 use luminus_checker::{Global, Wrong};
-use luminus_elaborator::{Role, Stands};
+use luminus_names::{Role, Stands};
 use luminus_rules::Refusal;
 use luminus_syntax::Token;
 use luminus_terms::{Declaration, Member, Read as _, Target, Term};

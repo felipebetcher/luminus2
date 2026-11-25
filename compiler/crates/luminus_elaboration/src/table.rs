@@ -39,7 +39,7 @@ use luminus_checker::{
     CalleeBinders, Comparison, Global, Holds, Scope, Source, Wrong, binder_slot, field_held,
     value_at,
 };
-use luminus_elaborator::{InstanceAt, Key, Role};
+use luminus_names::{InstanceAt, Key, Role};
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Refusal, Stage, ask, require, waits,
 };

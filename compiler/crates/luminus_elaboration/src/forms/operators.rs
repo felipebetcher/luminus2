@@ -48,7 +48,7 @@
 use luminus_checker::{
     Asked, Global, NumberType, Played, SolutionNode, Value, Wrong, played_at, type_former, value_at,
 };
-use luminus_elaborator::Role;
+use luminus_names::Role;
 use luminus_rules::{
     Acting, Array, Feature, Hole, Refusal, Rules, Within, ask, post, require, waits,
 };

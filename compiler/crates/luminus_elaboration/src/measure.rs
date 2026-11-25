@@ -23,8 +23,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use luminus_checker::{World, Wrong};
-use luminus_elaborator::{Export, Gives, Names, Program, Stands};
 use luminus_machine::{Ending, Machine};
+use luminus_names::{Export, Gives, Names, Program, Stands};
 use luminus_rules::{Refusal, posed};
 use luminus_syntax::Statement;
 use luminus_terms::{

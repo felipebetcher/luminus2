@@ -18,6 +18,7 @@ luminus_kernel = { path = "crates/luminus_kernel" }
 luminus_syntax = { path = "crates/luminus_syntax" }
 luminus_diagnostics = { path = "crates/luminus_diagnostics" }
 luminus_decide = { path = "crates/luminus_decide" }
+luminus_names = { path = "crates/luminus_names" }
 luminus_elaborator = { path = "crates/luminus_elaborator" }
 luminus_rule = { path = "crates/luminus_rule" }
 luminus_rules = { path = "crates/luminus_rules" }

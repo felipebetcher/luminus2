@@ -44,7 +44,7 @@ use luminus_checker::{
     CalleeBinders, CalleeType, Comparison, EntriesWrong, Scope, Value, Wrong, builds_erased,
     callee_default, callee_type, type_former, value_at,
 };
-use luminus_elaborator::Role;
+use luminus_names::Role;
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, indices, post,
     require, waits,

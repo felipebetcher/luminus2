@@ -14,7 +14,8 @@ crate depends on one below it.
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, rules, structures |
 | `luminus_decide` | the search that decides a hole | terms, kernel, structures |
-| `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
+| `luminus_names` | the names of a run: what a name of a file stands for, the modules of a run, the roles | syntax, terms, kernel, diagnostics, structures |
+| `luminus_elaborator` | the source into terms | names, syntax, terms, kernel, decide, diagnostics, structures |
 | `luminus_cache` | what a run keeps for the next | nothing |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |

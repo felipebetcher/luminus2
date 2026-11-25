@@ -36,7 +36,7 @@ mod loops;
 mod marks;
 mod measure;
 mod meetings;
-mod names;
+use luminus_names as names;
 mod operators;
 mod paths;
 mod pieces;
@@ -69,7 +69,6 @@ pub use names::{
     InstanceAt, Key, Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Slot,
     Stands,
 };
-pub use operators::of_an_operation;
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;

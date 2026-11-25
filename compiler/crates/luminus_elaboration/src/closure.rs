@@ -71,7 +71,7 @@ use luminus_checker::{
 use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, HeadForm, Node as ClosureNode, Position,
 };
-use luminus_elaborator::Role;
+use luminus_names::Role;
 use luminus_rules::{Array, Dictionary, Refusal, indices, region, waits};
 use luminus_structures::{Identified, Map};
 use luminus_terms::{Binder, Declaration, Default, Form, Known, Target, Term};

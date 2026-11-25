@@ -515,9 +515,9 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".roles.get(",
-        "luminus_elaborator/",
+        "luminus_names/",
         &[(
-            "luminus_elaborator/src/names.rs method role_looked_up",
+            "luminus_names/src/lib.rs method role_looked_up",
             "the one lookup of a role: the file's own, then the module of roles the run's table names",
         )],
     ),
@@ -1237,7 +1237,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "how many extensions may write one form of the source: one more refuses the build",
     ),
     (
-        "luminus_elaborator/src/roles.rs",
+        "luminus_names/src/roles.rs",
         &["COUNT"],
         "how many roles there are: the size of a table by role",
     ),

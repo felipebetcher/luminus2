@@ -69,7 +69,7 @@
 use luminus_checker::{
     Branching, EntriesWrong, Former, Scope, Wrong, branching, taken_former, value_at,
 };
-use luminus_elaborator::Role;
+use luminus_names::Role;
 use luminus_rules::{Acting, Array, Hole, Refusal, ask, indices, waits};
 use luminus_syntax::{Node, Pattern, StatementForm, Token};
 use luminus_terms::{Branch, Default, Name, Term};
