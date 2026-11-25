@@ -1084,6 +1084,55 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
     }
 
+    /// `value` with the variable at its head opened to the definition a
+    /// binding gives it (`Learned::Defined`), where `other` is not that
+    /// variable: conversion needs what it stands for. None where its head
+    /// is no defined variable, or `other` is the same variable, whose
+    /// spines are compared as they stand.
+    #[waits]
+    pub(crate) fn definition_opened(
+        self,
+        value: WeakHead,
+        other: WeakHead,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        if let (
+            Node::Waits {
+                head: Head::Variable(level),
+                ..
+            },
+            Node::Waits {
+                head: Head::Variable(other),
+                ..
+            },
+        ) = (store.node(value), store.node(other))
+            && level == other
+        {
+            return Ok(None);
+        }
+        self.definition_through(value.value()).await
+    }
+
+    /// `value`, whose head as it stands is a variable a binding defines,
+    /// opened to that definition with its eliminations; none where its
+    /// head is no such variable. What a writer that needs the value a name
+    /// stands for reads, as Lean's `checkAssignment` expands a let-variable.
+    #[waits]
+    pub fn definition_through(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let Node::Waits {
+            head: Head::Variable(level),
+            spine,
+        } = store.node_as_it_stands(value)
+        else {
+            return Ok(None);
+        };
+        let Some(definition) = store.defined(self.refinements, level) else {
+            return Ok(None);
+        };
+        self.eliminated(definition, spine).await.map(Some)
+    }
+
     /// A value that waits, at the first `match` in its spine read as the
     /// branch its scrutinee's type takes (`equality.rs`,
     /// `taken_by_its_type`): none where there is none, or the type takes
