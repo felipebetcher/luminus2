@@ -82,22 +82,6 @@ Definition fault_free_b (s : state) : bool :=
 Definition running (s : state) : bool := match mode_of s with Running => true | Explaining => false end.
 Definition names_apart_b (s : state) : bool := distinct_paths (map gid (groups s)).
 
-(* `well_formed`, split into the parts that read no task and those that
-   do: a check that reads it of one information with each of its tasks
-   in turn works out the first once. *)
-Definition wf_apart_from_tasks (s : state) : bool :=
-  groups_apart s && ends_after_main s && root_without_cycle L s && refuted_failed L s && parents_held s &&
-  chains_reach_root s && waiters_apart s && choices_apart s && root_held s && rounds_standing s && facts_apart s &&
-  decisions_name_holes L s && decisions_agree L s && views_bounded L s && running_keeps_none s.
-Definition wf_of_tasks (s : state) : bool := opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s.
-Lemma well_formed_split s : well_formed L s = wf_apart_from_tasks s && wf_of_tasks s.
-Proof.
-  unfold well_formed, wf_apart_from_tasks, wf_of_tasks.
-  generalize (groups_apart s), (ends_after_main s), (opened_fresh s), (root_without_cycle L s), (refuted_failed L s),
-    (parents_held s), (chains_reach_root s), (tasks_in_groups s), (tasks_apart s), (waiters_apart s), (choices_apart s),
-    (root_held s), (rounds_standing s), (facts_apart s), (decisions_name_holes L s), (decisions_agree L s),
-    (views_bounded L s), (names_owned s), (running_keeps_none s); intros; btauto.
-Qed.
 (* The parts that read no task are the same with any tasks. *)
 Lemma climb_with_tasks n s ts g : climb n (with_tasks s ts) g = climb n s g.
 Proof. revert g; induction n as [|n IH]; intros g; cbn; [reflexivity|]. now rewrite IH. Qed.
@@ -131,16 +115,16 @@ Proof.
 Qed.
 Lemma conflicting_in_with_tasks s ts : conflicting_in L (with_tasks s ts) = conflicting_in L s.
 Proof. unfold conflicting_in, marked. now rewrite marked_as_with_tasks. Qed.
-Lemma apart_from_tasks_with_tasks s ts : wf_apart_from_tasks (with_tasks s ts) = wf_apart_from_tasks s.
+Lemma apart_from_tasks_with_tasks s ts : well_formed_apart_from_tasks L (with_tasks s ts) = well_formed_apart_from_tasks L s.
 Proof.
-  unfold wf_apart_from_tasks, root_without_cycle, refuted_failed, refutation, chains_reach_root, decisions_agree,
+  unfold well_formed_apart_from_tasks, root_without_cycle, refuted_failed, refutation, chains_reach_root, decisions_agree,
     views_bounded, view_join.
   rewrite ?cycle_in_with_tasks, ?failed_at_with_tasks, ?store_at_with_tasks, ?chain_with_tasks, ?class_of_with_tasks,
     ?marked_as_with_tasks, ?conflicting_in_with_tasks. reflexivity.
 Qed.
 (* [wf_with s] is `well_formed` of [s] with any one task of its own. *)
 Definition wf_with (s : state) : task -> bool :=
-  let apart := wf_apart_from_tasks s in fun t => apart && wf_of_tasks (with_tasks s [t]).
+  let apart := well_formed_apart_from_tasks L s in fun t => apart && well_formed_tasks (with_tasks s [t]).
 
 (* ------------------------------------------------------------ the order *)
 
@@ -318,19 +302,23 @@ Definition views_alike_b (s1 s2 : state) (g : list nat) : bool :=
   forallb (fun x => option_same value_eqb (decision_of L s1 g x) (decision_of L s2 g x)) decided &&
   forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x)) made_holes.
 
+(* The classes two lists of equations make alike: over the values they
+   name, a value neither names being its own class in both. *)
+Definition closures_alike_b (l1 l2 : list equality) : bool :=
+  forallb (fun v => same_values (class_in l1 v) (class_in l2 v)) (flat_map (fun e => [one e; other e]) (l1 ++ l2)).
 (* `kept_aside_alike` and `waiter_alike`. *)
-Definition kept_aside_alike_b (h k : group) : bool :=
-  group_alike_b h k && same_list (equations h) (equations k) && same_list (made h) (made k) &&
-  same_list (posted h) (posted k) && same_list (met_here h) (met_here k).
+Definition kept_aside_alike_b (s : state) c (gs1 gs2 : list group) (h k : group) : bool :=
+  group_alike_b h k && same_list (made h) (made k) && same_list (met_here h) (met_here k) &&
+  closures_alike_b (aside_store (S (length gs1)) s c gs1 (gid h)) (aside_store (S (length gs2)) s c gs2 (gid k)).
 Definition waiter_alike_b (e f : waiter) : bool := same (fst e) (fst f) && task_alike_b (snd e) (snd f).
 (* `aside_alike`, by the trials set aside one in another, every one of
    them. *)
-Fixpoint aside_alike_b (a b : set_aside) {struct a} : bool :=
+Fixpoint aside_alike_b (s : state) c (o1 o2 : list group) (a b : set_aside) {struct a} : bool :=
   match a, b with
   | Aside x (Saved ts gs ws cs xs), Aside y (Saved ts' gs' ws' cs' xs') =>
-      same_path x y && matched task_alike_b ts ts' && matched kept_aside_alike_b gs gs' && matched waiter_alike_b ws ws' &&
-      matched same cs cs' &&
-      matched aside_alike_b xs xs'
+      same_path x y && matched task_alike_b ts ts' && matched (kept_aside_alike_b s c (gs ++ o1) (gs' ++ o2)) gs gs' &&
+      matched waiter_alike_b ws ws' && matched same cs cs' &&
+      matched (aside_alike_b s c (gs ++ o1) (gs' ++ o2)) xs xs'
   end.
 (* Each conflict of [a] alike one of [b]: what met, and its sources as a
    set. *)
@@ -346,7 +334,9 @@ Definition alike_b (s1 s2 : state) : bool :=
   same_list (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
             (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) &&
   same_list (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) &&
-  matched aside_alike_b (aside s1) (aside s2) && matched same (verdicts s1) (verdicts s2) &&
+  matched (fun e1 e2 => aside_alike_b s1 (up_of s1 (trial_of e1)) [] [] e1 e2)
+          (filter (fun e => negb (failed_at s1 (trial_of e))) (aside s1))
+          (filter (fun e => negb (failed_at s2 (trial_of e))) (aside s2)) && matched same (verdicts s1) (verdicts s2) &&
   conflicts_alike_b (conflicts s1) (conflicts s2) && conflicts_alike_b (conflicts s2) (conflicts s1) &&
   same (faulted s1) (faulted s2) && same (mode_of s1) (mode_of s2).
 
@@ -354,11 +344,7 @@ Definition alike_b (s1 s2 : state) : bool :=
 
 Definition wf_clash_free_check (s : state) : verdict := check (wf_b s) (clash_free_b s).
 Definition covered_refl_check (s : state) : verdict :=
-  check (wf_b s && clash_free_b s) (forallb (covered_b s) (items_of s)).
-(* What `covered_refl_given` adds to `covered_refl`'s premises: no group
-   keeps a conflict. *)
-Definition keeps_no_conflict_check (s : state) : verdict :=
-  check (wf_b s) (forallb (fun h => match met_here h with [] => true | _ => false end) (groups s)).
+  check (wf_b s && running s && clash_free_b s) (forallb (covered_b s) (items_of s)).
 
 (* ------------------------------------------------------------ the steps *)
 
@@ -479,17 +465,13 @@ Definition rises_with (inf : information) (J : list item) (concl : state -> task
   map (fun x => let t := fst x in
                 (t, match snd x with
                     | Some _ =>
-                        check (negb (failed_at sJ (group_of t)) && info_wf inf t && wf_J t && premises) (concl sJ t)
+                        check (forallb (fun x => negb (failed_at sJ x)) (chain sI (group_of t)) && info_wf inf t && wf_J t && premises)
+                              (concl sJ t)
                     | None => PremiseFails
                     end)) (info_steps inf).
 (* `rises`: the task steps on the more. *)
 Definition rises_checks (inf : information) (J : list item) : list (task * verdict) :=
   rises_with inf J (fun sJ t => match step_task L (with_tasks sJ [t]) 0 t with Some _ => true | None => false end).
-(* `chain_unfailed`, the premise the reads' `rises` take
-   (../fixpoint/lemmas/Reads.v): no group on the less's chain of the
-   task's group has failed in the more. *)
-Definition chain_unfailed_checks (inf : information) (J : list item) : list (task * verdict) :=
-  rises_with inf J (fun sJ t => forallb (fun x => negb (failed_at sJ x)) (chain (info_state inf) (group_of t))).
 
 (* `covered_transitive`, from [s1] to [s2], of each item [js] holds that
    [s1] covers. *)

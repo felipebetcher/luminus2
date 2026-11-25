@@ -1,7 +1,7 @@
-(* Why the reads' `rises` take `chain_unfailed` (`rises_given`,
-   Reads.v): for every language that keeps its laws, a read the less
-   information answers, the more does not, every premise of `rises`
-   holding. The less holds the task's group [2] under [1], and a value of
+(* Why `rises` takes `chain_unfailed` (Information.v): for every
+   language that keeps its laws, a read the less information answers, the
+   more does not, every premise of `rises` as it was stated holding, with
+   only the task's own group unfailed in the more. The less holds the task's group [2] under [1], and a value of
    the fact in [1]. The more has failed [1], so neither [2]'s place under
    [1] nor the value is asked of it, and holds [2] under another group
    [3], whose view holds no value. A run never reaches such a pair: a
@@ -75,7 +75,18 @@ Qed.
 Lemma more_waits n : step_task L (with_tasks (state_of more) [reader n]) 0 (reader n) = None.
 Proof. unfold step_task, read, seen. cbn -[owner]. destruct (_ || _); reflexivity. Qed.
 
-Theorem rises_at_least_fails : ~ rises_at_least L.
+(* `rises` as it was stated: the task's own group unfailed in the more. *)
+Definition rises_own_group_unfailed (P : prog -> Prop) : Prop :=
+  forall I J t s', laws L -> P (program t) ->
+    (forall j, In j I -> (forall u, j <> ITask u) ->
+       (forall g x, item_group j = Some g -> In x (chain (state_of I) g) -> failed_at (state_of J) x = false) ->
+       covered L (state_of J) j) ->
+    failed_at (state_of J) (group_of t) = false ->
+    wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) -> quiet L (state_of J) -> one_head_each L (state_of J) ->
+    step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
+    exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
+
+Theorem rises_at_least_fails : ~ rises_own_group_unfailed is_at_least.
 Proof.
   intros H. destruct (owner L the_fact) as [n] eqn:Ow.
   destruct (less_steps n Ow) as (s' & Hs).

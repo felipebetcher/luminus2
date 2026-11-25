@@ -146,7 +146,7 @@ Proof.
   intros [H1 H2] u. unfold values_in. rewrite !filter_In. split; intros [Hu Hs]; split; auto.
 Qed.
 
-Theorem waits_on_is_enough_given : takes_tell_stays -> waits_on_is_enough L.
+Theorem waits_on_is_enough_from_takes_tell : takes_tell_stays -> waits_on_is_enough L.
 Proof.
   intros Hstays s s2 i t i2 Hl Hr Hi Hnone Hf Hstep Hi2 Hf2 Hchain Hun.
   unfold step_task in *. destruct (waits_for_ever t); [reflexivity|]. rewrite Hf in Hnone. rewrite Hf2.

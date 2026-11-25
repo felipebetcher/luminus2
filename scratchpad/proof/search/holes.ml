@@ -1248,7 +1248,6 @@ let check_state k s =
   record "wf_clash_free" (fun () -> wf_clash_free_check language wf s) (shown "the state" s);
   record "wf_items" (fun () -> wf_items_check wf s (info_of k s)) (shown "the state" s);
   record "covered_refl" (fun () -> covered_refl_check language same wf s) (shown "the state" s);
-  record "keeps_no_conflict" (fun () -> keeps_no_conflict_check wf s) (shown "the state" s);
   List.iter (fun m ->
       let show () = let (((g, a), b), r) = m in
         Printf.printf "  the meeting in %s of %s and %s%s\n" (ints g) (content a) (content b) (if r then ", decided" else "");
@@ -1324,10 +1323,6 @@ let check_runs (nodes : (Digest.t, node) Hashtbl.t) (kids : (Digest.t, Digest.t 
               record_verb "rises" t (fun () -> v)
                 (fun () -> task_shown t (); shown "the less" sa (); shown "the more" s ()))
             (measured "rises" (fun () -> rises_checks language same (info_of a sa) (items_of s)));
-          List.iter (fun (t, v) ->
-              record_verb "chain_unfailed" t (fun () -> v)
-                (fun () -> task_shown t (); shown "the less" sa (); shown "the more" s ()))
-            (measured "chain_unfailed" (fun () -> chain_unfailed_checks language same (info_of a sa) (items_of s)));
           match (node a).parent with
           | Some p -> let sp = (node p).st in
               record "covered_transitive" (fun () -> covered_transitive_check language same wf sa s (items_of sp))
@@ -1604,7 +1599,7 @@ let posts_broken s g =
                    List.exists2 (fun p q -> not (same_class s g p q)) xs ys
                | _ -> false)
           | _ -> false) (posted_of s j)) (chain s g)
-(* `reached_met`, the premise of `one_head_parts_one_given_holds`
+(* `reached_met`, the premise of `one_head_parts_one_holds`
    (../necessary/Classes.v): on every state, equation tasks running or
    not, every view met and every post. *)
 let reached_met = tally "reached_met"
@@ -1692,19 +1687,6 @@ let decisions_stay settled_stays own_settled_stays decision_stays s next =
 
 
 
-(* Layer 1: a task returns to a group's body only where the group has no
-   outcome yet, or has failed (`body_unanswered`, ../fixpoint/Ret.v): the
-   premise of `grows_ret_given`. *)
-let body_unanswered = tally "body_unanswered"
-let bodies_unanswered s =
-  List.iter (fun t -> match t.stack with
-      | MainOf g :: _ ->
-          (match find_group s g with
-           | Some h -> note body_unanswered (match h.main with None | Some Failed -> true | Some (Answered _) -> false)
-                         (fun () -> Printf.printf "  a task returns to the body of %s:\n" (ints g); show_state s)
-           | None -> ())
-      | _ -> ()) s.tasks
-
 (* The states one program reaches, kept where PAIRS is set. *)
 let reached_states : (state * state list) list ref = ref []
 (* The checks a track adds, each in a file of its own
@@ -1717,7 +1699,6 @@ let checks_of_a_state s next =
   List.iter (fun c -> c s next) !state_checks;
   if Sys.getenv_opt "PAIRS" <> None then reached_states := (s, next) :: !reached_states;
   heads_parts s;
-  bodies_unanswered s;
   if s.faulted = None then begin
     note alike_steps_alike (prints_of next = step_prints (reversed s)) (fun () ->
         show_state s;

@@ -2,7 +2,7 @@
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List.
-From Proof Require Import Engine fixpoint.Information fixpoint.lemmas.Covering fixpoint.Ends fixpoint.Tell fixpoint.Meeting fixpoint.lemmas.Foundations
+From Proof Require Import Engine fixpoint.lemmas.Bounded fixpoint.Information fixpoint.lemmas.Covering fixpoint.Ends fixpoint.Tell fixpoint.Meeting fixpoint.lemmas.Foundations
   fixpoint.lemmas.Equate fixpoint.lemmas.Reads fixpoint.lemmas.Edits fixpoint.lemmas.Heads.
 Import ListNotations.
 
@@ -18,7 +18,7 @@ Definition rises_ret : Prop := rises L is_ret.
    a block's or another group's body: neither reads the information. *)
 Theorem rises_ret_holds : rises_ret.
 Proof.
-  intros I J t s' _ [r Hr] _ HJ _ Hs.
+  intros I J t s' _ [r Hr] _ Hun _ Hs. pose proof (unfailed_here _ _ _ Hun) as HJ.
   assert (Hf : failed_at (with_tasks (state_of J) [t]) (group_of t) = false)
     by (rewrite <- HJ; now apply failed_at_groups).
   revert Hs. unfold step_task. destruct (waits_for_ever t); [intros; discriminate|]. rewrite Hf, Hr.
@@ -301,16 +301,16 @@ Qed.
 End KeptRises.
 
 (* A task returns to a group's body only where the group has no outcome
-   yet, or has failed: a group's body is one task, which ends where it
-   returns. `well_formed` does not hold this, and without it a return
-   writes the group's outcome over the one it held (`grows_ret_fails`,
-   fixpoint/lemmas/RetCounterexamples.v). *)
+   yet, or has failed, as `well_formed` holds (`bodies_unanswered`). *)
 Definition body_unanswered (s : state) (t : task) : Prop :=
   forall g rest h, stack t = MainOf g :: rest -> find_group s g = Some h -> main h = None \/ is_failed h = true.
-Definition grows_ret_given : Prop :=
-  forall s i t s', laws L -> mode_of s = Running -> wf L s -> nth_error (tasks s) i = Some t -> is_ret (program t) ->
-    body_unanswered s t -> step_task L s i t = Some s' -> faulted (step_ends L s') = None ->
-    forall j, In j (items_of s) -> j <> ITask t -> covered L (step_ends L s') j.
+
+Lemma wf_body_unanswered s t : wf L s -> In t (tasks s) -> body_unanswered s t.
+Proof.
+  intros W Ht g rest h St F. pose proof (wf_bodies_unanswered L s W) as B. unfold bodies_unanswered in B.
+  rewrite forallb_forall in B. specialize (B t Ht). rewrite St, F in B. unfold is_failed.
+  destruct (main h) as [[]|]; [discriminate B|now right|now left].
+Qed.
 
 (* A step that only grows the groups, and adds no equation, keeps what is
    covered and the names apart. *)
@@ -326,9 +326,11 @@ Qed.
    disagrees, and an equation refused, meet a conflict; an equation
    accepted tells, then writes what its run kept, each of which keeps what
    was held where no fault ends the run (`kept_rises_step`). *)
-Theorem grows_ret_given_holds : ends_grow L -> wf_clash_free L -> grows_ret_given.
+Theorem grows_ret_holds : grows_ret.
 Proof.
-  intros Hends Hcf s i t s' Hl Hm Hwf Ht (r & Hp) Once Hs Hf j Hj Hne.
+  generalize (ends_grow_holds L) (wf_clash_free_holds L).
+  intros Hends Hcf s i t s' Hl Hm Hwf Ht (r & Hp) Hs Hf j Hj Hne.
+  pose proof (wf_body_unanswered s t Hwf (nth_error_In _ _ Ht)) as Once.
   pose proof (wf_names_apart L s Hwf) as D.
   assert (Rep : forall ts, covered L (replace s i ts) j) by (intros ts; now apply (covered_replace L s i t)).
   assert (D0 : names_apart (replace s i [])) by exact D.

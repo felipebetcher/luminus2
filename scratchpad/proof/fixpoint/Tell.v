@@ -3,7 +3,7 @@
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.Meeting fixpoint.lemmas.Foundations fixpoint.lemmas.Equate
-  fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
+  fixpoint.lemmas.Reads fixpoint.lemmas.Heads fixpoint.lemmas.Bounded.
 Import ListNotations.
 
 Section Tell.
@@ -83,8 +83,8 @@ Proof.
   exact F.
 Qed.
 
-Theorem grows_tell_holds : ends_grow L -> wf_clash_free L -> grows_tell.
-Proof.
+Theorem grows_tell_holds : grows_tell.
+Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L).
   intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
   pose proof (wf_names_apart L s Hwf) as D.
   unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
@@ -109,9 +109,9 @@ Qed.
 
 (* A tell waits only until every hole it names is made around its group,
    which more information holds too (`made_around_rises`). *)
-Theorem rises_tell_given_holds : rises_given L is_tell.
+Theorem rises_tell_holds : rises_tell.
 Proof.
-  intros I J t s' Hl (x & v & k & Hp) Hcov Hf Hun WI WJ _ _ Hs.
+  intros I J t s' Hl (x & v & k & Hp) Hcov Hun WI WJ _ _ Hs. pose proof (unfailed_here _ _ _ Hun) as Hf.
   unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|].
   rewrite (failed_at_groups (with_tasks (state_of J) [t]) (state_of J) _ eq_refl), Hf.
   destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.

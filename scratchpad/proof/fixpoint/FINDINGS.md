@@ -61,8 +61,15 @@ A revision removes the entries it resolves.
 5. **A law or a premise too strong, or missing.** `equation_law`'s last
    clause holds where no class holds two heads; `rises` takes the more
    information quiet, a clash being an upper bound missing
-   (`clash_free`); an equality its rule decided is covered by the same
-   decision.
+   (`clash_free`), and nothing on the less's chain of the task's group
+   failed in the more (`chain_unfailed`); an equality its rule decided is
+   covered by the same decision. A statement takes what holds of the
+   states it is about: `covered_refl` a running state, which keeps no
+   conflict; `meeting_reads_groups` two states of one mode;
+   `one_head_parts_one` a view not failed, of a class that met no conflict
+   and holds one head over one number of parts; `alike_steps_alike` both
+   states reached. `well_formed` holds that a task returns to a group's
+   body only where the group has no outcome yet (`bodies_unanswered`).
 6. **Sources follow the order.** A copy of what a thing was told by,
    taken where it is read or met, holds what was told by then, and a
    tell that does not raise a value dropped its own: both follow the
@@ -282,3 +289,13 @@ A revision removes the entries it resolves.
     plain task, which the same run further on did not hold. Every reader
     finds the run by `equation_run`, through the frames of the questions
     it asks.
+34. **A copy compared by its layer** (TB1, the barrier's step). Cause
+    28 read a copy set aside group by group, its equations as a set. Two
+    orders meet a class through different canonical members, so a
+    group's own layer differs where every view agrees, and `alike` reads
+    the state's own groups by their views. A copy is read by what it
+    gives back: its classes, its layer and those set aside around it
+    over the view of the trial's frame (`kept_aside_alike`,
+    `asides_alike`), of a trial that has not failed. Every trial set
+    aside is a group (`asides_held`, `well_formed`).
+

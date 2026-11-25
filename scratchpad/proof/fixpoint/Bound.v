@@ -2,7 +2,7 @@
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List Bool.
-From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations fixpoint.lemmas.Reads.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations fixpoint.lemmas.Reads fixpoint.lemmas.Bounded.
 From Proof Require fixpoint.lemmas.Covering.
 Import ListNotations.
 
@@ -13,13 +13,13 @@ Definition sound_bound : Prop := local L is_bound.
 Definition grows_bound : Prop := grows L is_bound.
 Definition closed_bound (s0 : state) : Prop := closed L s0 is_bound.
 Definition rises_bound : Prop := rises L is_bound.
-Theorem grows_bound_holds : ends_grow L -> wf_clash_free L -> grows_bound.
-Proof. apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; right. Qed.
+Theorem grows_bound_holds : grows_bound.
+Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L). apply grows_of_replace. intros s i t s' Hp. apply read_replaces. now right; right. Qed.
 Theorem sound_bound_holds : sound_bound.
 Proof. apply local_of_alike. eapply steps_alike_narrower; [|apply reads_alike]. intros p H; now right; right. Qed.
-Theorem rises_bound_given_holds : rises_given L is_bound.
+Theorem rises_bound_holds : rises_bound.
 Proof.
-  intros I J t s' Hl (x & k & Hp) Hcov Hf Hun WI WJ Hq _ Hs.
+  intros I J t s' Hl (x & k & Hp) Hcov Hun WI WJ Hq _ Hs. pose proof (unfailed_here _ _ _ Hun) as Hf.
   unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
   unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ L J t Hq).
