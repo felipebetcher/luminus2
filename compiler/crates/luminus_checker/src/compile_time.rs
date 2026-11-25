@@ -16,9 +16,11 @@
 //! copy, which gives them values.
 //!
 //! Time: for a binder, the weak head of its type and of a family's
-//! result; for a variable, its value's names, each once, and the
-//! refinements that take it apart; for a value form, one step for each
-//! node read. Space: a stack of the parts of a value still to read.
+//! result; for a variable, its value's names and the refinements that
+//! take it apart, read again for each path of the walk that reaches it,
+//! and none twice on one path; for a value form, one step for each node
+//! read. Space: a stack of the parts of a value still to read, and the
+//! variables on the path of the walk.
 
 use luminus_terms::{Class, Declaration, Form, Known};
 
@@ -64,6 +66,29 @@ impl World<'_> {
         context: Context,
         level: u32,
     ) -> Result<bool, Wrong> {
+        self.closed_on_path(region, clock, context, level, Chain::EMPTY)
+            .await
+    }
+
+    /// `closed_variable` of `level`, asked on the way to whether each of
+    /// `path` is closed. Closed is the least answer the three ways give:
+    /// a variable whose value names a piece of it, as one opened into
+    /// names is (`open_statement`), is not closed by that piece alone.
+    /// So a variable met again on the path that asks it is answered no:
+    /// a derivation that it is closed never rests on itself.
+    #[waits]
+    fn closed_on_path<'w>(
+        &'w self,
+        region: Region<'w>,
+        clock: Clock,
+        context: Context,
+        level: u32,
+        path: Chain<'w, u32>,
+    ) -> Result<bool, Wrong> {
+        if path.last_first().any(|asked| asked == level) {
+            return Ok(false);
+        }
+        let path = path.with(region, level);
         let Some(node) = self.variable_node(context, level) else {
             return Ok(false);
         };
@@ -81,7 +106,10 @@ impl World<'_> {
         if self.store.variable_level(read) != Some(level) {
             let names = region.freeze(&self.named(value).await?);
             for &name in names {
-                if !self.closed_variable(region, clock, context, name).await? {
+                if !self
+                    .closed_on_path(region, clock, context, name, path)
+                    .await?
+                {
                     return Ok(false);
                 }
             }
@@ -92,7 +120,10 @@ impl World<'_> {
             .taken_from(level)
             .await?;
         for &whole in wholes {
-            if self.closed_variable(region, clock, context, whole).await? {
+            if self
+                .closed_on_path(region, clock, context, whole, path)
+                .await?
+            {
                 return Ok(true);
             }
         }
