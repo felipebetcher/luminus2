@@ -2251,10 +2251,18 @@ Definition reads_open (s : state) g (t : task) : bool :=
                                 (chain s (group_of t))
   | _ => false
   end.
+(* Two runs at one place, by their actions, then by their names: two runs
+   of one action, each in a group of one chain, are in one order whatever
+   the order of the tasks. *)
 Definition run_before (a b : task) : bool :=
   placed_lt (run_place a) (run_place b) ||
   (placed_eqb (run_place a) (run_place b) &&
-   match run_action a, run_action b with Some x, Some y => action_before L x y | Some _, None => true | _, _ => false end).
+   match run_action a, run_action b with
+   | Some x, Some y => action_before L x y || (negb (action_before L y x) && earlier (name a) (name b))
+   | Some _, None => true
+   | None, Some _ => false
+   | None, None => earlier (name a) (name b)
+   end).
 (* The groups a stuck [g] refuses: those inside it with nothing open
    inside, a trial counted whole; or [g] itself. *)
 Definition stuck_inside (s : state) g : list (list nat) :=
