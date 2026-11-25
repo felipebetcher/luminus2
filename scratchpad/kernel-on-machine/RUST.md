@@ -176,7 +176,9 @@ of a phase, in a worktree of their own, on a fixed commit. What fails there come
 as a finding; no session waits for them. Every test or program run goes
 through `compiler/capped.py`, which kills it past 4 GB in one process. A run that
 reaches it is a defect of the implementation, found in the code, never
-run again bigger.
+run again bigger. A time limit is given the same way (`--seconds`), which
+kills every process under the command; a wrapper's alarm stops only the
+wrapper.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
