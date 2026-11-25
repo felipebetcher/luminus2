@@ -80,11 +80,8 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         }
         context = world.bind(context, type_, None);
     }
-    let store = &world.store;
-    let sort = store.value(Node::Sort {
-        class: None,
-        level: world.max(levels.read(world)),
-    });
+    let level = crate::values::max(levels, world).await;
+    let sort = world.store.value(Node::Sort { class: None, level });
     answer(asked, (parts, sort), world).await
 }
 

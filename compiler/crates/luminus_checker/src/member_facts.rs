@@ -3,13 +3,12 @@
 //! the one read of a declaration, and the facts it waits on where the
 //! block's terms are written as its try runs.
 //!
-//! - **The facts.** Once a member's signature attempt is kept, the block's
-//!   try tells `Signature(member)` its declared type, every hole read
-//!   through; once its body attempt is kept, `Body(member)` its
-//!   definition, or only its declared type where the body failed. A
-//!   member whose signature failed is told no declaration: a reader of it
-//!   is not checked, naming it (`Wrong::RestsOn`). Each is told once, and
-//!   mentions no hole.
+//! - **The facts.** Once a member's work has read its signature, it
+//!   tells `Signature` its declared type, every hole read through; once it
+//!   has read its body, `Body` its definition. A member whose work goes
+//!   wrong refuses the block and tells nothing more: a reader that waits
+//!   on its fact waits for good, and the other member's error stands for
+//!   it. Each is told once, and mentions no hole.
 //! - **The one read of a declaration** (`Reader::declaration`): what the
 //!   clock lets the reader see, then the declaration. A block whose terms
 //!   are all written answers at once, from the world's table; the block
@@ -51,18 +50,14 @@ pub enum DeclarationPart {
 }
 
 /// What a fact of a member holds: its declaration with the source its
-/// terms are in, or none where its signature failed; interned in the
-/// world.
+/// terms are in, interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct Told(Handle<Option<(Declaration, Source)>>);
+pub struct Told(Handle<(Declaration, Source)>);
 
 impl World<'_> {
-    /// The declaration a fact of a member holds: none where its signature
-    /// failed.
-    pub fn told_declaration(&self, told: Told) -> Option<Declaration> {
-        self.told_members
-            .get(told.0)
-            .map(|(declaration, _)| declaration)
+    /// The declaration a fact of a member holds.
+    pub fn told_declaration(&self, told: Told) -> Declaration {
+        self.told_members.get(told.0).0
     }
 }
 
@@ -84,22 +79,22 @@ pub(crate) enum Reading {
 impl World<'_> {
     /// The fact `fact` of the block in work.
     pub(crate) fn member_fact(&self, fact: MemberFact) -> luminus_rules::BlockFact<MemberFact> {
-        owned(ElaborateBlock(self.order), fact)
+        owned(ElaborateBlock, fact)
     }
 
     /// Tells `fact` the declaration `told` holds, with the source of its
     /// terms, or that the member's signature failed: the block's try,
     /// once for each fact.
-    pub fn tell_member(&self, fact: MemberFact, told: Option<(Declaration, Source)>) -> Handed<()> {
+    pub fn tell_member(&self, fact: MemberFact, told: (Declaration, Source)) -> Handed<()> {
         luminus_rules::tells::<MemberFact>().tell(
-            ElaborateBlock(self.order),
+            ElaborateBlock,
             fact,
             Single(Told(self.told_members.intern(told))),
         )
     }
 
     /// What a fact of a member holds.
-    pub(crate) fn told(&self, told: Told) -> Option<(Declaration, Source)> {
+    pub(crate) fn told(&self, told: Told) -> (Declaration, Source) {
         *self.told_members.get(told.0)
     }
 
@@ -109,9 +104,8 @@ impl World<'_> {
         &self,
         member: Member,
         clock: Clock,
-        told: Option<(Declaration, Source)>,
+        (declaration, source): (Declaration, Source),
     ) -> Result<(Declaration, Source), Wrong> {
-        let (declaration, source) = told.ok_or(Wrong::RestsOn(member))?;
         let written = self.block.written(member).ok_or(Wrong::Undeclared)?;
         Ok(match declaration {
             Declaration::Former { type_, .. } if !clock.defines(written.defined) => {
@@ -154,7 +148,7 @@ impl World<'_> {
         Reading::Read(
             block
                 .table_declaration(global.member)
-                .and_then(|told| self.seen(global.member, clock, Some(told)).ok()),
+                .and_then(|told| self.seen(global.member, clock, told).ok()),
         )
     }
 
@@ -229,16 +223,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             .reading_whole(self.clock, global, DeclarationPart::Signature)
         {
             Reading::Read(read) => Ok(Ok(read)),
-            Reading::Waits(fact) => Ok(self
-                .held_fact(fact)?
-                .ok_or(Wrong::RestsOn(global.member))
-                .map(Some)),
+            Reading::Waits(fact) => Ok(Ok(Some(self.held_fact(fact)?))),
         }
     }
 
     /// What `fact` holds, where the rule has received it; the fact
     /// otherwise.
-    fn held_fact(self, fact: MemberFact) -> Result<Option<(Declaration, Source)>, MemberFact> {
+    fn held_fact(self, fact: MemberFact) -> Result<(Declaration, Source), MemberFact> {
         match self.held(crate::waiting::Wanted::Member(fact)) {
             Some(told) => Ok(self.world.told(told)),
             None => Err(fact),
@@ -316,26 +307,22 @@ impl World<'_> {
     ) -> Result<Option<(Declaration, Source)>, Wrong> {
         match self.reading_whole(clock, global, DeclarationPart::Signature) {
             Reading::Read(read) => Ok(read),
-            Reading::Waits(fact) => self.told_whole(region, global, fact).await,
+            Reading::Waits(fact) => self.told_whole(region, fact).await,
         }
     }
 
-    /// What `fact`, a fact of the member `global` past the clock, holds,
-    /// waited for in the run of `region`.
+    /// What `fact`, a fact of a member past the clock, holds, waited for
+    /// in the run of `region`.
     #[luminus_rules::waits]
     pub(crate) fn told_whole<'w>(
         &'w self,
         region: luminus_rules::Region<'w>,
-        global: Global,
         fact: MemberFact,
     ) -> Result<Option<(Declaration, Source)>, Wrong> {
         let reply = self
             .reply(region, crate::waiting::Wanted::Member(fact))
             .await?;
-        Ok(Some(
-            self.told(crate::waiting::read_as(reply))
-                .ok_or(Wrong::RestsOn(global.member))?,
-        ))
+        Ok(Some(self.told(crate::waiting::read_as(reply))))
     }
 }
 
@@ -370,10 +357,7 @@ pub(crate) fn whole_declaration_of<'w, 'b>(
         Reading::Read(read) => Ok(read),
         Reading::Waits(fact) => {
             let Single(told) = final_value(world.member_fact(fact)).await;
-            world
-                .told(told)
-                .ok_or(Wrong::RestsOn(global.member))
-                .map(Some)
+            Ok(Some(world.told(told)))
         }
     })
 }

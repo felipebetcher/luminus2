@@ -16,7 +16,8 @@
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Arena, Kept, NothingIn, Reason, Refusal, Rules as _, Runs, Value, ValueId, asked, waits,
+    Arena, Datum, Descriptions, Kept, NothingIn, Place, Placed, Refusal, Rules as _, Runs, posed,
+    refusal, waits,
 };
 use luminus_terms::Block;
 
@@ -25,23 +26,25 @@ use crate::oracle::facts::SearchesRanks;
 use crate::rules::run::Limits;
 
 /// The block in work, as the conductor asks it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 struct AdmitBlock;
-
-impl Value for AdmitBlock {
-    fn id(self) -> ValueId {
-        ValueId(0)
-    }
-    fn of(_: ValueId) -> AdmitBlock {
-        AdmitBlock
-    }
-}
 
 impl luminus_rules::Question for AdmitBlock {
     type Answer = ();
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
+}
+
+/// The block is about no one node: its rule stands at no place.
+impl<M: MakeReading> Placed<Admitting<'_, M>> for AdmitBlock {
+    fn place(self, _: &Admitting<'_, M>, _: Descriptions<'_>) -> Option<Place> {
+        None
     }
+}
+
+/// Why the rule of the block was refused.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+enum Refused {
+    /// Its run spent its fuel.
+    Spent,
 }
 
 /// What the rules of an admission share.
@@ -64,7 +67,7 @@ impl<M: MakeReading> Runs for Admitting<'_, M> {
     }
     fn starting(&self) {}
     fn spent(&self, (): ()) -> Refusal {
-        Refusal::Reason(Reason::Spent)
+        refusal(Refused::Spent)
     }
 }
 
@@ -104,7 +107,7 @@ pub(crate) fn walk<M: MakeReading>(
     };
     {
         let language = NothingIn::new().answer(admit_block);
-        let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
+        let mut machine = Machine::conduct(language, &world, &[posed(AdmitBlock)]);
         assert_eq!(
             machine.run(u64::MAX),
             Ending::Done,

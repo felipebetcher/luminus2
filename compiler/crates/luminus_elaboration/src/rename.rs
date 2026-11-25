@@ -2285,7 +2285,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
 /// mentioned with no site from the block in work.
 fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
     match global.source {
-        Source::Imported(_) => reader.store().instance(Instance::OWN, None),
+        Source::Imported(_) => reader.store().instance(Instance::OWN, Source::Work, None),
         Source::Work | Source::Written => Instance::OWN,
     }
 }
@@ -2458,7 +2458,7 @@ mod tests {
     #[test]
     fn a_pattern_is_written_by_its_inversion() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let written = world.growing();
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
@@ -2498,7 +2498,7 @@ mod tests {
     #[test]
     fn a_variable_the_inversion_lacks_escapes() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let [x0, x1, x2] = [0, 1, 2].map(|level| store.variable(level));
         let pair = store.value(Node::Tuple(store.values(&[x0, x2])));
@@ -2508,7 +2508,7 @@ mod tests {
     #[test]
     fn a_closure_is_written_under_new_variables() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let written = world.growing();
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
@@ -2543,7 +2543,7 @@ mod tests {
     #[test]
     fn a_hole_met_is_written_by_its_scope_or_pruned() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let written = world.growing();
         let [x0, x1, x2] = [0, 1, 2].map(|level| store.variable(level));
@@ -2589,7 +2589,7 @@ mod tests {
     #[test]
     fn an_argument_of_a_hole_met_is_pruned_only_where_it_is_rigid() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let [x0, x1, x2] = [0, 1, 2].map(|level| store.variable(level));
         let applied = |hole: Hole, arguments: &[Value]| {
@@ -2624,7 +2624,7 @@ mod tests {
     #[test]
     fn a_pruned_scope_keeps_what_the_branches_knew_of_the_variables_kept() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
         // `()`, which reads nothing of the block.
@@ -2679,7 +2679,7 @@ mod tests {
     #[test]
     fn a_form_no_term_writes_is_refused() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let store = store(&world);
         let x0 = store.variable(0);
         let proof = store.value(Node::Proof { proposition: x0 });

@@ -70,8 +70,8 @@ mod waiting;
 mod world;
 mod written;
 
-use luminus_machine::{Counts, Ending, Failure, Machine};
-use luminus_rules::{NothingIn, Order, Refusal, Rules as _, posed};
+use luminus_machine::{Counts, Ending, Machine};
+use luminus_rules::{NothingIn, Rules as _, posed};
 use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
@@ -113,6 +113,7 @@ pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{DeclarationPart, MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuestion, UnknownForm};
+pub use crate::sources::GrownTerms;
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
@@ -122,7 +123,8 @@ pub use crate::values::{
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{
-    Asked, Clock, Context, EntriesWrong, Fault, Standing, Statings, TokenPlace, Typed, World, Wrong,
+    Asked, Clock, Context, EntriesWrong, Fault, KindSiteDescribed, KindSiteMade, Standing,
+    Statings, TokenPlace, Typed, World, Wrong,
 };
 pub use luminus_terms::GrowingTerms;
 
@@ -199,28 +201,17 @@ fn admit_on_a_stack(block: &Block, proposes: bool) -> (Verdict, String, Option<T
     })
 }
 
-/// The fault of a block refused is the first conflict its check meets in
-/// the order of the source (`language/errors.md`, What a run reports): a
-/// block refused is checked again with its try in that order, which takes
-/// the same verdict, and its fault is what that check met.
+/// The fault of a block refused is the error the engine's explanation
+/// finds, the least root of what its check met, said by the world
+/// (`Runs::fault`).
 fn admit_with_room(block: &Block, proposes: bool) -> (Verdict, String, Option<Table>) {
     let start = std::time::Instant::now();
     let counted = luminus_structures::thread_counts();
-    let world_in = |order| match proposes {
-        true => World::proposing(block, order),
-        false => World::new(block, order),
+    let world = match proposes {
+        true => World::proposing(block),
+        false => World::new(block),
     };
-    let (mut said, counts, steps) = check(&world_in(Order::Any));
-    if let Verdict::Refused(_) = said.0 {
-        said = match check(&world_in(Order::Source)).0 {
-            refused @ (Verdict::Refused(_), _, _) => refused,
-            (other, described, _) => (
-                Verdict::Stopped,
-                format!("refused in one order, {other:?} in the source's: {described}"),
-                None,
-            ),
-        };
-    }
+    let (said, counts, steps) = check(&world);
     let ended = luminus_structures::thread_counts();
     let spent = (ended.0 - counted.0, ended.1 - counted.1);
     measure::measure(counts, steps, start.elapsed(), spent);
@@ -234,16 +225,14 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
     let mut machine = Machine::conduct(language(), world, &[posed(block)]);
     let ending = machine.run(u64::MAX);
     let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
-    let said = match (ending, machine.verdict(posed(block))) {
-        // A rule told the set of the levels after the block read it whole:
-        // a defect of the checker, not of the block.
+    let said = match (ending, machine.verdict(block)) {
+        // A fault of the rules: a defect of the checker, not of the block.
         (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
-        (Ending::Done, Some(Ok(answer))) => {
-            let Settled(table) = Settled::of(answer);
+        (Ending::Done, Some(Ok(Settled(table)))) => {
             let table = world.tables.get(table).clone();
             (Verdict::Admitted, String::new(), Some(table))
         }
-        (_, Some(Err(refusal))) => match world.fault_of(met(&machine, refusal)) {
+        (_, Some(Err(refusal))) => match world.fault_of(refusal) {
             Some(fault) => refused(fault),
             None => (Verdict::Stopped, format!("{refusal:?}"), None),
         },
@@ -320,6 +309,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
         .feature::<properties::Properties, _>(|feature| {
             feature
                 .answer(properties::of_type)
+                .answer(properties::reaches)
                 .answer(properties::fits)
                 .answer(properties::inside::mark_inside)
                 .answer(properties::positivity::constructed)
@@ -350,26 +340,4 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .answer_for::<TupleForm, _, _, _>(tuples::check_tuple)
                 .answer_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
         })
-}
-
-/// What refused the block: a conflict, where a requirement met it, is the
-/// refusal the question it required gave (`features/conversion.rs`),
-/// which the engine logs and no rule sees.
-fn met<'w, W: luminus_rules::Runs + 'w, R: luminus_rules::Rules<'w, W>>(
-    machine: &Machine<'w, W, R>,
-    refusal: Refusal,
-) -> Refusal {
-    if refusal != Refusal::Reason(Reason::Conflicted) {
-        return refusal;
-    }
-    machine
-        .failures()
-        .iter()
-        .find_map(|(_, failure)| match failure {
-            Failure::Unmet {
-                given: Err(given), ..
-            } => Some(*given),
-            _ => None,
-        })
-        .unwrap_or(refusal)
 }

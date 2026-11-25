@@ -24,7 +24,7 @@ use luminus_terms::{Declaration, Form, Member, Target, Term};
 use super::class::TypeClass;
 use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
-use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
+use super::{Asking, Next, PartAnswer, Property, PropertyAsked, Stand, Then, Walk};
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Source, Spine,
     StatementClosure, Value, Values as ValueList, Waiting,
@@ -557,7 +557,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         self,
         node: Value,
         types: &'a [(usize, Option<u64>)],
-        answers: &'a [u64],
+        answers: &'a [PartAnswer],
     ) -> Result<Next, Wrong> {
         let property = self.asked.property;
         let store = self.store();
@@ -577,7 +577,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             for (position, known) in types {
                 let answer = match known {
                     Some(answer) => *answer,
-                    None => *answers.next().ok_or(Wrong::Malformed)?,
+                    None => answers.next().ok_or(Wrong::Malformed)?.number(),
                 };
                 let stands = match property {
                     // A type that does not stand where it is read gives the

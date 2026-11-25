@@ -21,8 +21,8 @@
 //! Time: O(1) for each place, a hole's O(how many holes it was made
 //! through).
 
-use luminus_checker::Unify;
-use luminus_rules::{Descriptions, Hole, Place, Placed};
+use luminus_checker::{KindSiteDescribed, Unify};
+use luminus_rules::{Description, Descriptions, Hole, Name, Place, Placed};
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
@@ -45,6 +45,14 @@ pub(crate) fn place(source: SourcePlace) -> Place {
     }
 }
 
+/// A kind site stands at the function type it is the kind of.
+impl<'b> Description<Elaborating<'b>> for KindSiteDescribed {
+    type Made = Name;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        Some(place(world.world.kind_sites_made.get(self.0).place))
+    }
+}
+
 impl<'b> Placed<Elaborating<'b>> for Elaborate {
     fn place(self, world: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
         Some(place(world.elaborated_place(self)))
@@ -53,7 +61,7 @@ impl<'b> Placed<Elaborating<'b>> for Elaborate {
 
 impl<'b> Placed<Elaborating<'b>> for FromTable {
     fn place(self, world: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
-        let (_, (statement, node, _), _) = world.table_items.get(self.0);
+        let (statement, node, _) = &world.table_items.get(self.0).at;
         Some(place(crate::holes::place_of(*statement, *node)))
     }
 }
@@ -84,14 +92,14 @@ impl<'b> Placed<Elaborating<'b>> for FromHypothesis {
 
 impl<'b> Placed<Elaborating<'b>> for Defaulted {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        let (_, _, arguments) = world.defaults.get(self.0);
+        let arguments = &world.defaults.get(self.0).arguments;
         world.term_place(*arguments.last()?, descriptions)
     }
 }
 
 impl<'b> Placed<Elaborating<'b>> for DefaultTerm {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.term_place(world.term_defaults.get(self.0).1, descriptions)
+        world.term_place(world.term_defaults.get(self.0).term, descriptions)
     }
 }
 

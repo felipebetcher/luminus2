@@ -1,6 +1,10 @@
 //! The forms of a core term, as a reader sees them.
 
-use luminus_rules::Datum;
+use std::any::TypeId;
+use std::cmp::Ordering;
+
+use luminus_rules::{ContentOrder, Datum};
+use luminus_structures::Contents;
 use luminus_structures::{Id, Name};
 
 use crate::store::{Node, StatementKind};
@@ -20,6 +24,25 @@ impl Term {
     #[must_use]
     pub fn structure(self) -> u32 {
         self.0.word()
+    }
+
+    /// The term as the word its store reads back (`compared.rs`).
+    pub(crate) fn word(self) -> u64 {
+        u64::from(self.0.word()) << 32 | u64::from(self.1)
+    }
+
+    /// The term `word` is, as `word` gave it.
+    pub(crate) fn of_word(word: u64) -> Term {
+        let node = Id::from_word((word >> 32) as u32).expect("the word of a term");
+        Term(node, word as u32)
+    }
+}
+
+/// A term compares in the store the field before it names (`#[store]`),
+/// form by form from its root (`compared.rs`).
+impl ContentOrder for Term {
+    fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> Ordering {
+        contents.in_local_store(TypeId::of::<Term>(), self.word(), other.word())
     }
 }
 
@@ -83,7 +106,7 @@ pub struct SiteMark;
 
 /// The site of a mention or of a sort, a number of its block. Reading a
 /// block at a site of another block makes the path of the two.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Site(pub(crate) Id<SiteMark>);
 
 impl Site {
@@ -92,10 +115,29 @@ impl Site {
     pub fn index(self) -> usize {
         self.0.index()
     }
+
+    /// The site as the word its store reads back (`compared.rs`).
+    pub(crate) fn word(self) -> u64 {
+        u64::from(self.0.word())
+    }
+
+    /// The site `word` is, as `word` gave it.
+    pub(crate) fn of_word(word: u64) -> Site {
+        Site(Id::from_word(word as u32).expect("the word of a site"))
+    }
+}
+
+/// A site compares in the store the field before it names (`#[store]`):
+/// by its index in a frozen block, by where it was made in the store that
+/// grows (`compared.rs`).
+impl ContentOrder for Site {
+    fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> Ordering {
+        contents.in_local_store(TypeId::of::<Site>(), self.word(), other.word())
+    }
 }
 
 /// A member of a block, by its position among the members.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum, ContentOrder)]
 pub struct Member(pub(crate) u32);
 
 impl Member {
@@ -113,7 +155,7 @@ impl Member {
 }
 
 /// A slot of the table of imports of a block.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub struct Import(pub(crate) u32);
 
 impl Import {
@@ -125,7 +167,7 @@ impl Import {
 
 /// What a mention names: a member of its own block, which stands at the
 /// block's levels, or a member of another block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Target {
     Own(Member),
     Imported(Import),
@@ -148,7 +190,7 @@ impl Unknown {
 pub enum Never {}
 
 /// A class, as a mark writes it before a type or before `Type`.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub enum Class {
     Free,
     Linear,
@@ -223,7 +265,7 @@ impl Polarities {
 }
 
 /// The kind of a function and of its type: where its body runs.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub enum Kind {
     Runs,
     Erased,
@@ -783,7 +825,7 @@ pub enum Instruction {
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum RepWord {
     /// `rep_cells(T, cells)`: the cells of an array, each value seen
     /// through the layout of the element.
@@ -937,7 +979,7 @@ impl Known {
 }
 
 /// A judgment the checker reads off a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Judgment {
     /// `Objective(P)`: a `P` does not depend on what a thread has seen.
     Objective,
@@ -1026,7 +1068,7 @@ pub enum AtDeclared {
 /// (`Known::stating`) is the one key the kernel looks a mention up by. A
 /// rule of computation names its own lemma; `layout` names none, since a
 /// run has one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Stating {
     /// The lemma of a rule of computation, which names itself.
     Rule,
@@ -1058,7 +1100,7 @@ pub enum Stating {
 
 /// What kind of law of a fraction type a law is: `KeepsRatio` says
 /// besides whether it asks the top above zero.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum FractionLawKind {
     BottomPositive,
     TopPositive,

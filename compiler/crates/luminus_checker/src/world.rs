@@ -6,8 +6,8 @@
 //!
 //! Time: O(1) expected for each handle made or read.
 
-use luminus_rules::{Datum, InRun as _, Refusal};
-use luminus_structures::{Filled, Handle, Interned, InternedSets, Kept, Shareable};
+use luminus_rules::{ContentOrder, Datum, InRun as _, Refusal};
+use luminus_structures::{Contents, Filled, Handle, Interned, InternedSets, Kept, Shareable};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read as _, Term};
 
 use crate::computation::Rules;
@@ -20,12 +20,27 @@ use crate::values::{
     Closure, Environment, Global, Head, Instance, Node, Refinements, Spine, Store, Value,
 };
 
-/// A site of a kind nobody wrote: the function type it is the kind of, at
-/// its scope, and where the type is written.
+/// Where a kind nobody wrote is: the function type written at `place`,
+/// read in `scope`. One node read under one scope is one function type,
+/// so these two make one site. Interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
+pub struct KindSiteMade {
+    pub place: luminus_terms::SourcePlace,
+    pub scope: crate::holes::Scope,
+}
+
+/// What the maker of a kind site says: its hole is a name, which no rule
+/// tells and `KindAt` answers.
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::Datum, luminus_rules::ContentOrder,
+)]
+pub struct KindSiteDescribed(pub luminus_structures::Handle<KindSiteMade>);
+
+/// A kind site: where it was made, and the function type it is the kind
+/// of.
 pub type KindSite = (
-    crate::holes::Scope,
+    luminus_structures::Handle<KindSiteMade>,
     luminus_terms::Term,
-    luminus_terms::SourcePlace,
 );
 
 /// What the try of a block is for.
@@ -45,6 +60,10 @@ enum Role {
 pub struct World<'b> {
     /// The members of the block in work, their names, sites and imports.
     pub(crate) block: crate::sources::Frozen<'b>,
+    /// The block in work and the store that grows as a source names them
+    /// for the order by structure (`sources.rs`).
+    pub(crate) in_work: crate::sources::InWork,
+    pub(crate) grown: crate::sources::Grown,
     /// The declaration of each member of the block in work, with the
     /// source its terms are in, filled from a block whose terms are all
     /// written; the elaborator's facts of its members give its own
@@ -52,9 +71,7 @@ pub struct World<'b> {
     pub(crate) declarations: Filled<Member, (Declaration, crate::values::Source)>,
     /// What the facts of the members of the block in work hold
     /// (`member_facts.rs`).
-    pub(crate) told_members: Interned<Option<(Declaration, crate::values::Source)>>,
-    /// The order the block's try takes its steps in.
-    pub(crate) order: luminus_rules::Order,
+    pub(crate) told_members: Interned<(Declaration, crate::values::Source)>,
     /// The last constructor of the block in work, where it has one, and
     /// where it is written: a clock that does not declare it reads the
     /// declarations of a `type` that lacks constructors
@@ -87,7 +104,7 @@ pub struct World<'b> {
     pub(crate) events: Interned<crate::features::answers::Event>,
     pub(crate) placements: Interned<crate::features::answers::Stands>,
     pub(crate) binders: Interned<Box<[crate::features::answers::Binder]>>,
-    pub(crate) orders: Interned<Box<[u32]>>,
+    pub(crate) orders: Interned<crate::features::answers::Positions>,
     /// The variables an answer of typing mentions (`features/uses.rs`,
     /// `Mentions`).
     pub(crate) mentions: Interned<Box<[crate::features::uses::Mention]>>,
@@ -111,7 +128,7 @@ pub struct World<'b> {
     pub(crate) faults: Interned<Fault>,
     /// The least way to each imported block through the imports, by
     /// which sources are ordered (`values.rs`, `World::source_order`).
-    pub(crate) import_ways: Interned<Box<[u32]>>,
+    pub(crate) import_ways: Interned<crate::values::ImportSlots>,
     pub(crate) import_way_of: Filled<Handle<crate::values::Held>, Option<crate::values::ImportWay>>,
     /// The sets of what rules tell of the block's levels, the values of
     /// the block's fact (`table.rs`).
@@ -119,6 +136,9 @@ pub struct World<'b> {
     /// The sets of members of the block in work an answer mentions where
     /// it runs, unseen (`features/actions.rs`, `Acting`).
     pub(crate) member_sets: InternedSets<Member>,
+    /// The atoms of each level made, as a set the engine reads in order
+    /// (`values.rs`, `level`).
+    pub(crate) level_atoms: InternedSets<crate::values::LevelAtom>,
     /// The sets of what members' attempts told of actions
     /// (`features/actions.rs`, `ActionsTold`).
     pub(crate) action_sets: InternedSets<crate::features::actions::ActionTold>,
@@ -139,11 +159,12 @@ pub struct World<'b> {
     pub(crate) rows: crate::equality::Rows,
     /// The rows of the table of known names (`features/known.rs`).
     pub(crate) known_rows: crate::features::known::Rows,
-    /// Of each site of a kind nobody wrote (`KindAt`), the function type
-    /// it is the kind of, at its scope, and where the type is written:
-    /// filled where the elaborator writes the type, before the site is in
-    /// any term.
-    pub kind_sites: Filled<luminus_rules::Hole, KindSite>,
+    /// Where each site of a kind nobody wrote was made.
+    pub kind_sites_made: Interned<KindSiteMade>,
+    /// Of each site of a kind nobody wrote (`KindAt`), where it was made
+    /// and the function type it is the kind of: filled where the
+    /// elaborator makes the name, before any term holds it.
+    pub kind_sites: Filled<luminus_rules::Name, KindSite>,
     /// Who says what the block in work reads in a role where its block
     /// states none: the elaborator, from its names (`Statings`); none for
     /// a block whose terms are all written, which states all it reads.
@@ -188,21 +209,21 @@ impl AsRef<Kept> for World<'_> {
 impl<'b> World<'b> {
     /// The world of a block whose terms are all written: each member's
     /// declaration is the block's.
-    pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::of_written(block, order, Role::Checks)
+    pub fn new(block: &'b Block) -> World<'b> {
+        World::of_written(block, Role::Checks)
     }
 
     /// The world of a block written by hand, which no elaborator hands in
     /// with its table of levels: its try finds the least ranks
     /// (`crate::with_levels`).
-    pub fn proposing(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::of_written(block, order, Role::Proposes)
+    pub fn proposing(block: &'b Block) -> World<'b> {
+        World::of_written(block, Role::Proposes)
     }
 
     /// The world of a block whose terms are all written, its try for
     /// `role`.
-    fn of_written(block: &'b Block, order: luminus_rules::Order, role: Role) -> World<'b> {
-        let world = World::made(block, order, role);
+    fn of_written(block: &'b Block, role: Role) -> World<'b> {
+        let world = World::made(block, role);
         for member in block.members() {
             if let Some(declaration) = block.declaration(member) {
                 world
@@ -217,17 +238,16 @@ impl<'b> World<'b> {
     /// declarations its try tells as facts of its members as it runs
     /// (`member_facts.rs`): the elaborator's, whose block's question is
     /// `ElaborateBlock`.
-    pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::made(block, order, Role::Elaborates)
+    pub fn in_work(block: &'b Block) -> World<'b> {
+        World::made(block, Role::Elaborates)
     }
 
     /// `in_work`, with `statings` saying what the block reads in a role.
     pub fn in_work_stating(
         block: &'b Block,
-        order: luminus_rules::Order,
         statings: &'b (dyn Statings + Sync + luminus_rules::HoldsNoRegion),
     ) -> World<'b> {
-        let mut world = World::made(block, order, Role::Elaborates);
+        let mut world = World::made(block, Role::Elaborates);
         world.statings = Some(statings);
         world
     }
@@ -287,36 +307,36 @@ impl<'b> World<'b> {
     /// states it reads. Read once every rule has ended, when the set is
     /// whole: each role read is read by a question of the try, the same in
     /// every order.
-    pub fn stated_mentions(&self) -> Vec<Term> {
-        let mut read: Vec<(String, Term)> = self
+    pub fn stated_mentions(&mut self) -> Vec<Term> {
+        let mut read: Vec<(RoleRead, Term)> = self
             .stated_reads
             .entries_once_ended()
             .into_iter()
-            .filter_map(|((stating, named), found)| {
-                let (_, _, mention) = found?;
-                Some((format!("{stating:?} {named:?}"), mention))
-            })
+            .filter_map(|(role, found)| Some((role, found?.2)))
             .collect();
-        read.sort_by(|left, right| left.0.cmp(&right.0));
+        let contents = Contents::of(luminus_rules::Runs::stores(self));
+        read.sort_by(|left, right| left.0.content_cmp(&right.0, &contents));
         read.into_iter().map(|(_, mention)| mention).collect()
     }
 
     /// The world of a block, its try for `role`: what it reads as it is
     /// made (the rules of computation) is read as the block in work is.
-    fn made(block: &'b Block, order: luminus_rules::Order, role: Role) -> World<'b> {
+    fn made(block: &'b Block, role: Role) -> World<'b> {
         let frozen = crate::sources::Frozen::of(block);
         let last_constructor = frozen
             .members()
             .filter_map(|former| frozen.constructors(former).last().copied())
             .max_by_key(|constructor| constructor.index())
             .and_then(|constructor| Some((constructor, frozen.written(constructor)?)));
+        let elaborating = role == Role::Elaborates;
         let mut world = World {
             block: frozen,
+            in_work: crate::sources::InWork { elaborating },
+            grown: crate::sources::Grown { elaborating },
             last_constructor,
             role,
             declarations: Filled::new(),
             told_members: Interned::new(),
-            order,
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
@@ -347,6 +367,7 @@ impl<'b> World<'b> {
             import_way_of: Filled::new(),
             told_sets: InternedSets::new(),
             member_sets: InternedSets::new(),
+            level_atoms: InternedSets::new(),
             action_sets: InternedSets::new(),
             statements: Interned::new(),
             tables: Interned::new(),
@@ -356,6 +377,7 @@ impl<'b> World<'b> {
             kept: Kept::new(),
             rows: crate::equality::Rows::default(),
             known_rows: crate::features::known::Rows::new(),
+            kind_sites_made: Interned::new(),
             kind_sites: Filled::new(),
             statings: None,
             stated_reads: Filled::new(),
@@ -369,7 +391,7 @@ impl<'b> World<'b> {
     pub(crate) fn levels_fact(&self) -> luminus_rules::BlockFact<crate::table::LevelsTold> {
         use crate::features::block::{ElaborateBlock, levels_told};
         match self.elaborating() {
-            true => levels_told(ElaborateBlock(self.order)),
+            true => levels_told(ElaborateBlock),
             false => levels_told(self.admitting()),
         }
     }
@@ -415,7 +437,6 @@ impl<'b> World<'b> {
     /// The question of the block in work.
     pub(crate) fn admitting(&self) -> crate::features::block::AdmitBlock {
         crate::features::block::AdmitBlock {
-            order: self.order,
             proposes: self.role == Role::Proposes,
         }
     }
@@ -622,7 +643,7 @@ impl<'b> World<'b> {
     }
 
     /// A refusal for a fault of a member, or of the whole block.
-    pub(crate) fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
+    pub fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
         self.refusal(Fault {
             member,
             at: None,
@@ -726,7 +747,7 @@ impl Site {
 /// The variables in scope: the type of each, by level, the environment
 /// that gives each its value, and what the branches around learned of
 /// them.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Context(pub(crate) Option<Handle<ContextNode>>);
 
 impl Context {
@@ -737,7 +758,7 @@ impl Context {
 /// may not end (`features/termination/held.rs`), the least reason its value holds to
 /// be an action (`features/actions.rs`), and how it is bound (`Bound`).
 /// It is said once, where the variable is bound.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Variable {
     pub(crate) held: Held,
     pub(crate) acts: Option<Reason>,
@@ -748,7 +769,7 @@ pub struct Variable {
 /// Constants and keys): rule 6 reads which are variables of the program
 /// (`features/actions.rs`), and what the checker computes reads which are
 /// constants (`features/constants.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default, ContentOrder)]
 pub enum Bound {
     /// A variable of the program: a parameter, or a name a binding or a
     /// pattern binds whose value mentions one or is a new value.
@@ -793,7 +814,7 @@ impl Variable {
     }
 }
 
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, ContentOrder)]
 pub struct ContextNode {
     pub(crate) type_: Value,
     pub(crate) parent: Context,
@@ -831,7 +852,7 @@ pub struct ContextNode {
 /// attempts told (`features/actions.rs`): an attempt reads at a clock
 /// before them (`Clock::before_actions`), where each member of the block
 /// reads as no action.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub struct Clock {
     declared: u32,
     position: u32,
@@ -1166,10 +1187,6 @@ pub enum Wrong {
     /// A pattern at the top level that is no pattern on a module
     /// (`language/syntax.md`, Modules and visibility; LUS0005).
     StatementNotAllowedHere,
-    /// A mention of a member of the block in work whose signature
-    /// failed: what reads it is not checked, and this is no error of its
-    /// own (`member_facts.rs`).
-    RestsOn(Member),
     /// A term of one type where another is asked: the type found, where
     /// the term has one, and the type asked.
     Mismatch {

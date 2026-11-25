@@ -32,13 +32,16 @@
 //! the constant, and no part of its instance.
 //!
 //! Whoever proposes a block writes the table and the kernel checks it. A
-//! lookup is O(log) of the entries of its kind; the space is the entries.
+//! lookup is O(1) expected; the space is the entries, and a map from each
+//! site that has some to where they are.
 
 use crate::form::{Member, Site};
+use luminus_rules::ContentOrder;
+use luminus_structures::{Map, Set};
 
 /// A fact `lower + steps <= upper`. An end that is none is the lowest
 /// level.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Edge {
     pub lower: Option<Site>,
     pub upper: Option<Site>,
@@ -46,7 +49,7 @@ pub struct Edge {
 }
 
 /// How two mentions of one member are one.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub enum OneKind {
     /// Two calls that give every argument: binder levels are not compared.
     Calls,
@@ -58,7 +61,7 @@ pub enum OneKind {
 }
 
 /// Two mentions of `member` that are one.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct One {
     pub left: Site,
     pub right: Site,
@@ -68,7 +71,7 @@ pub struct One {
 
 /// A mention that is one with the mention at `from`, as the table keeps
 /// a pair: once from each of its mentions.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Link {
     pub from: Site,
     pub to: Site,
@@ -79,7 +82,7 @@ pub struct Link {
 }
 
 /// One part of a `max`: a level, or the lowest one, and how far above it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Atom {
     pub level: Option<Site>,
     pub steps: u32,
@@ -114,15 +117,23 @@ impl Place {
 
 #[derive(Default)]
 pub struct Levels {
-    /// Sorted by lower end, then upper end; one edge for each pair.
+    /// One edge for each pair of levels, those of one lower end side by
+    /// side.
     edges: Vec<Edge>,
-    /// Sorted by site.
+    /// The edges whose lower end is a level: their start in `edges`, and
+    /// how many.
+    edges_from: Map<Option<Site>, (u32, u32)>,
+    /// One rank for each level raised.
     ranks: Vec<(Site, u32)>,
-    /// Sorted by the mention a link is from; each pair is there from
-    /// each of its mentions.
+    /// Where a level's rank is in `ranks`.
+    rank_at: Map<Site, u32>,
+    /// Each link once, those from one mention side by side; each pair is
+    /// there from each of its mentions.
     ones: Vec<Link>,
-    /// Sorted by site: the site, and its atoms as a range of `atoms`.
-    defined: Vec<(Site, u32, u32)>,
+    /// The links from a mention: their start in `ones`, and how many.
+    ones_from: Map<Site, (u32, u32)>,
+    /// A defined site's atoms: their start in `atoms`, and how many.
+    defined: Map<Site, (u32, u32)>,
     atoms: Vec<Atom>,
     /// By the index of the site; none for a site no term of a member
     /// writes.
@@ -131,29 +142,65 @@ pub struct Levels {
     has_levels: bool,
 }
 
+/// `items`, those of one key side by side, the keys in the order first
+/// met; and the start and the count of each key's.
+fn grouped<K: Copy + Eq + std::hash::Hash, T>(
+    items: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+) -> (Vec<T>, Map<K, (u32, u32)>) {
+    let mut groups: Map<K, Vec<T>> = Map::new();
+    for item in items {
+        groups.entry(key(&item)).or_default().push(item);
+    }
+    let (mut flat, mut ranges) = (Vec::new(), Map::with_capacity(groups.len()));
+    for (key, group) in groups.drain() {
+        ranges.insert(key, (flat.len() as u32, group.len() as u32));
+        flat.extend(group);
+    }
+    (flat, ranges)
+}
+
 impl Levels {
     /// The table of these entries. `places` is by the index of the site,
-    /// none for a site no term of a member writes.
+    /// none for a site no term of a member writes. Each kind of entry
+    /// keeps the order it is given in.
     #[must_use]
     pub fn new(
-        mut edges: Vec<Edge>,
-        mut ranks: Vec<(Site, u32)>,
+        edges: Vec<Edge>,
+        ranks: Vec<(Site, u32)>,
         pairs: &[One],
         defined_sites: Vec<(Site, Vec<Atom>)>,
         places: Vec<Option<Place>>,
     ) -> Self {
-        edges.sort_unstable();
         // Of two edges between one pair of levels, the one that asks more.
-        edges.dedup_by(|later, earlier| {
-            let same = later.lower == earlier.lower && later.upper == earlier.upper;
-            if same {
-                earlier.steps = earlier.steps.max(later.steps);
-            }
-            same
-        });
-        ranks.sort_unstable();
-        ranks.dedup_by_key(|rank| rank.0);
-        let mut ones = Vec::with_capacity(pairs.len() * 2);
+        let mut most: Map<(Option<Site>, Option<Site>), u32> = Map::new();
+        for edge in edges {
+            let steps = most.entry((edge.lower, edge.upper)).or_default();
+            *steps = (*steps).max(edge.steps);
+        }
+        let (edges, edges_from) = grouped(
+            most.iter().map(|(&(lower, upper), &steps)| Edge {
+                lower,
+                upper,
+                steps,
+            }),
+            |edge| edge.lower,
+        );
+        // Of two ranks of one level, the least.
+        let mut least: Map<Site, u32> = Map::new();
+        for (site, rank) in ranks {
+            least
+                .entry(site)
+                .and_modify(|kept| *kept = (*kept).min(rank))
+                .or_insert(rank);
+        }
+        let ranks: Vec<(Site, u32)> = least.iter().map(|(&site, &rank)| (site, rank)).collect();
+        let rank_at = ranks
+            .iter()
+            .enumerate()
+            .map(|(index, &(site, _))| (site, index as u32))
+            .collect();
+        let mut links = Set::new();
         for pair in pairs {
             let link = |from, to, forward| Link {
                 from,
@@ -162,38 +209,41 @@ impl Levels {
                 member: pair.member,
                 forward,
             };
-            ones.push(link(pair.left, pair.right, true));
-            ones.push(link(pair.right, pair.left, false));
+            links.insert(link(pair.left, pair.right, true));
+            links.insert(link(pair.right, pair.left, false));
             // Two mentions that are one, and not one that fits another,
             // are one both ways.
             if pair.kind != OneKind::Fits {
-                ones.push(link(pair.right, pair.left, true));
-                ones.push(link(pair.left, pair.right, false));
+                links.insert(link(pair.right, pair.left, true));
+                links.insert(link(pair.left, pair.right, false));
             }
         }
-        ones.sort_unstable();
-        ones.dedup();
-        let mut defined_sites = defined_sites;
-        defined_sites.sort_unstable_by_key(|defined| defined.0);
-        let (mut defined, mut atoms) = (Vec::new(), Vec::new());
+        let (ones, ones_from) = grouped(links.iter().copied(), |link| link.from);
+        // Of two definitions of one site, the first.
+        let (mut defined, mut atoms) = (Map::with_capacity(defined_sites.len()), Vec::new());
         for (site, parts) in defined_sites {
-            defined.push((site, atoms.len() as u32, parts.len() as u32));
-            atoms.extend(parts);
+            if !defined.contains_key(&site) {
+                defined.insert(site, (atoms.len() as u32, parts.len() as u32));
+                atoms.extend(parts);
+            }
         }
         // A sort defined as the `max` of nothing is the lowest level.
-        let constant = |index: usize| {
-            defined
-                .binary_search_by_key(&index, |defined| defined.0.index())
-                .is_ok_and(|found| defined[found].2 == 0)
-        };
+        let constant: Set<usize> = defined
+            .iter()
+            .filter(|(_, (_, count))| *count == 0)
+            .map(|(site, _)| site.index())
+            .collect();
         let has_levels = places
             .iter()
             .enumerate()
-            .any(|(index, place)| place.is_some() && !constant(index));
+            .any(|(index, place)| place.is_some() && !constant.contains(&index));
         Self {
             edges,
+            edges_from,
             ranks,
+            rank_at,
             ones,
+            ones_from,
             defined,
             atoms,
             places,
@@ -208,9 +258,9 @@ impl Levels {
     /// The edges whose lower end is this level.
     #[must_use]
     pub fn edges_from(&self, lower: Option<Site>) -> &[Edge] {
-        let start = self.edges.partition_point(|edge| edge.lower < lower);
-        let end = self.edges.partition_point(|edge| edge.lower <= lower);
-        &self.edges[start..end]
+        self.edges_from.get(&lower).map_or(&[], |&(start, count)| {
+            &self.edges[start as usize..(start + count) as usize]
+        })
     }
 
     pub fn ranks(&self) -> &[(Site, u32)] {
@@ -220,18 +270,17 @@ impl Levels {
     /// The rank the block gave a level it raised.
     #[must_use]
     pub fn rank(&self, site: Site) -> Option<u32> {
-        self.ranks
-            .binary_search_by_key(&site, |rank| rank.0)
-            .ok()
-            .map(|found| self.ranks[found].1)
+        self.rank_at
+            .get(&site)
+            .map(|&index| self.ranks[index as usize].1)
     }
 
     /// The mentions that are one with the mention at a site.
     #[must_use]
     pub fn ones_of(&self, from: Site) -> &[Link] {
-        let start = self.ones.partition_point(|one| one.from < from);
-        let end = self.ones.partition_point(|one| one.from <= from);
-        &self.ones[start..end]
+        self.ones_from.get(&from).map_or(&[], |&(start, count)| {
+            &self.ones[start as usize..(start + count) as usize]
+        })
     }
 
     /// Every link of the table: each pair from each of its mentions.
@@ -243,11 +292,7 @@ impl Levels {
     /// The `max` a defined site stands at.
     #[must_use]
     pub fn defined(&self, site: Site) -> Option<&[Atom]> {
-        let found = self
-            .defined
-            .binary_search_by_key(&site, |defined| defined.0)
-            .ok()?;
-        let (_, start, count) = self.defined[found];
+        let &(start, count) = self.defined.get(&site)?;
         Some(&self.atoms[start as usize..(start + count) as usize])
     }
 

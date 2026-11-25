@@ -79,6 +79,7 @@ use luminus_terms::{Declaration, Form, Kind, Known, Renaming, Target, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
+use crate::sources::GrownTerms;
 use crate::values::{
     Closure, Elimination, Environment, FunctionKind, Head, Instance, Learned, Node, ReadUnder,
     Refinements, Source, Spine, Value, Waiting,
@@ -123,19 +124,19 @@ pub struct Binding(Handle<(Solved, u32, u32)>);
 /// and the depth (`ReadUnder<()>`), with the member whose question made
 /// it, which a fact of the levels its solutions need names; interned. Two
 /// solutions are one only where their scopes are one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Scope(Handle<(ReadUnder<()>, luminus_terms::Member)>);
 
 /// A solution, as the engine holds it: the handle of its interned case.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct Solved(Handle<SolutionNode>);
+pub struct Solved(#[store] GrownTerms, Handle<SolutionNode>);
 
 /// What a head of a solution is besides its parts, by its shape alone:
 /// two values of one class stand at one scope, so a head names none.
 /// Interned in the world; a head at another number of parts is another
 /// head.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct SolvedHead(Handle<HeadOfSolution>);
+pub struct SolvedHead(#[store] GrownTerms, Handle<HeadOfSolution>);
 
 /// What a `SolvedHead` holds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
@@ -159,12 +160,12 @@ pub enum HeadOfSolution {
 impl World<'_> {
     /// The handle of `solution`.
     pub fn solved(&self, solution: SolutionNode) -> Solved {
-        Solved(self.solutions.intern(solution))
+        Solved(GrownTerms, self.solutions.intern(solution))
     }
 
     /// The case a handle holds.
     pub fn solution(&self, solved: Solved) -> SolutionNode {
-        *self.solutions.get(solved.0)
+        *self.solutions.get(solved.1)
     }
 
     /// The scope of a hole made where `asked` stands.
@@ -313,48 +314,6 @@ impl World<'_> {
 
     pub fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
         *self.scopes.get(scope.0)
-    }
-
-    /// Two scopes by what they hold, never by when they were made: the
-    /// depth, the member, the clock, then the refinements and the context,
-    /// each a list read from the innermost out, by its levels and what each
-    /// variable is to the analyses. The values a refinement or a variable's
-    /// type holds are not read: two scopes that differ only there are equal
-    /// here. O(the two lists, up to their first difference).
-    pub fn scope_order(&self, first: Scope, second: Scope) -> std::cmp::Ordering {
-        if first == second {
-            return std::cmp::Ordering::Equal;
-        }
-        let ((one, one_member), (other, other_member)) =
-            (self.scope_parts(first), self.scope_parts(second));
-        let refinements = |mut at: crate::values::Refinements| {
-            let mut levels = Vec::new();
-            while let Some(handle) = at.0 {
-                let node = self.store.refinements.get(handle);
-                levels.push(node.level);
-                at = node.rest;
-            }
-            levels
-        };
-        let context = |mut at: crate::world::Context| {
-            let mut variables = Vec::new();
-            while let Some(node) = self.context(at) {
-                variables.push((
-                    node.variable.bound,
-                    node.variable.acts,
-                    node.mark,
-                    node.undecided,
-                ));
-                at = node.parent;
-            }
-            variables
-        };
-        one.depth
-            .cmp(&other.depth)
-            .then(one_member.cmp(&other_member))
-            .then(one.clock.cmp(&other.clock))
-            .then_with(|| refinements(one.refinements).cmp(&refinements(other.refinements)))
-            .then_with(|| context(one.context).cmp(&context(other.context)))
     }
 
     /// The question of `term`, a term of the store that grows, where a hole
@@ -606,7 +565,7 @@ impl World<'_> {
                 .solution_term(part)
                 .expect("a part of a head is a hole or a term"),
         };
-        match *self.heads.get(head.0) {
+        match *self.heads.get(head.1) {
             HeadOfSolution::Kind(kind) => self.solved(SolutionNode::Kind(kind)),
             HeadOfSolution::Zero { natural, depth } => {
                 let natural = written.mention_at(natural, None);
@@ -673,7 +632,7 @@ impl World<'_> {
     /// evaluation: a binder's type is a hole the imitation made. O(the
     /// binders above the part).
     pub fn part_scope(&self, scope: Scope, head: SolvedHead, index: u32, before: &[Hole]) -> Scope {
-        let HeadOfSolution::Node { node, .. } = *self.heads.get(head.0) else {
+        let HeadOfSolution::Node { node, .. } = *self.heads.get(head.1) else {
             return scope;
         };
         let written = self.growing();
@@ -775,7 +734,7 @@ impl World<'_> {
 
     /// The handle of `head`.
     fn solved_head(&self, head: HeadOfSolution) -> SolvedHead {
-        SolvedHead(self.heads.intern(head))
+        SolvedHead(GrownTerms, self.heads.intern(head))
     }
 
     /// The hole `term` mentions with each variable of a scope `depth` deep
@@ -1108,9 +1067,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         // hole not told yet leaves open: the reader waits on each such
         // hole where it stands, so an attempt that never tells one is
         // stuck on its own hole, not on the question.
-        if let Some((_, term, _)) = self.world.kind_sites.get(&site) {
-            self.holes_told(term).await?;
-        }
+        let (_, term) = self
+            .world
+            .kind_sites
+            .get(&site)
+            .expect("a kind site is kept where it is made");
+        self.holes_told(term).await?;
         let found: crate::FoundKind = self.reply(Wanted::Kind(site)).await?;
         Ok(found.0)
     }
@@ -1128,7 +1090,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         while next < pending.len() {
             let cell = pending.read(world)[next];
             next += 1;
-            if !cell.is_hole() || seen.get(&cell, world).is_some() {
+            if cell.named().is_some() || seen.get(&cell, world).is_some() {
                 continue;
             }
             seen = seen.insert(cell, (), world);
@@ -1332,8 +1294,9 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Acting, Action, Datum, Fact, Feature, Hole, Question, Refusal, Rules, Single, ask,
-        final_value, head, hole, owned, posed, post, region, require, tell, tells, waits,
+        Acting, Action, ContentOrder, Datum, Fact, Feature, Hole, PlacedNowhere, Question, Refusal,
+        Rules, Single, ask, final_value, head, hole, owned, posed, post, region, require, tell,
+        tells, waits,
     };
     use luminus_structures::Identity as _;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
@@ -1366,7 +1329,7 @@ mod tests {
     struct Valued(Value);
 
     /// The weak head of a value.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
     struct HeadOf(Valued);
 
     impl Question for HeadOf {
@@ -1376,7 +1339,7 @@ mod tests {
     }
 
     /// Whether two values convert, as a test that tells nothing.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
     struct Converts(Valued, Valued);
 
     impl Question for Converts {
@@ -1387,7 +1350,7 @@ mod tests {
 
     /// What each test does, as the try of a block: what it plays, and,
     /// where the play says so, whether the hole is told.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
     struct Scenario {
         play: Play,
         told: bool,
@@ -1459,6 +1422,18 @@ mod tests {
             _: &World<'_>,
             _: luminus_rules::Descriptions<'_>,
         ) -> Option<luminus_rules::Place> {
+            None
+        }
+    }
+
+    /// What a scenario's maker says of the one hole it makes: nothing
+    /// more, as no test reads where it stands.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+    struct TestHole;
+
+    impl luminus_rules::Description<World<'_>> for TestHole {
+        type Made = Hole;
+        fn place(self, _: &World<'_>) -> Option<luminus_rules::Place> {
             None
         }
     }
@@ -1607,7 +1582,7 @@ mod tests {
         world: &'w World<'b>,
     ) -> Result<u32, Refusal> {
         let written = &world.store.written;
-        let cell: Hole = hole(acting, ()).await;
+        let cell: Hole = hole(acting, TestHole).await;
         let sort = written.sort_at(None, None);
         let told_sort = told_term(world, sort);
         let telling = question.told;
@@ -1746,6 +1721,7 @@ mod tests {
                 feature.block(scenario).answer(head_of).answer(converts)
             })
             .fact::<Said>()
+            .description::<TestHole>()
             .perform(played)
     }
 
@@ -1762,12 +1738,12 @@ mod tests {
     #[test]
     fn a_value_waits_on_a_hole_until_it_is_told() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told(&world, Scenario::telling(Play::Opens, true)),
             Some(Ok(0))
         );
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::telling(Play::Opens, false)),
             Some(Ok(_))
@@ -1777,13 +1753,13 @@ mod tests {
     #[test]
     fn conversion_that_meets_a_hole_requires_unify() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told_with_unify(&world, Scenario::of(Play::Unifies)),
             Some(Ok(0))
         );
         // The checker gives `Unify` no rule.
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::of(Play::Unifies)),
             Some(Ok(_))
@@ -1793,12 +1769,12 @@ mod tests {
     #[test]
     fn a_test_comparison_waits_on_a_hole() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told(&world, Scenario::telling(Play::Waits, true)),
             Some(Ok(0))
         );
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::telling(Play::Waits, false)),
             Some(Ok(_))
@@ -1808,12 +1784,12 @@ mod tests {
     #[test]
     fn a_kind_that_waits_on_a_hole_opens_once_it_is_told() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told(&world, Scenario::telling(Play::KindWaits, true)),
             Some(Ok(0))
         );
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::telling(Play::KindWaits, false)),
             Some(Ok(_))
@@ -1823,14 +1799,14 @@ mod tests {
     #[test]
     fn a_function_type_whose_kind_waits_is_checked_and_its_kind_left_to_the_elaborator() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(told(&world, Scenario::of(Play::KindRead)), Some(Ok(0)));
     }
 
     #[test]
     fn a_term_with_a_hole_is_frozen_with_the_hole_read_through() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let Some(Ok(word)) = told(&world, Scenario::of(Play::Freezes)) else {
             panic!("the try gives back its term");
         };

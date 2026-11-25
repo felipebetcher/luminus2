@@ -76,7 +76,14 @@ impl<R: Copy> Reader<'_, '_, R> {
     /// The site of the store that grows a level read at `at` is written
     /// at: the site of its path from the block in work, where every
     /// mention on the way writes a site.
-    fn level_site(self, (source, instance, site): At) -> Option<Site> {
+    fn level_site(
+        self,
+        At {
+            source,
+            instance,
+            site,
+        }: At,
+    ) -> Option<Site> {
         let mut sites = self.world.instance_sites(instance)?;
         sites.push(site);
         let (written, holder) = self.world.path_written(&sites)?;

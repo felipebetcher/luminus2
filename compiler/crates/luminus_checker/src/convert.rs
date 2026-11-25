@@ -72,7 +72,7 @@
 //! costs; a question of a class for each binder whose two marks differ,
 //! and the type of the value two branches take apart, each read once.
 
-use luminus_rules::{Array, FrozenArray, InRun, Region, waits};
+use luminus_rules::{Array, ContentOrder, FrozenArray, InRun, Region, waits};
 use luminus_structures::Identity as _;
 use luminus_terms::{
     Branch, Declaration, Form, OneKind, SequenceStatement, StatementCursor, Terms,
@@ -114,9 +114,9 @@ pub enum Need {
     /// That the kind at a site of the block (`KindAt`), which a
     /// comparison that keeps what it needs does not read, is `kind`: the
     /// block's end checks it, as it reads the facts about levels.
-    KindIs(luminus_rules::Hole, luminus_terms::Kind),
+    KindIs(luminus_rules::Name, luminus_terms::Kind),
     /// That the kinds at two sites of the block are one.
-    KindsOne(luminus_rules::Hole, luminus_rules::Hole),
+    KindsOne(luminus_rules::Name, luminus_rules::Name),
     /// That two values, one at least a hole whose head was not read,
     /// compare as the comparison did where it met them (`holes.rs`), in its
     /// mode and with its levels: each as it stands, so that what is
@@ -127,7 +127,7 @@ pub enum Need {
 
 /// What a comparison does with the facts about levels it meets, and
 /// with the kinds at sites of the block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Levels {
     /// It needs them (`Need`): a kind at a site too, which it does not
     /// read, as the block whole decides it.
@@ -182,7 +182,7 @@ const STAGES: [Stage; 6] = [
 ];
 
 /// How two values are compared.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Comparison {
     /// One value.
     Same,

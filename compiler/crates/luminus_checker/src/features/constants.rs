@@ -59,7 +59,9 @@
 //! runs, one class question for each variable of the program it uses, and
 //! the steps of its normal form, one for each node.
 
-use luminus_rules::{Array, Datum, Feature, Question, Refusal, ask, indices, region, waits};
+use luminus_rules::{
+    Array, Datum, Feature, PlacedNowhere, Question, Refusal, ask, indices, region, waits,
+};
 use luminus_structures::Handle;
 
 use crate::World;
@@ -71,7 +73,7 @@ pub struct Constants;
 impl Feature for Constants {}
 
 /// That the checker computes the part a question asks of.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Computed(Handle<Asked>);
 
 impl Question for Computed {

@@ -237,13 +237,16 @@ impl<T: 'static> Store for InternedSets<T> {
 
 /// The stores of a world, one line for each: `contents!(World<'_>:
 /// values, terms.nodes)` reads each named field of the world, or a field
-/// of a field, as a store. After `; local:`, each `Name = field` is a
-/// local store the world holds, found by the type that names it
-/// (`Contents::local::<Name>()`): `contents!(World<'_>: values; local:
-/// InWork = block, Grown = store.written)`.
+/// of a field, as a store. After `; local:` it names each local store the
+/// world holds by a type of its own (`Contents::local`). After
+/// `; within:` it names a world it holds, which answers for every store
+/// and local store the line does not name: a world over another names
+/// only its own.
 #[macro_export]
 macro_rules! contents {
-    ($world:ty : $($($field:ident).+),* $(,)? $(; local: $($name:ty = $($local:ident).+),* $(,)?)?) => {
+    ($world:ty : $($($field:ident).+),* $(,)?
+        $(; local: $($name:ty = $($local:ident).+),* $(,)?)?
+        $(; within: $($inner:ident).+)?) => {
         impl $crate::Stores for $world {
             fn store(&self, kind: ::std::any::TypeId) -> ::std::option::Option<&dyn ::std::any::Any> {
                 $(
@@ -252,20 +255,21 @@ macro_rules! contents {
                     }
                 )*
                 ::std::option::Option::None
+                    $(.or_else(|| $crate::Stores::store(&self.$($inner).+, kind)))?
             }
-            $(
-                fn local(
-                    &self,
-                    name: ::std::any::TypeId,
-                ) -> ::std::option::Option<&dyn $crate::LocalStore> {
-                    $(
-                        if name == ::std::any::TypeId::of::<$name>() {
-                            return ::std::option::Option::Some(&self.$($local).+);
-                        }
-                    )*
-                    ::std::option::Option::None
-                }
-            )?
+            fn local(
+                &self,
+                name: ::std::any::TypeId,
+            ) -> ::std::option::Option<&dyn $crate::LocalStore> {
+                let _ = name;
+                $($(
+                    if name == ::std::any::TypeId::of::<$name>() {
+                        return ::std::option::Option::Some(&self.$($local).+);
+                    }
+                )*)?
+                ::std::option::Option::None
+                    $(.or_else(|| $crate::Stores::local(&self.$($inner).+, name)))?
+            }
         }
     };
 }
@@ -345,6 +349,8 @@ as_numbers!(
     i64,
     i128,
     isize,
+    std::num::NonZeroU32,
+    std::num::NonZeroU64,
     bool,
     char,
     ()
@@ -353,6 +359,13 @@ as_numbers!(
 impl ContentOrder for str {
     fn content_cmp(&self, other: &Self, _: &Contents<'_>) -> Ordering {
         self.cmp(other)
+    }
+}
+
+/// What holds nothing compares equal.
+impl<T: ?Sized> ContentOrder for std::marker::PhantomData<T> {
+    fn content_cmp(&self, _: &Self, _: &Contents<'_>) -> Ordering {
+        Ordering::Equal
     }
 }
 

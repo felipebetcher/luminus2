@@ -19,7 +19,7 @@
 //! parameter's; space: one variable for each binder.
 
 use luminus_rules::{
-    Array, Datum, Feature, InRun, Question, Refusal, indices, region, require, waits,
+    Array, Datum, Feature, InRun, PlacedNowhere, Question, Refusal, indices, region, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Kind, Known, Polarities, Polarity, Term};
@@ -40,7 +40,7 @@ impl Feature for Declarations {}
 
 /// That a member's type has the shape its declaration asks: the
 /// declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Shape(pub(crate) Handle<Declaring>);
 
 impl Question for Shape {

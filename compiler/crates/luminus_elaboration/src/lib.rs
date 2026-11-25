@@ -50,7 +50,7 @@ mod views;
 
 use luminus_checker::{Blocks, Conversion, Solved, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
-use luminus_rules::{Hole, Kept, Refusal, Rules, Runs};
+use luminus_rules::{Kept, Refusal, Rules, Runs};
 use luminus_structures::Interned;
 use luminus_syntax::Statement;
 
@@ -96,11 +96,7 @@ pub struct Elaborating<'b> {
     members_read: Interned<block::MemberRead>,
     /// What each default carries: the scope of its call, the callee's
     /// binders and the arguments up to its hole (`forms/entries.rs`).
-    defaults: Interned<(
-        luminus_checker::Scope,
-        luminus_checker::CalleeBinders,
-        Box<[luminus_terms::Term]>,
-    )>,
+    defaults: Interned<forms::entries::Defaulting>,
     /// What each kind found reads: the scope of a function type, the
     /// function type, and its kind hole (`forms/functions.rs`).
     kinds: Interned<(
@@ -114,11 +110,7 @@ pub struct Elaborating<'b> {
     table_items: Interned<table::TableItem>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
-    term_defaults: Interned<(
-        luminus_checker::Scope,
-        luminus_terms::Term,
-        luminus_terms::Term,
-    )>,
+    term_defaults: Interned<forms::roles::TermDefault>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -164,6 +156,12 @@ impl<'b> Elaborating<'b> {
         &self.world
     }
 
+    /// The checker's world, once no machine reads it: what reads a
+    /// memo of it whole (`World::stated_mentions`).
+    pub fn world_mut(&mut self) -> &mut World<'b> {
+        &mut self.world
+    }
+
     /// The syntax of the block in work.
     pub fn syntax(&self) -> Syntax<'b> {
         self.syntax
@@ -192,6 +190,14 @@ impl AsRef<Kept> for Elaborating<'_> {
     }
 }
 
+// Where the content of each kind of handle is, for the order by
+// structure: the elaboration's own stores, and the checker's world for
+// the rest.
+luminus_rules::contents!(Elaborating<'_>:
+    described, stands, patterned, loopings, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, term_defaults;
+    within: world
+);
+
 /// The runs of the elaborator's rules are those of the checker's: the
 /// rules of the core run the checker's computations, which read what the
 /// run carries.
@@ -202,6 +208,10 @@ impl<'b> Runs for Elaborating<'b> {
 
     fn kept(&self) -> &Kept {
         self.world.kept()
+    }
+
+    fn stores(&self) -> &dyn luminus_rules::Stores {
+        self
     }
 
     fn starting(&self) -> Self::State {
@@ -224,9 +234,10 @@ impl<'b> Runs for Elaborating<'b> {
         self.world.spent(state)
     }
 
-    /// A member's fault, read off its own work (`faults.rs`).
-    fn failed(&self, met: luminus_rules::Met<'_>, under: &[luminus_rules::Asked]) -> Refusal {
-        faults::refusal_of(self, met, under)
+    /// A refused block's error, read off a root of its explanation
+    /// (`faults.rs`).
+    fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
+        faults::refusal_of(self, conflict)
     }
 }
 

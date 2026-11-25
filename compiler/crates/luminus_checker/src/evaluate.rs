@@ -294,7 +294,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sort(class, site) => {
                 let level = match site {
                     None => store.lowest(),
-                    Some(site) => self.sort_level(source, instance, site)?,
+                    Some(site) => self.sort_level(source, instance, site).await?,
                 };
                 store.value(Node::Sort { class, level })
             }
@@ -305,7 +305,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             | Form::Function {
                 kind: Kinded::Waits(cell),
                 ..
-            } if cell.is_hole() => store.value(Node::Waits {
+            } if cell.named().is_none() => store.value(Node::Waits {
                 head: Waiting::KindHole {
                     hole: cell,
                     closure,
@@ -1384,7 +1384,9 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                 let source = self.store().source(block);
                 let instance = match site {
                     Some(site) => self.under_mention(source_of_site, instance, site),
-                    None => self.store().instance(instance, None),
+                    None => self
+                        .store()
+                        .instance(instance, source_of_site.members(), None),
                 };
                 (Global { source, member }, instance)
             }

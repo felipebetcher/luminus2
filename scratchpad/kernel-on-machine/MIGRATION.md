@@ -960,8 +960,12 @@ luminus_rules::contents!(World<'_>:
 );
 ```
 `Contents::get` (the content of a handle, as the order by structure reads
-it) is `luminus_structures`'; `Held` derives `ContentOrder` by its
-block's `shape`, so two imported blocks compare by what they hold.
+it) is `luminus_structures`'. `Held` compares by its block's content
+(`Block::content_order`), so two imported blocks compare by what they
+hold. It writes that order by hand: no derive reaches into an
+`Arc<Block>`, and no crate but `std` may give `Arc<Block>` a trait of
+another crate. The structure test lists it beside `form.rs`'s
+(`HAND_ORDERS`).
 
 In `luminus_terms`, the two stores say how a term and a site of theirs
 compare, and the two handles ask the store in force; these are the hand
@@ -1144,7 +1148,9 @@ T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
 
 ### To bring back
 - A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
-- **The sites of an `Instance`** (C `values.rs`, `InstanceNode { parent, site }`). Each site is "in the block of the parent": the first in the store of the terms that mentioned it, each further one in the block the site before it names (`OfSite::mentioned`). An `Instance` holds no source, so which store its first site is of (the store that grows, or the block in work) is read from where the instance is made, and its order walks the chain with `Contents::within` at each level. Bring back the first store before writing `Instance`'s order.
+- **The sites of an `Instance`** (C `values.rs`, `InstanceNode { parent, site }`), settled: a node holds, before its site and marked `#[store]`, the block whose store holds the site (`sites`): `Source::Work` for a mention read from the block in work, else the imported block the mention is in, as `source.members()` gives it where the node is made (`Store::instance(parent, sites, site)`). So `Instance` derives its order, and no walk asks a store which block a site's mention names.
+- **Where the block in work's sites are.** A term of `Source::Work` is a node of the frozen block, one of `Source::Written` of the store that grows; but the sites of the block in work, whichever source writes them, are where `World::work` reads them: the store that grows where the world elaborates, the frozen block otherwise. One `World` type does both, and sorts levels itself in the elaboration, so no `contents!` line can say it once for the type. The two local stores a source names (`InWork`, `Grown`) are values of the world that hold its role, and send a term to their own store and a site to the block in work's, each found through the world's `contents!` by a name of its own (`TheBlock`, `TheGrowing`); none refers back into the world.
+- **Two stores of one kind.** `contents!` finds a store by the kind of its handle, so two stores of a world that hold one type would read each other's handles. Each holds a type of its own, a structure of one field (C `orders`, `import_ways` beside `store.magnitudes`, three of `Box<[u32]>`).
 
 ## T3. The unifier on `head`
 
@@ -2413,7 +2419,8 @@ After:
 ```rust
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Arena, Datum, Kept, NothingIn, Refusal, Rules as _, Runs, posed, refusal, waits,
+    Arena, Datum, Descriptions, Kept, NothingIn, Place, Placed, Refusal, Rules as _, Runs, posed,
+    refusal, waits,
 };
 ...
 /// The block in work, as the conductor asks it.
@@ -2422,6 +2429,13 @@ struct AdmitBlock;
 
 impl luminus_rules::Question for AdmitBlock {
     type Answer = ();
+}
+
+/// The block is about no one node: its rule stands at no place.
+impl<M: MakeReading> Placed<Admitting<'_, M>> for AdmitBlock {
+    fn place(self, _: &Admitting<'_, M>, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
 }
 
 /// Why the rule of the block was refused.
@@ -2675,7 +2689,7 @@ of one site, the first is kept.
 ### The rules
 - `conductor.rs` changes as the example, and nothing else of K's `src` changes for the engine.
 - `Site` and the four levels lose `PartialOrd, Ord`; `Levels` keeps its public functions and their types, so K's `rules/level.rs`, `oracle/facts.rs` and the tests that call it do not change.
-- What follows the order of `edges()`, `ranks()` and `links()` (K `check_table`, `level.rs:904-950`) meets the entries in the order `Levels::new` was given them. Run `cargo test -p luminus_kernel -p luminus_terms`.
+- What follows the order of `edges()`, `ranks()` and `links()` (K `check_table`, `level.rs:904-950`) meets the entries in the order `Levels::new` was given them. The ranks a walk raised (K `oracle/facts.rs`, `Recorded`) are no longer sorted by their paths of sites: they come in the order of the walk's nodes. Run `cargo test -p luminus_kernel -p luminus_terms`.
 - No type of K that derives `Ord` holds a site: `Level` and `Found` (K `rules/level.rs:64`, `:75`) order by `Id`, and keep it.
 
 ### Do not

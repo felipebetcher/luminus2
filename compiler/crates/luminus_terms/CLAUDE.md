@@ -160,6 +160,12 @@ only way to make one, and the block a finished one is frozen into.
   its place, and each site as a site of the builder (`WrittenSites`);
   `written_through` writes the same walk into the store itself. It and the builder read and write one layout:
   `store.rs` reads it (`decode`), `encode.rs` writes it.
+- A term and a site are numbers of their store alone, and compare by
+  structure inside it (`compared.rs`, `LocalStore`): a term form by form
+  from its root, its parts in the order of `Form::parts_as`; a site of a
+  frozen block by its index, one of the store that grows by where it was
+  made. Whoever holds one names its store in a field before it
+  (`#[store]`).
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more: a

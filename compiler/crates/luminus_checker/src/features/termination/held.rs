@@ -44,7 +44,7 @@
 //! each join.
 
 use luminus_rules::waits;
-use luminus_rules::{FrozenArray, Refusal};
+use luminus_rules::{ContentOrder, FrozenArray, Refusal};
 use luminus_structures::{Handle, Set};
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Target, Term};
 
@@ -55,10 +55,10 @@ use crate::values::{Global, Node, Source, Value};
 use crate::world::Typed;
 
 /// What a value holds that may not end: nothing, or a node.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, ContentOrder)]
 pub struct Held(pub(crate) Option<Handle<HeldNode>>);
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum HeldNode {
     Place(Place),
     Both(Held, Held),
@@ -67,7 +67,7 @@ pub enum HeldNode {
 /// What `global` holds below `path`, of its value or, where not
 /// `applied`, of the result of the function it is; under the fields
 /// `at` of the value that holds it.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Place {
     pub(crate) at: Box<[u32]>,
     pub(crate) global: Global,

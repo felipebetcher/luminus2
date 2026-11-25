@@ -207,6 +207,12 @@ pub struct TokenOfStatement;
 /// What a `Node` indexes.
 pub struct NodeOfStatement;
 
+/// A token is numbered as its statement reads: by where it stands.
+impl luminus_structures::InText for TokenOfStatement {}
+
+/// A node is numbered in preorder of its statement: by where it stands.
+impl luminus_structures::InText for NodeOfStatement {}
+
 /// The n-th token of its top-level statement.
 pub type Token = Id<TokenOfStatement>;
 

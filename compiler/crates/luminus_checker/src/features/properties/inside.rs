@@ -9,7 +9,7 @@
 //!
 //! Time: the type of the term, its value, and its class.
 
-use luminus_rules::{Datum, Question, Refusal, ask, region, require, waits};
+use luminus_rules::{Datum, PlacedNowhere, Question, Refusal, ask, region, require, waits};
 use luminus_structures::Handle;
 use luminus_terms::Class;
 
@@ -20,7 +20,7 @@ use crate::world::{Asked, Wrong};
 
 /// That the mark `Class`, written before the type `Asked` asks of, changes
 /// nothing.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct MarkInside(pub(crate) Handle<(Handle<Asked>, Class)>);
 
 impl Question for MarkInside {

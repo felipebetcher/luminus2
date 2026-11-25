@@ -661,7 +661,6 @@ impl<'s> Facts<'s> {
                 raised.push((self.sites(node), rank));
             }
         }
-        raised.sort_unstable();
         let ones = self
             .pairs
             .iter()

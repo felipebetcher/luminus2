@@ -58,7 +58,10 @@ pub(crate) fn derive(item: TokenStream) -> syn::Result<TokenStream> {
                 };
                 position_arms.extend(quote! { #any => #position, });
             }
-            if data.variants.len() > 1 {
+            if data.variants.is_empty() {
+                // No value of it is ever made, so none is compared.
+                quote! { let _ = (other, contents); match *self {} }
+            } else if data.variants.len() > 1 {
                 quote! {
                     let position = |value: &Self| match value { #position_arms };
                     match (self, other) {

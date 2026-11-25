@@ -11,7 +11,7 @@
 
 use std::any::TypeId;
 
-use luminus_rules::{Datum, Feature, Kind, Question};
+use luminus_rules::{Datum, Feature, Kind, PlacedNowhere, Question};
 use luminus_structures::Handle;
 use luminus_terms::Tag;
 
@@ -20,11 +20,11 @@ use crate::features::uses::Uses;
 use crate::world::{Asked, Standing, Typed};
 
 /// What type a term has.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
 
 /// Whether a term has the type asked.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Check(pub(crate) Handle<Asked>, pub(crate) Tag);
 
 /// A question of typing: whether a term has the type asked, or what type
@@ -68,7 +68,7 @@ impl From<Infer> for TypingQuestion {
 /// is the form of the term typed, so the count of a term that is a hole is
 /// the elaborator's. It names the typing's answer beside its question,
 /// which whoever asks it holds, so the count does not ask it again.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Count(Handle<CountAsked>, Tag);
 
 /// What a count asks of: a typing, its answer, and where it stands.

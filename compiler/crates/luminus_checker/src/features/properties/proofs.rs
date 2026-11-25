@@ -17,7 +17,7 @@
 //! constructor where it has one, past the class of what is read.
 
 use luminus_rules::{
-    Array, Datum, FrozenArray, InRun, Question, Refusal, ask, indices, region, waits,
+    Array, Datum, FrozenArray, InRun, PlacedNowhere, Question, Refusal, ask, indices, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Declaration;
@@ -50,7 +50,7 @@ pub struct ProofRead {
 }
 
 /// That a term reads out of a proof only what rule 4 allows.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct ReadsProof(pub(crate) Handle<ProofRead>);
 
 impl Question for ReadsProof {

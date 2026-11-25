@@ -27,13 +27,13 @@
 //! position reads that must not name a type being declared.
 
 use luminus_rules::{
-    Array, Datum, FrozenArray, InRun, Question, Refusal, ask, indices, region, waits,
+    Array, Datum, FrozenArray, InRun, PlacedNowhere, Question, Refusal, ask, indices, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
 
 use super::class::{Answer, TypeClass};
-use super::{Next, Parts, Properties, Property, Shape, Walk};
+use super::{Next, PartAnswer, Parts, Properties, Property, Shape, Walk};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::Here;
@@ -59,7 +59,7 @@ impl<'w> Walk<'w, '_> {
                     context = self.world.bind(context, binder, None);
                 }
                 let result = self.reader.result(closure, values.read()).await?;
-                let next = Parts::new(self, &[1]).ask(
+                let next = Parts::new(self, &[PartAnswer::Number(1)]).ask(
                     self,
                     self.part(Property::Positive, result, context),
                     0,
@@ -73,7 +73,7 @@ impl<'w> Walk<'w, '_> {
                 arguments,
             } => {
                 let polarities = self.freeze(&self.polarities(global, instance, arguments).await?);
-                let mut next = Parts::new(self, &[1]);
+                let mut next = Parts::new(self, &[PartAnswer::Number(1)]);
                 for &(argument, polarity) in polarities {
                     match polarity {
                         Polarity::Contained => {
@@ -115,7 +115,7 @@ impl<'w> Walk<'w, '_> {
 
 /// What the block asks of a constructor it declares: that its fields fit
 /// the class its `type` states: the declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Constructed(pub(crate) Handle<Declaring>);
 
 impl Question for Constructed {
@@ -130,7 +130,7 @@ impl Question for Constructed {
 /// the block is whole, a definition through its body, so it is asked once
 /// every definition of the block is told: in a constructor's declaration
 /// it would read a body of its own cycle before the body is written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Positive(Member);
 
 impl Positive {

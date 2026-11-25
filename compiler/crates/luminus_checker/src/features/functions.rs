@@ -37,7 +37,9 @@
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use crate::member_facts::whole_declaration_of;
-use luminus_rules::{Array, Datum, Feature, Refusal, ask, indices, region, require, waits};
+use luminus_rules::{
+    Array, Datum, Feature, PlacedNowhere, Refusal, ask, indices, region, require, waits,
+};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Kinded, SequenceStatement};
 
@@ -154,11 +156,8 @@ pub(crate) fn infer_function_type<'w, 'b>(
         let result = evaluated(asked, (context, result), world).await?;
         defaults_stand(asked, (defaulted, kind, result, context), world).await?;
     }
-    let store = &world.store;
-    let sort = store.value(Node::Sort {
-        class: None,
-        level: world.max(levels.read(world)),
-    });
+    let level = crate::values::max(levels, world).await;
+    let sort = world.store.value(Node::Sort { class: None, level });
     answer(asked, (parts, sort), world).await
 }
 
@@ -188,8 +187,8 @@ pub enum KindRead {
 /// questions, and each assumes the least of itself: the rounds settle at
 /// the least kind that agrees with the classes, as the kernel's
 /// `kinds_owed` does (`../proof/search/`, the holes' programs K1, K2).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct KindAt(pub luminus_rules::Hole);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct KindAt(pub luminus_rules::Name);
 
 /// A kind, as an answer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
@@ -370,7 +369,7 @@ pub(crate) fn check_function<'w, 'b>(
         Kinded::Is(_) => {}
         // A function whose kind is at a site of the block has the kind
         // the block gives the site.
-        Kinded::Waits(site) if !site.is_hole() => {
+        Kinded::Waits(site) if let Some(site) = site.named() => {
             let found = reader.kind(FunctionKind::Site(site)).await;
             if found.map_err(|wrong| here.refuse(wrong))? != expected_kind {
                 return Err(here.refuse(Wrong::Mismatch {
