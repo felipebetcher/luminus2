@@ -1525,7 +1525,10 @@ fn tried<'w>(world: &'w World, acting: Acting, block: u32) -> Result<Value, Refu
 }
 
 /// The language of the reference, over a program's world.
-pub fn listing<'w>() -> impl Rules<'w, World> {
+pub type Listing<'w> = impl Rules<'w, World>;
+
+#[define_opaque(Listing)]
+pub fn listing<'w>() -> Listing<'w> {
     NothingIn::<World>::new()
         .answer(|question: Asked, world: &'w World| {
             rule(world, Acting::raw(), question.code, question.arguments)
