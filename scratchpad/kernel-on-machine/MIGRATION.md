@@ -1261,8 +1261,9 @@ maker from `made_at(stands)`, so its place is read with no other hole.
 `faults.rs:115`: T5. Every read of a value outside `unify.rs`,
 `rename.rs` and E `holes.rs`: T4. `ContentOrder` of what the
 descriptions and solutions hold from other crates (`Term`, `Kind`,
-`Scope`, `Refinements`, `Global`, `Class`, `SourcePlace`), of `Unify` and
-of `CalleeBinders`: T2.
+`Scope`, `Refinements`, `Global`, `Class`, `SourcePlace`), `InText` of
+the syntax's nodes and tokens, `ContentOrder` of `Unify` and of
+`CalleeBinders`: T2.
 
 ### Brought back
 - **A part under a binder.** Its scope binds the binder at its type, a value, and evaluating a type that mentions a member of the block in work waits on that member's facts (`Reader::mention`), so `part_scope` cannot be written from the head as written while `Solution::part` waits on nothing. A function type, a function and a tuple type are therefore `Other`: two of them in one class meet through the language's equation, and a rule that reads such a hole by its head waits for the barrier that settles it. That is sound and slower: the measure must count how many reads by head meet a class of function types. The two ways out are the interface's: `Solution::part` may wait (the engine runs it as part of `head`), or a part's description keeps the head and the index and its scope is read where the description is read (`entry`, which waits). A function stays `Other` either way: conversion compares a function by eta, not by its head (`engine.md` section 2, the five classes of eta).
