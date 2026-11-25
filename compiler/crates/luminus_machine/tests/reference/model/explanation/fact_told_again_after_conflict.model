@@ -1,0 +1,8 @@
+; what Engine.v says of explanation/fact_told_again_after_conflict.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation ((clash 5) (-)))
+(states 8)
+(meetings 0)
+(equations 0)
+(parts 0)
+(barriers 0)

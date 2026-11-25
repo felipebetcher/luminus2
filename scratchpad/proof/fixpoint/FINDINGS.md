@@ -52,7 +52,9 @@ A revision removes the entries it resolves.
    A verb that would open a task or a group (a check, an attempt) waits
    for ever there (`waits_for_ever`), and the barrier refuses its group
    as stuck. The law's `runs_to` runs what the engine runs (the search's
-   EQ1 to EQ3, RQ1, RQ2).
+   `equations/requires_question_waits`, `equations/asks_tells_and_posts`,
+   `equations/rejected_run_drops_writes`, `equations/asks_round_again`
+   and `equations/round_drops_first_pass`).
 4. **The fixed point holds items no run holds.** A step on information
    that leaves out that a group failed opens groups inside it that a run
    which fails it first never opens. A run that rests covers an item
@@ -73,7 +75,8 @@ A revision removes the entries it resolves.
 6. **Sources follow the order.** A copy of what a thing was told by,
    taken where it is read or met, holds what was told by then, and a
    tell that does not raise a value dropped its own: both follow the
-   order (the search's P2, a read beside a second tell of what it read).
+   order (the search's `sources/fact_from_two_places`, a read beside a
+   second tell of what it read).
    A source is the place of the run that told, a name of what that run
    read (`ReadOf`), or the kind of a conflict a decision came after; no
    step copies another thing's sources, and a tell that does not raise a
@@ -104,8 +107,11 @@ A revision removes the entries it resolves.
    whichever side of its equality the hole is on (`decided_side`). This
    rule, of the ones that end alike, accepts the most: a frame's
    decision that rules out an attempt's guess fails the attempt, not the
-   program. The search's D9 to D9d end alike in every order, D9d
-   with the attempt kept before the frame decides or not.
+   program. The search's `decided/attempt_decides_otherwise_fails`,
+   `decided/attempt_decides_otherwise_before_barrier`,
+   `decided/frame_decides_after_kept_attempt` and
+   `decided/frame_decides_after_barrier` end alike in every order, the
+   last with the attempt kept before the frame decides or not.
 
 10. **An answer that depends on a limit.** A walk cut short by a fuel
     of the store answered: a tell waited where the store grew, a search
@@ -119,8 +125,8 @@ A revision removes the entries it resolves.
     reads a fuel: settling a value goes into a class only where no class
     above it on the way down is that class (`settled_in`), so the walk
     ends on the classes it reads, and the fuel, counted on the state, is
-    never what ends it (the search's L1, a class with no hole that
-    reaches itself).
+    never what ends it (the search's `equations/class_reaches_itself`, a
+    class with no hole that reaches itself).
 11. **Names that collide or stay.** Names are points (`advance`): every
     step of a task advances its name; a task or a waiter owns its point,
     the later points of its line and every name below them, and no two
@@ -140,8 +146,9 @@ A revision removes the entries it resolves.
 15. **A block's store read by another.** A block that left kept its layer
     into Root, which every other block's view reads: a class made inside
     a barrier grew through a value with no hole after the barrier had
-    frozen it (X1), and a block skipped an action another had posted
-    (X4). A block leaves with its facts alone, each value read through
+    frozen it (`blocks/head_not_taken_apart_beside_block`), and a block
+    skipped an action another had posted
+    (`blocks/action_runs_in_each_block`). A block leaves with its facts alone, each value read through
     its store; its holes and what it posted end with it (`leave`).
 16. **A fault or a conflict named by what came first.** Which two heads
     a class holds, which side closes a cycle, which of two values met:
@@ -150,10 +157,11 @@ A revision removes the entries it resolves.
     (`met`). A head is kept with its number of parts, a head at another
     number being another head (`heads_in`), so a class's heads are a set
     and none is read from the value of it told first (the search's
-    TH3).
+    `heads/one_head_two_numbers_of_parts`).
 17. **Explaining, a read before a conflict and a wait after it.** Past a
     conflict, which conflicts a run meets depends on whether a read came
-    before one or after it (WT3, EX1): a read answers in one order and
+    before one or after it (`equations/head_waits_on_hole_clash`,
+    `explanation/two_reads_each_meet_other`): a read answers in one order and
     waits for ever in another, and two conflicts can each rest on the
     other. No explanation of a run that may take any order is the same in
     every order. The explanation takes one order, the engine's own names
@@ -161,30 +169,37 @@ A revision removes the entries it resolves.
     its run read (`met_conflict`), so the first one met is a root. Running
     takes every order.
 18. **The explanation reads past its block.** A decision rested on every
-    conflict met so far, another block's too (X11). Every read of the
+    conflict met so far, another block's too
+    (`blocks/both_blocks_conflict_in_try`). Every read of the
     explanation goes through the reader's chain, which holds no other
     block's group: a block's conflicts stay in its own groups until it
     ends (`cleared`, `after_conflicts`), and Root holds facts alone.
-19. **The engine's refusal was a value a rule can give** (EX2). It is a
+19. **The engine's refusal was a value a rule can give**
+    (`explanation/rule_refuses_itself`). It is a
     result of its own, `TakenBack`.
 20. **A trial wrote its frame.** A read inside an open trial made the
-    parts of a hole its frame made in the frame (C1L). A read makes parts
+    parts of a hole its frame made in the frame
+    (`choices/default_list_taken_apart_in_trial`). A read makes parts
     no further out than the innermost trial around it (`make_parts`);
     kept, the trial gives them to its frame.
-21. **The engine's refusal reached a verdict with no why** (EX3 to
-    EX5). It is made where an attempt fails or is stuck, a question is
+21. **The engine's refusal reached a verdict with no why**
+    (`explanation/rule_gives_engine_refusal`,
+    `explanation/question_asks_itself`, `explanation/answers_failed_frame`).
+    It is made where an attempt fails or is stuck, a question is
     asked inside itself with nothing assumed, or a rule writes it, and a
     rule passes it on. A block that answers it meets the conflict
     `GivenUp`, from what its run read and resting on what the block met
     before (`given_up`).
-22. **A conflict rested on what was told after it** (EX6). A conflict
+22. **A conflict rested on what was told after it**
+    (`explanation/fact_told_again_after_conflict`). A conflict
     takes in what is told of it later, and is read through the store at
     the end, so a tell from a run that read past the conflict made it
     rest on itself. Whether a conflict rests on another is read from
     what it carried when met: reading through the store adds places
     alone (`places_in`), and the entries of one conflict rest on another
     only where each of them does (`merged_entries`).
-23. **A class counted as a list** (HM1). A class is a set, and
+23. **A class counted as a list** (`trials/class_named_twice_in_frame`).
+    A class is a set, and
     `class_in` lists a value once for each equation of a round that
     reaches it. A tell asked how many values a group inside held of the
     class, so a group that held a head its view lacked could count the
@@ -193,7 +208,9 @@ A revision removes the entries it resolves.
     (`holds_more`). The search's language had no value that no head
     takes apart and that its equation takes as one with a head; `wrap`
     stands for conversion with computation.
-24. **A script counted what the store around entails** (SC1, EX7). A
+24. **A script counted what the store around entails**
+    (`alike/frame_tells_what_action_tells`,
+    `explanation/frame_tells_what_block_holds`). A
     group's script read every equation of its layer on holes made
     outside it with no value around as pending, even one the store
     around holds. Then whether a frame settles followed whether it told
@@ -205,7 +222,9 @@ A revision removes the entries it resolves.
     `alike` holds an action's run where the action is posted around its
     group, and an equation task by the two classes it joins; a group's
     own step, stability and the stuck refusal read tasks one by one
-    (A7, A5, E2). A post inside a group skipped its run where a group
+    (`actions/frame_run_reads_hole_only_attempt_told`,
+    `actions/posted_inside_and_in_frame_runs_in_both`,
+    `equations/through_made_hole_in_attempt_and_frame`). A post inside a group skipped its run where a group
     around had posted the action first, but not the other way, so which
     runs exist followed the order. A group runs what its own layer posts,
     an action or an equation (`posted_here`), and `alike` compares the
@@ -213,11 +232,13 @@ A revision removes the entries it resolves.
     but the group's own layer does not is kept in that layer and meets
     the classes the layer joins (`equate`), so whether a group runs an
     equation follows what it told, not whether a group around told it
-    first (E2). An equation's run keeps in its frame what
+    first (`equations/through_made_hole_in_attempt_and_frame`). An
+    equation's run keeps in its frame what
     it would write, tells, holes made and heads read, until it accepts
     (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
     matches its step by a run of the other state.
-26. **A meeting's shares followed the list of groups** (FU2). A tell
+26. **A meeting's shares followed the list of groups**
+    (`trials/frozen_fact_wakes_outer_frame`). A tell
     meets the class in each group inside it that holds more of it, and a
     group inside saw what a group around it took only where the list
     named that group first, so which layer kept a copy followed the
@@ -226,7 +247,8 @@ A revision removes the entries it resolves.
     trial's frame reaches the frame as it reaches any group: the frame
     takes it in, and keeps it whether or not the trial is kept.
     `frame_untouched` reads the trial's own steps (`trials_step`).
-27. **An equation task held by the classes it joins** (E2). `alike`
+27. **An equation task held by the classes it joins**
+    (`equations/through_made_hole_in_attempt_and_frame`). `alike`
     held an equation task by its two classes being one, so a state whose
     attempt runs its own equation was alike one where only the frame
     runs it; accepting writes into the attempt's layer, where the other
@@ -234,13 +256,15 @@ A revision removes the entries it resolves.
     group joining the same two members (`holds_task_here`, which `alike`
     reads: values by their class, a hole as itself); `covered` still
     holds a run that accepted by what it joined (`holds_task`).
-28. **A copy set aside compared in its lists' order** (TB1). `alike`
+28. **A copy set aside compared in its lists' order**
+    (`trials/trial_given_back_after_action`). `alike`
     read the state's groups and tasks with their lists as sets, and what
     a trial set aside with every list in the order told, and a trial
     copies a group as it stands, so the order a layer was told in reached
     the comparison. `alike` reads a copy as it reads the state's own
     (`saved_alike`: `task_alike`, `kept_aside_alike`, `waiter_alike`).
-29. **A copy given back missed what was told around it** (FB1). What is
+29. **A copy given back missed what was told around it**
+    (`trials/frozen_fact_wakes_class_tell`). What is
     told around an open trial's frame reaches the frame and the groups the
     trial holds, and a trial given back restored the copy it set aside,
     which nothing told had reached: a group of it held two values of one
@@ -249,8 +273,9 @@ A revision removes the entries it resolves.
     around (`given_back`), so it meets what was told around it. No
     program before told around an open trial's frame into a class that a
     group inside the frame held more of.
-30. **The law of an equation stopped where the engine went on** (WQ1,
-    WQ2). A read at a barrier inside an equation's run (a fact read
+30. **The law of an equation stopped where the engine went on**
+    (`equations/reads_head_at_barrier`, `equations/reads_settled_waits`).
+    A read at a barrier inside an equation's run (a fact read
     whole, a settled value, the head of a class no head takes apart) is
     answered by a freeze, and the run goes on; `runs_to` ended there
     `Waiting`, so no clause bound what the run did after. An equation
@@ -263,7 +288,8 @@ A revision removes the entries it resolves.
     no record, is not given to an equation's run, which waits there
     (`reads_open`). A freeze goes into the innermost group on the run's
     line, the one a rejection fails, so it goes with a rejected run.
-31. **A fault read a failed group** (TH4). `TwoHeads` waits while an
+31. **A fault read a failed group**
+    (`heads/two_heads_beside_failed_attempt`). `TwoHeads` waits while an
     equation of the class runs, and read every task for one, a task of a
     failed group too, which runs no more and which `alike` does not
     compare: two alike states, one with an equation left in a failed
@@ -271,7 +297,8 @@ A revision removes the entries it resolves.
     group holds no fault back (`fault_now`), as a read in one reads
     nothing. The search's pair check now asks of every two alike states
     that they hold the same fault.
-32. **The law read a hole as any member of its class** (WT3).
+32. **The law read a hole as any member of its class**
+    (`equations/head_waits_on_hole_clash`).
     `equation_law` said an equation ends alike for any members of its two
     classes, a hole among them; a lawful language may read a value's
     head and wait on a hole, which then ends otherwise than the value the
@@ -281,7 +308,9 @@ A revision removes the entries it resolves.
     members that are values (`is_value`); an equation with a hole member
     is that hole told the other side. `alike` holds such a task only by
     one with the same hole (`same_member`).
-33. **An equation's run read by its top frame** (EQ2, EQ3). A run that
+33. **An equation's run read by its top frame**
+    (`equations/asks_tells_and_posts`, `equations/rejected_run_drops_writes`).
+    A run that
     asks a question has the question's frames above its `EquationOf`.
     `keeping` looked through them, but `alike`, the settling of
     `TwoHeads`, the premise of `one_head_parts_one` and the search's key
@@ -289,7 +318,8 @@ A revision removes the entries it resolves.
     plain task, which the same run further on did not hold. Every reader
     finds the run by `equation_run`, through the frames of the questions
     it asks.
-34. **A copy compared by its layer** (TB1, the barrier's step). Cause
+34. **A copy compared by its layer**
+    (`trials/trial_given_back_after_action`, the barrier's step). Cause
     28 read a copy set aside group by group, its equations as a set. Two
     orders meet a class through different canonical members, so a
     group's own layer differs where every view agrees, and `alike` reads

@@ -1,0 +1,6 @@
+; `heads/two_heads_read` beside an equation through a hole it makes: the fault TwoHeads taken from states alike
+;~ FAULT
+(rule 10 _ (giving (a) (29 20 21) (head a h (ret h))))
+(rule 20 (a) (tell a 20 (ret 0)))
+(rule 21 (a) (tell a 21 (ret 0)))
+(rule 29 _ (holes 800 (list) (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0)))))

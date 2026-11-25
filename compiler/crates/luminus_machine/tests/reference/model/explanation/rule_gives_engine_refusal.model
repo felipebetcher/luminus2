@@ -1,0 +1,8 @@
+; what Engine.v says of explanation/rule_gives_engine_refusal.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation (given-up (-)))
+(states 4)
+(meetings 0)
+(equations 0)
+(parts 0)
+(barriers 0)

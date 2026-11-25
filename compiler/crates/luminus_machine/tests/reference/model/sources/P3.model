@@ -1,8 +1,0 @@
-; what Engine.v says of sources/P3.program, written by holes.sh (MODEL=1)
-(block 0 refused)
-(explanation ((clash 5) (60 61 62)))
-(states 56)
-(meetings 0)
-(equations 0)
-(parts 0)
-(barriers 0)

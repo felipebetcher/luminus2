@@ -375,7 +375,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// hole's class, not the first told alone: the language's equation
     /// may take two values as one and tell their parts nothing, so a part
     /// met with the first value alone would be one with that value's part
-    /// alone, which follows the order (the holes' program S4). Time:
+    /// alone, which follows the order (`settled/part_of_pairs`). Time:
     /// O(the two classes, and their product).
     pub(crate) fn add_equation(
         &mut self,

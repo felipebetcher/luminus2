@@ -25,7 +25,7 @@ statement found which kind of defect:
 | Kind of statement | Engine changes it found | Wording only |
 |---|---|---|
 | one step, against a change of its input: `rises_*`, `sound_*`, `grows_*`, `covered_refl` | the tell's limit read from the store (`rises_tell`); a round that could not read its own tells, one entry per fact, a decision by its side (`covered_refl`); a block's frame over another (`sound_ret`) | a falling layer, from a state no run reaches |
-| the search's check of every order, once it had the program or the invariant | two decisions of one hole; groups named alike (`well_formed` on every state); a block's store read by another (X1, X4); a fault named by what came first (TH1); a copy of sources taken where a thing is read (P2) | |
+| the search's check of every order, once it had the program or the invariant | two decisions of one hole; groups named alike (`well_formed` on every state); a block's store read by another (`blocks/head_not_taken_apart_beside_block`, `blocks/action_runs_in_each_block`); a fault named by what came first (`heads/two_heads_read`); a copy of sources taken where a thing is read (`sources/fact_from_two_places`) | |
 | assembly: `completeness`, `frontier`, `covered_transitive`, `run_covers`, `start_kept`, `left_by_its_step`, `ends_covered`, `wf_steps` | none | every finding |
 
 So the set is the one-step statements of each layer. Statements over
@@ -132,7 +132,7 @@ a step of the first.
 | the same, of `Bound` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... Bound`, 270 |
 | the same, of `FinalValue` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... FinalValue`, 270 |
 | `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma | `... a group's own step`, 952,508 |
-| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_holds` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 551; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step` holds on every pair of the programs with trials (T, C, H, FB, FU), 8 of them on TB1 |
+| `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_holds` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 551; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step` holds on every pair of the programs with trials (those of `trials/` and `choices/`), 8 of them on `trials/trial_given_back_after_action` |
 | `alike_faults_alike` (`necessary/AlikeAssembly.v`): two alike reached states hold the same fault, or none | `alike_steps_alike_fault_holds`, the fault's case of `alike_steps_alike_holds`; `fault_free_alike`, the `fault_free s2` the tell track's cases take | lemma: `fault_now` reads what `alike` does not compare, the freezes of a failed group, an equation's run partway at a `HeadOf`, and a settled value at a fuel of every layer's equations (`necessary/AlikeAssembly.v`) | `alike states fault alike (pairs of states reached)`, 1,011,078; the fault's case, `... the fault`, 7,722 |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
@@ -196,12 +196,23 @@ state the search reaches, which is where its engine findings came from.
   `barrier_stays` holds itself on 603 checks still ready and 4,146
   deciding alike, running, and 83 and 253 explaining (the second
   with a group's own steps). The programs that reach a barrier beside
-  other blocks' work: X1, X6, X10, X12 and BS1 to BS3, a barrier deciding
-  while another block tells and leaves; B1, three blocks each with a
-  barrier; B2, a barrier beside a read of another block's fact that waits
-  until that block leaves; B3, a trial open in a block's frame while
-  another block's barrier decides; B4, a cycle refused at another block's
-  step's end; B5, a read of another block's fact that met a conflict.
+  other blocks' work: `blocks/head_not_taken_apart_beside_block`,
+  `blocks/head_not_taken_apart_in_try`, `blocks/one_description_in_two_blocks`,
+  `blocks/not_proved_beside_leaving_block`,
+  `barriers/stuck_check_beside_trial_in_try`,
+  `barriers/stuck_check_beside_trial_in_block` and
+  `barriers/trial_inside_trial_stuck`, a barrier deciding while another
+  block tells and leaves; and the other programs of `barriers/`: three
+  blocks each with a barrier (`barriers/three_blocks_read_settled`), a
+  barrier beside a read of
+  another block's fact that waits until that block leaves
+  (`barriers/settled_read_beside_other_block_fact`), a trial open in a
+  block's frame while another block's barrier decides
+  (`barriers/default_trial_beside_other_block`), a cycle refused at
+  another block's step's end
+  (`barriers/settled_read_beside_other_block_cycle`), a read of another
+  block's fact that met a conflict
+  (`barriers/settled_read_beside_refused_block`).
   Each check of `decision_reads_kept` and of the three facts under it
   fails when broken on purpose (`BREAK`, `search/README.md`).
 - `waits_on_is_enough` (`necessary/Barrier.v`). A task that cannot step
@@ -212,8 +223,9 @@ state the search reaches, which is where its engine findings came from.
 - `alike_steps_alike` (EngineStatements.v). What `alike` takes as one,
   every step treats as one: a step of one state is matched by a run of
   the other, running. The search merges states by `alike`, so its
-  evidence rests on this statement too. A failure changes a step, as TH1
-  and A7 did. Every list reversed, it holds on every state; on pairs of
+  evidence rests on this statement too. A failure changes a step, as
+  `heads/two_heads_read` and `actions/frame_run_reads_hole_only_attempt_told`
+  did. Every list reversed, it holds on every state; on pairs of
   reached states (`PAIRS=1`) it holds on every named program it was run
   on, the trials' among them. It takes both states reached, and is proved from its cases
   (`alike_steps_alike_holds`,
@@ -239,13 +251,17 @@ reversing does not reach.
 - `decision_waits_for_no_one`, `steps_diamond`, `every_order_ends_alike`.
   These assemble the set. The search checks 44,190 pairs of steps to meet
   again.
-- A group's own step: it can come undone beside another step (11, M6,
-  M6b, M6c: 18 of 2,206), and every such program still ends alike. The
+- A group's own step: it can come undone beside another step
+  (`rounds/round_inside_round_reads_part`,
+  `makers/two_attempts_make_hole_two_values`,
+  `makers/two_attempts_make_hole_two_lists`,
+  `makers/two_attempts_and_frame_make_hole`: 18 of 2,206), and every such
+  program still ends alike. The
   run meets again later, which is the diamond's work, not a one-step
   rule.
 - `decision_reads_the_stable_state`, which follows from
   `alike_steps_alike`.
-- `two_heads_end_alike`; the TH programs end alike.
+- `two_heads_end_alike`; the programs of `heads/` end alike.
 - `head_is_the_imitation` and `settled_through_the_imitation`, which
   follow from the definition of `read` and from `reads_see_the_closure`.
 - `every_order_ends`, an assumption.
@@ -256,8 +272,9 @@ reversing does not reach.
 trial's frame outside it moves by the trial's own steps while it is
 open (`trials_step`). A failure changes the engine: the frame would have
 to be stopped or copied otherwise. What is told around the frame reaches
-it as it reaches any group (FU2), and a barrier further out may open a
-trial around the whole frame (FU1); neither is the trial's step. Its
+it as it reaches any group (`trials/frozen_fact_wakes_outer_frame`), and
+a barrier further out may open a trial around the whole frame
+(`trials/choice_opened_around_frame`); neither is the trial's step. Its
 proof needs a run invariant (while a trial is open its frame directly
 holds nothing but the trial) and a footprint lemma for every step, so it
 rests on the search (the table of what the set rests on, above).
@@ -302,7 +319,9 @@ induction over that run, and each step must keep two things:
 What is proved there is that a conflict kept that rests on no other is a
 root (`roots_of_rooted`).
 **What the search covers.** Every named program, run explaining, on its
-one end; P2 to P6 and EX1 tell and read from places of their own.
+one end; the programs of `sources/` and
+`explanation/two_reads_each_meet_other` tell and read from places of
+their own.
 
 **What it cannot.** The drawn programs, explaining. More than three
 blocks.

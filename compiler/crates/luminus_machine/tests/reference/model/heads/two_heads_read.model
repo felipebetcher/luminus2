@@ -1,0 +1,8 @@
+; what Engine.v says of heads/two_heads_read.program, written by holes.sh (MODEL=1)
+(fault TwoHeads)
+(explanation (fault TwoHeads))
+(states 140)
+(meetings 2)
+(equations 1)
+(parts 0)
+(barriers 0)

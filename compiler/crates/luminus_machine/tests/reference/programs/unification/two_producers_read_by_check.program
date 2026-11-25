@@ -1,0 +1,6 @@
+; as `unification/two_producers`, the reader of ?U a check beside them
+;~ ANSWER 3
+(rule 10 _ (giving (a u r) (22 20 21) (head r h (ret h))))
+(rule 20 (a u) (tell a (List u) (ret 0)))
+(rule 21 (a) (tell a (List Nat) (ret 0)))
+(rule 22 (_ u r) (head u h (tell r h (ret 0))))

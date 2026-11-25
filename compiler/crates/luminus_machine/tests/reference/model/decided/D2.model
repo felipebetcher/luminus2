@@ -1,8 +1,0 @@
-; what Engine.v says of decided/D2.program, written by holes.sh (MODEL=1)
-(block 0 refused)
-(explanation (fault TwoHeads))
-(states 124)
-(meetings 2)
-(equations 0)
-(parts 0)
-(barriers 0)

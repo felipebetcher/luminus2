@@ -18,7 +18,8 @@
    - `HeadOf`, `Decide` and `TellFact` rest on the search's check of
      pairs of reached states (`PAIRS=1 sh search/holes.sh`, the tallies
      `alike_steps_alike (pairs of states reached) HeadOf`, `Decide` and
-     `TellFact`; F12 reaches a tell of a fact from two alike states).
+     `TellFact`; `facts/tell_beside_attempt_in_either_order` reaches a
+     tell of a fact from two alike states).
      A read by head that finds no imitation in its class, and a
      decision, tell through the meeting (`equated`), which must read the
      views alone: the missing lemma, which `Tell`'s case lacks too. A

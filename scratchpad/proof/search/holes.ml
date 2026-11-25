@@ -20,7 +20,7 @@
      ../necessary/").
 
    `./holes.sh` builds and runs every program; `./holes.sh PREFIX` those
-   whose name starts with it; `SHOW=1` prints every ending; `EVERY=1`
+   whose path under `programs/` starts with it (`./holes.sh decided/`); `SHOW=1` prints every ending; `EVERY=1`
    names the program of every failure of a statement; `EXPLAIN=0` leaves
    the explaining runs out; `CHECKS=0` runs no statement; `COST=1` prints
    the work of each program; `CAP` bounds
@@ -395,7 +395,7 @@ let program_of_text name text =
   let rules = List.map (function
       | Group [ Word "rule"; c; pattern; body ] -> (number_of c, fun args -> run (bind [] pattern (Values (List.map (fun a -> Value a) args))) body)
       | e -> bad (name ^ ": a rule") e) (read_sexps text) in
-  ((if description = "" then name else name ^ ". " ^ description), rules, expected)
+  ((if description = "" then name else name ^ ": " ^ description), rules, expected)
 
 let read_file path = let ic = open_in_bin path in
   let s = really_input_string ic (in_channel_length ic) in close_in ic; s
@@ -414,7 +414,7 @@ let program_files () =
 
 (* A program's place in the folder, and the program. *)
 let named_programs = List.map (fun (r, path) ->
-    (r, program_of_text (Filename.remove_extension (Filename.basename r)) (read_file path))) (program_files ())
+    (r, program_of_text (Filename.remove_extension r) (read_file path))) (program_files ())
 let programs = named_programs
 
 (* ------------------------------------------------------------ running *)

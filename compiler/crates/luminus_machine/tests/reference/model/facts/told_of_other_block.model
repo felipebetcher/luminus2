@@ -1,0 +1,8 @@
+; what Engine.v says of facts/told_of_other_block.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation ((clash 10) (-)))
+(states 7)
+(meetings 0)
+(equations 0)
+(parts 0)
+(barriers 0)

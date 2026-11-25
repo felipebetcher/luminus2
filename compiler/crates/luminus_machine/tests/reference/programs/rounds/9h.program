@@ -1,5 +1,0 @@
-; the same, and ?y = Bool beside the round: Bool
-;~ ANSWER 4
-(rule 10 _ (giving (a b) (21) (ruled 25 (list a b) _ (head b h (ret h)) _ (head b h (ret h)))))
-(rule 21 (_ y) (tell y Bool (ret 0)))
-(rule 25 args (asks 25 args _ (let (_ y) args (tell y Bool (ret 4)))))

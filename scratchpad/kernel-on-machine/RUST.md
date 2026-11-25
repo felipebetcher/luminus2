@@ -30,6 +30,27 @@ against that extraction, program by program:
   counts the same on the same program, so a count that differs points at
   the step that differs.
 
+The model's counts are taken over every order at once: the search
+reaches each state every order reaches, merges the states `alike`
+takes as one, and counts over what is left (`tests/reference/README.md`,
+"What the model says"). A count of one order, or of drawn orders, is
+none of these. So the engine owes its tests a run of every order of
+one program, as the search makes it:
+- **a state that can be copied**, whole, so that each step enabled in a
+  state is taken from a copy of it;
+- **every step enabled in a state**, each a task's step, a group's
+  decision or the fault, as `labelled_steps` lists them, and not only
+  the one the engine would take;
+- **a fingerprint by which alike states are one**: what `alike` reads
+  and no more, lists as multisets, a layer by the latest value of each
+  fact and its equations by their closure, the pairs a tell met left
+  out (`../proof/search/holes.ml`, `fingerprint`). A fingerprint that
+  tells apart two states the search merges counts more states, and one
+  that merges two it tells apart counts fewer.
+
+Without them the tests compare the endings and the explanation, and
+none of the counts.
+
 ## The order to build in
 
 Each step is a commit that builds and passes what it can reach. The

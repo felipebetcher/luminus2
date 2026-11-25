@@ -1,0 +1,5 @@
+; `facts/read_final` beside an equation through a hole it makes: the steps of FinalValue taken from states alike
+;~ ANSWER 9
+(rule 10 _ (try (giving () (29 20) (fact-final 0 v (ret v)))))
+(rule 20 _ (fact-tell 0 9 (ret 0)))
+(rule 29 _ (holes 800 (list) (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0)))))

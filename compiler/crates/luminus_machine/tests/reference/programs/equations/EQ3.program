@@ -1,7 +1,0 @@
-; the same with asking(1) and asking(2), in an attempt: the equation rejects, and what its run told and posted goes with it; fact 5 told 4 after: 2
-;~ ANSWER 2
-(rule 10 _ (try (hole 100 (list) x
-  (attempt (tell x (asking 1) (tell x (asking 2) (ret 0))) _ (ret 1)
-    _ (fact-tell 5 4 (ret 2))))))
-(rule 72 _ (ret 0))
-(rule 60 _ (fact-tell 7 1 (ret 0)))

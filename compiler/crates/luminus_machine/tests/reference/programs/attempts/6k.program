@@ -1,6 +1,0 @@
-; the same, ?U = Bool outside: the attempt fails
-;~ ANSWER 99
-(rule 10 _ (giving (u) (20)
-  (attempt (holes 1001 (list) (l) (check 23 (list l u) (tell l Nat (head l h (ret h))))) v (ret v) _ (ret 99))))
-(rule 20 (u) (tell u Bool (ret 0)))
-(rule 23 (l u) (tell l u (ret 0)))

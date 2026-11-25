@@ -1,7 +1,0 @@
-; the same, p's choice of candidate told its own hole: p took h2
-;~ ANSWER 12
-(rule 10 _ (giving (a e) (52 53) (head e h (ret h))))
-(rule 52 (a e)
-  (attempt (tell a 1 (tell e 11 (ret 0))) _ (ret 0)
-    _ (attempt (tell a 2 (tell e 12 (ret 0))) _ (ret 0) _ (refuse 1))))
-(rule 53 (a) (attempt (tell a 2 (ret 0)) _ (ret 0) _ (refuse 1)))

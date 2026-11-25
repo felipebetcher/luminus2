@@ -1,7 +1,0 @@
-; the same, the frame made the hole too: two makers side by side each made and told it, the fault, whenever the frame made it
-;~ FAULT
-(rule 10 _ (giving (a) (20 21) (hole 100 (list a) e (head e h (ret h)))))
-(rule 20 (a) (hole 100 (list a) _
-  (attempt (hole 100 (list a) e (tell e Nat (ret 0))) _ (ret 0) _ (refuse 1))))
-(rule 21 (a) (hole 100 (list a) _
-  (attempt (hole 100 (list a) e (tell e Bool (ret 0))) _ (ret 0) _ (refuse 1))))

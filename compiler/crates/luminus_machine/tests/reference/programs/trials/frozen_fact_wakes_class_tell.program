@@ -1,0 +1,14 @@
+; `trials/frozen_fact_wakes_outer_frame` with a class: the outer frame tells ?b = wrap(List(List(Nat))); an attempt inside the inner frame holds List(List(?r)) for ?b and waits; choice 50's trial waits on ?h; at the try's barrier 60 reads fact 8 whole and tells ?b = List(List(?q)) in the outer frame; the trial, stuck, is given back
+;~ ANSWER 2
+(rule 10 _ (try (giving (b x h) ()
+  (attempt (tell b (wrap (List (List Nat)))
+             (check 60 (list b x h)
+               (attempt (check 50 (list b x h)
+                          (attempt (holes 600 (list) (r)
+                                     (tell b (List (List r))
+                                       (holes 9999 (list) (z) (head z _ (ret 0)))))
+                                   v (ret v) _ (ret 99)))
+                        v (ret v) _ (ret 1))))
+           v (ret v) _ (ret 2)))))
+(rule 50 (_ _ h) (head h k (ret k)))
+(rule 60 (b q) (fact-whole 8 w (tell b (List (List q)) (ret 0))))

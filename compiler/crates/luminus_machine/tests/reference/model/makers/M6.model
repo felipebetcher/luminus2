@@ -1,8 +1,0 @@
-; what Engine.v says of makers/M6.program, written by holes.sh (MODEL=1)
-(fault OneHoleTwoUnknowns)
-(explanation (fault OneHoleTwoUnknowns))
-(states 236)
-(meetings 2)
-(equations 2)
-(parts 0)
-(barriers 0)
