@@ -91,6 +91,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+import importlib.util
 
 ROUND = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(ROUND))
@@ -99,6 +100,10 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 # The branch whose commits the cache keeps, and the parts of a worktree
 # a run reads.
 BASE = "origin/explore/one-store"
+# One long check at a time on the machine.
+MACHINE = importlib.util.module_from_spec(importlib.util.spec_from_file_location(
+    "machine_lock", os.path.join(REPOSITORY, "compiler", "machine_lock.py")))
+MACHINE.__spec__.loader.exec_module(MACHINE)
 READ = ["compiler", "tests", "library"]
 LIBPROC = ctypes.CDLL("libproc.dylib")
 LIBC = ctypes.CDLL(None, use_errno=True)
@@ -249,7 +254,13 @@ def relative(line, root):
 def measure(root, filters, asked, cap, seconds, jobs):
     """Every line of the filters in the worktree `root`, the programs
     stopped, each with why, what the runs that failed wrote, and the cost
-    of each process (`run`), by the program or folder it ran."""
+    of each process (`run`), by the program or folder it ran, holding the
+    machine (`compiler/machine_lock.py`)."""
+    with MACHINE.held(f"measure.py of {root}"):
+        return measure_held(root, filters, asked, cap, seconds, jobs)
+
+
+def measure_held(root, filters, asked, cap, seconds, jobs):
     tests = os.path.join(root, "tests")
     binary = test_binary(root)
     units = []
