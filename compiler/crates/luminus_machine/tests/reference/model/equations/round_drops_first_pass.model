@@ -2,7 +2,7 @@
 (block 0 (answer 1))
 (fact 5 1)
 (left 0 (settled (hole 0 (100)) (rounding 11)))
-(explanation)
+(explanation 0)
 (states 35)
 (meetings 2)
 (equations 2)

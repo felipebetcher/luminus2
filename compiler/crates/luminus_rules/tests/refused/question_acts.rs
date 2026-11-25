@@ -22,6 +22,12 @@ impl Question for Makes {
     type Answer = Hole;
 }
 
+impl Placed<Kept> for Makes {
+    fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
+}
+
 /// What the maker says of the hole.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
 struct Said(u32);

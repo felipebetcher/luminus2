@@ -2,7 +2,7 @@
 (block 0 (answer 0))
 (fact 0 2)
 (left 0 (settled (hole 0 (0 0)) 1))
-(explanation)
+(explanation 0)
 (states 142)
 (meetings 2)
 (equations 0)

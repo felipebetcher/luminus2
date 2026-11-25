@@ -202,6 +202,9 @@ Record language := Language {
   perform : action -> prog;
   stage : action -> nat;
   place_of_action : action -> option place;
+  (* where a question stands in the source, where it is about a part of
+     it: the place a run of its rule tells at *)
+  place_of_question : question -> option place;
   holds_to_end : action -> bool;
   (* the equation of two values the tell does not take apart *)
   equation : value -> value -> prog;
@@ -259,12 +262,12 @@ Inductive met :=
 Inductive subject := OfValue (v : value) | OfFact (f : fact).
 
 (* Where something comes from: the place of the run that told it, what
-   that run read, or the conflicts a decision it rests on was taken
-   after. What was read is named, not copied: what it was told grows,
-   and a copy would hold what it held when read, which follows the
-   order. The explanation reads the names through the store at its end
-   (`resolved_here`). *)
-Inductive source := FromRun (at_ : option place) | ReadOf (x : subject) | AfterConflict (what : met).
+   that run read, the conflicts a decision it rests on was taken after,
+   or, for a conflict, the block whose work met it. What was read is
+   named, not copied: what it was told grows, and a copy would hold what
+   it held when read, which follows the order. The explanation reads the
+   names through the store at its end (`resolved_here`). *)
+Inductive source := FromRun (at_ : option place) | ReadOf (x : subject) | AfterConflict (what : met) | InWork (b : block).
 Inductive conflict := Conflict (what : met) (from : list source).
 Definition what_of (c : conflict) : met := match c with Conflict w _ => w end.
 Definition from_of (c : conflict) : list source := match c with Conflict _ l => l end.
@@ -434,8 +437,15 @@ Definition fact_before (a b : fact) := match a, b with Fact x, Fact y => Nat.ltb
 Section Engine.
 Variable L : language.
 
+(* Where a run stands: at the innermost question it answers that the
+   language places, else at its action's place. A question's rule runs in
+   its asker's task, so that is where a tell or a conflict is in the
+   source, whoever asked. *)
 Definition run_place (t : task) : option place :=
-  match origin_of t with Performing a => place_of_action L a | _ => None end.
+  match find (fun q => match place_of_question L q with Some _ => true | None => false end) (map fst (asked t)) with
+  | Some q => place_of_question L q
+  | None => match origin_of t with Performing a => place_of_action L a | _ => None end
+  end.
 Definition run_action (t : task) : option action :=
   match origin_of t with Performing a => Some a | _ => None end.
 (* Targets in an order by structure: holes first, by their values, then
@@ -861,11 +871,19 @@ Definition resolved_here (s : state) h : list conflict :=
 (* The explanation of a state: the conflicts of the work it discarded, and
    those of the work it holds, read through its store. *)
 Definition explanation (s : state) : list conflict := conflicts s ++ flat_map (fun h => resolved_here s (gid h)) (groups s).
+(* The explanation of the block [b]: the conflicts of its work, those it
+   discarded, named by the block (`InWork`), and those its groups hold.
+   Each block that is refused has an error of its own. *)
+Definition in_work (b : block) (c : conflict) : bool :=
+  existsb (fun x => match x with InWork b' => block_eqb b b' | _ => false end) (from_of c).
+Definition explanation_of (s : state) (b : block) : list conflict :=
+  filter (in_work b) (conflicts s) ++
+  flat_map (fun h => if block_eqb (block_around s (gid h)) b then resolved_here s (gid h) else []) (groups s).
 
 (* [g] and everything inside it gone, the conflicts kept in it read
    through its store and kept in the group around, so they stay on the
    chains of their block; a block's own group, under Root, gives them to
-   the explanation. What waits for [g] goes_on. *)
+   the explanation, each named by the block. What waits for [g] goes_on. *)
 Definition cleared (s : state) g :=
   let ins x := within s x g in
   let read := flat_map (fun h => if ins (gid h) then resolved_here s (gid h) else []) (groups s) in
@@ -877,7 +895,12 @@ Definition cleared (s : state) g :=
         (filter (fun e => same_path (fst (fst e)) g || negb (ins (group_of (snd e)))) (awaiting s))
         (filter (fun e => negb (ins (fst e))) (choices s))
         (filter (fun e => negb (ins (trial_of e))) (aside s))
-        (verdicts s) (if around then read ++ conflicts s else conflicts s)
+        (verdicts s)
+        (if around
+         then match kind_at s g with
+              | OfBlock b => map (fun c => Conflict (what_of c) (InWork b :: from_of c)) read
+              | _ => read end ++ conflicts s
+         else conflicts s)
         (faulted s) (mode_of s).
 
 (* A conflict met in [g] fails the attempt [g] is in: the top of its
@@ -1966,6 +1989,10 @@ Definition own_step (s : state) g : option state :=
                   || existsb (fun x => strictly s (gid x) g) (groups s) in
       let choices_left := existsb (fun e => within s (fst e) g) (choices s) in
       let waited_for := existsb (fun e => same_path (fst (fst e)) g) (awaiting s) in
+      (* explaining, a group that kept a conflict ends refused once its
+         work settles, as running fails it at the conflict: its waiter, and
+         a block's verdict, are the run's *)
+      let kept_one := match met_here h with [] => false | _ => true end in
       match least_at (fun t => same_path (attempt_of s (group_of t)) g && opener t) (fun a b => earlier (name a) (name b)) (tasks s) with
       | Some i =>
           match nth_error (tasks s) i with
@@ -1987,7 +2014,7 @@ Definition own_step (s : state) g : option state :=
                       | Ret r => if existsb (fun e => negb (Nat.eqb (fst e) i) && within s (group_of (snd e)) g) (indexed (tasks s))
                                     || existsb (fun x => strictly s (gid x) g) (groups s) || choices_left
                                     || negb (same_path (up_of s g) [])
-                                 then None else Some (back_to s i t r)
+                                 then None else Some (back_to s i t (if kept_one then TakenBack else r))
                       | _ => None end
           | None => None
           end
@@ -2005,7 +2032,8 @@ Definition own_step (s : state) g : option state :=
           | Settles r' => Some (ended s g r')
           | Again y => Some (again s g q y start)
           end
-      | Some (Answered (Ok v)), _ => if negb (busy || choices_left) then Some (keep s g v) else None
+      | Some (Answered (Ok v)), _ =>
+          if negb (busy || choices_left) then Some (if kept_one then ended s g TakenBack else keep s g v) else None
       | Some (Answered r), _ => Some (ended s g r)
       | None, _ => None
       end

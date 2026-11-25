@@ -1,6 +1,7 @@
 ; what Engine.v says of equations/requires_question_waits.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (stuck ()))
+(explanation 0 (stuck ()))
+(error 0 (stuck ()))
 (states 7)
 (meetings 2)
 (equations 1)

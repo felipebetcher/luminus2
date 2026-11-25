@@ -2518,17 +2518,69 @@ fn only_the_engine_names_its_crossing() {
     );
 }
 
+/// `Acting::raw` and `Hole::raw`, behind `luminus_rules`' feature `raw`,
+/// are named only by `luminus_machine`'s tests, whose raw rules act as
+/// `Engine.v` lets any task, and by `luminus_rules`, which defines them.
+/// A build of every test turns the feature on for every crate, so
+/// elsewhere a rule could act where no action may, or make a hole from a
+/// number. A name is read where a path names either, and where a `use`
+/// gives `Acting`, `Hole` or `DecidedHole` another name (`Hole as H`),
+/// which would hide it.
+#[test]
+fn only_the_machine_tests_act_raw() {
+    let mut found = Vec::new();
+    for file in every_source() {
+        let name = name_in_crates(&file);
+        if ["luminus_rules/", "luminus_machine/tests/"]
+            .iter()
+            .any(|allowed| name.starts_with(allowed))
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        for door in ["Acting::raw", "Hole::raw"] {
+            if flat.contains(door) {
+                found.push(format!("{name} names {door}"));
+            }
+        }
+        for kind in ["Acting", "Hole", "DecidedHole"] {
+            let alias = format!("{kind}as");
+            for (at, _) in flat.match_indices(&alias) {
+                if flat[..at].ends_with("::")
+                    || flat[..at].ends_with('{')
+                    || flat[..at].ends_with(',')
+                {
+                    found.push(format!("{name} names {kind} otherwise"));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "the raw verbs named outside the machine's tests: {found:#?}"
+    );
+}
+
 /// The order by structure is derived (`#[derive(ContentOrder)]`), never
 /// written by hand: a hand order can leave a field out, or read a number
 /// of creation. `luminus_structures` writes it for numbers, handles, sets
 /// and ids in the text, and `luminus_rules` for places and holes. A kind
 /// whose content is a walk of a store of its own writes it by hand, listed
 /// here by its file with what it walks.
-const HAND_ORDERS: &[(&str, &str)] = &[(
-    "luminus_terms/src/form.rs",
-    "a term compares the nodes of its store from its root, a hole by what its maker said \
+const HAND_ORDERS: &[(&str, &str)] = &[
+    (
+        "luminus_machine/tests/reference/language.rs",
+        "the search's language orders a value by the text the search writes it with \
+         (`holes.ml`, `before`), a hole by what its maker said (`Contents::holes`), and an \
+         action by its code, then the text of its arguments (`action_before`)",
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        "a term compares the nodes of its store from its root, a hole by what its maker said \
      (`Contents::holes`), and a site by where it was made, in the stores the world names",
-)];
+    ),
+];
 
 #[test]
 fn every_order_by_structure_is_derived() {
@@ -2538,6 +2590,7 @@ fn every_order_by_structure_is_derived() {
         if ["luminus_structures/", "luminus_rules/", "luminus_rule/"]
             .iter()
             .any(|allowed| name.starts_with(allowed))
+            || HAND_ORDERS.iter().any(|(listed, _)| name == *listed)
         {
             continue;
         }
@@ -3111,6 +3164,11 @@ fn every_table_of_the_elaborator_is_listed() {
 /// may: what an arena holds was pushed in an order of the steps, and
 /// with what trials that failed pushed, so no answer may read it whole.
 const ARENAS_TAKEN_APART: &[(&str, &str)] = &[
+    (
+        "luminus_machine/tests/reference/language.rs errors",
+        "the test of the reference reads every root the world was told once the run is over, \
+         each matched with the model's whatever its order",
+    ),
     (
         "luminus_kernel/src/oracle/conductor.rs walks",
         "the old kernel, run as one rule, gives back the one walk it pushed; it goes \

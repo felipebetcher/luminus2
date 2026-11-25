@@ -1,7 +1,7 @@
 ; what Engine.v says of choices/default_with_no_attempt_given_up.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) 3))
-(explanation)
+(explanation 0)
 (states 26)
 (meetings 2)
 (equations 1)

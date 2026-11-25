@@ -1,6 +1,7 @@
 ; what Engine.v says of unification/clash_below_head.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal (-)))
+(explanation 0 (unequal (-)))
+(error 0 (unequal (-)))
 (states 103)
 (meetings 2)
 (equations 1)

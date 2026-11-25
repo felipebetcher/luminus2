@@ -1,6 +1,7 @@
 ; what Engine.v says of explanation/answers_failed_frame.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (given-up (-)))
+(explanation 0 (given-up (-)))
+(error 0 (given-up (-)))
 (states 12)
 (meetings 2)
 (equations 1)

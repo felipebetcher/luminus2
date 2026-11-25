@@ -1866,7 +1866,10 @@ and `kinds_found`:
 ### The rules
 - `Order` goes where it is the engine's: the `order` field of the checker's `World` and the parameter of `World::new`, `proposing`, `of_written`, `in_work`, `in_work_stating`, `made`; `AdmitBlock` keeps `proposes`; `ElaborateBlock(Order)` becomes the unit `ElaborateBlock`; `block_question()` takes nothing; its `Half` and both `Question::order` go. A test that writes `World::new(&block, luminus_rules::Order::Any)` writes `World::new(&block)`. `luminus_cli`'s own `Order` is not this one.
 - A second run to find a fault goes: the checker's `Order::Source` run, and its "refused in one order" `Stopped`.
-- `attempt_in(acting, order, body)` becomes `attempt(acting, body)`, once the first item to bring back is settled.
+- `attempt_in(acting, order, body)` goes from the members (E `block.rs:367`, `:650`): a member runs in its block's own work, not in an attempt (below). An `attempt` elsewhere stays `attempt(acting, body)`.
+- A block's members run in its own work, not each in an attempt (E `block.rs`, `stands`, `end_block`). The explanation goes on past every conflict of a block's own work, so each member that goes wrong on its own leaves a root, and the engine calls `Runs::fault` for each root of each refused block (`engine.md` section 10, "What reports on its own"). `faults.rs` keeps, of the roots that stand in one member, the least by place. A member in an attempt that fails would leave no root: an attempt's conflict is never explained.
+- A cycle stays one block (`language/theory.md`, Blocks): its levels, its actions and its termination are the cycle's as one. Inside it, a member whose work reads what another member got wrong waits on it for ever in the explanation, and reports nothing of its own; the other's error stands for both. That is the documented cost, against running each member in an attempt (`engine.md` section 10, "What reports on its own").
+- A question is `Placed`, as an action is: the listing takes no question without it. The checker's and the core's questions of a node (`Infer`, `Elaborate`, `ElaborateMember`) give the node's place; every other question gives `None`. A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong. `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`.
 - A verdict is read typed: `Machine::conduct(rules, world, &[posed(block)])`, `machine.verdict(block)`; no `Settled::of`, no `asked`.
 - The machine's log of failures is read nowhere: `failures()`, `failed_under`, `Failure` and `Reason::Conflicted` go. What a refusal needs is in the `Conflict`.
 - A conflict is read by its parts: `posed.read::<Q>()`, `owned.form::<F>()`, `erased.read::<D>()`; never by `TypeId`.
@@ -1879,10 +1882,6 @@ and `kinds_found`:
 ### Left to others
 `Refusal::Reason` and every other `Reason`: T1. `HoleDescription`,
 `Described`, `DescribedDecided`: T3.
-
-### To bring back
-- **A failed attempt is never explained.** `Engine.v` explains a conflict only in a block's own work (its group, its try, Root); a conflict in an attempt fails it and gives `TakenBack`. The elaboration runs each member in an attempt (E `block.rs`, `stands`, `end_block`), so that one fault does not hide the next member's, and reads each member's refusal from it. After T5 a failed member gives `TakenBack`, and no `Runs::fault` is called for it, since the block answers. This is a question of the design (`engine.md` section 10): each member's work a block of its own, or the explanation of an attempt's failure. T5 leaves `block.rs` until it is settled there.
-- **A question's run has no place.** `Engine.v` gives a source a place only for a run of an action (`place_of_action`). The checker performs no action, so a conflict of `AdmitBlock` has no place, and its error is the least by structure where it was the first in the source. Also a question of the design.
 
 ## T6. The old kernel's one file
 
@@ -2246,6 +2245,7 @@ does not compile when opened; one closed by a lint fails `check.sh`'s
 | 4. a handle formatted and ordered by the text | a handle, a `ValueId`, a hole and an `Erased` print no number, so the text of a datum holds no number of creation | type |
 | 5. a join told which value came first | `Lattice::join(self, other)`, `Total::union(self, other)` and `Question::join(one, other)` name no first and no second | type |
 | 6. a node read as it stands | the engine reads a value only through `Solution::shape`, a function of the value alone, and a rule reads a hole only by `head`, which waits in place; in the checker, T4 makes `node_as_it_stands` private to the reader, the walk and the unifier | type; visibility (T4) |
+| a rule that acts where no action may, or a hole made from a number | `Acting::raw` and `Hole::raw` stand behind `luminus_rules`' feature `raw`, for the machine's tests, whose raw rules act as `Engine.v` lets any task; a build of every test turns the feature on for every crate, so only `luminus_machine`'s tests may name either, or give `Acting`, `Hole` or `DecidedHole` another name | structure test (`only_the_machine_tests_act_raw`) |
 | a rule makes the engine's refusal | `Refusal::TakenBack` holds a token only the engine makes (`engine::taken_back`) | visibility; `clippy.toml` |
 | a datum read as the wrong type | a datum handed back by kind (`Erased`, a description, a refusal's data, a value of a hole) is read only as its kind | type, checked at the crossing |
 | a hole decided by a rule that does not decide it | `decide` and `bound` take a `DecidedHole`, which only a description whose `Made` is `DecidedHole` makes | type |

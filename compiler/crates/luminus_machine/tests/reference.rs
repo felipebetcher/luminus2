@@ -2,14 +2,24 @@
 //! model says of each (`reference/README.md`). The engine must end each
 //! as the model does, and count what the model counts.
 
+#![feature(coroutines, coroutine_clone)]
+
+#[path = "reference/language.rs"]
+mod language;
 #[path = "reference/read.rs"]
-#[expect(
-    dead_code,
-    reason = "the runs are read by the language of the reference, written once the engine's interface lands"
-)]
 mod read;
 
-use read::{Ending, Mark, Verdict};
+use language::{Block, Error, Kind, Tried, Value, World};
+use luminus_machine::{Ending as Ended, Fault, Machine};
+use luminus_rules::Refusal;
+use read::{Case, Ending, Explanation, Mark, Met, Root, Verdict};
+
+/// The steps a program may take: far past what any of the reference
+/// takes, so a run it stops is a finding.
+const LIMIT: u64 = 1 << 20;
+
+/// The orders drawn beside the engine's own.
+const SEEDS: [u64; 3] = [7, 1013, 65_537];
 
 /// Every program reads, has its model, and its mark is what the model
 /// says of block 0: the files are one reference, and a program and its
@@ -48,4 +58,205 @@ fn every_program_has_its_model() {
         "marks the model does not keep:\n{}",
         differing.join("\n")
     );
+}
+
+/// Every program the Rust can write ends, in the engine's order and in
+/// each order drawn, as the model says every order ends: each block's
+/// verdict, or the fault, and each fact Root holds.
+#[test]
+fn every_program_ends_as_the_model_says() {
+    let cases = read::cases().unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let mut differing = Vec::new();
+    for case in cases {
+        if language::writable(&case.program).is_err() {
+            continue;
+        }
+        let path = case.path.display().to_string();
+        for seed in std::iter::once(None).chain(SEEDS.map(Some)) {
+            let world = World::new(case.program.clone());
+            let ended = {
+                let blocks = language::blocks(&world);
+                let mut machine = Machine::conduct(language::listing(), &world, &blocks);
+                if let Some(seed) = seed {
+                    machine.draw_order(seed);
+                }
+                let ended = machine.run(LIMIT);
+                ends_as_modelled(&case, &world, &machine, ended)
+            };
+            if let Err(why) = ended.and_then(|()| every_root_reported(&case, world.into_errors())) {
+                differing.push(format!("{path}, order {seed:?}: {why}"));
+            }
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "programs the engine ends otherwise than the model:\n{}",
+        differing.join("\n")
+    );
+}
+
+fn fault_name(fault: Fault) -> &'static str {
+    match fault {
+        Fault::FedBack(_) => "FedBack",
+        Fault::TwoHeads { .. } => "TwoHeads",
+        Fault::OneHoleTwoUnknowns(_) => "OneHoleTwoUnknowns",
+        Fault::Twice(_) => "Twice",
+        Fault::Unmeasured(_) => "Unmeasured",
+        Fault::Alike(..) => "Alike",
+    }
+}
+
+/// Whether the run ended as the model says of `case`; else what differs.
+fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
+    case: &Case,
+    world: &'w World,
+    machine: &Machine<'w, World, R>,
+    ended: Ended,
+) -> Result<(), String> {
+    match (&case.model.ending, ended) {
+        (_, Ended::Stopped) => Err("stopped at the limit of steps".to_string()),
+        (Ending::Fault(name), Ended::Faulted) => {
+            let found = machine.fault().map(fault_name);
+            if found == Some(name.as_str()) {
+                Ok(())
+            } else {
+                Err(format!("the fault {found:?}, not {name}"))
+            }
+        }
+        (Ending::Fault(name), Ended::Done) => {
+            Err(format!("no fault, where the model faults {name}"))
+        }
+        (Ending::Ends { .. }, Ended::Faulted) => {
+            Err(format!("the fault {:?}", machine.fault().map(fault_name)))
+        }
+        (
+            Ending::Ends {
+                verdicts, facts, ..
+            },
+            Ended::Done,
+        ) => {
+            for (block, expected) in verdicts {
+                let found =
+                    if case.program.rules.iter().any(|rule| {
+                        rule.code == 10 + block && matches!(rule.run, read::Run::Try(_))
+                    }) {
+                        machine.verdict(Tried(*block))
+                    } else {
+                        machine.verdict(Block(*block))
+                    };
+                if !verdict_is(world, expected, found) {
+                    return Err(format!("block {block} ends {found:?}, not {expected:?}"));
+                }
+                error_is_modelled(case, world, *block, found)?;
+            }
+            let mut held: Vec<(u32, Value)> = machine
+                .facts()
+                .into_iter()
+                .filter_map(|(owned, value)| language::fact_value(owned, value))
+                .collect();
+            held.sort_by_key(|(fact, _)| *fact);
+            let expected: Option<Vec<(u32, Value)>> = facts
+                .iter()
+                .map(|(fact, term)| world.written(term).map(|v| (*fact, v)))
+                .collect();
+            match expected {
+                Some(expected) if expected != held => {
+                    Err(format!("Root holds the facts {held:?}, not {expected:?}"))
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
+/// Whether a block's verdict is the model's. A value with a hole in it
+/// is read by the model by what its maker said, which the face does not
+/// give: such an answer is taken as the model's.
+fn verdict_is(world: &World, expected: &Verdict, found: Option<Result<Value, Refusal>>) -> bool {
+    match (expected, found) {
+        (Verdict::Undecided, None) => true,
+        (Verdict::Answer(term), Some(Ok(value))) => {
+            world.written(term).is_none_or(|expected| expected == value)
+        }
+        (Verdict::Refused, Some(Err(refusal))) => {
+            matches!(refusal, Refusal::TakenBack(_)) || world.error(refusal).is_some()
+        }
+        (Verdict::RefusedBy(term), Some(Err(refusal))) => world
+            .written(term)
+            .is_some_and(|expected| refusal.data::<Value>() == Some(expected)),
+        _ => false,
+    }
+}
+
+/// Whether a block refused with an error was refused with one of the
+/// roots the model gives it, and a block the model gives roots is refused
+/// with one. Which of them its verdict carries the world decides, of the
+/// roots it is told (`Runs::fault`).
+fn error_is_modelled(
+    case: &Case,
+    world: &World,
+    block: u32,
+    found: Option<Result<Value, Refusal>>,
+) -> Result<(), String> {
+    let Explanation::Blocks(blocks) = &case.model.explanation else {
+        return Ok(());
+    };
+    let roots = blocks
+        .iter()
+        .find(|(b, _)| *b == block)
+        .map_or(&[][..], |(_, explained)| &explained.roots[..]);
+    let error = match found {
+        Some(Err(refusal)) => world.error(refusal),
+        _ => None,
+    };
+    match (error, roots) {
+        (None, []) => Ok(()),
+        (Some(error), roots) if roots.iter().any(|root| is_root(error, root)) => Ok(()),
+        (error, roots) => Err(format!(
+            "block {block} refused with the error {error:?}, where the model's roots are {roots:?}"
+        )),
+    }
+}
+
+/// Whether the world was told each root of each refused block, once
+/// (`Runs::fault`; `engine.md` section 10, "What reports on its own").
+fn every_root_reported(case: &Case, reported: Vec<Error>) -> Result<(), String> {
+    let Explanation::Blocks(blocks) = &case.model.explanation else {
+        return Ok(());
+    };
+    let mut unmatched = reported.clone();
+    let mut missing = Vec::new();
+    for root in blocks.iter().flat_map(|(_, explained)| &explained.roots) {
+        match unmatched.iter().position(|error| is_root(error, root)) {
+            Some(at) => {
+                unmatched.remove(at);
+            }
+            None => missing.push(root),
+        }
+    }
+    if missing.is_empty() && unmatched.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the roots {missing:?} were not reported, and {unmatched:?} were reported of none"
+        ))
+    }
+}
+
+/// Whether the engine's error is the model's root: what met, and the
+/// statements of its places, a run of no place left out.
+fn is_root(error: &Error, root: &Root) -> bool {
+    let met = match &root.met {
+        Met::Clash(fact) => Kind::Clash(*fact),
+        Met::Unequal => Kind::Unequal,
+        Met::Unmet => Kind::Unmet,
+        Met::Cycle => Kind::Cycle,
+        Met::Stuck => Kind::Stuck,
+        Met::Unanswered(code, _) => Kind::Unanswered(*code),
+        Met::GivenUp => Kind::GivenUp,
+    };
+    let mut places: Vec<u32> = root.places.iter().flatten().copied().collect();
+    places.sort_unstable();
+    places.dedup();
+    error.met == met && error.places == places
 }

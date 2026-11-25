@@ -15,6 +15,12 @@ impl Question for Reads {
     type Answer = u32;
 }
 
+impl Placed<Kept> for Reads {
+    fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
+}
+
 #[waits]
 fn reads(question: Reads, _: &Kept) -> Result<u32, Refusal> {
     Ok(settled_value::<u32>(Acting(()), question.0)

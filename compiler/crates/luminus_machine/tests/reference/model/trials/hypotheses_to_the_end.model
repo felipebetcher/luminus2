@@ -1,7 +1,7 @@
 ; what Engine.v says of trials/hypotheses_to_the_end.program, written by holes.sh (MODEL=1)
 (block 0 (answer 2))
 (left 0 (settled (hole 0 (0 0)) 2))
-(explanation)
+(explanation 0)
 (states 41)
 (meetings 4)
 (equations 1)
