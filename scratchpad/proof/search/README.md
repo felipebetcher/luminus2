@@ -136,12 +136,11 @@ the run's `s0`. What each reads:
 | `wf_reached`, `wf_clash_free`, `wf_items`, `covered_refl` | every state | |
 | `wf_steps` | every step | |
 | `local`, `grows`, per verb | every step of a task | |
-| `body_unanswered`, the premise `grows_ret_given` takes (`../fixpoint/Ret.v`) | every state, of each task whose top frame is a group's body (`holes.ml`) | |
 | `ends_grow` | every step of a task before its end, of the items it covers | other states before an end |
 | `ends_read_groups` (proved) | the step that first reached each state, against the state of its groups and conflicts alone | the other steps |
 | `meeting_grows`, `meeting_joins`, `meeting_reads_groups` (proved) | every state, the meeting each Tell or Decide task names, in the task's group, from no source and no kept group, at the depth `equated` gives | other depths, tellers and kept groups; meetings no task names |
 | `start_kept` | every state, from its `s0` | |
-| `rises`, per verb, and `chain_unfailed`, the premise the reads' `rises` take (`../fixpoint/lemmas/Reads.v`) | each task of a state's parent, on the parent's items and on the state's; a state at rest also on its `s0`'s | other pairs of one run |
+| `rises`, per verb | each task of a state's parent, on the parent's items and on the state's; a state at rest also on its `s0`'s | other pairs of one run |
 | `covered_transitive` | the same pairs, of the items of the first's parent | other pairs and items |
 | `run_covers`, `left_by_its_step` | every state at rest, its whole run | |
 | `completeness`, `names_are_points` | every state at rest, of the items of every state whose run starts at its `s0` | what is derivable and no state of the search holds |
@@ -250,8 +249,7 @@ programs with trials (T, C, H, FB, FU) among them. Each case's
 count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
-D2L and D2La break it explaining
-(`../fixpoint/findings/one_head_parts_one-classes.md`). `reached_met`,
+D2L and D2La break it explaining. `reached_met`,
 its premise in `../necessary/Classes.v`, holds on every state: 131,561
 checks. The one outside
 the set that does not hold, a group's own step coming undone beside

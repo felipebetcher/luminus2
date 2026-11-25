@@ -2,7 +2,7 @@
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List Bool.
-From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Reads fixpoint.lemmas.Heads fixpoint.lemmas.Bounded.
 Import ListNotations.
 
 Section TellFact.
@@ -14,11 +14,11 @@ Definition closed_tell_fact (s0 : state) : Prop := closed L s0 is_tell_fact.
 Definition rises_tell_fact : Prop := rises L is_tell_fact.
 Theorem sound_tell_fact_holds : sound_tell_fact.
 Proof. apply local_of_beside. intros s i t s' A _ Ht Hp HA TA Hs. exact (tell_fact_beside L s i t s' A Hp Ht HA TA Hs). Qed.
-Theorem grows_tell_fact_holds : ends_grow L -> wf_clash_free L -> grows_tell_fact.
-Proof. apply tell_fact_grows. Qed.
-Theorem rises_tell_fact_given_holds : rises_given L is_tell_fact.
+Theorem grows_tell_fact_holds : grows_tell_fact.
+Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L). apply tell_fact_grows. Qed.
+Theorem rises_tell_fact_holds : rises_tell_fact.
 Proof.
-  intros I J t s' Hl (f & v & k & Hp) Hcov Hf Hun WI WJ Hq _ Hs.
+  intros I J t s' Hl (f & v & k & Hp) Hcov Hun WI WJ Hq _ Hs. pose proof (unfailed_here _ _ _ Hun) as Hf.
   pose proof Hl as ((_ & _ & _ & _ & _ & Hc & _) & _).
   unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end.

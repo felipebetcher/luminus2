@@ -206,7 +206,7 @@ Proof.
   destruct (met_here k); [reflexivity|cbn in E; discriminate].
 Qed.
 
-Theorem explains_every_refusal_given :
+Theorem explains_every_refusal_holds :
   explaining_keeps_a_root -> quiet_explanation_is_the_run -> explains_every_refusal.
 Proof.
   intros K Q bs given s e La Rs Es Fs Re Ee Fe [b Vb].
@@ -214,7 +214,7 @@ Proof.
   exfalso. apply (T b). rewrite <- (Q bs given s e La Rs Es Fs Re Ee Fe N b). exact Vb.
 Qed.
 
-Theorem explains_only_refusals_given : a_conflict_explained_is_a_refusal -> explains_only_refusals.
+Theorem explains_only_refusals_holds : a_conflict_explained_is_a_refusal -> explains_only_refusals.
 Proof.
   intros A bs given s e La G Rs Es Fs Re Ee Fe Answers.
   destruct (kept e) as [|c rest] eqn:K.

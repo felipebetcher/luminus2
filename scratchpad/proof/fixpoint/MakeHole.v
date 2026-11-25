@@ -1,7 +1,7 @@
 (* The step of `MakeHole`: a hole a maker describes, made (`made_in`). Its four parts of the fixed point:
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
-From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Reads.
+From Proof Require Import Engine fixpoint.Information fixpoint.Ends fixpoint.lemmas.Reads fixpoint.lemmas.Bounded.
 
 Section MakeHole.
 Variable L : language.
@@ -14,6 +14,6 @@ Theorem rises_make_hole_holds : rises_make_hole.
 Proof. apply rises_of_unread. intros s i t (w & k & Hp) Hf Hw. taken Hp Hf. Qed.
 Theorem sound_make_hole_holds : sound_make_hole.
 Proof. apply local_of_alike, make_hole_alike. Qed.
-Theorem grows_make_hole_holds : ends_grow L -> wf_clash_free L -> grows_make_hole.
-Proof. apply grows_of_views. intros s i t s' Hwf Ht Hp. now apply make_hole_keeps. Qed.
+Theorem grows_make_hole_holds : grows_make_hole.
+Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L). apply grows_of_views. intros s i t s' Hwf Ht Hp. now apply make_hole_keeps. Qed.
 End MakeHole.

@@ -1,8 +1,7 @@
-(* Why `covered_refl` asks a state that keeps no conflict
-   (`covered_refl_given`, Covering.v): for every language that keeps its
-   laws, a well-formed state with no clash can hold two decisions of one
-   hole, each by its rule, beside the conflict they met, and cover
-   neither. `decision_of` reads no decision where the decisions of a
+(* Why `covered_refl` asks a running state: for every language that
+   keeps its laws, a well-formed state with no clash, explaining, can hold
+   two decisions of one hole, each by its rule, beside the conflict they
+   met, and cover neither. `decision_of` reads no decision where the decisions of a
    layer disagree, and `decisions_agree` (Engine.v) lets them disagree
    where the hole's class is marked. An explaining run reaches such a
    state: a block's own work keeps the conflict of two decisions, and a
@@ -39,7 +38,7 @@ Proof. unfold conflicting_in, marked, marked_as. cbn -[same_class]. now rewrite 
 
 Lemma kept_wf : wf L two_decisions_kept.
 Proof.
-  unfold wf, well_formed. rewrite !andb_true_iff. repeat split; try reflexivity.
+  unfold wf, well_formed, well_formed_apart_from_tasks, well_formed_tasks. rewrite !andb_true_iff. repeat split; try reflexivity.
   1: unfold root_without_cycle, cycle_in; cbn -[class_of]; unfold opened; rewrite ?shapes, ?andb_false_r; reflexivity.
   all: match goal with |- context [Engine.decisions_agree] => idtac | |- _ => cbn -[decided_side]; rewrite ?x_decided; reflexivity end.
   unfold Engine.decisions_agree. apply forallb_forall. intros h [<-|[]]. apply orb_true_iff; right. cbv zeta.
@@ -66,6 +65,10 @@ Proof.
   rewrite !x_decided in H. cbn -[value_eqb opened] in H. rewrite opened_apart in H by discriminate. discriminate H.
 Qed.
 
-Theorem covered_refl_fails : ~ covered_refl L.
+(* `covered_refl` as it was stated without the mode. *)
+Definition covered_refl_any_mode : Prop :=
+  forall s j, laws L -> wf L s -> clash_free L s -> In j (items_of s) -> covered L s j.
+
+Theorem covered_refl_fails : ~ covered_refl_any_mode.
 Proof. intros H. apply kept_uncovered. apply H; [exact Hl|exact kept_wf|exact kept_clash_free|cbn; tauto]. Qed.
 End CoveringCounterexample.

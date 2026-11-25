@@ -253,9 +253,11 @@ Definition frozen_stays : Prop :=
 (* `holds_task_here` reads an equation task by the classes it joins, so a
    run partway is alike one not begun, and the step that accepts it is
    matched by the other's run to its end: a step is matched by a run,
-   which may be none. *)
+   which may be none. The other state is reached too: `alike` holds tasks
+   as a set, and a state no run reaches may hold a task twice, each copy
+   of which opens a round of one name (necessary/AlikeTaskSteps.v). *)
 Definition alike_steps_alike : Prop :=
-  forall s1 s2 s1', laws L -> reached s1 -> mode_of s1 = Running -> alike s1 s2 -> step s1 s1' ->
+  forall s1 s2 s1', laws L -> reached s1 -> reached s2 -> mode_of s1 = Running -> alike s1 s2 -> step s1 s1' ->
     exists s2', runs s2 s2' /\ alike s1' s2'.
 
 (* No class a view of [s] holds has two heads. A state at rest can hold two
@@ -314,14 +316,25 @@ Definition head_is_the_imitation : Prop :=
   forall s t x k p from, program t = HeadOf x k -> read L s t = Some (p, from) ->
     exists h n, class_head L s (group_of t) x = Some (h, n) /\ p = k (imitation L x h n).
 
+(* Every value of [v]'s class in [g]'s view with a head has head [h] over
+   [n] parts. *)
+Definition one_shape (s : state) (g : list nat) (v : value) (h : head) (n : nat) : Prop :=
+  forall u h' us, In u (class_of s g v) -> shape_of L u = HeadOver h' us -> h' = h /\ length us = n.
+
 (* Two values of one head in one class have their parts in one class,
    part by part, wherever no equation of the language runs: so a read may
-   go through any value of the head, the canonical member among them. *)
+   go through any value of the head, the canonical member among them. Of
+   a view that has not failed, of a class that met no conflict and whose
+   values with a head have one head over one number of parts: a class
+   that met a conflict, and explaining a group that failed, take in what
+   is told of them and meet it no more, and a read by head reads a class
+   of one head (`one_head_parts_one`, necessary/Classes.v). *)
 Definition one_head_parts_one : Prop :=
   forall s g v w h ps qs i p q, laws L -> reached s ->
     (forall t, In t (tasks s) -> in_equation (stack t) = false) ->
+    failed_at s g = false -> marked s g (OfValue v) = false -> one_shape s g v h (length ps) ->
     same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs ->
-    length ps = length qs -> nth_error ps i = Some p -> nth_error qs i = Some q ->
+    nth_error ps i = Some p -> nth_error qs i = Some q ->
     same_class s g p q = true.
 
 (* What a read of a hole sees is a function of the closure alone: two

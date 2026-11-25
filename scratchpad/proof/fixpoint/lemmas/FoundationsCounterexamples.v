@@ -11,8 +11,8 @@
    - `meeting_joins` asks the two sides to be one in [g]'s view. Where [g]
      is no group of the state, `add_equation` adds nothing, and the view
      of [g] holds no equation.
-   And why `meeting_reads_groups` asks the two states to run in one mode
-   (`meeting_reads_groups_given`): explaining, a tell the view holds
+   And why `meeting_reads_groups` asks the two states to run in one mode:
+   explaining, a tell the view holds
    already is added for where it comes from, and running it is not. A run
    explaining and one running start with the same groups. *)
 From Stdlib Require Import List.
@@ -113,10 +113,16 @@ Proof.
                             (Value 0) (Value 1)).
   intros [ts gs ws cs xs vs ks f m] H G; cbn in G; subst gs. discriminate H.
 Qed.
+(* `meeting_reads_groups` as it was stated, of two states in any modes. *)
+Definition meeting_reads_groups_any_mode : Prop :=
+  forall n s1 s2 g by_ kept by_rule a b,
+    groups s1 = groups s2 ->
+    groups (equate L n s1 g by_ kept by_rule a b) = groups (equate L n s2 g by_ kept by_rule a b).
+
 (* A tell of [0 = 0] at Root: explaining, Root's layer holds it after. *)
-Theorem meeting_reads_groups_fails : ~ meeting_reads_groups L.
+Theorem meeting_reads_groups_fails : ~ meeting_reads_groups_any_mode.
 Proof.
-  intros H. destruct (H 1 root_explaining root_running [] (Teller [] None) None false (Value 0) (Value 0) eq_refl) as [G _].
+  intros H. pose proof (H 1 root_explaining root_running [] (Teller [] None) None false (Value 0) (Value 0) eq_refl) as G.
   cbn in G. destruct (find _ _) in G; discriminate G.
 Qed.
 End Counterexamples.
