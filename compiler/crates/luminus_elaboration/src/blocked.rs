@@ -20,7 +20,20 @@
 //! (`Agda.Syntax.Internal.Blockers`). Waiting on one hole is sound only
 //! where the list's first is the hole the walk stopped at.
 //!
-//! Time: O(the holes met), each a word of the run's region.
+//! **A side postponed waits on any of its holes.** A flexible side whose
+//! spine is no pattern, `?f(?g[x]) = x`, moves once `?f` is told or once
+//! a hole of its spine is: neither is the hole a walk stopped at, so a
+//! wait on the first is not enough (Agda wakes such a problem on any of
+//! them). Which of them holds a value first reads the absence of the
+//! others, so it is read where every read of an absence is, at a barrier:
+//! the rule reads the settled value of each in turn (`unify.rs`,
+//! `read_any`), and goes on through the first that holds one. A barrier
+//! answers a hole with a value at once, and one with none only where
+//! nothing else in the block can move, so the pair is read as it stands
+//! once every hole that would be told is.
+//!
+//! Time: O(the holes met), each a word of the run's region; a side
+//! postponed, a barrier for each of its holes read before the one told.
 
 use luminus_rules::{Array, Hole};
 
@@ -29,7 +42,12 @@ use luminus_checker::World;
 /// The holes a step of `Unify` met and could not go past, in the order
 /// met; none where it waits on nothing.
 #[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct Blocked(Array<Hole>);
+pub(crate) struct Blocked {
+    holes: Array<Hole>,
+    /// Whether any of them unblocks it, a side postponed; else the first
+    /// is the one the reading stopped at.
+    any: bool,
+}
 
 impl Blocked {
     /// A hole met whose mention cannot be written until it, or the hole at
@@ -39,7 +57,7 @@ impl Blocked {
         for &hole in heads.read(world) {
             holes = holes.with(hole, world);
         }
-        Blocked(holes)
+        Blocked { holes, any: false }
     }
 
     /// Holes at the heads of the pair that the reading cannot go past: a
@@ -47,36 +65,46 @@ impl Blocked {
     /// told that reads through to the one solved. A flexible hole the step
     /// solves is none of them.
     pub(crate) fn at_heads(holes: Array<Hole>) -> Blocked {
-        Blocked(holes)
+        Blocked { holes, any: false }
     }
 
     /// A flexible side whose spine is no pattern: it is postponed until the
     /// hole `flexible` is told, or the hole at the head of a value of its
-    /// scope or spine, `heads`. Either unblocks it; the rule waits on
-    /// `flexible` first.
+    /// scope or spine, `heads`. Any of them unblocks it.
     pub(crate) fn postponed(flexible: Hole, heads: Array<Hole>, world: &World<'_>) -> Blocked {
-        Blocked::met(flexible, heads, world)
+        Blocked {
+            any: true,
+            ..Blocked::met(flexible, heads, world)
+        }
     }
 
     /// What `self` met, then what `later` met.
     pub(crate) fn then(self, later: Blocked, world: &World<'_>) -> Blocked {
-        let mut holes = self.0;
-        for &hole in later.0.read(world) {
+        let mut holes = self.holes;
+        for &hole in later.holes.read(world) {
             holes = holes.with(hole, world);
         }
-        Blocked(holes)
+        Blocked { holes, any: false }
     }
 
     /// The first hole met alone.
     pub(crate) fn first(self, world: &World<'_>) -> Blocked {
-        match self.0.read(world).first() {
-            Some(&hole) => Blocked(Array::of([hole], world)),
+        match self.holes.read(world).first() {
+            Some(&hole) => Blocked {
+                holes: Array::of([hole], world),
+                any: false,
+            },
             None => self,
         }
     }
 
     /// The holes, in the order met.
     pub(crate) fn holes(self) -> Array<Hole> {
-        self.0
+        self.holes
+    }
+
+    /// Whether any of the holes unblocks it (`postponed`).
+    pub(crate) fn on_any(self) -> bool {
+        self.any
     }
 }

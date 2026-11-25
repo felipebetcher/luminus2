@@ -404,7 +404,7 @@ fn scenario_played<'w, 'b>(
                 )
                 .await;
                 let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
-                assert_eq!(told(f, acting, world).await?, function);
+                assert_eq!(told_through(f, acting, world).await?, function);
             }
         }
         Case::FlexibleTold => {
@@ -460,7 +460,7 @@ fn scenario_played<'w, 'b>(
             )
             .await;
             let first = written.function(Kind::Runs, &[binder(sort), binder(sort)], variable(2, 1));
-            assert_eq!(told(f, acting, world).await?, first);
+            assert_eq!(told_through(f, acting, world).await?, first);
         }
         Case::PruneAgain => {
             let a = test_hole_at((one, None), 28, acting, world).await?;

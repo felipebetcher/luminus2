@@ -322,6 +322,9 @@ fn unified<'w, 'b>(
                     told = told.with(hole, checker);
                 }
             }
+            Unification::Waits(holes) if holes.on_any() => {
+                told = read_any((holes.holes(), told), acting, world).await;
+            }
             Unification::Waits(holes) => {
                 told = read_told((holes.holes(), told), world).await;
             }
@@ -378,6 +381,34 @@ fn read_told<'w, 'b>(
     };
     let _: Solved = head(first).await;
     told.with(first, checker)
+}
+
+/// `read_told` of a side postponed, which any of `holes` unblocks
+/// (`blocked.rs`): the first its reading lacks that holds a value, read at
+/// a barrier in turn; where none does, the wait on the first by its head.
+#[waits]
+fn read_any<'w, 'b>(
+    (holes, told): (Array<Hole>, Array<Hole>),
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Array<Hole> {
+    let checker = &world.world;
+    let open = Array::of(
+        holes
+            .read(checker)
+            .iter()
+            .copied()
+            .filter(|hole| !told.read(checker).contains(hole)),
+        checker,
+    );
+    for index in indices(0..open.len()) {
+        let hole = open.read(checker)[index];
+        let settled: Option<Solved> = settled_value(acting, hole).await;
+        if settled.is_some() {
+            return told.with(hole, checker);
+        }
+    }
+    read_told((holes, told), world).await
 }
 
 /// Where a conflict of the pair `question` stands, read once one is met:
