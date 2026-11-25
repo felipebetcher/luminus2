@@ -65,8 +65,8 @@
 //! over the values it names, written back. Space: the nodes and the proof.
 
 use luminus_checker::{
-    Closure as ValueClosure, Comparison, Elimination, Global, Head, Instance, Node, NumberType,
-    Reader, Value, Wrong, atoms_read, value_at,
+    Closure as ValueClosure, Comparison, Elimination, Global, Head, HolesThrough, Instance, Node,
+    NumberType, Reader, Spine, Value, WeakHead, Wrong, atoms_read, value_at,
 };
 use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, HeadForm, Node as ClosureNode, Position,
@@ -200,14 +200,14 @@ fn refuting<'w, 'b>(
     let all = reader.region.freeze(variables.read(world));
     let result = inside.result(closure, all).await.map_err(fault)?;
     let result = inside.weak_head(result).await.map_err(fault)?;
-    if !matches!(known_of(inside, result.value()), Some((Known::Empty, _))) {
+    if !matches!(known_of(inside, result), Some((Known::Empty, _))) {
         return Ok((reading, None));
     }
     let Some(equation) = last else {
         return Ok((reading, None));
     };
     let equation = inside.weak_head(equation).await.map_err(fault)?;
-    let Some((Known::Equal { .. }, [of, left, right])) = known_of(inside, equation.value()) else {
+    let Some((Known::Equal { .. }, [of, left, right])) = known_of(inside, equation) else {
         return Ok((reading, None));
     };
     if count == 1 {
@@ -419,7 +419,7 @@ pub(crate) fn proved<'w, 'b>(
         given: Array::new(),
     };
     let head = reader.weak_head(proved).await.map_err(fault)?;
-    let asks = match known_of(reader, head.value()) {
+    let asks = match known_of(reader, head) {
         Some((Known::Equal { .. }, [of, left, right])) => {
             let left = {
                 let (next, node) = read(world, (reader, member), reading, (left, of)).await?;
@@ -457,7 +457,7 @@ pub(crate) fn proved<'w, 'b>(
             }
         };
         let head = reader.weak_head(type_).await.map_err(fault)?;
-        match known_of(reader, head.value()) {
+        match known_of(reader, head) {
             Some((Known::Equal { .. }, [of, left, right])) => {
                 let left = {
                     let (next, node) = read(world, (reader, member), reading, (left, of)).await?;
@@ -669,7 +669,7 @@ pub(crate) fn called_type<'w, 'b>(
     let Node::Waits {
         head: Head::Global(global, instance),
         spine,
-    } = store.node_as_it_stands(value)
+    } = store.node(value)
     else {
         return Ok(None);
     };
@@ -695,7 +695,7 @@ pub(crate) fn called_type<'w, 'b>(
 #[waits]
 fn names<'w, 'b>(reader: Reader<'w, 'b>, value: Value, level: u32) -> Result<bool, Wrong> {
     let value = reader.holes_read(value).await?;
-    Ok(reader.world.named(value).await?.contains(&level))
+    Ok(reader.world.named(value.value()).await?.contains(&level))
 }
 
 /// The variables below `depth` that a value read waits on a `match` on,
@@ -712,7 +712,7 @@ fn waited_on<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Array<u32>, u32), Wrong> {
     let store = reader.store();
-    let waiting = move |value: Value| match store.node_as_it_stands(value) {
+    let waiting = move |read: HolesThrough| match store.node(read) {
         Node::Waits {
             head: Head::Variable(level),
             spine,
@@ -731,18 +731,20 @@ fn waited_on<'w, 'b>(
     for at in indices(0..reading.entries.len()) {
         let entry = reading.entries.read(world)[at];
         if !entry.number {
-            if let Some(level) = waiting(entry.value) {
+            let read = reader.holes_read(entry.value).await?;
+            if let Some(level) = waiting(read) {
                 values = values.with(level, world);
             }
             continue;
         }
         let mut value = entry.value;
         loop {
-            if let Some(level) = waiting(value) {
+            let read = reader.holes_read(value).await?;
+            if let Some(level) = waiting(read) {
                 numbers = numbers.with(level, world);
                 break;
             }
-            let operation = match store.node_as_it_stands(value) {
+            let operation = match store.node(read) {
                 Node::Waits {
                     head: Head::Global(global, _),
                     ..
@@ -752,7 +754,7 @@ fn waited_on<'w, 'b>(
             if operation {
                 break;
             }
-            match reader.open(value).await? {
+            match reader.open(read.value()).await? {
                 Some(opened) => value = opened,
                 None => break,
             }
@@ -815,10 +817,10 @@ fn binder(type_: Term) -> Binder {
 
 /// The known name a value at its weak head is, a `type` applied, with its
 /// arguments where they are three.
-fn known_of(reader: Reader<'_, '_>, head: Value) -> Option<(Known, [Value; 3])> {
+fn known_of(reader: Reader<'_, '_>, head: WeakHead) -> Option<(Known, [Value; 3])> {
     let Node::Rigid {
         global, arguments, ..
-    } = reader.store().node_as_it_stands(head)
+    } = reader.store().node(head)
     else {
         return None;
     };
@@ -826,7 +828,7 @@ fn known_of(reader: Reader<'_, '_>, head: Value) -> Option<(Known, [Value; 3])> 
     let arguments = reader.store().list(arguments);
     let three = match *arguments {
         [of, left, right] => [of, left, right],
-        _ => [head, head, head],
+        _ => [head.value(); 3],
     };
     Some((known, three))
 }
@@ -921,12 +923,19 @@ fn read<'w, 'b>(
         // A number is one to the closure, which does not open it: the
         // arithmetic reads it.
         let number = matches!(
-            reader.number_type(type_.value()).await.map_err(fault)?,
+            reader.number_type(type_).await.map_err(fault)?,
             NumberType::Natural(_) | NumberType::Integer { .. }
         );
-        let value = match number {
-            true => reader.holes_read(value).await.map_err(fault)?,
-            false => reader.weak_head(value).await.map_err(fault)?.value(),
+        // The value read, and what it is there.
+        let (value, node) = match number {
+            true => {
+                let read = reader.holes_read(value).await.map_err(fault)?;
+                (read.value(), store.node(read))
+            }
+            false => {
+                let read = reader.weak_head(value).await.map_err(fault)?;
+                (read.value(), store.node(read))
+            }
         };
         if let Some(entry) = reading
             .leaves
@@ -945,7 +954,7 @@ fn read<'w, 'b>(
             done = done.with(entry, world);
             continue;
         }
-        let called = match store.node_as_it_stands(value) {
+        let called = match node {
             Node::Rigid {
                 global,
                 instance,
@@ -964,7 +973,7 @@ fn read<'w, 'b>(
         // number system.
         let called = called.filter(|&(global, _, _)| {
             let operation = matches!(reader.known(global), Some(Known::Operation { .. }));
-            !number || (matches!(store.node_as_it_stands(value), Node::Waits { .. }) && !operation)
+            !number || (matches!(node, Node::Waits { .. }) && !operation)
         });
         let applied = match called {
             Some((global, instance, arguments)) => {
@@ -986,7 +995,7 @@ fn read<'w, 'b>(
             None => None,
         };
         // A tuple at a tuple type is the tuple type's head applied.
-        let applied = match (applied, store.node_as_it_stands(value), store.node(type_)) {
+        let applied = match (applied, node, store.node(type_)) {
             (None, Node::Tuple(fields), Node::TupleType(closure)) if !number => {
                 let fields = reader.region.freeze(store.list(fields));
                 let (next, head) =
@@ -1006,7 +1015,7 @@ fn read<'w, 'b>(
                 && let Node::Waits {
                     head: Head::Global(global, _),
                     spine,
-                } = store.node_as_it_stands(value)
+                } = node
                 && matches!(reader.known(global), Some(Known::Operation { .. }))
                 && let [Elimination::Apply(operands)] = store.eliminations(spine)[..]
             {
@@ -1023,9 +1032,17 @@ fn read<'w, 'b>(
                 // the closure does not ask: by identity, or as one variable.
                 let same = match number {
                     true => {
-                        let level = |value| store.variable_level(value);
-                        level(other.value).is_some()
-                            && level(other.value) == level(value)
+                        let other_level = store
+                            .variable_level(reader.holes_read(other.value).await.map_err(fault)?);
+                        let level = match node {
+                            Node::Waits {
+                                head: Head::Variable(level),
+                                spine: Spine::NONE,
+                            } => Some(level),
+                            _ => None,
+                        };
+                        other_level.is_some()
+                            && other_level == level
                             && reader
                                 .compare(depth, other.type_, type_.value(), Comparison::Same)
                                 .await

@@ -1600,10 +1600,13 @@ maker from `made_at(stands)`, so its place is read with no other hole.
 - `solution_shape` reads no hole and waits on nothing: it is a function of the value. Where today's reading of a head would wait (a call of the block in work, a fact of the block), the value is `Shape::Other`; where it would wait on a hole, `Shape::Waits`. What it says of a value never changes.
 - `solution_depth` is kept beside each solution as it is made, from its shape's parts, so a part folded from outside the term (an `Equal`'s row) is below it by construction.
 - `Solved`, `SolutionNode`, `SolvedHead` and what they hold derive `ContentOrder` (T2's rule; T3 writes these lines with the types).
-- a head is a node of the store that grows with each part written as the lowest sort, which stands under no binder (`GrowingTerms::with_parts`, one level, over `Form::parts_as`'s one table), with its scope and its number of parts: two terms of one head are one node by the store's sharing. `with_parts` writes a part that is a hole as its mention, each variable in place, and `solution_shape` reads such a mention as that hole, so the imitation's parts are its part holes.
-- what is a head, by the term as written: a variable and a chain of applications and projections down to one; a mention of a member; a call conversion does not open, read off the declaration of another block at once (a `type`, a constructor, an external, a definition held shut); a sort, a tuple, a number, an offset, a list. A mention of a hole, and a chain down to one, is `Waits`, and so is a call that may open where its term mentions a hole. A call of the block in work or of a definition that opens, a `match`, a sequence, and what binds a variable (a function, a function type, a tuple type) are `Other`, as are the forms only the checker writes.
-- `solution_depth` is the height of a term's tree, kept with its node in the store that grows (`GrowingTerms::height`), as whether it mentions an unknown is: each part of a head is a node below it, or a hole, of depth none.
-- `part_scope` is the head's own scope: no head has a part under a binder (below, brought back).
+- a head is its shape alone: a node of the store that grows with each part written as the lowest sort, which stands under no binder (`GrowingTerms::with_parts`, one level, over `Form::parts_as`'s one table), with the depth it is read at; no scope, since every value of a class stands at the class's scope, so two values of one shape from two parents are one head. `with_parts` writes a part that is a hole as its mention, each variable in place, and `solution_shape` reads such a mention as that hole, so the imitation's parts are its part holes.
+- what `with_parts` writes names no scope: `SolutionNode::Rebuilt`, a term read at the scope of the class it is told to (the imitation, and the value a class is settled at). A part of a value under binders of its node is `SolutionNode::Bound`, which keeps the value and the part's index (`Binding`), its scope read only where the equation needs it (`solution_scope`, which evaluates the binders' types). A reader takes a solution's term by `World::solution_term`, never by matching `Scoped`.
+- what is a head, by the term as written: a variable and a chain of applications and projections down to one; a mention of a member; a call conversion does not open, read off the declaration of another block at once (a `type`, a constructor, an external, a definition held shut); a sort, a function type, a tuple type, a tuple, a number, an offset, a list. A mention of a hole, and a chain down to one, is `Waits`, and so is a call that may open where its term mentions a hole. An `Equal` (compared by its row), a function (by eta), a call of the block in work or of a definition that opens, a `match`, a sequence, and the forms only the checker writes are `Other`.
+- the folds: a number, an offset and the constructors of the `Natural` (`Known::Natural`, read off another block at once) are `HeadOfSolution::Zero`, or `Successor` of one part, the number one less; a proof a decider or a hypothesis tells is `SolutionNode::Proof`, which is `Other`, and so is a value whose head says it is a proof at once (`World::gives_proof_at_once`, `variable_shape`); a variable a branch taught is `Other`, and one a binding defines `Waits`.
+- the equation (`same_solutions`) reads a hole as its mention at the scope, each variable in place: the engine equates a value that waits with its class's least hole.
+- `solution_depth` is the depth of a term kept with its node in the store that grows (`GrowingTerms::depth`): one more than its deepest part, a number as many more as its magnitude up to `2^31`, so a number's predecessor lies below it. Past `2^31`, a number taken apart as a successor is the fault `Unmeasured`, a refusal.
+- `part_scope(scope, head, index, before)`: `Solution::part` is handed the part holes of the imitation made before it, and a part under binders of the head stands at `of`'s scope with each binder above it bound at the mention of the part hole of its type. No evaluation, so no barrier.
 
 **Descriptions and makers.**
 - whether a hole is decided (`decided_by_its_rule` through `entry`, `Unifying::decided`, `unify.rs::decided_by_its_rule`): `hole.decided().is_some()`, no description read. `Stands::decided_by_its_rule` stays, read by the maker alone, to choose the description's type.
@@ -1643,8 +1646,8 @@ the syntax's nodes and tokens, `ContentOrder` of `Unify` and of
 `CalleeBinders`: T2.
 
 ### Brought back
-- **A part under a binder.** Its scope binds the binder at its type, a value, and evaluating a type that mentions a member of the block in work waits on that member's facts (`Reader::mention`), so `part_scope` cannot be written from the head as written while `Solution::part` waits on nothing. A function type, a function and a tuple type are therefore `Other`: two of them in one class meet through the language's equation, and a rule that reads such a hole by its head waits for the barrier that settles it. That is sound and slower: the measure must count how many reads by head meet a class of function types. The two ways out are the interface's: `Solution::part` may wait (the engine runs it as part of `head`), or a part's description keeps the head and the index and its scope is read where the description is read (`entry`, which waits). A function stays `Other` either way: conversion compares a function by eta, not by its head (`engine.md` section 2, the five classes of eta).
-- **The folds of `solution_shape`.** An `Equal` by its row and a proof by its type need the type of a term, which waits on inference; a `Natural` beside an `Offset` needs a head of one step, whose depth is the number's magnitude, past 32 bits for some numbers. None is written: each is a head of its own form, and a class that holds two of them and is read by its head ends at `Fault::TwoHeads` (156, 116 and 10 classes in the prototype's measure, `engine.md` section 2). Before the switch, the measure counts how many of those classes a rule reads by head; each fold is written where the count says it is met.
+- **A proof whose head does not say so at once.** A proof is `Other` where a decider or a hypothesis tells it, or where its head says it at once: a member of another block stated to give a proof (`gives_proof`), a constructor of a former that is a proposition (`Equal`, or a sort of the class `Proposition` at the end of its type), a variable whose binder is marked `Proposition` or whose type, in the scope the value names, is such a former. The maker of a hole cannot say it: a binder left out is made before its type is read (its type is a hole the call's question tells, at the arguments before it), and a part hole, a pruned hole and a hole of `_` know less. What is left is a variable whose type is a hole, a call or a former of the block in work, and a proof in a value that names no scope; beside another proof in one class read by its head, `Fault::TwoHeads`. The measure counts them; each kind it meets is read at once or told as a proof by the rule that knows.
+- **A defined variable waits, a taught one is `Other`.** A variable a binding defines folds to the mention of the binding's hole, `Waits`, so a class that holds it and its value has one head or none; a class of a let-bound name alone settles at a barrier where it was a head before. A variable a branch taught a value is `Other`. The measure counts the reads by head that wait for a barrier for either.
 
 ## T4. The checker's reads of a value
 
@@ -1802,19 +1805,24 @@ pub enum Waiting {
     KindHole { hole: Hole, closure: Closure },
 }
 
-/// A node, its head `H`: `Waiting` as the store holds it, `Head` as a
-/// reader reads it.
-pub enum Node<H = Waiting> { /* as today, with */ Waits { head: H, spine: Spine }, /* … */ }
+/// A node, what it waits on `WaitsOn`: `Waiting` as the store holds it,
+/// `Head` as a reader reads it.
+pub enum Node<WaitsOn = Waiting> { /* as today, with */ Waits { head: WaitsOn, spine: Spine }, /* … */ }
 
-/// A value at its head, every hole there read through: a `WeakHead`, or
-/// what `Reader::holes_read` gives, which opens no definition.
-pub trait AtItsHead: Copy {
-    fn value(self) -> Value;
-}
+/// A value at its head, every hole there read through; `Read` says how
+/// far the reader opened it. Only the reader makes one. Its marker is a
+/// `fn() -> Read`, so a frame that holds one is `Copy` and shareable for
+/// any `Read`, and it has identity as its value has.
+pub struct AtItsHead<Read>(Value, PhantomData<fn() -> Read>);
+/// `Reader::weak_head`: what waits at the head opened.
+pub type WeakHead = AtItsHead<Opened>;
+/// `Reader::holes_read`: the holes at the head read through, no
+/// definition opened.
+pub type HolesThrough = AtItsHead<HolesRead>;
 
 impl Store {
     /// The node of a value read at its head. O(1).
-    pub fn node(&self, read: impl AtItsHead) -> Node<Head>;
+    pub fn node<Read>(&self, read: AtItsHead<Read>) -> Node<Head>;
     /// The node of `value` as it stands: for the reader, the store, the
     /// walk that writes a value again, conversion that requires, and the
     /// unifier, listed by the structure test.
@@ -1829,6 +1837,9 @@ impl Reader<'_, '_> {
 ```
 `Store::node` is the one place a `Waiting::Hole` read at a head is
 `unreachable!`; only the reader makes a `WeakHead` or a `HolesThrough`.
+One generic type in place of a trait: `.value()` is inherent, so no file
+imports a trait to read it, and a function generic over `Read` takes
+either.
 
 **An `identical` whose "no" changes the outcome becomes `converts`.**
 
@@ -1881,29 +1892,48 @@ one node costs what it cost.
 - a read of a value whose head cannot be a hole (a type the checker built, a value of a closed term): still `store.node` of a weak head. The census's "same branch, told or not" sites are of this kind.
 - the walk that writes a value again (`canonical.rs` `visit`, `describe.rs`, `evaluate.rs:527`, `number_values.rs:687`): reads as it stands, and keeps a hole with its scope renamed, in one arm over `Waiting::Hole` and `Waiting::KindHole`; a visitor has no case for a hole.
 - conversion that requires (`convert.rs` `at_hole`, `written_same`, `held_step`) and the store (`values.rs`: `mentions_hole`, making a value): read as they stand, as they do.
-- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own.
+- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own. `waiting.rs` reads the reply by `head` and no node.
+- a helper that reads the node of a value it is handed (`applied`, `rigid_parts`, `variable_level`, `number_type`, `literal_number`, `float_literal`, `as_equality`, `record_closure_at`, `held_definition`, `taken_by_its_type`, `constructor_number`, `integer_constructor`): takes the read, an `AtItsHead<Read>` or the one kind it needs, so its caller reads first. A value read only to compare it, or to hand it on, is `.value()`.
+- a loop that opens a value a step at a time and reads each step before a definition opens (`judgment_goal`, `applied_as`, the decided arithmetic, `field_held`, the closure's numbers): `holes_read` at each step, `open(read.value())`.
+- a value a type with no datum keeps from a weak head (`CalleeType`, `CalleeBinders`): it holds the `WeakHead`; `AtItsHead` has identity as its value has.
+- a read on `World`, which has no reader (`join_point`, `taken_from`, `copied`, `closed_variable`): a method of a reader, or a reader made in the run by `World::reader_in(region, clock, context)`.
+- a walk that names what a value mentions and reads each hole it meets through `head`, round by round (`World::named`): the reader's own, in `holes.rs` beside `holes_told`.
+- a function whose kind waits on a hole, read by the rule that tells the kind (`check_function`): its closure is the closure of its term (`Here::evaluate`'s), never a read of the value, which would wait on the hole the rule tells.
 - E `closure.rs` (8) and `views.rs` (2) read a value outside the unifier: by the rules above.
 
 **`identical`.** Conversion's own (C `convert.rs` 218, 276, 303, 477,
-491, 697, 1235) stays. The five whose "no" changes the outcome read
-`Reader::converts`: `equality.rs:1024` (the example),
-`features/properties/stated.rs:135`, `features/properties/mod.rs:1226`,
-`world.rs:1696-1699` (`wholes`, compared by its caller's reader), and
-`arithmetic.rs` 115, 329, 433, 434. `layout.rs:1897` and
-`equality.rs:921` are judged by the same test: where a "no" only goes on
-to compare, it stays; where it changes what is done, it reads
-`converts`.
+491, 697, 1235) stays. Each other is one of three:
+- its "no" changes what is done: it reads `Reader::converts`.
+  `equality.rs` `cast_opened` (the example), `features/properties/mod.rs`
+  `again`, and `taken_from` (a method of the reader, `world.rs`), which
+  compares each field of a refinement with the variable.
+- it asks whether a read moved, not whether two values are one: the read
+  says it, and nothing compares. `arithmetic.rs` `read_linear` reads
+  `open`'s answer in place of a weak head against the value it read;
+  `stated.rs` `ends_in` gives the result past the binders as an
+  `Option`, in place of a result against the head it ended from.
+- its "no" only goes on to compare: it stays, a shortcut. `equality.rs`
+  `fields_row`, `layout.rs:1897`, `linear_same`'s guard against
+  comparing the asked pair again, and `add_atom`: the atoms of a form are
+  paired by `atoms_cancel`, in `linear_same` in the comparison's own mode
+  and in `closed_number` in the mode that tells nothing. A `converts`
+  inside `read_linear` would compare in the mode that tells nothing
+  inside a comparison that requires, and wait on a hole the requirement
+  itself tells.
 
 **`Parts::answer`** (C `features/actions.rs:252`) reads no type: whether
-the answer's share is erased is read where the share is read (`place`
-and its two other readers), on the type at its weak head, as `count`
-replays a share once its type is known.
+the answer's share is erased is read where the share is read, by
+`share`, on the type at its weak head, as `count` replays a share once
+its type is known. `place` and `member_acts` read it; `binding_gives`
+reads `new_value` alone, which erasure keeps. `share` reads the type only
+where erasing changes the share.
 
 **The list.** A structure test, beside
 `the_engine_is_reached_where_it_is_listed`, names the files that call
 `node_as_it_stands` or match `Waiting::Hole` or `Waiting::KindHole`: C
-`values.rs`, `evaluate.rs`, `holes.rs`, `waiting.rs`, `convert.rs`,
-`canonical.rs`, `describe.rs`, `number_values.rs`, and E `rename.rs`. A
+`values.rs`, `evaluate.rs`, `holes.rs`, `convert.rs`, `canonical.rs`,
+`describe.rs`, `number_values.rs`, and E `rename.rs`
+(`a_value_is_read_as_it_stands_where_it_is_listed`, `luminus_cli`). A
 new file there is a change of the design, brought back.
 
 ### Do not
@@ -2677,6 +2707,7 @@ does not compile when opened; one closed by a lint fails `check.sh`'s
 | 1. a hole read through the value told first | `lead`, `Leads` and `Lead::told_first` do not exist; a hole's class is read by `head`, its imitation, or at a barrier by `settled_value` | type |
 | 2. a hole read as it is, now | `as_they_are`, `any_filled`, `every_value`, `Absence`, `ReadsAbsence` do not exist; no read says what is missing now; `settled_value` and `whole_value` take an `Acting`, which only the listing makes, for an action, a choice, the equation and a block's try | type, visibility |
 | 3. an order written by hand | `OrderOfRuns`, `Equation::order`, `Question::order`, `Order` do not exist; a choice gives a place (`Placed`) and nothing else; the order of two choices at one place is `ContentOrder`, which `#[derive(ContentOrder)]` writes from every field | type |
+| 3. an order read from a type's name | two kinds of choice at one stage and place, and two kinds of description, go by where the language lists them (`Rules::compare`, `Rules::description_rank`); `DescriptionOrder` carries the kind's `TypeId`, never its name, so a rename or a moved file changes no order | type; `luminus_rules`' listing tests, `luminus_machine`'s `a_moved_language_counts_alike` |
 | 3. an order by structure written by hand | `every_order_by_structure_is_derived`, with the hand orders it lists (`HAND_ORDERS`) | structure test |
 | 4. a number of creation: a word | `ValueId` has no order, no public word and prints no number; `Datum` is written by parts (numbers, handles, sets, holes), each a value of its own type, and only `luminus_rules` turns parts into a word and back, so no code reads a word or makes a handle or a hole from a number | type, visibility |
 | 4. a handle's number | `Handle` has no `Ord`; its `Debug` prints no number; `Handle::word` and `from_word` are read only where a handle crosses to the engine | type; `clippy.toml` |

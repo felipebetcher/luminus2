@@ -12,7 +12,7 @@ use std::any::TypeId;
 
 use luminus_structures::{ContentOrder, Identity};
 
-use crate::datum::{Datum, Descriptions, Hole, Made, Place, Stage};
+use crate::datum::{Datum, Descriptions, Erased, Hole, Made, Place, Stage};
 
 /// A feature: what owns questions, kinds of piece and facts. A feature
 /// gives rules only for its own questions, or for its own kinds of piece,
@@ -126,6 +126,13 @@ pub trait Lattice<W: ?Sized>: Datum {
         let _ = world;
         true
     }
+    /// The value with each value of the language's solution it holds
+    /// given to `each` and replaced by what it gives: how a block that
+    /// leaves reads its facts through its store. None by default.
+    fn with_values(self, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        let _ = (world, each);
+        self
+    }
 }
 
 /// How a value of a fact read whole joins: a union, which never refuses,
@@ -133,6 +140,11 @@ pub trait Lattice<W: ?Sized>: Datum {
 pub trait Total<W: ?Sized>: Datum {
     fn least() -> Self;
     fn union(self, other: Self, world: &W) -> Self;
+    /// As `Lattice::with_values`.
+    fn with_values(self, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        let _ = (world, each);
+        self
+    }
 }
 
 /// A fact told one value: a second that is not the same datum refuses.
@@ -162,6 +174,14 @@ impl<W: ?Sized, T: Datum> Lattice<W> for Single<T> {
     fn join(self, other: Self, _: &W) -> Option<Self> {
         self.0.identical(&other.0).then_some(self)
     }
+    /// The value it holds, which may be the solution's.
+    fn with_values(self, _: &W, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        Single(
+            each(Erased::of(self.0))
+                .read()
+                .expect("a value given back as the kind it was given"),
+        )
+    }
 }
 
 /// A value a hole may be told, as the engine's holes read it.
@@ -184,11 +204,15 @@ pub trait Solution<W: ?Sized>: Datum + ContentOrder {
     fn depth(self, world: &W) -> u32;
     /// What the part `index` of the imitation of `of` at `head` is: its
     /// scope, its type and its place, as the language keeps them, read
-    /// from what `of`'s maker said (`described`).
+    /// from what `of`'s maker said (`descriptions`). `before` are the
+    /// parts of the imitation made before it, in order: a part under a
+    /// binder of the head stands where that binder is of the type an
+    /// earlier part is, which names it with no evaluation.
     fn part(
         of: Hole,
         head: Self::Head,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Self::Described;

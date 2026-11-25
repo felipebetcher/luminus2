@@ -80,7 +80,10 @@ use crate::compile_time::{chosen_type, value_form};
 use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
 use crate::layout::{Inside, layout_answered};
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
+use crate::values::{
+    Closure, Elimination, Global, Head, HolesThrough, Instance, Node, Source, Spine, Value,
+    WeakHead,
+};
 use crate::world::{Asked, Clock, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
@@ -110,7 +113,7 @@ fn copy_of(
 ) -> Value {
     let store = &world.store;
     store.value(Node::Waits {
-        head: Head::Global(global, instance),
+        head: Head::Global(global, instance).into(),
         spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
     })
 }
@@ -220,15 +223,16 @@ impl Reading {
         (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
         context: Context,
         (function, arguments): (Term, Terms<'t>),
-    ) -> Result<(Value, Value, Vec<Value>), Wrong> {
+    ) -> Result<(HolesThrough, WeakHead, Vec<Value>), Wrong> {
         let written = self.evaluate(here, context, function).await?;
         let callee = reader.weak_head(written).await?;
+        let written = reader.holes_read(written).await?;
         let mut values: &[Value] = &[];
         for at in 0..arguments.len() {
             let value = self.evaluate(here, context, arguments.get(at)).await?;
             values = here.with(values, value);
         }
-        Ok((written, callee.value(), values.to_vec()))
+        Ok((written, callee, values.to_vec()))
     }
 
     /// That the value of the call `term`, read in `context`, is of a form
@@ -251,12 +255,9 @@ impl Reading {
         (here, reader): (Here<'w, 'b>, Reader<'w, 'b>),
         context: Context,
         term: Term,
-    ) -> Result<Value, Wrong> {
+    ) -> Result<WeakHead, Wrong> {
         let value = self.evaluate(here, context, term).await?;
-        reader
-            .weak_head(value)
-            .await
-            .map(crate::values::WeakHead::value)
+        reader.weak_head(value).await
     }
 
     /// The type declared of a binding and the value bound, read in
@@ -386,11 +387,11 @@ fn named_closed<'w, 'b>(
 fn callee_type<'w, 'b>(
     reader: Reader<'w, 'b>,
     context: Context,
-    (callee, named): (Value, Option<(Global, Instance)>),
+    (callee, named): (WeakHead, Option<(Global, Instance)>),
 ) -> Result<Option<(Kind, Closure)>, Wrong> {
     let world = reader.world;
     let store = &world.store;
-    Ok(match (store.node_as_it_stands(callee), named) {
+    Ok(match (store.node(callee), named) {
         (_, Some((global, instance))) => {
             let declared = reader.declared_type(global, instance).await?;
             let declared = reader.weak_head(declared).await?;
@@ -549,10 +550,17 @@ fn laid_out<'w, 'b>(
 #[waits]
 pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(), Refusal> {
     let store = &world.store;
+    let region = region().await;
+    // The copy and its arguments, each hole at a head read through.
+    let holes = world.reader_in(region, Clock::FINISHED, Context::EMPTY);
+    let copy = holes
+        .holes_read(question.0)
+        .await
+        .map_err(|wrong| world.block_fault(None, wrong))?;
     let Node::Waits {
         head: Head::Global(global, instance),
         spine,
-    } = store.node_as_it_stands(question.0)
+    } = store.node(copy)
     else {
         return Err(world.block_fault(None, Wrong::Malformed));
     };
@@ -576,11 +584,17 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     else {
         return Err(world.block_fault(None, Wrong::Malformed));
     };
-    let own = global.source == Source::Work
-        && arguments
-            .iter()
-            .enumerate()
-            .all(|(level, &argument)| store.variable_level(argument) == Some(level as u32));
+    // Each argument that is the variable of its level.
+    let mut variables: &[bool] = &[];
+    for level in 0..arguments.len() {
+        let argument = holes
+            .holes_read(arguments[level])
+            .await
+            .map_err(|wrong| world.block_fault(None, wrong))?;
+        let variable = store.variable_level(argument) == Some(level as u32);
+        variables = holes.with(variables, variable);
+    }
+    let own = global.source == Source::Work && variables.iter().all(|&variable| variable);
     let reading = Reading {
         source,
         instance,
@@ -592,7 +606,6 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         },
         clock,
     };
-    let region = region().await;
     // The binders, each at the copy and as declared, where its class may
     // differ: the levels the copy erases.
     let mut context = Context::EMPTY;
@@ -607,8 +620,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
             .map_err(|wrong| here.refuse(wrong))?;
         if binder.constant || chosen {
             let argument = arguments.get(index).copied();
-            let given =
-                argument.filter(|&argument| store.variable_level(argument) != Some(index as u32));
+            let given = argument.filter(|_| !variables.get(index).copied().unwrap_or(false));
             context = world.bind_variable(context, (type_, given), Variable::CONSTANT);
             declared = world.bind_variable(declared, (declared_type, None), Variable::CONSTANT);
             continue;
@@ -688,7 +700,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         .map_err(|wrong| here.refuse(wrong))?;
                     (written, callee, Array::of(values, world))
                 };
-                let named = match store.node_as_it_stands(written) {
+                let named = match store.node(written) {
                     Node::Waits {
                         head: Head::Global(global, instance),
                         spine,
@@ -852,7 +864,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 if let Node::Waits {
                     head: Head::Variable(level),
                     spine,
-                } = store.node_as_it_stands(value)
+                } = store.node(value)
                     && spine == Spine::NONE
                     && arms > 1
                     && erased.read(world).contains(&level)
@@ -885,7 +897,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     }
                     continue;
                 }
-                let closed = named_closed(world, region, (clock, context), value)
+                let closed = named_closed(world, region, (clock, context), value.value())
                     .await
                     .map_err(|wrong| here.refuse(wrong))?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
@@ -1011,9 +1023,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                     break;
                                 }
                                 None => {
-                                    let closed = named_closed(world, region, (clock, inner), taken)
-                                        .await
-                                        .map_err(|wrong| here.refuse(wrong))?;
+                                    let closed =
+                                        named_closed(world, region, (clock, inner), taken.value())
+                                            .await
+                                            .map_err(|wrong| here.refuse(wrong))?;
                                     for branch in
                                         others.iter().map(|(_, branch)| branch).chain(default)
                                     {

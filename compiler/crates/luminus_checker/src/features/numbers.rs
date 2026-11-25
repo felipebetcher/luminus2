@@ -23,7 +23,7 @@ use crate::features::Here;
 use crate::features::answers::{At, Part, Parts, Stands, answer, place};
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
-use crate::values::Value;
+use crate::values::{Value, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Numbers;
@@ -83,14 +83,14 @@ pub(crate) fn infer_number<'w, 'b>(
     }
     if let Some(rest) = rest {
         let typed = {
-            let part_question = world.check(here.part(rest, asked.context, Some(type_)));
+            let part_question = world.check(here.part(rest, asked.context, Some(type_.value())));
             let answered = ask(part_question).await?;
             parts.part(part_question, answered)
         };
-        let at = At::item(type_);
+        let at = At::item(type_.value());
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
-    answer(asked, (parts, type_), world).await
+    answer(asked, (parts, type_.value()), world).await
 }
 
 /// A list.
@@ -123,7 +123,7 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
         _ => {
             return Err(here.refuse(Wrong::Mismatch {
                 found: None,
-                expected: type_,
+                expected: type_.value(),
             }));
         }
     };
@@ -137,7 +137,7 @@ pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
         let at = At::item(item_type);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
-    answer(asked, (parts, type_), world).await
+    answer(asked, (parts, type_.value()), world).await
 }
 
 /// The type a literal states, `typed` as `typed` says, checked to be a
@@ -147,7 +147,7 @@ fn stated_type<'w, 'b>(
     asked: Asked,
     (parts, typed, stated): (Parts, Part, Term),
     world: &'w World<'b>,
-) -> Result<(Parts, Value), Refusal> {
+) -> Result<(Parts, WeakHead), Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
@@ -160,10 +160,12 @@ fn stated_type<'w, 'b>(
 /// The type `stated`, of type `type_type`, checked to be a type, at its
 /// weak head.
 #[waits]
-fn type_stated<'w, 'b>(here: Here<'w, 'b>, type_type: Value, stated: Term) -> Result<Value, Wrong> {
+fn type_stated<'w, 'b>(
+    here: Here<'w, 'b>,
+    type_type: Value,
+    stated: Term,
+) -> Result<WeakHead, Wrong> {
     here.sort_level(type_type).await?;
     let type_ = here.evaluate(here.asked.context, stated).await?;
-    here.weak_head(type_)
-        .await
-        .map(crate::values::WeakHead::value)
+    here.weak_head(type_).await
 }

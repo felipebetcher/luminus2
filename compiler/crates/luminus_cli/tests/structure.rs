@@ -1978,6 +1978,44 @@ fn the_engine_is_reached_where_it_is_listed() {
     );
 }
 
+/// The files that read a value of the checker as it stands, a hole at
+/// its head unread: the store, the reader, the walks that write a value
+/// again, conversion that requires, and the unifier. Every other read of
+/// a value is at its head (`Store::node`), where no hole stands, so a
+/// branch on "a hole here" is written only in these. A file added here
+/// is a change of that design.
+const AS_IT_STANDS: &[&str] = &[
+    "luminus_checker/src/convert.rs",
+    "luminus_checker/src/describe.rs",
+    "luminus_checker/src/evaluate.rs",
+    "luminus_checker/src/features/properties/canonical.rs",
+    "luminus_checker/src/holes.rs",
+    "luminus_checker/src/number_values.rs",
+    "luminus_checker/src/values.rs",
+    "luminus_elaboration/src/rename.rs",
+];
+
+/// A value is read as it stands only where `AS_IT_STANDS` lists: a file
+/// that calls `node_as_it_stands` or names a hole a value waits on
+/// (`Waiting::Hole`, `Waiting::KindHole`) is listed, and a listed file
+/// does one or the other.
+#[test]
+fn a_value_is_read_as_it_stands_where_it_is_listed() {
+    let mut reading = BTreeSet::new();
+    for source in sources() {
+        let file = name_of(&source);
+        let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+        if ["node_as_it_stands", "Waiting::Hole", "Waiting::KindHole"]
+            .iter()
+            .any(|name| text.contains(name))
+        {
+            reading.insert(file);
+        }
+    }
+    let listed: BTreeSet<String> = AS_IT_STANDS.iter().map(|file| (*file).to_owned()).collect();
+    assert_eq!(reading, listed, "the files that read a value as it stands");
+}
+
 /// The kernel's driver of a finished term names every part of each form
 /// it reads, in one pattern at least: the one its rule is handed the
 /// parts by. So a part added to a form does not compile there until the

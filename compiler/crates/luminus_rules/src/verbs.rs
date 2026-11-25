@@ -160,6 +160,7 @@ pub enum Verb {
         acting: Acting,
         description: Erased,
         making: Making,
+        order: DescriptionOrder,
     },
     /// The hole told a value (`Tell`); replied `Done`.
     Tell(Acting, Hole, ValueId),
@@ -204,6 +205,49 @@ pub enum Reply {
     Run,
     /// What an attempt gave.
     Ended(Answer),
+}
+
+/// The order by structure of a kind of description, which the request that
+/// makes a hole knows and the engine does not: the engine orders two holes
+/// by what their makers said (`engine::compare_described`), two kinds by
+/// where the language lists them (`Rules::description_rank`), never by a
+/// name. Two are one where they are of one kind.
+#[derive(Clone, Copy)]
+pub struct DescriptionOrder {
+    pub(crate) kind: TypeId,
+    pub(crate) compare: fn(ValueId, ValueId, &Contents<'_>) -> std::cmp::Ordering,
+}
+
+impl DescriptionOrder {
+    /// The order of descriptions of the kind `D`.
+    pub(crate) fn of<D: Datum + luminus_structures::ContentOrder>() -> DescriptionOrder {
+        DescriptionOrder {
+            kind: TypeId::of::<D>(),
+            compare: |one, other, contents| {
+                datum_of::<D>(one).content_cmp(&datum_of::<D>(other), contents)
+            },
+        }
+    }
+}
+
+impl PartialEq for DescriptionOrder {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+}
+
+impl Eq for DescriptionOrder {}
+
+impl std::hash::Hash for DescriptionOrder {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.kind.hash(state);
+    }
+}
+
+impl std::fmt::Debug for DescriptionOrder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DescriptionOrder")
+    }
 }
 
 /// A set of the world handed to the engine to be read in the order by

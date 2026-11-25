@@ -5,7 +5,7 @@ use luminus_terms::Form;
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Elimination, Head, Level, Node, Refinements, Source, Value};
+use crate::values::{Elimination, Head, Level, Node, Refinements, Source, Value, Waiting};
 use crate::waiting::for_words;
 use crate::world::{Clock, Fault, Wrong};
 
@@ -198,8 +198,8 @@ impl World<'_> {
             }
             Node::Waits { head, spine } => {
                 let mut written = match head {
-                    Head::Variable(level) => format!("v{level}"),
-                    Head::Global(global, _) => {
+                    Waiting::Head(Head::Variable(level)) => format!("v{level}"),
+                    Waiting::Head(Head::Global(global, _)) => {
                         let form = self
                             .declaration_at_once(global)
                             .map(|(declaration, source)| {
@@ -211,12 +211,12 @@ impl World<'_> {
                             .unwrap_or("");
                         format!("{}.{}{form}", source(global.source), global.member.index())
                     }
-                    Head::Join(_) => "join".to_owned(),
-                    Head::Repeated(_) => "repeated".to_owned(),
-                    Head::Moved(_) => "moved".to_owned(),
-                    Head::Hole { .. } => "hole".to_owned(),
-                    Head::KindHole { .. } => "kind hole".to_owned(),
-                    Head::Cast(cast) => format!(
+                    Waiting::Head(Head::Join(_)) => "join".to_owned(),
+                    Waiting::Head(Head::Repeated(_)) => "repeated".to_owned(),
+                    Waiting::Head(Head::Moved(_)) => "moved".to_owned(),
+                    Waiting::Hole { .. } => "hole".to_owned(),
+                    Waiting::KindHole { .. } => "kind hole".to_owned(),
+                    Waiting::Head(Head::Cast(cast)) => format!(
                         "cast({}, {}, {})",
                         self.written(cast.from, depth, fuel - 1),
                         self.written(cast.to, depth, fuel - 1),

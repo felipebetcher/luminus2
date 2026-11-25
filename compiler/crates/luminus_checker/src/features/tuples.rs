@@ -24,7 +24,7 @@ use crate::features::taking_apart::{constructor_binders, record_binders};
 use crate::features::typing::CalleeBinders;
 use crate::features::{Head, Here, evaluated, head_of};
 use crate::questions::{Check, Infer};
-use crate::values::{Global, Level, Node, Value};
+use crate::values::{Global, Level, Node, Value, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Tuples;
@@ -80,11 +80,8 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         }
         context = world.bind(context, type_, None);
     }
-    let store = &world.store;
-    let sort = store.value(Node::Sort {
-        class: None,
-        level: world.max(levels.read(world)),
-    });
+    let level = crate::values::max(levels, world).await;
+    let sort = world.store.value(Node::Sort { class: None, level });
     answer(asked, (parts, sort), world).await
 }
 
@@ -184,7 +181,7 @@ pub(crate) fn infer_projection<'w, 'b>(
     let Fielded::Fields(Fields {
         closure: Some(closure),
         before,
-    }) = fielded(asked, (whole, type_), world).await?
+    }) = fielded(asked, (whole, type_.value()), world).await?
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -196,7 +193,7 @@ pub(crate) fn infer_projection<'w, 'b>(
         .map_err(|wrong| here.refuse(wrong))?;
     // A field of a proof is read only where it is a proposition.
     let reading = Reading {
-        whole: type_,
+        whole: type_.value(),
         context: asked.context,
         read: field_type,
         read_context: asked.context,
@@ -261,14 +258,14 @@ pub fn fielded<'w, 'b>(
     let reader = here.reader();
     let type_ = head_of(asked, (type_, Head::Type), world).await?;
     if reader
-        .pointed(type_)
+        .pointed(type_.value())
         .await
         .map_err(|wrong| here.refuse(wrong))?
         .is_some()
     {
         return Ok(Fielded::Address);
     }
-    let (global, instance, arguments) = match world.store.node_as_it_stands(type_) {
+    let (global, instance, arguments) = match world.store.node(type_) {
         Node::TupleType(closure) => {
             let before = Array::new();
             let closure = Some(closure);
@@ -313,8 +310,8 @@ fn constructor_of<'w, 'b>(
 /// Whether `type_`, at its weak head, is a `type` of one constructor with
 /// no field and no index, whose one value a tuple of no field is.
 #[waits]
-fn no_field_record<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wrong> {
-    let Node::Rigid { global, .. } = reader.store().node_as_it_stands(type_) else {
+fn no_field_record<'w, 'b>(reader: Reader<'w, 'b>, type_: WeakHead) -> Result<bool, Wrong> {
+    let Node::Rigid { global, .. } = reader.store().node(type_) else {
         return Ok(false);
     };
     let block = reader.world.source(global.source);
@@ -351,14 +348,14 @@ pub fn tuple_expected<'w, 'b>(
 ) -> Result<TupleExpected, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let head = head_of(asked, (expected, Head::Type), world).await?;
-    if let Node::TupleType(_) = world.store.node_as_it_stands(head) {
+    if let Node::TupleType(_) = world.store.node(head) {
         return Ok(TupleExpected::Tuple(CalleeBinders::of(head)));
     }
     let weak = here
         .weak_head(expected)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(match here.reader().as_equality(weak.value()) {
+    Ok(match here.reader().as_equality(weak) {
         Some(_) => TupleExpected::Row,
         None => TupleExpected::Neither,
     })
@@ -372,7 +369,7 @@ pub fn tuple_expected<'w, 'b>(
 fn fields_expected<'w, 'b>(
     here: Here<'w, 'b>,
     reader: Reader<'w, 'b>,
-    (expected, expected_head): (Value, Value),
+    (expected, expected_head): (Value, WeakHead),
 ) -> Result<Option<Option<(Closure, Vec<Value>)>>, Refusal> {
     Ok(
         match tuple_expected(here.asked, expected, here.world).await? {
@@ -396,7 +393,7 @@ fn fields_expected<'w, 'b>(
 fn whole_binders<'w, 'b>(
     here: Here<'w, 'b>,
     reader: Reader<'w, 'b>,
-    head: Value,
+    head: WeakHead,
     (global, instance, arguments): (Global, Instance, ValueList),
 ) -> Result<Option<(Option<Closure>, Vec<Value>)>, Refusal> {
     let constructor = reader

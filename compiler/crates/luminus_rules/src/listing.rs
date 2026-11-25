@@ -51,7 +51,7 @@ use crate::declared::{
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, attempt, owned};
 use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
-use crate::verbs::{Acting, Posed, Reply, Request, Verb, posed_of};
+use crate::verbs::{Acting, DescriptionOrder, Posed, Reply, Request, Verb, posed_of};
 
 /// What a rule did when resumed.
 pub type Step = CoroutineState<Verb, Answer>;
@@ -647,7 +647,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// Where the run of a question, an action or a choice stands
     /// (`Placed`); none for a question about no node.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
-    /// Two choices of one kind, by the order by structure.
+    /// Two choices, by the order by structure: of two kinds, by where the
+    /// language first lists a rule of each, which it states once and on
+    /// purpose, never by a name; of one kind, by their content.
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
     /// Two values of the fact `fact`, in no order: a `Lattice` join or a
     /// `Total` union. `None` refuses.
@@ -658,6 +660,16 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn least(&self, fact: TypeId) -> Option<ValueId>;
     /// The kind of what the fact `fact` holds.
     fn fact_holds(&self, fact: TypeId) -> TypeId;
+    /// A value of the fact `fact` with each value of the solution it
+    /// holds given to `each` and replaced by what it gives
+    /// (`Lattice::with_values`, `Total::with_values`).
+    fn fact_values(
+        &self,
+        fact: TypeId,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId;
     /// The kind of the language's values (`Solution`), where it declares
     /// one.
     fn solution(&self) -> Option<TypeId>;
@@ -671,12 +683,13 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// How deep `value` goes (`Solution::depth`).
     fn depth(&self, value: ValueId, world: &W) -> u32;
     /// What the maker of the part `index` of the imitation of `of` at
-    /// `head` says (`Solution::part`).
+    /// `head` says, the parts made before it `before` (`Solution::part`).
     fn part(
         &self,
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased;
@@ -686,9 +699,14 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     /// Where the hole `description` describes stands.
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
-    /// Two descriptions, by the order by structure.
-    fn compare_descriptions(&self, one: Erased, other: Erased, contents: &Contents<'_>)
-    -> Ordering;
+    /// The order by structure of the descriptions of the solution's holes,
+    /// which a part of an imitation is described by (`Solution::Described`).
+    fn described(&self) -> DescriptionOrder;
+    /// Where the kind of description `kind` stands among the kinds the
+    /// language lists, the solution's own where `equation` lists it and
+    /// each other where `description` does: what orders two holes of two
+    /// kinds, stated once by the language, never a name.
+    fn description_rank(&self, kind: TypeId) -> u32;
 
     /// The listing as a `Language`, to which a rule, a fact or the
     /// equation is added.
@@ -842,6 +860,17 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         F::Holds: Total<W>,
     {
         self.listed().with_fact::<F, ReadWhole>()
+    }
+
+    /// The language with one more kind of description of a hole, besides
+    /// its solution's own (`Solution::Described`), which `equation`
+    /// lists: a description its rules make holes with (`hole`), read for
+    /// the place where the hole stands.
+    fn description<D: Description<W>>(self) -> Language<'w, W, Self::Keys>
+    where
+        Self: Sized,
+    {
+        self.listed().with_description::<D>()
     }
 
     /// The language with its one solution, `S`, and its equation of two
@@ -1370,6 +1399,15 @@ macro_rules! lists_nothing {
         fn fact_holds(&self, _: TypeId) -> TypeId {
             unlisted_fact()
         }
+        fn fact_values(
+            &self,
+            _: TypeId,
+            _: ValueId,
+            _: &$world,
+            _: &mut dyn FnMut(Erased) -> Erased,
+        ) -> ValueId {
+            unlisted_fact()
+        }
         fn solution(&self) -> Option<TypeId> {
             None
         }
@@ -1385,7 +1423,15 @@ macro_rules! lists_nothing {
         fn depth(&self, _: ValueId, _: &$world) -> u32 {
             no_solution()
         }
-        fn part(&self, _: Hole, _: ValueId, _: u32, _: &$world, _: Descriptions<'_>) -> Erased {
+        fn part(
+            &self,
+            _: Hole,
+            _: ValueId,
+            _: u32,
+            _: &[Hole],
+            _: &$world,
+            _: Descriptions<'_>,
+        ) -> Erased {
             no_solution()
         }
         fn compare_values(&self, _: ValueId, _: ValueId, _: &Contents<'_>) -> Ordering {
@@ -1397,7 +1443,10 @@ macro_rules! lists_nothing {
         fn describes(&self, _: Erased, _: &$world) -> Option<Place> {
             no_solution()
         }
-        fn compare_descriptions(&self, _: Erased, _: Erased, _: &Contents<'_>) -> Ordering {
+        fn described(&self) -> DescriptionOrder {
+            no_solution()
+        }
+        fn description_rank(&self, _: TypeId) -> u32 {
             no_solution()
         }
     };
@@ -1490,6 +1539,7 @@ trait Joining<W: ?Sized, F: Fact> {
     fn is_final(value: F::Holds, world: &W) -> bool;
     /// The value it starts from, where it is read whole.
     fn least() -> Option<F::Holds>;
+    fn with_values(value: F::Holds, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> F::Holds;
 }
 
 impl<W: ?Sized, F: Fact> Joining<W, F> for ReadAsTold
@@ -1504,6 +1554,9 @@ where
     }
     fn least() -> Option<F::Holds> {
         None
+    }
+    fn with_values(value: F::Holds, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> F::Holds {
+        Lattice::with_values(value, world, each)
     }
 }
 
@@ -1520,6 +1573,9 @@ where
     }
     fn least() -> Option<F::Holds> {
         Some(F::Holds::least())
+    }
+    fn with_values(value: F::Holds, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> F::Holds {
+        Total::with_values(value, world, each)
     }
 }
 
@@ -1609,7 +1665,7 @@ where
 ///     fn shape(self, _: &W, _: &mut Vec<Term>) -> Shape<u32> { Shape::Head(self.0) }
 ///     fn with_parts(head: u32, _: &[Term], _: &W) -> Term { Term(head) }
 ///     fn depth(self, _: &W) -> u32 { 0 }
-///     fn part(_: Hole, _: u32, _: u32, _: &W, _: Descriptions<'_>) -> Said { Said(0) }
+///     fn part(_: Hole, _: u32, _: u32, _: &[Hole], _: &W, _: Descriptions<'_>) -> Said { Said(0) }
 /// }
 /// #[waits]
 /// fn equate(_: Term, _: Term, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
@@ -1633,6 +1689,11 @@ pub struct Language<'w, W, K> {
     /// The place of each kind of fact.
     of_fact: Map<TypeId, u32>,
     solution: Option<Box<dyn SolutionEntry<'w, W> + 'w>>,
+    /// Each kind of description listed besides the solution's own.
+    descriptions: Map<TypeId, Box<dyn DescriptionEntry<W> + 'w>>,
+    /// Every kind of description, the solution's own among them, in the
+    /// order listed: what orders two holes of two kinds.
+    description_kinds: Vec<TypeId>,
     keys: PhantomData<fn() -> K>,
 }
 
@@ -1724,6 +1785,12 @@ trait FactEntry<W> {
     fn join(&self, one: ValueId, other: ValueId, world: &W) -> Option<ValueId>;
     fn is_final(&self, value: ValueId, world: &W) -> bool;
     fn least(&self) -> Option<ValueId>;
+    fn with_values(
+        &self,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId;
 }
 
 /// The language's solution and its equation as the engine asks of them,
@@ -1742,14 +1809,39 @@ trait SolutionEntry<'w, W>: 'w {
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased;
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
-    fn compare_descriptions(&self, one: Erased, other: Erased, contents: &Contents<'_>)
-    -> Ordering;
+    fn described(&self) -> DescriptionOrder;
+}
+
+/// A kind of description as the engine asks of it, its type erased.
+trait DescriptionEntry<W> {
+    fn place(&self, description: Erased, world: &W) -> Option<Place>;
+}
+
+/// The kind of description `D`.
+struct DescriptionOf<D>(PhantomData<fn() -> D>);
+
+impl<W, D: Description<W>> DescriptionEntry<W> for DescriptionOf<D> {
+    fn place(&self, description: Erased, world: &W) -> Option<Place> {
+        description
+            .read::<D>()
+            .expect("a description of the kind it is listed as")
+            .place(world)
+    }
+}
+
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> DescriptionEntry<Whole>
+    for Lifted<Box<dyn DescriptionEntry<Part> + 'w>, Part, Whole>
+{
+    fn place(&self, description: Erased, world: &Whole) -> Option<Place> {
+        self.entry.place(description, world.as_ref())
+    }
 }
 
 /// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
@@ -1913,6 +2005,14 @@ impl<W, F: Fact, R: Joining<W, F>> FactEntry<W> for FactOf<F, R> {
     fn least(&self) -> Option<ValueId> {
         R::least().map(word_of)
     }
+    fn with_values(
+        &self,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId {
+        word_of(R::with_values(datum_of(value), world, each))
+    }
 }
 
 /// The solution `S`, with its equation `F`, which gives the call `C`.
@@ -1964,10 +2064,18 @@ where
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased {
-        Erased::of(S::part(of, datum_of(head), index, world, descriptions))
+        Erased::of(S::part(
+            of,
+            datum_of(head),
+            index,
+            before,
+            world,
+            descriptions,
+        ))
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         datum_of::<S>(one).content_cmp(&datum_of(other), contents)
@@ -1978,13 +2086,8 @@ where
     fn describes(&self, description: Erased, world: &W) -> Option<Place> {
         described::<W, S>(description).place(world)
     }
-    fn compare_descriptions(
-        &self,
-        one: Erased,
-        other: Erased,
-        contents: &Contents<'_>,
-    ) -> Ordering {
-        described::<W, S>(one).content_cmp(&described::<W, S>(other), contents)
+    fn described(&self) -> DescriptionOrder {
+        DescriptionOrder::of::<S::Described>()
     }
 }
 
@@ -1992,8 +2095,7 @@ where
 fn described<W: ?Sized, S: Solution<W>>(description: Erased) -> S::Described {
     description.read().unwrap_or_else(|| {
         panic!(
-            "a description of a hole of `{}` is a `{}`",
-            std::any::type_name::<S>(),
+            "a description of a hole is a `{}`, the solution's own, or a kind listed with `description`",
             std::any::type_name::<S::Described>()
         )
     })
@@ -2079,6 +2181,14 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<Whole>
     fn least(&self) -> Option<ValueId> {
         self.entry.least()
     }
+    fn with_values(
+        &self,
+        value: ValueId,
+        world: &Whole,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId {
+        self.entry.with_values(value, world.as_ref(), each)
+    }
 }
 
 impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
@@ -2107,11 +2217,12 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &Whole,
         descriptions: Descriptions<'_>,
     ) -> Erased {
         self.entry
-            .part(of, head, index, world.as_ref(), descriptions)
+            .part(of, head, index, before, world.as_ref(), descriptions)
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.entry.compare_values(one, other, contents)
@@ -2122,13 +2233,8 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
     fn describes(&self, description: Erased, world: &Whole) -> Option<Place> {
         self.entry.describes(description, world.as_ref())
     }
-    fn compare_descriptions(
-        &self,
-        one: Erased,
-        other: Erased,
-        contents: &Contents<'_>,
-    ) -> Ordering {
-        self.entry.compare_descriptions(one, other, contents)
+    fn described(&self) -> DescriptionOrder {
+        self.entry.described()
     }
 }
 
@@ -2142,6 +2248,8 @@ impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
             facts: Vec::new(),
             of_fact: Map::default(),
             solution: None,
+            descriptions: Map::default(),
+            description_kinds: Vec::new(),
             keys: PhantomData,
         }
     }
@@ -2156,8 +2264,26 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             facts: self.facts,
             of_fact: self.of_fact,
             solution: self.solution,
+            descriptions: self.descriptions,
+            description_kinds: self.description_kinds,
             keys: PhantomData,
         }
+    }
+
+    /// The language with one more kind of description, `D`.
+    fn with_description<D: Description<W>>(mut self) -> Self {
+        self.descriptions
+            .insert(TypeId::of::<D>(), Box::new(DescriptionOf::<D>(PhantomData)));
+        self.with_description_kind(TypeId::of::<D>())
+    }
+
+    /// The language with the kind of description `kind` ranked after those
+    /// listed before it, where it is not listed yet.
+    fn with_description_kind(mut self, kind: TypeId) -> Self {
+        if !self.description_kinds.contains(&kind) {
+            self.description_kinds.push(kind);
+        }
+        self
     }
 
     /// The language with a rule of `Q` for the pattern `P`, guarded by
@@ -2219,7 +2345,8 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             function,
             marker: PhantomData,
         }));
-        self.keyed()
+        self.with_description_kind(TypeId::of::<S::Described>())
+            .keyed()
     }
 
     /// The language run in `Whole`, each entry given the part, in the
@@ -2234,6 +2361,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         }
         if let Some(entry) = self.solution {
             lifted.solution = Some(Box::new(Lifted::<_, W, Whole>::of(entry)));
+        }
+        lifted.description_kinds = self.description_kinds;
+        for (kind, entry) in self.descriptions {
+            lifted
+                .descriptions
+                .insert(kind, Box::new(Lifted::<_, W, Whole>::of(entry)));
         }
         lifted
     }
@@ -2251,6 +2384,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         frames.rules[at]
             .get_or_insert_with(|| self.rules[at].table())
             .as_mut()
+    }
+
+    /// Where the first rule of the kind `kind` stands in the listing.
+    fn listed_at(&self, kind: TypeId) -> u32 {
+        *self
+            .of_question
+            .get(&kind)
+            .and_then(|rules| rules.first())
+            .unwrap_or_else(|| unlisted_kind())
     }
 
     /// The first rule listed of the kind `kind`, which every rule of it
@@ -2357,14 +2499,14 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             .place(posed, world, descriptions)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
-        assert_eq!(
-            one.kind(),
-            other.kind(),
-            "two choices compared are of one kind"
-        );
-        self.entry(one.kind())
-            .unwrap_or_else(|| unlisted_kind())
-            .compare(one, other, contents)
+        if one.kind() == other.kind() {
+            self.entry(one.kind())
+                .unwrap_or_else(|| unlisted_kind())
+                .compare(one, other, contents)
+        } else {
+            self.listed_at(one.kind())
+                .cmp(&self.listed_at(other.kind()))
+        }
     }
     fn fact_join(&self, fact: TypeId, one: ValueId, other: ValueId, world: &W) -> Option<ValueId> {
         self.fact_entry(fact).join(one, other, world)
@@ -2377,6 +2519,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     }
     fn fact_holds(&self, fact: TypeId) -> TypeId {
         self.fact_entry(fact).holds()
+    }
+    fn fact_values(
+        &self,
+        fact: TypeId,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId {
+        self.fact_entry(fact).with_values(value, world, each)
     }
     fn solution(&self) -> Option<TypeId> {
         self.solution.as_ref().map(|solution| solution.solution())
@@ -2398,10 +2549,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased {
-        self.solved().part(of, head, index, world, descriptions)
+        self.solved()
+            .part(of, head, index, before, world, descriptions)
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.solved().compare_values(one, other, contents)
@@ -2410,15 +2563,22 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         self.solved().compare_heads(one, other, contents)
     }
     fn describes(&self, description: Erased, world: &W) -> Option<Place> {
-        self.solved().describes(description, world)
+        match self.descriptions.get(&description.kind) {
+            Some(entry) => entry.place(description, world),
+            None => self.solved().describes(description, world),
+        }
     }
-    fn compare_descriptions(
-        &self,
-        one: Erased,
-        other: Erased,
-        contents: &Contents<'_>,
-    ) -> Ordering {
-        self.solved().compare_descriptions(one, other, contents)
+    fn described(&self) -> DescriptionOrder {
+        self.solved().described()
+    }
+    fn description_rank(&self, kind: TypeId) -> u32 {
+        let rank = self
+            .description_kinds
+            .iter()
+            .position(|listed| *listed == kind);
+        rank.unwrap_or_else(|| {
+            panic!("a kind of description the language does not list: list it with `description`")
+        }) as u32
     }
 
     fn listed(self) -> Language<'w, W, K> {
@@ -2503,6 +2663,24 @@ mod tests {
         Ok(())
     }
 
+    /// A second kind of choice, at the stage and place of `Pick`: listed
+    /// after it, its name before it.
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
+    struct Accept(u32);
+    impl Action for Accept {}
+    impl Placed<Kept> for Accept {
+        fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
+            None
+        }
+    }
+    impl Choice<Kept> for Accept {
+        const STAGE: Stage = Stage(2);
+    }
+    #[waits]
+    fn accept(_: Accept, _: Acting, _: &Kept) -> Result<(), Refusal> {
+        Ok(())
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
     struct Seen(u32);
     impl Fact for Seen {
@@ -2569,7 +2747,7 @@ mod tests {
                 Term::One => 1,
             }
         }
-        fn part(_: Hole, head: u32, index: u32, _: &W, _: Descriptions<'_>) -> Said {
+        fn part(_: Hole, head: u32, index: u32, _: &[Hole], _: &W, _: Descriptions<'_>) -> Said {
             Said(head * 10 + index)
         }
     }
@@ -2581,14 +2759,31 @@ mod tests {
         }
     }
 
+    /// A description of a hole its rule decides, besides the solution's
+    /// own: listed before it, its name after it.
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
+    struct Taken(u32);
+    impl<W: ?Sized> Description<W> for Taken {
+        type Made = crate::DecidedHole;
+        fn place(self, _: &W) -> Option<Place> {
+            Some(Place {
+                statement: self.0,
+                node: 2,
+                within: 0,
+            })
+        }
+    }
+
     fn language<'w>() -> Language<'w, Kept, impl KeySet> {
         Nothing
             .answer(size)
             .answer(typed)
             .perform(tick)
             .choose(pick)
+            .choose(accept)
             .fact::<Seen>()
             .whole_fact::<Gathered>()
+            .description::<Taken>()
             .equation(equate)
     }
 
@@ -2698,6 +2893,18 @@ mod tests {
         assert_eq!(language.compare(one, other, &contents), Ordering::Less);
         assert_eq!(language.compare(other, one, &contents), Ordering::Greater);
         assert_eq!(language.compare(one, one, &contents), Ordering::Equal);
+        let (pick, accept) = (posed_of(Performed(Pick(9))), posed_of(Performed(Accept(0))));
+        assert_eq!(
+            language.compare(pick, accept, &contents),
+            Ordering::Less,
+            "two kinds of choice at one place go as the language lists them, whatever their names"
+        );
+        assert_eq!(language.compare(accept, pick, &contents), Ordering::Greater);
+        assert_eq!(
+            language.compare(posed_of(Performed(Pick(0))), accept, &contents),
+            Ordering::Less,
+            "by their kinds, whatever their content"
+        );
     }
 
     #[test]
@@ -2718,6 +2925,17 @@ mod tests {
         );
         assert!(!language.is_final(gathered, low, &kept));
         assert_eq!(language.least(gathered), Some(word_of(Bits(0))));
+        let mut twice = |held: Erased| Erased::of(held.read::<u32>().expect("a number") * 2);
+        assert_eq!(
+            language.fact_values(seen, word_of(Single(3_u32)), &kept, &mut twice),
+            word_of(Single(6_u32)),
+            "a fact told one value hands it over"
+        );
+        assert_eq!(
+            language.fact_values(gathered, high, &kept, &mut twice),
+            high,
+            "a value that holds none of the language's is as it is"
+        );
     }
 
     #[test]
@@ -2742,6 +2960,7 @@ mod tests {
             hole,
             word_of(1_u32),
             2,
+            &[],
             &kept,
             crate::engine::descriptions(&|_| unreachable!("no hole is read")),
         );
@@ -2749,6 +2968,20 @@ mod tests {
         assert_eq!(
             language.describes(said, &kept).map(|place| place.statement),
             Some(12)
+        );
+        assert_eq!(
+            language.describes(Erased::of(Taken(4)), &kept),
+            Some(Place {
+                statement: 4,
+                node: 2,
+                within: 0
+            }),
+            "a description of a kind listed besides the solution's is read as its kind"
+        );
+        assert!(
+            language.description_rank(TypeId::of::<Taken>())
+                < language.description_rank(TypeId::of::<Said>()),
+            "two kinds of description go as the language lists them, whatever their names"
         );
         let contents = Contents::of(&NoStores);
         let (zero, one) = (word_of(Term::Zero), word_of(Term::One));
@@ -2761,7 +2994,12 @@ mod tests {
             Ordering::Greater
         );
         assert_eq!(
-            language.compare_descriptions(Erased::of(Said(1)), said, &contents),
+            crate::engine::compare_described(
+                language.described(),
+                word_of(Said(1)),
+                said.word,
+                &contents
+            ),
             Ordering::Less
         );
     }

@@ -46,6 +46,7 @@
 
 use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use luminus_rules::{ContentOrder, Datum, Identity};
@@ -83,17 +84,50 @@ impl luminus_structures::Identity for Value {
     }
 }
 
-/// A value read at its weak head: what waits at its head opened, as far
-/// as the clock lets it, and a hole there read through once told, so what
-/// it is (`Store::node`) does not follow whether a hole was told when it
-/// was read. Only the reader makes one (`Reader::weak_head`).
-#[derive(Clone, Copy, Debug)]
-pub struct WeakHead(Value);
+/// A value at its head, every hole there read through: what it is
+/// (`Store::node`) does not follow whether a hole was told when it was
+/// read. Only the reader makes one, `Read` saying how far it opened it.
+#[derive(Debug, luminus_rules::ContentOrder)]
+pub struct AtItsHead<Read>(Value, PhantomData<fn() -> Read>);
 
-impl WeakHead {
-    /// `value`, read at its weak head by the reader.
-    pub(crate) fn read(value: Value) -> WeakHead {
-        WeakHead(value)
+impl<Read> Clone for AtItsHead<Read> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<Read> Copy for AtItsHead<Read> {}
+
+impl<Read> luminus_structures::Identity for AtItsHead<Read> {
+    fn identical(&self, other: &Self) -> bool {
+        luminus_structures::Identity::identical(&self.0, &other.0)
+    }
+    fn hash_identity<H: Hasher>(&self, state: &mut H) {
+        luminus_structures::Identity::hash_identity(&self.0, state);
+    }
+}
+
+/// A value read at its weak head: what waits at its head opened, as far
+/// as the clock lets it, and a hole there read through once told
+/// (`Reader::weak_head`).
+pub type WeakHead = AtItsHead<Opened>;
+
+/// A value with each hole at its head read through and no definition
+/// opened (`Reader::holes_read`).
+pub type HolesThrough = AtItsHead<HolesRead>;
+
+/// What waits at the head is opened: `WeakHead`.
+#[derive(Clone, Copy, Debug, luminus_rules::ContentOrder)]
+pub enum Opened {}
+
+/// Only the holes at the head are read through: `HolesThrough`.
+#[derive(Clone, Copy, Debug)]
+pub enum HolesRead {}
+
+impl<Read> AtItsHead<Read> {
+    /// `value`, read at its head by the reader.
+    pub(crate) fn read(value: Value) -> Self {
+        AtItsHead(value, PhantomData)
     }
 
     /// The value.
@@ -293,7 +327,7 @@ impl Sides {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Level(pub(crate) Handle<Box<[LevelAtom]>>);
 
-/// The atoms of a level are in the order by structure (`World::level`),
+/// The atoms of a level are in the order by structure (`level`),
 /// so a level has one form whatever order the rules that made its handles
 /// ran in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
@@ -325,7 +359,8 @@ pub(crate) type ImportWay = Handle<ImportSlots>;
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ImportSlots(pub(crate) Box<[u32]>);
 
-/// What a value waits on.
+/// What a value read at its head waits on: never a hole, which the reader
+/// has read through.
 #[derive(Clone, Copy, Debug, Identity, ContentOrder)]
 pub enum Head {
     /// A variable, by its level.
@@ -344,20 +379,33 @@ pub enum Head {
     /// A cut or a mend (`features/memory/cut.rs`): it gives new tokens, which
     /// nothing opens, of the type its term states.
     Moved(Closure),
+}
+
+/// What a value as it stands waits on: a head, or a hole the reader reads
+/// through (`holes.rs`).
+#[derive(Clone, Copy, Debug, Identity, luminus_rules::ContentOrder)]
+pub enum Waiting {
+    Head(Head),
     /// A hole of the engine where it is mentioned, with the values of its
     /// scope there, as a move waits on its closure: it opens to the term
-    /// the hole stands for, read under them (`holes.rs`).
+    /// the hole stands for, read under them.
     Hole {
-        cell: luminus_rules::Hole,
+        hole: luminus_rules::Hole,
         scope: Environment,
     },
     /// A function type or a function, the closure of its whole form,
     /// whose kind waits on a hole: it opens to the function type or the
-    /// function of the kind the hole stands for (`holes.rs`).
+    /// function of the kind the hole stands for.
     KindHole {
-        cell: luminus_rules::Hole,
+        hole: luminus_rules::Hole,
         closure: Closure,
     },
+}
+
+impl From<Head> for Waiting {
+    fn from(head: Head) -> Waiting {
+        Waiting::Head(head)
+    }
 }
 
 /// A value kept for every rule, with the answers computing it read
@@ -482,9 +530,10 @@ impl FunctionKind {
     }
 }
 
-/// A value at its head.
+/// A value at its head, `WaitsOn` what it waits on: `Waiting` as the
+/// store holds it, `Head` as a reader reads it (`Store::node`).
 #[derive(Clone, Copy, Debug, Identity, ContentOrder)]
-pub enum Node {
+pub enum Node<WaitsOn = Waiting> {
     Sort {
         class: Option<Class>,
         level: Level,
@@ -509,9 +558,10 @@ pub enum Node {
         instance: Instance,
         arguments: Values,
     },
-    /// A value that waits on a variable or on a definition.
+    /// A value that waits on a variable, on a definition or, as it
+    /// stands, on a hole.
     Waits {
-        head: Head,
+        head: WaitsOn,
         spine: Spine,
     },
     /// A proof of `proposition` the checker is not shown: a hypothesis of
@@ -558,6 +608,62 @@ pub enum Node {
         negative: bool,
         magnitude: Magnitude,
     },
+}
+
+impl<WaitsOn> Node<WaitsOn> {
+    /// The node with what it waits on taken by `head`, every other case
+    /// as it is.
+    fn with_head<Then>(self, head: impl FnOnce(WaitsOn) -> Then) -> Node<Then> {
+        match self {
+            Node::Waits { head: waits, spine } => Node::Waits {
+                head: head(waits),
+                spine,
+            },
+            Node::Sort { class, level } => Node::Sort { class, level },
+            Node::FunctionType { kind, closure } => Node::FunctionType { kind, closure },
+            Node::Function { kind, closure } => Node::Function { kind, closure },
+            Node::TupleType(closure) => Node::TupleType(closure),
+            Node::Tuple(values) => Node::Tuple(values),
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => Node::Rigid {
+                global,
+                instance,
+                arguments,
+            },
+            Node::Proof { proposition } => Node::Proof { proposition },
+            Node::Ap {
+                family,
+                left,
+                right,
+            } => Node::Ap {
+                family,
+                left,
+                right,
+            },
+            Node::Family(family) => Node::Family(family),
+            Node::Natural { natural, magnitude } => Node::Natural { natural, magnitude },
+            Node::Offset { natural, by, rest } => Node::Offset { natural, by, rest },
+            Node::Allocated { call, part } => Node::Allocated { call, part },
+            Node::Word {
+                type_,
+                negative,
+                magnitude,
+            } => Node::Word {
+                type_,
+                negative,
+                magnitude,
+            },
+        }
+    }
+}
+
+impl From<Node<Head>> for Node {
+    fn from(node: Node<Head>) -> Node {
+        node.with_head(Waiting::Head)
+    }
 }
 
 /// The words of a natural number, 32 bits each, the lowest first, with
@@ -689,17 +795,25 @@ impl Store {
         }))
     }
 
-    /// What `head`, a value read at its weak head, is: no hole stands at
-    /// its head, told or not.
-    pub fn node(&self, head: WeakHead) -> Node {
-        self.nodes.get(head.0.0).item
+    /// What `read`, a value at its head, is: no hole stands at its head,
+    /// which the reader has read through. O(1).
+    pub fn node<Read>(&self, read: AtItsHead<Read>) -> Node<Head> {
+        let node = self.node_as_it_stands(read.0);
+        node.with_head(|waiting| match waiting {
+            Waiting::Head(head) => head,
+            Waiting::Hole { .. } | Waiting::KindHole { .. } => {
+                unreachable!("the reader reads a hole at a head through")
+            }
+        })
     }
 
     /// The node of `value` as it stands: a hole at its head unread, so a
     /// value that waits on a hole reads as the hole whether it was told or
-    /// not. What a value is is read at its weak head (`WeakHead::node`);
-    /// this is for what reads a value as written, and decides nothing by a
-    /// hole it meets.
+    /// not. What a value is is read at its head (`Store::node`). This is
+    /// for the reader, the store, the walk that writes a value again,
+    /// conversion that requires and the unifier, which decide nothing by
+    /// a hole they meet: the structure test lists their files
+    /// (`luminus_cli/tests/structure.rs`).
     pub fn node_as_it_stands(&self, value: Value) -> Node {
         self.nodes.get(value.0).item
     }
@@ -735,13 +849,13 @@ impl Store {
             Node::Family(family) => self.families.get(family).mentions_hole,
             Node::Waits { head, spine } => {
                 let head = match head {
-                    Head::Hole { .. } | Head::KindHole { .. } => true,
-                    Head::Variable(_) | Head::Global(..) => false,
-                    Head::Join(statement) => self.statement_mentions_hole(statement),
-                    Head::Cast(cast) => [cast.from, cast.to, cast.value]
+                    Waiting::Hole { .. } | Waiting::KindHole { .. } => true,
+                    Waiting::Head(Head::Variable(_) | Head::Global(..)) => false,
+                    Waiting::Head(Head::Join(statement)) => self.statement_mentions_hole(statement),
+                    Waiting::Head(Head::Cast(cast)) => [cast.from, cast.to, cast.value]
                         .into_iter()
                         .any(|value| self.mentions_hole(value)),
-                    Head::Repeated(closure) | Head::Moved(closure) => {
+                    Waiting::Head(Head::Repeated(closure) | Head::Moved(closure)) => {
                         self.closure_mentions_hole(closure)
                     }
                 };
@@ -813,16 +927,27 @@ impl Store {
 
     pub fn variable(&self, level: u32) -> Value {
         self.value(Node::Waits {
-            head: Head::Variable(level),
+            head: Head::Variable(level).into(),
             spine: Spine::NONE,
         })
     }
 
-    /// The level of the variable `value` is as it stands, with nothing
-    /// applied. A variable stays one, so `Some` is settled; `None` is not
-    /// where `value` waits on a hole (`Reader::is_variable` reads it).
-    pub fn variable_level(&self, value: Value) -> Option<u32> {
+    /// The level of `value` where it is a variable as it stands, with no
+    /// elimination: what the unifier, which reads a value as it stands,
+    /// reads of a value of a scope or a spine. O(1).
+    pub fn level_as_it_stands(&self, value: Value) -> Option<u32> {
         match self.node_as_it_stands(value) {
+            Node::Waits {
+                head: Waiting::Head(Head::Variable(level)),
+                spine: Spine::NONE,
+            } => Some(level),
+            _ => None,
+        }
+    }
+
+    /// The level of the variable `read` is, with nothing applied.
+    pub fn variable_level<Read>(&self, read: AtItsHead<Read>) -> Option<u32> {
+        match self.node(read) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine: Spine::NONE,
@@ -1042,8 +1167,8 @@ impl Store {
         self.statements.get(statement.0).item
     }
 
-    /// The level that is the `max` of `atoms`, sorted as `World::level`
-    /// sorts them: each level of a block once, at the most steps any
+    /// The level that is the `max` of `atoms`, sorted as `level` sorts
+    /// them: each level of a block once, at the most steps any
     /// atom gives it, and the lowest level only where no other atom
     /// stands as far above it. The lowest level itself is no atoms. So a
     /// level has one form, and two equal levels are one handle.
@@ -1099,31 +1224,41 @@ impl Store {
     }
 }
 
+/// The level that is the `max` of `atoms` (`Store::level_of_sorted`):
+/// each level of a block once, at the most steps any atom gives it, read
+/// in the order by structure through the engine, since a site the store
+/// that grows made for a told unknown compares by that hole (`in_order`).
+/// O(n) for n atoms, besides the engine's O(n log n) comparisons.
+#[luminus_rules::waits]
+pub(crate) fn level<'w, 'b>(atoms: luminus_rules::Array<LevelAtom>, world: &'w World<'b>) -> Level {
+    let set = {
+        let mut most: luminus_structures::Map<Option<At>, u32> = luminus_structures::Map::default();
+        for atom in atoms.read(world) {
+            let steps = most.entry(atom.at).or_insert(atom.steps);
+            *steps = (*steps).max(atom.steps);
+        }
+        world
+            .level_atoms
+            .of(most.into_iter().map(|(at, steps)| LevelAtom { at, steps }))
+    };
+    let sorted = luminus_rules::in_order(set).await;
+    world.store.level_of_sorted(sorted.read(world).to_vec())
+}
+
+/// The `max` of `levels`; the lowest level for none.
+#[luminus_rules::waits]
+pub(crate) fn max<'w, 'b>(levels: luminus_rules::Array<Level>, world: &'w World<'b>) -> Level {
+    let atoms = luminus_rules::Array::of(
+        levels
+            .read(world)
+            .iter()
+            .flat_map(|level| world.store.atoms(*level).iter().copied()),
+        world,
+    );
+    level(atoms, world).await
+}
+
 impl World<'_> {
-    /// The level that is the `max` of `atoms` (`Store::level_of_sorted`),
-    /// its atoms in the order by structure, the most steps first at each.
-    /// O(n log n) comparisons for n atoms.
-    pub(crate) fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {
-        let contents = luminus_structures::Contents::of(luminus_rules::Runs::stores(self));
-        atoms.sort_unstable_by(|first, second| {
-            first
-                .at
-                .content_cmp(&second.at, &contents)
-                .then(second.steps.cmp(&first.steps))
-        });
-        self.store.level_of_sorted(atoms)
-    }
-
-    /// The `max` of levels; the lowest level for none.
-    pub(crate) fn max(&self, levels: &[Level]) -> Level {
-        self.level(
-            levels
-                .iter()
-                .flat_map(|level| self.store.atoms(*level).iter().copied())
-                .collect(),
-        )
-    }
-
     /// The least way to a block through the imports from the block in
     /// work, as the slots of the tables of imports on the way: the
     /// fewest steps, then the least slots. None for a block no import
@@ -1172,7 +1307,9 @@ pub(crate) mod tests {
     use luminus_rules::Hole;
     use luminus_terms::{Binder, Default, Kind};
 
-    use super::{Closure, Elimination, Environment, Head, Instance, Node, Source, Spine, Store};
+    use super::{
+        Closure, Elimination, Environment, Head, Instance, Node, Source, Spine, Store, Waiting,
+    };
 
     /// A hole no engine made, for a test that reads values with holes and
     /// runs no rule.
@@ -1218,8 +1355,8 @@ pub(crate) mod tests {
         // A value that waits on a hole, and what holds it: an
         // environment, a list, a spine.
         let hole = store.value(Node::Waits {
-            head: Head::Hole {
-                cell,
+            head: Waiting::Hole {
+                hole: cell,
                 scope: Environment::EMPTY,
             },
             spine: Spine::NONE,
@@ -1233,7 +1370,7 @@ pub(crate) mod tests {
         assert!(store.mentions_hole(store.value(Node::Tuple(store.values(&[hole])))));
         let applied = store.extend(Spine::NONE, Elimination::Apply(store.values(&[hole])));
         assert!(store.mentions_hole(store.value(Node::Waits {
-            head: Head::Variable(0),
+            head: Head::Variable(0).into(),
             spine: applied,
         })));
         assert!(!store.mentions_hole(store.variable(0)));

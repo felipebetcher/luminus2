@@ -5,7 +5,7 @@ use luminus_rules::{Feature, Refusal, waits};
 
 use crate::World;
 use crate::features::answers::{Parts, answer};
-use crate::features::{Here, evaluated};
+use crate::features::{Here, evaluated, weak_head};
 use crate::questions::Infer;
 use crate::values::Node;
 use crate::world::{Typed, Wrong};
@@ -18,7 +18,8 @@ pub(crate) fn infer_sort<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resul
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let sort = evaluated(asked, (asked.context, asked.term), world).await?;
-    let Node::Sort { level, .. } = world.store.node_as_it_stands(sort) else {
+    let sort = weak_head(asked, sort, world).await?;
+    let Node::Sort { level, .. } = world.store.node(sort) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let store = &world.store;

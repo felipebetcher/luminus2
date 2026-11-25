@@ -190,14 +190,13 @@ impl<'w> Walk<'w, '_> {
             let position = usize::from(position);
             let bound = *list.get(position).ok_or(Wrong::Malformed)?;
             let declared = self.reader.declared_type(global, instance).await?;
-            let Node::FunctionType { closure, .. } = self
-                .store()
-                .node_as_it_stands(self.reader.weak_head(declared).await?.value())
+            let Node::FunctionType { closure, .. } =
+                self.store().node(self.reader.weak_head(declared).await?)
             else {
                 return Err(Wrong::Malformed);
             };
             let binder = self.reader.binder_type(closure, &list[..position]).await?;
-            let binder = self.reader.weak_head(binder).await?.value();
+            let binder = self.reader.weak_head(binder).await?;
             let natural = self
                 .reader
                 .applied(binder)
@@ -206,7 +205,7 @@ impl<'w> Walk<'w, '_> {
                 bounds = Some(Bound::Number(bound));
             } else {
                 // The bound of a mask: `.Top`, of no field, or `.At(b)`.
-                let bound = self.reader.weak_head(bound).await?.value();
+                let bound = self.reader.weak_head(bound).await?;
                 match self
                     .reader
                     .rigid_parts(bound)

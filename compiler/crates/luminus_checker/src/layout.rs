@@ -99,7 +99,9 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::member_facts::declaration_of;
 use crate::number_values::NumberType;
 use crate::reading::Hole;
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value};
+use crate::values::{
+    Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value, WeakHead,
+};
 use crate::waiting::{Computing, Wanted, answer_of, passed, read_as};
 use crate::world::Wrong;
 
@@ -436,11 +438,9 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
             record(reader, words, closure, (Array::new(), None), world).await?
         }
         _ => {
-            let applied = reader
-                .applied(type_.value())
-                .map(|(global, instance, arguments)| {
-                    (global, instance, Array::of(arguments, world))
-                });
+            let applied = reader.applied(type_).map(|(global, instance, arguments)| {
+                (global, instance, Array::of(arguments, world))
+            });
             match applied {
                 Some((global, instance, arguments)) => {
                     former(reader, words, (global, instance), arguments, world).await?
@@ -632,9 +632,8 @@ fn built_at<'w, 'b>(
 ) -> Result<bool, Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let declared = reader.declared_type(constructor, instance).await;
-    let Node::FunctionType { closure, .. } =
-        world.store.node_as_it_stands(declared.map_err(fault)?)
-    else {
+    let declared = reader.weak_head(declared.map_err(fault)?).await;
+    let Node::FunctionType { closure, .. } = world.store.node(declared.map_err(fault)?) else {
         return Ok(true);
     };
     let Some(given) = arguments.read(world).get(..parameters) else {
@@ -803,7 +802,7 @@ fn field_types<'w, 'b>(
 #[waits]
 fn number_of<'w, 'b>(inner: Reader<'w, 'b>, type_: Value) -> Result<NumberType, Wrong> {
     let head = inner.weak_head(type_).await?;
-    inner.number_type(head.value()).await
+    inner.number_type(head).await
 }
 
 /// The record of `fields` laid out, with the values the `facts` leave
@@ -888,7 +887,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             let at = |of: Value| {
                 store.value(Node::Waits {
-                    head: Head::Global(call.0, call.1),
+                    head: Head::Global(call.0, call.1).into(),
                     spine: store.extend(Spine::NONE, Elimination::Apply(store.values(&[of]))),
                 })
             };
@@ -952,6 +951,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
+        let (kind, size) = (self.weak_head(kind).await?, self.weak_head(size).await?);
         let (Some(kind), Some(natural)) = (
             self.former_and_constructors(kind),
             self.former_and_constructors(size),
@@ -961,12 +961,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(flag) = self
             .constructor_binders(kind, ScalarKind::Number as usize)
             .await?
-            .and_then(|number| {
-                number
-                    .first()
-                    .and_then(|flag| self.former_and_constructors(*flag))
-            })
+            .and_then(|number| number.first().copied())
         else {
+            return Ok(None);
+        };
+        let Some(flag) = self.former_and_constructors(self.weak_head(flag).await?) else {
             return Ok(None);
         };
         if layout.2.len() <= LayoutLink::End as usize
@@ -982,7 +981,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// A `type` of no argument at its weak head, with its constructors.
-    fn former_and_constructors(self, value: Value) -> Option<(Global, Instance, &'w [Member])> {
+    fn former_and_constructors(self, value: WeakHead) -> Option<(Global, Instance, &'w [Member])> {
         let (global, instance, arguments) = self.rigid_parts(value)?;
         if !arguments.is_empty() {
             return None;
@@ -1007,7 +1006,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             member: *member,
         };
         let declared = self.declared_type(constructor, instance).await?;
-        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared) else {
+        let declared = self.weak_head(declared).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         let unnamed = self.store().variable(u32::MAX);
@@ -1032,6 +1032,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Found, Wrong> {
         let mentioned = self.mention(global, instance).await?;
         let type_ = self.apply(mentioned, arguments).await?;
+        let type_ = self.weak_head(type_).await?;
         Ok(match self.number_type(type_).await? {
             NumberType::Fixed { signed, bits } => Ok(self.scalar(
                 words,
@@ -1052,10 +1053,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
     ) -> Result<Option<(LayoutLink, Vec<Value>)>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some(number) = self.constructor_number(value.value()).await? else {
+        let Some(number) = self.constructor_number(value).await? else {
             return Ok(None);
         };
-        let Some((_, _, fields)) = self.rigid_parts(value.value()) else {
+        let Some((_, _, fields)) = self.rigid_parts(value) else {
             return Ok(None);
         };
         let link = match number {
@@ -1089,7 +1090,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         arguments: &'a [Value],
     ) -> Result<Option<(Closure, Vec<Value>, (ReadUnder<()>, Vec<Value>))>, Wrong> {
         let declared = self.declared_type(constructor, instance).await?;
-        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared) else {
+        let declared = self.weak_head(declared).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         let Some(given) = arguments.get(..parameters) else {
@@ -1227,7 +1229,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 continue;
             }
-            let Some((global, _, arguments)) = self.applied(at.value()) else {
+            let Some((global, _, arguments)) = self.applied(at) else {
                 continue;
             };
             if formers.contains(&global) {
@@ -1358,12 +1360,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// one: a call of the `natural` or the `integer` of a word on it.
     #[waits]
     fn number_of(self, atom: Value) -> Result<Option<Value>, Wrong> {
-        let atom = self.weak_head(atom).await?.value();
+        let atom = self.weak_head(atom).await?;
         let store = self.store();
         let Node::Waits {
             head: Head::Global(global, _),
             spine,
-        } = store.node_as_it_stands(atom)
+        } = store.node(atom)
         else {
             return Ok(None);
         };
@@ -1458,12 +1460,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Held::Ghost
             })),
             Node::TupleType(closure) => self.held_by_fields(closure, &[], in_work).await,
-            Node::Rigid { .. } | Node::Waits { .. } if self.held_by_former(type_.value()) => {
+            Node::Rigid { .. } | Node::Waits { .. } if self.held_by_former(type_) => {
                 let Some((global, instance, arguments)) =
-                    self.applied(type_.value())
-                        .map(|(global, instance, arguments)| {
-                            (global, instance, self.freeze(&arguments))
-                        })
+                    self.applied(type_).map(|(global, instance, arguments)| {
+                        (global, instance, self.freeze(&arguments))
+                    })
                 else {
                     return Ok(None);
                 };
@@ -1492,7 +1493,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 let declared = self.declared_type(global, instance).await?;
                 let (_, sort) = self.ends_in(declared).await?;
-                let Node::Sort { class, .. } = store.node_as_it_stands(sort) else {
+                let Node::Sort { class, .. } = store.node(sort) else {
                     return Ok(None);
                 };
                 match (class, self.declaration(global).await?) {
@@ -1528,8 +1529,8 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// Whether a type at its weak head is read by its former: a `type`
     /// applied, or a declared former the block states it knows.
-    fn held_by_former(self, type_: Value) -> bool {
-        match self.store().node_as_it_stands(type_) {
+    fn held_by_former(self, type_: WeakHead) -> bool {
+        match self.store().node(type_) {
             Node::Rigid { .. } => true,
             _ => self.applied(type_).is_some_and(|(global, _, _)| {
                 matches!(
@@ -1566,9 +1567,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 member: *member,
             };
             let declared = self.declared_type(constructor, instance).await?;
+            let declared = self.weak_head(declared).await?;
             // A constructor of no binder has no field.
-            let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared)
-            else {
+            let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 continue;
             };
             let fields = self.held_by_fields(closure, given, inside).await?;
@@ -1763,7 +1764,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
 impl Reader<'_, '_> {
     /// The number of the constructor a value is of, at its weak head.
     #[waits]
-    pub(crate) fn constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
+    pub(crate) fn constructor_number(self, value: WeakHead) -> Result<Option<u32>, Wrong> {
         let Some((global, _, _)) = self.rigid_parts(value) else {
             return Ok(None);
         };
@@ -1777,7 +1778,7 @@ impl Reader<'_, '_> {
     #[waits]
     pub(crate) fn head_constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
         let head = self.weak_head(value).await?;
-        self.constructor_number(head.value()).await
+        self.constructor_number(head).await
     }
 }
 

@@ -42,7 +42,7 @@ use super::{
 };
 use crate::convert::Comparison;
 use crate::evaluate::Reader;
-use crate::values::{Environment, Global, Instance, Node, Value};
+use crate::values::{Environment, Global, Instance, Node, Value, WeakHead};
 use crate::world::Wrong;
 
 /// A fraction type a reading met, and the laws the block in work states
@@ -294,7 +294,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         }
         // A value written with a constructor, by its top and bottom.
         let weak = reader.weak_head(met).await?;
-        if fraction.bottom_positive && self.is_constructor(weak.value()).await? {
+        if fraction.bottom_positive && self.is_constructor(weak).await? {
             let top = member_called(reader, fraction.top, weak.value()).await?;
             let bottom = member_called(reader, fraction.bottom, weak.value()).await?;
             let top_closed = reader.own(reader.closed_number(top).await?);
@@ -315,7 +315,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             let (read, bottom) = self.read_number(read, bottom, Sort::Natural).await?;
             let bottom = reader.own(bottom);
             let (read, field) = self
-                .fraction_field(read, weak.value(), fraction, (top, bottom))
+                .fraction_field(read, weak, fraction, (top, bottom))
                 .await?;
             state = read;
             if let Some(field) = field {
@@ -327,8 +327,8 @@ impl<'w, 'b> Hole<'w, 'b> {
 
     /// Whether a value at its weak head is a constructor applied.
     #[waits]
-    fn is_constructor(self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.store().node_as_it_stands(value) {
+    fn is_constructor(self, weak: WeakHead) -> Result<bool, Wrong> {
+        Ok(match self.store().node(weak) {
             Node::Rigid { global, .. } => matches!(
                 self.reader.declaration(global).await?,
                 Some((luminus_terms::Declaration::Constructor { .. }, _))
@@ -376,7 +376,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     fn fraction_field(
         self,
         state: State<'w>,
-        value: Value,
+        weak: WeakHead,
         fraction: FractionSort,
         (top, bottom): (&'w Polynomial, &'w Polynomial),
     ) -> Result<(State<'w>, Option<Polynomial>), Wrong> {
@@ -384,7 +384,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let reader = self.reader;
         let Some((constructor, instance, arguments)) =
             reader
-                .rigid_parts(value)
+                .rigid_parts(weak)
                 .map(|(constructor, instance, arguments)| {
                     (constructor, instance, reader.freeze(&arguments))
                 })
@@ -398,7 +398,8 @@ impl<'w, 'b> Hole<'w, 'b> {
         let declared = reader
             .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
-        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(declared) else {
+        let declared = reader.weak_head(declared).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok((state, None));
         };
         let forms = reader.own((state.form(top.clone()), state.form(bottom.clone())));
@@ -526,9 +527,7 @@ pub(crate) fn stated_law<'w, 'b>(
     let number = if signed { Sort::Integer } else { Sort::Natural };
     let of_type = reader.mention(former.0, former.1).await?;
     let type_ = reader.declared_type(law, Instance::OWN).await?;
-    let Node::FunctionType { closure, .. } = reader
-        .store()
-        .node_as_it_stands(reader.weak_head(type_).await?.value())
+    let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(type_).await?)
     else {
         return Ok(false);
     };
@@ -639,10 +638,10 @@ pub(crate) fn stated_law<'w, 'b>(
             if !crossed {
                 return Ok(false);
             }
-            let result = reader.weak_head(result).await?.value();
+            let result = reader.weak_head(result).await?;
             let Node::Rigid {
                 global, arguments, ..
-            } = reader.store().node_as_it_stands(result)
+            } = reader.store().node(result)
             else {
                 return Ok(false);
             };

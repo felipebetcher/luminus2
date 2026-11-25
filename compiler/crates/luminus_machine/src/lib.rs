@@ -8,42 +8,32 @@
 //! to run a language. The engine reads a language only through
 //! `luminus_rules::engine`.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
-)]
+#![feature(coroutine_trait)]
+
 mod classes;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
-)]
+mod engine;
+mod groups;
 mod language;
 #[cfg(test)]
 mod model_states;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
-)]
+mod orders;
+mod reading;
 mod store;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
-)]
+mod tasks;
 mod tell;
 
-use std::marker::PhantomData;
+use std::any::TypeId;
 
 use luminus_rules::engine::{Owned, Posed, Rules};
 use luminus_rules::{Erased, Question, Refusal, Runs};
 
-/// The steps of `scratchpad/kernel-on-machine/RUST.md` that fill a body.
-const INSIDE: &str = "the engine's inside (RUST.md, steps 2 to 7)";
+use crate::engine::Engine;
+pub use crate::orders::Reached;
+use crate::reading::Reading;
 
 /// A run of a language over the world `W`.
 pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
-    rules: R,
-    world: &'w W,
-    blocks: PhantomData<Posed>,
+    engine: Engine<'w, W, R>,
 }
 
 /// How a run ended.
@@ -60,7 +50,7 @@ pub enum Ending {
 /// A fault of the rules: it ends the run, in no order a rule can catch.
 /// Of several a state holds, the least by structure is named
 /// (`Engine.v`, `fault_now`). A hole is named by what its maker said.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Fault {
     /// A value frozen at a barrier moved: a fact read whole, or a hole by
     /// its description.
@@ -81,7 +71,7 @@ pub enum Fault {
 }
 
 /// What was frozen and moved.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Frozen {
     Fact(Owned),
     Hole(Erased),
@@ -111,32 +101,52 @@ pub struct Counts {
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Each block's question asked once, in a group of its own, with the
-    /// rules run in `world` (`Engine.v`, the start).
+    /// rules run in `world` (`Engine.v`, the start). Any question may be a
+    /// block's: its rule runs in the block's group, and the facts named by
+    /// the block's datum are the block's.
     pub fn conduct(rules: R, world: &'w W, blocks: &[Posed]) -> Self {
-        let _ = (rules, world, blocks);
-        unimplemented!("{INSIDE}")
+        Machine {
+            engine: Engine::start(rules, world, blocks),
+        }
     }
 
     /// Takes steps until none is left, or `limit` steps were taken. A
     /// limit only refuses: nothing is answered for a run it stops.
     pub fn run(&mut self, limit: u64) -> Ending {
-        let _ = (&self.rules, self.world, limit);
-        unimplemented!("{INSIDE}")
+        while self.engine.steps < limit {
+            if !self.engine.step() {
+                return match self.engine.state.faulted {
+                    Some(_) => Ending::Faulted,
+                    None => Ending::Done,
+                };
+            }
+        }
+        Ending::Stopped
     }
 
     /// The steps taken in an order drawn from `seed`: every order ends
     /// alike, so it changes no answer.
     pub fn draw_order(&mut self, seed: u64) {
-        let _ = seed;
-        unimplemented!("{INSIDE}")
+        self.engine.drawn = Some(seed);
     }
 
     /// The verdict of the block asked as `block`, where it has left. A
     /// block the explanation refused is refused with what the world says
     /// of its error (`Runs::fault`).
     pub fn verdict<Q: Question>(&self, block: Q) -> Option<Result<Q::Answer, Refusal>> {
-        let _ = block;
-        unimplemented!("{INSIDE}")
+        let posed = luminus_rules::posed(block);
+        let found = self
+            .engine
+            .state
+            .blocks
+            .iter()
+            .find(|held| held.posed == posed)?;
+        let answer = found.verdict?;
+        Some(answer.map(|word| {
+            Reading::<W, R>::erased(TypeId::of::<Q::Answer>(), word)
+                .read::<Q::Answer>()
+                .expect("a block's answer of its question's kind")
+        }))
     }
 
     /// What the world said of each root of the block asked as `block`,
@@ -146,26 +156,46 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Empty for a block that answered, or one its own rule refused.
     pub fn errors<Q: Question>(&self, block: Q) -> Vec<Refusal> {
         let _ = block;
-        unimplemented!("{INSIDE}")
+        unimplemented!("the explanation (RUST.md, step 7)")
     }
 
     /// The fault of the rules the run ended at.
     pub fn fault(&self) -> Option<Fault> {
-        unimplemented!("{INSIDE}")
+        self.engine.state.faulted
     }
 
     /// Each fact Root holds, with its value, read as what the fact holds.
     pub fn facts(&self) -> Vec<(Owned, Erased)> {
-        unimplemented!("{INSIDE}")
+        self.engine
+            .state
+            .root
+            .iter()
+            .map(|(fact, value)| (*fact, self.engine.reading.fact_value(*fact, *value)))
+            .collect()
     }
 
     /// What the run did, counted.
     pub fn counts(&self) -> Counts {
-        unimplemented!("{INSIDE}")
+        let mut counts = self.engine.counts;
+        for block in &self.engine.state.blocks {
+            let work = block.store.work;
+            counts.meetings += work.meetings;
+            counts.equation_tasks += work.equation_tasks;
+            counts.part_holes += work.part_holes;
+        }
+        counts
     }
 
     /// The steps taken.
     pub fn steps_taken(&self) -> u64 {
-        unimplemented!("{INSIDE}")
+        self.engine.steps
+    }
+
+    /// Every order from the state the run is in, as the model's search
+    /// takes them, at most `cap` states, alike states one: what the model
+    /// counts over them (`RUST.md`, the reference). The run is left as it
+    /// was.
+    pub fn every_order(&mut self, cap: u64) -> Reached {
+        self.engine.every_order(cap)
     }
 }

@@ -442,7 +442,7 @@ fn settled_through<'w, 'b>(
             }
         };
         told = told.insert(cell, solved, checker);
-        if let SolutionNode::Scoped(inner, _) = checker.solution(solved) {
+        if let Some(inner) = checker.solution_term(solved) {
             pending = pending.extended(written.unknowns(inner), checker);
         }
     }
@@ -454,9 +454,9 @@ fn settled_through<'w, 'b>(
         .written_through(
             depth,
             term,
-            &mut |cell| match solution(cell) {
-                Some(SolutionNode::Scoped(term, _)) => Some(term),
-                _ => None,
+            &mut |cell| {
+                told.get(&cell, checker)
+                    .and_then(|solved| checker.solution_term(solved))
             },
             &mut |cell| match solution(cell) {
                 Some(SolutionNode::Kind(kind)) => Some(luminus_terms::Kinded::Is(kind)),

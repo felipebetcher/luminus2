@@ -47,12 +47,25 @@ impl Reader<'_, '_> {
     /// The level of the sort at `site`, a site of `source` read under
     /// `instance`: each `max` it is defined as read, and each path read
     /// to the site at its end.
+    #[luminus_rules::waits]
     pub fn sort_level(
         self,
         source: Source,
         instance: Instance,
         site: Site,
     ) -> Result<Level, Wrong> {
+        let atoms = self.sort_atoms(source, instance, site)?;
+        Ok(crate::values::level(atoms, self.world).await)
+    }
+
+    /// The atoms of the level of the sort at `site`, as `sort_level`
+    /// reads them, in the order they are met.
+    fn sort_atoms(
+        self,
+        source: Source,
+        instance: Instance,
+        site: Site,
+    ) -> Result<luminus_rules::Array<LevelAtom>, Wrong> {
         let mut atoms = Vec::new();
         let mut pending = vec![(source.members(), instance, site, 0)];
         while let Some((source, instance, site, steps)) = pending.pop() {
@@ -90,7 +103,7 @@ impl Reader<'_, '_> {
                 }),
             }
         }
-        Ok(self.world.level(atoms))
+        Ok(luminus_rules::Array::of(atoms, self.world))
     }
 }
 

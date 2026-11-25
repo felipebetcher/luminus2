@@ -748,3 +748,45 @@ fn a_kind_that_grows_waits_on_its_unknown() {
         Err(luminus_terms::WriteError::Untold(9))
     );
 }
+
+/// A node of the store that grows written again over its own parts, in
+/// the order `Form::parts_as` lists them, is itself; over other parts, it
+/// is the node of the same form over those; a `match` is none.
+#[test]
+fn a_node_that_grows_is_written_again_over_its_parts() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let sort = growing.sort_at(None, None);
+    let a = growing.variable(1, 0).unwrap();
+    let written = growing.function_type(Kind::Runs, &[binder(sort)], a);
+    let mut parts = Vec::new();
+    growing
+        .form(written)
+        .parts(|branch| growing.branch_form(branch), &mut |part, _| {
+            parts.push(part)
+        });
+    assert_eq!(parts, [sort, a]);
+    assert_eq!(growing.with_parts(written, &parts), Some(written));
+    let hole = growing.unknown(1, 3, &[0]).unwrap();
+    assert_eq!(
+        growing.with_parts(written, &[sort, hole]),
+        Some(growing.function_type(Kind::Runs, &[binder(sort)], hole))
+    );
+    assert_eq!(growing.with_parts(written, &[sort]), None);
+}
+
+/// A term goes one deeper than its deepest part, and a number as many
+/// more as its magnitude, so a number's predecessor lies below it.
+#[test]
+fn a_number_goes_as_deep_as_its_magnitude() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let sort = growing.sort_at(None, None);
+    assert_eq!(growing.depth(sort), 1);
+    let five = growing.number(sort, false, &[5]);
+    let four = growing.number(sort, false, &[4]);
+    assert_eq!(growing.depth(five), 7);
+    assert!(growing.depth(four) < growing.depth(five));
+    let tuple = growing.tuple(&[five, sort]);
+    assert_eq!(growing.depth(tuple), 8);
+    let offset = growing.offset(sort, &[2], four);
+    assert_eq!(growing.depth(offset), 9);
+}

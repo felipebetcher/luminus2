@@ -27,7 +27,9 @@
 use luminus_terms::{Class, Declaration, Judgment};
 
 use crate::evaluate::Reader;
-use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
+use crate::values::{
+    Elimination, Environment, Global, Head, Instance, Node, Spine, Value, WeakHead,
+};
 use crate::world::Wrong;
 use luminus_rules::{FrozenArray, InRun, waits};
 
@@ -53,9 +55,9 @@ impl<'w> Reader<'w, '_> {
     /// read as the proof.
     #[waits]
     pub(crate) fn type_of(self, value: Value) -> Result<Option<Value>, Wrong> {
-        let value = self.holes_read(value).await?;
+        let read = self.holes_read(value).await?;
         let store = self.store();
-        let (head, spine) = match store.node_as_it_stands(value) {
+        let (head, spine) = match store.node(read) {
             Node::Waits { head, spine } => (head, spine),
             Node::Proof { proposition } => return Ok(Some(proposition)),
             Node::Rigid {
@@ -79,11 +81,9 @@ impl<'w> Reader<'w, '_> {
             Head::Join(_) => return Ok(None),
             Head::Repeated(closure) => reader.repeated_type(closure).await?,
             Head::Moved(closure) => reader.moved_type(closure).await?,
-            // A hole's type is what the rule that made it was asked.
-            Head::Hole { .. } | Head::KindHole { .. } => return Ok(None),
         };
         let mut at = store.value(Node::Waits {
-            head,
+            head: head.into(),
             spine: Spine::NONE,
         });
         let eliminations = self.freeze(&store.eliminations(spine));
@@ -130,7 +130,7 @@ impl<'w> Reader<'w, '_> {
         }
         let reader = self;
         let type_ = reader.read_type(type_).await?;
-        match self.store().node_as_it_stands(type_) {
+        match self.store().node(type_) {
             Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len() => {
                 self.result(closure, arguments).await.map(Some)
             }
@@ -146,7 +146,7 @@ impl<'w> Reader<'w, '_> {
         let reader = self;
         let type_ = reader.read_type(type_).await?;
         let mut before: &[Value] = &[];
-        let closure = match store.node_as_it_stands(type_) {
+        let closure = match store.node(type_) {
             Node::TupleType(closure) => closure,
             Node::Rigid {
                 global,
@@ -167,7 +167,8 @@ impl<'w> Reader<'w, '_> {
                     member: constructor,
                 };
                 let declared = self.declared_type(constructor, instance).await?;
-                let Node::FunctionType { closure, .. } = store.node_as_it_stands(declared) else {
+                let declared = self.weak_head(declared).await?;
+                let Node::FunctionType { closure, .. } = store.node(declared) else {
                     return Ok(None);
                 };
                 let arguments = store.list(arguments);
@@ -196,17 +197,17 @@ impl<'w> Reader<'w, '_> {
         let store = self.store();
         // A call that waits has the sort its head's declared type ends in,
         // as it does at each step it is opened.
-        let mut type_ = type_;
-        while let Node::Waits { .. } = store.node_as_it_stands(type_) {
-            if self.sort_is_proposition(type_).await? {
+        let mut type_ = self.holes_read(type_).await?;
+        while let Node::Waits { .. } = store.node(type_) {
+            if self.sort_is_proposition(type_.value()).await? {
                 return Ok(true);
             }
-            match self.open(type_).await? {
-                Some(opened) => type_ = opened,
+            match self.open(type_.value()).await? {
+                Some(opened) => type_ = self.holes_read(opened).await?,
                 None => return Ok(false),
             }
         }
-        match store.node_as_it_stands(type_) {
+        match store.node(type_) {
             Node::Sort { .. } | Node::Function { .. } | Node::Tuple(_) => Ok(false),
             Node::FunctionType { closure, .. } => {
                 let (inside, variables) = self.under_each_binder(closure).await?;
@@ -230,7 +231,7 @@ impl<'w> Reader<'w, '_> {
                 }
                 Ok(true)
             }
-            _ => self.sort_is_proposition(type_).await,
+            _ => self.sort_is_proposition(type_.value()).await,
         }
     }
 
@@ -333,7 +334,7 @@ impl<'w> Reader<'w, '_> {
         };
         let type_ = self.weak_head(type_).await?;
         let Some((former, instance, arguments)) = self
-            .rigid_parts(type_.value())
+            .rigid_parts(type_)
             .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)))
         else {
             return Ok(None);
@@ -375,7 +376,7 @@ impl<'w> Reader<'w, '_> {
     #[waits]
     pub(crate) fn is_proof(self, value: Value) -> Result<bool, Wrong> {
         let store = self.store();
-        match store.node_as_it_stands(value) {
+        match store.node(self.holes_read(value).await?) {
             Node::Proof { .. } | Node::Ap { .. } => Ok(true),
             Node::Rigid { global, .. } => Ok(self.gives_proof(global)),
             Node::Waits { head, spine } => {
@@ -402,7 +403,7 @@ impl<'w> Reader<'w, '_> {
     /// What a type ends in past the binders of every function type it
     /// is, at its weak head, and the reader under those binders.
     #[waits]
-    pub(crate) fn ends_in(self, type_: Value) -> Result<(Self, Value), Wrong> {
+    pub(crate) fn ends_in(self, type_: Value) -> Result<(Self, WeakHead), Wrong> {
         let mut reader = self;
         let mut type_ = reader.weak_head(type_).await?;
         while let Node::FunctionType { closure, .. } = reader.store().node(type_) {
@@ -411,7 +412,7 @@ impl<'w> Reader<'w, '_> {
             let result = reader.result(closure, variables).await?;
             type_ = reader.weak_head(result).await?;
         }
-        Ok((reader, type_.value()))
+        Ok((reader, type_))
     }
 
     /// Whether a member is stated to give a proof at any arguments.
@@ -451,13 +452,14 @@ pub(crate) fn judgment_goal<'w, 'b>(
 ) -> Result<Option<(Judgment, Value)>, Wrong> {
     let mut value = goal;
     loop {
-        if let Some((global, _, arguments)) = reader.applied(value)
+        let read = reader.holes_read(value).await?;
+        if let Some((global, _, arguments)) = reader.applied(read)
             && let [argument] = arguments[..]
             && let Some(judgment) = reader.known(global).and_then(Judgment::of)
         {
             return Ok(Some((judgment, argument)));
         }
-        match reader.open(value).await? {
+        match reader.open(read.value()).await? {
             Some(next) => value = next,
             None => return Ok(None),
         }

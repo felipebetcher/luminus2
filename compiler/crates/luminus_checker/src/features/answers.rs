@@ -594,7 +594,7 @@ pub(crate) fn answer<'w, 'b>(
     Ok(world.typed(TypedNode {
         type_,
         ends: parts.ends.answer(world),
-        acting: parts.acting.answer(world, type_),
+        acting: parts.acting.answer(),
         mentions,
         log: parts.frozen(world),
     }))

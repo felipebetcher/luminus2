@@ -11,7 +11,7 @@ use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::properties::Fit;
 use crate::features::{evaluated, weak_head};
 use crate::questions::{Check, Infer};
-use crate::values::Node;
+use crate::values::{Node, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
 
 /// A form no feature answers yet.
@@ -85,9 +85,15 @@ pub fn typed_alone<'w, 'b>(
     answer(at, (Parts::default(), type_), world).await
 }
 
-/// That two solutions of one hole are one (`luminus_rules::Equation`):
-/// two terms at one scope, read there, are the same value; two kinds are
-/// one kind. Two scopes apart, or a term and a kind, refuse.
+/// That two solutions of one class are one (the language's equation):
+/// two kinds are one kind; two terms, read at the scope of the class, are
+/// the same value, and a hole is its mention there, each variable in
+/// place, which the engine equates with a value that waits. The scope is
+/// the one a solution names: a term written at a scope, then a part of a
+/// value under binders, whose scope is read here (`solution_scope`); a
+/// hole and a term a head over parts wrote are read at the other's. Two
+/// terms written at two scopes, a term and a kind, or two solutions
+/// neither of which names a scope, refuse.
 #[waits]
 pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
@@ -96,22 +102,89 @@ pub fn same_solutions<'w, 'b>(
     use crate::holes::SolutionNode;
     let apart = || world.block_fault(None, Wrong::Malformed);
     match (world.solution(first), world.solution(second)) {
-        (SolutionNode::Kind(one), SolutionNode::Kind(other)) if one == other => Ok(()),
-        (SolutionNode::Scoped(one, scope), SolutionNode::Scoped(other, other_scope))
-            if scope == other_scope =>
-        {
-            let at = world.asked_at(scope, one);
-            let one = value_at(at, one, world).await?;
-            let other = value_at(at, other, world).await?;
-            require(
-                world.converts(at, (at.context, one, other, Comparison::Same)),
-                (),
-            )
-            .await;
-            Ok(())
+        (SolutionNode::Kind(one), SolutionNode::Kind(other)) => {
+            return if one == other { Ok(()) } else { Err(apart()) };
         }
-        _ => Err(apart()),
+        (SolutionNode::Kind(_), _) | (_, SolutionNode::Kind(_)) => return Err(apart()),
+        _ => {}
     }
+    let written = |solved| match world.solution(solved) {
+        SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => Some(scope),
+        _ => None,
+    };
+    let scope = match (written(first), written(second)) {
+        (Some(scope), Some(other)) if scope != other => return Err(apart()),
+        (Some(scope), _) | (None, Some(scope)) => scope,
+        (None, None) => match solution_scope(first, world).await? {
+            Some(scope) => scope,
+            None => match solution_scope(second, world).await? {
+                Some(scope) => scope,
+                None => return Err(apart()),
+            },
+        },
+    };
+    let depth = world.scope_depth(scope);
+    let term = |solved| match world.solution(solved) {
+        SolutionNode::Hole(hole) => {
+            let in_place: Vec<u32> = (0..depth).rev().collect();
+            world.growing().unknown(depth, hole, &in_place).ok()
+        }
+        _ => world.solution_term(solved),
+    };
+    let (Some(one), Some(other)) = (term(first), term(second)) else {
+        return Err(apart());
+    };
+    let at = world.asked_at(scope, one);
+    let one = value_at(at, one, world).await?;
+    let other = value_at(at, other, world).await?;
+    require(
+        world.converts(at, (at.context, one, other, Comparison::Same)),
+        (),
+    )
+    .await;
+    Ok(())
+}
+
+/// The scope a solution names: the one it is written at, or for a part of
+/// a value under binders, the scope of that value under those binders,
+/// each at the type the value writes, evaluated here. None for a term a
+/// head over parts wrote, which names none. O(the binders between the
+/// part and a value written at a scope, each an evaluation of its type).
+#[waits]
+pub(crate) fn solution_scope<'w, 'b>(
+    solved: crate::holes::Solved,
+    world: &'w World<'b>,
+) -> Result<Option<crate::holes::Scope>, Refusal> {
+    use crate::holes::SolutionNode;
+    // The bindings from the part out to a value that names a scope.
+    let mut bindings = luminus_rules::Array::new();
+    let mut at = solved;
+    let mut scope = loop {
+        match world.solution(at) {
+            SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => break scope,
+            SolutionNode::Bound(_, binding) => {
+                bindings = bindings.with(binding, world);
+                at = world.binding_parts(binding).0;
+            }
+            _ => return Ok(None),
+        }
+    };
+    // From the outermost binding in.
+    for step in luminus_rules::indices(0..bindings.len()) {
+        let binding = bindings.read(world)[bindings.len() - 1 - step];
+        let (around, part, _) = world.binding_parts(binding);
+        let Some(term) = world.solution_term(around) else {
+            return Ok(None);
+        };
+        let binders = world.binders_above(term, part);
+        for binder in luminus_rules::indices(0..binders.len()) {
+            let (type_term, mark) = binders.read(world)[binder];
+            let at = world.asked_at(scope, type_term);
+            let type_ = value_at(at, type_term, world).await?;
+            scope = world.scope_bound(scope, type_, mark);
+        }
+    }
+    Ok(Some(scope))
 }
 
 /// The former at the head of `type_`, read at its weak head where `at`
@@ -185,7 +258,7 @@ pub fn binder_slot<'w, 'b>(
     };
     let head = crate::features::weak_head(at, type_, world).await?;
     let Some(argument) = reader
-        .applied(head.value())
+        .applied(head)
         .and_then(|(_, _, arguments)| arguments.first().copied())
     else {
         return Ok(None);
@@ -228,14 +301,14 @@ pub fn played_at<'w, 'b>(
     }
     let reader = here.reader();
     let number = reader
-        .number_type(head.value())
+        .number_type(head)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     if number != NumberType::Other {
         return Ok(Played::Number(number));
     }
     let known = reader
-        .applied(head.value())
+        .applied(head)
         .and_then(|(global, ..)| reader.known(global));
     Ok(match known {
         Some(Known::List) => Played::List,
@@ -258,7 +331,7 @@ pub fn played_at<'w, 'b>(
 pub struct CalleeType {
     pub kind: crate::values::FunctionKind,
     /// The function type, read.
-    value: crate::values::Value,
+    value: WeakHead,
 }
 
 /// `type_`, the type of a callee, read as a type where `at` stands: none
@@ -270,7 +343,7 @@ pub fn callee_type<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Option<CalleeType>, Refusal> {
     let read = crate::features::read_type(at, type_, world).await?;
-    Ok(match world.store.node_as_it_stands(read) {
+    Ok(match world.store.node(read) {
         Node::FunctionType { kind, .. } => Some(CalleeType { kind, value: read }),
         _ => None,
     })
@@ -322,7 +395,7 @@ pub fn builds_erased<'w, 'b>(
         Property,
         class::{Answer, TypeClass},
     };
-    let (built, context) = match world.store.node_as_it_stands(callee.value) {
+    let (built, context) = match world.store.node(callee.value) {
         Node::FunctionType { closure, .. } => {
             let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
             let reader = here.reader();
@@ -338,7 +411,7 @@ pub fn builds_erased<'w, 'b>(
             let result = reader.result(closure, variables.read(world)).await;
             (result.map_err(|wrong| here.refuse(wrong))?, context)
         }
-        _ => (callee.value, at.context),
+        _ => (callee.value.value(), at.context),
     };
     let class = crate::features::property_at(at, (Property::Class, built, context), world).await?;
     let class = TypeClass::of_word(class);
@@ -358,18 +431,18 @@ impl CalleeType {
 /// as a call does. A function type or a tuple type, read.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity, ContentOrder)]
 pub struct CalleeBinders {
-    value: crate::values::Value,
+    value: WeakHead,
 }
 
 impl CalleeBinders {
     /// The binders of `value`, a function type or a tuple type.
-    pub(crate) fn of(value: crate::values::Value) -> CalleeBinders {
+    pub(crate) fn of(value: WeakHead) -> CalleeBinders {
         CalleeBinders { value }
     }
 
     /// What the binders are read under.
     pub(crate) fn closure(self, world: &World<'_>) -> crate::values::Closure {
-        match world.store.node_as_it_stands(self.value) {
+        match world.store.node(self.value) {
             Node::FunctionType { closure, .. } | Node::TupleType(closure) => closure,
             _ => unreachable!("a callee's binders are of a function type or a tuple type"),
         }

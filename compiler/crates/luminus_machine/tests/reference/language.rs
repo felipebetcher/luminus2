@@ -22,11 +22,11 @@
 use std::cmp::Ordering;
 
 use luminus_rules::{
-    Acting, Choice, ContentOrder, Contents, Datum, DecidedHole, Description, Descriptions, Fact,
-    Hole, Identity, Kept, Lattice, NothingIn, Place, Placed, Question, ReadWhole, Refusal, Rules,
-    Runs, Shape, Single, Solution, Stage, Total, ask, at_least, attempt, bound, contents, decide,
-    final_value, head, hole, owned, post, refusal, require, settled_value, tell, tells, waits,
-    whole_value,
+    Acting, Choice, ContentOrder, Contents, Datum, DecidedHole, Description, Descriptions, Erased,
+    Fact, Hole, Identity, Kept, Lattice, NothingIn, Place, Placed, Question, ReadWhole, Refusal,
+    Rules, Runs, Shape, Single, Solution, Stage, Total, ask, at_least, attempt, bound, contents,
+    decide, final_value, head, hole, owned, post, refusal, require, settled_value, tell, tells,
+    waits, whole_value,
 };
 use luminus_structures::{Arena, Handle, Interned};
 
@@ -170,9 +170,11 @@ fn terms_of<'c>(contents: &'c Contents<'_>) -> &'c Interned<Term> {
         .expect("the world names its terms (`contents!`)")
 }
 
-/// Two values by the text the search writes them with
-/// (`holes.ml`, `before`): a hole is written `?`, and two values whose
-/// text is one compare their holes by the engine's order of holes.
+/// Two values by the text the search writes them with (`holes.ml`,
+/// `before`), a hole by the engine's order of holes where it stands: a
+/// hole is written by its name, which that order reads (`Opening`), so
+/// the first place the two texts differ decides, a hole's name or a
+/// character.
 fn compare_written(one: &[Value], other: &[Value], contents: &Contents<'_>) -> Ordering {
     let terms = terms_of(contents);
     let render = |values: &[Value]| {
@@ -185,15 +187,22 @@ fn compare_written(one: &[Value], other: &[Value], contents: &Contents<'_>) -> O
     };
     let (one_text, one_holes) = render(one);
     let (other_text, other_holes) = render(other);
-    one_text.cmp(&other_text).then_with(|| {
-        for (a, b) in one_holes.iter().zip(&other_holes) {
-            match a.content_cmp(b, contents) {
-                Ordering::Equal => {}
-                order => return order,
-            }
+    // A `?` is written for a hole alone, so the two texts agree up to a
+    // hole where they have one each, the `n`-th of each.
+    let mut holes = 0;
+    for (a, b) in one_text.bytes().zip(other_text.bytes()) {
+        let order = if a == b'?' && b == b'?' {
+            let order = one_holes[holes].content_cmp(&other_holes[holes], contents);
+            holes += 1;
+            order
+        } else {
+            a.cmp(&b)
+        };
+        if order != Ordering::Equal {
+            return order;
         }
-        Ordering::Equal
-    })
+    }
+    one_text.len().cmp(&other_text.len())
 }
 
 impl ContentOrder for Value {
@@ -722,6 +731,9 @@ impl Lattice<World> for Level {
     fn is_final(self, _: &World) -> bool {
         self.0 == Value::atom(9)
     }
+    fn with_values(self, _: &World, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        Level(each(Erased::of(self.0)).read().expect("a value given back"))
+    }
 }
 
 impl Total<World> for Most {
@@ -733,6 +745,9 @@ impl Total<World> for Most {
             (Some(a), Some(b)) => Most(Value::atom(a.max(b))),
             _ => panic!("a fact read whole told a value that is no atom"),
         }
+    }
+    fn with_values(self, _: &World, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        Most(each(Erased::of(self.0)).read().expect("a value given back"))
     }
 }
 
@@ -860,7 +875,14 @@ impl Solution<World> for Value {
             _ => 0,
         }
     }
-    fn part(of: Hole, head: u32, index: u32, world: &World, _: Descriptions<'_>) -> Opened {
+    fn part(
+        of: Hole,
+        head: u32,
+        index: u32,
+        _: &[Hole],
+        world: &World,
+        _: Descriptions<'_>,
+    ) -> Opened {
         Opened(world.openings.intern(Opening::Part { of, head, index }))
     }
 }
@@ -1518,7 +1540,10 @@ fn tried<'w>(world: &'w World, acting: Acting, block: u32) -> Result<Value, Refu
 }
 
 /// The language of the reference, over a program's world.
-pub fn listing<'w>() -> impl Rules<'w, World> {
+pub type Listing<'w> = impl Rules<'w, World>;
+
+#[define_opaque(Listing)]
+pub fn listing<'w>() -> Listing<'w> {
     NothingIn::<World>::new()
         .answer(|question: Asked, world: &'w World| {
             rule(world, Acting::raw(), question.code, question.arguments)
@@ -1547,6 +1572,7 @@ pub fn listing<'w>() -> impl Rules<'w, World> {
         .fact::<Rising>()
         .fact::<Once>()
         .whole_fact::<Gathered>()
+        .description::<DecidedBy>()
         .equation(equation)
 }
 

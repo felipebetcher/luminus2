@@ -9,7 +9,8 @@ nothing.
   lifted over `Elaborating`, then the rules of this crate: the questions
   the checker asks of a term that is a hole (`holes.rs`), the action
   `Unify` (`unify.rs`), the block and the action of each member
-  (`block.rs`), `Equate`, the language's equation, and the action
+  (`block.rs`), the language's equation of two values of one hole
+  (`Solution` for `Solved`, `unify.rs`), and the action
   `Elaborate` of each form (`forms`). No rule of typing is written here: what the
   elaborator adds is the reading of the source, the holes it opens and
   its searches.

@@ -35,6 +35,7 @@ is a change of this document and of `MIGRATION.md`.
 | `Machine::fault(&self) -> Option<Fault>` | the fault of the rules the run ended at | `fault_now` |
 | `Machine::facts(&self) -> Vec<(Owned, Erased)>` | each fact Root holds, with its value read as its `Holds` | `facts` of Root |
 | `Machine::counts(&self) -> Counts`, `steps_taken` | what the run did, counted; no step reads it | the search's counts |
+| `Machine::every_order(&mut self, cap) -> Reached` | every order from the run's state, each step enabled taken from a copy, alike states one: the states, meetings, equations, part holes and barriers the model counts; the run left as it was | the search |
 | `Ending` | `Done`, `Stopped` (the limit), `Faulted` | |
 | `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Unmeasured`, `Alike` | `fault` |
 | `Counts` | rules run, rounds, rounds again, answered at once, meetings, equation tasks, part holes made, barriers taken | `RUST.md`, what is counted |
@@ -54,20 +55,22 @@ crosses as its `TypeId`.
 | `candidates`, `start`, `start_guard`, `resume`, `copy`, `remove` | `rule`, `perform` | a rule's run, its frames in the listing's tables; a choice's run is started as an action's |
 | `start_equation(frames, one, other) -> Option<FrameRef>` | `equation` | the language's equation of two values, a run that acts; `None` where the language declares no `Solution` |
 | `place(posed, world, descriptions) -> Option<Place>` | `place_of_action`, `place_of_question` | where a run of a question, an action or a choice stands, read with what the makers of its holes said; none for a question about no node, so a run stands at the innermost question or action it runs that is placed |
-| `compare(one, other, contents) -> Ordering` | `action_before` | two choices of one kind at one place, by structure |
+| `compare(one, other, contents) -> Ordering` | `action_before` | two choices at one stage and place: of two kinds, by where the language first lists a rule of each; of one kind, by structure |
 | `fact_join(fact, one, other, world)` | `join` | a `Lattice` join or a `Total` union, in no order; `None` refuses |
 | `is_final(fact, value, world)` | `is_final` | |
 | `least(fact) -> Option<ValueId>` | `whole` | the least value of a fact read whole; none for one read as told |
 | `fact_holds(fact) -> TypeId` | | the kind of what a fact holds, to hand its value back |
+| `fact_values(fact, value, world, each) -> ValueId` | `settled_value` of a fact's value, as a block leaves | the value with each value of the solution it holds handed to `each` and replaced by what it gives (`Lattice::with_values`, `Total::with_values`), so a block that leaves gives its facts read through its store, whatever their kind |
 | `solution() -> Option<TypeId>` | | the kind of the language's values, to hand them back (`engine::erased`) |
 | `hole_value(hole, world)` | `of_hole` | the value that is the hole |
 | `shape(value, world, parts) -> Shape<ValueId>` | `shape_of` | a hole, a head (its word) over parts, `Other`, `Waits` |
 | `with_parts(head, parts, world)` | `rebuild` | the imitation |
 | `depth(value, world)` | `depth` | the measure every walk down a value ends on |
-| `part(of, head, index, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said |
+| `part(of, head, index, before, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said; `before` the part holes of the same imitation made before it, in order, so the engine makes a head's parts from the first |
 | `compare_values(one, other, contents)`, `compare_heads` | `value_before` | two values, two heads, by structure |
-| `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands |
-| `compare_descriptions(one, other, contents)` | the order of holes | two holes, by what their makers said |
+| `description_rank(kind) -> u32` | the order of holes | where a kind of description stands among those the language lists, the solution's own where `equation` lists it, each other where `description` does: what orders two holes of two kinds |
+| `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands, read as the description's kind: the solution's own, or one listed with `description` |
+| `described()` | the order of holes | the order by structure of the solution's descriptions, which a part of an imitation is described by; a hole a rule makes carries its description's order in `MakeHole` |
 
 The world gives the rest: `Runs::stores`, the stores the order by
 structure follows a handle into; `Runs::fault`, the error of a refused
@@ -90,7 +93,7 @@ one constructor of `Engine.v`'s `prog`:
 | `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
 | `Description(hole)` | the description `MakeHole` named | `Datum`, of the description's kind |
 | `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
-| `MakeHole { description, making, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells | `Made` |
+| `MakeHole { description, making, order, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells; `order` is the description's kind's order by structure (`engine::compare_described`, `described_kind`) | `Made` |
 | `Tell(acting, hole, value)` | `Tell` | `Done` |
 | `TellFact(fact, value)` | `TellFact` | `Done` |
 | `Decide(acting, decided, value)` | `Decide` | `Done` |
@@ -125,15 +128,27 @@ everywhere and the machine allows where it mints:
 
 ## Rules the inside keeps
 
+- **No order of a name.** No order the inside takes reads a type's
+  name: where two kinds tie, of choices or of descriptions, the order is
+  where the language lists them, stated once and on purpose, so a rename
+  or a moved file changes nothing (`a_moved_language_counts_alike`).
 - **No order of a `ValueId`.** It has none. Where the engine needs an
   order of data (the least choice, a class of `Other` values, the sides
   of an equation, a fault, a root), it calls `compare`,
-  `compare_values`, `compare_heads` or `compare_descriptions`, with a
-  `Contents` of `Runs::stores` and its own order of holes
-  (`Contents::with_holes`, by description). A rule that reads in order a
+  `compare_values`, `compare_heads` or the order a description's kind
+  carries, with a `Contents` of `Runs::stores` and its own order of holes
+  (`Contents::with_holes`): by block, then by how a hole is made, a
+  decided hole first, then by the name of its description's kind, then
+  by its description. A rule that reads in order a
   set that may hold a hole hands it over (`in_order`): the inside answers
   at once with `engine::in_order` and those same contents, the array
   kept in `Runs::kept`.
+- **Every question and action has a rule.** `Engine.v`'s `rule` and
+  `perform` are total, and `rules/DRules.v`'s `rule_of` refuses where no
+  rule of the listing is left. So what no rule applies to, every guard
+  having said no or none naming it, is refused with the listing's
+  refusal `NoRule`, a refusal of data its asker reads as any other, and
+  never with the engine's, which an attempt failed or stuck gives.
 - **A place is the language's.** The inside reads a run's place from
   `place` and a hole's from `describes`, and orders places as the text.
 - **One solution, one equation.** A listing declares at most one
@@ -165,11 +180,10 @@ The model says more, and the face lacks what reads it:
 - **Every order, for the counts.** The model's counts (states, meetings,
   equation tasks, part holes, barriers) are taken over every order at
   once, alike states merged (`RUST.md`, The reference). `Counts` counts
-  one run, so it is no match for them. The face needs a machine that can
-  be copied whole; every step enabled in a state, each a task's step, a
-  group's decision or the fault, taken one at a time on a copy; and a
-  fingerprint of a state by what `alike` reads, as
-  `../proof/search/holes.ml` (`fingerprint`) takes it.
+  one run, so it is no match for them. `Machine::every_order` takes them
+  as the search does: the state copied whole, every step enabled in it
+  taken on a copy, and a state's fingerprint by what `alike` reads
+  (`luminus_machine`, `orders.rs`).
 - **The value a hole is settled at.** The model gives, for each hole
   Root made and for each hole a block's group made when the block left,
   the value it is settled at, or none. The face reads no hole once the

@@ -6,22 +6,18 @@
 //!
 //! Time: O(1) expected for each handle made or read.
 
-use luminus_rules::{ContentOrder, Datum, Refusal};
-use luminus_structures::Contents;
-use luminus_structures::Identity as _;
-use luminus_structures::{
-    Filled, Handle, Identified, Interned, InternedSets, Kept, Set, Shareable,
-};
+use luminus_rules::{ContentOrder, Datum, InRun as _, Refusal};
+use luminus_structures::{Contents, Filled, Handle, Interned, InternedSets, Kept, Shareable};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read as _, Term};
 
 use crate::computation::Rules;
+use crate::evaluate::Reader;
 use crate::features::actions::{Acting, Reason};
 use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Usage, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Spine, Store,
-    Value,
+    Closure, Environment, Global, Head, Instance, Node, Refinements, Spine, Store, Value,
 };
 
 /// Where a kind nobody wrote is: the function type written at `place`,
@@ -94,6 +90,9 @@ pub struct World<'b> {
     pub(crate) solutions: Interned<crate::holes::SolutionNode>,
     /// The heads of solutions (`holes.rs`, `SolvedHead`).
     pub(crate) heads: Interned<crate::holes::HeadOfSolution>,
+    /// Where the parts of values under binders stand (`holes.rs`,
+    /// `Binding`).
+    pub(crate) bindings: Interned<(crate::holes::Solved, u32, u32)>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
     pub(crate) typed: Interned<TypedNode>,
     /// What each answer of typing placed and told (`features/answers.rs`,
@@ -137,6 +136,9 @@ pub struct World<'b> {
     /// The sets of members of the block in work an answer mentions where
     /// it runs, unseen (`features/actions.rs`, `Acting`).
     pub(crate) member_sets: InternedSets<Member>,
+    /// The atoms of each level made, as a set the engine reads in order
+    /// (`values.rs`, `level`).
+    pub(crate) level_atoms: InternedSets<crate::values::LevelAtom>,
     /// The sets of what members' attempts told of actions
     /// (`features/actions.rs`, `ActionsTold`).
     pub(crate) action_sets: InternedSets<crate::features::actions::ActionTold>,
@@ -342,6 +344,7 @@ impl<'b> World<'b> {
             unifies: Interned::new(),
             solutions: Interned::new(),
             heads: Interned::new(),
+            bindings: Interned::new(),
             scopes: Interned::new(),
             typed: Interned::new(),
             logs: Interned::new(),
@@ -364,6 +367,7 @@ impl<'b> World<'b> {
             import_way_of: Filled::new(),
             told_sets: InternedSets::new(),
             member_sets: InternedSets::new(),
+            level_atoms: InternedSets::new(),
             action_sets: InternedSets::new(),
             statements: Interned::new(),
             tables: Interned::new(),
@@ -1497,197 +1501,61 @@ impl Fault {
     }
 }
 
-impl World<'_> {
-    /// The variables `value` names, by level, read as it stands: nothing is
-    /// computed, so what a value names is what was written into it. A
-    /// hole names what its solution names, read in its scope once it is
-    /// told, and each hole that solution reaches is waited on: a hole
-    /// stands for what it is told, not for every variable it could be
-    /// told. Rounds: the values written are walked, each read once, and
-    /// each hole met is then read through, its solution walked in the
-    /// next round. O(the values reached and the holes they reach).
+impl Reader<'_, '_> {
+    /// The type of a join point's name where `term` is one: a variable
+    /// whose value, each hole at its head read through, is a join point.
+    /// Its name stands only as the function of a call, which asks this in
+    /// place of its type.
     #[luminus_rules::waits]
-    pub fn named<'w>(&'w self, value: Value) -> Result<Vec<u32>, Wrong> {
-        let world = self;
-        let region = luminus_rules::region().await;
-        let mut levels: luminus_rules::Array<u32> = luminus_rules::Array::new();
-        let mut holes: luminus_rules::Array<(luminus_rules::Hole, Environment)> =
-            luminus_rules::Array::new();
-        let mut round: luminus_rules::Array<Value> = luminus_rules::Array::of([value], world);
-        let mut next = 0;
-        loop {
-            let (found, met) = world.named_as_written(round.read(world))?;
-            levels = levels.extended(found, world);
-            for (cell, scope) in met {
-                if !holes.read(world).iter().any(|&(held, _)| held == cell) {
-                    holes = holes.with((cell, scope), world);
-                }
-            }
-            let Some(&(cell, scope)) = holes.read(world).get(next) else {
-                break;
-            };
-            next += 1;
-            let lead: crate::holes::Lead = crate::waiting::read_as(
-                world
-                    .reply(region, crate::waiting::Wanted::Hole(cell))
-                    .await?,
-            );
-            let crate::holes::SolutionNode::Scoped(term, _) = lead.solution(world) else {
-                return Err(Wrong::Malformed);
-            };
-            // What the solution mentions of the scope, and each hole it
-            // reaches, told before it is read.
-            let reader = crate::evaluate::Reader {
-                world,
-                region,
-                clock: Clock::FINISHED,
-                refinements: crate::values::Refinements::NONE,
-                context: Context::EMPTY,
-                depth: 0,
-                reading: crate::evaluate::Reading::Opened,
-            };
-            reader.holes_told(term).await?;
-            let closure = Closure {
-                source: crate::values::Source::Written,
-                instance: crate::values::Instance::OWN,
-                term,
-                environment: scope,
-            };
-            round = luminus_rules::Array::of(world.closure_named(closure, 0)?, world);
-        }
-        let mut named: Vec<u32> = levels.read(world).to_vec();
-        named.sort_unstable();
-        named.dedup();
-        Ok(named)
-    }
-
-    /// The values of `closure`'s environment its term may read, the `before`
-    /// variables it binds first counted.
-    fn closure_named(&self, closure: Closure, before: u32) -> Result<Vec<Value>, Wrong> {
-        let range = self.source(closure.source).free_range(closure.term) + before;
-        (0..range)
-            .map(|index| {
-                self.store
-                    .lookup(closure.environment, index)
-                    .ok_or(Wrong::Malformed)
-            })
-            .collect()
-    }
-
-    /// The variables `values` name as they are written, and the holes they
-    /// meet, each with its scope: a loop over a stack of the values still
-    /// to read, each read once.
-    #[allow(clippy::type_complexity)]
-    fn named_as_written(
-        &self,
-        values: &[Value],
-    ) -> Result<(Vec<u32>, Vec<(luminus_rules::Hole, Environment)>), Wrong> {
-        let world = self;
-        let store = &world.store;
-        let mut levels = Vec::new();
-        let mut holes = Vec::new();
-        let mut seen: Set<Identified<Value>> = Set::default();
-        let mut stack = values.to_vec();
-        let in_closure =
-            |closure: Closure, before: u32, stack: &mut Vec<Value>| -> Result<(), Wrong> {
-                let range = world.source(closure.source).free_range(closure.term) + before;
-                for index in 0..range {
-                    stack.push(
-                        store
-                            .lookup(closure.environment, index)
-                            .ok_or(Wrong::Malformed)?,
-                    );
-                }
-                Ok(())
-            };
-        while let Some(value) = stack.pop() {
-            if !seen.insert(Identified(value)) {
-                continue;
-            }
-            match store.node_as_it_stands(value) {
-                Node::FunctionType { closure, .. }
-                | Node::Function { closure, .. }
-                | Node::TupleType(closure) => in_closure(closure, 0, &mut stack)?,
-                Node::Tuple(values)
-                | Node::Rigid {
-                    arguments: values, ..
-                } => stack.extend_from_slice(store.list(values)),
-                Node::Offset { rest, .. } => stack.push(rest),
-                Node::Allocated { call, .. } => stack.push(call),
-                Node::Waits { head, spine } => {
-                    match head {
-                        Head::Variable(level) => levels.push(level),
-                        Head::Global(..) => {}
-                        Head::Join(statement) => {
-                            let statement = store.statement_closure(statement);
-                            in_closure(statement.closure, statement.before, &mut stack)?;
-                        }
-                        Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure)
-                        | Head::Moved(closure)
-                        | Head::KindHole { closure, .. } => {
-                            in_closure(closure, 0, &mut stack)?;
-                        }
-                        Head::Hole { cell, scope } => holes.push((cell, scope)),
-                    }
-                    for elimination in store.eliminations(spine) {
-                        match elimination {
-                            Elimination::Apply(values) => {
-                                stack.extend_from_slice(store.list(values))
-                            }
-                            Elimination::Project(_) | Elimination::Field { .. } => {}
-                            Elimination::Match(closure) => in_closure(closure, 0, &mut stack)?,
-                            Elimination::Take(statement) => {
-                                let statement = store.statement_closure(statement);
-                                in_closure(statement.closure, statement.before, &mut stack)?;
-                            }
-                        }
-                    }
-                }
-                // A sort, a proof, a number and a function no term writes
-                // name nothing that is chosen.
-                Node::Sort { .. }
-                | Node::Proof { .. }
-                | Node::Ap { .. }
-                | Node::Family(_)
-                | Node::Natural { .. }
-                | Node::Word { .. } => {}
-            }
-        }
-        Ok((levels, holes))
+    pub(crate) fn join_point(
+        self,
+        (source, term): (crate::values::Source, Term),
+    ) -> Result<Option<Value>, Wrong> {
+        let Form::Variable(index) = self.world.source(source).form(term) else {
+            return Ok(None);
+        };
+        let environment = self.world.environment(self.context);
+        let Some(value) = self.store().lookup(environment, index) else {
+            return Ok(None);
+        };
+        let read = self.holes_read(value).await?;
+        Ok(match self.store().node(read) {
+            Node::Waits {
+                head: Head::Join(_),
+                spine: Spine::NONE,
+            } => self.world.type_of(self.context, index),
+            _ => None,
+        })
     }
 }
 
-impl World<'_> {
-    /// Each variable whose solution in `refinements` holds the variable of
-    /// `level` as a field: a constructor's past the parameters of its type, a
-    /// tuple's, or the rest of a number above zero. O(the refinements).
+impl<'w> Reader<'w, '_> {
+    /// Each variable whose solution in the refinements in force holds the
+    /// variable of `level` as a field: a constructor's past the parameters
+    /// of its type, a tuple's, or the rest of a number above zero, where
+    /// the field converts with the variable. O(the refinements and their
+    /// fields).
     #[luminus_rules::waits]
-    pub(crate) fn taken_from<'w>(
-        &'w self,
-        region: luminus_rules::Region<'w>,
-        clock: Clock,
-        refinements: Refinements,
-        level: u32,
-    ) -> Result<&'w [u32], Wrong> {
-        let store = &self.store;
-        let field = store.variable(level);
+    pub(crate) fn taken_from(self, level: u32) -> Result<&'w [u32], Wrong> {
+        let store = self.store();
+        let variable = store.variable(level);
         let mut wholes = luminus_rules::FrozenArray::new();
-        let mut at = refinements;
+        let mut at = self.refinements;
         while let Some(id) = at.0 {
             let node = *store.refinements.get(id);
             at = node.rest;
-            let holds = match store.node_as_it_stands(node.value) {
+            let solution = self.weak_head(node.value).await?;
+            let fields: &'w [Value] = match store.node(solution) {
                 Node::Rigid {
                     global, arguments, ..
                 } => {
-                    let parameters = match self.declaration_whole(region, clock, global).await? {
+                    let parameters = match self.declaration_whole(global).await? {
                         Some((Declaration::Constructor { former, .. }, _)) => {
                             let former = crate::values::Global {
                                 source: global.source,
                                 member: former,
                             };
-                            match self.declaration_whole(region, clock, former).await? {
+                            match self.declaration_whole(former).await? {
                                 Some((Declaration::Former { parameters, .. }, _)) => {
                                     parameters as usize
                                 }
@@ -1696,44 +1564,24 @@ impl World<'_> {
                         }
                         _ => continue,
                     };
-                    store
-                        .list(arguments)
-                        .iter()
-                        .skip(parameters)
-                        .any(|argument| argument.identical(&field))
+                    store.list(arguments).get(parameters..).unwrap_or(&[])
                 }
-                Node::Tuple(fields) => store.list(fields).iter().any(|part| part.identical(&field)),
-                Node::Offset { rest, .. } => rest.identical(&field),
-                _ => false,
+                Node::Tuple(fields) => store.list(fields),
+                Node::Offset { rest, .. } => self.freeze(&[rest]),
+                _ => &[],
             };
-            if holds {
-                wholes = wholes.push(region, node.level);
+            for index in 0..fields.len() {
+                if self.converts(fields[index], variable).await? {
+                    wholes = wholes.push(self.region, node.level);
+                    break;
+                }
             }
         }
         Ok(wholes.read())
     }
+}
 
-    /// The type of a join point's name where `term` is one, read in
-    /// `context`: a variable whose value is a join point. Its name stands only
-    /// as the function of a call, which asks this in place of its type.
-    pub(crate) fn join_point(
-        &self,
-        context: Context,
-        (source, term): (crate::values::Source, Term),
-    ) -> Option<Value> {
-        let Form::Variable(index) = self.source(source).form(term) else {
-            return None;
-        };
-        let value = self.store.lookup(self.environment(context), index)?;
-        match self.store.node_as_it_stands(value) {
-            Node::Waits {
-                head: Head::Join(_),
-                spine: Spine::NONE,
-            } => self.type_of(context, index),
-            _ => None,
-        }
-    }
-
+impl World<'_> {
     /// The mark written on the binder `index` of the form of `closure`.
     pub(crate) fn binder_mark(&self, closure: Closure, index: usize) -> Option<Class> {
         match self.source(closure.source).form(closure.term) {

@@ -353,6 +353,7 @@ pub fn hole<W: ?Sized, D: Description<W>>(acting: Acting, description: D) -> Han
             acting,
             description: Erased::of(description),
             making: <D::Made as Made>::MAKING,
+            order: crate::verbs::DescriptionOrder::of::<D>(),
         },
         |reply| match reply {
             Reply::Made(hole) => made::<D::Made>(hole),

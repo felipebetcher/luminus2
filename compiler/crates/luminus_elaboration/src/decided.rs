@@ -281,7 +281,9 @@ fn searched<'w, 'b>(
     Ok(Searched::Proved(term))
 }
 
-/// The hole `cell` told `term`, written at `scope`.
+/// The hole `cell` told `term`, written at `scope`: a proof of its goal,
+/// which a proposition is, so no rule reads it by its head
+/// (`SolutionNode::Proof`).
 #[waits]
 fn told<'w, 'b>(
     (cell, scope, term): (Hole, luminus_checker::Scope, Term),
@@ -292,7 +294,7 @@ fn told<'w, 'b>(
     tell(
         acting,
         cell,
-        checker.solved(SolutionNode::Scoped(term, scope)),
+        checker.solved(SolutionNode::Proof(term, scope)),
     )
     .await;
     Ok(())
@@ -356,7 +358,7 @@ fn written_out<'w, 'b>(
     let mut left_out = Array::new();
     for place in indices(0..values.len()) {
         let value = reader.weak_head(values[place]).await.map_err(fault)?;
-        let stands = reader.store().variable_level(value.value()) == Some(place as u32)
+        let stands = reader.store().variable_level(value) == Some(place as u32)
             && defined.get(place) != Some(&true);
         let kept = stands || reader.is_proposition(types[place]).await.map_err(fault)?;
         left_out = left_out.with(!kept, world);

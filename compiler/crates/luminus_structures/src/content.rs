@@ -362,6 +362,13 @@ impl ContentOrder for str {
     }
 }
 
+/// What holds nothing compares equal.
+impl<T: ?Sized> ContentOrder for std::marker::PhantomData<T> {
+    fn content_cmp(&self, _: &Self, _: &Contents<'_>) -> Ordering {
+        Ordering::Equal
+    }
+}
+
 impl<T: ContentOrder + ?Sized> ContentOrder for &T {
     fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> Ordering {
         (**self).content_cmp(*other, contents)

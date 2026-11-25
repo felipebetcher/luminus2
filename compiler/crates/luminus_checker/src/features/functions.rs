@@ -55,7 +55,7 @@ use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::{Fit, Property};
 use crate::features::{Here, evaluated, read_type, sort_level};
 use crate::questions::{Check, Infer};
-use crate::values::{Closure, FunctionKind, Head, Level, Node, Source, Spine, Value};
+use crate::values::{Closure, FunctionKind, Head, Instance, Level, Node, Source, Spine, Value};
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Functions;
@@ -156,11 +156,8 @@ pub(crate) fn infer_function_type<'w, 'b>(
         let result = evaluated(asked, (context, result), world).await?;
         defaults_stand(asked, (defaulted, kind, result, context), world).await?;
     }
-    let store = &world.store;
-    let sort = store.value(Node::Sort {
-        class: None,
-        level: world.max(levels.read(world)),
-    });
+    let level = crate::values::max(levels, world).await;
+    let sort = world.store.value(Node::Sort { class: None, level });
     answer(asked, (parts, sort), world).await
 }
 
@@ -350,7 +347,7 @@ pub(crate) fn check_function<'w, 'b>(
     let Node::FunctionType {
         kind: expected_function_kind,
         closure,
-    } = world.store.node_as_it_stands(expected_head)
+    } = world.store.node(expected_head)
     else {
         return Err(here.refuse(Wrong::Mismatch {
             found: None,
@@ -384,13 +381,14 @@ pub(crate) fn check_function<'w, 'b>(
         // A function that writes no kind mark has the kind of the type
         // expected (`language/theory.md`, Three kinds of function).
         Kinded::Waits(_) => {
+            // The function as its term is, its kind the hole, and of the
+            // kind expected: the closure of the term, as it evaluates.
             let waits = evaluated(asked, (asked.context, asked.term), world).await?;
-            let Node::Waits {
-                head: Head::KindHole { closure, .. },
-                ..
-            } = world.store.node_as_it_stands(waits)
-            else {
-                return Err(here.refuse(Wrong::Malformed));
+            let closure = Closure {
+                source: asked.source,
+                instance: Instance::OWN,
+                term: asked.term,
+                environment: world.environment(asked.context),
             };
             let found = world.store.value(Node::Function {
                 kind: expected_function_kind,
@@ -414,7 +412,9 @@ pub(crate) fn check_function<'w, 'b>(
     function_kind(here, expected_kind, of_member)?;
     // A join point is code of the definition around it, compiled in its
     // copies: its keys are that definition's (`constants.rs`).
-    let joins = of_join(world, asked);
+    let joins = of_join(here.reader(), asked)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let mut parts = Parts::default();
     let mut context = asked.context;
     let mut variables: Array<Value> = Array::new();
@@ -522,31 +522,34 @@ pub(crate) fn check_function<'w, 'b>(
 }
 
 /// Whether the function `asked` checks is that of the join point its
-/// context binds last.
-fn of_join(world: &World<'_>, asked: Asked) -> bool {
+/// context binds last: the value of that variable, each hole at its head
+/// read through, is the join point.
+#[waits]
+fn of_join<'w, 'b>(reader: Reader<'w, 'b>, asked: Asked) -> Result<bool, Wrong> {
+    let world = reader.world;
     let store = &world.store;
     let Some(value) = store.lookup(world.environment(asked.context), 0) else {
-        return false;
+        return Ok(false);
     };
     let Node::Waits {
         head: Head::Join(statement),
         spine: Spine::NONE,
-    } = store.node_as_it_stands(value)
+    } = store.node(reader.holes_read(value).await?)
     else {
-        return false;
+        return Ok(false);
     };
     let closure = store.statement_closure(statement).closure;
     if closure.source.members() != Source::Work {
-        return false;
+        return Ok(false);
     }
     let Form::Sequence { statements, .. } = world.source(closure.source).form(closure.term) else {
-        return false;
+        return Ok(false);
     };
     let cursor = store.statement_closure(statement).cursor;
-    matches!(
+    Ok(matches!(
         statements.read(statements.at(cursor)),
         Some((SequenceStatement::Join { value, .. }, _)) if value == asked.term
-    )
+    ))
 }
 
 #[waits]
@@ -565,7 +568,8 @@ pub(crate) fn infer_application<'w, 'b>(
     };
     // A join point's name is no value: its type is read only here.
     let mut parts = Parts::default();
-    let (function_type, join) = match world.join_point(asked.context, (asked.source, function)) {
+    let join = here.reader().join_point((asked.source, function)).await;
+    let (function_type, join) = match join.map_err(|wrong| here.refuse(wrong))? {
         Some(type_) => (type_, true),
         None => {
             let typed = {
@@ -585,7 +589,7 @@ pub(crate) fn infer_application<'w, 'b>(
         _ => None,
     };
     let function_type = read_type(asked, function_type, world).await?;
-    let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(function_type) else {
+    let Node::FunctionType { kind, closure } = world.store.node(function_type) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let reader = here.reader();
@@ -643,7 +647,7 @@ pub(crate) fn infer_application<'w, 'b>(
     let call = Call {
         function,
         value,
-        type_: function_type,
+        type_: function_type.value(),
         kind,
         join: match (join, world.source(asked.source).form(function)) {
             (true, Form::Variable(index)) => Some(index),
@@ -695,10 +699,8 @@ fn application_result<'w, 'b>(
     else {
         return Ok(None);
     };
-    if world
-        .join_point(asked.context, (asked.source, function))
-        .is_some()
-    {
+    let join = here.reader().join_point((asked.source, function)).await;
+    if join.map_err(|wrong| here.refuse(wrong))?.is_some() {
         return Ok(None);
     }
     let Ok(typed) = ask(world.infer(here.part(function, asked.context, None))).await else {
@@ -707,7 +709,7 @@ fn application_result<'w, 'b>(
     let Ok(function_type) = read_type(asked, world.type_found(typed), world).await else {
         return Ok(None);
     };
-    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(function_type) else {
+    let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
         return Ok(None);
     };
     let reader = here.reader();

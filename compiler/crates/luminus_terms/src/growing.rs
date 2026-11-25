@@ -45,9 +45,9 @@
 //! store as a site of the builder, numbered as each is first met
 //! (`WrittenSites`), with what it states.
 //!
-//! Whether a term mentions an unknown, and the height of its tree, are
-//! kept beside its node when it is written, from its parts
-//! (`mentions_unknown`, `height`).
+//! Whether a term mentions an unknown, and how deep it goes, are kept
+//! beside its node when it is written, from its parts
+//! (`mentions_unknown`, `depth`).
 //!
 //! `with_parts` writes a node again over other parts, one level: what
 //! the parts of a form are is `Form::parts_as`'s one table.
@@ -126,8 +126,8 @@ const HEAD: usize = 2;
 struct Kept {
     words: Box<[u32]>,
     mentions_unknown: bool,
-    /// The height of its tree: one for a node of no part.
-    height: u32,
+    /// How deep it goes (`Ranges::depth`).
+    depth: u32,
 }
 
 impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
@@ -215,14 +215,14 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     }
 
     /// The node of `words` after its head, kept once.
-    fn keep(&self, node: Node, parts: &[u32], (mentions_unknown, height): (bool, u32)) -> Id<Node> {
+    fn keep(&self, node: Node, parts: &[u32], (mentions_unknown, depth): (bool, u32)) -> Id<Node> {
         let mut words = Vec::with_capacity(HEAD + parts.len());
         words.extend([node.head, node.payload]);
         words.extend_from_slice(parts);
         let kept = Kept {
             words: words.into(),
             mentions_unknown,
-            height,
+            depth,
         };
         Id::from_word(word_of(self.nodes.intern(kept))).expect("a handle is no zero")
     }
@@ -239,10 +239,10 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             ranges: self,
             out: &mut parts,
             mentions_unknown: false,
-            height: 0,
+            depth: 0,
         };
         let (tag, range) = encode(&mut encoder);
-        let kept = (encoder.mentions_unknown, encoder.height + 1);
+        let kept = (encoder.mentions_unknown, encoder.depth.saturating_add(1));
         self.keep(new_node(tag, range, 0), &parts, kept)
     }
 
@@ -298,11 +298,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         self.node(term.0).tag()
     }
 
-    /// The height of a term's tree, one for a node of no part, a mention
-    /// of an unknown among them: kept with its node. O(1).
+    /// How deep a term goes: one more than its deepest part, one for a
+    /// node of no part, a mention of an unknown among them, and a number
+    /// as many more as its magnitude, up to `2^31`
+    /// (`encode::magnitude_depth`): kept with its node. O(1).
     #[must_use]
-    pub fn height(&self, term: Term) -> u32 {
-        Ranges::height(self, term.0)
+    pub fn depth(&self, term: Term) -> u32 {
+        Ranges::depth(self, term.0)
     }
 
     /// Whether a term mentions an unknown: kept with its node. O(1).
@@ -737,8 +739,8 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> Ranges for GrowingTerms<U> {
     fn mentions_unknown(&self, node: Id<Node>) -> bool {
         self.nodes.get(handle_of(node.word())).mentions_unknown
     }
-    fn height(&self, node: Id<Node>) -> u32 {
-        self.nodes.get(handle_of(node.word())).height
+    fn depth(&self, node: Id<Node>) -> u32 {
+        self.nodes.get(handle_of(node.word())).depth
     }
 }
 

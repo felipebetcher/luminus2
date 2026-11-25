@@ -155,7 +155,7 @@ impl Member {
 }
 
 /// A slot of the table of imports of a block.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub struct Import(pub(crate) u32);
 
 impl Import {
@@ -167,7 +167,7 @@ impl Import {
 
 /// What a mention names: a member of its own block, which stands at the
 /// block's levels, or a member of another block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Target {
     Own(Member),
     Imported(Import),

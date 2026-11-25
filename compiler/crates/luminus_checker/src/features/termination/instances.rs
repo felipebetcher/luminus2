@@ -61,7 +61,8 @@ pub(crate) fn handed<'w, 'b, 'a>(
 ) -> Result<Box<[Handed]>, Refusal> {
     let world = here.world;
     let refuse = move |wrong| here.refuse(wrong);
-    let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(function_type) else {
+    let function_type = here.weak_head(function_type).await.map_err(refuse)?;
+    let Node::FunctionType { kind, closure } = world.store.node(function_type) else {
         return Ok(Box::default());
     };
     if here.reader().kind(kind).await.map_err(refuse)? != Kind::Runs {

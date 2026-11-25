@@ -43,7 +43,7 @@ use crate::language::{Language, Shape};
 
 /// A group of the block's store, by its place in the store.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct GroupIndex(u32);
+pub(crate) struct GroupIndex(pub(crate) u32);
 
 impl GroupIndex {
     fn at(self) -> usize {
@@ -83,6 +83,9 @@ pub(crate) enum Decision<V> {
     One(V),
     Disagree,
 }
+
+/// Each fact a layer held, with its value.
+pub(crate) type FactsTold<L> = Vec<(<L as Language>::Fact, <L as Language>::Value)>;
 
 /// The facts a view reads beside its layers: Root's.
 pub(crate) type Facts<L> = Map<<L as Language>::Fact, <L as Language>::Value>;
@@ -196,6 +199,29 @@ impl<L: Language> Clone for EquationTask<L> {
 
 impl<L: Language> Copy for EquationTask<L> {}
 
+/// What changed in the store that a task waiting on it reads
+/// (`Engine.v`, `waits_on`): the engine wakes the tasks that wait on it
+/// and no others (`waits_on_is_enough`).
+pub(crate) enum Change<L: Language> {
+    /// Two classes made one in a group's view: the group, and each root
+    /// before the merge.
+    Class(GroupIndex, L::Value),
+    /// A hole made in a group.
+    Made(L::Hole),
+    /// A decided hole decided in a layer.
+    Decided(L::Hole),
+    /// A fact told in a layer.
+    Fact(L::Fact),
+}
+
+impl<L: Language> Clone for Change<L> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<L: Language> Copy for Change<L> {}
+
 /// What the store did, counted where it is done; no step reads it.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Work {
@@ -228,6 +254,8 @@ pub(crate) struct Store<L: Language> {
     holders: Map<L::Fact, Vec<GroupIndex>>,
     /// The equations posted and not yet taken by a task.
     pub(crate) tasks: Vec<EquationTask<L>>,
+    /// What changed since the engine last read it.
+    pub(crate) changes: Vec<Change<L>>,
     pub(crate) work: Work,
 }
 
@@ -239,6 +267,7 @@ impl<L: Language> Clone for Store<L> {
             deciders: self.deciders.clone(),
             holders: self.holders.clone(),
             tasks: self.tasks.clone(),
+            changes: self.changes.clone(),
             work: self.work,
         }
     }
@@ -269,6 +298,7 @@ impl<L: Language> Store<L> {
             deciders: Map::new(),
             holders: Map::new(),
             tasks: Vec::new(),
+            changes: Vec::new(),
             work: Work::default(),
         }
     }
@@ -480,6 +510,9 @@ impl<L: Language> Store<L> {
             if one_root == other_root {
                 continue;
             }
+            self.changes.push(Change::Class(at, one_root));
+            self.changes.push(Change::Class(at, other_root));
+            let view = &mut self.group_mut(at).view;
             let (one_kept, other_kept) =
                 (view.kept(one_root).clone(), view.kept(other_root).clone());
             let mut inside = one_kept.inside.clone();
@@ -593,9 +626,18 @@ impl<L: Language> Store<L> {
         self.detach(group);
         self.group_mut(up).children.push(group);
         self.group_mut(group).up = Some(up);
+        self.rebuild(language, group);
+    }
+
+    /// The views of `group` and of every group inside it built again from
+    /// their own layers, from the outside in, over the view around.
+    /// Cost: the equations of their layers, a find for each side.
+    fn rebuild(&mut self, language: &L, group: GroupIndex) {
         for at in self.subtree(group) {
-            let around = self.group(at).up.expect("a group inside another");
-            let mut chain = self.group(around).chain.to_vec();
+            let mut chain = match self.group(at).up {
+                Some(around) => self.group(around).chain.to_vec(),
+                None => Vec::new(),
+            };
             chain.push(at);
             let here = self.group_mut(at);
             here.chain = chain.into_boxed_slice();
@@ -609,6 +651,176 @@ impl<L: Language> Store<L> {
                 }
             }
         }
+    }
+
+    /// A copy of every group strictly inside `group`, each after the group
+    /// around it: what a trial sets aside (`Engine.v`, `Saved`). Cost:
+    /// what they hold.
+    pub(crate) fn copy_inside(&self, group: GroupIndex) -> Vec<(GroupIndex, Group<L>)> {
+        self.subtree(group)
+            .into_iter()
+            .skip(1)
+            .map(|at| (at, self.group(at).clone()))
+            .collect()
+    }
+
+    /// The groups a trial set aside put back, each inside the group around
+    /// it as it was, with its views built again over the store as it is
+    /// now (`Engine.v`, `ended`). Its layer is told again by the caller
+    /// (`given_back`). Cost: what they hold, a find for each side of each
+    /// equation.
+    pub(crate) fn reinstate(&mut self, language: &L, saved: Vec<(GroupIndex, Group<L>)>) {
+        let inside: Set<GroupIndex> = saved.iter().map(|(at, _)| *at).collect();
+        let mut tops = Vec::new();
+        for (at, mut group) in saved {
+            let up = group.up.expect("a group set aside is inside another");
+            group.children = Vec::new();
+            group.view = Forest::new();
+            for hole in group.layer.made.iter() {
+                self.makers.entry(*hole).or_default().push(at);
+            }
+            for hole in group.layer.decisions.keys() {
+                self.deciders.entry(*hole).or_default().push(at);
+            }
+            for fact in group.layer.facts.keys() {
+                self.holders.entry(*fact).or_default().push(at);
+            }
+            self.groups[at.at()] = Some(group);
+            if !inside.contains(&up) {
+                tops.push(at);
+            }
+            self.group_mut(up).children.push(at);
+        }
+        for top in tops {
+            self.rebuild(language, top);
+        }
+    }
+
+    /// `group`'s layer emptied of its equations and facts, the views of it
+    /// and of the groups inside it built again: what was in it, to be told
+    /// again (`Engine.v`, `given_back`). Cost: what the layers inside hold.
+    pub(crate) fn empty_layer(
+        &mut self,
+        language: &L,
+        group: GroupIndex,
+    ) -> (Vec<Equality<L::Value>>, FactsTold<L>) {
+        let layer = self.layer_mut(group);
+        let equations = std::mem::take(&mut layer.equations);
+        let facts: Vec<(L::Fact, L::Value)> = layer.facts.iter().map(|(f, v)| (*f, *v)).collect();
+        let decided: Vec<L::Hole> = layer.decisions.keys().copied().collect();
+        layer.facts = Map::new();
+        layer.decisions = Map::new();
+        layer.own = Forest::new();
+        for hole in decided {
+            if let Some(deciders) = self.deciders.get_mut(&hole) {
+                deciders.retain(|g| *g != group);
+            }
+        }
+        for (fact, _) in &facts {
+            if let Some(holders) = self.holders.get_mut(fact) {
+                holders.retain(|g| *g != group);
+            }
+        }
+        if let Some(up) = self.group(group).up {
+            self.detach(group);
+            self.group_mut(up).children.push(group);
+        }
+        self.rebuild(language, group);
+        (equations, facts)
+    }
+
+    /// A cycle `group`'s view holds, a value no term is (`Engine.v`,
+    /// `cycle_in`): the least value of a head whose parts reach its own
+    /// class through classes and parts, a class that holds a hole; with
+    /// the least hole of that class. Cost: the members of the view's
+    /// classes gathered once, a find for each value the block's views
+    /// name, then for each side of the view's equations a walk of the
+    /// classes its parts reach, each class once.
+    pub(crate) fn cycle_in(&self, language: &L, group: GroupIndex) -> Option<(L::Hole, L::Value)> {
+        let block = self.group(group).chain[0];
+        let mut members: Map<L::Value, Vec<L::Value>> = Map::new();
+        for (key, _) in self.group(block).view.members() {
+            members
+                .entry(self.class_root(group, key))
+                .or_default()
+                .push(key);
+        }
+        let mut parts = Vec::new();
+        let mut cyclic: Option<L::Value> = None;
+        for level in self.group(group).chain.iter() {
+            for equality in &self.layer(*level).equations {
+                for side in [equality.one, equality.other] {
+                    parts.clear();
+                    if !matches!(language.shape(side, &mut parts), Shape::Head(_))
+                        || self.summary(language, group, side).least_hole.is_none()
+                        || cyclic.is_some_and(|least| {
+                            language.compare_values(least, side) != std::cmp::Ordering::Greater
+                        })
+                    {
+                        continue;
+                    }
+                    let root = self.class_root(group, side);
+                    if self.reaches(language, group, &members, &parts, root) {
+                        cyclic = Some(side);
+                    }
+                }
+            }
+        }
+        let value = cyclic?;
+        let hole = self.summary(language, group, value).least_hole?;
+        match language.shape(hole, &mut parts) {
+            Shape::Hole(hole) => Some((hole, value)),
+            _ => None,
+        }
+    }
+
+    /// Whether a walk from `start` through `group`'s classes, each class
+    /// and the parts of each of its members, meets the class whose root is
+    /// `root` (`reached_from`). Each class is walked once.
+    fn reaches(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        members: &Map<L::Value, Vec<L::Value>>,
+        start: &[L::Value],
+        root: L::Value,
+    ) -> bool {
+        let mut todo: Vec<L::Value> = start.to_vec();
+        let mut walked: Set<L::Value> = Set::new();
+        let mut parts = Vec::new();
+        while let Some(value) = todo.pop() {
+            let at = self.class_root(group, value);
+            if at == root {
+                return true;
+            }
+            if !walked.insert(at) {
+                continue;
+            }
+            let alone = [value];
+            let class = members.get(&at).map_or(&alone[..], Vec::as_slice);
+            for member in class {
+                parts.clear();
+                if let Shape::Head(_) = language.shape(*member, &mut parts) {
+                    todo.extend_from_slice(&parts);
+                }
+            }
+        }
+        false
+    }
+
+    /// Every member of `value`'s class in `group`'s view: `value`, and each
+    /// value of the block's forest whose root there is the class's. Cost:
+    /// a find for each value the block's views name.
+    pub(crate) fn class_members(&self, group: GroupIndex, value: L::Value) -> Vec<L::Value> {
+        let root = self.class_root(group, value);
+        let block = self.group(group).chain[0];
+        let mut members = vec![value];
+        for (key, _) in self.group(block).view.members() {
+            if key != value && self.class_root(group, key) == root {
+                members.push(key);
+            }
+        }
+        members
     }
 
     /// What every store keeps, for the debug net (`engine.md`, section 11):
@@ -711,12 +923,14 @@ impl<L: Language> Store<L> {
             if !deciders.contains(&group) {
                 deciders.push(group);
             }
+            self.changes.push(Change::Decided(hole));
         }
     }
 
     /// `equality` added to `group`'s layer and its two sides made one in
     /// `group`'s view, with no meeting: a store built from the equations of
     /// a state.
+    #[cfg(test)]
     pub(crate) fn assume(&mut self, language: &L, group: GroupIndex, equality: Equality<L::Value>) {
         self.add_equation(language, group, equality);
         let one = self.find(group, equality.one);
@@ -742,6 +956,7 @@ impl<L: Language> Store<L> {
     pub(crate) fn made_in(&mut self, language: &L, group: GroupIndex, hole: L::Hole) {
         if self.layer_mut(group).made.insert(hole) {
             self.makers.entry(hole).or_default().push(group);
+            self.changes.push(Change::Made(hole));
             if !language.opened(hole) && !language.decides(hole) {
                 self.work.part_holes += 1;
             }
@@ -784,6 +999,7 @@ impl<L: Language> Store<L> {
         if !holders.contains(&group) {
             holders.push(group);
         }
+        self.changes.push(Change::Fact(fact));
     }
 
     // ------------------------------------------------------------ reads
