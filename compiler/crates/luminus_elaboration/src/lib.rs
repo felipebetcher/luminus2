@@ -75,7 +75,7 @@ pub struct Elaborating<'b> {
     /// its binder (`Reading::Patterned`).
     patterned: Interned<Box<[(u32, luminus_syntax::Node)]>>,
     /// The loops whose bodies are read, and the names each writes
-    /// (`Reading::End`, `forms/joins.rs`).
+    /// (`Reading::End`, `forms/loops.rs`).
     loopings: Interned<holes::Looping>,
     written: Interned<Box<[luminus_syntax::Token]>>,
     /// The names of the variables of the scopes of holes (`forms`).

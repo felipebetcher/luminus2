@@ -44,7 +44,7 @@ use luminus_terms::{Binder, Bound, Class, Default, Term};
 
 use crate::Elaborating;
 use crate::forms::entries::{EntryHole, Leaving, Naming, One, arguments, entry_holes};
-use crate::forms::mentions::Named;
+use crate::forms::names::Named;
 use crate::forms::{At, at, binders, node_kinds, written};
 use crate::holes::{Elaborate, Reading};
 

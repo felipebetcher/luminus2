@@ -49,7 +49,6 @@ use luminus_terms::{Form, Target, Term};
 use crate::Elaborating;
 use crate::forms::At;
 use crate::forms::entries::{applied_to, called};
-use crate::forms::mentions::written_at;
 use crate::holes::{Locals, Reading};
 
 /// The stage of the table of instances: the fourth of the language's ways
@@ -161,7 +160,7 @@ pub(crate) fn mention_written(at: At<'_>, global: Global, world: &Elaborating<'_
     match world.world.imported_block(global.source) {
         Some(block) => written.mention(
             Target::Imported(written.import(block, global.member)),
-            written_at(at),
+            at.place(),
         ),
         None => written.mention_at(Target::Own(global.member), None),
     }

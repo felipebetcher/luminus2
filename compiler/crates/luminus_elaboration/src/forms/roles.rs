@@ -5,8 +5,8 @@
 //! reading of what that head plays (`played_at`), and writes the member
 //! of the library that plays the role there (`language/library.md`,
 //! Roles), applied to its parts by the loop that writes a call's entries
-//! (`role_applied`). A binder of that member the form does not give is
-//! left out, found by unification from the type expected. An operator and
+//! (`entries.rs`, `role_applied`). A binder of that member the form does
+//! not give is left out, found by unification from the type expected. An operator and
 //! a comparison read the head the same way, then the table of instances
 //! (`operators.rs`).
 //!
@@ -42,11 +42,11 @@ use luminus_rules::{
 };
 use luminus_structures::Handle;
 use luminus_syntax::Expression;
-use luminus_terms::{Target, Term};
+use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::forms::entries::{DEFAULT, Named, applied_to, called};
-use crate::forms::mentions::written_at;
+use crate::forms::entries::{DEFAULT, Named, role_applied};
+use crate::forms::names::{constructor_written, missing_role, role_written};
 use crate::forms::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
 
@@ -484,65 +484,6 @@ pub(crate) fn repeated<'w, 'b>(
         _ => role_applied((at, acting), Role::Replicate, given, world).await?,
     };
     written(at, term, acting, world).await
-}
-
-/// The mention, written where the node of `at` stands, of the member that
-/// plays `role` for the file; none where none does.
-pub(crate) fn role_written(at: At<'_>, role: Role, world: &Elaborating<'_>) -> Option<Term> {
-    let (block, member) = world.syntax.names.role_played(world.syntax.program, role)?;
-    let written = world.world.growing();
-    Some(written.mention(
-        Target::Imported(written.import(block, member)),
-        written_at(at),
-    ))
-}
-
-/// The member that plays `role` for the file, applied to `given`, for the
-/// node of `at`.
-#[waits]
-pub(crate) fn role_applied<'w, 'b>(
-    (at, acting): (At<'b>, Acting),
-    role: Role,
-    given: Named,
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    let callee = role_written(at, role, world)
-        .ok_or_else(|| at.fault(world, Wrong::Unwritten(missing_role(role))))?;
-    let called = called(at, callee, world).await?;
-    applied_to((at, acting), (called, given), world).await
-}
-
-/// What a form that reads a role no declaration of the run plays for the
-/// file is counted as.
-pub(crate) fn missing_role(role: Role) -> &'static str {
-    match role {
-        Role::Equal => "a comparison where no Equal is played",
-        Role::Same => "a comparison where no Same is played",
-        Role::Not => "a comparison where no Not is played",
-        _ => "a form whose role is not played",
-    }
-}
-
-/// The mention of the constructor `number` of `former`, a `type` of
-/// another block, written where the node of `at` stands; none for a `type`
-/// of the block in work.
-pub(crate) fn constructor_written(
-    at: At<'_>,
-    former: luminus_checker::Global,
-    number: usize,
-    world: &Elaborating<'_>,
-) -> Option<Term> {
-    let block = world.world.imported_block(former.source)?;
-    let (names, program) = (world.syntax.names, world.syntax.program);
-    let constructor = names
-        .constructors_of(program, block, former.member)
-        .get(number)
-        .filter(|constructor| names.may_write(program, block, constructor))?;
-    let written = world.world.growing();
-    Some(written.mention(
-        Target::Imported(written.import(block, constructor.member)),
-        written_at(at),
-    ))
 }
 
 /// That `term`, at a scope, is `default` where nothing else decides it: an

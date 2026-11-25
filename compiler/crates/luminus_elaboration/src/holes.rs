@@ -213,7 +213,7 @@ pub enum Reading {
     Subject,
     Rest(u32),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
-    /// An end of the body of a loop (`forms/joins.rs`): a call of the loop
+    /// An end of the body of a loop (`forms/loops.rs`): a call of the loop
     /// is the call of its join point, and `name.break(e)` and any other
     /// value the tuple of the current written variables and the value.
     End(Handle<Looping>),
@@ -964,7 +964,7 @@ fn mention<'w, 'b>(
 /// Where a hole is mentioned, against its scope: where it stands, its
 /// mention the variables of its scope in order; under variables after
 /// its scope that it does not see, which a form binds around a part
-/// written before it (`forms/matches.rs`, a join point bound around a
+/// written before it (`forms/patterns.rs`, a join point bound around a
 /// `match` whose scrutinee is written first); or elsewhere.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Placed {

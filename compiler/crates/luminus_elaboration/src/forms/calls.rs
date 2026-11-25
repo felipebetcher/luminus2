@@ -40,21 +40,20 @@
 //! it goes through; a constructor by a lookup among those of its `type`.
 
 use luminus_checker::{
-    Comparison, EntriesWrong, Fielded, Global, Played, Value, Wrong, callee_type, fielded,
-    played_at, type_former, value_at,
+    Comparison, EntriesWrong, Fielded, Played, Value, Wrong, fielded, played_at, value_at,
 };
 use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, require, waits};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
-use luminus_terms::{Declaration, Member, Read as _, Target, Term};
+use luminus_terms::{Target, Term};
 
 use crate::forms::entries::{
-    Called, Callee, Leaving, One, applied, built, called, callee_of_kind, leaving,
+    Leaving, One, applied, called, callee_of_kind, constructor_applied, former_applied, leaving,
 };
-use crate::forms::mentions::Named;
+use crate::forms::names::Named;
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
 use crate::paths::OfFile;
-use crate::{Elaborating, Laying, Syntax};
+use crate::{Elaborating, Syntax};
 use luminus_elaborator::Stands;
 
 pub struct Calls;
@@ -284,10 +283,7 @@ fn path_written<'b>(
         return Err(at.fault(world, Wrong::Malformed));
     };
     let written = world.world.growing();
-    let term = written.mention(
-        Target::Imported(written.import(block, member)),
-        crate::forms::mentions::written_at(at),
-    );
+    let term = written.mention(Target::Imported(written.import(block, member)), at.place());
     Ok(Some((term, taken)))
 }
 
@@ -409,56 +405,6 @@ fn before_step<'w, 'b>(
     Ok((type_term, Before::Type(value)))
 }
 
-/// `term`, written at the scope of `at`, where it is the former of a
-/// `type` not applied: its type at every parameter left out, the call of
-/// it with no entry, which leaves them as `leaving` says
-/// (`language/syntax.md`, Some value of a type). None for any other term.
-#[waits]
-pub(crate) fn former_applied<'w, 'b>(
-    (at, acting): (At<'b>, Acting),
-    (term, leaving): (Term, Leaving),
-    world: &'w Elaborating<'b>,
-) -> Result<Option<Term>, Refusal> {
-    let checker = &world.world;
-    let asked = checker.asked_at(at.scope, term);
-    let value = value_at(asked, term, checker).await?;
-    let former = type_former(asked, value, checker).await?;
-    if !former.is_some_and(|former| is_former(former, world)) {
-        return Ok(None);
-    }
-    let typed = ask(checker.infer(asked)).await?;
-    let Some(callee) = callee_type(asked, checker.type_found(typed), checker).await? else {
-        return Ok(None);
-    };
-    let called = Called {
-        term,
-        type_: Some(callee),
-    };
-    let entries = Array::new();
-    let applied = applied(
-        (at, acting),
-        (called, entries, 0),
-        (Callee::Erased, One::ByPlace, leaving),
-        world,
-    )
-    .await?;
-    Ok(Some(applied))
-}
-
-/// Whether `global` is the former of a `type`.
-pub(crate) fn is_former(global: luminus_checker::Global, world: &Elaborating<'_>) -> bool {
-    match world.world.imported_block(global.source) {
-        None => matches!(
-            world.syntax.frame.members[global.member.index()].kind,
-            Laying::Former { .. }
-        ),
-        Some(block) => matches!(
-            block.declaration(global.member),
-            Some(Declaration::Former { .. })
-        ),
-    }
-}
-
 /// The field `name` of `whole`, a value written at the scope of `at`: its
 /// projection, through each some-type that does not leave it out.
 #[waits]
@@ -560,28 +506,6 @@ fn with_type<'w, 'b>(
     Ok(term)
 }
 
-/// The constructor named `name`, or with no name, of the `type` at the
-/// head of `type_`, applied over its binders: its `type`'s parameters left
-/// out, then its fields, which `entries` fill.
-#[waits]
-pub(crate) fn constructor_applied<'w, 'b>(
-    (at, acting): (At<'b>, Acting),
-    (name, entries): (Option<&'b str>, Array<Node>),
-    type_: Value,
-    world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    let (callee, parameters) = constructor_of(at, (name, type_), world).await?;
-    let called = called(at, callee, world).await?;
-    let callee = built(at, (called, entries), world).await?;
-    applied(
-        (at, acting),
-        (called, entries, parameters),
-        (callee, One::Field, Leaving::Found),
-        world,
-    )
-    .await
-}
-
 #[waits]
 pub(crate) fn constructor<'w, 'b>(
     action: Elaborate,
@@ -609,104 +533,4 @@ pub(crate) fn unnamed_constructor<'w, 'b>(
     let entries = entries_of(at, entries, world)?;
     let term = constructed((at, acting), (None, entries), world).await?;
     written(at, term, acting, world).await
-}
-
-/// The constructor named `name`, or with no name, of the `type` at the
-/// head of `type_`, read with `Final`: its mention, and how many
-/// parameters its `type` has.
-#[waits]
-fn constructor_of<'w, 'b>(
-    at: At<'b>,
-    (name, type_): (Option<&'b str>, Value),
-    world: &'w Elaborating<'b>,
-) -> Result<(Term, u32), Refusal> {
-    let checker = &world.world;
-    let written = checker.growing();
-    let asked = checker.asked_at(at.scope, written.sort_at(None, None));
-    let Some(former) = type_former(asked, type_, checker).await? else {
-        return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
-    };
-    let (mention, parameters, _) = constructor_named(at, (former, name), world)?;
-    Ok((mention, parameters))
-}
-
-/// The constructor named `name` of the `type` `former`, or the one with no
-/// name where `name` is none, written at the node of `at`: its mention,
-/// how many parameters its `type` has, and the constructor.
-pub(crate) fn constructor_in<'b>(
-    at: At<'b>,
-    (former, name): (Global, Option<Token>),
-    world: &Elaborating<'b>,
-) -> Result<(Term, u32, Member), Refusal> {
-    let text = name.map(|name| at.statement.token_text(name));
-    constructor_named(at, (former, text), world)
-}
-
-/// The name of the one constructor of the `type` `former`, none inside
-/// where it has no name; none where it has not exactly one.
-pub(crate) fn only_constructor<'b>(
-    former: Global,
-    world: &Elaborating<'b>,
-) -> Option<Option<&'b str>> {
-    match world.world.imported_block(former.source) {
-        None => world.syntax.frame.only_constructor(former.member),
-        Some(block) => {
-            let Syntax { names, program, .. } = world.syntax;
-            match names.constructors_of(program, block, former.member) {
-                [only] => Some(only.name.as_deref()),
-                _ => None,
-            }
-        }
-    }
-}
-
-/// The constructor named `text`, or with no name where it is none, of the
-/// `type` `former`, as `constructor_in`.
-fn constructor_named<'b>(
-    at: At<'b>,
-    (former, text): (Global, Option<&str>),
-    world: &Elaborating<'b>,
-) -> Result<(Term, u32, Member), Refusal> {
-    let checker = &world.world;
-    let written = checker.growing();
-    match checker.imported_block(former.source) {
-        None => {
-            let frame = world.syntax.frame;
-            let Laying::Former { parameters, .. } = frame.members[former.member.index()].kind
-            else {
-                return Err(at.fault(world, Wrong::Malformed));
-            };
-            let member = frame.constructor(former.member, text).ok_or_else(|| {
-                at.fault(world, Wrong::Unwritten("a constructor its type has not"))
-            })?;
-            Ok((
-                written.mention_at(Target::Own(member), None),
-                parameters,
-                member,
-            ))
-        }
-        Some(block) => {
-            let Some(Declaration::Former { parameters, .. }) = block.declaration(former.member)
-            else {
-                return Err(at.fault(world, Wrong::Malformed));
-            };
-            let Syntax { names, program, .. } = world.syntax;
-            let constructor = names
-                .constructors_of(program, block, former.member)
-                .iter()
-                .find(|constructor| constructor.name.as_deref() == text)
-                .ok_or_else(|| {
-                    at.fault(world, Wrong::Unwritten("a constructor its type has not"))
-                })?;
-            if !names.may_write(program, block, constructor) {
-                return Err(at.fault(world, Wrong::NotExported));
-            }
-            let target = Target::Imported(written.import(block, constructor.member));
-            Ok((
-                written.mention(target, crate::forms::mentions::written_at(at)),
-                parameters,
-                constructor.member,
-            ))
-        }
-    }
 }

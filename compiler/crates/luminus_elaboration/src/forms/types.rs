@@ -16,7 +16,7 @@
 //! Time: O(the binders written), a hole for each.
 
 use luminus_checker::Wrong;
-use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, waits};
+use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, post, waits};
 
 use luminus_terms::{Kind, Kinded, Member, Target, Term};
 
@@ -54,14 +54,14 @@ pub(crate) fn type_signature<'w, 'b>(
     let at = at(action, world).await?;
     let defined = around(at, world)?;
     let nodes = Array::of(defined.binders(), world);
-    let sort = written.sort(defined.class, crate::forms::mentions::written_at(at));
+    let sort = written.sort(defined.class, at.place());
     if nodes.is_empty() {
         return crate::forms::written(at, sort, acting, world).await;
     }
     let (binders, _, _) = binders((at, acting), nodes, (at.scope, at.locals), world).await?;
     let kind = function_type_kind_hole((at, acting), world).await?;
     let term = written.function_type(Kinded::Waits(kind.hole()), binders.read(world), sort);
-    crate::forms::functions::kind_found((at.scope, term, kind), world).await?;
+    post(world.kind_found(at.scope, term, kind)).await;
     crate::forms::written(at, term, acting, world).await
 }
 

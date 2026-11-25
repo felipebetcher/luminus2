@@ -9,6 +9,20 @@
 //!
 //! A fault of a form is placed at its node (`At::fault`).
 //!
+//! **A form talks to another by asking.** It asks for another form's node
+//! by making a hole for it (`part`), and posts another's action through
+//! the method of the world that makes it. From another form it names its
+//! types and its actions; never one of its functions, which would run that
+//! form's rule inside its own, unseen by the engine. What reads the
+//! syntax, the scope and the names alone is the crate's (`holes.rs`,
+//! `paths.rs`, `marks.rs`). The modules made to be shared are named
+//! freely: this one (what a form reads of its hole and writes into it),
+//! `entries.rs` (the one loop that places a call's entries on the binders
+//! of its callee), `names.rs` (what a name written at a node stands for,
+//! and the mention there of a member), `joins.rs` (the join point) and
+//! `patterns.rs` (the decision tree). The structure test of the CLI holds
+//! this (`a_form_asks_another_and_runs_none_of_its_functions`).
+//!
 //! A form no function reads yet is refused with its name
 //! (`Wrong::Unwritten`): the measure counts its definition apart.
 //!
@@ -34,9 +48,12 @@ pub(crate) mod calls;
 pub(crate) mod entries;
 pub(crate) mod functions;
 pub(crate) mod joins;
+pub(crate) mod loops;
 pub(crate) mod matches;
 pub(crate) mod mentions;
+pub(crate) mod names;
 pub(crate) mod operators;
+pub(crate) mod patterns;
 pub(crate) mod roles;
 pub(crate) mod tuples;
 pub(crate) mod types;
@@ -106,10 +123,10 @@ impl NodeForm {
             (K::Block, Read::Value) => TypeId::of::<functions::BlockForm>(),
             (K::Block, Read::Rest) => TypeId::of::<functions::BlockRestForm>(),
             (K::Block, Read::End) => TypeId::of::<functions::BlockEndForm>(),
-            (K::Block, Read::NoValue) => TypeId::of::<entries::NoValueForm>(),
+            (K::Block, Read::NoValue) => TypeId::of::<functions::NoValueForm>(),
             (K::Match, Read::End) => TypeId::of::<matches::MatchEndForm>(),
-            (K::Loop, Read::Value) => TypeId::of::<joins::LoopForm>(),
-            (_, Read::End) => TypeId::of::<joins::EndForm>(),
+            (K::Loop, Read::Value) => TypeId::of::<loops::LoopForm>(),
+            (_, Read::End) => TypeId::of::<loops::EndForm>(),
             (K::Lambda, Read::Value) => TypeId::of::<functions::LambdaForm>(),
             (K::Lambda, Read::Patterned) => TypeId::of::<functions::LambdaBodyForm>(),
             (K::Name, Read::Value) => TypeId::of::<mentions::NameForm>(),
@@ -173,8 +190,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<roles::Roles, _>(roles::listed)
         .feature::<operators::Operators, _>(operators::listed)
         .feature::<tuples::Tuples, _>(tuples::listed)
-        .feature::<entries::Entries, _>(entries::listed)
-        .feature::<joins::Joins, _>(joins::listed)
+        .feature::<loops::Loops, _>(loops::listed)
 }
 
 /// A form no function reads yet: refused with its name.
@@ -399,6 +415,21 @@ impl<'b> Elaborating<'b> {
     /// The names of no variable.
     pub(crate) fn no_locals(&self) -> Locals {
         Locals(self.locals.intern(Box::default()))
+    }
+}
+
+/// The sort of `class` written by the node of `at`: at a site of its own,
+/// or at the lowest level where it is written `lowest`.
+pub(crate) fn sort_written(
+    at: At<'_>,
+    class: Option<luminus_terms::Class>,
+    lowest: bool,
+    world: &Elaborating<'_>,
+) -> luminus_terms::Term {
+    let written = world.world.growing();
+    match lowest {
+        true => written.sort_at(class, None),
+        false => written.sort(class, at.place()),
     }
 }
 

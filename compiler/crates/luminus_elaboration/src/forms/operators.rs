@@ -58,8 +58,9 @@ use luminus_terms::Term;
 use crate::holes::{decided_solution, entry};
 
 use crate::Elaborating;
+use crate::forms::entries::role_applied;
 use crate::forms::entries::{Named, applied_to, called};
-use crate::forms::roles::{constructor_written, missing_role, role_applied, role_written};
+use crate::forms::names::{constructor_written, missing_role, role_written};
 use crate::forms::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole, place_of};
 use crate::table::{held_written, holds, instance_at};

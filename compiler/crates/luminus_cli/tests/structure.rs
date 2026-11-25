@@ -29,8 +29,10 @@
 //!   refuses, or why it changes no answer. A constant that would stand
 //!   for a bound fails here until it is said which.
 //! - A feature of the checker talks to another by its questions
-//!   (`luminus_checker`, `features/mod.rs`): it names no function of
-//!   another, but of the modules made to be shared.
+//!   (`luminus_checker`, `features/mod.rs`), and a form of the elaborator
+//!   to another by asking (`luminus_elaboration`, `forms/mod.rs`): each
+//!   names no function of another, but of the modules made to be shared
+//!   (`Apart`).
 //! - What rules share reaches no answer in the order of their steps
 //!   (`luminus_structures`, `shareable.rs`). `ARENAS_TAKEN_APART` lists
 //!   each place that takes an arena apart, whose values are in the order
@@ -2074,62 +2076,149 @@ fn the_driver_names_every_part_of_a_form() {
     );
 }
 
-/// The modules of the checker's features (`luminus_checker/src/features/`)
-/// that every feature may name, each with why: a module made to be
-/// shared.
-const SHARED_FEATURES: &[(&str, &str)] = &[
-    (
-        "mod",
-        "what a rule reads of its question, and the head of a value read where every \
-         answer it reads was asked",
-    ),
-    (
-        "answers",
-        "what an answer carries and the joint of the analyses: a rule places each part \
-         where it stands and tells its events there",
-    ),
-    (
-        "conversion",
-        "how a rule compares two values: what the comparison needs is told to the block",
-    ),
-    (
-        "taking_apart",
-        "taking a value apart into the branches of its constructors, and a record into \
-         its fields, which a `match`, a statement of a sequence, a projection and the \
-         count of uses all do",
-    ),
-];
+/// Modules of rules kept apart from one another: each talks to another
+/// only by asking its questions. From another it names its types, the
+/// questions and the words they are written in, and the methods that make
+/// one of its questions; never one of its functions, which would run its
+/// rule inside the asker, unshared and unseen by the engine. The shared
+/// modules are named freely, and the functions of an analysis by the
+/// joints alone.
+struct Apart {
+    /// The folder of the modules, from the crates: `luminus_checker/src/features/`.
+    root: &'static str,
+    /// The path the crate names the folder by, after `crate::`.
+    path: &'static str,
+    /// The modules every other may name, each with why: a module made to
+    /// be shared.
+    shared: &'static [(&'static str, &'static str)],
+    /// The analyses: each takes its share of every part and event. Its
+    /// share is a word of the answer, so its types are read by any module;
+    /// its functions run in the joints alone.
+    analyses: &'static [&'static str],
+    /// The joints of the analyses.
+    joints: &'static [&'static str],
+    /// Each name a module takes of another past what it may, written
+    /// `module names other::name`, with what it is.
+    crossings: &'static [(&'static str, &'static str)],
+}
 
-/// The analyses of the checker (`features/answers.rs`): each takes its
-/// share of every part and event. Its share is a word of the answer, so
-/// its types are read by any feature; its functions run in the joints
-/// alone.
-const ANALYSES: &[&str] = &["actions", "constants", "termination", "uses"];
+/// The checker's features (`luminus_checker`, `features/mod.rs`).
+const FEATURES: Apart = Apart {
+    root: "luminus_checker/src/features/",
+    path: "features",
+    shared: &[
+        (
+            "mod",
+            "what a rule reads of its question, and the head of a value read where every \
+             answer it reads was asked",
+        ),
+        (
+            "answers",
+            "what an answer carries and the joint of the analyses: a rule places each part \
+             where it stands and tells its events there",
+        ),
+        (
+            "conversion",
+            "how a rule compares two values: what the comparison needs is told to the block",
+        ),
+        (
+            "taking_apart",
+            "taking a value apart into the branches of its constructors, and a record into \
+             its fields, which a `match`, a statement of a sequence, a projection and the \
+             count of uses all do",
+        ),
+    ],
+    // `features/answers.rs` hands each analysis its share of every part,
+    // and `block.rs` checks each member against what the analyses carried
+    // up from its body.
+    analyses: &["actions", "constants", "termination", "uses"],
+    joints: &["answers", "block"],
+    crossings: &[
+        (
+            "functions names typing::check_by_type",
+            "the check by type, the last step of the rule of `Check` of an application",
+        ),
+        (
+            "matches names typing::check_by_type",
+            "the check by type, the last step of the rule of `Check` of a `match`",
+        ),
+        (
+            "functions names typing::kind_of",
+            "the kind a function type's value stands for, a read of a value",
+        ),
+        (
+            "uses names typing::kind_of",
+            "the kind a function type's value stands for, a read of a value",
+        ),
+        (
+            "block names copies::own_copy",
+            "the copy of a member of the block in work, which the block asks",
+        ),
+        (
+            "uses names properties::needs_tag",
+            "whether two constructors of a `type` may meet, read by the walk of its class",
+        ),
+    ],
+};
 
-/// The joints of the analyses: `answers.rs`, which hands each analysis
-/// its share of every part, and `block.rs`, which checks each member
-/// against what the analyses carried up from its body.
-const JOINTS: &[&str] = &["answers", "block"];
+/// The elaborator's forms (`luminus_elaboration`, `forms/mod.rs`).
+const FORMS: Apart = Apart {
+    root: "luminus_elaboration/src/forms/",
+    path: "forms",
+    shared: &[
+        (
+            "mod",
+            "what a form reads of its hole and writes into it: where its node stands, the \
+             type expected, a hole for each part, the binders of a telescope",
+        ),
+        (
+            "entries",
+            "the one loop that places the entries of a call on the binders of its callee, \
+             which a call, a constructor, a tuple, an operator, a role's member and a block \
+             with no value all write",
+        ),
+        (
+            "names",
+            "what a name written at a node stands for, and the mention there of the member a \
+             name, a role or a constructor's place finds, which every form that names a member \
+             reads",
+        ),
+        (
+            "joins",
+            "the join point, which a function inside a body that calls itself, a body two \
+             rows of a `match` take and a `loop` are each written over",
+        ),
+        (
+            "patterns",
+            "the decision tree, which a `match`, a binding by a pattern and a lambda's \
+             parameter that is a pattern are each written by",
+        ),
+    ],
+    analyses: &[],
+    joints: &[],
+    crossings: &[],
+};
 
-/// A feature of the checker talks to another by asking its questions
-/// (`luminus_checker`, `features/`): from another feature it names its
-/// types, the questions and the words they are written in, and the
-/// methods of the world that make one of its questions; never one of its
-/// functions, which would run its rule inside the asker, unshared and
-/// unseen by the engine. The shared modules are named freely, and the
-/// functions of an analysis by the joints alone.
 #[test]
 fn a_feature_asks_another_and_runs_none_of_its_functions() {
-    let found = features_reached(&checker_features());
+    let found = reached_apart(&FEATURES);
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// What a module of the features defines.
+#[test]
+fn a_form_asks_another_and_runs_none_of_its_functions() {
+    let found = reached_apart(&FORMS);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// What a module kept apart defines.
 #[derive(Default)]
-struct FeatureModule {
+struct ApartModule {
     /// The modules inside it, by name.
     modules: BTreeSet<String>,
     types: BTreeSet<String>,
+    /// Its questions and its actions: what the engine runs as a run of
+    /// its own.
     questions: BTreeSet<String>,
     functions: BTreeSet<String>,
     /// The methods it writes on a type of another module (`World`,
@@ -2137,22 +2226,18 @@ struct FeatureModule {
     foreign_methods: BTreeMap<String, String>,
 }
 
-/// The files of the features, each by its name, its module and its text
-/// stripped, and what each module defines.
-type Features = (
-    Vec<(String, String, String)>,
-    BTreeMap<String, FeatureModule>,
-);
+/// The files of the modules kept apart, each by its name, its module and
+/// its text stripped, and what each module defines.
+type ApartModules = (Vec<(String, String, String)>, BTreeMap<String, ApartModule>);
 
-/// The files of the features, each with its module, and what each module
+/// The files under `root`, each with its module, and what each module
 /// defines.
-fn checker_features() -> Features {
-    const ROOT: &str = "luminus_checker/src/features/";
+fn apart_modules(root: &str) -> ApartModules {
     let mut files = Vec::new();
-    let mut modules: BTreeMap<String, FeatureModule> = BTreeMap::new();
+    let mut modules: BTreeMap<String, ApartModule> = BTreeMap::new();
     for source in sources() {
         let name = name_of(&source);
-        let Some(inside) = name.strip_prefix(ROOT) else {
+        let Some(inside) = name.strip_prefix(root) else {
             continue;
         };
         let path: Vec<&str> = inside.trim_end_matches(".rs").split('/').collect();
@@ -2184,7 +2269,9 @@ fn checker_features() -> Features {
         for keyword in ["struct ", "enum ", "type ", "trait "] {
             defined.types.extend(words(keyword));
         }
-        defined.questions.extend(words("impl Question for "));
+        for keyword in ["impl Question for ", "impl Action for "] {
+            defined.questions.extend(words(keyword));
+        }
         let headers: Vec<(usize, usize, String)> = impls(&text)
             .into_iter()
             .map(|(open, close)| {
@@ -2300,28 +2387,33 @@ fn expand_use(prefix: &mut Vec<String>, tree: &str, paths: &mut Vec<Vec<String>>
     }
 }
 
-/// Each name a file of one feature takes of another past what it may:
-/// written `file names module::name`.
-fn features_reached((files, modules): &Features) -> Vec<String> {
+/// Each name a file of one module kept apart takes of another past what
+/// it may: written `file names module::name`. A name is taken by a `use`,
+/// through a module so taken, by a path written in place from `crate::`
+/// or `super::`, or by a call of a method another module writes on a
+/// shared type.
+fn reached_apart(apart: &Apart) -> Vec<String> {
+    let (files, modules) = apart_modules(apart.root);
     let mut found = BTreeSet::new();
-    for listed in ANALYSES.iter().chain(JOINTS) {
+    let listed = apart
+        .analyses
+        .iter()
+        .chain(apart.joints)
+        .chain(apart.shared.iter().map(|(listed, _)| listed));
+    for listed in listed {
         if !modules.contains_key(*listed) {
             found.insert(format!(
-                "{listed} is listed and is no module of the features"
+                "{listed} is listed and is no module of {}",
+                apart.root
             ));
         }
     }
-    for (listed, _) in SHARED_FEATURES {
-        if !modules.contains_key(*listed) {
-            found.insert(format!(
-                "{listed} is listed and is no module of the features"
-            ));
-        }
-    }
+    let source = &apart.root[..apart.root.find("/src/").expect("a root is under src") + 5];
+    let mut crossed = BTreeSet::new();
     // A method another module writes on a shared type is read by its
-    // name, where no other file of the checker defines one so named.
+    // name, where no other file of the crate defines one so named.
     let mut defined_by: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (module, defined) in modules {
+    for (module, defined) in &modules {
         for name in defined
             .functions
             .iter()
@@ -2333,12 +2425,10 @@ fn features_reached((files, modules): &Features) -> Vec<String> {
                 .insert(module.clone());
         }
     }
-    for source in sources() {
-        let name = name_of(&source);
-        if name.starts_with("luminus_checker/src/")
-            && !name.starts_with("luminus_checker/src/features/")
-        {
-            let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+    for file in sources() {
+        let name = name_of(&file);
+        if name.starts_with(source) && !name.starts_with(apart.root) {
+            let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
             for (function, _, _) in functions(&text) {
                 let function = function.split_once(' ').expect("a kind and a name").1;
                 defined_by
@@ -2348,10 +2438,42 @@ fn features_reached((files, modules): &Features) -> Vec<String> {
             }
         }
     }
-    for (file, module, text) in files {
+    for (file, module, text) in &files {
+        // How many `super` reach the root from the file: one for each
+        // module it is inside, below the root.
+        let depth = {
+            let inside = file[apart.root.len()..].trim_end_matches(".rs");
+            let parts: Vec<&str> = inside.split('/').collect();
+            parts.len() - usize::from(parts.last() == Some(&"mod"))
+        };
+        // A path from the crate or from `super`, as the rest of it below
+        // the root; none where it does not reach the root, or reaches it
+        // and stays in the file's own module.
+        let below_root = |path: &[String]| -> Option<Vec<String>> {
+            match path.first().map(String::as_str) {
+                Some("crate") if path.get(1).is_some_and(|part| part == apart.path) => {
+                    Some(path[2..].to_vec())
+                }
+                Some("super") => {
+                    let supers = path.iter().take_while(|part| *part == "super").count();
+                    (supers == depth).then(|| path[supers..].to_vec())
+                }
+                _ => None,
+            }
+        };
+        // The module a path below the root names, and the path within it.
+        let target_of = |rest: &[String]| -> Option<(String, Vec<String>)> {
+            let first = rest.first()?;
+            Some(if modules.contains_key(first) {
+                (first.clone(), rest[1..].to_vec())
+            } else {
+                (String::from("mod"), rest.to_vec())
+            })
+        };
         let mut reached: Vec<(String, String)> = Vec::new();
-        // The modules of features the file names by a short name.
+        // The modules kept apart the file names by a short name.
         let mut aliases: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+        let mut uses: Vec<(usize, usize)> = Vec::new();
         let mut from = 0;
         while let Some(at) = text[from..].find("use ") {
             let start = from + at;
@@ -2360,49 +2482,76 @@ fn features_reached((files, modules): &Features) -> Vec<String> {
                 continue;
             }
             let end = start + text[start..].find(';').expect("a use ends");
+            uses.push((start, end));
             for path in use_paths(&text[start + 4..end]) {
-                let rest: Vec<String> = match path.first().map(String::as_str) {
-                    Some("crate") if path.get(1).is_some_and(|part| part == "features") => {
-                        path[2..].to_vec()
-                    }
-                    Some("super")
-                        if !file.contains("/features/properties/")
-                            || path.get(1).is_some_and(|part| part == "super") =>
-                    {
-                        path.iter()
-                            .skip_while(|part| *part == "super")
-                            .cloned()
-                            .collect()
-                    }
-                    _ => continue,
-                };
-                let Some(first) = rest.first() else {
+                let Some((target, inner)) = below_root(&path).as_deref().and_then(target_of) else {
                     continue;
-                };
-                let (target, inner) = if modules.contains_key(first) {
-                    (first.clone(), rest[1..].to_vec())
-                } else {
-                    (String::from("mod"), rest.clone())
                 };
                 let last = inner.last().cloned();
                 match last.as_deref() {
                     None | Some("self") => {
-                        let alias = if target == "mod" {
+                        if target == "mod" {
                             continue;
-                        } else {
-                            target.clone()
-                        };
+                        }
                         let within = inner
                             .iter()
                             .filter(|part| *part != "self")
                             .cloned()
                             .collect();
-                        aliases.insert(alias, (target, within));
+                        aliases.insert(target.clone(), (target, within));
                     }
                     Some(item) if modules[&target].modules.contains(item) => {
                         aliases.insert(item.to_owned(), (target, inner.clone()));
                     }
                     Some(item) => reached.push((target, item.to_owned())),
+                }
+            }
+        }
+        // The item of a path written in place is the first part past the
+        // module that is no module inside it.
+        let item_of = |target: &str, inner: &[String]| -> Option<String> {
+            inner
+                .iter()
+                .find(|part| !modules[target].modules.contains(*part))
+                .cloned()
+        };
+        for start in ["crate::", "super::"] {
+            let mut from = 0;
+            while let Some(at) = text[from..].find(start) {
+                let begin = from + at;
+                from = begin + start.len();
+                let bytes = text.as_bytes();
+                if begin > 0 && (is_word(bytes[begin - 1]) || bytes[begin - 1] == b':') {
+                    continue;
+                }
+                if uses
+                    .iter()
+                    .any(|(left, right)| *left < begin && begin < *right)
+                {
+                    continue;
+                }
+                let mut path = Vec::new();
+                let mut after = begin;
+                loop {
+                    let part: String = text[after..]
+                        .chars()
+                        .take_while(|character| character.is_alphanumeric() || *character == '_')
+                        .collect();
+                    if part.is_empty() {
+                        break;
+                    }
+                    after += part.len();
+                    path.push(part);
+                    if !text[after..].starts_with("::") {
+                        break;
+                    }
+                    after += 2;
+                }
+                let Some((target, inner)) = below_root(&path).as_deref().and_then(target_of) else {
+                    continue;
+                };
+                if let Some(item) = item_of(&target, &inner) {
+                    reached.push((target, item));
                 }
             }
         }
@@ -2462,12 +2611,13 @@ fn features_reached((files, modules): &Features) -> Vec<String> {
             }
         }
         for (target, item) in reached {
-            if target == *module || SHARED_FEATURES.iter().any(|(shared, _)| *shared == target) {
+            if target == *module || apart.shared.iter().any(|(shared, _)| *shared == target) {
                 continue;
             }
             let defined = &modules[&target];
-            let analysis = ANALYSES.contains(&target.as_str());
-            if defined.types.contains(&item) || analysis && JOINTS.contains(&module.as_str()) {
+            let analysis = apart.analyses.contains(&target.as_str());
+            if defined.types.contains(&item) || analysis && apart.joints.contains(&module.as_str())
+            {
                 continue;
             }
             let wrong = if let Some(returns) = defined.foreign_methods.get(&item) {
@@ -2487,7 +2637,21 @@ fn features_reached((files, modules): &Features) -> Vec<String> {
             } else {
                 continue;
             };
+            let crossing = format!("{module} names {target}::{item}");
+            if apart
+                .crossings
+                .iter()
+                .any(|(listed, _)| *listed == crossing)
+            {
+                crossed.insert(crossing);
+                continue;
+            }
             found.insert(format!("{file} names {target}::{item}, {wrong}"));
+        }
+    }
+    for (listed, _) in apart.crossings {
+        if !crossed.contains(*listed) {
+            found.insert(format!("{listed} is listed and is no crossing"));
         }
     }
     found.into_iter().collect()

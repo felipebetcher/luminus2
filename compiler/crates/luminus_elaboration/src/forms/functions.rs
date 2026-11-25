@@ -23,7 +23,7 @@
 //!   statements from a binding by a pattern on are a part of the block
 //!   (`Reading::Rest`), written once the statements before it are
 //!   checked, since what the pattern takes apart may wait on them: the
-//!   binding is statements that take a value apart (`matches.rs`,
+//!   binding is statements that take a value apart (`patterns.rs`,
 //!   `bound`), then the rest of the block.
 //!
 //! - **A lambda** is read against the type expected: its head, read with
@@ -35,35 +35,50 @@
 //!   expected decides; a binder no parameter names has no name. Its
 //!   body is a hole under all of them. A parameter that is a pattern is a
 //!   binder with no name, taken apart at the head of the body by the
-//!   decision tree (`matches.rs`, `parameter_taken`): the body is then a
+//!   decision tree (`patterns.rs`, `parameter_taken`): the body is then a
 //!   part of its own (`Reading::Patterned`, `lambda_body`), written once
 //!   the lambda is checked and its binders' types told.
 //!
-//! - **A function inside a body** is a function of its signature, and one
-//!   that calls itself is a function over a join point of its body
-//!   (`joins.rs`).
+//! - **A block with no value** is the value of the type expected with
+//!   every entry left out (`language/syntax.md`, Blocks), read off a hole
+//!   of its own (`Reading::NoValue`) once the head of that type is known:
+//!   the tuple of a tuple type, the one constructor of a `type` that has
+//!   one, `.()` of `Unit`. Where nothing tells the type, it is `Unit`, the
+//!   default in the last stage. At a type with no such value the value is
+//!   left out (`Left::NoValue`), which only a contradiction of the
+//!   hypotheses in scope decides.
 //!
-//! A function that writes no result, which gives `Unit`, and a block with
-//! no value are counted apart.
+//! - **A function inside a body** (`language/syntax.md`, Functions) is a
+//!   function of a declared type, checked and never inferred: its type is
+//!   its signature, which its hole's type is required to be, as a tuple's
+//!   own type is (`tuples.rs`). One that calls itself is a function over a
+//!   join point of its body (`joins.rs`).
 //!
 //! Time: O(the binders, or the statements), a hole for each part.
 
 use luminus_checker::{
-    FoundKind, KindAt, KindRead, KindSiteDescribed, KindSiteMade, Scope, SolutionNode, Wrong,
-    kind_read, value_at,
+    Comparison, FoundKind, KindAt, KindRead, KindSiteDescribed, KindSiteMade, Scope, SolutionNode,
+    TupleExpected, Wrong, kind_read, tuple_expected, type_former, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Within, ask, decide,
-    hole, indices, post, waits,
+    hole, indices, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, at, binders, joins, kind_hole, matches, node_kinds, part, written};
+use crate::forms::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
+use crate::forms::joins::{Inner, Written, calls_itself, joined};
+use crate::forms::names::{only_constructor, unit_written};
+use crate::forms::{
+    At, BinderHoles, at, binders, binders_holed, function_type_kind_hole, kind_hole, left_out,
+    node_kinds, part, patterns, written,
+};
 use crate::holes::{
-    Elaborate, KindOf, Local, Locals, Reading, Stands, TypeOfHole, made, made_decided, made_giving,
+    Elaborate, KindOf, Left, Local, Locals, Reading, Stands, TypeOfHole, made, made_decided,
+    made_giving,
 };
 use crate::marks::{Marking, marking};
 
@@ -78,6 +93,7 @@ node_kinds!(
     BlockForm,
     BlockRestForm,
     BlockEndForm,
+    NoValueForm,
     LambdaForm,
     LambdaBodyForm
 );
@@ -93,6 +109,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<BlockForm, _, _, _>(block)
         .perform_for::<BlockRestForm, _, _, _>(block)
         .perform_for::<BlockEndForm, _, _, _>(block)
+        .perform_for::<NoValueForm, _, _, _>(no_value)
         .perform_for::<LambdaForm, _, _, _>(lambda)
         .perform_for::<LambdaBodyForm, _, _, _>(lambda_body)
         .perform(find_kind)
@@ -109,15 +126,12 @@ impl Action for FindKind {
     type Owner = Functions;
 }
 
-/// That the kind hole `hole` of the function type `term`, written at
-/// `scope`, is found by the language's rule.
-#[waits]
-pub(crate) fn kind_found<'w, 'b>(
-    (scope, term, hole): (Scope, Term, DecidedHole),
-    world: &'w Elaborating<'b>,
-) -> Result<(), Refusal> {
-    post(FindKind(world.kinds.intern((scope, term, hole)))).await;
-    Ok(())
+impl Elaborating<'_> {
+    /// That the kind hole `hole` of the function type `term`, written at
+    /// `scope`, is found by the language's rule.
+    pub(crate) fn kind_found(&self, scope: Scope, term: Term, hole: DecidedHole) -> FindKind {
+        FindKind(self.kinds.intern((scope, term, hole)))
+    }
 }
 
 /// The kind the language gives a function type that writes no mark:
@@ -294,7 +308,7 @@ pub(crate) fn lambda<'w, 'b>(
 /// A lambda's body after its parameters that are patterns: each a binding
 /// by the pattern at the head of the body (`language/syntax.md`, Lambdas),
 /// of the type of the body there, taken apart by the decision tree
-/// (`matches.rs`, `parameter_taken`), then the body.
+/// (`patterns.rs`, `parameter_taken`), then the body.
 #[waits]
 pub(crate) fn lambda_body<'w, 'b>(
     action: Elaborate,
@@ -325,7 +339,8 @@ pub(crate) fn lambda_body<'w, 'b>(
     let (mut scope, mut locals) = (at.scope, at.locals);
     for index in indices(0..patterns.len()) {
         let parameter = patterns.read(world)[index];
-        let taken = matches::parameter_taken((at, acting), parameter, (scope, rest), world).await?;
+        let taken =
+            patterns::parameter_taken((at, acting), parameter, (scope, rest), world).await?;
         scope = taken.scope;
         locals = world.locals_with(locals, taken.names.read(world));
         statements = statements.extended(taken.statements.read(world).iter().copied(), world);
@@ -432,7 +447,7 @@ pub(crate) fn marked_value<'w, 'b>(
             written(at, term, acting, world).await
         }
         Marking::Sort { class, lowest, .. } => {
-            let term = crate::forms::mentions::sort_written(at, class, lowest, world);
+            let term = crate::forms::sort_written(at, class, lowest, world);
             written(at, term, acting, world).await
         }
         // A mark on a `_` states the class of a hole, which the checker's
@@ -590,7 +605,7 @@ fn value<'w, 'b>(
         return signature((at, acting), (function, marked), world).await;
     };
     if !whole {
-        let inner = joins::Inner {
+        let function = Inner {
             function,
             label,
             binders: nodes,
@@ -598,7 +613,7 @@ fn value<'w, 'b>(
             body,
             marked,
         };
-        return joins::inner((at, acting), inner, world).await;
+        return inner((at, acting), function, world).await;
     }
     let (binders, scope, locals) =
         binders((at, acting), nodes, (at.scope, at.locals), world).await?;
@@ -614,12 +629,120 @@ fn value<'w, 'b>(
     Ok(written.function(kind, binders.read(world), body))
 }
 
+/// The term a function inside a body writes: the function, whose hole's
+/// type is required to be its signature; where its body calls it, the
+/// function over a join point of its body.
+#[waits]
+pub(crate) fn inner<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    inner: Inner,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let first = world.locals(at.locals).len() as u32;
+    let (binders, holes, scope, locals) =
+        binders_holed((at, acting), inner.binders, (at.scope, at.locals), world).await?;
+    let (result_hole, result) = match inner.result {
+        Some(result) => {
+            part(
+                (at, acting),
+                (result, Reading::Result(first)),
+                (scope, locals, TypeOfHole::None),
+                world,
+            )
+            .await?
+        }
+        // A function with no `->` gives `Unit`: a hole of its own told it,
+        // which a join point mentions again as any result.
+        None => {
+            let unit = unit_written(at, world)?;
+            let of = crate::holes::Stands::Node {
+                statement: at.index,
+                node: inner.function,
+                reading: Reading::Value,
+                locals,
+            };
+            let place = crate::holes::place_of(at.index, inner.function);
+            let hole = crate::holes::told(acting, (of, place), (scope, unit), world).await?;
+            (hole, At { locals, ..at }.mention(world, hole)?)
+        }
+    };
+    // Where a function type is expected, a function that writes no kind
+    // has the kind of that type; where none is, the language's rule finds
+    // it from its signature (`language/theory.md`, Three kinds of
+    // function). Its signature is of its kind.
+    let alone = matches!(at.reading, Reading::Inferred | Reading::Subject);
+    // A function with no value, where nothing is expected of it, runs.
+    let (kind, found) = match (inner.marked, inner.result, alone) {
+        (Some(kind), _, _) => (Kinded::Is(kind), None),
+        (None, None, true) => (Kinded::Is(Kind::Runs), None),
+        (None, _, true) => {
+            let hole = function_type_kind_hole((at, acting), world).await?;
+            (Kinded::Waits(hole.hole()), Some(hole))
+        }
+        (None, _, false) => (
+            Kinded::Waits(kind_hole((at, acting), KindOf::Function, world).await?),
+            None,
+        ),
+    };
+    let written = checker.growing();
+    let signature = written.function_type(kind, binders.read(world), result);
+    if let Some(hole) = found {
+        post(world.kind_found(at.scope, signature, hole)).await;
+    }
+    // Checked and never inferred: its type is its signature.
+    let Some(type_hole) = at.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let type_ = at.mention(world, type_hole)?;
+    let asked = checker.asked_at(at.scope, type_);
+    let hole_type = value_at(asked, type_, checker).await?;
+    let declared = value_at(checker.asked_at(at.scope, signature), signature, checker).await?;
+    let same = (asked.context(), hole_type, declared, Comparison::Same);
+    require(checker.converts(asked, same), ()).await;
+    let body = match calls_itself(at.statement, inner) {
+        false => {
+            let (_, body) = part(
+                (at, acting),
+                (inner.body, Reading::Value),
+                (scope, locals, TypeOfHole::Made),
+                world,
+            )
+            .await?;
+            body
+        }
+        true => {
+            // The holes of its signature are mentioned again under a
+            // renaming.
+            let mut renamable = Array::new();
+            for index in indices(0..holes.len()) {
+                let holes = holes.read(world)[index];
+                let type_ = crate::holes::renamable(acting, holes.type_, world).await?;
+                let default = match holes.default {
+                    Some(default) => Some(crate::holes::renamable(acting, default, world).await?),
+                    None => None,
+                };
+                renamable = renamable.with(BinderHoles { type_, default }, world);
+            }
+            let result = crate::holes::renamable(acting, result_hole, world).await?;
+            let written_inner = Written {
+                holes: renamable,
+                binders,
+                result,
+                kind,
+            };
+            joined((at, acting), inner, written_inner, (scope, locals), world).await?
+        }
+    };
+    Ok(written.function(kind, binders.read(world), body))
+}
+
 /// A binding of a sequence as written: its type, mark, whether it is a
 /// key, and its value.
 pub(crate) type Binding = (Term, Option<Class>, bool, Term);
 
 /// A statement of a block as written: a binding, or a statement that takes
-/// a value apart, which a binding by a pattern writes (`matches.rs`,
+/// a value apart, which a binding by a pattern writes (`patterns.rs`,
 /// `bound`).
 #[derive(Clone, Copy)]
 pub(crate) enum Sequenced {
@@ -653,6 +776,54 @@ pub(crate) fn block<'w, 'b>(
     written(at, term, acting, world).await
 }
 
+/// The value of a block with no value: the value of the type expected of
+/// it with every entry left out.
+#[waits]
+pub(crate) fn no_value<'w, 'b>(
+    action: Elaborate,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let at = at(action, world).await?;
+    let Some(type_hole) = at.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let checker = &world.world;
+    let type_ = at.mention(world, type_hole)?;
+    // Where nothing tells the type, it is `Unit`.
+    let unit = unit_written(at, world)?;
+    post(world.defaulted_term(at.scope, type_, unit)).await;
+    let asked = checker.asked_at(at.scope, type_);
+    let expected = value_at(asked, type_, checker).await?;
+    let term = match tuple_expected(asked, expected, checker).await? {
+        TupleExpected::Tuple(binders) => {
+            let filling = (binders, Array::new(), None, 0);
+            let naming = (Naming::Callee(Callee::Erased), One::ByPlace, Leaving::Found);
+            let fields = arguments((at, acting), filling, naming, world).await?;
+            checker.growing().tuple(fields.read(world))
+        }
+        TupleExpected::Row => {
+            let wrong = Wrong::Unwritten("a tuple of the record a proof of an equality stands for");
+            return Err(at.fault(world, wrong));
+        }
+        TupleExpected::Neither => {
+            let sort = checker.growing().sort_at(None, None);
+            let former = type_former(checker.asked_at(at.scope, sort), expected, checker).await?;
+            match former.and_then(|former| only_constructor(former, world)) {
+                Some(name) => {
+                    let entries = (name, Array::new());
+                    constructor_applied((at, acting), entries, expected, world).await?
+                }
+                None => {
+                    let left = (at.node, Left::NoValue);
+                    left_out((at, acting), left, (at.scope, at.locals), world).await?
+                }
+            }
+        }
+    };
+    written(at, term, acting, world).await
+}
+
 /// The sequence a block writes.
 #[waits]
 fn block_written<'w, 'b>(
@@ -680,7 +851,7 @@ fn block_written<'w, 'b>(
     let mut rest = None;
     for index in indices(from..count) {
         let item = items.read(world)[index];
-        if matches::by_pattern(at.statement, item) {
+        if patterns::by_pattern(at.statement, item) {
             // The statements from a binding by a pattern on are a part of
             // their own, written once those before are checked: what the
             // pattern takes apart may wait on them.
@@ -700,7 +871,7 @@ fn block_written<'w, 'b>(
                 rest = Some(part);
                 break;
             }
-            let taken = matches::bound((at, acting), item, (scope, locals), world).await?;
+            let taken = patterns::bound((at, acting), item, (scope, locals), world).await?;
             scope = taken.scope;
             locals = world.locals_with(locals, taken.names.read(world));
             bindings = bindings.extended(taken.statements.read(world).iter().copied(), world);
@@ -722,7 +893,7 @@ fn block_written<'w, 'b>(
     let result = match rest {
         Some(rest) => rest,
         // A block with no value is the value of its type with every entry
-        // left out (`entries.rs`, `no_value`): where nothing is expected of
+        // left out (`no_value`): where nothing is expected of
         // it, `Unit`'s, at once.
         None if !has_value => {
             if matches!(at.reading, Reading::Inferred | Reading::Subject) {
@@ -760,13 +931,6 @@ fn block_written<'w, 'b>(
     let statements = bounds(bindings, world);
     let written = world.world.growing();
     Ok(written.sequence(&statements, names.read(world), result))
-}
-
-/// The `Unit` a function with no `->` gives (`language/syntax.md`,
-/// Functions), written where the node of `at` stands.
-pub(crate) fn unit_written(at: At<'_>, world: &Elaborating<'_>) -> Result<Term, Refusal> {
-    crate::forms::roles::role_written(at, luminus_elaborator::Role::Unit, world)
-        .ok_or_else(|| at.fault(world, Wrong::Unbound))
 }
 
 /// That the type of the node of `at` is `Unit`.
