@@ -34,7 +34,9 @@ block 0's question; a program with a rule 11 has a second block, whose
 question it is, and one with 12 a third. What a code is, an action, a
 choice and its stage, a question that asks itself from 0, a fact's join,
 is the language's, written once on each side: `holes.ml` ("the
-language") and `luminus_machine/tests/reference/language.rs`.
+language") and `language.rs` here. In Rust a rule cannot give the
+engine's refusal itself, `(taken-back)`; a program that does is read
+and not run there.
 
 ### Values
 

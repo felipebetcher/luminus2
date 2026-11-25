@@ -144,3 +144,43 @@ They name `luminus_rules` and the face above. The face compiles with its
 bodies unimplemented, so `cargo check -p luminus_checker` reads every
 signature it is migrated against; nothing of the old machine is kept. A
 test that runs a program waits for the inside.
+
+## What the reference needs of the face
+
+The tests of the reference (`luminus_machine/tests/reference.rs`, its
+language in `tests/reference/language.rs`) run each program of
+`../proof/search/` on the face above, in the engine's order and in
+three drawn ones, and compare each block's verdict, the fault and the
+facts Root holds with what the model says (`tests/reference/README.md`).
+The model says more, and the face lacks what reads it:
+
+- **Every order, for the counts.** The model's counts (states, meetings,
+  equation tasks, part holes, barriers) are taken over every order at
+  once, alike states merged (`RUST.md`, The reference). `Counts` counts
+  one run, so it is no match for them. The face needs a machine that can
+  be copied whole; every step enabled in a state, each a task's step, a
+  group's decision or the fault, taken one at a time on a copy; and a
+  fingerprint of a state by what `alike` reads, as
+  `../proof/search/holes.ml` (`fingerprint`) takes it.
+- **The value a hole is settled at.** The model gives, for each hole
+  Root made and for each hole a block's group made when the block left,
+  the value it is settled at, or none. The face reads no hole once the
+  run has ended. It needs that read, with the hole named as the model
+  names it: its block and what its maker said, or a part of a hole's
+  imitation by head and index.
+- **The explanation's roots.** The model gives every root of the
+  explanation and the places each rests on, or the fault the
+  explanation ends at. The face gives only the least root of a refused
+  block, to the world (`Runs::fault`). It needs the roots read.
+- **A block whose rule opens no try.** In `Engine.v` a block's rule runs
+  in the block's group, and opens the block's try only where its first
+  step is an attempt; most programs of the reference open none. The
+  listing's `block` always runs the rule in the try. The reference poses
+  such a block as a question that is not `Question::BLOCK`, its rule
+  listed by `answer`, and names the block's facts by a `BLOCK` question
+  of the same number. `Machine::conduct` must take any question as a
+  block, run its rule in the block's group, and take the facts named by
+  the block's number as that block's.
+
+Until the face has them, the tests compare what it reads, and the
+counts, the settled values and the roots go unchecked.
