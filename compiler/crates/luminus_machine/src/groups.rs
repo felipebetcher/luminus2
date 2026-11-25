@@ -8,9 +8,10 @@
 //!
 //! **A barrier's decision.** A settled group (`stability.rs`) takes its
 //! own step, else, where it is a barrier, one decision (`barrier_step`):
-//! the least choice opens its trial; else every read at a barrier is
-//! frozen; else the least settled read of an open hole answers "not
-//! proved"; else the stuck groups at the least place are refused, at once.
+//! the least choice opens its trial; else what each read at a barrier
+//! waits on is frozen; else the least settled read of an open hole
+//! answers "not proved"; else the stuck groups at the least place are
+//! refused, at once.
 //!
 //! **Trials.** A trial takes everything inside its frame and sets a copy
 //! aside (`Aside`): the tasks with their frames copied, the groups of the
@@ -23,12 +24,16 @@
 //! a trial, a copy of what is inside its frame. A barrier's decision reads
 //! the choices and the tasks inside it.
 //!
-//! **A value read at a barrier stays.** A hole frozen is what every read
-//! of it at a barrier after reads, in the view of the group that froze it
-//! (`frozen_now`). A value told its class after meets it by the language's
-//! equation, which refuses where the two are not one; so no read waits
-//! for a head an equation's run may yet tell, and a hole frozen never
-//! moves. Cost: the freezes of the groups of the chain, at each read.
+//! **A freeze is a fact of the view.** What a group froze is what every
+//! read of it inside the group reads, whenever the read comes, before the
+//! freeze or after it (`frozen_at`, `tasks.rs`, `frozen_read`): a freeze
+//! answers no reader itself, it records and wakes them. So which reader a
+//! barrier meets first, and the order of the targets it freezes, change
+//! nothing. A value told its class after meets the frozen one by the
+//! language's equation, which refuses where the two are not one; so no
+//! read waits for a head an equation's run may yet tell, and a hole
+//! frozen never moves. A group's freezes are a set: no read takes their
+//! order. Cost: the freezes of the groups of the chain, at each read.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
 use luminus_rules::{Place, Refusal, Runs};
@@ -75,6 +80,7 @@ pub(crate) struct Work {
     /// What its body came to; a failed group's outcome is its store's.
     pub(crate) main: Option<Answer>,
     pub(crate) ends: Name,
+    /// What it froze, each target once.
     pub(crate) frozen: Vec<(Target, ValueId)>,
 }
 
@@ -839,63 +845,54 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
+    /// What the innermost group of `at`'s chain that froze `target` froze
+    /// it at, with that group (`frozen_at`).
+    pub(crate) fn frozen_at(&self, at: At, target: Target) -> Option<(At, ValueId)> {
+        self.chain(at).into_iter().find_map(|y| {
+            self.work(y)
+                .frozen
+                .iter()
+                .find_map(|(frozen, value)| (*frozen == target).then_some((y, *value)))
+        })
+    }
+
     /// What `at` holds of `target` to freeze it at (`frozen_now`): a hole
     /// what the innermost freeze of it on the chain read, else its settled
     /// value.
     pub(crate) fn frozen_now(&self, at: At, target: Target) -> Option<ValueId> {
         match target {
-            Target::Hole(hole) => self
-                .chain(at)
-                .into_iter()
-                .find_map(|y| {
-                    self.work(y)
-                        .frozen
-                        .iter()
-                        .find_map(|(frozen, value)| (*frozen == target).then_some(*value))
-                })
-                .or_else(|| {
-                    self.store(at.block)
-                        .settled_value(&self.reading, at.group, hole)
-                }),
+            Target::Hole(hole) => {
+                self.frozen_at(at, target)
+                    .map(|(_, value)| value)
+                    .or_else(|| {
+                        self.store(at.block)
+                            .settled_value(&self.reading, at.group, hole)
+                    })
+            }
             Target::Fact(fact) => self
                 .held(at, fact)
                 .or_else(|| self.reading.rules.least(fact.kind())),
         }
     }
 
-    /// `at` freezes `target` at what it holds, and every reader inside it
-    /// reads it (`freeze`).
+    /// `at` freezes `target` at what it holds (`freeze`): every read of it
+    /// inside `at` reads that from now on (`frozen_read`), so each reader
+    /// waiting on it is woken to read it.
     fn freeze(&mut self, at: At, target: Target) {
         let Some(value) = self.frozen_now(at, target) else {
             return;
         };
-        if !self.work(at).frozen.iter().any(|(t, _)| *t == target) {
-            self.work_mut(at).frozen.push((target, value));
+        if self.work(at).frozen.iter().any(|(t, _)| *t == target) {
+            return;
         }
+        self.work_mut(at).frozen.push((target, value));
         for id in self.task_ids() {
             let task = self.task(id);
-            if !self.within(task.group, at) {
-                continue;
+            if self.within(task.group, at)
+                && crate::tasks::barrier_target(task.program) == Some(target)
+            {
+                self.wake_task(id);
             }
-            let reply = match (task.program, target) {
-                (Program::Verb(Verb::WholeValue(_, fact)), Target::Fact(frozen))
-                    if fact == frozen =>
-                {
-                    Reply::Value(value)
-                }
-                (Program::Verb(Verb::SettledValue(_, hole)), Target::Hole(frozen))
-                    if hole == frozen =>
-                {
-                    Reply::Settled(Some(self.reading.value(value)))
-                }
-                (Program::Verb(Verb::Head(hole)), Target::Hole(frozen)) if hole == frozen => {
-                    Reply::Datum(self.reading.value(value))
-                }
-                _ => continue,
-            };
-            self.read_after_conflicts(id, at);
-            self.goes_on(id, reply);
-            self.wake_task(id);
         }
     }
 

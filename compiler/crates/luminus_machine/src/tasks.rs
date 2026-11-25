@@ -176,6 +176,8 @@ pub(crate) enum Plan {
     Ask(Posed),
     Require(Posed, ValueId),
     Read(Reply),
+    /// A read of what the group froze (`frozen_read`).
+    Frozen(At, Reply),
     Head(Imitated, ValueId, u32),
     Make(Hole),
     Tell(Hole, ValueId),
@@ -190,6 +192,16 @@ pub(crate) enum Plan {
 pub(crate) enum RoundEnd {
     Settles(Answer),
     Again(ValueId),
+}
+
+/// What a read at a barrier reads (`barrier_target`): a fact read whole, a
+/// hole's settled value, a hole's head.
+pub(crate) fn barrier_target(program: Program) -> Option<Target> {
+    match program {
+        Program::Verb(Verb::WholeValue(_, fact)) => Some(Target::Fact(fact)),
+        Program::Verb(Verb::SettledValue(_, hole) | Verb::Head(hole)) => Some(Target::Hole(hole)),
+        _ => None,
+    }
 }
 
 /// The writes an equation's run keeps, under the frames of the questions
@@ -396,6 +408,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
+    /// A read of what a group of the reader's chain froze: the innermost
+    /// freeze, read whenever the read comes, with what the freezing
+    /// group's decision rests on (`frozen_read`).
+    fn frozen_read(&self, task: &Task) -> Option<Plan> {
+        let target = barrier_target(task.program)?;
+        let (freezing, value) = self.frozen_at(task.group, target)?;
+        let reply = match task.program {
+            Program::Verb(Verb::WholeValue(..)) => Reply::Value(value),
+            Program::Verb(Verb::SettledValue(..)) => {
+                Reply::Settled(Some(self.reading.value(value)))
+            }
+            _ => Reply::Datum(self.reading.value(value)),
+        };
+        Some(Plan::Frozen(freezing, reply))
+    }
+
     /// What `task` waits on where it cannot step (`waits_on`).
     pub(crate) fn waits_on(&self, task: &Task) -> Vec<Target> {
         let at = task.group;
@@ -486,6 +514,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .then_some(Plan::Read(Reply::Value(held)))
             }
             Verb::Head(hole) => {
+                if let Some(plan) = self.frozen_read(task) {
+                    return Some(plan);
+                }
                 if self.conflicting_in(at, Target::Hole(hole)) {
                     return None;
                 }
@@ -542,7 +573,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .then_some(Plan::Decide(decided, value)),
             Verb::Post(action) => Some(Plan::Post(action)),
             Verb::Open(_) => (!self.choosing(task)).then_some(Plan::Open),
-            Verb::SettledValue(..) | Verb::WholeValue(..) => None,
+            Verb::SettledValue(..) | Verb::WholeValue(..) => self.frozen_read(task),
             Verb::Close(_) => unreachable!("a close is answered where it is asked"),
         }
     }
@@ -558,6 +589,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.back_to(id, answer);
             }
             Plan::Ask(question) => self.enter_rule(id, question),
+            Plan::Frozen(freezing, reply) => {
+                self.read_after_conflicts(id, freezing);
+                self.goes_on(id, reply);
+            }
             Plan::Require(question, answer) => {
                 let task = self.task(id).clone();
                 self.goes_on(id, Reply::Done);

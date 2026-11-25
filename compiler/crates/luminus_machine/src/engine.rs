@@ -798,7 +798,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// step leaves it, and so has every group inside it. So the view is
     /// read only where a class merged in it or around it lies on a cycle
     /// (`cycle_through`).
-    fn step_ends(&mut self) {
+    pub(crate) fn step_ends(&mut self) {
         let merged = std::mem::take(&mut self.merged);
         let mut views: Vec<At> = Vec::new();
         for (at, _) in &merged {
@@ -962,6 +962,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             Move::Group(at) => {
                 let decision = self.group_decision(at).expect("a group that may decide");
+                self.check_barrier_order(at, &decision);
                 self.decide_group(at, decision);
             }
             Move::Fault => {

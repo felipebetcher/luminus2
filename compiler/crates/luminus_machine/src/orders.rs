@@ -32,7 +32,7 @@ use luminus_rules::{Hole, Runs};
 use luminus_structures::{Map, Set};
 
 use crate::engine::{At, Engine, Move, Name, State};
-use crate::groups::{Aside, GroupKind, Saved, Work};
+use crate::groups::{Aside, Decision, GroupKind, Saved, Work};
 use crate::language::Language;
 use crate::store::{Group, GroupIndex};
 use crate::tasks::{Frame, Origin, Program, Task, Waiter};
@@ -139,6 +139,50 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         for aside in state.aside {
             self.drop_aside(aside);
         }
+    }
+
+    /// Where a check is due (`checks.rs`): a barrier's decision at `at`,
+    /// taken again on the tasks inside it in the reverse order, reaches a
+    /// state alike to the one the decision reaches (`fingerprint`), as the
+    /// search checks of every barrier of the model (`alike_steps_alike
+    /// (every list reversed) the barrier's step`). Panics where the two
+    /// part: the decision reads the order of its tasks. Cost: two copies
+    /// of the state and two fingerprints.
+    pub(crate) fn check_barrier_order(&mut self, at: At, decision: &Decision) {
+        if !self.check_due() || !matches!(decision, Decision::Barrier(_)) {
+            return;
+        }
+        let mut inside: Vec<u32> = self
+            .task_ids()
+            .into_iter()
+            .filter(|id| self.within(self.task(*id).group, at))
+            .collect();
+        inside.reverse();
+        let reversed = self
+            .barrier_step(at, &inside)
+            .expect("a barrier decides on its tasks in any order");
+        let kept = (self.steps, self.checks, self.counts, self.drawn);
+        let one = self.decided_on_a_copy(at, decision.clone());
+        let other = self.decided_on_a_copy(at, Decision::Barrier(reversed));
+        (self.steps, self.checks, self.counts, self.drawn) = kept;
+        assert_eq!(
+            one, other,
+            "the barrier of a group decides apart on its tasks reversed: its decision reads their order"
+        );
+    }
+
+    /// The fingerprint of the state `decision` at `at` leaves, taken on a
+    /// copy; the state is left as it was.
+    fn decided_on_a_copy(&mut self, at: At, decision: Decision) -> u64 {
+        let copy = self.copy_state();
+        let own = std::mem::replace(&mut self.state, copy);
+        self.decide_group(at, decision);
+        self.after_tells();
+        self.step_ends();
+        let print = self.fingerprint();
+        let done = std::mem::replace(&mut self.state, own);
+        self.drop_state(done);
+        print
     }
 
     /// Every order from the state, at most `cap` states, with what the

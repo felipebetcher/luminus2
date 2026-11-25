@@ -131,6 +131,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if explained != Ending::Done {
             return explained;
         }
+        // Explaining is one order of the run, and every order ends alike
+        // (`answers_where_the_run_does`, `refused_where_the_run_is`): a
+        // block it ends otherwise than the run did is a verdict that reads
+        // the order. Free: both verdicts are at hand.
+        if cfg!(debug_assertions) {
+            for (block, (held, ran)) in self.engine.state.blocks.iter().zip(&verdicts).enumerate() {
+                assert_eq!(
+                    held.verdict.map(|verdict| verdict.is_ok()),
+                    ran.map(|verdict| verdict.is_ok()),
+                    "block {block} ends apart running and explaining: its verdict reads the order"
+                );
+            }
+        }
         self.engine.report_roots();
         for (block, verdict) in self.engine.state.blocks.iter_mut().zip(verdicts) {
             block.verdict = match (verdict, block.errors.first()) {

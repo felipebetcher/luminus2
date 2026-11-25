@@ -2,7 +2,12 @@
 //! the one profile the tests build: each block's store keeps what a store
 //! keeps (`Store::well_formed`), and the fault the state holds, read from
 //! every block, is the one read from the blocks the last step marked
-//! (`Suspects`, `faults.rs`).
+//! (`Suspects`, `faults.rs`). A barrier's decision due a check is taken
+//! again on its tasks in the reverse order, on copies, and must leave a
+//! state alike (`orders.rs`, `check_barrier_order`): a decision that reads
+//! the order of its tasks makes a verdict that reads the order of the run.
+//! And a refused run explained must end each block as the run did
+//! (`Machine::run`), which costs nothing.
 //!
 //! **When they run.** A check reads the whole state, so one after every
 //! step would cost the square of a block's size. A check runs at the end
@@ -24,7 +29,8 @@
 //!   is found at the step that made it.
 //!
 //! Time: a check, O(n log n) in the entries of the stores' views and the
-//! values frozen. Over a run, at most `ENTRIES_PER_STEP` entries read per
+//! values frozen; a barrier's, two copies of the state and two
+//! fingerprints. Over a run, at most `ENTRIES_PER_STEP` entries read per
 //! step taken, and one check of the largest state more.
 
 use luminus_rules::Runs;
@@ -54,9 +60,15 @@ fn every_step() -> bool {
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+    /// Whether a check is due: debug assertions are on, and the steps
+    /// since the last check paid for it, or every step is checked.
+    pub(crate) fn check_due(&self) -> bool {
+        cfg!(debug_assertions) && (self.steps >= self.checks.due || every_step())
+    }
+
     /// The state checked at the end of a step, where a check is due.
     pub(crate) fn check_when_due(&mut self) {
-        if cfg!(debug_assertions) && (self.steps >= self.checks.due || every_step()) {
+        if self.check_due() {
             self.check();
         }
     }
