@@ -21,8 +21,8 @@
 //! Time: O(1) for each place, a hole's O(how many holes it was made
 //! through).
 
-use luminus_checker::Unify;
-use luminus_rules::{Descriptions, Hole, Place, Placed};
+use luminus_checker::{KindSiteDescribed, Unify};
+use luminus_rules::{Description, Descriptions, Hole, Name, Place, Placed};
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
@@ -42,6 +42,14 @@ pub(crate) fn place(source: SourcePlace) -> Place {
         statement: source.statement,
         node: source.node,
         within: 0,
+    }
+}
+
+/// A kind site stands at the function type it is the kind of.
+impl<'b> Description<Elaborating<'b>> for KindSiteDescribed {
+    type Made = Name;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        Some(place(world.world.kind_sites_made.get(self.0).place))
     }
 }
 

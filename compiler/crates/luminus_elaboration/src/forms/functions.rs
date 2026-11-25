@@ -49,11 +49,12 @@
 //! Time: O(the binders, or the statements), a hole for each part.
 
 use luminus_checker::{
-    FoundKind, KindAt, KindRead, Scope, SolutionNode, Wrong, kind_read, value_at,
+    FoundKind, KindAt, KindRead, KindSiteDescribed, KindSiteMade, Scope, SolutionNode, Wrong,
+    kind_read, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Within, ask, decide,
-    indices, post, waits,
+    Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Name, Refusal, Rules, Within, ask,
+    decide, hole, indices, post, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
@@ -147,9 +148,11 @@ pub(crate) fn kind_at<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<FoundKind, Refusal> {
     let checker = &world.world;
-    let Some((scope, term, _)) = checker.kind_sites.get(&question.0) else {
-        return Err(Refusal::Reason(luminus_rules::Reason::NoEntry));
-    };
+    let (made, term) = checker
+        .kind_sites
+        .get(&question.0)
+        .expect("a kind site is kept where it is made");
+    let scope = checker.kind_sites_made.get(made).scope;
     let read = kind_read(checker.asked_at(scope, term), checker).await?;
     Ok(FoundKind(kind_by_rule(read)))
 }
@@ -543,19 +546,27 @@ fn signature<'w, 'b>(
         }
         None => unit_written(at, world)?,
     };
-    // A kind nobody wrote is a site of the block: a name, which no attempt
-    // decides, asked of the block (`KindAt`). A function with no value,
+    // A kind nobody wrote is a site of the block: a name, which no rule
+    // tells, asked of the block (`KindAt`). A function with no value,
     // where nothing is expected of it, runs.
-    let kind = match (marked, result_written) {
-        (Some(kind), _) => Kinded::Is(kind),
-        (None, false) => Kinded::Is(Kind::Runs),
-        (None, true) => Kinded::Waits(luminus_rules::symbol().await),
+    let (kind, site) = match (marked, result_written) {
+        (Some(kind), _) => (Kinded::Is(kind), None),
+        (None, false) => (Kinded::Is(Kind::Runs), None),
+        (None, true) => {
+            let made = world.world.kind_sites_made.intern(KindSiteMade {
+                place: crate::holes::place_of(at.index, at.node),
+                scope: at.scope,
+            });
+            let site: Name = hole(acting, KindSiteDescribed(made)).await;
+            (Kinded::Waits(site.hole()), Some((site, made)))
+        }
     };
-    let written = world.world.growing();
-    let term = written.function_type(kind, binders.read(world), result);
-    if let Kinded::Waits(site) = kind {
-        let place = crate::holes::place_of(at.index, at.node);
-        world.world.kind_sites.fill(site, (at.scope, term, place));
+    let term = world
+        .world
+        .growing()
+        .function_type(kind, binders.read(world), result);
+    if let Some((site, made)) = site {
+        world.world.kind_sites.fill(site, (made, term));
     }
     Ok(term)
 }

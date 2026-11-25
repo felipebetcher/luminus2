@@ -201,6 +201,14 @@ impl AsRef<Kept> for Elaborating<'_> {
 /// The runs of the elaborator's rules are those of the checker's: the
 /// rules of the core run the checker's computations, which read what the
 /// run carries.
+// Where the content of each kind of handle is, for the order by
+// structure: the elaboration's own stores, and the checker's world for
+// the rest.
+luminus_rules::contents!(Elaborating<'_>:
+    described, stands, patterned, loopings, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, term_defaults;
+    within: world
+);
+
 impl<'b> Runs for Elaborating<'b> {
     type State = <World<'b> as Runs>::State;
     const SPENDS: luminus_rules::Spends = <World<'b> as Runs>::SPENDS;
@@ -208,6 +216,10 @@ impl<'b> Runs for Elaborating<'b> {
 
     fn kept(&self) -> &Kept {
         self.world.kept()
+    }
+
+    fn stores(&self) -> &dyn luminus_rules::Stores {
+        self
     }
 
     fn starting(&self) -> Self::State {
