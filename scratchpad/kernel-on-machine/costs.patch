@@ -1,0 +1,633 @@
+diff --git a/compiler/crates/luminus_checker/src/values.rs b/compiler/crates/luminus_checker/src/values.rs
+index ecbacbf8..ef9d2f54 100644
+--- a/compiler/crates/luminus_checker/src/values.rs
++++ b/compiler/crates/luminus_checker/src/values.rs
+@@ -1237,6 +1237,11 @@ pub(crate) fn level<'w, 'b>(atoms: luminus_rules::Array<LevelAtom>, world: &'w W
+             let steps = most.entry(atom.at).or_insert(atom.steps);
+             *steps = (*steps).max(atom.steps);
+         }
++        if most.len() <= 1 && std::env::var_os("LUMINUS_ORDER_INLINE").is_some() {
++            luminus_structures::profile::count("level.inline", 1);
++            let one: Vec<LevelAtom> = most.into_iter().map(|(at, steps)| LevelAtom { at, steps }).collect();
++            return world.store.level_of_sorted(one);
++        }
+         world
+             .level_atoms
+             .of(most.into_iter().map(|(at, steps)| LevelAtom { at, steps }))
+diff --git a/compiler/crates/luminus_elaboration/src/measure.rs b/compiler/crates/luminus_elaboration/src/measure.rs
+index f667cecf..6e21d09a 100644
+--- a/compiler/crates/luminus_elaboration/src/measure.rs
++++ b/compiler/crates/luminus_elaboration/src/measure.rs
+@@ -230,12 +230,34 @@ fn conducted(
+     };
+     let mut world = Elaborating::new(World::in_work_stating(&frame.block, &statings), syntax);
+     let question = block_question();
++    let _ = luminus_structures::profile::take();
++    luminus_structures::profile::enter("calib.outer");
++    for _ in 0..1000 {
++        luminus_structures::profile::enter("calib.inner");
++        luminus_structures::profile::leave();
++    }
++    luminus_structures::profile::leave();
++    let profile_start = luminus_structures::thread_counts().0;
+     let mut machine = Machine::conduct(language(), &world, &[posed(question)]);
+     if let Some(seed) = seed {
+         machine.draw_order(seed);
+     }
+     let ending = machine.run(STEPS);
+     let steps = machine.steps_taken();
++    if let Ok(path) = std::env::var("LUMINUS_PROFILE") {
++        use std::io::Write as _;
++        let counts = machine.counts();
++        let total = luminus_structures::thread_counts().0 - profile_start;
++        let mut text = format!(
++            "# block {:?} seed {:?} steps {} ending {:?} instructions {}\nC\tcounts.rules_run\t{}\nC\tcounts.rounds\t{}\nC\tcounts.rounds_again\t{}\nC\tcounts.answered_at_once\t{}\nC\tcounts.meetings\t{}\nC\tcounts.equation_tasks\t{}\nC\tcounts.part_holes\t{}\nC\tcounts.barriers\t{}\n",
++            block, seed, steps, ending, total, counts.rules_run, counts.rounds, counts.rounds_again,
++            counts.answered_at_once, counts.meetings, counts.equation_tasks, counts.part_holes, counts.barriers,
++        );
++        text.push_str(&luminus_structures::profile::take());
++        if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
++            let _ = out.write_all(text.as_bytes());
++        }
++    }
+     let line = |statement, core| Measured {
+         statement,
+         seed,
+diff --git a/compiler/crates/luminus_machine/src/engine.rs b/compiler/crates/luminus_machine/src/engine.rs
+index 1da70ae1..d184a4d5 100644
+--- a/compiler/crates/luminus_machine/src/engine.rs
++++ b/compiler/crates/luminus_machine/src/engine.rs
+@@ -359,15 +359,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// says yes starts its rule.
+     pub(crate) fn take_up(&mut self, mut run: Run, mut reply: Reply) -> (Program, Option<Run>) {
+         loop {
++            let name = run.rule.map_or("rule:equation", |d| d.posed.kind_name());
++            luminus_structures::profile::enter(name);
+             let step: Step =
+                 self.reading
+                     .rules
+                     .resume(&mut self.frames, run.frame, reply, self.reading.world);
++            luminus_structures::profile::leave();
+             match step {
+                 Step::Yielded(Verb::Description(hole)) => {
++                    luminus_structures::profile::count("inline.Description", 1);
+                     reply = Reply::Datum(self.reading.holes.description(hole));
+                 }
+                 Step::Yielded(Verb::InOrder(order)) => {
++                    luminus_structures::profile::count("inline.InOrder", 1);
+                     reply = self.reading.ordered(|contents| {
+                         luminus_rules::engine::in_order(order, self.reading.world.kept(), contents)
+                     });
+@@ -376,7 +381,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+                     self.reading.rules.remove(&mut self.frames, run.frame);
+                     return (Program::Ret(answer), None);
+                 }
+-                Step::Yielded(verb) => return (Program::Verb(verb), Some(run)),
++                Step::Yielded(verb) => {
++                    luminus_structures::profile::count("yield.to_engine", 1);
++                    return (Program::Verb(verb), Some(run));
++                }
+                 Step::Complete(answer) => {
+                     self.reading.rules.remove(&mut self.frames, run.frame);
+                     let Some(dispatch) = run.rule.filter(|d| d.guarding) else {
+@@ -433,6 +441,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+ 
+     /// A copy of `task`, its frames copied.
+     pub(crate) fn copy_task(&mut self, task: &Task) -> Task {
++        luminus_structures::profile::count("task.copy", 1);
++        luminus_structures::profile::count("task.copy_frames", task.stack.len() as u64);
+         let mut copy = task.clone();
+         copy.run = task.run.map(|run| self.copy_run(run));
+         for frame in &mut copy.stack {
+@@ -801,7 +811,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+         if self.state.faulted.is_some() {
+             return false;
+         }
+-        if self.fault_now().is_some() {
++        if luminus_structures::profile::section("engine.fault_now", || self.fault_now()).is_some() {
+             self.take(Move::Fault);
+             return true;
+         }
+@@ -829,10 +839,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+             }
+         };
+         let Some(chosen) = chosen else {
++            luminus_structures::profile::enter("net.waits_enough");
+             debug_assert!(
+                 self.task_ids().iter().all(|id| self.plan(*id).is_none()),
+                 "a task able to step that no change it waited on woke (`waits_on_is_enough`)"
+             );
++            luminus_structures::profile::leave();
+             return false;
+         };
+         self.take(chosen);
+@@ -843,15 +855,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// found unable kept in the index of what it waits on; else the first
+     /// group found with a decision.
+     fn engine_move(&mut self) -> Option<Move> {
++        luminus_structures::profile::enter("engine.ready_plan");
+         while let Some(id) = self.state.ready.pop() {
+             if self.state.tasks[id as usize].is_none() {
+                 continue;
+             }
+             if self.plan(id).is_some() {
++                luminus_structures::profile::leave();
+                 return Some(Move::Task(id));
+             }
+             self.wait(id);
+         }
++        luminus_structures::profile::leave();
++        luminus_structures::profile::count("engine.no_ready_task", 1);
+         (0..self.state.blocks.len())
+             .find_map(|block| {
+                 let block = u32::try_from(block).expect("fewer than 2^32 blocks");
+@@ -868,8 +884,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+         }
+         match chosen {
+             Move::Task(id) => {
+-                let plan = self.plan(id).expect("a task that may step");
++                let plan = luminus_structures::profile::section("engine.plan_again", || self.plan(id).expect("a task that may step"));
++                luminus_structures::profile::count(plan.kind_name(), 1);
++                luminus_structures::profile::enter("engine.apply");
+                 self.apply(id, plan);
++                luminus_structures::profile::leave();
+                 if self
+                     .state
+                     .tasks
+@@ -880,22 +899,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+                 }
+             }
+             Move::Group(at) => {
+-                let decision = self.group_decision(at).expect("a group that may decide");
+-                self.decide_group(at, decision);
++                let decision = luminus_structures::profile::section("engine.group_decision", || self.group_decision(at).expect("a group that may decide"));
++                luminus_structures::profile::section("engine.decide_group", || self.decide_group(at, decision));
+             }
+             Move::Fault => {
+                 let fault = self.fault_now().expect("a fault the state holds");
+                 self.fault(fault);
+             }
+         }
+-        self.after_tells();
+-        self.step_ends();
+-        if cfg!(debug_assertions) {
++        luminus_structures::profile::section("engine.after_tells", || self.after_tells());
++        luminus_structures::profile::section("engine.step_ends", || self.step_ends());
++        if cfg!(debug_assertions) && !nets_off() {
++            luminus_structures::profile::enter("net.well_formed");
+             for block in &self.state.blocks {
+                 if let Err(broken) = block.store.well_formed() {
+                     panic!("a store the step left broken: {broken}");
+                 }
+             }
++            luminus_structures::profile::leave();
+         }
+     }
+ 
+@@ -918,6 +939,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+ 
+ /// The next state of the order drawn (Steele, Lea and Flood, "Fast
+ /// splittable pseudorandom number generators", OOPSLA 2014).
++fn nets_off() -> bool {
++    std::env::var_os("LUMINUS_NO_NETS").is_some()
++}
++
++pub(crate) fn nets_off_pub() -> bool {
++    nets_off()
++}
++
+ fn splitmix(state: u64) -> u64 {
+     let mut z = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+diff --git a/compiler/crates/luminus_machine/src/faults.rs b/compiler/crates/luminus_machine/src/faults.rs
+index d0c8e054..12f85421 100644
+--- a/compiler/crates/luminus_machine/src/faults.rs
++++ b/compiler/crates/luminus_machine/src/faults.rs
+@@ -30,11 +30,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// structure (`fault_now`).
+     pub(crate) fn fault_now(&self) -> Option<Fault> {
+         let found = self.faults_in(&self.state.suspects);
+-        debug_assert_eq!(
+-            found,
+-            self.faults_in(&self.everything()),
+-            "a fault a step made where it marked nothing (`Suspects`)"
+-        );
++        if !crate::engine::nets_off_pub() {
++            luminus_structures::profile::enter("net.fault_everything");
++            debug_assert_eq!(
++                found,
++                self.faults_in(&self.everything()),
++                "a fault a step made where it marked nothing (`Suspects`)"
++            );
++            luminus_structures::profile::leave();
++        }
+         found
+     }
+ 
+diff --git a/compiler/crates/luminus_machine/src/groups.rs b/compiler/crates/luminus_machine/src/groups.rs
+index 18b16d0c..c01a8fec 100644
+--- a/compiler/crates/luminus_machine/src/groups.rs
++++ b/compiler/crates/luminus_machine/src/groups.rs
+@@ -317,6 +317,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// What a failed trial took put back, each group told its layer again
+     /// over the store as it is, from the outside in (`given_back`).
+     fn give_back(&mut self, block: u32, saved: Saved<Words<'w, W, R>>) {
++        luminus_structures::profile::section("engine.trial_give_back", || self.give_back_inner(block, saved))
++    }
++
++    fn give_back_inner(&mut self, block: u32, saved: Saved<Words<'w, W, R>>) {
++        luminus_structures::profile::count("trial.give_back.calls", 1);
+         let Saved {
+             tasks,
+             groups,
+@@ -577,6 +582,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// A round whose answer moved: cleared, and the next starts from the
+     /// joined answer (`again`).
+     fn again(&mut self, at: At, question: Posed, joined: ValueId) {
++        luminus_structures::profile::count("round.again.calls", 1);
+         let up = self.up(at).expect("a round is inside a group");
+         let work = self.work(at).clone();
+         let GroupKind::Round { start, .. } = work.kind else {
+@@ -619,6 +625,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// A trial named `gid` opened in `at` for the choice `action`: it takes
+     /// what is inside `at` and sets a copy aside (`opened_trial`).
+     fn opened_trial(&mut self, at: At, gid: Name, action: Posed) -> At {
++        luminus_structures::profile::section("engine.trial_open", || self.opened_trial_inner(at, gid, action))
++    }
++
++    fn opened_trial_inner(&mut self, at: At, gid: Name, action: Posed) -> At {
++        luminus_structures::profile::count("trial.open.calls", 1);
+         let mut tasks = Vec::new();
+         for id in self.task_ids() {
+             if self.within(self.task(id).group, at) {
+diff --git a/compiler/crates/luminus_machine/src/lib.rs b/compiler/crates/luminus_machine/src/lib.rs
+index ac64e6b1..2a5c2261 100644
+--- a/compiler/crates/luminus_machine/src/lib.rs
++++ b/compiler/crates/luminus_machine/src/lib.rs
+@@ -132,6 +132,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+             .iter()
+             .map(|block| block.verdict)
+             .collect();
++        luminus_structures::profile::count("steps.before_explain", self.engine.steps);
+         self.engine.explain();
+         let explained = self.steps_until(limit);
+         if explained != Ending::Done {
+@@ -149,7 +150,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+ 
+     fn steps_until(&mut self, limit: u64) -> Ending {
+         while self.engine.steps < limit {
+-            if !self.engine.step() {
++            if !luminus_structures::profile::section("engine.step", || self.engine.step()) {
+                 return match self.engine.state.faulted {
+                     Some(_) => Ending::Faulted,
+                     None => Ending::Done,
+diff --git a/compiler/crates/luminus_machine/src/stability.rs b/compiler/crates/luminus_machine/src/stability.rs
+index 6fbc45df..039ea153 100644
+--- a/compiler/crates/luminus_machine/src/stability.rs
++++ b/compiler/crates/luminus_machine/src/stability.rs
+@@ -108,6 +108,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+     /// The census of `block`: every group's stability, own step and
+     /// decision, read from its innermost groups out.
+     pub(crate) fn census(&self, block: u32) -> Census {
++        luminus_structures::profile::enter("engine.census");
++        let census = self.census_inner(block);
++        luminus_structures::profile::count("census.groups", census.groups.len() as u64);
++        luminus_structures::profile::count("census.tasks", self.state.tasks.iter().filter(|t| t.is_some()).count() as u64);
++        luminus_structures::profile::leave();
++        census
++    }
++
++    fn census_inner(&self, block: u32) -> Census {
+         let store = self.store(block);
+         let work = &self.state.blocks[block as usize].work;
+         let mut groups: Vec<Option<Read>> = vec![None; work.len()];
+diff --git a/compiler/crates/luminus_machine/src/tasks.rs b/compiler/crates/luminus_machine/src/tasks.rs
+index 3ba0cdb3..7c33d19d 100644
+--- a/compiler/crates/luminus_machine/src/tasks.rs
++++ b/compiler/crates/luminus_machine/src/tasks.rs
+@@ -186,6 +186,26 @@ pub(crate) enum Plan {
+     Open,
+ }
+ 
++impl Plan {
++    /// Scratch instrumentation: the plan's kind.
++    pub(crate) fn kind_name(&self) -> &'static str {
++        match self {
++            Plan::Return => "plan.Return",
++            Plan::Ask(_) => "plan.Ask",
++            Plan::Require(..) => "plan.Require",
++            Plan::Read(_) => "plan.Read",
++            Plan::Head(..) => "plan.Head",
++            Plan::Make(_) => "plan.Make",
++            Plan::Tell(..) => "plan.Tell",
++            Plan::Unmeasured(_) => "plan.Unmeasured",
++            Plan::TellFact(..) => "plan.TellFact",
++            Plan::Decide(..) => "plan.Decide",
++            Plan::Post(_) => "plan.Post",
++            Plan::Open => "plan.Open",
++        }
++    }
++}
++
+ /// What a round does with its body's answer (`round_end_of`).
+ pub(crate) enum RoundEnd {
+     Settles(Answer),
+@@ -805,6 +825,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+                 match assumption {
+                     None => {
+                         self.counts.rules_run += 1;
++                        luminus_structures::profile::distinct("ask.run", {
++                            use std::hash::{Hash, Hasher};
++                            let mut h = std::collections::hash_map::DefaultHasher::new();
++                            question.hash(&mut h);
++                            h.finish()
++                        });
+                         let (program, run) = self.start_rule(question);
+                         let task = self.task_mut(id);
+                         let asker = task.run.take();
+diff --git a/compiler/crates/luminus_rules/src/driving.rs b/compiler/crates/luminus_rules/src/driving.rs
+index 52769c18..866207ad 100644
+--- a/compiler/crates/luminus_rules/src/driving.rs
++++ b/compiler/crates/luminus_rules/src/driving.rs
+@@ -169,7 +169,7 @@ pub(crate) fn resumed<'w, W: Runs, A: Datum>(
+         runs.ever_taken_up.set(runs.ever_taken_up.get() + 1);
+         runs.ever_taken_up.get()
+     });
+-    if cfg!(debug_assertions) && taken.is_multiple_of(TRIED) {
++    if cfg!(debug_assertions) && taken.is_multiple_of(TRIED) && std::env::var_os("LUMINUS_NO_NETS").is_none() {
+         let counted = luminus_structures::thread_counts();
+         let ending = || {
+             let mut copy = paused.clone();
+@@ -189,7 +189,9 @@ pub(crate) fn resumed<'w, W: Runs, A: Datum>(
+                 }
+             }
+         };
++        luminus_structures::profile::enter("net.pause_trial");
+         let (first, second) = (ending(), ending());
++        luminus_structures::profile::leave();
+         assert_eq!(first, second, "two copies of a pause end alike");
+         RUNS.with(|runs| {
+             runs.trials.set(runs.trials.get() + 1);
+diff --git a/compiler/crates/luminus_rules/src/runs.rs b/compiler/crates/luminus_rules/src/runs.rs
+index f5bd3422..a3e072b9 100644
+--- a/compiler/crates/luminus_rules/src/runs.rs
++++ b/compiler/crates/luminus_rules/src/runs.rs
+@@ -1271,6 +1271,8 @@ fn go_on<'kept, T, S: Copy + 'static>(
+         }
+         if let Some(verb) = state.waits.take() {
+             buffer.extend_from_slice(&state.frames[state.floor..]);
++            luminus_structures::profile::count("pause.frame_bytes", buffer.len() as u64);
++            luminus_structures::profile::count("pause.count", 1);
+             let paused = Paused {
+                 frames: buffer,
+                 serial: state.serial,
+diff --git a/compiler/crates/luminus_rules/src/runs/region.rs b/compiler/crates/luminus_rules/src/runs/region.rs
+index 6a8f4bb1..84f8ee7a 100644
+--- a/compiler/crates/luminus_rules/src/runs/region.rs
++++ b/compiler/crates/luminus_rules/src/runs/region.rs
+@@ -793,6 +793,9 @@ impl Regions {
+         self.held -= bytes;
+         self.measure.kept_bytes += bytes;
+         self.measure.kept_used += (self.below + self.top) as u64;
++        luminus_structures::profile::count("region.kept_bytes", bytes);
++        luminus_structures::profile::count("region.kept_used", (self.below + self.top) as u64);
++        luminus_structures::profile::count("region.kept_times", 1);
+         let _ = Boxed::new(
+             KeptChunks {
+                 chunks,
+diff --git a/compiler/crates/luminus_rules/src/verbs.rs b/compiler/crates/luminus_rules/src/verbs.rs
+index fc1c965d..f02826cf 100644
+--- a/compiler/crates/luminus_rules/src/verbs.rs
++++ b/compiler/crates/luminus_rules/src/verbs.rs
+@@ -35,7 +35,24 @@ pub struct Posed {
+     pub(crate) value: ValueId,
+ }
+ 
++thread_local! {
++    static KIND_NAMES: std::cell::RefCell<std::collections::HashMap<TypeId, &'static str>> = std::cell::RefCell::new(std::collections::HashMap::new());
++}
++
++/// Scratch instrumentation: names a kind for the profile.
++pub fn name_kind(kind: TypeId, name: &'static str) {
++    KIND_NAMES.with(|names| {
++        names.borrow_mut().entry(kind).or_insert(name);
++    });
++}
++
+ impl Posed {
++    /// Scratch instrumentation: the name of the kind, where it was named.
++    #[must_use]
++    pub fn kind_name(self) -> &'static str {
++        KIND_NAMES.with(|names| names.borrow().get(&self.kind).copied().unwrap_or("unnamed"))
++    }
++
+     /// The question or action, where it is a `D`.
+     #[must_use]
+     pub fn read<D: Datum>(self) -> Option<D> {
+@@ -69,6 +86,7 @@ pub fn posed<Q: crate::Question>(question: Q) -> Posed {
+ }
+ 
+ pub(crate) fn posed_of<D: Datum>(datum: D) -> Posed {
++    name_kind(TypeId::of::<D>(), std::any::type_name::<D>());
+     Posed {
+         kind: TypeId::of::<D>(),
+         value: word_of(datum),
+diff --git a/compiler/crates/luminus_structures/src/lib.rs b/compiler/crates/luminus_structures/src/lib.rs
+index 9eb40170..27baef50 100644
+--- a/compiler/crates/luminus_structures/src/lib.rs
++++ b/compiler/crates/luminus_structures/src/lib.rs
+@@ -18,6 +18,7 @@ mod marks;
+ mod memo;
+ mod names;
+ pub mod natural;
++pub mod profile;
+ mod numbering;
+ mod order;
+ mod persistent;
+diff --git a/compiler/crates/luminus_structures/src/profile.rs b/compiler/crates/luminus_structures/src/profile.rs
+new file mode 100644
+index 00000000..b0e39a29
+--- /dev/null
++++ b/compiler/crates/luminus_structures/src/profile.rs
+@@ -0,0 +1,107 @@
++//! Scratch instrumentation for the research of
++//! `scratchpad/kernel-on-machine/costs.md`: instructions by section,
++//! exclusive of the sections inside, and plain counts. Not for main.
++
++use std::cell::RefCell;
++use std::collections::BTreeMap;
++
++#[derive(Default)]
++struct Profile {
++    stack: Vec<(&'static str, u64, u64)>,
++    sections: BTreeMap<&'static str, (u64, u64, u64)>,
++    counts: BTreeMap<&'static str, u64>,
++    seen: std::collections::HashSet<(&'static str, u64)>,
++    ticks: u64,
++}
++
++thread_local! {
++    static PROFILE: RefCell<Profile> = RefCell::new(Profile::default());
++}
++
++fn now() -> u64 {
++    crate::thread_counts().0
++}
++
++pub fn enter(name: &'static str) {
++    let start = now();
++    PROFILE.with(|p| p.borrow_mut().stack.push((name, start, 0)));
++}
++
++pub fn leave() {
++    let end = now();
++    PROFILE.with(|p| {
++        let mut p = p.borrow_mut();
++        let (name, start, children) = p.stack.pop().expect("a section entered");
++        let inclusive = end.saturating_sub(start);
++        let entry = p.sections.entry(name).or_default();
++        entry.0 += 1;
++        entry.1 += inclusive;
++        entry.2 += inclusive.saturating_sub(children);
++        if let Some(parent) = p.stack.last_mut() {
++            parent.2 += inclusive;
++        }
++    });
++}
++
++pub fn section<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
++    enter(name);
++    let out = f();
++    leave();
++    out
++}
++
++pub fn count(name: &'static str, n: u64) {
++    let live = PROFILE.with(|p| {
++        let mut p = p.borrow_mut();
++        *p.counts.entry(name).or_default() += n;
++        p.ticks += 1;
++        p.ticks % (1 << 20) == 0
++    });
++    if live {
++        if let Ok(path) = std::env::var("LUMINUS_PROFILE") {
++            let text = render(false);
++            let _ = std::fs::write(format!("{path}.live"), text);
++        }
++    }
++}
++
++fn render(clear: bool) -> String {
++    PROFILE.with(|p| {
++        let mut p = p.borrow_mut();
++        let mut out = String::new();
++        // open sections, innermost last, with what they spent so far
++        let now = now();
++        for (name, start, _) in &p.stack {
++            out.push_str(&format!("O\t{name}\t{}\n", now.saturating_sub(*start)));
++        }
++        let sections = if clear { std::mem::take(&mut p.sections) } else { p.sections.clone() };
++        for (name, (calls, inclusive, exclusive)) in sections {
++            out.push_str(&format!("S\t{name}\t{calls}\t{inclusive}\t{exclusive}\n"));
++        }
++        if clear {
++            p.seen.clear();
++        }
++        let counts = if clear { std::mem::take(&mut p.counts) } else { p.counts.clone() };
++        for (name, n) in counts {
++            out.push_str(&format!("C\t{name}\t{n}\n"));
++        }
++        out
++    })
++}
++
++/// Counts `name.all`, and `name.distinct` where `key` is new.
++pub fn distinct(name: &'static str, key: u64) {
++    PROFILE.with(|p| {
++        let mut p = p.borrow_mut();
++        let fresh = p.seen.insert((name, key));
++        *p.counts.entry(name).or_default() += 1;
++        if fresh {
++            *p.counts.entry("distinct").or_default() += 1;
++        }
++    });
++}
++
++/// Everything counted since the last take, as lines, and cleared.
++pub fn take() -> String {
++    render(true)
++}
+diff --git a/compiler/crates/luminus_structures/src/shareable.rs b/compiler/crates/luminus_structures/src/shareable.rs
+index 7c9a6b8d..37bfb9bf 100644
+--- a/compiler/crates/luminus_structures/src/shareable.rs
++++ b/compiler/crates/luminus_structures/src/shareable.rs
+@@ -227,6 +227,7 @@ impl<T> Arena<T> {
+ 
+     /// Puts `value` in, and gives the handle it is read back by.
+     pub fn push(&self, value: T) -> Handle<T> {
++        crate::profile::count("arena.push_bytes", std::mem::size_of::<T>() as u64);
+         // SAFETY: an `Arena` is not `Sync` (it holds an `UnsafeCell`), so
+         // no other thread reaches it, and no reference into `blocks` itself
+         // outlives a call of `push` or `get`: `get` hands out a reference
+@@ -308,9 +309,12 @@ impl<T: Eq + Hash> Interned<T> {
+         // table outlives this call. Comparing two values runs `T`'s `eq`,
+         // which reads values and cannot reach this table.
+         let handles = unsafe { &mut *self.handles.get() };
++        crate::profile::count("intern.calls", 1);
+         if let Some(id) = handles.find(hash, |id| *self.values.get(Handle { id }) == value) {
+             return Handle { id };
+         }
++        crate::profile::count(std::any::type_name::<T>(), 1);
++        crate::profile::count("intern.new_bytes", std::mem::size_of::<T>() as u64);
+         let handle = self.values.push(value);
+         handles.insert(hash, handle.id);
+         handle
+@@ -357,7 +361,9 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
+     /// closure (a coroutine), which computes and then `fill`s.
+     pub fn get(&self, key: &K) -> Option<V> {
+         // SAFETY: as in `get_or_compute`.
+-        unsafe { &*self.values.get() }.get(key).copied()
++        let found = unsafe { &*self.values.get() }.get(key).copied();
++        crate::profile::count(if found.is_some() { "filled.get_hit" } else { "filled.get_miss" }, 1);
++        found
+     }
+ 
+     /// Each key filled and its value, read once every reader has ended:
+@@ -379,6 +385,8 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
+     pub fn fill(&self, key: K, value: V) {
+         // SAFETY: as in `get_or_compute`: no reference into the map is out.
+         let values = unsafe { &mut *self.values.get() };
++        crate::profile::count("filled.fill", 1);
++        crate::profile::count("filled.fill_bytes", (std::mem::size_of::<K>() + std::mem::size_of::<V>()) as u64);
+         let before = values.insert(key, value);
+         debug_assert!(
+             before.is_none_or(|before| before == value),
+@@ -416,12 +424,16 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
+         // outlives the lookup. Hashing and comparing a key runs `K`'s
+         // code, which reads keys and cannot reach this map.
+         if let Some(value) = unsafe { &*self.values.get() }.get(&key) {
++            crate::profile::count("filled.compute_hit", 1);
+             return Ok(*value);
+         }
++        crate::profile::count("filled.compute_miss", 1);
+         let value = compute(context)?;
+         // SAFETY: as above; `compute`, which may read this map, has
+         // returned, and no reference into it is out while it grows.
+         let values = unsafe { &mut *self.values.get() };
++        crate::profile::count("filled.fill", 1);
++        crate::profile::count("filled.fill_bytes", (std::mem::size_of::<K>() + std::mem::size_of::<V>()) as u64);
+         let before = values.insert(key, value);
+         debug_assert!(
+             before.is_none_or(|before| before == value),
+diff --git a/compiler/crates/luminus_structures/src/shareable/kept.rs b/compiler/crates/luminus_structures/src/shareable/kept.rs
+index b06468b1..7f2ea822 100644
+--- a/compiler/crates/luminus_structures/src/shareable/kept.rs
++++ b/compiler/crates/luminus_structures/src/shareable/kept.rs
+@@ -347,6 +347,7 @@ impl<T: Copy + 'static> Array<T> {
+     /// `array` first; its number, counted from one.
+     fn copied(chunks: &mut Vec<Chunk>, array: Array<T>, capacity: u32) -> u32 {
+         let layout = Layout::array::<T>(capacity as usize).expect("a chunk that fits in memory");
++        crate::profile::count("kept.array_chunk_bytes", layout.size() as u64);
+         let start = if layout.size() == 0 {
+             NonNull::<T>::dangling().cast::<u8>()
+         } else {
