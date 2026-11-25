@@ -731,7 +731,8 @@ fn waited_on<'w, 'b>(
     for at in indices(0..reading.entries.len()) {
         let entry = reading.entries.read(world)[at];
         if !entry.number {
-            if let Some(level) = waiting(reader.holes_read(entry.value).await?) {
+            let read = reader.holes_read(entry.value).await?;
+            if let Some(level) = waiting(read) {
                 values = values.with(level, world);
             }
             continue;
