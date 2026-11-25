@@ -18,7 +18,7 @@ Proof. intros H. destruct (value_eqb a b) eqn:E; [now apply value_eqb_true in E 
 (* The reads of an absence wait for a barrier. *)
 Theorem barrier_reads_wait_for_a_barrier L : EngineStatements.barrier_reads_wait_for_a_barrier L.
 Proof.
-  intros s i t [[x [k H]] | [f [k H]]]; unfold step_task; destruct (waits_for_ever L t); [reflexivity| |reflexivity|];
+  intros s i t [[x [k H]] | [f [k H]]]; unfold step_task; destruct (waits_for_ever t); [reflexivity| |reflexivity|];
     destruct (failed_at _ _); [reflexivity | rewrite H; reflexivity|reflexivity|rewrite H; reflexivity].
 Qed.
 

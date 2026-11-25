@@ -21,7 +21,7 @@ Proof.
   intros I J t s' _ [r Hr] _ HJ _ Hs.
   assert (Hf : failed_at (with_tasks (state_of J) [t]) (group_of t) = false)
     by (rewrite <- HJ; now apply failed_at_groups).
-  revert Hs. unfold step_task. destruct (waits_for_ever L t); [intros; discriminate|]. rewrite Hf, Hr.
+  revert Hs. unfold step_task. destruct (waits_for_ever t); [intros; discriminate|]. rewrite Hf, Hr.
   destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|].
   destruct (stack t) as [|[] ?]; try destruct (same_path (group_of t) _); try destruct l;
     intros H; try discriminate; eexists; reflexivity.

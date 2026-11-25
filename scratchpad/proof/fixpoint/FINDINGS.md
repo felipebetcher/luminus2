@@ -45,10 +45,14 @@ A revision removes the entries it resolves.
    (`kept_write`), and where it rejects all of it goes. A write finds the
    frame through the frames of the questions the run asks (`keeping`),
    so a rule asked from the run keeps its writes there too, and two
-   copies of one equation keep two frames. A verb that would open a task
-   or a group (a check, an attempt, a round) waits for ever there
-   (`waits_for_ever`), and the barrier refuses its group as stuck. The
-   law's `runs_to` runs what the engine runs (the search's EQ1 to EQ3).
+   copies of one equation keep two frames. A question that assumes
+   something of itself runs its round in the run's task (`RoundOf`), and
+   a round that goes again drops what it wrote since it began; one rule
+   says when a round settles, in a group or in a run (`round_end_of`).
+   A verb that would open a task or a group (a check, an attempt) waits
+   for ever there (`waits_for_ever`), and the barrier refuses its group
+   as stuck. The law's `runs_to` runs what the engine runs (the search's
+   EQ1 to EQ3, RQ1, RQ2).
 4. **The fixed point holds items no run holds.** A step on information
    that leaves out that a group failed opens groups inside it that a run
    which fails it first never opens. A run that rests covers an item

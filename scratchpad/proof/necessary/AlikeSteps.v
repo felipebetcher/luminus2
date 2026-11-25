@@ -72,7 +72,7 @@ Proof.
 Qed.
 
 Lemma unfailed_step s i t r : step_task L s i t = Some r -> failed_at s (group_of t) = false.
-Proof. unfold step_task. cbv zeta. destruct (waits_for_ever L t); [intros E; discriminate E|]. destruct (failed_at s (group_of t)); [intros E; discriminate E|reflexivity]. Qed.
+Proof. unfold step_task. cbv zeta. destruct (waits_for_ever t); [intros E; discriminate E|]. destruct (failed_at s (group_of t)); [intros E; discriminate E|reflexivity]. Qed.
 
 Lemma group_found s t : wf L s -> In t (tasks s) -> find_group s (group_of t) <> None.
 Proof.
@@ -88,9 +88,9 @@ Lemma plain_joined t : in_equation (stack t) = false -> joined_by t = None.
 Proof. unfold joined_by. destruct (stack t) as [|[] ?]; intros J; try discriminate; reflexivity. Qed.
 
 Lemma plain_keeping st w : in_equation st = false -> keeping st w = None.
-Proof. induction st as [|[] st IH]; intros J; try discriminate; try reflexivity. cbn in J |- *. now rewrite IH. Qed.
+Proof. induction st as [|[] st IH]; intros J; try discriminate; try reflexivity; cbn in J |- *; now rewrite IH. Qed.
 
-Lemma waits_plain t : in_equation (stack t) = false -> waits_for_ever L t = false.
+Lemma waits_plain t : in_equation (stack t) = false -> waits_for_ever t = false.
 Proof. intros J. unfold waits_for_ever. now rewrite J. Qed.
 
 Lemma made_by_plain s i t x p : in_equation (stack t) = false -> made_by s i t x p = replace (made_in s (group_of t) x) i [goes_on t p].
