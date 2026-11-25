@@ -209,6 +209,27 @@ compiler, `luminus_kernel` and `luminus_elaborator` are deleted, and
 the engine has no user left but those two. Nothing of the engine
 changes at 8.5.
 
+## What the first whole run must look at
+
+The migration changed what some readers see before anything ran. When the
+crates build again and the measure runs, each of these is read in its
+lines, definition by definition against the base:
+- **A binding's value** (T3): the weak head opens only what a branch
+  taught, and conversion opens a definition only where two heads
+  differ. A reader other than conversion, `holes_read` and the deciders
+  that needs a let-bound value now sees its name.
+- **The 5 `Mismatch` of `fixed_integers.lus`** (T3): `holes_read` now
+  reads a binding's definition, the cause found and not yet confirmed.
+- **The unifier's test scenarios** (T3) read `settled_value`, and are
+  checked again.
+- **A part's share** (T4): `place` reads the part's type to erase its
+  share. Where that type's head is a hole the same rule tells only after
+  placing, the rule waits on itself and is stuck.
+- **A constructor's declared type** (T4) is read at its weak head, so a
+  type written through a definition opens where it did not.
+- **`closed_number` and `taken_from`** (T4) compare by conversion, so
+  they accept more.
+
 ## What the Rust can take as proved
 
 From the final check of `explore/engine-model` at `b14033e5`: `check.sh`
