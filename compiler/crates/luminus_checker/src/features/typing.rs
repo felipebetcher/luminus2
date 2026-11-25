@@ -87,11 +87,13 @@ pub fn typed_alone<'w, 'b>(
 
 /// That two solutions of one class are one (the language's equation):
 /// two kinds are one kind; two terms, read at the scope of the class, are
-/// the same value. The scope is the one a solution names: a term written
-/// at a scope, then a part of a value under binders, whose scope is read
-/// here (`solution_scope`); a term a head over parts wrote is read at the
-/// other's. Two terms written at two scopes, a term and a kind, or two
-/// terms neither of which names a scope, refuse.
+/// the same value, and a hole is its mention there, each variable in
+/// place, which the engine equates with a value that waits. The scope is
+/// the one a solution names: a term written at a scope, then a part of a
+/// value under binders, whose scope is read here (`solution_scope`); a
+/// hole and a term a head over parts wrote are read at the other's. Two
+/// terms written at two scopes, a term and a kind, or two solutions
+/// neither of which names a scope, refuse.
 #[waits]
 pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
@@ -99,14 +101,13 @@ pub fn same_solutions<'w, 'b>(
 ) -> Result<(), Refusal> {
     use crate::holes::SolutionNode;
     let apart = || world.block_fault(None, Wrong::Malformed);
-    if let (SolutionNode::Kind(one), SolutionNode::Kind(other)) =
-        (world.solution(first), world.solution(second))
-    {
-        return if one == other { Ok(()) } else { Err(apart()) };
+    match (world.solution(first), world.solution(second)) {
+        (SolutionNode::Kind(one), SolutionNode::Kind(other)) => {
+            return if one == other { Ok(()) } else { Err(apart()) };
+        }
+        (SolutionNode::Kind(_), _) | (_, SolutionNode::Kind(_)) => return Err(apart()),
+        _ => {}
     }
-    let (Some(one), Some(other)) = (world.solution_term(first), world.solution_term(second)) else {
-        return Err(apart());
-    };
     let written = |solved| match world.solution(solved) {
         SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => Some(scope),
         _ => None,
@@ -121,6 +122,17 @@ pub fn same_solutions<'w, 'b>(
                 None => return Err(apart()),
             },
         },
+    };
+    let depth = world.scope_depth(scope);
+    let term = |solved| match world.solution(solved) {
+        SolutionNode::Hole(hole) => {
+            let in_place: Vec<u32> = (0..depth).rev().collect();
+            world.growing().unknown(depth, hole, &in_place).ok()
+        }
+        _ => world.solution_term(solved),
+    };
+    let (Some(one), Some(other)) = (term(first), term(second)) else {
+        return Err(apart());
     };
     let at = world.asked_at(scope, one);
     let one = value_at(at, one, world).await?;

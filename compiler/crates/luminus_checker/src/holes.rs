@@ -409,7 +409,7 @@ impl World<'_> {
         };
         let depth = self.standing_depth(place);
         let written = self.growing();
-        let head = match self.term_shape(term) {
+        let head = match self.term_shape(term, (depth, self.root_scope(place))) {
             TermShape::Waits => return Shape::Waits,
             TermShape::Other => return Shape::Other,
             TermShape::Zero(natural) => HeadOfSolution::Zero { natural, depth },
@@ -458,6 +458,126 @@ impl World<'_> {
                 Binding(self.bindings.intern((around, index, depth + under))),
             ),
         })
+    }
+
+    /// The scope a value of a class names at once: its own, or for a part
+    /// under binders, the scope of the value it is a part of; none for a
+    /// term a head over parts wrote.
+    fn root_scope(&self, place: Standing) -> Option<Scope> {
+        let mut at = place;
+        loop {
+            match at {
+                Standing::Scope(scope) => return Some(scope),
+                Standing::Depth(_) => return None,
+                Standing::Binding(binding) => {
+                    at = match self.solution(self.binding_parts(binding).0) {
+                        SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => {
+                            Standing::Scope(scope)
+                        }
+                        SolutionNode::Bound(_, binding) => Standing::Binding(binding),
+                        _ => return None,
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the variable `index` binders out of a term `depth` deep is to
+    /// the holes, read off `root`, the scope the value names, at once: a
+    /// variable a branch taught a value is `Other`, compared by conversion
+    /// through the refinement; one a binding defines is the mention of the
+    /// binding's hole, so it waits (`scope_given`); a proof, by its binder's
+    /// mark or the former its type names, is `Other`; any other a head. A
+    /// variable bound inside the value, or of a value that names no scope,
+    /// is a head.
+    fn variable_shape(&self, index: u32, (depth, root): (u32, Option<Scope>)) -> TermShape {
+        let Some(scope) = root else {
+            return TermShape::Node;
+        };
+        let Some(level) = (depth - 1).checked_sub(index) else {
+            return TermShape::Node;
+        };
+        let around = self.scope_depth(scope);
+        if level >= around {
+            return TermShape::Node;
+        }
+        let refinements = self.scope_refinements(scope);
+        if self.store.refined(refinements, level).is_some() {
+            return TermShape::Other;
+        }
+        if self.store.defined(refinements, level).is_some() {
+            return TermShape::Waits;
+        }
+        let context = self.scope_parts(scope).0.context;
+        let proposition = self.scope_mark(scope, level) == Some(luminus_terms::Class::Proposition)
+            || self
+                .type_of(context, around - 1 - level)
+                .is_some_and(|type_| self.proposition_at_once(type_));
+        match proposition {
+            true => TermShape::Other,
+            false => TermShape::Node,
+        }
+    }
+
+    /// Whether `type_`, as it stands, is a former another block declares
+    /// a proposition: `Equal`, or one whose type ends in a sort of the
+    /// class `Proposition`. False where that is not read at once.
+    fn proposition_at_once(&self, type_: crate::values::Value) -> bool {
+        let global = match self.store.node_as_it_stands(type_) {
+            Node::Rigid { global, .. }
+            | Node::Waits {
+                head: Waiting::Head(Head::Global(global, _)),
+                ..
+            } => global,
+            _ => return false,
+        };
+        self.former_is_proposition(global)
+    }
+
+    /// Whether the former `global` of another block is a proposition: the
+    /// `Equal`, or a `type` whose type ends in a sort of the class
+    /// `Proposition`, read off its declaration at once.
+    fn former_is_proposition(&self, global: crate::values::Global) -> bool {
+        if matches!(
+            self.source(global.source).known(global.member),
+            Some(Known::Equal { .. })
+        ) {
+            return true;
+        }
+        let Some((Declaration::Former { type_, .. }, source)) = self.declaration_at_once(global)
+        else {
+            return false;
+        };
+        let terms = self.source(source);
+        let mut at = type_;
+        loop {
+            match terms.form(at) {
+                Form::FunctionType { result, .. } => at = result,
+                Form::Sort(class, _) => return class == Some(luminus_terms::Class::Proposition),
+                _ => return false,
+            }
+        }
+    }
+
+    /// Whether the member `target` names gives a proof at once: stated to
+    /// give one at any arguments (`gives_proof`), or a constructor of a
+    /// former that is a proposition. Read for a member of another block.
+    fn gives_proof_at_once(&self, target: Target) -> bool {
+        let Some((global, declaration)) = self.declared_at_once(target) else {
+            return false;
+        };
+        if self.source(global.source).gives_proof(global.member) {
+            return true;
+        }
+        match declaration {
+            Declaration::Constructor { former, .. } => {
+                self.former_is_proposition(crate::values::Global {
+                    source: global.source,
+                    member: former,
+                })
+            }
+            _ => false,
+        }
     }
 
     /// How many variables stand where a value stands.
@@ -675,7 +795,7 @@ impl World<'_> {
     /// What a term of the store that grows is to the holes, by its node as
     /// written: down a chain of applications and projections to what
     /// stands at its head (`solution_shape`). O(the chain).
-    fn term_shape(&self, term: Term) -> TermShape {
+    fn term_shape(&self, term: Term, (depth, root): (u32, Option<Scope>)) -> TermShape {
         let written = self.growing();
         match written.form(term) {
             Form::Number {
@@ -715,8 +835,11 @@ impl World<'_> {
         loop {
             match written.form(at) {
                 Form::Unknown { .. } => return TermShape::Waits,
-                Form::Variable(_) => return TermShape::Node,
+                Form::Variable(index) => return self.variable_shape(index, (depth, root)),
                 Form::Mention(target, _) => {
+                    if self.gives_proof_at_once(target) {
+                        return TermShape::Other;
+                    }
                     if let Some((natural, number)) = self.natural_constructor(target) {
                         let one = applied.filter(|arguments: &luminus_terms::Terms<'_>| {
                             eliminations == 1 && arguments.len() == 1
