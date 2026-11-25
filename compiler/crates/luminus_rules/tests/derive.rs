@@ -153,9 +153,13 @@ struct Read {
 
 struct Blocks {
     blocks: Arena<Block>,
+    own: Block,
 }
 
-contents!(Blocks: blocks);
+/// What names the world's own block among its local stores.
+struct Own;
+
+contents!(Blocks: blocks; local: Own = own);
 
 /// The fields after one marked `#[store]` compare inside the store it
 /// names: an index by what it reads in its block, never by its number.
@@ -163,6 +167,7 @@ contents!(Blocks: blocks);
 fn a_local_handle_orders_inside_the_store_named_before_it() {
     let world = Blocks {
         blocks: Arena::new(),
+        own: Block(vec![3, 2]),
     };
     let (first, second) = (
         Of(world.blocks.push(Block(vec![5, 1]))),
@@ -179,6 +184,12 @@ fn a_local_handle_orders_inside_the_store_named_before_it() {
     assert_eq!(order(read(first, 1), read(first, 1)), Ordering::Equal);
     // Two blocks compare first, by what they hold.
     assert_eq!(order(read(second, 1), read(first, 0)), Ordering::Less);
+    // A local store the world holds as a field is found by its name.
+    let own = contents.local::<Own>();
+    assert_eq!(
+        own.compare(TypeId::of::<Index>(), 0, 1, &contents),
+        Ordering::Greater
+    );
 }
 
 /// A unit structure is a datum of no parts.

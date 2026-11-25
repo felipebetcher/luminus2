@@ -54,6 +54,14 @@ pub trait Stores {
     /// The store whose handles are of `kind`, the `TypeId` of the handle
     /// type (`Handle<T>`, `InternedSet<T>`).
     fn store(&self, kind: TypeId) -> Option<&dyn Any>;
+
+    /// The local store a world holds as a field of its own, by the
+    /// `TypeId` of the type that names it there (`contents!`, `local:`):
+    /// the block in work, the store of terms that grows.
+    fn local(&self, name: TypeId) -> Option<&dyn LocalStore> {
+        let _ = name;
+        None
+    }
 }
 
 /// A world that holds no store: what a datum made of numbers alone is
@@ -138,6 +146,21 @@ impl<'a> Contents<'a> {
         self.stores.store(kind)
     }
 
+    /// The local store the world names by `N` (`Stores::local`).
+    ///
+    /// # Panics
+    ///
+    /// Where the world names none: add it to its `contents!`, `local:`.
+    #[must_use]
+    pub fn local<N: 'static>(&self) -> &'a dyn LocalStore {
+        self.stores.local(TypeId::of::<N>()).unwrap_or_else(|| {
+            panic!(
+                "the world names no local store `{}`: add it to its `contents!`, `local:`",
+                std::any::type_name::<N>()
+            )
+        })
+    }
+
     /// These contents, with `store` the local store the fields after its
     /// name compare in.
     #[must_use]
@@ -207,10 +230,13 @@ impl<T: 'static> Store for InternedSets<T> {
 
 /// The stores of a world, one line for each: `contents!(World<'_>:
 /// values, terms.nodes)` reads each named field of the world, or a field
-/// of a field, as a store.
+/// of a field, as a store. After `; local:`, each `Name = field` is a
+/// local store the world holds, found by the type that names it
+/// (`Contents::local::<Name>()`): `contents!(World<'_>: values; local:
+/// InWork = block, Grown = store.written)`.
 #[macro_export]
 macro_rules! contents {
-    ($world:ty : $($($field:ident).+),* $(,)?) => {
+    ($world:ty : $($($field:ident).+),* $(,)? $(; local: $($name:ty = $($local:ident).+),* $(,)?)?) => {
         impl $crate::Stores for $world {
             fn store(&self, kind: ::std::any::TypeId) -> ::std::option::Option<&dyn ::std::any::Any> {
                 $(
@@ -220,6 +246,19 @@ macro_rules! contents {
                 )*
                 ::std::option::Option::None
             }
+            $(
+                fn local(
+                    &self,
+                    name: ::std::any::TypeId,
+                ) -> ::std::option::Option<&dyn $crate::LocalStore> {
+                    $(
+                        if name == ::std::any::TypeId::of::<$name>() {
+                            return ::std::option::Option::Some(&self.$($local).+);
+                        }
+                    )*
+                    ::std::option::Option::None
+                }
+            )?
         }
     };
 }
