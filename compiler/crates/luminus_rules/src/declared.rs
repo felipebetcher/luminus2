@@ -211,6 +211,23 @@ pub trait Solution<W: ?Sized>: Datum + ContentOrder {
     fn shape(self, world: &W, parts: &mut Vec<Self>) -> Shape<Self::Head>;
     /// `head` over `parts`: the imitation of a hole.
     fn with_parts(head: Self::Head, parts: &[Self], world: &W) -> Self;
+    /// What two values of `head` share: the head with what the language's
+    /// equation reads beside the parts left out, such as a level. Two
+    /// values of one key are taken apart part by part and compared by the
+    /// equation; of two keys, the equation refuses them at once. A
+    /// language whose heads hold nothing beside their parts keeps each
+    /// head its own key.
+    fn key(head: Self::Head, world: &W) -> Self::Head {
+        let _ = world;
+        head
+    }
+    /// The head of `hole`'s imitation at the key `key`: of that key, what
+    /// the key leaves out `hole`'s own, so a read of a class's head never
+    /// reads which of its values came first.
+    fn own(hole: Hole, key: Self::Head, world: &W) -> Self::Head {
+        let _ = hole;
+        Self::key(key, world)
+    }
     /// How deep a value goes: each of its parts lies below it. Every walk
     /// of the engine down a value ends on it; a value whose parts do not
     /// lie below it is the fault `Unmeasured`.
@@ -237,8 +254,9 @@ pub enum Shape<H> {
     /// The value is this hole.
     Hole(Hole),
     /// A head over parts, pushed in order, which the language's conversion
-    /// takes apart: two values of one head are one exactly where their
-    /// parts are one.
+    /// takes apart: two values of one key (`Solution::key`) are one
+    /// exactly where their parts are one and the equation holds of them;
+    /// of two keys, never.
     Head(H),
     /// A value the conversion does not take apart, such as a call that
     /// opens to a `match` stuck on a variable: only the language's

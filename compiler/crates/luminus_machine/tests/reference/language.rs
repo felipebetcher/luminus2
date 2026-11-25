@@ -931,6 +931,11 @@ impl Solution<World> for Value {
     fn with_parts(head: u32, parts: &[Self], world: &World) -> Self {
         world.value(Term::Node(head, parts.into()))
     }
+    /// A head from 1000 holds, in its last digit, what the equation reads
+    /// beside its parts and ignores (`holes.ml`, `head_key`).
+    fn key(head: u32, _: &World) -> u32 {
+        head_key(head)
+    }
     fn depth(self, world: &World) -> u32 {
         match world.term(self) {
             Some(Term::Node(_, parts)) => {
@@ -952,6 +957,11 @@ impl Solution<World> for Value {
 }
 
 // ------------------------------------------------------------ the equation
+
+/// What two heads of one key share (`holes.ml`, `head_key`).
+fn head_key(head: u32) -> u32 {
+    if head >= 1000 { head - head % 10 } else { head }
+}
 
 /// The language's equation of two values (`holes.ml`, `equation`): the
 /// pairs still to take as one, the first first.
@@ -1040,7 +1050,9 @@ fn equate<'w>(
             }
             equate(world, acting, more).await
         }
-        (Some(Term::Node(h, xs)), Some(Term::Node(k, ys))) if h == k && xs.len() == ys.len() => {
+        (Some(Term::Node(h, xs)), Some(Term::Node(k, ys)))
+            if head_key(*h) == head_key(*k) && xs.len() == ys.len() =>
+        {
             let mut more = rest;
             for (x, y) in xs.iter().zip(ys.iter()).rev() {
                 more = pushed(world, *x, *y, more);

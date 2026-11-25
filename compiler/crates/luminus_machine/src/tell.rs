@@ -86,7 +86,7 @@ enum Step<L: Language> {
     },
 }
 
-/// Two values of two heads, or of one head at two numbers of parts.
+/// Two values of two keys, or of one key at two numbers of parts.
 fn unmatched<L: Language>(language: &L, one: L::Value, other: L::Value) -> bool {
     let (mut one_parts, mut other_parts) = (Vec::new(), Vec::new());
     match (
@@ -94,7 +94,8 @@ fn unmatched<L: Language>(language: &L, one: L::Value, other: L::Value) -> bool 
         language.shape(other, &mut other_parts),
     ) {
         (Shape::Head(one_head), Shape::Head(other_head)) => {
-            one_head != other_head || one_parts.len() != other_parts.len()
+            language.head_key(one_head) != language.head_key(other_head)
+                || one_parts.len() != other_parts.len()
         }
         _ => false,
     }
@@ -326,10 +327,22 @@ impl<L: Language> Store<L> {
             language.shape(other, &mut other_parts),
         ) {
             (Shape::Head(one_head), Shape::Head(other_head))
-                if one_head == other_head && one_parts.len() == other_parts.len() =>
+                if language.head_key(one_head) == language.head_key(other_head)
+                    && one_parts.len() == other_parts.len() =>
             {
                 self.work.taken_apart += 1;
                 self.layer_mut(group).equated.insert((one, other));
+                // What the key leaves out of two heads is the equation's
+                // to compare.
+                if one_head != other_head {
+                    self.work.equation_tasks += 1;
+                    self.tasks.push(EquationTask {
+                        group,
+                        one,
+                        other,
+                        about: teller.about,
+                    });
+                }
                 for (one, other) in one_parts.into_iter().zip(other_parts).rev() {
                     todo.push(Step::Equate {
                         group,
@@ -367,6 +380,9 @@ impl<L: Language> Store<L> {
             return;
         }
         if teller.about.is_none() && unmatched(language, one, other) {
+            if cfg!(debug_assertions) && !self.failed_at(group) {
+                self.refused_at_once.push((group, one, other));
+            }
             let from = self.kept(Source::Run(None), Sources::NONE);
             let met = Met::Unequal {
                 hole: None,

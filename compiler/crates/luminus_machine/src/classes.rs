@@ -115,7 +115,7 @@ impl<L: Language> Summary<L> {
             Shape::Head(head) => {
                 summary.least_headed = Some(value);
                 summary.heads[0] = Some((
-                    head,
+                    language.head_key(head),
                     u32::try_from(parts.len()).expect("fewer than 2^32 parts"),
                 ));
             }

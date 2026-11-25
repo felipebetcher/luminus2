@@ -685,6 +685,10 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn shape(&self, value: ValueId, world: &W, parts: &mut Vec<ValueId>) -> Shape<ValueId>;
     /// `head` over `parts` (`Solution::with_parts`).
     fn with_parts(&self, head: ValueId, parts: &[ValueId], world: &W) -> ValueId;
+    /// What two values of `head` share (`Solution::key`).
+    fn head_key(&self, head: ValueId, world: &W) -> ValueId;
+    /// The head of `hole`'s imitation at the key `key` (`Solution::own`).
+    fn own_head(&self, hole: Hole, key: ValueId, world: &W) -> ValueId;
     /// How deep `value` goes (`Solution::depth`).
     fn depth(&self, value: ValueId, world: &W) -> u32;
     /// What the maker of the part `index` of the imitation of `of` at
@@ -1428,6 +1432,12 @@ macro_rules! lists_nothing {
         fn with_parts(&self, _: ValueId, _: &[ValueId], _: &$world) -> ValueId {
             no_solution()
         }
+        fn head_key(&self, _: ValueId, _: &$world) -> ValueId {
+            no_solution()
+        }
+        fn own_head(&self, _: Hole, _: ValueId, _: &$world) -> ValueId {
+            no_solution()
+        }
         fn depth(&self, _: ValueId, _: &$world) -> u32 {
             no_solution()
         }
@@ -1813,6 +1823,8 @@ trait SolutionEntry<'w, W>: 'w {
     fn hole_value(&self, hole: Hole, world: &W) -> ValueId;
     fn shape(&self, value: ValueId, world: &W, parts: &mut Vec<ValueId>) -> Shape<ValueId>;
     fn with_parts(&self, head: ValueId, parts: &[ValueId], world: &W) -> ValueId;
+    fn head_key(&self, head: ValueId, world: &W) -> ValueId;
+    fn own_head(&self, hole: Hole, key: ValueId, world: &W) -> ValueId;
     fn depth(&self, value: ValueId, world: &W) -> u32;
     fn part(
         &self,
@@ -2069,6 +2081,12 @@ where
         let parts: Vec<S> = parts.iter().map(|&part| datum_of(part)).collect();
         word_of(S::with_parts(datum_of(head), &parts, world))
     }
+    fn head_key(&self, head: ValueId, world: &W) -> ValueId {
+        word_of(S::key(datum_of(head), world))
+    }
+    fn own_head(&self, hole: Hole, key: ValueId, world: &W) -> ValueId {
+        word_of(S::own(hole, datum_of(key), world))
+    }
     fn depth(&self, value: ValueId, world: &W) -> u32 {
         datum_of::<S>(value).depth(world)
     }
@@ -2224,6 +2242,12 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
     }
     fn with_parts(&self, head: ValueId, parts: &[ValueId], world: &Whole) -> ValueId {
         self.entry.with_parts(head, parts, world.as_ref())
+    }
+    fn head_key(&self, head: ValueId, world: &Whole) -> ValueId {
+        self.entry.head_key(head, world.as_ref())
+    }
+    fn own_head(&self, hole: Hole, key: ValueId, world: &Whole) -> ValueId {
+        self.entry.own_head(hole, key, world.as_ref())
     }
     fn depth(&self, value: ValueId, world: &Whole) -> u32 {
         self.entry.depth(value, world.as_ref())
@@ -2563,6 +2587,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     }
     fn with_parts(&self, head: ValueId, parts: &[ValueId], world: &W) -> ValueId {
         self.solved().with_parts(head, parts, world)
+    }
+    fn head_key(&self, head: ValueId, world: &W) -> ValueId {
+        self.solved().head_key(head, world)
+    }
+    fn own_head(&self, hole: Hole, key: ValueId, world: &W) -> ValueId {
+        self.solved().own_head(hole, key, world)
     }
     fn depth(&self, value: ValueId, world: &W) -> u32 {
         self.solved().depth(value, world)

@@ -170,6 +170,14 @@ impl Language for Terms {
         self.value(&Term::Hole(self.hole_name(hole)))
     }
 
+    fn head_key(&self, head: u32) -> u32 {
+        if head >= 1000 { head - head % 10 } else { head }
+    }
+
+    fn own_head(&self, _: u32, key: u32) -> u32 {
+        self.head_key(key)
+    }
+
     fn with_parts(&self, head: u32, parts: &[u32]) -> u32 {
         if parts.is_empty() {
             self.value(&Term::Atom(head))
