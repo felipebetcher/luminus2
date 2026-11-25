@@ -277,6 +277,15 @@ decision) or `add_run_end_check` (the end of each run);
 `run.ml`, the run, so tracks that add checks side by side touch no line
 in common.
 
+**What the Rust's store is checked against.** `STORE=1 CHECKS=0
+EXPLAIN=0 DRAWS=0 ./holes.sh` writes the reference's `store.cases`
+(`checks_store.ml`): each state the named programs reach, by its groups,
+what each view reads of its classes, and what each tell, decision, read
+of a head, fact told and equation kept that a task of the state could
+take leaves in every layer. `luminus_machine`'s store builds each state
+from the same equations and takes the same cases
+(`src/model_states.rs`).
+
 ### What it finds
 
 Every named program, and every one of the 200 random ones, ends as
