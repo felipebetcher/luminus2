@@ -30,6 +30,7 @@ dependencies = [
  "luminus_elaboration",
  "luminus_elaborator",
  "luminus_kernel",
+ "luminus_names",
  "luminus_structures",
  "luminus_syntax",
  "luminus_terms",
@@ -57,6 +58,7 @@ version = "0.0.0"
 dependencies = [
  "luminus_checker",
  "luminus_decide",
+ "luminus_diagnostics",
  "luminus_machine",
  "luminus_names",
  "luminus_rules",

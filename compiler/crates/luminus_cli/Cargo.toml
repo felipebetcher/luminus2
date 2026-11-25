@@ -24,6 +24,7 @@ luminus_diagnostics = { workspace = true }
 luminus_decide = { workspace = true }
 luminus_elaborator = { workspace = true }
 luminus_elaboration = { workspace = true }
+luminus_names = { workspace = true }
 
 [dev-dependencies]
 luminus_checker = { workspace = true }

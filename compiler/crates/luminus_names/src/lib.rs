@@ -56,6 +56,7 @@ use luminus_structures::{Map, Set};
 
 mod roles;
 mod rules;
+pub use luminus_kernel::Stood;
 pub use roles::{Expected, Role, Roles, declared};
 pub use rules::NoRule;
 
@@ -253,6 +254,68 @@ pub struct Elaborated {
     pub instances_failed: Vec<(String, u32)>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
+    /// What was found wrong that no diagnostic of the language says yet,
+    /// each at its place. A block with one is not whole.
+    pub unsaid: Vec<Unsaid<Place>>,
+}
+
+/// What the elaborator's core found wrong with a block and cannot say as a
+/// diagnostic of the language yet (`language/errors.md`): a fault no one
+/// code says, a form it has no rule for, or a run that ended with no
+/// verdict. Today's elaborator says none.
+#[derive(Clone, Debug)]
+pub struct Unsaid<P> {
+    pub place: P,
+    pub why: Unsayable,
+}
+
+impl<P> Unsaid<P> {
+    /// The same, at the place `at` maps its place to.
+    pub fn map_place<Q>(self, at: impl FnOnce(P) -> Q) -> Unsaid<Q> {
+        Unsaid {
+            place: at(self.place),
+            why: self.why,
+        }
+    }
+}
+
+/// Why no diagnostic says what was found, with the name of what it is.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Unsayable {
+    /// A fault of a kind no one code of the language is settled for.
+    Uncoded(String),
+    /// A form the elaborator has no rule for yet.
+    Unwritten(String),
+    /// A form the checker has no rule for yet, or a rule of a feature it
+    /// does not have.
+    Unread(String),
+    /// The run gave no verdict: it reached its bound of steps, the engine
+    /// faulted, it refused at no member, or it panicked.
+    Stopped(String),
+}
+
+impl Unsayable {
+    /// The name of its kind.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Uncoded(_) => "uncoded",
+            Self::Unwritten(_) => "unwritten",
+            Self::Unread(_) => "unread",
+            Self::Stopped(_) => "stopped",
+        }
+    }
+
+    /// What it names.
+    #[must_use]
+    pub fn what(&self) -> &str {
+        match self {
+            Self::Uncoded(what)
+            | Self::Unwritten(what)
+            | Self::Unread(what)
+            | Self::Stopped(what) => what,
+        }
+    }
 }
 
 /// An `external` that crosses to C: its symbol, its C type and where it

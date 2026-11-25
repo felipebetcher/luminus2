@@ -112,9 +112,7 @@ impl<'b> Elaborating<'b> {
         match stands {
             Stands::Member(block, member) => Ok(Named::Imported(block, *member)),
             Stands::Module(_) => Err(at.fault(self, Wrong::ModuleWhereValueIsAsked)),
-            Stands::Failed(_) => {
-                Err(at.fault(self, Wrong::Unwritten("a name of a failed definition")))
-            }
+            Stands::Failed(_) => Err(at.fault(self, Wrong::Unwritten(FAILED_NAME))),
         }
     }
 
@@ -338,3 +336,8 @@ pub(crate) fn constructor_written(
 pub(crate) fn unit_written(at: At<'_>, world: &Elaborating<'_>) -> Result<Term, Refusal> {
     role_written(at, Role::Unit, world).ok_or_else(|| at.fault(world, Wrong::Unbound))
 }
+
+/// What a mention of a definition that failed and left no type refuses
+/// with: its block rests on that failure, whose error is said where it
+/// failed (`said.rs`, `language/errors.md`, What a run reports).
+pub(crate) const FAILED_NAME: &str = "a name of a failed definition";

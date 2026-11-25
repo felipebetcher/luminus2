@@ -45,6 +45,7 @@ mod paths;
 mod proposed;
 mod rename;
 mod runs;
+mod said;
 mod stated;
 mod table;
 mod tokens;
@@ -63,6 +64,7 @@ pub use crate::frame::{Frame, Laid, Laying};
 pub use crate::holes::{Elaborate, HoleDescription, Reading, Stands};
 pub use crate::measure::{CoreSaid, Measured, Unadmitted, measure};
 pub use crate::paths::{Bound, Misnamed, Spot, bound};
+pub use crate::said::{code_of, elaborate};
 
 /// What the elaborator's rules share: the checker's world, the syntax of
 /// the block, and what each hole is, by content.

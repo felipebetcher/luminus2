@@ -56,6 +56,9 @@ pub struct Answer {
     pub block: Option<Arc<Block>>,
     /// Whether the checker admits the block frozen, and why not.
     pub admitted: Option<Result<(), String>>,
+    /// The rules of computation the lemmas of the block admitted state,
+    /// in force in the blocks after it.
+    pub rules: Vec<luminus_names::Stood>,
 }
 
 /// A member's error.
@@ -145,25 +148,31 @@ pub fn propose(
         });
     // A lemma of an admitted block that states a rule is asked whether it
     // is one, under the default limits of a run (`luminus_kernel::Limits`).
+    let mut rules = Vec::new();
     if let (Some(frozen), Some(Ok(()))) = (&frozen, &admitted) {
         for (member, stood) in syntax
             .names
             .rules_stated(syntax.program, frozen, Default::default())
         {
-            if let Err(no_rule) = stood {
-                let laid = frame.members[member.index()];
-                let statement = laid.declared.unwrap_or(laid.statement);
-                // A statement that writes a definition has a name; the
-                // first token of the statement stands for it otherwise.
-                let name = crate::frame::name_token(syntax.statements[statement as usize]);
-                erred[member.index()] = Some(Erred::Rule {
-                    no_rule,
-                    at: TokenPlace {
-                        statement,
-                        token: name.map_or(0, luminus_syntax::Token::word),
-                    },
-                });
-            }
+            let no_rule = match stood {
+                Ok(stood) => {
+                    rules.push(stood);
+                    continue;
+                }
+                Err(no_rule) => no_rule,
+            };
+            let laid = frame.members[member.index()];
+            let statement = laid.declared.unwrap_or(laid.statement);
+            // A statement that writes a definition has a name; the first
+            // token of the statement stands for it otherwise.
+            let name = crate::frame::name_token(syntax.statements[statement as usize]);
+            erred[member.index()] = Some(Erred::Rule {
+                no_rule,
+                at: TokenPlace {
+                    statement,
+                    token: name.map_or(0, luminus_syntax::Token::word),
+                },
+            });
         }
     }
     ended(Ended::Answered(Answer {
@@ -171,6 +180,7 @@ pub fn propose(
         refused,
         block: frozen,
         admitted,
+        rules,
     }))
 }
 

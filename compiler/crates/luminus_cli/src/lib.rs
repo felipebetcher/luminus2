@@ -10,7 +10,8 @@ mod parallel;
 mod sources;
 
 pub use check::{
-    Base, Measure, NotChecked, Report, check, check_syntax, check_with, check_within, dump_core,
+    Base, Elaborator, Measure, NotChecked, Report, check, check_syntax, check_with, check_within,
+    dump_core,
 };
 pub use command::run;
 pub use heap::{Heap, Stretch};

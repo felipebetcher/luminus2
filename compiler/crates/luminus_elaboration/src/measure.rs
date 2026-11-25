@@ -30,6 +30,7 @@ use luminus_terms::{Block, Declaration, Form, Member, Read, Target, Term};
 use crate::Syntax;
 use crate::frame::{Frame, Laying, Stated};
 use crate::proposed::{Ended, Erred, propose};
+use crate::said::wrong_name;
 
 /// What the core says of a definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -430,49 +431,12 @@ fn said_of(erred: &Erred, syntax: Syntax<'_>) -> CoreSaid {
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }
-    let at_field = || match (fault.wrong, fault.member) {
-        (Wrong::NotPositive { field }, Some(member)) => field_node(syntax, member, field),
-        _ => None,
-    };
-    let bytes = fault.token().and_then(token_bytes).or_else(|| {
-        fault.node().or_else(at_field).and_then(|place| {
-            let statement = syntax.statements[place.statement as usize];
-            Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
-        })
-    });
+    let bytes = crate::said::fault_place(syntax, fault)
+        .map(|place| place.bytes(syntax.statements[place.statement as usize]));
     CoreSaid::Refused {
         wrong: wrong_name(&fault.wrong),
         bytes,
     }
-}
-
-/// The node of the field at `field` among the fields of the constructor
-/// `member`, or of its result where none is given.
-fn field_node(
-    syntax: Syntax<'_>,
-    member: Member,
-    field: Option<u32>,
-) -> Option<luminus_terms::SourcePlace> {
-    let laid = syntax.frame.members.get(member.index())?;
-    let Laying::Constructor { node, .. } = laid.kind else {
-        return None;
-    };
-    let statement = syntax.statements[laid.statement as usize];
-    let declared = statement.constructor(node);
-    let at = match field {
-        Some(field) => declared.fields.into_iter().flatten().nth(field as usize)?,
-        None => declared.result.unwrap_or(node),
-    };
-    Some(crate::holes::place_of(laid.statement, at))
-}
-
-/// The name of what was wrong, with no value it holds.
-fn wrong_name(wrong: &dyn std::fmt::Debug) -> String {
-    let written = format!("{wrong:?}");
-    let end = written
-        .find(|c: char| !c.is_alphanumeric())
-        .unwrap_or(written.len());
-    written[..end].to_owned()
 }
 
 /// The first node where the declarations of `member` in two blocks laid

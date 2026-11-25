@@ -288,6 +288,28 @@ fn stands_for<'b>(
     }
 }
 
+/// The definition that failed which the name or the path at `node` of
+/// the `index`th statement stands for, where it stands for one.
+/// O(the steps of the path).
+pub(crate) fn failure_at(
+    statement: Statement<'_>,
+    index: u32,
+    node: Node,
+    (names, program): (&Names, &Program),
+) -> Option<Failure> {
+    let scope = FileScope {
+        names,
+        program,
+        before: index,
+    };
+    let (head, steps) = path_of(statement, node)?;
+    let start = scope.of_file(statement.token_text(head))?;
+    match scope.through(statement, (head, start), &steps).ok()? {
+        (Stands::Failed(failure), _) => Some(failure.clone()),
+        _ => None,
+    }
+}
+
 /// A pattern on a module at the top level: each entry binds a name of
 /// the file to the field of that name, `name = other` binding `other`,
 /// and `public` before an entry exports the name the file binds. An entry

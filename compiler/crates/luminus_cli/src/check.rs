@@ -62,6 +62,7 @@ use luminus_elaborator::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
+use luminus_names::Unsaid;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -88,6 +89,9 @@ pub struct NotChecked {
 /// run reports).
 pub struct Report {
     diagnostics: Vec<Diagnostic<Location>>,
+    /// What the elaborator's core found and no diagnostic says yet, in
+    /// the order of the diagnostics.
+    unsaid: Vec<Unsaid<Location>>,
     not_checked: Vec<NotChecked>,
     /// The modules taken from the base of the run.
     taken: usize,
@@ -98,6 +102,14 @@ impl Report {
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic<Location>] {
         &self.diagnostics
+    }
+
+    /// What the elaborator's core found wrong and no diagnostic of the
+    /// language says yet (`luminus_names::Unsaid`): none where today's
+    /// elaborator checked.
+    #[must_use]
+    pub fn unsaid(&self) -> &[Unsaid<Location>] {
+        &self.unsaid
     }
 
     /// What could not be checked, in the order it is reported.
@@ -114,12 +126,14 @@ impl Report {
     }
 
     /// Whether the run fails: it has an error, or a warning that counts as
-    /// one.
+    /// one, or something no diagnostic says.
     #[must_use]
     pub fn fails(&self, deny_warnings: bool) -> bool {
-        self.diagnostics
-            .iter()
-            .any(|diagnostic| deny_warnings || diagnostic.code.severity() == Severity::Error)
+        !self.unsaid.is_empty()
+            || self
+                .diagnostics
+                .iter()
+                .any(|diagnostic| deny_warnings || diagnostic.code.severity() == Severity::Error)
     }
 }
 
@@ -127,6 +141,7 @@ impl Report {
 #[derive(Clone, Default)]
 struct Found {
     diagnostics: Vec<Diagnostic<Location>>,
+    unsaid: Vec<Unsaid<Location>>,
     not_checked: Vec<NotChecked>,
     /// Its externals that cross to C, in the order they are written.
     symbols: Vec<Symbol>,
@@ -145,6 +160,9 @@ struct Failed {
     statements: Vec<u32>,
     /// What it said, as a range of the diagnostics of its file.
     said: Range<usize>,
+    /// What it found that no diagnostic says, as a range of those of its
+    /// file.
+    unsaid: Range<usize>,
     /// The blocks it mentions, by their addresses.
     mentions: Vec<usize>,
     /// Where each definition with no type that it mentions failed, and
@@ -174,7 +192,12 @@ pub fn check_syntax(sources: &Sources) -> Report {
     for file in sources.files() {
         syntax_errors(sources, file, &mut diagnostics);
     }
-    sorted(sources, &order(sources), diagnostics, Vec::new())
+    sorted(
+        sources,
+        &order(sources),
+        (diagnostics, Vec::new()),
+        Vec::new(),
+    )
 }
 
 fn syntax_errors(sources: &Sources, file: File, diagnostics: &mut Vec<Diagnostic<Location>>) {
@@ -192,7 +215,7 @@ fn syntax_errors(sources: &Sources, file: File, diagnostics: &mut Vec<Diagnostic
 fn sorted(
     sources: &Sources,
     order: &Order,
-    mut diagnostics: Vec<Diagnostic<Location>>,
+    (mut diagnostics, mut unsaid): (Vec<Diagnostic<Location>>, Vec<Unsaid<Location>>),
     mut not_checked: Vec<NotChecked>,
 ) -> Report {
     // What is said of the roots comes first.
@@ -209,9 +232,14 @@ fn sorted(
         let at = diagnostic.place;
         (place(at.file), at.start, at.end, diagnostic.code)
     });
+    unsaid.sort_by_key(|unsaid| {
+        let at = unsaid.place;
+        (place(at.file), at.start, at.end)
+    });
     not_checked.sort_by_key(|left| place(left.file));
     Report {
         diagnostics,
+        unsaid,
         not_checked,
         taken: 0,
     }
@@ -239,6 +267,18 @@ pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
     run.report(sources)
 }
 
+/// What elaborates each block of a run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Elaborator {
+    /// Today's elaborator, each block it froze shown to the kernel.
+    Today,
+    /// The elaborator's core, each block it froze admitted by the checker
+    /// (`luminus_elaboration::elaborate`). It runs nothing of today's
+    /// elaborator or kernel: the names of each block are those the core
+    /// gave the blocks before it.
+    Core,
+}
+
 /// Modules checked once, which a later run takes where a file of it is
 /// one of them: the same name, the same text, and each path it writes
 /// reaching the same module. A module's check reads nothing else of its
@@ -248,6 +288,7 @@ pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
 /// the base, and its blocks are admitted beneath every run over it.
 pub struct Base {
     limits: Limits,
+    elaborator: Elaborator,
     admitted: AdmittedBlocks,
     /// Each module, by its name.
     modules: Map<String, Kept>,
@@ -268,8 +309,16 @@ impl Base {
     /// No module, and checks within these bounds.
     #[must_use]
     pub fn none(limits: Limits) -> Self {
+        Self::none_by(limits, Elaborator::Today)
+    }
+
+    /// No module, and checks within these bounds, each block elaborated
+    /// by `elaborator`.
+    #[must_use]
+    pub fn none_by(limits: Limits, elaborator: Elaborator) -> Self {
         Self {
             limits,
+            elaborator,
             admitted: AdmittedBlocks::default(),
             modules: Map::default(),
         }
@@ -279,7 +328,14 @@ impl Base {
     /// check of the files reports.
     #[must_use]
     pub fn new(sources: &Sources, limits: Limits) -> (Self, Report) {
-        let none = Self::none(limits);
+        Self::new_by(sources, limits, Elaborator::Today)
+    }
+
+    /// Checks the files, each block elaborated by `elaborator`, and keeps
+    /// every module checked, with what the check of the files reports.
+    #[must_use]
+    pub fn new_by(sources: &Sources, limits: Limits, elaborator: Elaborator) -> (Self, Report) {
+        let none = Self::none_by(limits, elaborator);
         let kernel = none.kernel();
         let run = run(sources, &kernel, &none, None);
         let mut modules = Map::default();
@@ -309,6 +365,7 @@ impl Base {
         }
         let base = Self {
             limits,
+            elaborator,
             admitted: kernel.finish(),
             modules,
         };
@@ -374,6 +431,12 @@ impl Base {
                         .map_places(|place| Location { file, ..place })
                 })
                 .collect(),
+            unsaid: kept
+                .found
+                .unsaid
+                .iter()
+                .map(|unsaid| unsaid.clone().map_place(|place| Location { file, ..place }))
+                .collect(),
             not_checked: kept
                 .found
                 .not_checked
@@ -427,15 +490,19 @@ impl Run {
         let mut not_checked = self.not_checked;
         // A file reached only through a root says only what a file of
         // the paths rests on.
+        let mut unsaid = Vec::new();
         for file in self.order.files.iter().filter(|file| sources.named(**file)) {
             let found = &self.found[file.index()];
             diagnostics.extend(found.diagnostics.iter().cloned());
+            unsaid.extend(found.unsaid.iter().cloned());
             not_checked.extend(found.not_checked.iter().cloned());
         }
         not_checked.retain(|left| sources.named(left.file));
-        diagnostics.extend(reached_failures(sources, &self.found));
+        let (reached, reached_unsaid) = reached_failures(sources, &self.found);
+        diagnostics.extend(reached);
+        unsaid.extend(reached_unsaid);
         symbols_agree(sources, &self.order, &self.found, &mut diagnostics);
-        let mut report = sorted(sources, &self.order, diagnostics, not_checked);
+        let mut report = sorted(sources, &self.order, (diagnostics, unsaid), not_checked);
         report.taken = self.taken;
         report
     }
@@ -452,11 +519,15 @@ impl Run {
 /// block that stood rests on no failure, since the kernel admits a block
 /// only over blocks it admitted, so the walk enters only blocks that
 /// failed. O(the blocks that failed and their mentions).
-fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Location>> {
+fn reached_failures(
+    sources: &Sources,
+    found: &[Found],
+) -> (Vec<Diagnostic<Location>>, Vec<Unsaid<Location>>) {
     let said_error = |file: File, failed: &Failed| {
-        found[file.index()].diagnostics[failed.said.clone()]
-            .iter()
-            .any(|diagnostic| diagnostic.code.severity() == Severity::Error)
+        !failed.unsaid.is_empty()
+            || found[file.index()].diagnostics[failed.said.clone()]
+                .iter()
+                .any(|diagnostic| diagnostic.code.severity() == Severity::Error)
     };
     let mut by_address = Map::default();
     let mut by_head: Map<usize, Vec<(File, usize)>> = Map::default();
@@ -501,6 +572,7 @@ fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Locati
             .collect()
     };
     let mut reported = Vec::new();
+    let mut unsaid = Vec::new();
     let mut seen: Set<(File, usize)> = Set::default();
     for file in sources.files().filter(|file| sources.named(*file)) {
         for (index, from) in found[file.index()].failed.iter().enumerate() {
@@ -526,10 +598,15 @@ fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Locati
                         ),
                     );
                 }
+                unsaid.extend(
+                    found[file.index()].unsaid[failed.unsaid.clone()]
+                        .iter()
+                        .cloned(),
+                );
             }
         }
     }
-    reported
+    (reported, unsaid)
 }
 
 /// What a run shares while its modules are checked.
@@ -552,6 +629,7 @@ struct Taken {
 
 fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure>) -> Run {
     let limits = kernel.limits();
+    let base_elaborator = base.elaborator;
     let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
     let order = order(sources);
     let count = sources.files().len();
@@ -647,10 +725,8 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure
             None => {
                 let (found, module) = check_file(
                     sources,
-                    taken.file,
-                    taken.header,
-                    &taken.program,
-                    limits,
+                    (taken.file, taken.header, &taken.program),
+                    (limits, base_elaborator),
                     kernel,
                     measure,
                 );
@@ -939,10 +1015,8 @@ fn measure_lines(
 
 fn check_file(
     sources: &Sources,
-    file: File,
-    header: Header,
-    program: &Program,
-    limits: Limits,
+    (file, header, program): (File, Header, &Program),
+    (limits, elaborator): (Limits, Elaborator),
     kernel: &Kernel,
     measure: Option<&Measure>,
 ) -> (Found, Arc<Module>) {
@@ -960,22 +1034,34 @@ fn check_file(
     let mut kernel = kernel.beside();
     for block in blocks(&statements) {
         let stretch = measure.map(|measure| measure.heap.start());
-        let (elaborated, used) = elaborate(
-            &statements,
-            &block,
-            &names,
-            program,
-            region,
-            limits,
-            &mut kernel,
-        );
-        region = used;
+        let elaborated = match elaborator {
+            Elaborator::Today => {
+                let (elaborated, used) = elaborate(
+                    &statements,
+                    &block,
+                    &names,
+                    program,
+                    region,
+                    limits,
+                    &mut kernel,
+                );
+                region = used;
+                elaborated
+            }
+            Elaborator::Core => {
+                luminus_elaboration::elaborate(&statements, &block.statements, (&names, program))
+            }
+        };
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
         };
         let said = found.diagnostics.len();
         for diagnostic in &elaborated.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));
+        }
+        let unsaid = found.unsaid.len();
+        for left in &elaborated.unsaid {
+            found.unsaid.push(left.clone().map_place(place));
         }
         // The first name a statement writes, and where.
         let named = |index: u32| {
@@ -1035,6 +1121,7 @@ fn check_file(
                     .map(|block| Arc::as_ptr(block) as usize),
                 statements: block.statements.clone(),
                 said: said..found.diagnostics.len(),
+                unsaid: unsaid..found.unsaid.len(),
                 mentions: elaborated
                     .block
                     .iter()
@@ -1081,6 +1168,7 @@ fn check_file(
                 block: None,
                 statements: vec![export.statement],
                 said: found.diagnostics.len()..found.diagnostics.len(),
+                unsaid: found.unsaid.len()..found.unsaid.len(),
                 mentions,
                 untyped,
                 heads: Vec::new(),

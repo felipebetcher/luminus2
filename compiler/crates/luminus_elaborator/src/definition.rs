@@ -395,6 +395,7 @@ pub fn elaborate<'s>(
         instances,
         instances_failed,
         rules,
+        unsaid: Vec::new(),
     };
     (elaborated, region)
 }

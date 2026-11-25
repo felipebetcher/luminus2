@@ -1,0 +1,520 @@
+//! What the core says of a block, as a compiler says it: the core
+//! proposes the block (`proposed.rs`), and what it found is written as the
+//! names the block gives the file (`luminus_names::Elaborated`) and as the
+//! diagnostics of the language (`language/errors.md`), each at its place.
+//! The run reads nothing of today's elaborator or kernel: the names of the
+//! blocks before are those the core gave.
+//!
+//! - **The code of a fault** is written once, in `code_of`, from the list
+//!   of codes (`luminus_diagnostics`, `language/errors.md`). A fault kind
+//!   that no one code says, a form no rule reads yet, and a run that gives
+//!   no verdict are said apart (`Unsayable`), never under a code.
+//! - **A block the checker refuses** after the core froze it is LUS7001:
+//!   the checker is the kernel there, refusing what the elaborator
+//!   accepted.
+//! - **The names** each statement gives are its member, where the block
+//!   was admitted, or its failure; a `type` gives its constructors, a
+//!   lemma that states a rule its rule, and a `#[role(name)]` its role.
+//!   The core finds no list a definition goes down by, and no list of a
+//!   join point (`frame.rs`, Termination), so it states none.
+//!
+//! Time: the core's proposal, and O(the statements and members of the
+//! block) to write what it says.
+
+use std::sync::Arc;
+
+use luminus_checker::{EntriesWrong, Fault, Wrong};
+use luminus_diagnostics::{Code, Diagnostic, Message, Value};
+use luminus_names::{
+    At, Constructor, Elaborated, Export, Gives, Names, NoRule, NotChecked, Place, Program, Unsaid,
+    Unsayable,
+};
+use luminus_syntax::{Node, Statement, StatementForm, Token};
+use luminus_terms::{Block, Member};
+
+use crate::Syntax;
+use crate::frame::{Frame, Laying, Stated, name_token};
+use crate::proposed::{Ended, Erred, propose};
+
+/// What the core says of the block of the statements `block` among
+/// `statements`, read under the names of the blocks before it and the
+/// modules of the run: what it gives the names of the file, and its
+/// diagnostics. A run that panics is said stopped for the block.
+#[must_use]
+pub fn elaborate(
+    statements: &[Statement<'_>],
+    block: &[u32],
+    (names, program): (&Names, &Program),
+) -> Elaborated {
+    let frame = Frame::of(statements, block, &|_| Stated::default(), (names, program));
+    let syntax = Syntax {
+        statements,
+        frame: &frame,
+        names,
+        program,
+    };
+    let mut said = Said::default();
+    // What each statement that makes no member binds, or its fault.
+    for &index in block {
+        let Some(bound) = frame.bound(index) else {
+            continue;
+        };
+        match &bound.fault {
+            Some(misnamed) => {
+                let at = match misnamed.at {
+                    crate::Spot::Token(token) => At::Token(token),
+                    crate::Spot::Node(node) => At::Node(node),
+                };
+                said.fault(
+                    Place {
+                        statement: index,
+                        at,
+                    },
+                    &misnamed.wrong,
+                );
+            }
+            None => said.exports.extend(bound.exports.iter().cloned()),
+        }
+    }
+    let admitted = match frame.members.is_empty() {
+        true => None,
+        false => proposed(syntax, block, &mut said),
+    };
+    // The names each statement that makes a member gives: its member where
+    // the block was admitted, or its failure.
+    for &index in block {
+        let statement = statements[index as usize];
+        if frame.bound(index).is_some() || frame.gives_again(index) {
+            continue;
+        }
+        let (Some(name), Some(public)) = (name_token(statement), public(statement)) else {
+            continue;
+        };
+        said.exports.push(Export {
+            name: statement.token_text(name).to_owned(),
+            statement: index,
+            public,
+            gives: Gives::Own(admitted.as_ref().and(frame.named(index))),
+        });
+    }
+    debug_assert!(
+        admitted.is_some()
+            || frame.members.is_empty()
+            || !(said.diagnostics.is_empty()
+                && said.unsaid.is_empty()
+                && said.not_checked.is_empty()),
+        "a block not admitted says why"
+    );
+    let whole =
+        said.diagnostics.is_empty() && said.unsaid.is_empty() && said.not_checked.is_empty();
+    let (types, roles) = match &admitted {
+        Some(admitted) => (types_of(syntax, admitted), roles_of(syntax, block)),
+        None => (Vec::new(), Vec::new()),
+    };
+    let rules = std::mem::take(&mut said.rules);
+    Elaborated {
+        block: admitted,
+        whole,
+        exports: said.exports,
+        types,
+        shapes: Vec::new(),
+        places: frame
+            .members
+            .iter()
+            .map(|laid| member_place(syntax, laid.statement))
+            .collect(),
+        diagnostics: said.diagnostics,
+        not_checked: std::mem::take(&mut said.not_checked),
+        reads: Vec::new(),
+        names_read: Vec::new(),
+        rules,
+        roles,
+        roles_read: Vec::new(),
+        instances: Vec::new(),
+        instances_failed: Vec::new(),
+        symbols: Vec::new(),
+        unsaid: said.unsaid,
+    }
+}
+
+/// What the block says as it is written.
+#[derive(Default)]
+struct Said {
+    exports: Vec<Export>,
+    diagnostics: Vec<Diagnostic<Place>>,
+    unsaid: Vec<Unsaid<Place>>,
+    not_checked: Vec<NotChecked>,
+    rules: Vec<luminus_names::Stood>,
+}
+
+impl Said {
+    /// Says a fault at `place`: under its code, or apart.
+    fn fault(&mut self, place: Place, wrong: &Wrong) {
+        match code_of(wrong) {
+            Ok(code) => self.diagnostics.push(Diagnostic::new(
+                code,
+                place,
+                Message::new("{fault}").with("fault", Value::Text(wrong_name(wrong))),
+            )),
+            Err(why) => self.unsaid.push(Unsaid { place, why }),
+        }
+    }
+
+    fn stopped(&mut self, place: Place, why: String) {
+        self.unsaid.push(Unsaid {
+            place,
+            why: Unsayable::Stopped(why),
+        });
+    }
+}
+
+/// The core's run over the block, said into `said`: the block, where the
+/// checker admitted what the core froze.
+fn proposed(syntax: Syntax<'_>, block: &[u32], said: &mut Said) -> Option<Arc<Block>> {
+    let first = member_place(syntax, block[0]);
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        propose(
+            syntax,
+            block,
+            &|_| Stated::default(),
+            None,
+            crate::measure::STEPS,
+        )
+    }));
+    let proposed = match run {
+        Ok(proposed) => proposed,
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|said| (*said).to_owned()))
+                .unwrap_or_default();
+            said.stopped(first, format!("panicked: {message}"));
+            return None;
+        }
+    };
+    let answer = match proposed.ended {
+        Ended::Faulted(fault) => {
+            said.stopped(first, format!("the engine faulted: {fault}"));
+            return None;
+        }
+        Ended::Bounded => {
+            said.stopped(first, "bounded".to_owned());
+            return None;
+        }
+        Ended::Unanswered => {
+            said.stopped(first, "no verdict".to_owned());
+            return None;
+        }
+        Ended::Unrooted(erred) => {
+            say_erred(syntax, &erred, first, said);
+            return None;
+        }
+        Ended::Answered(answer) => answer,
+    };
+    for (index, erred) in answer.erred.iter().enumerate() {
+        if let Some(erred) = erred {
+            let laid = syntax.frame.members[index];
+            say_erred(syntax, erred, member_place(syntax, laid.statement), said);
+        }
+    }
+    if answer.refused {
+        if answer.erred.iter().all(Option::is_none) {
+            said.stopped(first, "refused at no member".to_owned());
+        }
+        return None;
+    }
+    let Some(frozen) = answer.block else {
+        said.stopped(first, "froze no block".to_owned());
+        return None;
+    };
+    match answer.admitted {
+        Some(Ok(())) => {}
+        Some(Err(described)) => {
+            said.diagnostics.push(Diagnostic::new(
+                Code::KernelRefuses,
+                first,
+                Message::new("the checker refuses the block the core froze: {why}")
+                    .with("why", Value::Text(described)),
+            ));
+            return None;
+        }
+        None => {
+            said.stopped(first, "the checker was not asked".to_owned());
+            return None;
+        }
+    }
+    said.rules = answer.rules;
+    Some(frozen)
+}
+
+/// Says a member's error, at its place or at `member`.
+fn say_erred(syntax: Syntax<'_>, erred: &Erred, member: Place, said: &mut Said) {
+    match erred {
+        Erred::Fault(fault) if rests_on_failure(fault) => {
+            // It says nothing of its own: it rests on the failure, said
+            // where it failed.
+            let place = fault_place(syntax, fault).unwrap_or(member);
+            let statement = syntax.statements[place.statement as usize];
+            let failure = match place.at {
+                At::Node(node) => crate::paths::failure_at(
+                    statement,
+                    place.statement,
+                    node,
+                    (syntax.names, syntax.program),
+                ),
+                At::Token(_) => None,
+            };
+            let written = syntax.statements[member.statement as usize];
+            said.not_checked.push(NotChecked {
+                name: crate::frame::name_given(written)
+                    .unwrap_or_default()
+                    .to_owned(),
+                mentions: match place.at {
+                    At::Node(node) => statement.token_text(statement.first_token(node)),
+                    At::Token(token) => statement.token_text(token),
+                }
+                .to_owned(),
+                statement: member.statement,
+                failure,
+            });
+        }
+        Erred::Fault(fault) => {
+            said.fault(fault_place(syntax, fault).unwrap_or(member), &fault.wrong)
+        }
+        Erred::Engine(refusal) => said.unsaid.push(Unsaid {
+            place: member,
+            why: Unsayable::Stopped(format!("the engine refused: {refusal}")),
+        }),
+        Erred::Rule { no_rule, at } => {
+            let place = Token::from_word(at.token).map_or(member, |token| Place {
+                statement: at.statement,
+                at: At::Token(token),
+            });
+            let what = match no_rule {
+                NoRule::Refused(refused) => wrong_name(refused),
+                NoRule::HeadElsewhere => wrong_name(no_rule),
+            };
+            said.diagnostics.push(Diagnostic::new(
+                Code::LemmaIsNoRuleOfComputation,
+                place,
+                Message::new("{fault}").with("fault", Value::Text(what)),
+            ));
+        }
+    }
+}
+
+/// Whether a fault is a mention of a definition that failed and left no
+/// type, on which its block rests.
+fn rests_on_failure(fault: &Fault) -> bool {
+    matches!(fault.wrong, Wrong::Unwritten(form) if form == crate::forms::names::FAILED_NAME)
+}
+
+/// The code the language says a fault kind under, or why none is said
+/// (`language/errors.md`, the list of codes in `luminus_diagnostics`). A
+/// kind gets a code only where every fault of it is that code's rule.
+pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
+    let uncoded = || Err(Unsayable::Uncoded(wrong_name(wrong)));
+    Ok(match wrong {
+        Wrong::Attribute | Wrong::KnownShape(_) => Code::AttributeDoesNotFit,
+        Wrong::UnknownAttribute => Code::UnknownAttribute,
+        Wrong::NotExported => Code::NameNotPublic,
+        Wrong::NoSuchField | Wrong::NotAFieldAddress => Code::NoSuchField,
+        Wrong::Unbound => Code::UnknownName,
+        Wrong::DeclarationWithoutDefinition => Code::DeclarationWithoutDefinition,
+        Wrong::DefinedTwice => Code::NameDefinedTwice,
+        Wrong::ModuleWhereValueIsAsked => Code::ModuleWhereValueIsAsked,
+        Wrong::StatementNotAllowedHere => Code::StatementNotAllowedHere,
+        Wrong::Mismatch { .. } => Code::TypeMismatch,
+        Wrong::NamesDisagree => Code::NamesOfPathsDisagree,
+        Wrong::Entries(entries) => match entries {
+            EntriesWrong::Count => Code::WrongNumberOfArguments,
+            EntriesWrong::NoBinderOfThatName => Code::NoBinderOfThatName,
+            EntriesWrong::GivenTwice => Code::EntryMissingOrGivenTwice,
+            EntriesWrong::OutOfOrder => Code::EntryOutOfOrder,
+            EntriesWrong::WithoutName => Code::EntryWithoutName,
+            EntriesWrong::NotAFunction => Code::CallOfWhatIsNoFunction,
+        },
+        Wrong::HoleWhereItRuns => Code::HoleInRuntimePosition,
+        Wrong::TupleWhereATypeGoes => Code::TupleValueWhereTypeIsExpected,
+        Wrong::NotInductive => Code::MatchOnTypeWithoutConstructors,
+        Wrong::MissingBranch => Code::ConstructorHasNoBranch,
+        Wrong::Bound => Code::BudgetPassed,
+        Wrong::DoesNotFit => Code::IntegerLiteralDoesNotFit,
+        Wrong::PartNotAboveZero => Code::PartWrittenWithZero,
+        Wrong::NoRule => Code::LemmaIsNoRuleOfComputation,
+        Wrong::Level(_) => Code::UniverseCycle,
+        Wrong::MarkDoesNotFit | Wrong::KeyOutOfPlace | Wrong::ChosenInProgram => {
+            Code::MarkDoesNotFit
+        }
+        Wrong::BareType => Code::BareType,
+        Wrong::NothingGives => Code::DeclaredValueNothingGives,
+        Wrong::OpenedPassed => Code::StepInvariantDoesNotAdmit,
+        Wrong::NotHeldByProof => Code::FieldNotObjective,
+        Wrong::DataOutOfProof => Code::DataTakenOutOfProof,
+        Wrong::NotOfSort => Code::ClassArgumentDoesNotFit,
+        Wrong::NotPositive { .. } => Code::NotStrictlyPositive,
+        Wrong::MayNotEnd => Code::MayNotEndInErasedPosition,
+        Wrong::NoTermWhereNothingRuns | Wrong::CalledThroughNotKnown => Code::CallIsNoTerm,
+        Wrong::DefaultWhereItRuns => Code::DefaultDoesNotFit,
+        Wrong::UndecidedPath => Code::ConstantWrittenOnUndecidedPath,
+        Wrong::NotClosed => Code::TermNotClosed,
+        Wrong::Stuck => Code::ConstantIsStuck,
+        Wrong::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
+        Wrong::InstanceGrows => Code::InstanceGrows,
+        Wrong::NoLayout => Code::NoLayout,
+        Wrong::CopyFails => Code::InstanceErasesBinderRead,
+        Wrong::Usage { .. } | Wrong::PartLeft => Code::UsageDoesNotMatchClass,
+        Wrong::Captured { .. } => Code::CaptureOfRuntimeVariable,
+        Wrong::CapturedFact { .. } => Code::CaptureOfFactNotObjective,
+        Wrong::ErasedRuns => Code::ErasedDefinitionUsedAtRuntime,
+        Wrong::NothingToLookAt => Code::MatchWithNothingToLookAt,
+        Wrong::FrameMarkOutOfPlace { .. } => Code::FrameMarkOutOfPlace,
+        Wrong::Undecided => Code::CannotInfer,
+        Wrong::Unwritten(form) => return Err(Unsayable::Unwritten((*form).to_owned())),
+        Wrong::Unread(tag) => return Err(Unsayable::Unread(format!("{tag:?}"))),
+        Wrong::Missing(missing) => return Err(Unsayable::Unread(format!("{missing:?}"))),
+        // A mention that is no call is LUS5001, and a call no list goes
+        // down by LUS5005: the kind does not tell them apart.
+        Wrong::Recursion
+        // A decided hole fails under the code of its procedure: LUS3001,
+        // LUS3002, LUS3005 and the others.
+        | Wrong::Unrefuted
+        // What the elaborator wrote wrong, which no program the language
+        // allows can make the checker find.
+        | Wrong::FormerType
+        | Wrong::ConstructorResult
+        | Wrong::Malformed
+        | Wrong::Undeclared
+        | Wrong::Position
+        | Wrong::ActionNotStated
+        | Wrong::ActionNotWitnessed
+        | Wrong::ProofNotShown
+        | Wrong::NewValueInside
+        | Wrong::KindDiffers
+        // Kinds whose code the language does not settle yet.
+        | Wrong::NotAType
+        | Wrong::Cut
+        | Wrong::Mend
+        | Wrong::Hypothesis
+        | Wrong::NeverFits
+        | Wrong::JoinPoint
+        | Wrong::Refused(_)
+        | Wrong::NoNumber
+        | Wrong::MarksDiffer => return uncoded(),
+    })
+}
+
+/// The place a fault was found at, in the source: its token, its node, or
+/// the field of a constructor that is not positive.
+pub(crate) fn fault_place(syntax: Syntax<'_>, fault: &Fault) -> Option<Place> {
+    if let Some(at) = fault.token() {
+        return Some(Place {
+            statement: at.statement,
+            at: At::Token(Token::from_word(at.token)?),
+        });
+    }
+    let at_field = || match (fault.wrong, fault.member) {
+        (Wrong::NotPositive { field }, Some(member)) => field_node(syntax, member, field),
+        _ => None,
+    };
+    let at = fault.node().or_else(at_field)?;
+    Some(Place {
+        statement: at.statement,
+        at: At::Node(Node::from_word(at.node)?),
+    })
+}
+
+/// The node of the field at `field` among the fields of the constructor
+/// `member`, or of its result where none is given.
+fn field_node(
+    syntax: Syntax<'_>,
+    member: Member,
+    field: Option<u32>,
+) -> Option<luminus_terms::SourcePlace> {
+    let laid = syntax.frame.members.get(member.index())?;
+    let Laying::Constructor { node, .. } = laid.kind else {
+        return None;
+    };
+    let statement = syntax.statements[laid.statement as usize];
+    let declared = statement.constructor(node);
+    let at = match field {
+        Some(field) => declared.fields.into_iter().flatten().nth(field as usize)?,
+        None => declared.result.unwrap_or(node),
+    };
+    Some(crate::holes::place_of(laid.statement, at))
+}
+
+/// Where a statement is said: at the name it gives, or at its start.
+fn member_place(syntax: Syntax<'_>, statement: u32) -> Place {
+    let written = syntax.statements[statement as usize];
+    Place {
+        statement,
+        at: name_token(written).map_or(At::Node(written.root()), At::Token),
+    }
+}
+
+/// Whether a statement that gives a name gives it `public`.
+fn public(statement: Statement<'_>) -> Option<bool> {
+    match statement.statement(statement.root()) {
+        StatementForm::Definition { public, .. }
+        | StatementForm::Declaration { public, .. }
+        | StatementForm::External { public, .. } => Some(public),
+        _ => None,
+    }
+}
+
+/// The constructors of each `type` of the block admitted, in the order of
+/// the formers.
+fn types_of(syntax: Syntax<'_>, block: &Arc<Block>) -> Vec<(Arc<Block>, Member, Vec<Constructor>)> {
+    let members = &syntax.frame.members;
+    let mut types: Vec<(Arc<Block>, Member, Vec<Constructor>)> = Vec::new();
+    for (index, laid) in members.iter().enumerate() {
+        match laid.kind {
+            Laying::Former { .. } => {
+                types.push((Arc::clone(block), Member::of_index(index), Vec::new()));
+            }
+            Laying::Constructor { former, node, .. } => {
+                let statement = syntax.statements[laid.statement as usize];
+                let declared = statement.constructor(node);
+                let constructor = Constructor {
+                    name: declared
+                        .name
+                        .map(|name| statement.token_text(name).to_owned()),
+                    member: Member::of_index(index),
+                    public: declared.public,
+                };
+                if let Some((_, _, constructors)) =
+                    types.iter_mut().find(|(_, of, _)| *of == former)
+                {
+                    constructors.push(constructor);
+                }
+            }
+            Laying::Definition | Laying::External => {}
+        }
+    }
+    types
+}
+
+/// The roles the statements of the block declare, each with the member
+/// its statement names (`luminus_names::declared`).
+fn roles_of(syntax: Syntax<'_>, block: &[u32]) -> Vec<(luminus_names::Role, Member)> {
+    block
+        .iter()
+        .flat_map(|&index| {
+            let statement = &syntax.statements[index as usize];
+            luminus_names::declared(std::slice::from_ref(statement))
+                .into_iter()
+                .filter_map(move |(role, _)| Some((role, syntax.frame.named(index)?)))
+        })
+        .collect()
+}
+
+/// The name of what was wrong, with no value it holds.
+pub(crate) fn wrong_name(wrong: &dyn std::fmt::Debug) -> String {
+    let written = format!("{wrong:?}");
+    let end = written
+        .find(|c: char| !c.is_alphanumeric())
+        .unwrap_or(written.len());
+    written[..end].to_owned()
+}

@@ -14,7 +14,10 @@
 //!   one more feature is answered as it was (`meetings/`);
 //! - `measure`: the elaborator's core measured against today's on the
 //!   library and on each program, each definition once (`measure/`). It
-//!   runs alone, and takes `measure=`, `seeds=` and `definition=`.
+//!   runs alone, and takes `measure=`, `seeds=` and `definition=`;
+//! - `core`: what the elaborator's core says of each program, with no run
+//!   of today's elaborator or kernel, against its marks, and the count of
+//!   the programs that pass by folder (`elaboration/`). It runs alone.
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every
@@ -51,6 +54,7 @@
 //! and with the whole text of a diagnostic nobody marked. The run holds
 //! for each program its report and what each net keeps of it.
 
+mod elaboration;
 mod measure;
 mod meetings;
 mod oracle;
@@ -129,6 +133,7 @@ fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut named = Nets::default();
     let mut measured = false;
+    let mut core = false;
     let mut unknown = None;
     arguments.retain(|argument| {
         let Some(net) = argument.strip_prefix("net=") else {
@@ -139,6 +144,7 @@ fn main() -> ExitCode {
             "oracle" => named.oracle = true,
             "meetings" => named.meetings = true,
             "measure" => measured = true,
+            "core" => core = true,
             _ => unknown = Some(argument.clone()),
         }
         false
@@ -164,6 +170,13 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let filters = arguments;
+    if core {
+        if measured || named.any() || measure.is_some() {
+            eprintln!("the net `core` runs alone");
+            return ExitCode::from(2);
+        }
+        return elaboration::run(&filters);
+    }
     if measured || measure.is_some() {
         return match measure {
             Some(measure) if measured && !named.any() => measure::run(&filters, &measure),
@@ -366,6 +379,19 @@ fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> Str
 /// What the net of programs finds of a program as written: what its check
 /// reports against its marks, and its fixes.
 fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result<String, String> {
+    let (mut how, _) = against_marks(program, checked)?;
+    fixes_hold(program, checked, tunings, &mut how)?;
+    Ok(how)
+}
+
+/// What a check reports against the marks of its program: how it fails
+/// them, written, and the kind of each way it does, as `reported LUS2001`,
+/// `marked LUS2001` or `data of LUS2001`.
+fn against_marks(
+    program: &Program,
+    checked: &Checked<'_>,
+) -> Result<(String, Vec<String>), String> {
+    let mut kinds = Vec::new();
     let mut marks = Vec::new();
     for file in &program.files {
         let text = std::fs::read_to_string(file).map_err(|error| format!("  {error}\n"))?;
@@ -386,6 +412,7 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
                 marks.remove(first + index);
             }
             None if first < same => {
+                kinds.push(format!("data of {}", diagnostic.code));
                 let mark = marks.remove(first);
                 for (name, text) in &mark.data {
                     let said = diagnostic.message.value(name).map(|value| value.written());
@@ -406,6 +433,7 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
         ..
     } in marks
     {
+        kinds.push(format!("marked {code}"));
         let word = severity_word(code.severity());
         let file = file.file_name().unwrap_or_default().to_string_lossy();
         writeln!(
@@ -415,11 +443,11 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
         .unwrap();
     }
     for diagnostic in unmarked {
+        kinds.push(format!("reported {}", diagnostic.code));
         how.push_str("  reported and not marked:\n");
         checked.write(diagnostic, &mut how);
     }
-    fixes_hold(program, checked, tunings, &mut how)?;
-    Ok(how)
+    Ok((how, kinds))
 }
 
 /// Applies one round of the fixes of a program and checks it again. What
