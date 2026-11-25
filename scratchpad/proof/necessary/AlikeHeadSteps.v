@@ -525,13 +525,8 @@ Proof.
   - exact (step_ends_o L s2 (replace s2 j []) _ _ _ _ _ _ W2 eq_refl Fr2 Up2 U2).
 Qed.
 
-(* Two alike states each reached, the first free of a fault: so is the
-   second. *)
-Definition alike_fault_free : Prop :=
-  forall s1 s2, laws L -> reached L s1 -> reached L s2 -> alike L s1 s2 -> fault_free L s1 -> fault_free L s2.
-
 (* The case in the form the assembly takes it (AlikeAssembly.v). *)
-Theorem alike_steps_alike_attempt_assembled : wf_reached L -> alike_fault_free -> running_sources_none ->
+Theorem alike_steps_alike_attempt_assembled : wf_reached L -> necessary.AlikeAssembly.alike_faults_alike L -> running_sources_none ->
   necessary.AlikeAssembly.alike_steps_alike_by_given L is_attempt.
 Proof.
   intros Wr Ff Hd s1 s2 i t r Hl R1 R2 M A F1 Ht Hp Hs.
@@ -540,6 +535,6 @@ Proof.
     rewrite Hp in Hs. destruct (in_equation (stack t)); [discriminate|reflexivity]. }
   pose proof (eq_trans (eq_sym (alike_mode L s1 s2 A)) M) as M2.
   exact (alike_steps_alike_attempt_given_holds Hd s1 s2 i t r Hl R1 M A F1 (Wr s1 Hl R1 M) (Wr s2 Hl R2 M2)
-           (Ff s1 s2 Hl R1 R2 A F1) Qt Ht Hp Hs).
+           (necessary.AlikeAssembly.fault_free_alike L Ff s1 s2 Hl R1 R2 M A F1) Qt Ht Hp Hs).
 Qed.
 End AttemptCase.

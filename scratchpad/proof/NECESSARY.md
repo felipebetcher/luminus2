@@ -131,7 +131,9 @@ a step of the first.
 | the same, of `Require` | the same | lemma | `... Require`, 1,602 |
 | the same, of `MakeDecided` | the same | lemma | `... MakeDecided`, 1,440 |
 | the same, of `AtLeast` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... AtLeast`, 1,350 |
-| the same, of `Attempt` | the same | lemma | `... Attempt`, 448 |
+| the same, of `Attempt` | the same | proved (`alike_steps_alike_attempt_assembled`, `necessary/AlikeHeadSteps.v`) from `wf_reached`, `alike_faults_alike` and `running_sources_none` | `... Attempt`, 448 |
+| `wf_reached` (`fixpoint/Information.v`): every running reached state is well formed | `alike_steps_alike_attempt_assembled`, and the `wf` of both states that `alike_steps_alike_by_given` of AlikeSteps.v takes | reached | `wf_reached`, 78,355 |
+| `running_sources_none` (`necessary/AlikeHeadSteps.v`): a running reached state's tasks keep no sources | `alike_steps_alike_attempt_assembled` | reached | `running_sources_none`, 39,048 |
 | the same, of `Decide` | the same | lemma | `... Decide`, 360 |
 | the same, of `Bound` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... Bound`, 270 |
 | the same, of `FinalValue` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... FinalValue`, 270 |
