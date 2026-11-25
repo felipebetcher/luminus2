@@ -164,6 +164,122 @@ pub enum HeadOfSolution {
 }
 
 impl World<'_> {
+    /// What two values of `head` share (`Solution::key`): the head with
+    /// its level site left out, of a sort, of a mention of a member, and
+    /// of the member a chain is down to. Two values that differ there
+    /// alone are one where their levels are, which conversion tells.
+    pub fn head_key(&self, head: SolvedHead) -> SolvedHead {
+        let written = self.growing();
+        let keyed = match *self.heads.get(head.1) {
+            HeadOfSolution::Node { node, depth } => HeadOfSolution::Node {
+                node: self.without_site(node).unwrap_or(node),
+                depth,
+            },
+            HeadOfSolution::Chain { chain, depth } => {
+                let base = self.chain_base(chain);
+                match self.without_site(base) {
+                    Some(bare) => HeadOfSolution::Chain {
+                        chain: self.chain_on(chain, bare),
+                        depth,
+                    },
+                    None => return head,
+                }
+            }
+            _ => return head,
+        };
+        let _ = written;
+        self.solved_head(keyed)
+    }
+
+    /// The head of `hole`'s imitation at the key `key` (`Solution::own`):
+    /// that key at the levels `hole` is told at, a site of its own for a
+    /// sort and for a mention of a member of a block that has levels, as a
+    /// solution is written (`GrowingTerms::told_site`). So no read of a
+    /// class's head reads which of its values came first.
+    pub fn own_head(&self, hole: Hole, key: SolvedHead) -> SolvedHead {
+        let key = self.head_key(key);
+        let owned = match *self.heads.get(key.1) {
+            HeadOfSolution::Node { node, depth } => match self.with_own_site(node, hole) {
+                Some(own) => HeadOfSolution::Node { node: own, depth },
+                None => return key,
+            },
+            HeadOfSolution::Chain { chain, depth } => {
+                match self.with_own_site(self.chain_base(chain), hole) {
+                    Some(own) => HeadOfSolution::Chain {
+                        chain: self.chain_on(chain, own),
+                        depth,
+                    },
+                    None => return key,
+                }
+            }
+            _ => return key,
+        };
+        self.solved_head(owned)
+    }
+
+    /// `node`, a sort or a mention, with its level site left out; none
+    /// where it holds none.
+    fn without_site(&self, node: Term) -> Option<Term> {
+        let written = self.growing();
+        match written.form(node) {
+            Form::Sort(class, Some(_)) => Some(written.sort_at(class, None)),
+            Form::Mention(target, Some(_)) => Some(written.mention_at(target, None)),
+            _ => None,
+        }
+    }
+
+    /// `node`, a sort or a mention of a member of a block that has
+    /// levels, at the site `hole` is told it at; none for any other node.
+    fn with_own_site(&self, node: Term, hole: Hole) -> Option<Term> {
+        let written = self.growing();
+        match written.form(node) {
+            Form::Sort(class, _) => {
+                Some(written.sort_at(class, Some(written.told_site(hole, None))))
+            }
+            Form::Mention(Target::Imported(import), _)
+                if written.imported(import).0.has_levels() =>
+            {
+                Some(written.mention_at(
+                    Target::Imported(import),
+                    Some(written.told_site(hole, Some(import))),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// What a chain of applications and projections is down to.
+    fn chain_base(&self, chain: Term) -> Term {
+        let written = self.growing();
+        let mut at = chain;
+        loop {
+            match written.form(at) {
+                Form::Application { function, .. } => at = function,
+                Form::Projection { value, .. } => at = value,
+                _ => return at,
+            }
+        }
+    }
+
+    /// `chain` down to `base` in place of its own, its eliminations and
+    /// arguments as they are.
+    fn chain_on(&self, chain: Term, base: Term) -> Term {
+        let written = self.growing();
+        match written.form(chain) {
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                let arguments: Vec<Term> = arguments.iter().collect();
+                written.application(self.chain_on(function, base), &arguments)
+            }
+            Form::Projection { value, field } => {
+                written.projection(self.chain_on(value, base), field)
+            }
+            _ => base,
+        }
+    }
+
     /// The handle of `solution`.
     pub fn solved(&self, solution: SolutionNode) -> Solved {
         Solved(GrownTerms, self.solutions.intern(solution))
