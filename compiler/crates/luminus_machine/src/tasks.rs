@@ -1,0 +1,1060 @@
+//! Tasks and the step of a task (`Engine.v`, "the step of a task").
+//!
+//! A task is a paused run: the verb its innermost run waits on, or the
+//! answer it came to (`Program`); that run (`Run`, a frame in the
+//! listing's tables, with the rule it answers for); its frames, what it
+//! returns to (`Frame`, the model's, innermost last); the questions open
+//! above it with what each assumes; its group, its name, the block it
+//! works for and what started it. A rule's run is a `#[waits]` function
+//! the listing drives: a question asked runs its rule in the same task,
+//! the asker's run kept in the frame it returns to (`Back`), so a task's
+//! runs are a stack and its frames are copied as bytes.
+//!
+//! A step is read first (`plan`), from the state alone, and taken after
+//! (`apply`): a task that cannot step is found so by the same reads that
+//! step it, so nothing decides twice.
+//!
+//! **The equation's run** keeps what it would write in its frame
+//! (`Frame::Equation`, its `Kept` writes): a tell, a hole made, a head
+//! read, a fact told, an action posted, a decision; a question it asks
+//! runs in the same task, under the frames of the questions it asks, and
+//! one that assumes something of itself runs as a round in the task
+//! (`Frame::Round`), which keeps how many writes the run had kept when it
+//! began. Every reader finds the run through those frames
+//! (`equation_run`). Accepted, it tells its two values one and writes
+//! what it kept, in its group alone.
+//!
+//! Time: a step costs its verb: a read, one find in the view and a lookup
+//! of the class's summary; a tell, the store's (`tell.rs`); a question
+//! asked, its rule started; a return, the run below taken up.
+
+use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
+use luminus_rules::{DecidedHole, Hole, Place, Refusal, Runs};
+
+use crate::engine::{At, Engine, Name, Target};
+use crate::groups::{GroupKind, Met, RoundStart, Work};
+use crate::language::Language;
+use crate::reading::taken_back;
+use crate::store::{Equality, Held, Kind, holes_in};
+use crate::tell::Teller;
+
+/// What a task's innermost run waits on, or the answer it came to.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Program {
+    Verb(Verb),
+    Ret(Answer),
+}
+
+/// Which rule of a question or an action a run is, and whether it is the
+/// rule's guard (`rules/DRules.v`, `rule_of`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Dispatch {
+    pub(crate) posed: Posed,
+    pub(crate) at: u32,
+    pub(crate) guarding: bool,
+}
+
+/// A rule's run: its frame in the listing's tables, and the rule.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Run {
+    pub(crate) frame: luminus_rules::engine::FrameRef,
+    pub(crate) rule: Option<Dispatch>,
+}
+
+/// What an equation's run would write, kept until it accepts
+/// (`Engine.v`, `kept_write`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Kept {
+    Tell(ValueId, ValueId),
+    Made(Hole),
+    /// A hole's head read, with the head and its number of parts.
+    Read(Hole, ValueId, u32),
+    Fact(Owned, ValueId),
+    Post(Posed),
+    Decide(DecidedHole, ValueId),
+}
+
+/// What a task returns to (`Engine.v`, `frame`).
+#[derive(Clone, Debug)]
+pub(crate) enum Frame {
+    /// A question asked: the asker's run, none where the asker gives the
+    /// answer on as it came; how many questions were open above the
+    /// asker; and the asker's name.
+    Back {
+        asker: Option<Run>,
+        asked: usize,
+        name: Name,
+    },
+    /// A round run inside an equation's run: the question, what it
+    /// assumes, the asker as `Back` keeps it, and how many writes the run
+    /// had kept when it began.
+    Round {
+        question: Posed,
+        assumed: ValueId,
+        asker: Option<Run>,
+        asked: usize,
+        name: Name,
+        mark: usize,
+    },
+    /// The body of a group.
+    Main(At),
+    /// A check of a required answer.
+    Require(Posed, ValueId),
+    /// An equation's run, with what it keeps.
+    Equation {
+        one: ValueId,
+        other: ValueId,
+        about: Option<Hole>,
+        kept: Vec<Kept>,
+    },
+    /// An action's run.
+    Action,
+    /// A block's question.
+    Block(u32),
+}
+
+/// What started a task's run (`Engine.v`, `origin`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Origin {
+    /// A block's question.
+    Own,
+    Performing(Posed),
+    /// The language's equation, with the hole two makers side by side
+    /// met at, where its tell was that meeting.
+    Equating(Option<Hole>),
+}
+
+/// A paused run (`Engine.v`, `task`).
+#[derive(Clone, Debug)]
+pub(crate) struct Task {
+    pub(crate) program: Program,
+    pub(crate) run: Option<Run>,
+    pub(crate) stack: Vec<Frame>,
+    /// The questions open above it, innermost last, with what each
+    /// assumes.
+    pub(crate) asked: Vec<(Posed, Option<ValueId>)>,
+    pub(crate) group: At,
+    pub(crate) name: Name,
+    pub(crate) works_for: u32,
+    pub(crate) origin: Origin,
+}
+
+/// How a run waiting for a group takes up its answer: an attempt's, as
+/// what it gave; a question's run in a round, as its answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Resumes {
+    Ended,
+    Answer,
+}
+
+/// A run waiting for the group it opened (`Engine.v`, `waiter`).
+#[derive(Clone, Debug)]
+pub(crate) struct Waiter {
+    pub(crate) group: At,
+    pub(crate) task: Task,
+    pub(crate) resumes: Resumes,
+}
+
+/// What a fact told comes to where it is not refused (`fact_told`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum FactTold {
+    /// Told where the tell is taken.
+    Takes,
+    /// Another block's fact, or one the view refuses: a conflict.
+    Conflict,
+    /// The block's own fact, held at least as told already.
+    Holds,
+}
+
+/// A step a task may take, read from the state (`step_task`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Plan {
+    Return,
+    Ask(Posed),
+    Require(Posed, ValueId),
+    Read(Reply),
+    Head(Hole, ValueId, u32),
+    Make(Hole),
+    Tell(Hole, ValueId),
+    Unmeasured(ValueId),
+    TellFact(Owned, ValueId, FactTold),
+    Decide(DecidedHole, ValueId),
+    Post(Posed),
+    Open,
+}
+
+/// What a round does with its body's answer (`round_end_of`).
+pub(crate) enum RoundEnd {
+    Settles(Answer),
+    Again(ValueId),
+}
+
+/// The writes an equation's run keeps, under the frames of the questions
+/// it asks (`keeping`); none where the frames are of no equation's run.
+pub(crate) fn keeping(stack: &mut [Frame]) -> Option<&mut Vec<Kept>> {
+    for frame in stack.iter_mut().rev() {
+        match frame {
+            Frame::Back { .. } | Frame::Round { .. } => {}
+            Frame::Equation { kept, .. } => return Some(kept),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The two members of the equation whose run the frames are
+/// (`equation_run`).
+pub(crate) fn equation_run(stack: &[Frame]) -> Option<(ValueId, ValueId)> {
+    for frame in stack.iter().rev() {
+        match frame {
+            Frame::Back { .. } | Frame::Round { .. } => {}
+            Frame::Equation { one, other, .. } => return Some((*one, *other)),
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn kept_length(stack: &[Frame]) -> usize {
+    for frame in stack.iter().rev() {
+        match frame {
+            Frame::Back { .. } | Frame::Round { .. } => {}
+            Frame::Equation { kept, .. } => return kept.len(),
+            _ => return 0,
+        }
+    }
+    0
+}
+
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+    // ------------------------------------------------------------ reads
+
+    /// What `posed` is, where the language lists it.
+    pub(crate) fn posing(&self, posed: Posed) -> Option<Posing> {
+        self.reading
+            .rules
+            .declared(posed)
+            .map(|declared| declared.posing)
+    }
+
+    /// Where `task`'s run stands (`run_place`): at the innermost question
+    /// it answers that the language places, else at its action's place.
+    pub(crate) fn run_place(&self, task: &Task) -> Option<Place> {
+        task.asked
+            .iter()
+            .rev()
+            .find_map(|(question, _)| self.place_of(*question))
+            .or_else(|| match task.origin {
+                Origin::Performing(action) => self.place_of(action),
+                _ => None,
+            })
+    }
+
+    /// A task of a choice's run: its attempts are trials (`choosing`).
+    pub(crate) fn choosing(&self, task: &Task) -> bool {
+        match task.origin {
+            Origin::Performing(action) => {
+                matches!(self.posing(action), Some(Posing::Choice { .. }))
+            }
+            _ => false,
+        }
+    }
+
+    /// A verb that would open a task or a group, in an equation's run:
+    /// it waits there for ever (`waits_for_ever`).
+    pub(crate) fn waits_for_ever(task: &Task) -> bool {
+        equation_run(&task.stack).is_some()
+            && matches!(
+                task.program,
+                Program::Verb(Verb::Require(..) | Verb::Open(_))
+            )
+    }
+
+    /// An attempt of a choice's run, which its group's own step opens
+    /// (`opener`).
+    pub(crate) fn opener(&self, task: &Task) -> bool {
+        matches!(task.program, Program::Verb(Verb::Open(_))) && self.choosing(task)
+    }
+
+    /// A body that answered, which its group takes (`answering`).
+    pub(crate) fn answering(task: &Task) -> bool {
+        match (task.program, task.stack.as_slice()) {
+            (Program::Ret(_), [Frame::Block(_)]) => true,
+            (Program::Ret(_), [.., Frame::Main(group)]) => task.group != *group,
+            _ => false,
+        }
+    }
+
+    /// The group whose work `at` is: itself, or the first group around it
+    /// that is neither a trial nor a round (`frame_of`).
+    pub(crate) fn frame_of(&self, at: At) -> At {
+        self.chain(at)
+            .into_iter()
+            .find(|g| !self.through(*g))
+            .unwrap_or(at)
+    }
+
+    /// A trial or a round: seen through (`through`).
+    pub(crate) fn through(&self, at: At) -> bool {
+        matches!(
+            self.store(at.block).group(at.group).kind,
+            Kind::Trial | Kind::Round
+        )
+    }
+
+    /// What `at`'s view holds of `fact`, Root's facts with the layers of
+    /// its chain (`held`).
+    pub(crate) fn held(&self, at: At, fact: Owned) -> Option<ValueId> {
+        match self
+            .store(at.block)
+            .view_join(&self.reading, &self.state.root, at.group, fact)
+        {
+            Held::At(value) => Some(value),
+            Held::Unheld | Held::Clashed => None,
+        }
+    }
+
+    /// A block's fact as `task` sees it: its own block's, or another's
+    /// once that block has left (`seen`).
+    fn seen(&self, task: &Task, fact: Owned) -> Option<ValueId> {
+        let owner = self.owner(fact)?;
+        (owner == task.works_for || self.gone(owner))
+            .then(|| self.held(task.group, fact))
+            .flatten()
+    }
+
+    /// Where a tell of a block's fact is taken: in the block's try, or,
+    /// for a fact read whole, in a try inside the frame (`takes_tell`).
+    pub(crate) fn takes_tell(&self, at: At, fact: Owned) -> bool {
+        if self.owner(fact) != Some(at.block) {
+            return false;
+        }
+        let frame = self.frame_of(at);
+        let store = self.store(at.block);
+        if store.group(frame.group).kind == Kind::Try {
+            return true;
+        }
+        self.reading.rules.least(fact.kind()).is_some()
+            && store
+                .subtree(frame.group)
+                .into_iter()
+                .any(|g| store.group(g).kind == Kind::Try && !store.failed_at(g))
+    }
+
+    /// What a fact told in `at` comes to (`fact_told`); none where the
+    /// block's own fact told in an attempt inside its try is not held at
+    /// least as told yet, which waits.
+    fn fact_told(&self, at: At, mine: bool, fact: Owned, value: ValueId) -> Option<FactTold> {
+        if self.takes_tell(at, fact) {
+            return Some(FactTold::Takes);
+        }
+        if !mine {
+            return Some(FactTold::Conflict);
+        }
+        let held = self.held(at, fact)?;
+        match self.reading.fact_join(fact, held, value) {
+            None => Some(FactTold::Conflict),
+            Some(joined) if joined == held => Some(FactTold::Holds),
+            Some(_) => None,
+        }
+    }
+
+    /// What a fact told comes to, done in `at`.
+    pub(crate) fn tell_fact(&mut self, at: At, fact: Owned, value: ValueId, told: FactTold) {
+        match told {
+            FactTold::Takes => {
+                let root = std::mem::take(&mut self.state.root);
+                let (reading, store) = self.split(at.block);
+                let fits = store.told_in(reading, &root, at.group, fact, value);
+                self.state.root = root;
+                if !fits {
+                    self.met_conflict(at, Met::Clash(fact));
+                }
+            }
+            FactTold::Conflict => self.met_conflict(at, Met::Clash(fact)),
+            FactTold::Holds => {}
+        }
+    }
+
+    /// What `task` waits on where it cannot step (`waits_on`).
+    pub(crate) fn waits_on(&self, task: &Task) -> Vec<Target> {
+        let at = task.group;
+        let store = self.store(at.block);
+        match task.program {
+            Program::Verb(
+                Verb::AtLeast(fact, _)
+                | Verb::FinalValue(fact)
+                | Verb::TellFact(fact, _)
+                | Verb::WholeValue(_, fact),
+            ) => vec![Target::Fact(fact)],
+            Program::Verb(Verb::Head(hole) | Verb::SettledValue(_, hole)) => {
+                let mut parts = Vec::new();
+                store
+                    .class_members(at.group, self.reading.hole_value(hole))
+                    .into_iter()
+                    .filter_map(|member| match self.reading.shape(member, &mut parts) {
+                        crate::language::Shape::Hole(found) => Some(Target::Hole(found)),
+                        _ => None,
+                    })
+                    .collect()
+            }
+            Program::Verb(Verb::Bound(decided) | Verb::Decide(_, decided, _)) => {
+                vec![Target::Hole(decided.hole())]
+            }
+            Program::Verb(Verb::Tell(_, hole, value)) => match holes_in(&self.reading, value) {
+                Some(holes) => std::iter::once(hole)
+                    .chain(holes)
+                    .filter(|h| !store.made_around(at.group, *h))
+                    .map(Target::Hole)
+                    .collect(),
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    /// A read of a class: it goes on once any hole of it is told
+    /// (`wakes_on_any`).
+    pub(crate) fn wakes_on_any(&self, id: u32) -> bool {
+        matches!(
+            self.task(id).program,
+            Program::Verb(Verb::Head(_) | Verb::SettledValue(..))
+        )
+    }
+
+    // ------------------------------------------------------------ the step
+
+    /// The step the task at `id` may take; none where it waits
+    /// (`step_task`).
+    pub(crate) fn plan(&self, id: u32) -> Option<Plan> {
+        let task = self.task(id);
+        let at = task.group;
+        if Self::waits_for_ever(task) || self.failed_at(at) {
+            return None;
+        }
+        let store = self.store(at.block);
+        let kept = equation_run(&task.stack).is_some();
+        let verb = match task.program {
+            Program::Ret(_) => {
+                return match task.stack.last() {
+                    Some(Frame::Block(_)) => None,
+                    Some(Frame::Main(group)) => (*group == at).then_some(Plan::Return),
+                    _ => Some(Plan::Return),
+                };
+            }
+            Program::Verb(verb) => verb,
+        };
+        match verb {
+            Verb::Ask(question) => Some(Plan::Ask(question)),
+            Verb::Require(question, answer) => Some(Plan::Require(question, answer)),
+            Verb::AtLeast(fact, value) => {
+                let held = self.seen(task, fact)?;
+                (self.reading.fact_join(fact, value, held) == Some(held))
+                    .then_some(Plan::Read(Reply::Done))
+            }
+            Verb::FinalValue(fact) => {
+                let held = self.seen(task, fact)?;
+                self.reading
+                    .rules
+                    .is_final(fact.kind(), held, self.reading.world)
+                    .then_some(Plan::Read(Reply::Value(held)))
+            }
+            Verb::Head(hole) => {
+                let (head, parts) = store.class_head(&self.reading, at.group, hole)?;
+                Some(Plan::Head(hole, head, parts))
+            }
+            Verb::Bound(decided) => {
+                let value = store.decision_of(at.group, decided.hole())?;
+                Some(Plan::Read(Reply::Datum(self.reading.value(value))))
+            }
+            Verb::MakeHole {
+                description,
+                decides,
+                ..
+            } => Some(Plan::Make(self.reading.hole(
+                task.works_for,
+                description,
+                decides,
+            ))),
+            Verb::Tell(_, hole, value) => {
+                if kept {
+                    return Some(Plan::Tell(hole, value));
+                }
+                match holes_in(&self.reading, value) {
+                    None => Some(Plan::Unmeasured(value)),
+                    Some(holes) => std::iter::once(hole)
+                        .chain(holes)
+                        .all(|h| store.made_around(at.group, h))
+                        .then_some(Plan::Tell(hole, value)),
+                }
+            }
+            Verb::TellFact(fact, value) => {
+                let mine = self.owner(fact) == Some(task.works_for);
+                let told = self.fact_told(at, mine, fact, value)?;
+                Some(Plan::TellFact(fact, value, told))
+            }
+            Verb::Decide(_, decided, value) => (kept
+                || store.made_around(at.group, decided.hole()))
+            .then_some(Plan::Decide(decided, value)),
+            Verb::Post(action) => Some(Plan::Post(action)),
+            Verb::Open(_) => (!self.choosing(task)).then_some(Plan::Open),
+            Verb::SettledValue(..) | Verb::WholeValue(..) => None,
+            Verb::Description(_) | Verb::Close(_) => {
+                unreachable!("a description and a close are answered where they are asked")
+            }
+        }
+    }
+
+    /// The step `plan` of the task at `id` taken.
+    pub(crate) fn apply(&mut self, id: u32, plan: Plan) {
+        let at = self.task(id).group;
+        match plan {
+            Plan::Return => {
+                let Program::Ret(answer) = self.task(id).program else {
+                    unreachable!("a return of an answer")
+                };
+                self.back_to(id, answer);
+            }
+            Plan::Ask(question) => self.enter_rule(id, question),
+            Plan::Require(question, answer) => {
+                let task = self.task(id).clone();
+                self.goes_on(id, Reply::Done);
+                self.add_task(Task {
+                    program: Program::Verb(Verb::Ask(question)),
+                    run: None,
+                    stack: vec![Frame::Require(question, answer)],
+                    asked: task.asked,
+                    group: at,
+                    name: task.name.under(0),
+                    works_for: task.works_for,
+                    origin: task.origin,
+                });
+            }
+            Plan::Read(reply) => self.goes_on(id, reply),
+            Plan::Head(hole, head, parts) => {
+                let imitation = self.reading.imitation(hole, head, parts);
+                let reply = Reply::Datum(self.reading.value(imitation));
+                match keeping(&mut self.task_mut(id).stack) {
+                    Some(kept) => kept.push(Kept::Read(hole, head, parts)),
+                    None => self.read_head(at, hole, head, parts),
+                }
+                self.goes_on(id, reply);
+            }
+            Plan::Make(hole) => {
+                match keeping(&mut self.task_mut(id).stack) {
+                    Some(kept) => kept.push(Kept::Made(hole)),
+                    None => {
+                        let (reading, store) = self.split(at.block);
+                        store.made_in(reading, at.group, hole);
+                    }
+                }
+                self.goes_on(id, Reply::Made(hole));
+            }
+            Plan::Tell(hole, value) => {
+                let one = self.reading.hole_value(hole);
+                let about = match self.task(id).origin {
+                    Origin::Equating(about) => about,
+                    _ => None,
+                };
+                match keeping(&mut self.task_mut(id).stack) {
+                    Some(kept) => kept.push(Kept::Tell(one, value)),
+                    None => {
+                        let (reading, store) = self.split(at.block);
+                        store.tell(reading, at.group, Teller { about }, one, value);
+                    }
+                }
+                self.goes_on(id, Reply::Done);
+            }
+            Plan::Unmeasured(value) => {
+                let value = self.reading.value(value);
+                self.fault(crate::Fault::Unmeasured(value));
+            }
+            Plan::TellFact(fact, value, told) => {
+                match keeping(&mut self.task_mut(id).stack) {
+                    Some(kept) => kept.push(Kept::Fact(fact, value)),
+                    None => self.tell_fact(at, fact, value, told),
+                }
+                self.goes_on(id, Reply::Done);
+            }
+            Plan::Decide(decided, value) => {
+                match keeping(&mut self.task_mut(id).stack) {
+                    Some(kept) => kept.push(Kept::Decide(decided, value)),
+                    None => {
+                        let (reading, store) = self.split(at.block);
+                        store.decide(
+                            reading,
+                            at.group,
+                            Teller::plain(),
+                            None,
+                            decided.hole(),
+                            value,
+                        );
+                    }
+                }
+                self.goes_on(id, Reply::Done);
+            }
+            Plan::Post(action) => {
+                let works_for = self.task(id).works_for;
+                match keeping(&mut self.task_mut(id).stack) {
+                    Some(kept) => kept.push(Kept::Post(action)),
+                    None => self.post_in(at, action, works_for),
+                }
+                self.goes_on(id, Reply::Done);
+            }
+            Plan::Open => self.attempted(id),
+        }
+    }
+
+    /// The run of `run` taken up with `reply`; a run that gives the
+    /// answer on as it came gives it as its own.
+    pub(crate) fn continue_with(
+        &mut self,
+        run: Option<Run>,
+        reply: Reply,
+    ) -> (Program, Option<Run>) {
+        match run {
+            Some(run) => self.take_up(run, reply),
+            None => match reply {
+                Reply::Answer(answer) | Reply::Ended(answer) => (Program::Ret(answer), None),
+                other => unreachable!("only an answer is given on as it came: {other:?}"),
+            },
+        }
+    }
+
+    /// The task at `id` goes on with `reply`, at its next position
+    /// (`goes_on`).
+    pub(crate) fn goes_on(&mut self, id: u32, reply: Reply) {
+        let run = self.task_mut(id).run.take();
+        let (program, run) = self.continue_with(run, reply);
+        let task = self.task_mut(id);
+        task.program = program;
+        task.run = run;
+        task.name = task.name.advance();
+    }
+
+    /// A read of `hole`'s head at `head` with `parts` parts written in `at`
+    /// (`read_head`).
+    pub(crate) fn read_head(&mut self, at: At, hole: Hole, head: ValueId, parts: u32) {
+        let holes = self.reading.parts(hole, head, parts);
+        let (reading, store) = self.split(at.block);
+        store.read_head(reading, at.group, hole, head, &holes);
+    }
+
+    /// An action posted in `at` by a run of `block`: run once in each
+    /// group, at the first stage by a task of its own, at a later stage
+    /// left as a choice (`post_in`).
+    pub(crate) fn post_in(&mut self, at: At, action: Posed, block: u32) {
+        if self.work(at).posted.contains(&action) {
+            return;
+        }
+        self.work_mut(at).posted.push(action);
+        match self.posing(action) {
+            Some(Posing::Choice { .. }) => self.state.choices.push((at, action)),
+            _ => {
+                let name = self
+                    .work(at)
+                    .gid
+                    .under(1)
+                    .under(word(action.word()))
+                    .under(0);
+                let (program, run) = self.start_rule(action);
+                self.add_task(Task {
+                    program,
+                    run,
+                    stack: vec![Frame::Action],
+                    asked: Vec::new(),
+                    group: at,
+                    name,
+                    works_for: block,
+                    origin: Origin::Performing(action),
+                });
+            }
+        }
+    }
+
+    /// The language's equation of `one` and `other`, posted in `at`, run as
+    /// a task of the group (`equation_task`): the store has posted the pair
+    /// in `at`'s layer.
+    pub(crate) fn equation_task(
+        &mut self,
+        at: At,
+        one: ValueId,
+        other: ValueId,
+        about: Option<Hole>,
+    ) {
+        let name = self
+            .work(at)
+            .gid
+            .under(3)
+            .under(word(one))
+            .under(word(other))
+            .under(0);
+        let (program, run) = self.start_equation(one, other);
+        self.add_task(Task {
+            program,
+            run,
+            stack: vec![Frame::Equation {
+                one,
+                other,
+                about,
+                kept: Vec::new(),
+            }],
+            asked: Vec::new(),
+            group: at,
+            name,
+            works_for: at.block,
+            origin: Origin::Equating(about),
+        });
+    }
+
+    /// The task at `id` asks `question`: answered at once where it is open
+    /// above, else its rule runs under the asker; a question that assumes
+    /// something of itself runs its rule in a round (`enter_rule`).
+    fn enter_rule(&mut self, id: u32, question: Posed) {
+        let open = self
+            .task(id)
+            .asked
+            .iter()
+            .rev()
+            .find(|(asked, _)| *asked == question)
+            .map(|(_, assumed)| *assumed);
+        match open {
+            Some(Some(assumed)) => {
+                self.counts.answered_at_once += 1;
+                self.goes_on(id, Reply::Answer(Ok(assumed)));
+            }
+            Some(None) => {
+                self.counts.answered_at_once += 1;
+                self.goes_on(id, Reply::Answer(Err(taken_back())));
+            }
+            None => {
+                let assumption = match self.posing(question) {
+                    Some(Posing::Question { assumption, .. }) => assumption,
+                    _ => None,
+                };
+                match assumption {
+                    None => {
+                        self.counts.rules_run += 1;
+                        let (program, run) = self.start_rule(question);
+                        let task = self.task_mut(id);
+                        let asker = task.run.take();
+                        task.stack.push(Frame::Back {
+                            asker,
+                            asked: task.asked.len(),
+                            name: task.name.clone(),
+                        });
+                        task.asked.push((question, None));
+                        task.name = task.name.under(0);
+                        task.program = program;
+                        task.run = run;
+                    }
+                    Some(assumed) if equation_run(&self.task(id).stack).is_some() => {
+                        self.counts.rounds += 1;
+                        let (program, run) = self.start_rule(question);
+                        let task = self.task_mut(id);
+                        let asker = task.run.take();
+                        let mark = kept_length(&task.stack);
+                        task.stack.push(Frame::Round {
+                            question,
+                            assumed,
+                            asker,
+                            asked: task.asked.len(),
+                            name: task.name.clone(),
+                            mark,
+                        });
+                        task.asked.push((question, Some(assumed)));
+                        task.name = task.name.under(0);
+                        task.program = program;
+                        task.run = run;
+                    }
+                    Some(assumed) => {
+                        self.counts.rounds += 1;
+                        let task = self.take_task(id);
+                        let gid = task.name.under(0);
+                        let place = self.run_place(&task);
+                        let group = self.open_group(
+                            task.group,
+                            Kind::Round,
+                            Work::new(
+                                gid.clone(),
+                                GroupKind::Round {
+                                    question,
+                                    assumed,
+                                    start: RoundStart {
+                                        asked: task.asked.clone(),
+                                        works_for: task.works_for,
+                                        origin: task.origin,
+                                        name: gid.under(0),
+                                    },
+                                },
+                                place,
+                            ),
+                        );
+                        self.start_round(group, question, assumed);
+                        self.state.awaiting.push(Waiter {
+                            group,
+                            task: Task {
+                                program: Program::Ret(Ok(assumed)),
+                                name: task.name.advance(),
+                                ..task
+                            },
+                            resumes: Resumes::Answer,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// The task of a round `group` of `question` that assumes `assumed`:
+    /// the question's rule, its body.
+    pub(crate) fn start_round(&mut self, group: At, question: Posed, assumed: ValueId) {
+        let GroupKind::Round { start, .. } = &self.work(group).kind else {
+            unreachable!("a round's group")
+        };
+        let start = start.clone();
+        let (program, run) = self.start_rule(question);
+        let mut asked = start.asked;
+        asked.push((question, Some(assumed)));
+        self.add_task(Task {
+            program,
+            run,
+            stack: vec![Frame::Main(group)],
+            asked,
+            group,
+            name: start.name,
+            works_for: start.works_for,
+            origin: start.origin,
+        });
+    }
+
+    /// An attempt of the task at `id` opens a group: a block's try where it
+    /// is the first step of the block's question, else a frame
+    /// (`attempted`). The run as it is at the attempt is copied, and waits
+    /// for the group; the run itself goes on with the body.
+    fn attempted(&mut self, id: u32) {
+        let task = self.take_task(id);
+        let gid = task.name.advance();
+        let frame = self.frame_of(task.group);
+        let block_try = self.store(frame.block).group(frame.group).kind == Kind::Block
+            && task.asked.len() == 1
+            && task.name.first();
+        let place = self.run_place(&task);
+        let (kind, work_kind) = if block_try {
+            (Kind::Try, GroupKind::Try)
+        } else {
+            (Kind::Frame, GroupKind::Frame)
+        };
+        let group = self.open_group(task.group, kind, Work::new(gid.clone(), work_kind, place));
+        let run = task.run.expect("an attempt is a run's");
+        let copy = self.copy_run(run);
+        let (program, body) = self.take_up(
+            Run {
+                frame: run.frame,
+                rule: None,
+            },
+            Reply::Run,
+        );
+        self.add_task(Task {
+            program,
+            run: body,
+            stack: vec![Frame::Main(group)],
+            asked: task.asked.clone(),
+            group,
+            name: gid.under(0),
+            works_for: task.works_for,
+            origin: task.origin,
+        });
+        self.state.awaiting.push(Waiter {
+            group,
+            task: Task {
+                run: Some(copy),
+                name: gid.advance(),
+                ..task
+            },
+            resumes: Resumes::Ended,
+        });
+    }
+
+    /// The task at `id` returns `answer` to its top frame (`back_to`).
+    pub(crate) fn back_to(&mut self, id: u32, answer: Answer) {
+        let mut task = self.take_task(id);
+        let at = task.group;
+        let Some(top) = task.stack.pop() else {
+            return self.drop_task(task);
+        };
+        match top {
+            Frame::Back { asker, asked, name } => {
+                task.asked.truncate(asked);
+                task.name = name.advance();
+                let (program, run) = self.continue_with(asker, Reply::Answer(answer));
+                task.program = program;
+                task.run = run;
+                self.state.tasks[id as usize] = Some(task);
+            }
+            Frame::Round {
+                question,
+                assumed,
+                asker,
+                asked,
+                name,
+                mark,
+            } => match self.round_end_of(question, assumed, answer) {
+                RoundEnd::Settles(answer) => {
+                    task.asked.truncate(asked);
+                    task.name = name.advance();
+                    let (program, run) = self.continue_with(asker, Reply::Answer(answer));
+                    task.program = program;
+                    task.run = run;
+                    self.state.tasks[id as usize] = Some(task);
+                }
+                RoundEnd::Again(joined) => {
+                    self.counts.rounds_again += 1;
+                    if let Some(kept) = keeping(&mut task.stack) {
+                        kept.truncate(mark);
+                    }
+                    task.stack.push(Frame::Round {
+                        question,
+                        assumed: joined,
+                        asker,
+                        asked,
+                        name: name.clone(),
+                        mark,
+                    });
+                    task.asked.truncate(asked);
+                    task.asked.push((question, Some(joined)));
+                    task.name = name.under(0);
+                    let (program, run) = self.start_rule(question);
+                    task.program = program;
+                    task.run = run;
+                    self.state.tasks[id as usize] = Some(task);
+                }
+            },
+            Frame::Main(group) => {
+                if self.exists(group) && !self.store(group.block).group(group.group).failed {
+                    let work = self.work_mut(group);
+                    work.main = Some(answer);
+                    work.ends = task.name.clone();
+                }
+                self.drop_task(task);
+            }
+            Frame::Require(question, required) => {
+                self.drop_task(task);
+                if !self.agrees(question, required, answer) {
+                    self.met_conflict(at, Met::Unmet(question, required));
+                }
+            }
+            Frame::Equation {
+                one,
+                other,
+                about,
+                kept,
+            } => {
+                self.drop_task(task);
+                match (answer, about) {
+                    (Ok(_), _) => {
+                        let (reading, store) = self.split(at.block);
+                        store.tell(reading, at.group, Teller { about }, one, other);
+                        for write in kept {
+                            self.write_kept(at, about, write);
+                        }
+                    }
+                    (Err(_), Some(hole)) => {
+                        let hole = self.reading.holes.description(hole);
+                        self.fault(crate::Fault::OneHoleTwoUnknowns(hole));
+                    }
+                    (Err(_), None) => self.met_conflict(at, Met::Unequal),
+                }
+            }
+            Frame::Action => self.drop_task(task),
+            Frame::Block(block) => {
+                self.drop_task(task);
+                self.leave(at, block, answer);
+            }
+        }
+    }
+
+    /// A write an accepted equation's run kept, written in `at`.
+    fn write_kept(&mut self, at: At, about: Option<Hole>, write: Kept) {
+        match write {
+            Kept::Tell(one, other) => {
+                let (reading, store) = self.split(at.block);
+                store.equated(
+                    reading,
+                    at.group,
+                    Teller { about },
+                    None,
+                    Equality {
+                        one,
+                        other,
+                        by_rule: false,
+                    },
+                );
+            }
+            Kept::Made(hole) => {
+                let (reading, store) = self.split(at.block);
+                store.made_in(reading, at.group, hole);
+            }
+            Kept::Read(hole, head, parts) => self.read_head(at, hole, head, parts),
+            Kept::Fact(fact, value) => {
+                let mine = self.owner(fact) == Some(at.block);
+                if let Some(told) = self.fact_told(at, mine, fact, value) {
+                    self.tell_fact(at, fact, value, told);
+                }
+            }
+            Kept::Post(action) => self.post_in(at, action, at.block),
+            Kept::Decide(decided, value) => {
+                let (reading, store) = self.split(at.block);
+                store.decide(
+                    reading,
+                    at.group,
+                    Teller::plain(),
+                    None,
+                    decided.hole(),
+                    value,
+                );
+            }
+        }
+    }
+
+    /// A required answer agrees where the question's join takes the two as
+    /// one (`agrees`).
+    fn agrees(&self, question: Posed, required: ValueId, answer: Answer) -> bool {
+        match answer {
+            Ok(given) => self
+                .reading
+                .rules
+                .answer_join(question, required, given)
+                .is_some(),
+            Err(_) => false,
+        }
+    }
+
+    /// What a round of `question` that assumed `assumed` does with its
+    /// body's answer (`round_end_of`).
+    pub(crate) fn round_end_of(
+        &self,
+        question: Posed,
+        assumed: ValueId,
+        answer: Answer,
+    ) -> RoundEnd {
+        match answer {
+            Ok(value) => match self.reading.rules.answer_join(question, assumed, value) {
+                Some(joined) if joined == assumed => RoundEnd::Settles(Ok(value)),
+                Some(joined) => RoundEnd::Again(joined),
+                None => RoundEnd::Settles(Err(taken_back())),
+            },
+            Err(refusal) => RoundEnd::Settles(Err::<ValueId, Refusal>(refusal)),
+        }
+    }
+}
+
+/// The word of a datum, for a name: only its equality is read, by the
+/// names being distinct (`Engine.v`, `word_of_value`).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a name is the engine's; no decision reads a word's order"
+)]
+fn word(id: ValueId) -> u64 {
+    luminus_rules::engine::word(id)
+}

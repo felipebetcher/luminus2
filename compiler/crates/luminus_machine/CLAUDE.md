@@ -7,22 +7,27 @@ its design, `RUST.md` the order it is built in, and `boundary.md` the line
 between it and the rules.
 
 - `lib.rs` is its face: `Machine`, `Ending`, `Fault`, `Counts`, what the
-  crates over the engine call. Its bodies are the engine's inside, which
-  `RUST.md`'s steps 2 to 7 write; until they do, each is
-  `unimplemented!`, so the crates over the engine are checked against the
-  face alone.
+  crates over the engine call.
 - It reads a language only through `luminus_rules::engine`: the listing's
   erased reads (`Rules`), the protocol (`Verb`, `Reply`), and what only
   the engine makes (holes, its refusal, data handed back with their
   kind). A datum is a `ValueId`, with equality and no order: every order
   it needs is the listing's order by structure, or a place.
-- The inside: `language.rs`, what the store reads of a language's
-  values and facts (the reference's terms give it in the store's test);
+- The inside: `reading.rs`, the language as the engine reads it over its
+  listing, with the table that names holes, one for the machine;
+  `language.rs`, what the store reads of a language's values and facts;
   `classes.rs`, classes as a union-find whose roots keep a summary of
-  their members; `store.rs`, a block's store, its groups with
-  their layers and their views as chains of forests; `tell.rs`, the
-  tell, a decision, a fact told, a read of a head and an equation kept,
-  on one stack of what is left to do. Each says its cost at its top.
+  their members; `store.rs`, a block's store, its groups with their
+  layers and their views as chains of forests; `tell.rs`, the tell, a
+  decision, a fact told, a read of a head and an equation kept, on one
+  stack of what is left to do; `engine.rs`, the state, copied whole, the
+  index of readers and the step; `tasks.rs`, a task's runs and frames and
+  the step of each verb, the equation's run keeping what it writes;
+  `groups.rs`, keeping and ending groups, trials and their copies,
+  rounds, blocks leaving, stability and a barrier's decision. Each says
+  its cost at its top. The faults of a step and the explanation (steps 6
+  and 7 of `RUST.md`) are read where `engine.rs` and `groups.rs` call
+  them.
 - It is checked against the extraction of `Engine.v`, program by
   program (`RUST.md`, the reference), and its store against the model's
   states (`src/model_states.rs`, `tests/reference/store.cases`).

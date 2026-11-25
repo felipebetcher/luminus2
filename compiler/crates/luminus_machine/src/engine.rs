@@ -1,0 +1,756 @@
+//! The engine's state and its step (`Engine.v`, "the parts of a state",
+//! "the step"): every block with its store and the work of its groups,
+//! Root's facts, the tasks, the attempts waiting for their groups, the
+//! choices not taken, the copies trials set aside, the verdicts and the
+//! fault.
+//!
+//! **A state is copied whole** (`copy`): its stores and tasks, each task's
+//! frames copied in the listing's tables, so a trial sets aside a copy of
+//! what it takes and the reference takes each step enabled in a state from
+//! a copy of it. The table that names holes is not in it: a name numbers
+//! one hole in every copy (`reading.rs`).
+//!
+//! **The index of readers.** A task that cannot step waits on targets
+//! (`waits_on`): a fact, the class of a hole in its view, a hole not made
+//! or not decided yet. The state keeps, for each target, the tasks waiting
+//! on it, and a list of the tasks that may step (`ready`). A store says
+//! what each tell changed (`store::Change`): a class made one with
+//! another, a hole made or decided, a fact told; those wake the tasks that
+//! wait on them and no others (`waits_on_is_enough`). A task whose chain
+//! changes (a group kept or a trial opened around it) or that a barrier
+//! answers is taken up again. A class is named in the index by its root in
+//! the waiter's view: a merge in any view of the chain reaches the
+//! waiter's view as a merge of that root (`store.rs`, views as chains).
+//!
+//! **The step.** The engine's order takes a task that may step, else the
+//! decision of a settled group (`steps`): propagation first, then one
+//! decision, which is one of the orders `Engine.v` allows. A drawn order
+//! takes any step enabled, a task's or a group's, each as likely.
+//!
+//! Time: a task's step, the cost of its verb; a wake, one lookup of each
+//! target changed. A decision is found by reading the stability of each
+//! group (`groups.rs`), O(groups × tasks) of the block: the reads of
+//! stability are the model's, written as scans.
+
+use std::any::TypeId;
+
+use luminus_rules::engine::{Answer, Candidate, Owned, Posed, Reply, Rules, Step, ValueId, Verb};
+use luminus_rules::{Hole, Place, Runs};
+use luminus_structures::Map;
+
+use crate::groups::{Aside, Work};
+use crate::language::Language;
+use crate::reading::{Reading, taken_back};
+use crate::store::{Change, Facts, GroupIndex, Store};
+use crate::tasks::{Frame, Program, Run, Task, Waiter};
+use crate::{Counts, Fault};
+
+pub(crate) type Words<'w, W, R> = Reading<'w, W, R>;
+
+/// A group: its block, and its place in the block's store. Root is no
+/// group of a store: it is around every block's group.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct At {
+    pub(crate) block: u32,
+    pub(crate) group: GroupIndex,
+}
+
+/// A name of a task or a group: where it stands in its run
+/// (`Engine.v`, `name`, `gid`), written from the run's name to the
+/// position in it, the model's list read from its end. A step that names
+/// advances the position by two; an action's run is named under the mark
+/// 1, an equation's under 3, a trial under 5. Only the engine's own
+/// choices read its order (`earlier`): the order of the vector.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub(crate) struct Name(pub(crate) Vec<u64>);
+
+impl Name {
+    /// The next position (`advance`).
+    pub(crate) fn advance(&self) -> Name {
+        let mut next = self.0.clone();
+        match next.last_mut() {
+            Some(last) => *last += 2,
+            None => next.push(2),
+        }
+        Name(next)
+    }
+
+    /// The position `mark` under this name (`mark :: name`).
+    pub(crate) fn under(&self, mark: u64) -> Name {
+        let mut next = self.0.clone();
+        next.push(mark);
+        Name(next)
+    }
+
+    /// Whether the position is the first of its run.
+    pub(crate) fn first(&self) -> bool {
+        self.0.last() == Some(&0)
+    }
+}
+
+/// What a wait is on (`Engine.v`, `target`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Target {
+    Fact(Owned),
+    Hole(Hole),
+}
+
+/// What the index of readers is keyed by: a fact, a class by its root in
+/// the waiter's view, or a hole made or decided.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Key {
+    Fact(Owned),
+    Class(u32, ValueId),
+    Hole(u32, Hole),
+}
+
+/// A block: the question it was asked as, its store, the work of each of
+/// its groups (by the group's place in the store), and its verdict once
+/// it has left.
+pub(crate) struct Block<L: Language> {
+    pub(crate) posed: Posed,
+    pub(crate) store: Store<L>,
+    pub(crate) work: Vec<Option<Work>>,
+    pub(crate) verdict: Option<Answer>,
+}
+
+/// The state of a run (`Engine.v`, `state`).
+pub(crate) struct State<L: Language> {
+    pub(crate) blocks: Vec<Block<L>>,
+    /// Root's layer: the facts blocks gave.
+    pub(crate) root: Facts<L>,
+    /// The tasks, by their place; none where a task ended.
+    pub(crate) tasks: Vec<Option<Task>>,
+    /// The places of the tasks that may step.
+    pub(crate) ready: Vec<u32>,
+    /// The tasks waiting on each target.
+    pub(crate) waits: Map<Key, Vec<u32>>,
+    pub(crate) awaiting: Vec<Waiter>,
+    /// The choices posted and not taken, each with the group it was posted
+    /// in.
+    pub(crate) choices: Vec<(At, Posed)>,
+    pub(crate) aside: Vec<Aside<L>>,
+    pub(crate) faulted: Option<Fault>,
+}
+
+/// The engine: the language as it reads it, the listing's tables of
+/// frames, and the state.
+pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
+    pub(crate) reading: Reading<'w, W, R>,
+    pub(crate) frames: R::Frames,
+    pub(crate) state: State<Words<'w, W, R>>,
+    /// The rules of each kind of question for each kind of subject, in
+    /// the order they are tried: the listing's, read once.
+    candidates: Map<(TypeId, Option<TypeId>), Vec<Candidate>>,
+    pub(crate) counts: Counts,
+    pub(crate) steps: u64,
+    /// The order drawn, where one is: the state of its generator.
+    pub(crate) drawn: Option<u64>,
+}
+
+/// A step the engine may take (`Engine.v`, `steps`): a task's, or a
+/// group's decision.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Move {
+    Task(u32),
+    Group(At),
+}
+
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+    /// Each block's question asked once, by a task in a group of the
+    /// block's own (`Engine.v`, `start`).
+    pub(crate) fn start(rules: R, world: &'w W, blocks: &[Posed]) -> Self {
+        let reading = Reading::new(rules, world);
+        let mut state = State {
+            blocks: Vec::new(),
+            root: Map::new(),
+            tasks: Vec::new(),
+            ready: Vec::new(),
+            waits: Map::new(),
+            awaiting: Vec::new(),
+            choices: Vec::new(),
+            aside: Vec::new(),
+            faulted: None,
+        };
+        for (index, posed) in blocks.iter().enumerate() {
+            let block = u32::try_from(index).expect("fewer than 2^32 blocks");
+            let store = Store::new();
+            let at = At {
+                block,
+                group: store.block(),
+            };
+            let gid = Name(vec![u64::from(block) + 1]);
+            state.blocks.push(Block {
+                posed: *posed,
+                store,
+                work: vec![Some(Work::new(
+                    gid.clone(),
+                    crate::groups::GroupKind::Block,
+                    None,
+                ))],
+                verdict: None,
+            });
+            let task = Task {
+                program: Program::Verb(Verb::Ask(*posed)),
+                run: None,
+                stack: vec![Frame::Block(block)],
+                asked: Vec::new(),
+                group: at,
+                name: gid.under(0),
+                works_for: block,
+                origin: crate::tasks::Origin::Own,
+            };
+            let id = u32::try_from(state.tasks.len()).expect("fewer than 2^32 tasks");
+            state.tasks.push(Some(task));
+            state.ready.push(id);
+        }
+        Engine {
+            reading,
+            frames: R::Frames::default(),
+            state,
+            candidates: Map::new(),
+            counts: Counts::default(),
+            steps: 0,
+            drawn: None,
+        }
+    }
+
+    // ------------------------------------------------------------ runs
+
+    /// The rules of `posed`'s kind for its subject, in the order they are
+    /// tried: the more precise first.
+    fn candidates_of(&mut self, posed: Posed) -> &[Candidate] {
+        let subject = self.reading.rules.declared(posed).and_then(|d| d.subject);
+        let key = (posed.kind(), subject);
+        if !self.candidates.contains_key(&key) {
+            let mut found = Vec::new();
+            self.reading
+                .rules
+                .candidates(posed.kind(), subject, &mut found);
+            found.sort_by_key(|candidate| std::cmp::Reverse(candidate.rank));
+            self.candidates.insert(key, found);
+        }
+        &self.candidates[&key]
+    }
+
+    /// The candidate `at` of `posed` started: its guard where it has one.
+    fn start_candidate(&mut self, posed: Posed, at: u32) -> Option<Run> {
+        let candidate = *self.candidates_of(posed).get(at as usize)?;
+        let frame = if candidate.guarded {
+            self.reading
+                .rules
+                .start_guard(&mut self.frames, candidate.rule, posed)
+        } else {
+            self.reading
+                .rules
+                .start(&mut self.frames, candidate.rule, posed)
+        };
+        Some(Run {
+            frame,
+            rule: Some(crate::tasks::Dispatch {
+                posed,
+                at,
+                guarding: candidate.guarded,
+            }),
+        })
+    }
+
+    /// The run of `posed`'s rule, a question's or an action's, taken to
+    /// its first verb (`rule`, `perform`). A question no rule applies to
+    /// is answered the engine's refusal.
+    pub(crate) fn start_rule(&mut self, posed: Posed) -> (Program, Option<Run>) {
+        match self.start_candidate(posed, 0) {
+            Some(run) => self.take_up(run, Reply::Start),
+            None => (Program::Ret(Err(taken_back())), None),
+        }
+    }
+
+    /// The language's equation of `one` and `other` taken to its first
+    /// verb (`equation`).
+    pub(crate) fn start_equation(
+        &mut self,
+        one: ValueId,
+        other: ValueId,
+    ) -> (Program, Option<Run>) {
+        let frame = self
+            .reading
+            .rules
+            .start_equation(&mut self.frames, one, other)
+            .expect("an equation of a language with a solution");
+        self.take_up(Run { frame, rule: None }, Reply::Start)
+    }
+
+    /// `run` taken up with `reply` until it waits on a verb of the model,
+    /// or answers. A description is answered where it is asked: it never
+    /// changes. A guard that says no passes to the next rule; one that
+    /// says yes starts its rule.
+    pub(crate) fn take_up(&mut self, mut run: Run, mut reply: Reply) -> (Program, Option<Run>) {
+        loop {
+            let step: Step =
+                self.reading
+                    .rules
+                    .resume(&mut self.frames, run.frame, reply, self.reading.world);
+            match step {
+                Step::Yielded(Verb::Description(hole)) => {
+                    reply = Reply::Datum(self.reading.holes.description(hole));
+                }
+                Step::Yielded(Verb::Close(answer)) => {
+                    self.reading.rules.remove(&mut self.frames, run.frame);
+                    return (Program::Ret(answer), None);
+                }
+                Step::Yielded(verb) => return (Program::Verb(verb), Some(run)),
+                Step::Complete(answer) => {
+                    self.reading.rules.remove(&mut self.frames, run.frame);
+                    let Some(dispatch) = run.rule.filter(|d| d.guarding) else {
+                        return (Program::Ret(answer), None);
+                    };
+                    let applies = match answer {
+                        Ok(word) => Reading::<W, R>::erased(TypeId::of::<bool>(), word)
+                            .read::<bool>()
+                            .expect("a guard answers whether its rule applies"),
+                        Err(refusal) => return (Program::Ret(Err(refusal)), None),
+                    };
+                    let next = if applies {
+                        let candidate = self.candidates_of(dispatch.posed)[dispatch.at as usize];
+                        let frame = self.reading.rules.start(
+                            &mut self.frames,
+                            candidate.rule,
+                            dispatch.posed,
+                        );
+                        Some(Run {
+                            frame,
+                            rule: Some(crate::tasks::Dispatch {
+                                guarding: false,
+                                ..dispatch
+                            }),
+                        })
+                    } else {
+                        self.start_candidate(dispatch.posed, dispatch.at + 1)
+                    };
+                    match next {
+                        Some(started) => {
+                            run = started;
+                            reply = Reply::Start;
+                        }
+                        None => return (Program::Ret(Err(taken_back())), None),
+                    }
+                }
+            }
+        }
+    }
+
+    /// A copy of `run`'s frame in the listing's tables.
+    pub(crate) fn copy_run(&mut self, run: Run) -> Run {
+        Run {
+            frame: self.reading.rules.copy(&mut self.frames, run.frame),
+            rule: run.rule,
+        }
+    }
+
+    fn remove_run(&mut self, run: Option<Run>) {
+        if let Some(run) = run {
+            self.reading.rules.remove(&mut self.frames, run.frame);
+        }
+    }
+
+    /// A copy of `task`, its frames copied.
+    pub(crate) fn copy_task(&mut self, task: &Task) -> Task {
+        let mut copy = task.clone();
+        copy.run = task.run.map(|run| self.copy_run(run));
+        for frame in &mut copy.stack {
+            if let Frame::Back { asker, .. } | Frame::Round { asker, .. } = frame {
+                *asker = asker.map(|run| Run {
+                    frame: self.reading.rules.copy(&mut self.frames, run.frame),
+                    rule: run.rule,
+                });
+            }
+        }
+        copy
+    }
+
+    /// `task`'s frames given back to the listing's tables.
+    pub(crate) fn drop_task(&mut self, task: Task) {
+        self.remove_run(task.run);
+        for frame in task.stack {
+            if let Frame::Back { asker, .. } | Frame::Round { asker, .. } = frame {
+                self.remove_run(asker);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ tasks
+
+    /// `task` added, as one that may step.
+    pub(crate) fn add_task(&mut self, task: Task) -> u32 {
+        let id = match self.state.tasks.iter().position(Option::is_none) {
+            Some(free) => {
+                self.state.tasks[free] = Some(task);
+                u32::try_from(free).expect("fewer than 2^32 tasks")
+            }
+            None => {
+                self.state.tasks.push(Some(task));
+                u32::try_from(self.state.tasks.len() - 1).expect("fewer than 2^32 tasks")
+            }
+        };
+        self.state.ready.push(id);
+        id
+    }
+
+    pub(crate) fn task(&self, id: u32) -> &Task {
+        self.state.tasks[id as usize]
+            .as_ref()
+            .expect("a task of the state")
+    }
+
+    pub(crate) fn task_mut(&mut self, id: u32) -> &mut Task {
+        self.state.tasks[id as usize]
+            .as_mut()
+            .expect("a task of the state")
+    }
+
+    /// The task at `id` taken out of the state, its frames still held.
+    pub(crate) fn take_task(&mut self, id: u32) -> Task {
+        self.state.tasks[id as usize]
+            .take()
+            .expect("a task of the state")
+    }
+
+    /// The task at `id` ended, its frames given back.
+    pub(crate) fn end_task(&mut self, id: u32) {
+        let task = self.take_task(id);
+        self.drop_task(task);
+    }
+
+    /// The places of every task.
+    pub(crate) fn task_ids(&self) -> Vec<u32> {
+        (0..self.state.tasks.len())
+            .filter(|id| self.state.tasks[*id].is_some())
+            .map(|id| u32::try_from(id).expect("fewer than 2^32 tasks"))
+            .collect()
+    }
+
+    /// The task at `id` taken up again: it may step.
+    pub(crate) fn wake_task(&mut self, id: u32) {
+        self.state.ready.push(id);
+    }
+
+    /// Every task waiting on `key` taken up again.
+    fn wake(&mut self, key: Key) {
+        if let Some(waiting) = self.state.waits.remove(&key) {
+            self.state.ready.extend(waiting);
+        }
+    }
+
+    /// What each store changed, read: the tasks waiting on it woken; and
+    /// the equations each posted, each run as a task.
+    pub(crate) fn after_tells(&mut self) {
+        for block in 0..self.state.blocks.len() {
+            let changes = std::mem::take(&mut self.state.blocks[block].store.changes);
+            let block = u32::try_from(block).expect("fewer than 2^32 blocks");
+            for change in changes {
+                let key = match change {
+                    Change::Class(root) => Key::Class(block, root),
+                    Change::Made(hole) | Change::Decided(hole) => Key::Hole(block, hole),
+                    Change::Fact(fact) => Key::Fact(fact),
+                };
+                self.wake(key);
+            }
+            let posted = std::mem::take(&mut self.state.blocks[block as usize].store.tasks);
+            for equation in posted {
+                self.equation_task(
+                    At {
+                        block,
+                        group: equation.group,
+                    },
+                    equation.one,
+                    equation.other,
+                    equation.about,
+                );
+            }
+        }
+    }
+
+    /// Root's fact `fact` changed: the tasks waiting on it woken.
+    pub(crate) fn root_changed(&mut self, fact: Owned) {
+        self.wake(Key::Fact(fact));
+    }
+
+    /// The task at `id` cannot step: kept in the index of each target it
+    /// waits on.
+    fn wait(&mut self, id: u32) {
+        let task = self.task(id);
+        let group = task.group;
+        let targets = self.waits_on(task);
+        let class = self.wakes_on_any(id);
+        for target in targets {
+            let key = match target {
+                Target::Fact(fact) => Key::Fact(fact),
+                Target::Hole(hole) if class => {
+                    let root = self.state.blocks[group.block as usize]
+                        .store
+                        .class_root(group.group, self.reading.hole_value(hole));
+                    Key::Class(group.block, root)
+                }
+                Target::Hole(hole) => Key::Hole(group.block, hole),
+            };
+            let waiting = self.state.waits.entry(key).or_default();
+            if !waiting.contains(&id) {
+                waiting.push(id);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ groups
+
+    pub(crate) fn store(&self, block: u32) -> &Store<Words<'w, W, R>> {
+        &self.state.blocks[block as usize].store
+    }
+
+    /// The language and a block's store, to tell in it.
+    pub(crate) fn split(
+        &mut self,
+        block: u32,
+    ) -> (&Reading<'w, W, R>, &mut Store<Words<'w, W, R>>) {
+        (&self.reading, &mut self.state.blocks[block as usize].store)
+    }
+
+    pub(crate) fn work(&self, at: At) -> &Work {
+        self.state.blocks[at.block as usize].work[at.group.0 as usize]
+            .as_ref()
+            .expect("a group of the state")
+    }
+
+    pub(crate) fn work_mut(&mut self, at: At) -> &mut Work {
+        self.state.blocks[at.block as usize].work[at.group.0 as usize]
+            .as_mut()
+            .expect("a group of the state")
+    }
+
+    pub(crate) fn exists(&self, at: At) -> bool {
+        self.state.blocks[at.block as usize]
+            .work
+            .get(at.group.0 as usize)
+            .is_some_and(Option::is_some)
+    }
+
+    /// Every group of the state.
+    pub(crate) fn groups(&self) -> Vec<At> {
+        let mut found = Vec::new();
+        for (block, held) in self.state.blocks.iter().enumerate() {
+            for (index, work) in held.work.iter().enumerate() {
+                if work.is_some() {
+                    found.push(At {
+                        block: u32::try_from(block).expect("fewer than 2^32 blocks"),
+                        group: GroupIndex(u32::try_from(index).expect("fewer than 2^32 groups")),
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    /// The group around `at`; none where it is a block's, under Root.
+    pub(crate) fn up(&self, at: At) -> Option<At> {
+        self.store(at.block).group(at.group).up.map(|group| At {
+            block: at.block,
+            group,
+        })
+    }
+
+    /// Whether `at` is `around` or inside it.
+    pub(crate) fn within(&self, at: At, around: At) -> bool {
+        at.block == around.block && self.store(at.block).within(at.group, around.group)
+    }
+
+    pub(crate) fn strictly(&self, at: At, around: At) -> bool {
+        at != around && self.within(at, around)
+    }
+
+    pub(crate) fn failed_at(&self, at: At) -> bool {
+        self.store(at.block).failed_at(at.group)
+    }
+
+    /// `at` and every group around it, innermost first, as `At`s.
+    pub(crate) fn chain(&self, at: At) -> Vec<At> {
+        self.store(at.block)
+            .group(at.group)
+            .chain
+            .iter()
+            .rev()
+            .map(|group| At {
+                block: at.block,
+                group: *group,
+            })
+            .collect()
+    }
+
+    /// The block that owns `fact`: the block asked as the question that
+    /// names it, else the block asked as a question of the same datum
+    /// (`boundary.md`, a block whose rule opens no try).
+    pub(crate) fn owner(&self, fact: Owned) -> Option<u32> {
+        let block = fact.block();
+        let found = self
+            .state
+            .blocks
+            .iter()
+            .position(|b| b.posed == block)
+            .or_else(|| {
+                self.state
+                    .blocks
+                    .iter()
+                    .position(|b| b.posed.word() == block.word())
+            })?;
+        Some(u32::try_from(found).expect("fewer than 2^32 blocks"))
+    }
+
+    /// Whether `block` has left (`gone`).
+    pub(crate) fn gone(&self, block: u32) -> bool {
+        self.state.blocks[block as usize].verdict.is_some()
+    }
+
+    /// Where a choice or an action stands.
+    pub(crate) fn place_of(&self, posed: Posed) -> Option<Place> {
+        self.reading.place(posed)
+    }
+
+    // ------------------------------------------------------------ the step
+
+    /// The fault of the rules the state holds, of several the least by
+    /// structure (`Engine.v`, `fault_now`): a frozen read moved, or a class
+    /// read by head that holds two heads. Step 6 of RUST.md reads it here.
+    fn fault_now(&self) -> Option<Fault> {
+        None
+    }
+
+    /// The end of every step (`Engine.v`, `step_ends`): every group whose
+    /// view holds a cycle its group around does not meets it, the earliest
+    /// first (`refuted`). Step 6 of RUST.md writes it here, over the
+    /// store's occurs check (`Store::cycle_in`).
+    fn step_ends(&mut self) {}
+
+    /// The tasks that may step, each found so; each found otherwise kept
+    /// in the index of what it waits on.
+    fn ready_tasks(&mut self) -> Vec<u32> {
+        let mut enabled = Vec::new();
+        let ready = std::mem::take(&mut self.state.ready);
+        for id in ready {
+            if self.state.tasks[id as usize].is_none() || enabled.contains(&id) {
+                continue;
+            }
+            if self.plan(id).is_some() {
+                enabled.push(id);
+            } else {
+                self.wait(id);
+            }
+        }
+        enabled
+    }
+
+    /// Every decision a group may take (`decision_steps`).
+    fn decisions(&self) -> Vec<At> {
+        self.groups()
+            .into_iter()
+            .filter(|at| self.group_decision(*at).is_some())
+            .collect()
+    }
+
+    /// One step, in the engine's order or the order drawn; false where
+    /// none is left.
+    pub(crate) fn step(&mut self) -> bool {
+        if self.state.faulted.is_some() {
+            return false;
+        }
+        if let Some(fault) = self.fault_now() {
+            self.fault(fault);
+            return true;
+        }
+        let tasks = self.ready_tasks();
+        let chosen = match self.drawn {
+            None => match tasks.last() {
+                Some(id) => Some(Move::Task(*id)),
+                None => self.decisions().first().map(|at| Move::Group(*at)),
+            },
+            Some(seed) => {
+                let decisions = self.decisions();
+                let all = tasks.len() + decisions.len();
+                if all == 0 {
+                    None
+                } else {
+                    let next = splitmix(seed);
+                    self.drawn = Some(next);
+                    let pick = (next % all as u64) as usize;
+                    Some(if pick < tasks.len() {
+                        Move::Task(tasks[pick])
+                    } else {
+                        Move::Group(decisions[pick - tasks.len()])
+                    })
+                }
+            }
+        };
+        let Some(chosen) = chosen else {
+            return false;
+        };
+        self.state
+            .ready
+            .extend(tasks.iter().filter(|id| Move::Task(**id) != chosen));
+        self.take(chosen);
+        true
+    }
+
+    /// `chosen` taken.
+    pub(crate) fn take(&mut self, chosen: Move) {
+        self.steps += 1;
+        match chosen {
+            Move::Task(id) => {
+                let plan = self.plan(id).expect("a task that may step");
+                self.apply(id, plan);
+                if self
+                    .state
+                    .tasks
+                    .get(id as usize)
+                    .is_some_and(Option::is_some)
+                {
+                    self.state.ready.push(id);
+                }
+            }
+            Move::Group(at) => {
+                let decision = self.group_decision(at).expect("a group that may decide");
+                self.decide_group(at, decision);
+            }
+        }
+        self.after_tells();
+        self.step_ends();
+        if cfg!(debug_assertions) {
+            for block in &self.state.blocks {
+                if let Err(broken) = block.store.well_formed() {
+                    panic!("a store the step left broken: {broken}");
+                }
+            }
+        }
+    }
+
+    /// The run ended at `fault`: nothing steps any more (`with_fault`).
+    pub(crate) fn fault(&mut self, fault: Fault) {
+        for id in self.task_ids() {
+            self.end_task(id);
+        }
+        for waiter in std::mem::take(&mut self.state.awaiting) {
+            self.drop_task(waiter.task);
+        }
+        self.state.choices.clear();
+        for aside in std::mem::take(&mut self.state.aside) {
+            self.drop_aside(aside);
+        }
+        self.state.ready.clear();
+        self.state.faulted = Some(fault);
+    }
+}
+
+/// The next state of the order drawn (Steele, Lea and Flood, "Fast
+/// splittable pseudorandom number generators", OOPSLA 2014).
+fn splitmix(state: u64) -> u64 {
+    let mut z = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
