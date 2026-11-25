@@ -117,10 +117,11 @@ either of two holes and reading through whichever is told first was
 measured: it took 2 to 8 times the steps on definitions with cycles of
 calls and casts, and refused one (`equality/casts_decided.lus`,
 `through_a_call`), since reading a told hole first commits the pair
-before the hole its comparison turns on is told. Waiting on the first
-keeps the two unit tests `what_is_no_pattern_…` failing as they fail at
-the base: `?f(?g[x]) = x` needs a wait on either hole that costs no more
-than the wait on the first, which is not found.
+before the hole its comparison turns on is told. So a pair that only a
+wait on either hole would move, `?f(?g[x]) = x`, stays stuck and is
+refused at the end (LUS2002), as at the base: the two unit tests
+`what_is_no_pattern_…` keep failing, a rule of the unifier and no part
+of the engine.
 
 **Waking** is as today: a read by head waits on the class of its hole,
 and a tell that gives it a head wakes it. Facts are read by threshold.
@@ -177,10 +178,8 @@ again:
 3. the reads at a barrier: a fact read whole is given its value; a hole
    read by `SettledValue` is given its class's first value, or none. A
    read by head is no read at a barrier (section 2);
-4. the stuck groups at the least place are refused. A stuck group is
-   an attempt whose read by head no decision left can answer; where
-   one could, the measure found the block run again explaining, at
-   twice the steps (section 11).
+4. the stuck groups at the least place are refused: a group whose read
+   by head no decision left can answer.
 
 **A decision that read too early.** A read at a barrier (a fact read
 whole, a hole read open by `SettledValue`) that a later step changes is
@@ -579,11 +578,15 @@ the design does not change.
 (`literals/numbers.lus` `given`, `externals/c_crossing.lus` `Wrapped`
 and `by_value`, `inductive/positivity.lus` `Counted`,
 `elaboration/entries_in_order.lus` `pick`, `memory/array_count.lus`
-`used`) take every decision twice: a group stuck on a read by head is
-refused at a barrier, the block's run is asked again explaining
-(`Machine::run`), and the block stands at the end. The base froze that
-read, so its attempt did not stick. Not yet measured: the explanation run
-only for a block the run refused, which would remove the second run.
+`used`) take every decision twice. Their run takes the base's steps
+(221, 307, 516, 549 and 474, against 217, 307, 516, 554 and 481); the
+other half is the explanation's second run (`Machine::run`), which the
+engine starts where a block was refused `TakenBack`. A group stuck on a
+read by head is refused at a barrier, where the base froze the read, and
+the run is explained again although the block stands in the end. The
+explanation is for a refused block (section 10); why the prototype's
+run starts it for a block that stands is not traced. The run's own cost
+is the base's.
 
 **The parallel chain** of section 5 is not this design's gain.
 

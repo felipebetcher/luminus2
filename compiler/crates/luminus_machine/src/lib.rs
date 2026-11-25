@@ -73,6 +73,8 @@ pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     engine: Engine<'w, W, R>,
     /// What the run did before it was explained, where it was.
     ran: Option<Counts>,
+    /// The steps taken before the run was explained, where it was.
+    ran_steps: Option<u64>,
 }
 
 /// How a run ended.
@@ -141,6 +143,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         Machine {
             engine: Engine::start(rules, world, blocks),
             ran: None,
+            ran_steps: None,
         }
     }
 
@@ -159,6 +162,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return ended;
         }
         self.ran = Some(self.counts());
+        self.ran_steps = Some(self.engine.steps);
+        if std::env::var_os("LUMINUS_TRACE").is_some() {
+            eprintln!("TRACE explained after {} steps", self.engine.steps);
+        }
         let verdicts: Vec<Option<Answer>> = self
             .engine
             .state
