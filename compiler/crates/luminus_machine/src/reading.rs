@@ -239,7 +239,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
             .into_iter()
             .map(|part| self.hole_value(part))
             .collect();
-        let imitation = self.with_parts(self.own_head(hole.0, head), &values);
+        let imitation = crate::language::imitation(self, hole.0, head, &values);
         debug_assert!(
             {
                 let mut read = Vec::new();

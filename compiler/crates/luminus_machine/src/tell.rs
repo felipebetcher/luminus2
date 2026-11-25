@@ -652,7 +652,7 @@ impl<L: Language> Store<L> {
             .iter()
             .map(|part| language.hole_value(*part))
             .collect();
-        let imitation = language.with_parts(head, &part_values);
+        let imitation = crate::language::imitation(language, hole, head, &part_values);
         let value = language.hole_value(hole);
         if self.same_class(group, value, imitation) {
             return;
