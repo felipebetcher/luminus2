@@ -220,6 +220,9 @@ Proof.
   rewrite class_iff. apply rt_step. left. apply in_map_iff. exists e. split; [reflexivity|]. now apply store_at_grown.
 Qed.
 
+Lemma same_member_grown g a b : same_member L s g a b = true -> same_member L r g a b = true.
+Proof. unfold same_member; destruct (is_value L a && is_value L b); [apply same_class_grown|auto]. Qed.
+
 (* Where no equation added is a decision, every decision is as it was. *)
 Lemma decision_of_grown g x : (forall e, ok e -> forall y, decision_in L y e = None) -> decision_of L r g x = decision_of L s g x.
 Proof.
@@ -291,14 +294,14 @@ Proof.
     apply in_map_iff in Hi as (u & <- & Hu). apply in_map, T, Hu.
 Qed.
 
-Lemma holds_task_grown ok s r t : grown ok s r -> holds_task s t -> holds_task r t.
+Lemma holds_task_grown ok s r t : grown ok s r -> holds_task L s t -> holds_task L r t.
 Proof.
   intros Hg H. pose proof Hg as (G & T & _). unfold holds_task, holds_task_here in *.
   destruct (joined_by t) as [[a b]|].
   - destruct H as [H|(t' & a' & b' & Ht' & J & Eg & E)]; [left; now apply (same_class_grown ok s r G)|right].
     exists t', a', b'. split; [now apply T|]. split; [exact J|]. split; [exact Eg|].
     apply orb_true_iff in E as [E|E]; apply orb_true_iff; [left|right]; apply andb_prop in E as [E1 E2];
-      apply andb_true_intro; split; now apply (same_class_grown ok s r G).
+      apply andb_true_intro; split; now apply (same_member_grown ok s r G).
   - destruct H as (u & Hu & A). exists u. split; [now apply T|exact A].
 Qed.
 
@@ -414,13 +417,20 @@ Lemma meeting_grown n :
 Proof.
   induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
   - intros s g by0 kept br a b D; left; cbn [equate].
-    destruct (_ && _); [destruct (mode_of s); [apply grown_refl|now apply add_equation_grown]|].
-    now apply equation_task_grown.
+    destruct (_ && _); [|now apply equation_task_grown].
+    destruct (existsb _ _); [destruct (mode_of s); [apply grown_refl|now apply add_equation_grown]|].
+    eapply grown_trans; [apply (add_equation_grown not_rule s g (Equality a b (told_from (meeting L s g by0 a b)) false) D); reflexivity|].
+    apply equation_task_grown. apply names_apart_edit; [reflexivity|exact D].
   - intros s g by_ c1 c2 D; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2)); first [now apply equation_task_grown|apply grown_refl].
   - intros s g by_ a b D; cbn [meet_one]. now apply equation_task_grown.
   - intros s g by0 kept br a b D. destruct (same_class s g a b && negb br) eqn:E.
-    + left; cbn [equate]. rewrite E. destruct (mode_of s); [apply grown_refl|now apply add_equation_grown].
+    + left; cbn [equate]. rewrite E.
+      destruct (existsb _ _); [destruct (mode_of s); [apply grown_refl|now apply add_equation_grown]|].
+      assert (D1 : names_apart (add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) false)))
+        by (apply names_apart_edit; [reflexivity|exact D]).
+      eapply grown_trans; [apply (add_equation_grown not_rule s g (Equality a b (told_from (meeting L s g by0 a b)) false) D); reflexivity|].
+      destruct (_ || _); [apply grown_refl|now apply IHm].
     + pose proof (equate_added m IHm s g by0 kept br a b E D) as R.
       destruct br; [right; split; [reflexivity|exact R]|left].
       eapply grown_trans; [|exact R]. apply add_equation_grown; [exact D|reflexivity].

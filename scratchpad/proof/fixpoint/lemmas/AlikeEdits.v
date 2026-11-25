@@ -297,16 +297,21 @@ Proof.
   repeat split; try congruence; eapply incl_tran; eassumption.
 Qed.
 
+Lemma same_member_of_class (L : language) s1 s2 :
+  (forall g x y, same_class s1 g x y = same_class s2 g x y) ->
+  forall g x y, same_member L s1 g x y = same_member L s2 g x y.
+Proof. intros H g x y; unfold same_member; now rewrite H. Qed.
+
 (* What the first held of the second, the two states each with their
    stepping task replaced by tasks alike still hold. *)
-Lemma tasks_held_after (a b ra rb : state) i j t u (ns ns' : list task) :
+Lemma tasks_held_after (L : language) (a b ra rb : state) i j t u (ns ns' : list task) :
   distinct_paths (map name (tasks a)) = true -> nth_error (tasks a) i = Some t -> nth_error (tasks b) j = Some u ->
   task_alike t u -> joined_by u = None ->
-  (forall w, In w (tasks a) -> failed_at a (group_of w) = false -> holds_task_here b w) ->
+  (forall w, In w (tasks a) -> failed_at a (group_of w) = false -> holds_task_here L b w) ->
   tasks ra = ns ++ without i (tasks a) -> tasks rb = ns' ++ without j (tasks b) ->
   (forall w, In w ns -> exists w', In w' ns' /\ task_alike w w') -> (forall w, In w ns -> joined_by w = None) ->
   (forall g, failed_at ra g = failed_at a g) -> (forall g x y, same_class rb g x y = same_class b g x y) ->
-  forall w, In w (tasks ra) -> failed_at ra (group_of w) = false -> holds_task_here rb w.
+  forall w, In w (tasks ra) -> failed_at ra (group_of w) = false -> holds_task_here L rb w.
 Proof.
   intros D Ht Hu Tu Ju Held Ta Tb New NewJ Fa Sb w Hw Fw. rewrite Ta in Hw. apply in_app_or in Hw as [Hw|Hw].
   - destruct (New w Hw) as (w' & Hw' & Aw). unfold holds_task_here. rewrite (NewJ w Hw).
@@ -314,7 +319,7 @@ Proof.
   - pose proof (Held w (fixpoint.lemmas.Reads.in_of_without _ _ _ Hw) ltac:(rewrite <- Fa; exact Fw)) as H.
     unfold holds_task_here in H |- *. destruct (joined_by w) as [[x y]|] eqn:Jw.
     + cbv zeta in H |- *. destruct H as (t' & a' & b' & Ht' & J & G & E).
-      exists t', a', b'. split; [|split; [exact J|split; [exact G|rewrite !Sb; exact E]]].
+      exists t', a', b'. split; [|split; [exact J|split; [exact G|rewrite !(same_member_of_class L _ _ Sb); exact E]]].
       rewrite Tb. apply in_or_app; right. apply (fixpoint.lemmas.Reads.in_without _ j u); [exact Hu|exact Ht'|].
       intros ->. congruence.
     + destruct H as (v & Hv & Av). exists v. split; [|exact Av]. rewrite Tb. apply in_or_app; right.
@@ -371,11 +376,11 @@ Proof.
   assert (Fr1 : forall g, failed_at r1 g = failed_at s1 g) by (intros; apply (failed_at_edit add s1 r1 E1)).
   assert (Fr2 : forall g, failed_at r2 g = failed_at s2 g) by (intros; apply (failed_at_edit add s2 r2 E2)).
   split; [|split; [|split; [|split; [|split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]]]]].
-  - apply (tasks_held_after s1 s2 r1 r2 i j t u ns ns' (wf_tasks_apart L s1 W1) Ht Hu Tu Ju T1 Ta Tb); [| |exact Fr1|].
+  - apply (tasks_held_after L s1 s2 r1 r2 i j t u ns ns' (wf_tasks_apart L s1 W1) Ht Hu Tu Ju T1 Ta Tb); [| |exact Fr1|].
     + intros w Hw. exact (fixpoint.lemmas.Equate.Forall2_partner _ _ _ w Fn Hw).
     + exact Jn.
     + intros; apply (same_class_edit add s2 r2 E2).
-  - apply (tasks_held_after s2 s1 r2 r1 j i u t ns' ns (wf_tasks_apart L s2 W2) Hu Ht (task_alike_sym _ _ Tu) Jt T2 Tb Ta);
+  - apply (tasks_held_after L s2 s1 r2 r1 j i u t ns' ns (wf_tasks_apart L s2 W2) Hu Ht (task_alike_sym _ _ Tu) Jt T2 Tb Ta);
       [| |exact Fr2|].
     + intros w Hw. destruct (fixpoint.lemmas.Equate.Forall2_partner _ _ _ w (Forall2_flip Fn) Hw) as (w' & Hw' & Aw').
       exists w'. split; [exact Hw'|exact (task_alike_sym _ _ Aw')].

@@ -156,7 +156,7 @@ Definition holds_task_here_b (s : state) (t : task) : bool :=
       let g := group_of t in
       existsb (fun t' => match joined_by t' with
                          | Some (a', b') => same_path (group_of t') g &&
-                             ((same_class s g a a' && same_class s g b b') || (same_class s g a b' && same_class s g b a'))
+                             ((same_member L s g a a' && same_member L s g b b') || (same_member L s g a b' && same_member L s g b a'))
                          | None => false
                          end) (tasks s)
   | None => existsb (task_alike_b t) (tasks s)
