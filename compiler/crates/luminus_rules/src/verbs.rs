@@ -145,6 +145,9 @@ pub enum Verb {
     /// The hole's imitation, once its class holds a head; it waits in
     /// place until then (`HeadOf`). Replied `Datum`.
     Head(Hole),
+    /// The first of two holes that holds a value, with it, once either
+    /// does (the prototype of one order); replied `Either`.
+    HeadOfEither(Hole, Hole),
     /// What its rule decided, once it has (`Bound`); replied `Datum`.
     Bound(DecidedHole),
     /// What the hole's maker said; it never changes. Replied `Datum`.
@@ -196,6 +199,8 @@ pub enum Reply {
     Datum(Erased),
     /// A settled value, or none.
     Settled(Option<Erased>),
+    /// Of two holes read, the one read, and what it gave.
+    Either(Hole, Erased),
     /// A hole made.
     Made(Hole),
     /// The items of a set, in order, as an array the engine made in the

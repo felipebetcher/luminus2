@@ -810,7 +810,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .settled_value(&self.reading, y.group, hole)
                     .map(|_| (y, target))
             }
-            Program::Verb(Verb::Head(hole)) => {
+            Program::Verb(Verb::Head(hole) | Verb::HeadOfEither(hole, _)) => {
                 let value = self.reading.hole_value(hole);
                 let summary =
                     self.store(task.group.block)
@@ -880,6 +880,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 }
                 (Program::Verb(Verb::Head(hole)), Target::Hole(frozen)) if hole == frozen => {
                     Reply::Datum(self.reading.value(value))
+                }
+                (Program::Verb(Verb::HeadOfEither(hole, _)), Target::Hole(frozen))
+                    if hole == frozen =>
+                {
+                    Reply::Either(hole, self.reading.value(value))
                 }
                 _ => continue,
             };

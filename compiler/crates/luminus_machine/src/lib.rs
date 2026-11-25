@@ -31,6 +31,34 @@ use luminus_rules::engine::{Answer, Owned, Posed, Rules};
 use luminus_rules::{Erased, Question, Refusal, Runs};
 
 use crate::engine::Engine;
+
+/// The prototype of one order (`scratchpad/kernel-on-machine/one-order.md`),
+/// for the measure alone: a read of a hole whose class holds a value and no
+/// head answers that value at once; an order drawn is the queue taken
+/// first in, first out, a decision only where no task can step.
+pub(crate) fn one_order() -> bool {
+    one_order_level() > 0
+}
+
+/// 2 adds: two values of one class meet by the language's equation alone,
+/// never taken apart, and a read of a hole answers the least value of its
+/// class that has a head, else the least value, never an imitation.
+pub(crate) fn one_order_level() -> u8 {
+    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| {
+        std::env::var("LUMINUS_ONE_ORDER")
+            .ok()
+            .and_then(|level| level.parse().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// For the measure of the barrier alternative alone: the steps a run
+/// reports are its rounds times a million plus its barriers.
+pub(crate) fn steps_are_rounds() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LUMINUS_STEPS_ARE_ROUNDS").is_some())
+}
 pub use crate::orders::Reached;
 use crate::reading::Reading;
 
@@ -231,6 +259,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// The steps taken.
     pub fn steps_taken(&self) -> u64 {
+        if steps_are_rounds() {
+            return u64::from(self.engine.max_round) * 1_000_000 + self.engine.counts.barriers;
+        }
         self.engine.steps
     }
 

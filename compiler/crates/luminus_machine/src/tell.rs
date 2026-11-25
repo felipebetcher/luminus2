@@ -326,7 +326,9 @@ impl<L: Language> Store<L> {
             language.shape(other, &mut other_parts),
         ) {
             (Shape::Head(one_head), Shape::Head(other_head))
-                if one_head == other_head && one_parts.len() == other_parts.len() =>
+                if crate::one_order_level() < 2
+                    && one_head == other_head
+                    && one_parts.len() == other_parts.len() =>
             {
                 self.work.taken_apart += 1;
                 self.layer_mut(group).equated.insert((one, other));
@@ -366,7 +368,8 @@ impl<L: Language> Store<L> {
         if one == other || !self.layer_mut(group).equated.insert((one, other)) {
             return;
         }
-        if teller.about.is_none() && unmatched(language, one, other) {
+        if crate::one_order_level() < 2 && teller.about.is_none() && unmatched(language, one, other)
+        {
             let from = self.kept(Source::Run(None), Sources::NONE);
             let met = Met::Unequal {
                 hole: None,

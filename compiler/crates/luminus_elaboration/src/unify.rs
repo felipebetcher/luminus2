@@ -79,7 +79,7 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Descriptions, Hole, Refusal, Shape,
-    Solution, Stage, head, indices, post, settled_value, tell, waits,
+    Solution, Stage, head, head_of_either, indices, post, settled_value, tell, waits,
 };
 use luminus_terms::{Binder, Form, Term};
 
@@ -368,15 +368,27 @@ fn read_told<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Array<Hole> {
     let checker = &world.world;
-    let Some(&first) = holes
+    let mut open = holes
         .read(checker)
         .iter()
-        .find(|hole| !told.read(checker).contains(hole))
-    else {
+        .copied()
+        .filter(|hole| !told.read(checker).contains(hole));
+    let Some(first) = open.next() else {
         unreachable!("a pair no rule fits waits on a hole its reading has not told");
     };
-    let _: Solved = head(first).await;
-    told.with(first, checker)
+    // The prototype of one order waits on either of the first two holes.
+    let either = std::env::var_os("LUMINUS_ONE_ORDER").is_some_and(|level| level != "0");
+    let read = match open.next().filter(|_| either) {
+        None => {
+            let _: Solved = head(first).await;
+            first
+        }
+        Some(second) => {
+            let (read, _): (Hole, Solved) = head_of_either(first, second).await;
+            read
+        }
+    };
+    told.with(read, checker)
 }
 
 /// Where a conflict of the pair `question` stands, read once one is met:

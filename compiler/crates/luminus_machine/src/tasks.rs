@@ -176,7 +176,11 @@ pub(crate) enum Plan {
     Ask(Posed),
     Require(Posed, ValueId),
     Read(Reply),
-    Head(Hole, ValueId, u32),
+    /// A hole's imitation read, and whether of either of two holes.
+    Head(Hole, ValueId, u32, bool),
+    /// A read of a hole whose class holds a value and no head, answered
+    /// with that value at once (`one_order`), and whether of either of two.
+    ReadNow(Hole, ValueId, bool),
     Make(Hole),
     Tell(Hole, ValueId),
     Unmeasured(ValueId),
@@ -418,6 +422,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     })
                     .collect()
             }
+            Program::Verb(Verb::HeadOfEither(one, other)) => {
+                let mut parts = Vec::new();
+                [one, other]
+                    .into_iter()
+                    .flat_map(|hole| store.class_members(at.group, self.reading.hole_value(hole)))
+                    .filter_map(|member| match self.reading.shape(member, &mut parts) {
+                        crate::language::Shape::Hole(found) => Some(Target::Hole(found)),
+                        _ => None,
+                    })
+                    .collect()
+            }
             Program::Verb(Verb::Bound(decided) | Verb::Decide(_, decided, _)) => {
                 vec![Target::Hole(decided.hole())]
             }
@@ -438,11 +453,35 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     pub(crate) fn wakes_on_any(&self, id: u32) -> bool {
         matches!(
             self.task(id).program,
-            Program::Verb(Verb::Head(_) | Verb::SettledValue(..))
+            Program::Verb(Verb::Head(_) | Verb::HeadOfEither(..) | Verb::SettledValue(..))
         )
     }
 
     // ------------------------------------------------------------ the step
+
+    /// The read of `hole` by its head, in `at`; none where it waits.
+    fn head_plan(&self, at: At, hole: Hole, either: bool) -> Option<Plan> {
+        if self.conflicting_in(at, Target::Hole(hole)) {
+            return None;
+        }
+        let store = self.store(at.block);
+        let summary = store.summary(&self.reading, at.group, self.reading.hole_value(hole));
+        if crate::one_order_level() >= 2 {
+            return summary
+                .least_headed
+                .or(summary.least)
+                .map(|value| Plan::ReadNow(hole, value, either));
+        }
+        if let Some((head, parts)) = store.class_head(&self.reading, at.group, hole) {
+            return Some(Plan::Head(hole, head, parts, either));
+        }
+        if !crate::one_order() || summary.heads[0].is_some() {
+            return None;
+        }
+        summary
+            .least
+            .map(|value| Plan::ReadNow(hole, value, either))
+    }
 
     /// The step the task at `id` may take; none where it waits
     /// (`step_task`).
@@ -485,13 +524,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .is_final(fact.kind(), held, self.reading.world)
                     .then_some(Plan::Read(Reply::Value(held)))
             }
-            Verb::Head(hole) => {
-                if self.conflicting_in(at, Target::Hole(hole)) {
-                    return None;
-                }
-                let (head, parts) = store.class_head(&self.reading, at.group, hole)?;
-                Some(Plan::Head(hole, head, parts))
-            }
+            Verb::Head(hole) => self.head_plan(at, hole, false),
+            Verb::HeadOfEither(one, other) => self
+                .head_plan(at, one, true)
+                .or_else(|| self.head_plan(at, other, true)),
             Verb::Bound(decided) => {
                 if self.conflicting_in(at, Target::Hole(decided.hole())) {
                     return None;
@@ -580,9 +616,23 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.read_by(id, read);
                 self.goes_on(id, reply);
             }
-            Plan::Head(hole, head, parts) => {
+            Plan::ReadNow(hole, value, either) => {
+                self.round_read(id, at, hole);
+                let read = Subject::Value(self.reading.hole_value(hole));
+                self.read_by(id, read);
+                let reply = match either {
+                    false => Reply::Datum(self.reading.value(value)),
+                    true => Reply::Either(hole, self.reading.value(value)),
+                };
+                self.goes_on(id, reply);
+            }
+            Plan::Head(hole, head, parts, either) => {
+                self.round_read(id, at, hole);
                 let imitation = self.reading.imitation(hole, head, parts);
-                let reply = Reply::Datum(self.reading.value(imitation));
+                let reply = match either {
+                    false => Reply::Datum(self.reading.value(imitation)),
+                    true => Reply::Either(hole, self.reading.value(imitation)),
+                };
                 let read = Subject::Value(self.reading.hole_value(hole));
                 self.read_by(id, read);
                 match keeping(&mut self.task_mut(id).stack) {
@@ -608,6 +658,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             Plan::Tell(hole, value) => {
                 let one = self.reading.hole_value(hole);
+                if crate::steps_are_rounds() {
+                    let round = self.current_round;
+                    let last = self.hole_rounds.get(&one).copied().unwrap_or(0);
+                    self.hole_rounds.insert(one, last.max(round));
+                }
                 let about = match self.task(id).origin {
                     Origin::Equating(about) => about,
                     _ => None,

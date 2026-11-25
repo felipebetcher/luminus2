@@ -253,7 +253,59 @@ fn conducted(
         (lines, None)
     };
     match ending {
-        Ending::Faulted => return stopped(CoreSaid::Stopped(format!("{:?}", machine.fault()))),
+        Ending::Faulted => {
+            let fault = machine.fault();
+            // What the hole frozen stands for, so the measure can group
+            // the stops by their cause.
+            let cause = match fault {
+                Some(luminus_machine::Fault::FedBack(luminus_machine::Frozen::Hole(erased))) => {
+                    let described = erased
+                        .read::<crate::holes::Described>()
+                        .map(|described| described.0)
+                        .or_else(|| {
+                            erased
+                                .read::<crate::holes::DescribedDecided>()
+                                .map(|described| described.0)
+                        });
+                    described.map_or_else(String::new, |handle| {
+                        let mut stands = world.described.get(handle).stands;
+                        let mut path = String::new();
+                        loop {
+                            match stands {
+                                crate::holes::Stands::PrunedFrom(inner) => {
+                                    path.push_str("PrunedFrom ");
+                                    stands = *world.stands.get(inner);
+                                }
+                                crate::holes::Stands::TypeOf(inner) => {
+                                    path.push_str("TypeOf ");
+                                    stands = *world.stands.get(inner);
+                                }
+                                _ => break,
+                            }
+                        }
+                        let said = format!("{stands:?}");
+                        let head: String = said
+                            .split(|c: char| c == ' ' || c == '{' || c == '(')
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned();
+                        let detail = match stands {
+                            crate::holes::Stands::Node { reading, .. } => format!(" {:?}", reading)
+                                .chars()
+                                .take(20)
+                                .collect::<String>(),
+                            crate::holes::Stands::LeftOut { left, .. } => {
+                                format!(" {:?}", left).chars().take(30).collect::<String>()
+                            }
+                            _ => String::new(),
+                        };
+                        format!(" cause {path}{head}{detail}")
+                    })
+                }
+                _ => String::new(),
+            };
+            return stopped(CoreSaid::Stopped(format!("{fault:?}{cause}")));
+        }
         Ending::Stopped => return stopped(CoreSaid::Bounded),
         Ending::Done => {}
     }

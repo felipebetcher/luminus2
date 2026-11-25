@@ -951,6 +951,8 @@ fn check_file(
     let mut kernel = kernel.beside();
     for block in blocks(&statements) {
         let stretch = measure.map(|measure| measure.heap.start());
+        let graph = std::env::var_os("LUMINUS_BLOCK_GRAPH");
+        let before = graph.as_ref().map(|_| instructions_so_far());
         let (elaborated, used) = elaborate(
             &statements,
             &block,
@@ -961,6 +963,37 @@ fn check_file(
             &mut kernel,
         );
         region = used;
+        if let (Some(path), Some(before)) = (&graph, before) {
+            let cost = instructions_so_far() - before;
+            let first = statements[block.statements[0] as usize];
+            let name = written(first)
+                .first()
+                .map_or_else(String::new, |name| first.token_text(*name).to_owned());
+            let me = elaborated
+                .block
+                .as_ref()
+                .map_or(0, |b| Arc::as_ptr(b) as usize);
+            let imports: Vec<String> = elaborated
+                .block
+                .iter()
+                .flat_map(|b| b.imports())
+                .map(|b| (Arc::as_ptr(b) as usize).to_string())
+                .collect();
+            let line = format!(
+                "{me}\t{}\t{name}\t{cost}\t{}\t{}\n",
+                sources.path(file),
+                block.statements.len(),
+                imports.join(",")
+            );
+            use std::io::Write as _;
+            if let Ok(mut out) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = out.write_all(line.as_bytes());
+            }
+        }
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
         };
@@ -1110,4 +1143,23 @@ fn check_file(
         ));
     }
     (found, names.finish())
+}
+
+/// The instructions this process retired so far (`proc_pid_rusage`,
+/// `rusage_info_v4`, as `compiler/capped.py` reads it), for the measure
+/// of the chain of blocks alone.
+#[allow(unsafe_code)]
+fn instructions_so_far() -> u64 {
+    unsafe extern "C" {
+        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u8) -> i32;
+        fn getpid() -> i32;
+    }
+    let mut info = [0u8; 512];
+    // SAFETY: the buffer is larger than `rusage_info_v4`, flavor 4.
+    if unsafe { proc_pid_rusage(getpid(), 4, info.as_mut_ptr()) } != 0 {
+        return 0;
+    }
+    // After the uuid's 16 bytes, `ri_instructions` is the 30th u64.
+    let at = 16 + 29 * 8;
+    u64::from_le_bytes(info[at..at + 8].try_into().expect("eight bytes"))
 }

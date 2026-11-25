@@ -261,6 +261,24 @@ pub fn head<S: Datum>(hole: Hole) -> Handed<S> {
     once(Verb::Head(hole), erased::<S>)
 }
 
+/// The first of `one` and `other` that holds a value, with what `head`
+/// would give of it, once either does (the prototype of one order).
+pub fn head_of_either<S: Datum>(one: Hole, other: Hole) -> Handed<(Hole, S)> {
+    once(Verb::HeadOfEither(one, other), either::<S>)
+}
+
+fn either<V: Datum>(reply: Reply) -> (Hole, V) {
+    match reply {
+        Reply::Either(hole, datum) => (
+            hole,
+            datum
+                .read()
+                .unwrap_or_else(|| panic!("a datum read as `{}`", std::any::type_name::<V>())),
+        ),
+        other => unreachable!("one of two holes is read: {other:?}"),
+    }
+}
+
 /// What a decided hole's rule decided it is, once it has.
 pub fn bound<S: Datum>(hole: DecidedHole) -> Handed<S> {
     once(Verb::Bound(hole), erased::<S>)

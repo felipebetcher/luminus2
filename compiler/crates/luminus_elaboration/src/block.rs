@@ -426,6 +426,15 @@ fn settled_through<'w, 'b>(
         let solved = loop {
             let solved = match at.decided() {
                 Some(decided) => luminus_rules::bound::<Solved>(decided).await,
+                // The prototype of one order reads what the hole holds,
+                // waiting until it holds a value.
+                None if std::env::var("LUMINUS_ONE_ORDER").is_ok_and(|level| level == "2") => {
+                    let _: Solved = head(at).await;
+                    match settled_value::<Solved>(acting, at).await {
+                        Some(solved) => solved,
+                        None => return Err(checker.member_fault(member, Wrong::Malformed)),
+                    }
+                }
                 None => match settled_value::<Solved>(acting, at).await {
                     Some(solved) => solved,
                     // Undecided: the class holds no value, so its head never

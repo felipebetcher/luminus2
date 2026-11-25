@@ -196,6 +196,13 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     pub(crate) explaining: bool,
     /// The blocks asked, to ask them again explaining.
     asked: Vec<Posed>,
+    /// The measure of the barrier alternative: each task's round, the
+    /// round of the last tell of each hole, the round of the step being
+    /// taken and the most any task reached.
+    pub(crate) rounds: Vec<u32>,
+    pub(crate) hole_rounds: Map<ValueId, u32>,
+    pub(crate) current_round: u32,
+    pub(crate) max_round: u32,
 }
 
 /// A step the engine may take (`Engine.v`, `steps`): a task's, or a
@@ -223,6 +230,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             drawn: None,
             explaining: false,
             asked: blocks.to_vec(),
+            rounds: Vec::new(),
+            hole_rounds: Map::new(),
+            current_round: 0,
+            max_round: 0,
         }
     }
 
@@ -478,6 +489,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
         };
         self.state.ready.push(id);
+        if self.rounds.len() <= id as usize {
+            self.rounds.resize(id as usize + 1, 0);
+        }
+        self.rounds[id as usize] = self.current_round;
         id
     }
 
@@ -808,6 +823,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let chosen = match self.drawn {
             _ if self.explaining => self.explaining_move(),
             None => self.engine_move(),
+            Some(_) if crate::one_order() => self.queue_move(),
             Some(seed) => {
                 let tasks = self.ready_tasks();
                 let decisions = self.decisions();
@@ -860,9 +876,57 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .map(Move::Group)
     }
 
+    /// The queue taken first in, first out: the task made ready first that
+    /// can step, each found unable kept in the index of what it waits on;
+    /// else the first group found with a decision.
+    fn queue_move(&mut self) -> Option<Move> {
+        while !self.state.ready.is_empty() {
+            let id = self.state.ready.remove(0);
+            if self.state.tasks[id as usize].is_none() {
+                continue;
+            }
+            if self.plan(id).is_some() {
+                return Some(Move::Task(id));
+            }
+            self.wait(id);
+        }
+        (0..self.state.blocks.len())
+            .find_map(|block| {
+                let block = u32::try_from(block).expect("fewer than 2^32 blocks");
+                self.census(block).deciding().next()
+            })
+            .map(Move::Group)
+    }
+
+    /// The round of a read of `hole` by the task at `id`: one after the
+    /// last tell of any hole of its class.
+    pub(crate) fn round_read(&mut self, id: u32, at: At, hole: Hole) {
+        if !crate::steps_are_rounds() {
+            return;
+        }
+        let value = self.reading.hole_value(hole);
+        let members = self.store(at.block).class_members(at.group, value);
+        let told = members
+            .iter()
+            .filter_map(|member| self.hole_rounds.get(member).copied())
+            .max();
+        if let Some(told) = told {
+            let round = &mut self.rounds[id as usize];
+            *round = (*round).max(told + 1);
+            self.max_round = self.max_round.max(*round);
+        }
+    }
+
     /// `chosen` taken.
     pub(crate) fn take(&mut self, chosen: Move) {
         self.steps += 1;
+        self.current_round = match chosen {
+            Move::Task(id) => self.rounds.get(id as usize).copied().unwrap_or(0),
+            _ => {
+                self.max_round += 1;
+                self.max_round
+            }
+        };
         if chosen != Move::Fault {
             self.state.suspects = Suspects::default();
         }
