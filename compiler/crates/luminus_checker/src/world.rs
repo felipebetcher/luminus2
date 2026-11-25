@@ -1388,6 +1388,10 @@ pub enum Wrong {
     /// stuck, a binder it holds has no layout, or it erases a binder its
     /// body reads (`features/copies.rs`; LUS6008).
     CopyFails,
+    /// Several facts that do not convert answer a fact left out
+    /// (LUS4020, `language/tokens.md`, Facts): the call names the one it
+    /// means.
+    SeveralAnswer,
     /// A value used otherwise than how its binder holds it (LUS4001,
     /// `language/theory.md`, Classes): the path, the place of the use
     /// (the fault's term), and the other place the message names, the

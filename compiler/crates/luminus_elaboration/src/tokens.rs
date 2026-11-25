@@ -46,11 +46,11 @@
 //!   was told, at the node it was left out at: the checker refuses a
 //!   token used twice there.
 //!
-//! Where two answer, or none does (an address the arithmetic proves the
-//! same, a token opened by taking a value apart or built, a move, a token
-//! spent by an earlier part of its own statement), the request is counted
-//! apart: the language says LUS4020 or LUS4018 of some of these, which no
-//! fault of the checker says yet.
+//! Two facts that answer and do not convert are LUS4020. Two tokens that
+//! answer, or none, are counted apart: in one call the language takes the
+//! requests one candidate answers first, brings the other `tracked` fields
+//! of a result read by a path into scope, and decides addresses, cuts,
+//! mends, building and opening, none of which is written.
 //!
 //! Time: for a request, the reading of what is met in scope, and for each
 //! candidate of its head one conversion of each argument it fixes and the
@@ -355,6 +355,14 @@ fn searched<'w, 'b>(
         }
     }
     let &[answer] = answers.read(world) else {
+        // Two facts that answer and do not convert are LUS4020. Of tokens,
+        // the language takes in one call the requests one candidate answers
+        // first, and brings the other tracked fields of a result into scope,
+        // neither of which is written: two tokens, or none, are counted apart.
+        if !answers.is_empty() && sought == Sought::Fact {
+            let place = place_of(statement, node);
+            return Err(checker.node_fault(member, place, Wrong::SeveralAnswer));
+        }
         let form = match answers.is_empty() {
             true => NONE_ANSWERS,
             false => SEVERAL_ANSWER,
@@ -456,13 +464,14 @@ fn path_of(world: &Elaborating<'_>, term: luminus_terms::Term) -> Vec<u32> {
     fields
 }
 
-/// A request no candidate answers by conversion: where a token is built,
-/// opened, moved or proved the same by the arithmetic, or where none is.
+/// A request no candidate answers by conversion, where the language may
+/// still answer it: a token built, opened, moved, proved the same by the
+/// arithmetic, or a field of a result read by a path.
 const NONE_ANSWERS: &str = "a token no candidate answers";
 
-/// A request several candidates answer: where one was spent before, or
-/// where the address or a later argument tells them apart, or where the
-/// program must name one.
+/// A request several candidates answer, where another request of its call
+/// that one answers, an address, or a cut or a mend at it, may tell them
+/// apart.
 const SEVERAL_ANSWER: &str = "a token several candidates answer";
 
 /// The refusal of a request the search does not answer yet, counted apart

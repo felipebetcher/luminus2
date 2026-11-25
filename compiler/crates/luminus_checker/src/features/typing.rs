@@ -490,27 +490,41 @@ impl CalleeBinders {
     /// so nothing waits.
     pub fn contents<'w>(self, world: &'w World<'_>) -> impl Iterator<Item = bool> + 'w {
         let source = self.closure(world).source;
-        let block = world.source(source);
         self.each(world).map(move |(binder, _)| {
-            let luminus_terms::Form::Application {
-                function,
-                arguments,
-            } = block.form(binder.type_)
-            else {
-                return false;
-            };
-            let luminus_terms::Form::Mention(target, _) = block.form(function) else {
-                return false;
-            };
-            let known = match target {
-                luminus_terms::Target::Own(member) => world.source(source.members()).known(member),
-                luminus_terms::Target::Imported(import) => {
-                    let (imported, member) = block.imported(import);
-                    world.source(world.store.source(imported)).known(member)
-                }
-            };
-            arguments.len() == 1 && known == Some(luminus_terms::Known::Content)
+            world.known_applied(source, binder.type_) == Some(luminus_terms::Known::Content)
         })
+    }
+}
+
+impl World<'_> {
+    /// The name of the language the head of `term`, a term of `source`
+    /// written as a mention applied to one value, is stated to be.
+    fn known_applied(
+        &self,
+        source: crate::values::Source,
+        term: luminus_terms::Term,
+    ) -> Option<luminus_terms::Known> {
+        let block = self.source(source);
+        let luminus_terms::Form::Application {
+            function,
+            arguments,
+        } = block.form(term)
+        else {
+            return None;
+        };
+        let luminus_terms::Form::Mention(target, _) = block.form(function) else {
+            return None;
+        };
+        if arguments.len() != 1 {
+            return None;
+        }
+        match target {
+            luminus_terms::Target::Own(member) => self.source(source.members()).known(member),
+            luminus_terms::Target::Imported(import) => {
+                let (imported, member) = block.imported(import);
+                self.source(self.store.source(imported)).known(member)
+            }
+        }
     }
 }
 
