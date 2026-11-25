@@ -160,7 +160,8 @@ What each guards:
 - `covered_refl`: every item a state holds is visible to the reads, so
   what is kept is what is read. It found three read defects.
 - `frozen_stays`: a freeze its group no longer reads is a fault the state
-  holds, so no step goes on past a frozen value moved.
+  holds, so no step goes on past a frozen value moved; but a value that
+  met a conflict, explaining, which a read waits on for ever.
 
 **What the search covers.** `search/Checks.v` checks every layer-1
 statement on every state, step and run the search reaches, as a boolean

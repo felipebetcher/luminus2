@@ -190,8 +190,10 @@ it, `PAIRS=1 DRAWS=0 ./holes.sh`, takes about 50 seconds.
 step, which the other state's runs keep, to show it breaks. The AS
 programs set each case beside an equation through a hole it makes, whose
 run partway is alike to the same run further on, so that the case is
-taken from many states alike. It runs each named program again explaining,
-which takes one order (`explaining_step`), and checks on its end
+taken from many states alike. It runs every program again explaining,
+named and drawn, which takes one order (`explaining_step`), and checks
+on each end that faults `explanation_faults_as_the_run` (every running
+end holds the same fault), and on each end that does not
 `roots_order_free`, `explains_every_refusal` (where the run is refused
 `TakenBack`) and `explains_only_refusals`, with
 `quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
@@ -211,7 +213,8 @@ same. `explains_only_refusals`
 is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
-failure. The drawn programs run without these checks.
+failure. The drawn programs run without the checks of every state, and
+with the checks of the explaining run's ends.
 
 **The gate of the set.** A whole run (`./holes.sh` with no prefix) ends
 by reading the table "The set and its checks" of `../NECESSARY.md`: each
