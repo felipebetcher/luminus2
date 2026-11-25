@@ -1,4 +1,4 @@
-# `#[waits]`, `#[derive(Identity)]` and `#[derive(Datum)]`
+# `#[waits]`, `#[derive(Identity)]`, `#[derive(ContentOrder)]` and `#[derive(Datum)]`
 
 The attribute every function that may wait is written with. It makes a
 function written with `.await` a call that runs where it is awaited, on
@@ -18,18 +18,24 @@ own (`luminus_rules`, `listing.rs`, `driving.rs`).
 `Eq` and `Hash` by the identity of each of its parts
 (`luminus_structures`, `Identity`), so a structure that holds a handle
 with identity and no equality, a value of the checker, is interned and
-kept as a key. From the same walk it gives `ContentOrder`
-(`luminus_structures`, `content.rs`): an enum's variant by its position
-in the declaration, then the fields in the order written, each by its
-own order. A type parameter is bound by `ContentOrder` and a field type
-never is, which would send the trait solver in a circle. The expansion
-names `::luminus_structures`.
+kept as a key. The expansion names `::luminus_structures`.
+
+`#[derive(ContentOrder)]` (`content_order.rs`) gives a type
+`ContentOrder` (`luminus_structures`, `content.rs`): an enum's variant
+by its position in the declaration, then the fields in the order
+written, each by its own order. A type parameter is bound by
+`ContentOrder` and a field type never is, which would send the trait
+solver in a circle. A type with a field that has no order derives
+`Identity` alone. The expansion names `::luminus_structures`.
 
 `#[derive(Datum)]` (`datum.rs`) gives `luminus_rules::Datum` its
 `Parts` and the two functions between a datum and its parts: a fieldless
-enum is its position as a `u32`, a structure of one field the parts of
-that field, a structure of two fields the pair of their parts. Any other
-type is refused at its name. It writes no word and no id, so only
+enum is its position, in the smallest of `u8`, `u16` and `u32` that
+holds it; a structure of no field is `()`, of one field the parts of
+that field, of two to four fields the tuple of their parts. The parts
+pack into one 64-bit word, and a wider datum is refused when its word
+is made (`luminus_rules`, `datum.rs`). Any other type is refused at its
+name. It writes no word and no id, so only
 `luminus_rules` makes a datum from a number. The expansion names
 `::luminus_rules`.
 

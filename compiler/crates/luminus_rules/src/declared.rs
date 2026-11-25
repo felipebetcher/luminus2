@@ -5,14 +5,14 @@
 //!
 //! A language writes no order, no word and no lead. The engine orders
 //! choices by stage, then place, then the order by structure
-//! (`ContentOrder`, which `#[derive(Identity)]` writes), and reads a
+//! (`ContentOrder`, which `#[derive(ContentOrder)]` writes), and reads a
 //! hole's class through its imitation (`head`).
 
 use std::any::TypeId;
 
 use luminus_structures::{ContentOrder, Identity};
 
-use crate::datum::{Datum, Hole, Made, Place, Stage};
+use crate::datum::{Datum, Described, Hole, Made, Place, Stage};
 
 /// A feature: what owns questions, kinds of piece and facts. A feature
 /// gives rules only for its own questions, or for its own kinds of piece,
@@ -73,9 +73,10 @@ pub trait Action: Datum {
 
 /// Where a run stands in the source: the place a fault, a stuck group and
 /// a choice are reported at and taken in. None for a run about no node,
-/// which stands after every run that names one.
+/// which stands after every run that names one. A run about a hole reads
+/// what the hole's maker said (`described`), which never changes.
 pub trait Placed<W: ?Sized>: Datum {
-    fn place(self, world: &W) -> Option<Place>;
+    fn place(self, world: &W, described: Described<'_>) -> Option<Place>;
 }
 
 /// An action of a later stage: taken at a barrier, the least first by
@@ -179,8 +180,15 @@ pub trait Solution<W: ?Sized>: Datum + ContentOrder {
     /// lie below it is the fault `Unmeasured`.
     fn depth(self, world: &W) -> u32;
     /// What the part `index` of the imitation of `of` at `head` is: its
-    /// scope, its type and its place, as the language keeps them.
-    fn part(of: Hole, head: Self::Head, index: u32, world: &W) -> Self::Described;
+    /// scope, its type and its place, as the language keeps them, read
+    /// from what `of`'s maker said (`described`).
+    fn part(
+        of: Hole,
+        head: Self::Head,
+        index: u32,
+        world: &W,
+        described: Described<'_>,
+    ) -> Self::Described;
 }
 
 /// What the holes read of a value.
@@ -212,7 +220,7 @@ pub trait Description<W: ?Sized>: Datum + ContentOrder {
 
 /// An action as the listing holds it: what is listed and posted, beside
 /// questions, with no answer but that it holds.
-#[derive(Clone, Copy, Debug, luminus_rule::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rule::Identity, luminus_rule::ContentOrder)]
 pub struct Performed<A>(pub A);
 
 impl<A: Action> Datum for Performed<A> {

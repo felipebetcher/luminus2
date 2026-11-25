@@ -6,13 +6,16 @@ crate, `engine`, and a language never names it.
 
 - `Datum` (`datum.rs`): every thing the engine holds (a question, an
   answer, an action, a fact and what it holds, a value a hole is told) is
-  a datum, a fieldless enum or a structure of one or two fields, whose
-  parts are numbers, flags, handles, sets and holes (`#[derive(Datum)]`,
-  `luminus_rule`). This crate alone turns the parts into a word
+  a datum, a fieldless enum or a structure of at most four fields, whose
+  parts are numbers, flags, handles, sets and holes, each of a width in
+  bits (`Word::BITS`), packed in order into one 64-bit word
+  (`#[derive(Datum)]`, `luminus_rule`). This crate alone turns the parts into a word
   (`ValueId`) and back (`word_of`, `datum_of`), and no handle or hole is
   made from a number: a word has equality and no
-  order, so the engine compares data and orders none. A wider datum is
-  interned in the world and its type holds the handle. What crosses back
+  order, so the engine compares data and orders none. A datum wider than
+  64 bits is refused when its word is made: it is interned in the world
+  and its type holds the handle. `Hole::raw`, behind the feature `raw`,
+  makes a hole for a test that reads values with holes and runs no rule. What crosses back
   to a reader that names its type is `Erased`, read as that type or as
   none. A hole (`Hole`, `DecidedHole`) and the engine's refusal
   (`Refusal::TakenBack`) are made by the engine alone.
@@ -31,7 +34,7 @@ crate, `engine`, and a language never names it.
   the imitation; the depth every walk ends on) with its `Description`,
   what a maker says a hole is. Each names the `Feature` that owns it. A
   language writes no order, no word and no lead: the order by structure
-  is `ContentOrder`, which `#[derive(Identity)]` writes, a handle
+  is `ContentOrder`, which `#[derive(ContentOrder)]` writes, a handle
   compared by what it points to in the stores the world names
   (`Runs::stores`, `contents!`).
 - The verbs (`verbs.rs`, `Verb` and `Reply`, one for each constructor of
@@ -144,4 +147,4 @@ second equation, each read from the keys the listing's type carries; a
 rule of a block's question given otherwise than by `block`; a block's
 fact named by a question that is not a block's; an ask of a question
 that restricts (`Question::REQUIRED`); a question's function that acts;
-a datum wider than two fields.
+a datum of more than four fields or wider than 64 bits.

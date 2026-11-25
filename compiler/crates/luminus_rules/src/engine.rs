@@ -20,14 +20,13 @@ pub use crate::driving::{Conflict, Met, Waited};
 pub use crate::listing::{Candidate, Declared, FrameRef, Posing, Rules, Step};
 pub use crate::verbs::{Owned, Posed, Reply, Verb};
 
-use crate::datum::{DecidedHole, Erased, Hole, Refusal, TakenBack};
+use crate::datum::{DecidedHole, Described, Erased, Hole, Refusal, TakenBack};
 
 /// The hole the engine numbers `number`, made by a maker that decides it
 /// or not. The number is the engine's, and no rule reads it.
 #[must_use]
 pub fn hole(number: u32, decides: bool) -> Hole {
-    let word = number.checked_mul(2).expect("fewer than 2^31 holes") | u32::from(decides);
-    Hole { word }
+    Hole::numbered(number, decides)
 }
 
 /// The engine's number of a hole, as `hole` made it.
@@ -65,4 +64,11 @@ pub fn parts_of(datum: Erased) -> (TypeId, ValueId) {
 #[must_use]
 pub fn word(id: ValueId) -> u64 {
     id.word
+}
+
+/// What the makers of holes said, as the engine reads it off its names:
+/// what `Placed::place` and `Solution::part` are handed.
+#[must_use]
+pub fn described(said: &dyn Fn(Hole) -> Erased) -> Described<'_> {
+    Described { said }
 }

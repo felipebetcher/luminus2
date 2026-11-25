@@ -34,7 +34,7 @@ impl ContentOrder for Said {
 
 impl Description<Kept> for Said {
     type Made = Hole;
-    fn place(self, _: &Kept) -> Option<Place> {
+    fn place(self, _: &Kept, _: Described<'_>) -> Option<Place> {
         None
     }
 }

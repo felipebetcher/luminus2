@@ -4,11 +4,12 @@
 //! of a datum is read by `luminus_rules` alone, so no code outside it
 //! makes a datum from a number.
 //!
-//! A fieldless enum is its position in the declaration, a `u32`. A
-//! structure of one field is the parts of that field. A structure of two
-//! fields is the pair of their parts. Whether the parts fit a word is the
-//! bound `Word` of `Datum::Parts`, which rustc checks, not this macro.
-//! Anything else is refused at the name of the type.
+//! A fieldless enum is its position in the declaration, in the smallest
+//! of `u8`, `u16` and `u32` that holds it. A structure of no field is
+//! `()`, of one field the parts of that field, of two to four fields the
+//! tuple of their parts. Whether the parts fit a word is `Word::BITS` of
+//! `Datum::Parts`, which `luminus_rules` checks when the word is made,
+//! not this macro. Anything else is refused at the name of the type.
 //!
 //! A type parameter is bound where a field type mentions it: that field
 //! type is a `Datum`. A field that is a datum is never the type itself,
@@ -23,8 +24,8 @@ use proc_macro2::{Ident, TokenStream, TokenTree};
 use quote::quote;
 use syn::{Data, DeriveInput, Field, Fields, Member, Type, parse_quote};
 
-const REFUSAL: &str = "a datum is a fieldless enum or a structure of one or two fields: \
-                       intern a wider one in the world and hold its handle";
+const REFUSAL: &str = "a datum is a fieldless enum or a structure of at most four fields, \
+                       packed in 64 bits: intern a wider one in the world and hold its handle";
 
 /// The impl of `Datum` for `item`.
 pub(crate) fn derive(item: TokenStream) -> syn::Result<TokenStream> {
@@ -37,10 +38,24 @@ pub(crate) fn derive(item: TokenStream) -> syn::Result<TokenStream> {
                 .iter()
                 .all(|variant| variant.fields.is_empty()) =>
         {
-            let (parts, from_parts) = positions(data.variants.iter().map(|variant| &variant.ident));
-            (quote!(u32), parts, from_parts, Vec::new())
+            let (parts_type, parts, from_parts) =
+                positions(data.variants.iter().map(|variant| &variant.ident));
+            (parts_type, parts, from_parts, Vec::new())
         }
-        Data::Struct(data) if matches!(data.fields.len(), 1 | 2) => {
+        Data::Struct(data) if data.fields.is_empty() => {
+            let build = match &data.fields {
+                syn::Fields::Named(_) => quote!(Self {}),
+                syn::Fields::Unnamed(_) => quote!(Self()),
+                syn::Fields::Unit => quote!(Self),
+            };
+            (
+                quote!(()),
+                quote!(let _ = self;),
+                quote!(let () = parts; #build),
+                Vec::new(),
+            )
+        }
+        Data::Struct(data) if data.fields.len() <= 4 => {
             let fields: Vec<&Field> = data.fields.iter().collect();
             let (parts_type, parts, from_parts) = of_fields(&data.fields, &fields);
             let types = fields.iter().map(|field| field.ty.clone()).collect();
@@ -76,17 +91,29 @@ pub(crate) fn derive(item: TokenStream) -> syn::Result<TokenStream> {
     })
 }
 
-/// The body of `parts` and of `from_parts` for variants with no field:
-/// each is its position.
-fn positions<'a>(variants: impl Iterator<Item = &'a Ident>) -> (TokenStream, TokenStream) {
+/// The type of the parts, and the body of `parts` and of `from_parts`,
+/// for variants with no field: each is its position, in the smallest
+/// number that holds every position.
+fn positions<'a>(
+    variants: impl ExactSizeIterator<Item = &'a Ident>,
+) -> (TokenStream, TokenStream, TokenStream) {
+    let count = variants.len();
+    let parts_type = if count <= 1 << 8 {
+        quote!(u8)
+    } else if count <= 1 << 16 {
+        quote!(u16)
+    } else {
+        quote!(u32)
+    };
     let mut to_position = TokenStream::new();
     let mut from_position = TokenStream::new();
     for (position, variant) in variants.enumerate() {
-        let position = u32::try_from(position).expect("fewer variants than a word");
+        let position = proc_macro2::Literal::usize_unsuffixed(position);
         to_position.extend(quote! { Self::#variant => #position, });
         from_position.extend(quote! { #position => Self::#variant, });
     }
     (
+        parts_type,
         quote! { match self { #to_position } },
         quote! {
             match parts {
@@ -98,7 +125,7 @@ fn positions<'a>(variants: impl Iterator<Item = &'a Ident>) -> (TokenStream, Tok
 }
 
 /// The type of the parts, `parts` and `from_parts` of a structure of the
-/// one or two `fields`.
+/// one to four `fields`.
 fn of_fields(all: &Fields, fields: &[&Field]) -> (TokenStream, TokenStream, TokenStream) {
     let members: Vec<Member> = fields
         .iter()

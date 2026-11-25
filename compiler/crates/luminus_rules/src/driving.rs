@@ -89,8 +89,9 @@ pub enum Met<'a> {
     /// A class the language's equation refused, or two decisions of one
     /// hole: the hole met there, by what its maker said, where one was.
     Unequal(Option<Erased>),
-    /// A required question answered otherwise.
-    Unmet(Posed),
+    /// A required question answered otherwise: the question, and the
+    /// answer it was required to have.
+    Unmet(Posed, Erased),
     /// A class that holds a value that reaches it: what the hole's maker
     /// said.
     Cycle(Option<Erased>),

@@ -3,8 +3,8 @@ disallowed-types = [
     { path = "std::collections::HashSet", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Set" },
 ]
 disallowed-methods = [
-    { path = "luminus_structures::shareable::Handle::word", reason = "a handle is numbered by the order of the steps: it crosses to the engine as a value (luminus_rules, `Half for Option<Handle<T>>`), where alone its word is read" },
-    { path = "luminus_structures::shareable::Handle::from_word", reason = "a handle is numbered by the order of the steps: it crosses to the engine as a value (luminus_rules, `Half for Option<Handle<T>>`), where alone its word is read" },
+    { path = "luminus_structures::shareable::Handle::word", reason = "a handle is numbered by the order of the steps: it crosses to the engine as a value (luminus_rules, `Word for Option<Handle<T>>`), where alone its word is read" },
+    { path = "luminus_structures::shareable::Handle::from_word", reason = "a handle is numbered by the order of the steps: it crosses to the engine as a value (luminus_rules, `Word for Option<Handle<T>>`), where alone its word is read" },
     { path = "luminus_rules::engine::hole", reason = "a hole is made by the engine alone: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },
     { path = "luminus_rules::engine::taken_back", reason = "the engine's refusal is made by the engine alone: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },
     { path = "luminus_rules::engine::erased", reason = "a datum with its kind is handed back by the engine alone: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },

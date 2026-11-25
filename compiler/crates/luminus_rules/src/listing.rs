@@ -42,7 +42,7 @@ use std::pin::Pin;
 use luminus_structures::{ContentOrder, Contents, Id, Kept, Map, Slots};
 
 use crate::datum::{
-    Answer, Datum, Erased, Hole, Place, Refusal, Stage, ValueId, datum_of, word_of,
+    Answer, Datum, Described, Erased, Hole, Place, Refusal, Stage, ValueId, datum_of, word_of,
 };
 use crate::declared::{
     Action, Choice, Description, Fact, Feature, Kind, Lattice, Performed, Placed, Question,
@@ -94,11 +94,13 @@ pub struct Declared {
 /// an action of a later stage.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Posing {
-    /// A question: whether it is a block's (`Question::BLOCK`), and what
-    /// it assumes of itself (`Question::assumption`).
+    /// A question: whether it is a block's (`Question::BLOCK`), what it
+    /// assumes of itself (`Question::assumption`), and the kind of its
+    /// answer, to hand an answer back with it (`Met::Unmet`).
     Question {
         block: bool,
         assumption: Option<ValueId>,
+        answer: TypeId,
     },
     /// An action of the first stage: posted, run once in a group.
     Action,
@@ -133,7 +135,7 @@ impl<A: Action> Declares for Performed<A> {
 /// action (`Performing`) or a choice (`Choosing`).
 trait Stands<W: ?Sized, Q>: 'static {
     fn declared(posed: Q) -> Declared;
-    fn place(posed: Q, world: &W) -> Option<Place>;
+    fn place(posed: Q, world: &W, described: Described<'_>) -> Option<Place>;
     fn compare(one: Q, other: Q, contents: &Contents<'_>) -> Ordering;
 }
 
@@ -153,10 +155,11 @@ impl<W: ?Sized, Q: Question> Stands<W, Q> for Asked {
             posing: Posing::Question {
                 block: Q::BLOCK,
                 assumption: question.assumption().map(word_of),
+                answer: TypeId::of::<Q::Answer>(),
             },
         }
     }
-    fn place(_: Q, _: &W) -> Option<Place> {
+    fn place(_: Q, _: &W, _: Described<'_>) -> Option<Place> {
         None
     }
     fn compare(_: Q, _: Q, _: &Contents<'_>) -> Ordering {
@@ -174,8 +177,8 @@ impl<W: ?Sized, A: Action + Placed<W>> Stands<W, Performed<A>> for Performing {
             posing: Posing::Action,
         }
     }
-    fn place(action: Performed<A>, world: &W) -> Option<Place> {
-        action.0.place(world)
+    fn place(action: Performed<A>, world: &W, described: Described<'_>) -> Option<Place> {
+        action.0.place(world, described)
     }
     fn compare(_: Performed<A>, _: Performed<A>, _: &Contents<'_>) -> Ordering {
         panic!(
@@ -195,8 +198,8 @@ impl<W: ?Sized, A: Choice<W>> Stands<W, Performed<A>> for Choosing {
             },
         }
     }
-    fn place(choice: Performed<A>, world: &W) -> Option<Place> {
-        choice.0.place(world)
+    fn place(choice: Performed<A>, world: &W, described: Described<'_>) -> Option<Place> {
+        choice.0.place(world, described)
     }
     fn compare(one: Performed<A>, other: Performed<A>, contents: &Contents<'_>) -> Ordering {
         one.0.content_cmp(&other.0, contents)
@@ -643,7 +646,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     ) -> Option<FrameRef>;
     /// Where the run of an action or a choice stands (`Placed`); none for
     /// a question.
-    fn place(&self, posed: Posed, world: &W) -> Option<Place>;
+    fn place(&self, posed: Posed, world: &W, described: Described<'_>) -> Option<Place>;
     /// Two choices of one kind, by the order by structure.
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
     /// Two values of the fact `fact`, in no order: a `Lattice` join or a
@@ -669,7 +672,14 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn depth(&self, value: ValueId, world: &W) -> u32;
     /// What the maker of the part `index` of the imitation of `of` at
     /// `head` says (`Solution::part`).
-    fn part(&self, of: Hole, head: ValueId, index: u32, world: &W) -> Erased;
+    fn part(
+        &self,
+        of: Hole,
+        head: ValueId,
+        index: u32,
+        world: &W,
+        described: Described<'_>,
+    ) -> Erased;
     /// Two values, by the order by structure.
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     /// Two heads, by the order by structure.
@@ -1085,7 +1095,7 @@ fn a_block<Q: Question>() {
 /// #     fn content_cmp(&self, _: &Pick, _: &Contents<'_>) -> std::cmp::Ordering { std::cmp::Ordering::Equal }
 /// # }
 /// # impl Action for Pick { type Owner = Theirs; }
-/// # impl Placed<Kept> for Pick { fn place(self, _: &Kept) -> Option<Place> { None } }
+/// # impl Placed<Kept> for Pick { fn place(self, _: &Kept, _: Described<'_>) -> Option<Place> { None } }
 /// # impl Choice<Kept> for Pick { const STAGE: Stage = Stage(1); }
 /// # #[waits]
 /// # fn pick(_: Pick, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
@@ -1341,7 +1351,7 @@ macro_rules! lists_nothing {
         fn start_equation(&self, _: &mut (), _: ValueId, _: ValueId) -> Option<FrameRef> {
             None
         }
-        fn place(&self, _: Posed, _: &$world) -> Option<Place> {
+        fn place(&self, _: Posed, _: &$world, _: Described<'_>) -> Option<Place> {
             unlisted_kind()
         }
         fn compare(&self, _: Posed, _: Posed, _: &Contents<'_>) -> Ordering {
@@ -1374,7 +1384,7 @@ macro_rules! lists_nothing {
         fn depth(&self, _: ValueId, _: &$world) -> u32 {
             no_solution()
         }
-        fn part(&self, _: Hole, _: ValueId, _: u32, _: &$world) -> Erased {
+        fn part(&self, _: Hole, _: ValueId, _: u32, _: &$world, _: Described<'_>) -> Erased {
             no_solution()
         }
         fn compare_values(&self, _: ValueId, _: ValueId, _: &Contents<'_>) -> Ordering {
@@ -1529,7 +1539,7 @@ where
 /// struct Tick;
 /// impl Datum for Tick { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Tick { Tick } }
 /// impl Action for Tick {}
-/// impl Placed<Kept> for Tick { fn place(self, _: &Kept) -> Option<Place> { None } }
+/// impl Placed<Kept> for Tick { fn place(self, _: &Kept, _: Described<'_>) -> Option<Place> { None } }
 /// #[waits]
 /// fn tick(_: Tick, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
 /// let _ = Nothing.perform(tick);
@@ -1585,7 +1595,7 @@ where
 ///     fn shape(self, _: &W, _: &mut Vec<Term>) -> Shape<u32> { Shape::Head(self.0) }
 ///     fn with_parts(head: u32, _: &[Term], _: &W) -> Term { Term(head) }
 ///     fn depth(self, _: &W) -> u32 { 0 }
-///     fn part(_: Hole, _: u32, _: u32, _: &W) -> Said { Said(0) }
+///     fn part(_: Hole, _: u32, _: u32, _: &W, _: Described<'_>) -> Said { Said(0) }
 /// }
 /// #[waits]
 /// fn equate(_: Term, _: Term, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
@@ -1674,7 +1684,7 @@ trait Entry<'w, W>: 'w {
     fn question(&self) -> TypeId;
     fn declared(&self, posed: Posed) -> Declared;
     fn answer_join(&self, posed: Posed, one: ValueId, other: ValueId) -> Option<ValueId>;
-    fn place(&self, posed: Posed, world: &W) -> Option<Place>;
+    fn place(&self, posed: Posed, world: &W, described: Described<'_>) -> Option<Place>;
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
     /// Its rank and whether it is guarded, where it names `subject`.
     fn candidate(&self, subject: Option<TypeId>) -> Option<(u8, bool)>;
@@ -1713,7 +1723,14 @@ trait SolutionEntry<'w, W>: 'w {
     fn shape(&self, value: ValueId, world: &W, parts: &mut Vec<ValueId>) -> Shape<ValueId>;
     fn with_parts(&self, head: ValueId, parts: &[ValueId], world: &W) -> ValueId;
     fn depth(&self, value: ValueId, world: &W) -> u32;
-    fn part(&self, of: Hole, head: ValueId, index: u32, world: &W) -> Erased;
+    fn part(
+        &self,
+        of: Hole,
+        head: ValueId,
+        index: u32,
+        world: &W,
+        described: Described<'_>,
+    ) -> Erased;
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
@@ -1773,8 +1790,8 @@ where
             .join(datum_of(one), datum_of(other))
             .map(word_of)
     }
-    fn place(&self, posed: Posed, world: &W) -> Option<Place> {
-        St::place(posed_input(Input::Posed(posed)), world)
+    fn place(&self, posed: Posed, world: &W, described: Described<'_>) -> Option<Place> {
+        St::place(posed_input(Input::Posed(posed)), world, described)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         St::compare(
@@ -1928,8 +1945,15 @@ where
     fn depth(&self, value: ValueId, world: &W) -> u32 {
         datum_of::<S>(value).depth(world)
     }
-    fn part(&self, of: Hole, head: ValueId, index: u32, world: &W) -> Erased {
-        Erased::of(S::part(of, datum_of(head), index, world))
+    fn part(
+        &self,
+        of: Hole,
+        head: ValueId,
+        index: u32,
+        world: &W,
+        described: Described<'_>,
+    ) -> Erased {
+        Erased::of(S::part(of, datum_of(head), index, world, described))
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         datum_of::<S>(one).content_cmp(&datum_of(other), contents)
@@ -1989,8 +2013,8 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
     fn answer_join(&self, posed: Posed, one: ValueId, other: ValueId) -> Option<ValueId> {
         self.entry.answer_join(posed, one, other)
     }
-    fn place(&self, posed: Posed, world: &Whole) -> Option<Place> {
-        self.entry.place(posed, world.as_ref())
+    fn place(&self, posed: Posed, world: &Whole, described: Described<'_>) -> Option<Place> {
+        self.entry.place(posed, world.as_ref(), described)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         self.entry.compare(one, other, contents)
@@ -2064,8 +2088,15 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
     fn depth(&self, value: ValueId, world: &Whole) -> u32 {
         self.entry.depth(value, world.as_ref())
     }
-    fn part(&self, of: Hole, head: ValueId, index: u32, world: &Whole) -> Erased {
-        self.entry.part(of, head, index, world.as_ref())
+    fn part(
+        &self,
+        of: Hole,
+        head: ValueId,
+        index: u32,
+        world: &Whole,
+        described: Described<'_>,
+    ) -> Erased {
+        self.entry.part(of, head, index, world.as_ref(), described)
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.entry.compare_values(one, other, contents)
@@ -2305,10 +2336,10 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             index,
         })
     }
-    fn place(&self, posed: Posed, world: &W) -> Option<Place> {
+    fn place(&self, posed: Posed, world: &W, described: Described<'_>) -> Option<Place> {
         self.entry(posed.kind())
             .unwrap_or_else(|| unlisted_kind())
-            .place(posed, world)
+            .place(posed, world, described)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         assert_eq!(
@@ -2347,8 +2378,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     fn depth(&self, value: ValueId, world: &W) -> u32 {
         self.solved().depth(value, world)
     }
-    fn part(&self, of: Hole, head: ValueId, index: u32, world: &W) -> Erased {
-        self.solved().part(of, head, index, world)
+    fn part(
+        &self,
+        of: Hole,
+        head: ValueId,
+        index: u32,
+        world: &W,
+        described: Described<'_>,
+    ) -> Erased {
+        self.solved().part(of, head, index, world, described)
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.solved().compare_values(one, other, contents)
@@ -2402,7 +2440,7 @@ mod tests {
     struct Tick(u32);
     impl Action for Tick {}
     impl Placed<Kept> for Tick {
-        fn place(self, _: &Kept) -> Option<Place> {
+        fn place(self, _: &Kept, _: Described<'_>) -> Option<Place> {
             Some(Place {
                 statement: self.0,
                 node: 0,
@@ -2415,11 +2453,11 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity)]
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
     struct Pick(u32);
     impl Action for Pick {}
     impl Placed<Kept> for Pick {
-        fn place(self, _: &Kept) -> Option<Place> {
+        fn place(self, _: &Kept, _: Described<'_>) -> Option<Place> {
             None
         }
     }
@@ -2457,12 +2495,12 @@ mod tests {
     }
 
     /// A value: a hole, or a number over as many parts as it says.
-    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity)]
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
     enum Term {
         Zero,
         One,
     }
-    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity)]
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
     struct Said(u32);
     impl<W: ?Sized> Description<W> for Said {
         type Made = Hole;
@@ -2498,7 +2536,7 @@ mod tests {
                 Term::One => 1,
             }
         }
-        fn part(_: Hole, head: u32, index: u32, _: &W) -> Said {
+        fn part(_: Hole, head: u32, index: u32, _: &W, _: Described<'_>) -> Said {
             Said(head * 10 + index)
         }
     }
@@ -2530,6 +2568,7 @@ mod tests {
                 posing: Posing::Question {
                     block: false,
                     assumption: Some(word_of(3_u32)),
+                    answer: TypeId::of::<u32>(),
                 },
             })
         );
@@ -2587,14 +2626,25 @@ mod tests {
         let kept = Kept::new();
         let language = language();
         assert_eq!(
-            language.place(posed_of(Performed(Tick(4))), &kept),
+            language.place(
+                posed_of(Performed(Tick(4))),
+                &kept,
+                crate::engine::described(&|_| unreachable!("no hole is read"))
+            ),
             Some(Place {
                 statement: 4,
                 node: 0,
                 within: 0
             })
         );
-        assert_eq!(language.place(posed_of(Size(4)), &kept), None);
+        assert_eq!(
+            language.place(
+                posed_of(Size(4)),
+                &kept,
+                crate::engine::described(&|_| unreachable!("no hole is read"))
+            ),
+            None
+        );
         let contents = Contents::of(&NoStores);
         let (one, other) = (posed_of(Performed(Pick(1))), posed_of(Performed(Pick(2))));
         assert_eq!(language.compare(one, other, &contents), Ordering::Less);
@@ -2640,7 +2690,13 @@ mod tests {
         assert_eq!(language.depth(word_of(Term::One), &kept), 1);
         let hole = Hole { word: 0 };
         assert_eq!(language.hole_value(hole, &kept), word_of(Term::Zero));
-        let said = language.part(hole, word_of(1_u32), 2, &kept);
+        let said = language.part(
+            hole,
+            word_of(1_u32),
+            2,
+            &kept,
+            crate::engine::described(&|_| unreachable!("no hole is read")),
+        );
         assert_eq!(said.read::<Said>().map(|said| said.0), Some(12));
         assert_eq!(
             language.describes(said, &kept).map(|place| place.statement),
@@ -2716,7 +2772,11 @@ mod tests {
         let whole = Whole(Kept::new());
         let language = language().lifted::<Whole>();
         assert_eq!(
-            language.place(posed_of(Performed(Tick(2))), &whole),
+            language.place(
+                posed_of(Performed(Tick(2))),
+                &whole,
+                crate::engine::described(&|_| unreachable!("no hole is read"))
+            ),
             Some(Place {
                 statement: 2,
                 node: 0,

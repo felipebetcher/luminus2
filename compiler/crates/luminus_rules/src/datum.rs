@@ -3,8 +3,11 @@
 //! A type the engine holds (a question, an answer, an action, a fact and
 //! what it holds, a value a hole is told) is a `Datum`: it says what it is
 //! made of (`Datum::Parts`), and this crate alone turns the parts into a
-//! word and back (`ValueId`). The parts are numbers, handles, sets and
-//! holes, each 32 bits at most, one or two of them. So the engine compares
+//! word and back (`ValueId`). The parts are numbers, flags, handles, sets
+//! and holes, or a tuple of two to four of them: each part has its width
+//! in bits (`Word::BITS`), and the parts pack in order from the low bits
+//! of one 64-bit word. A datum wider than that is refused where its word
+//! is made, when it is compiled. So the engine compares
 //! two data by their words, and no code outside this crate reads a word or
 //! makes a handle or a hole from a number: a part is a value of its own
 //! type, a handle made only by its store and a hole only by the engine.
@@ -12,8 +15,8 @@
 //! constructor would build.
 //!
 //! `#[derive(Datum)]` (`luminus_rule`) writes the parts of a fieldless
-//! enum and of a structure of one or two fields; a wider datum is interned
-//! in the world, and its type holds the handle.
+//! enum and of a structure of at most four fields; a wider datum is
+//! interned in the world, and its type holds the handle.
 //!
 //! A word read back crosses with its kind where the reader names the type
 //! (`Erased`): a description, a refusal's data, a value a hole is told.
@@ -68,6 +71,12 @@ pub trait Datum: Copy + Identity + 'static {
 /// `Datum` written by hand whose parts do not give it back is a fault of
 /// the language.
 pub(crate) fn word_of<D: Datum>(datum: D) -> ValueId {
+    const {
+        assert!(
+            D::Parts::BITS <= u64::BITS,
+            "a datum wider than 64 bits: intern it in the world and hold its handle"
+        );
+    }
     let id = ValueId {
         word: datum.parts().word(sealed::Token),
     };
@@ -93,54 +102,90 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// What a datum is made of: one or two halves, or a word.
+/// What a datum is made of: a value that packs into the low `BITS` bits
+/// of a word. A number, a flag, a handle, a set, a hole, or a tuple of
+/// two to four of them, packed in order from the low bits.
+///
+/// A datum wider than 64 bits is refused when it is compiled:
+///
+/// ```compile_fail,E0080
+/// let _ = luminus_rules::Erased::of((1_u64, true));
+/// ```
 pub trait Word: sealed::Sealed + Copy + 'static {
+    /// The bits it packs into; a tuple's is the sum of its parts'.
+    const BITS: u32;
     #[doc(hidden)]
     fn word(self, _: sealed::Token) -> u64;
     #[doc(hidden)]
     fn of_word(word: u64, _: sealed::Token) -> Self;
 }
 
-/// A part of 32 bits: a pair of two is a word.
-pub trait Half: Word {
-    #[doc(hidden)]
-    fn half(self, _: sealed::Token) -> u32;
-    #[doc(hidden)]
-    fn of_half(half: u32, _: sealed::Token) -> Self;
+/// The low `bits` bits of a word.
+fn mask(bits: u32) -> u64 {
+    u64::MAX
+        .checked_shr(u64::BITS.saturating_sub(bits))
+        .unwrap_or(0)
 }
 
-macro_rules! halves {
-    ($($half:ty => |$value:ident| $to:expr, |$word:ident| $from:expr;)*) => {
+macro_rules! numbers {
+    ($($number:ty),*) => {
         $(
-            impl sealed::Sealed for $half {}
-            impl Half for $half {
-                fn half(self, _: sealed::Token) -> u32 {
-                    let $value = self;
-                    $to
+            impl sealed::Sealed for $number {}
+            impl Word for $number {
+                const BITS: u32 = <$number>::BITS;
+                fn word(self, _: sealed::Token) -> u64 {
+                    u64::from(self)
                 }
-                fn of_half($word: u32, _: sealed::Token) -> Self {
-                    $from
-                }
-            }
-            impl Word for $half {
-                fn word(self, token: sealed::Token) -> u64 {
-                    u64::from(self.half(token))
-                }
-                fn of_word(word: u64, token: sealed::Token) -> Self {
-                    Self::of_half(u32::try_from(word).expect("the word a half gave"), token)
+                fn of_word(word: u64, _: sealed::Token) -> Self {
+                    <$number>::try_from(word).expect("the word a number gave")
                 }
             }
         )*
     };
 }
 
-halves! {
-    u32 => |value| value, |word| word;
-    bool => |value| u32::from(value), |word| word != 0;
-    () => |value| { let () = value; 0 }, |word| { let _ = word; };
-    crate::Hole => |value| value.word, |word| crate::Hole { word };
-    crate::DecidedHole => |value| value.word, |word| crate::DecidedHole { word };
+numbers!(u8, u16, u32, u64);
+
+impl sealed::Sealed for bool {}
+impl Word for bool {
+    const BITS: u32 = 1;
+    fn word(self, _: sealed::Token) -> u64 {
+        u64::from(self)
+    }
+    fn of_word(word: u64, _: sealed::Token) -> bool {
+        word != 0
+    }
 }
+
+impl sealed::Sealed for () {}
+impl Word for () {
+    const BITS: u32 = 0;
+    fn word(self, _: sealed::Token) -> u64 {
+        0
+    }
+    fn of_word(_: u64, _: sealed::Token) {}
+}
+
+macro_rules! holes {
+    ($($hole:ident),*) => {
+        $(
+            impl sealed::Sealed for crate::$hole {}
+            impl Word for crate::$hole {
+                const BITS: u32 = 32;
+                fn word(self, _: sealed::Token) -> u64 {
+                    u64::from(self.word)
+                }
+                fn of_word(word: u64, _: sealed::Token) -> Self {
+                    crate::$hole {
+                        word: u32::try_from(word).expect("the word a hole gave"),
+                    }
+                }
+            }
+        )*
+    };
+}
+
+holes!(Hole, DecidedHole);
 
 /// A handle crosses to the engine as its word, which is never zero; this
 /// is the one place a handle's word is read (`clippy.toml`).
@@ -149,76 +194,100 @@ halves! {
     reason = "the crossing of a handle to the engine"
 )]
 mod handles {
-    use super::{Half, Handle, InternedSet, Word, sealed};
+    use super::{Handle, InternedSet, Word, sealed};
 
     impl<T: 'static> sealed::Sealed for Option<Handle<T>> {}
-    impl<T: 'static> Half for Option<Handle<T>> {
-        fn half(self, _: sealed::Token) -> u32 {
-            self.map_or(0, Handle::word)
+    impl<T: 'static> Word for Option<Handle<T>> {
+        const BITS: u32 = 32;
+        fn word(self, _: sealed::Token) -> u64 {
+            u64::from(self.map_or(0, Handle::word))
         }
-        fn of_half(half: u32, _: sealed::Token) -> Self {
-            Handle::from_word(half)
+        fn of_word(word: u64, _: sealed::Token) -> Self {
+            Handle::from_word(u32::try_from(word).expect("the word a handle gave"))
         }
     }
     impl<T: 'static> sealed::Sealed for Handle<T> {}
-    impl<T: 'static> Half for Handle<T> {
-        fn half(self, token: sealed::Token) -> u32 {
-            Some(self).half(token)
+    impl<T: 'static> Word for Handle<T> {
+        const BITS: u32 = 32;
+        fn word(self, token: sealed::Token) -> u64 {
+            Some(self).word(token)
         }
-        fn of_half(half: u32, token: sealed::Token) -> Self {
-            Option::of_half(half, token).expect("a handle was given")
+        fn of_word(word: u64, token: sealed::Token) -> Self {
+            Option::of_word(word, token).expect("a handle was given")
         }
     }
     impl<T: 'static> sealed::Sealed for InternedSet<T> {}
-    impl<T: 'static> Half for InternedSet<T> {
-        fn half(self, token: sealed::Token) -> u32 {
-            self.root().half(token)
+    impl<T: 'static> Word for InternedSet<T> {
+        const BITS: u32 = 32;
+        fn word(self, token: sealed::Token) -> u64 {
+            self.root().word(token)
         }
-        fn of_half(half: u32, token: sealed::Token) -> Self {
-            InternedSet::of_root(Option::of_half(half, token))
+        fn of_word(word: u64, token: sealed::Token) -> Self {
+            InternedSet::of_root(Option::of_word(word, token))
         }
     }
-    macro_rules! whole {
-        ($($half:ty),*) => {
-            $(
-                impl<T: 'static> Word for $half {
-                    fn word(self, token: sealed::Token) -> u64 {
-                        u64::from(self.half(token))
-                    }
-                    fn of_word(word: u64, token: sealed::Token) -> Self {
-                        Self::of_half(u32::try_from(word).expect("the word a half gave"), token)
-                    }
+}
+
+/// A word being packed or read, part after part from the low bits.
+struct Packing {
+    word: u64,
+    shift: u32,
+}
+
+impl Packing {
+    fn put<W: Word>(&mut self, part: W, token: sealed::Token) {
+        let bits = part.word(token);
+        debug_assert_eq!(bits & !mask(W::BITS), 0, "a part wider than its bits");
+        self.word |= bits.checked_shl(self.shift).unwrap_or(0);
+        self.shift += W::BITS;
+    }
+
+    fn take<W: Word>(&mut self, token: sealed::Token) -> W {
+        let bits = self.word.checked_shr(self.shift).unwrap_or(0) & mask(W::BITS);
+        self.shift += W::BITS;
+        W::of_word(bits, token)
+    }
+}
+
+/// Tuples of words, the first part in the low bits. One wider than a
+/// word is refused where its word is made (`word_of`).
+macro_rules! tuples {
+    ($(($($part:ident $index:tt),+)),*) => {
+        $(
+            impl<$($part: Word),+> sealed::Sealed for ($($part,)+) {}
+            impl<$($part: Word),+> Word for ($($part,)+) {
+                const BITS: u32 = 0 $(+ $part::BITS)+;
+                fn word(self, token: sealed::Token) -> u64 {
+                    let mut packing = Packing { word: 0, shift: 0 };
+                    $(packing.put(self.$index, token);)+
+                    packing.word
                 }
-            )*
-        };
-    }
-    whole!(Option<Handle<T>>, Handle<T>, InternedSet<T>);
+                fn of_word(word: u64, token: sealed::Token) -> Self {
+                    let mut packing = Packing { word, shift: 0 };
+                    ($(packing.take::<$part>(token),)+)
+                }
+            }
+            impl<$($part: Datum),+> Datum for ($($part,)+)
+            where
+                ($($part,)+): Identity,
+            {
+                type Parts = ($($part::Parts,)+);
+                fn parts(self) -> Self::Parts {
+                    ($(self.$index.parts(),)+)
+                }
+                fn from_parts(parts: Self::Parts) -> Self {
+                    ($($part::from_parts(parts.$index),)+)
+                }
+            }
+        )*
+    };
 }
 
-impl sealed::Sealed for u64 {}
-impl Word for u64 {
-    fn word(self, _: sealed::Token) -> u64 {
-        self
-    }
-    fn of_word(word: u64, _: sealed::Token) -> u64 {
-        word
-    }
-}
-
-/// Two halves in one word: the first in the low half.
-impl<A: Half, B: Half> sealed::Sealed for (A, B) {}
-impl<A: Half, B: Half> Word for (A, B) {
-    fn word(self, token: sealed::Token) -> u64 {
-        u64::from(self.0.half(token)) | u64::from(self.1.half(token)) << 32
-    }
-    fn of_word(word: u64, token: sealed::Token) -> (A, B) {
-        let (low, high) = (word & 0xffff_ffff, word >> 32);
-        (
-            A::of_half(u32::try_from(low).expect("a half"), token),
-            B::of_half(u32::try_from(high).expect("a half"), token),
-        )
-    }
-}
+tuples!(
+    (A 0, B 1),
+    (A 0, B 1, C 2),
+    (A 0, B 1, C 2, D 3)
+);
 
 /// A datum that is its own parts: a number, a flag, a handle, a set, a
 /// hole.
@@ -238,7 +307,7 @@ macro_rules! own_parts {
     };
 }
 
-own_parts!(u32, u64, bool, (), crate::Hole, crate::DecidedHole);
+own_parts!(u8, u16, u32, u64, bool, (), crate::Hole, crate::DecidedHole);
 
 impl<T: 'static> Datum for Handle<T> {
     type Parts = Handle<T>;
@@ -267,20 +336,6 @@ impl<T: 'static> Datum for InternedSet<T> {
     }
     fn from_parts(parts: Self) -> Self {
         parts
-    }
-}
-
-/// A pair of two data of 32 bits.
-impl<A: Datum<Parts: Half>, B: Datum<Parts: Half>> Datum for (A, B)
-where
-    (A, B): Identity,
-{
-    type Parts = (A::Parts, B::Parts);
-    fn parts(self) -> Self::Parts {
-        (self.0.parts(), self.1.parts())
-    }
-    fn from_parts((first, second): Self::Parts) -> Self {
-        (A::from_parts(first), B::from_parts(second))
     }
 }
 
@@ -340,6 +395,20 @@ pub struct DecidedHole {
 }
 
 impl Hole {
+    /// The hole numbered `number`, made by a maker that decides it or
+    /// not: the low bit says which.
+    pub(crate) fn numbered(number: u32, decides: bool) -> Hole {
+        let word = number.checked_mul(2).expect("fewer than 2^31 holes") | u32::from(decides);
+        Hole { word }
+    }
+
+    /// A hole for a test that reads values with holes and runs no rule.
+    #[cfg(feature = "raw")]
+    #[must_use]
+    pub fn raw(number: u32, decides: bool) -> Hole {
+        Hole::numbered(number, decides)
+    }
+
     /// The hole as one its maker decides, where it is one.
     #[must_use]
     pub fn decided(self) -> Option<DecidedHole> {
@@ -410,6 +479,28 @@ impl Made for DecidedHole {
 /// The hole a maker made, as its description's type says.
 pub(crate) fn made<M: Made>(hole: Hole) -> M {
     M::made(hole, sealed::Token)
+}
+
+/// What the makers of holes said, read where a place or a part is written
+/// (`Placed::place`, `Solution::part`): a description never changes, so
+/// the read is a function of the hole. The engine hands it.
+#[derive(Clone, Copy)]
+pub struct Described<'a> {
+    pub(crate) said: &'a dyn Fn(Hole) -> Erased,
+}
+
+impl Described<'_> {
+    /// What `hole`'s maker said, where it said a `D`.
+    #[must_use]
+    pub fn of<D: Datum>(self, hole: Hole) -> Option<D> {
+        (self.said)(hole).read()
+    }
+}
+
+impl fmt::Debug for Described<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Described")
+    }
 }
 
 /// A position in the source, compared as the text is: the statement, the

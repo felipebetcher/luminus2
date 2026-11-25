@@ -8,8 +8,8 @@
 //! handle are equal at once, with no walk. A set compares its items, each
 //! sorted by this order. So the order reads content and leaves out no
 //! field: it is what the types say, the same in every build and every
-//! run. `#[derive(Identity)]` (`luminus_rule`) writes it for a structure,
-//! from the same walk of every field that gives its identity.
+//! run. `#[derive(ContentOrder)]` (`luminus_rule`) writes it for a
+//! structure, from a walk of every field.
 //!
 //! What a handle points to never changes: a node of a store is pushed
 //! once and never written again. So the order of two data is fixed once
@@ -101,6 +101,14 @@ impl<'a> Contents<'a> {
         holes(first, second)
     }
 
+    /// The store a world names for handles of `kind`: where an order by
+    /// structure written beside a store of its own (a term's, a site's)
+    /// reads its content.
+    #[must_use]
+    pub fn store(&self, kind: TypeId) -> Option<&dyn Any> {
+        self.stores.store(kind)
+    }
+
     fn content<T: 'static>(&self, handle: Handle<T>) -> &T {
         let store = self
             .stores
@@ -145,15 +153,16 @@ impl<T: 'static> Store for InternedSets<T> {
 }
 
 /// The stores of a world, one line for each: `contents!(World<'_>:
-/// values, terms)` reads each named field of the world as a store.
+/// values, terms.nodes)` reads each named field of the world, or a field
+/// of a field, as a store.
 #[macro_export]
 macro_rules! contents {
-    ($world:ty : $($field:ident),* $(,)?) => {
+    ($world:ty : $($($field:ident).+),* $(,)?) => {
         impl $crate::Stores for $world {
             fn store(&self, kind: ::std::any::TypeId) -> ::std::option::Option<&dyn ::std::any::Any> {
                 $(
-                    if $crate::Store::handles(&self.$field) == kind {
-                        return ::std::option::Option::Some(&self.$field);
+                    if $crate::Store::handles(&self.$($field).+) == kind {
+                        return ::std::option::Option::Some(&self.$($field).+);
                     }
                 )*
                 ::std::option::Option::None
@@ -170,6 +179,19 @@ impl<T: ContentOrder + 'static> ContentOrder for Handle<T> {
         contents
             .content(*self)
             .content_cmp(contents.content(*other), contents)
+    }
+}
+
+/// A kind whose ids are places in the text: a table the reader of the
+/// source fills in the order of the text, so an id's index is where the
+/// thing stands. Its crate says so of its own kinds; an id of any other
+/// table has no order by structure, since its index is a number of
+/// creation.
+pub trait InText {}
+
+impl<T: InText> ContentOrder for crate::Id<T> {
+    fn content_cmp(&self, other: &Self, _: &Contents<'_>) -> Ordering {
+        self.index().cmp(&other.index())
     }
 }
 
