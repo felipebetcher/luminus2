@@ -911,21 +911,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             })
     }
 
+    /// Two runs at one place, by their actions, then by their names
+    /// (`run_before`): two runs of one action, each in a group of one
+    /// chain, are in one order whatever the order of the tasks.
     fn run_before(&self, one: &Task, other: &Task) -> bool {
         let (p, q) = (self.run_place(one), self.run_place(other));
         let action = |task: &Task| match task.origin {
             Origin::Performing(action) => Some(action),
             _ => None,
         };
+        let action_before = |x: Posed, y: Posed| {
+            x.kind() == y.kind() && self.reading.compare_choices(x, y) == std::cmp::Ordering::Less
+        };
+        let named_before = || self.name_order(&one.name, &other.name) == std::cmp::Ordering::Less;
         placed_lt(p, q)
             || (placed_eq(p, q)
                 && match (action(one), action(other)) {
                     (Some(x), Some(y)) => {
-                        x.kind() == y.kind()
-                            && self.reading.compare_choices(x, y) == std::cmp::Ordering::Less
+                        action_before(x, y) || (!action_before(y, x) && named_before())
                     }
                     (Some(_), None) => true,
-                    _ => false,
+                    (None, Some(_)) => false,
+                    (None, None) => named_before(),
                 })
     }
 
