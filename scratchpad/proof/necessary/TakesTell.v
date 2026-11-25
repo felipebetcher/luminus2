@@ -245,5 +245,5 @@ Proof.
 Qed.
 
 Theorem waits_on_is_enough_holds : reached_structured -> kinds_stay -> waits_on_is_enough L.
-Proof. intros Hst Hk. apply waits_on_is_enough_given, takes_tell_stays_holds; assumption. Qed.
+Proof. intros Hst Hk. apply waits_on_is_enough_from_takes_tell, takes_tell_stays_holds; assumption. Qed.
 End TakesTell.

@@ -136,6 +136,7 @@ Lemma wf_decisions_name_holes s : wf s -> decisions_name_holes L s = true. Proof
 Lemma wf_decisions_agree s : wf s -> decisions_agree L s = true. Proof. wf_part. Qed.
 Lemma wf_views_bounded s : wf s -> views_bounded L s = true. Proof. wf_part. Qed.
 Lemma wf_names_owned s : wf s -> names_owned s = true. Proof. wf_part. Qed.
+Lemma wf_bodies_unanswered s : wf s -> bodies_unanswered s = true. Proof. wf_part. Qed.
 Lemma wf_running_keeps_none s : wf s -> running_keeps_none s = true. Proof. wf_part. Qed.
 Lemma wf_names_apart s : wf s -> names_apart s.
 Proof. exact (wf_groups_apart s). Qed.
@@ -270,20 +271,29 @@ Definition closed (P : prog -> Prop) : Prop :=
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s'' ->
     forall j, In j (IStepped t :: items_of (step_ends L s'')) -> covered_by_run H s j.
 
-(* A step enabled on some information is enabled on more, outside a
-   failed group, where both are well formed, the more is quiet and no class
-   holds two heads: every read is by threshold. Both well formed, the
-   chain of the task's group is the same in both: every group on it is in
-   the less, and so in the more under the same parent. The more covers
-   what the less holds but its tasks, which the step reads none of but its
-   own, and what lies inside a group the more has failed, which no step
-   outside reads. *)
+(* Nothing on the less information's chain of the task's group has failed
+   in the more. *)
+Definition chain_unfailed (I J : list item) (t : task) : Prop :=
+  forall x, In x (chain (state_of I) (group_of t)) -> failed_at (state_of J) x = false.
+
+(* A step enabled on some information is enabled on more, where nothing
+   on the less's chain of the task's group has failed in the more, both
+   are well formed, the more is quiet and no class holds two heads: every
+   read is by threshold. Both well formed, the chain of the task's group
+   is the same in both: every group on it is in the less, and so in the
+   more under the same parent. The more covers what the less holds but
+   its tasks, which the step reads none of but its own, and what lies
+   inside a group the more has failed, which no step outside reads.
+   Without the chain unfailed, a parent the more has failed is not
+   covered, nor what it holds, and the more may hold the group under
+   another parent (`rises_at_least_fails`,
+   fixpoint/lemmas/ReadsCounterexamples.v). *)
 Definition rises (P : prog -> Prop) : Prop :=
   forall I J t s', laws L -> P (program t) ->
     (forall j, In j I -> (forall u, j <> ITask u) ->
        (forall g x, item_group j = Some g -> In x (chain (state_of I) g) -> failed_at (state_of J) x = false) ->
        covered (state_of J) j) ->
-    failed_at (state_of J) (group_of t) = false ->
+    chain_unfailed I J t ->
     wf (with_tasks (state_of I) [t]) -> wf (with_tasks (state_of J) [t]) -> quiet (state_of J) -> one_head_each L (state_of J) ->
     step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
     exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
@@ -325,10 +335,13 @@ Definition run_covers : Prop :=
   forall H s a j, laws L -> mode_of s0 = Running -> wf s0 -> path s0 H s -> at_rest s -> fault_free L s ->
     In a (s0 :: H) -> In j (items_of a) -> (forall t, j <> ITask t) -> covered s j.
 
-(* A well-formed state with no clash outside a failed group covers what it
-   holds: `held` falls back on a clash. *)
+(* A well-formed running state with no clash outside a failed group
+   covers what it holds: `held` falls back on a clash. Explaining, a class
+   that met a conflict takes in decisions it does not meet, and covers
+   none of them (`covered_refl_fails`,
+   fixpoint/lemmas/CoveringCounterexamples.v). *)
 Definition covered_refl : Prop :=
-  forall s j, laws L -> wf s -> clash_free s -> In j (items_of s) -> covered s j.
+  forall s j, laws L -> wf s -> mode_of s = Running -> clash_free s -> In j (items_of s) -> covered s j.
 
 (* Covering is transitive, between well-formed states, into one with no
    clash outside a failed group: then each group on a chain of the first

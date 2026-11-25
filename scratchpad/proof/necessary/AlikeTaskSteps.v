@@ -16,7 +16,7 @@
      AlikeSteps.v.
 
    `Ask`'s case as `alike_steps_alike_by` is false of a state no run
-   reaches (fixpoint/findings/alike_steps_alike_ask-waits.md): `alike`
+   reaches, which is why `alike_steps_alike` takes both states reached: `alike`
    holds tasks as a set, so a state may hold a task twice, and where it
    asks a question that assumes something of itself, each copy opens a
    round of one name. The form `_given` takes both states well formed,

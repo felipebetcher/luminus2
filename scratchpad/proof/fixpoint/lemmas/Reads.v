@@ -22,7 +22,7 @@
    - A read by `AtLeast`, `FinalValue`, `Bound` or `HeadOf`, or a tell by
      `TellFact`, the less information takes, the more takes, where
      nothing on the less's chain of the task's group has failed in the
-     more (`rises_given`, `chain_unfailed`): that chain is then the
+     more (`chain_unfailed`, a premise of `rises`): that chain is then the
      more's, each group on it of the same kind (`chains_same`,
      `kinds_same`), so the frame that takes a tell is the same
      (`takes_tell_rises`); each equality of the less's view is joined in
@@ -110,11 +110,15 @@ Proof.
   now rewrite Hc.
 Qed.
 
+(* The task's own group is on its chain. *)
+Lemma unfailed_here I J t : chain_unfailed I J t -> failed_at (state_of J) (group_of t) = false.
+Proof. intros H. apply H, chain_has. Qed.
+
 (* A verb taken wherever its group has not failed rises. *)
 Lemma rises_of_unread (P : prog -> Prop) :
   (forall s i t, P (program t) -> failed_at s (group_of t) = false -> waits_for_ever t = false -> step_task L s i t <> None) -> rises L P.
 Proof.
-  intros Hstep I J t s' _ Hp _ Hf _ _ _ _ HI.
+  intros Hstep I J t s' _ Hp _ Hun _ _ _ _ HI. pose proof (unfailed_here _ _ _ Hun) as Hf.
   assert (W : waits_for_ever t = false) by (destruct (waits_for_ever t) eqn:W; [unfold step_task in HI; now rewrite W in HI|reflexivity]).
   destruct (step_task L (with_tasks (state_of J) [t]) 0 t) as [s''|] eqn:E; [now exists s''|].
   exfalso. apply (Hstep (with_tasks (state_of J) [t]) 0 t Hp); [rewrite (failed_at_groups _ (state_of J)); [exact Hf|reflexivity]|exact W|exact E].
@@ -1275,11 +1279,6 @@ Qed.
 Definition chains_nest : Prop :=
   forall s g x z, wf L s -> In x (chain s g) -> In z (chain s x) -> In z (chain s g).
 
-(* Nothing on the less information's chain of the task's group has failed
-   in the more. *)
-Definition chain_unfailed (I J : list item) (t : task) : Prop :=
-  forall x, In x (chain (state_of I) (group_of t)) -> failed_at (state_of J) x = false.
-
 (* What the more covers of the less, as `rises` asks it: what is not a
    task and lies inside no group the more has failed. *)
 Definition covers_outside_failed (I J : list item) : Prop :=
@@ -1292,19 +1291,6 @@ Definition chains_rise : Prop :=
     wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) ->
     forall x, In x (chain (with_tasks (state_of I) [t]) (group_of t)) -> In x (chain (with_tasks (state_of J) [t]) (group_of t)).
 
-(* `rises`, given that nothing on the less's chain of the task's group has
-   failed in the more (`chain_unfailed`). Without it a parent of the
-   task's group that the more has failed is not covered, nor what it
-   holds, and the more may hold the group under another parent. *)
-Definition rises_given (P : prog -> Prop) : Prop :=
-  forall I J t s', laws L -> P (program t) ->
-    (forall j, In j I -> (forall u, j <> ITask u) ->
-       (forall g x, item_group j = Some g -> In x (chain (state_of I) g) -> failed_at (state_of J) x = false) ->
-       covered L (state_of J) j) ->
-    failed_at (state_of J) (group_of t) = false -> chain_unfailed I J t ->
-    wf L (with_tasks (state_of I) [t]) -> wf L (with_tasks (state_of J) [t]) -> quiet L (state_of J) -> EngineStatements.one_head_each L (state_of J) ->
-    step_task L (with_tasks (state_of I) [t]) 0 t = Some s' ->
-    exists s'', step_task L (with_tasks (state_of J) [t]) 0 t = Some s''.
 
 Theorem chains_nest_holds : chains_nest.
 Proof. intros s g x z W Hx Hz. exact (Chains.chain_suffix L s g x W (wf_rooted L s W) Hx z Hz). Qed.

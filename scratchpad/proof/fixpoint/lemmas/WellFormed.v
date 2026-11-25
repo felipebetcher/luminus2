@@ -77,7 +77,8 @@ Proof.
   rewrite (root_without_cycle_groups _ _ Hg), (refuted_failed_groups _ _ Hg), (chains_reach_root_groups _ _ Hg),
     (decisions_agree_groups _ _ Hg), (views_bounded_groups _ _ Hg).
   unfold groups_apart, ends_after_main, opened_fresh, parents_held, tasks_in_groups, tasks_apart, waiters_apart,
-    choices_apart, root_held, rounds_standing, facts_apart, decisions_name_holes, names_owned, holders, running_keeps_none.
+    choices_apart, root_held, rounds_standing, facts_apart, decisions_name_holes, names_owned, holders, running_keeps_none,
+    bodies_unanswered, find_group.
   now rewrite Hg, Ht, Ha, Hc, Hx, Hm.
 Qed.
 
@@ -262,6 +263,9 @@ Proof.
   simpl. rewrite forallb_app in Hy. apply andb_prop in Hy as [_ Hy]. rewrite Hy. simpl. now apply (holders_apart_app_r l1).
 Qed.
 
+Lemma bodies_one s t : bodies_unanswered s = true -> In t (tasks s) -> bodies_unanswered (with_tasks s [t]) = true.
+Proof. unfold bodies_unanswered. rewrite forallb_forall. intros H Ht. cbn [tasks with_tasks forallb]. rewrite andb_true_r. exact (H t Ht). Qed.
+
 (* A well-formed state with one of its tasks alone is well formed. *)
 Lemma wf_one_task s t : wf L s -> In t (tasks s) -> wf L (with_tasks s [t]).
 Proof.
@@ -280,6 +284,7 @@ Proof.
       simpl; rewrite (H t Ht); reflexivity
     | pose proof (wf_tasks_in_groups L s Hwf) as H; unfold tasks_in_groups in *; rewrite forallb_forall in H;
       simpl; rewrite (H t Ht); reflexivity
+    | exact (bodies_one s t (wf_bodies_unanswered L s Hwf) Ht)
     | unfold root_without_cycle; rewrite (cycle_in_groups L (with_tasks s [t]) s [] eq_refl);
       exact (wf_root_without_cycle L s Hwf)
     | pose proof (wf_refuted_failed L s Hwf) as H; unfold refuted_failed in *;
@@ -464,6 +469,7 @@ Proof.
   - unfold running_keeps_none. destruct (mode_of st); [|reflexivity]. rewrite andb_true_r.
     apply forallb_forall. intros h Hh. simpl in Hh. apply in_app_or in Hh as [Hh|[<-|[]]]; [|reflexivity].
     apply in_map_iff in Hh as (e & <- & _). reflexivity.
+  - unfold bodies_unanswered. apply forallb_forall. intros t Ht. simpl in Ht. apply in_map_iff in Ht as (e & <- & _). reflexivity.
 Qed.
 
 End WellFormed.

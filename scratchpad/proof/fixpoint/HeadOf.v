@@ -2,7 +2,7 @@
    what the step reads, that it keeps what the state held, that a state at
    rest is closed under it, and that it rises with the information. *)
 From Stdlib Require Import List Bool.
-From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
+From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.Ends fixpoint.lemmas.Foundations fixpoint.lemmas.Reads fixpoint.lemmas.Heads fixpoint.lemmas.Bounded.
 Import ListNotations.
 
 Section HeadOf.
@@ -14,11 +14,11 @@ Definition closed_head_of (s0 : state) : Prop := closed L s0 is_head_of.
 Definition rises_head_of : Prop := rises L is_head_of.
 Theorem sound_head_of_holds : sound_head_of.
 Proof. apply local_of_beside. intros s i t s' A _ _ Hp HA TA Hs. exact (head_of_beside L s i t s' A Hp HA TA Hs). Qed.
-Theorem grows_head_of_holds : ends_grow L -> wf_clash_free L -> grows_head_of.
-Proof. apply head_of_grows. Qed.
-Theorem rises_head_of_given_holds : rises_given L is_head_of.
+Theorem grows_head_of_holds : grows_head_of.
+Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L). apply head_of_grows. Qed.
+Theorem rises_head_of_holds : rises_head_of.
 Proof.
-  intros I J t s' Hl (x & k & Hp) Hcov Hf Hun WI WJ Hq Hone Hs.
+  intros I J t s' Hl (x & k & Hp) Hcov Hun WI WJ Hq Hone Hs. pose proof (unfailed_here _ _ _ Hun) as Hf.
   unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end. rewrite Hp in Hs |- *.
   unfold read in Hs |- *. rewrite Hp in Hs |- *. rewrite (conflicting_SJ L J t Hq).

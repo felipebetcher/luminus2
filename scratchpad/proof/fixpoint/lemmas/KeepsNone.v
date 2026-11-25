@@ -499,3 +499,6 @@ Proof.
   intros M K H. apply (calm_iff s M) in K.
   pose proof (calm_steps L s s' K H) as C. exact (proj2 (calm_iff s' (proj1 C)) C).
 Qed.
+
+Theorem covered_refl_holds (L : language) : covered_refl L.
+Proof. intros s j Hl W M C Hj. exact (covered_running L s j Hl W M C Hj). Qed.

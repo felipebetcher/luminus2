@@ -3,11 +3,9 @@
    group's own step; the barrier's step; and the fault. `SettledValue` and
    `WholeValue` take no step of a task (`barrier_reads_wait_for_a_barrier`).
 
-   The statement assembled takes the other state reached too
-   (`alike_steps_alike_given`): `Ask`'s case is false without it
-   (fixpoint/findings/alike_steps_alike_ask-waits.md). Each case is taken
-   in that form, which every case stated without it gives
-   (`given_of_by`).
+   The statement takes the other state reached too: `Ask`'s case is false
+   without it. Each case is taken in that form, which every case stated
+   without it gives (`given_of_by`).
 
    The fault's case is proved from `alike_faults_alike`, that alike
    states hold the same fault, which the cases of the tell track take too
@@ -31,11 +29,6 @@ Import ListNotations.
 
 Section Assembly.
 Variable L : language.
-
-(* `alike_steps_alike` of two states each reached. *)
-Definition alike_steps_alike_given : Prop :=
-  forall s1 s2 s1', laws L -> reached L s1 -> reached L s2 -> mode_of s1 = Running -> alike L s1 s2 -> step L s1 s1' ->
-    exists s2', runs L s2 s2' /\ alike L s1' s2'.
 
 (* A verb's case, of two states each reached. *)
 Definition alike_steps_alike_by_given (P : prog -> Prop) : Prop :=
@@ -62,7 +55,7 @@ Definition alike_steps_alike_fault : Prop :=
     faulted s1 = None -> fault_now L s1 = Some f ->
     exists s2', runs L s2 s2' /\ alike L (with_fault s1 f) s2'.
 
-Theorem alike_steps_alike_from_cases :
+Theorem alike_steps_alike_holds :
   alike_steps_alike_fault ->
   alike_steps_alike_by_given is_ret -> alike_steps_alike_by_given is_ask -> alike_steps_alike_by_given is_require ->
   alike_steps_alike_by_given is_at_least -> alike_steps_alike_by_given is_final_value ->
@@ -72,7 +65,7 @@ Theorem alike_steps_alike_from_cases :
   alike_steps_alike_by_given is_decide -> alike_steps_alike_by_given is_post ->
   alike_steps_alike_by_given is_attempt ->
   alike_steps_alike_own_step -> alike_steps_alike_barrier_step ->
-  alike_steps_alike_given.
+  alike_steps_alike L.
 Proof.
   intros Fa Rt Ak Rq AL FV HO Bd MH MD Tl TF Dc Ps At Own Bar s1 s2 s1' La R1 R2 M A St.
   unfold step, steps in St.

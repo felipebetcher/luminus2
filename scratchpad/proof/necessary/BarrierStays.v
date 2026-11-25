@@ -232,7 +232,7 @@ Qed.
 
 (* ------------------------------------------------------------ the statement *)
 
-Theorem barrier_stays_given :
+Theorem barrier_stays_holds :
   beside_keeps_reads -> decision_reads_kept -> barrier_stays L.
 Proof.
   intros Hkeeps Hlocal s s2 g d Hlaws Hreached Hd Hstep Hne Hfree Hfound Hunfailed.

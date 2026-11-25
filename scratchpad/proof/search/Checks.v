@@ -89,14 +89,14 @@ Definition wf_apart_from_tasks (s : state) : bool :=
   groups_apart s && ends_after_main s && root_without_cycle L s && refuted_failed L s && parents_held s &&
   chains_reach_root s && waiters_apart s && choices_apart s && root_held s && rounds_standing s && facts_apart s &&
   decisions_name_holes L s && decisions_agree L s && views_bounded L s && running_keeps_none s.
-Definition wf_of_tasks (s : state) : bool := opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s.
+Definition wf_of_tasks (s : state) : bool := opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s && bodies_unanswered s.
 Lemma well_formed_split s : well_formed L s = wf_apart_from_tasks s && wf_of_tasks s.
 Proof.
   unfold well_formed, wf_apart_from_tasks, wf_of_tasks.
   generalize (groups_apart s), (ends_after_main s), (opened_fresh s), (root_without_cycle L s), (refuted_failed L s),
     (parents_held s), (chains_reach_root s), (tasks_in_groups s), (tasks_apart s), (waiters_apart s), (choices_apart s),
     (root_held s), (rounds_standing s), (facts_apart s), (decisions_name_holes L s), (decisions_agree L s),
-    (views_bounded L s), (names_owned s), (running_keeps_none s); intros; btauto.
+    (views_bounded L s), (names_owned s), (running_keeps_none s), (bodies_unanswered s); intros; btauto.
 Qed.
 (* The parts that read no task are the same with any tasks. *)
 Lemma climb_with_tasks n s ts g : climb n (with_tasks s ts) g = climb n s g.
@@ -354,11 +354,7 @@ Definition alike_b (s1 s2 : state) : bool :=
 
 Definition wf_clash_free_check (s : state) : verdict := check (wf_b s) (clash_free_b s).
 Definition covered_refl_check (s : state) : verdict :=
-  check (wf_b s && clash_free_b s) (forallb (covered_b s) (items_of s)).
-(* What `covered_refl_given` adds to `covered_refl`'s premises: no group
-   keeps a conflict. *)
-Definition keeps_no_conflict_check (s : state) : verdict :=
-  check (wf_b s) (forallb (fun h => match met_here h with [] => true | _ => false end) (groups s)).
+  check (wf_b s && running s && clash_free_b s) (forallb (covered_b s) (items_of s)).
 
 (* ------------------------------------------------------------ the steps *)
 
@@ -479,17 +475,13 @@ Definition rises_with (inf : information) (J : list item) (concl : state -> task
   map (fun x => let t := fst x in
                 (t, match snd x with
                     | Some _ =>
-                        check (negb (failed_at sJ (group_of t)) && info_wf inf t && wf_J t && premises) (concl sJ t)
+                        check (forallb (fun x => negb (failed_at sJ x)) (chain sI (group_of t)) && info_wf inf t && wf_J t && premises)
+                              (concl sJ t)
                     | None => PremiseFails
                     end)) (info_steps inf).
 (* `rises`: the task steps on the more. *)
 Definition rises_checks (inf : information) (J : list item) : list (task * verdict) :=
   rises_with inf J (fun sJ t => match step_task L (with_tasks sJ [t]) 0 t with Some _ => true | None => false end).
-(* `chain_unfailed`, the premise the reads' `rises` take
-   (../fixpoint/lemmas/Reads.v): no group on the less's chain of the
-   task's group has failed in the more. *)
-Definition chain_unfailed_checks (inf : information) (J : list item) : list (task * verdict) :=
-  rises_with inf J (fun sJ t => forallb (fun x => negb (failed_at sJ x)) (chain (info_state inf) (group_of t))).
 
 (* `covered_transitive`, from [s1] to [s2], of each item [js] holds that
    [s1] covers. *)

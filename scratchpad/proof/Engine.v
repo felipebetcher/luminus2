@@ -2201,8 +2201,10 @@ Definition fault_now (s : state) : option fault :=
    a layer holds one entry of a fact; a decision names its hole, and the
    decisions of a hole a view holds agree, and so the values of a fact,
    outside a failed group; no two holders own a name in common
-   (`names_owned`); and a run that is not explaining keeps no conflict
-   (`running_keeps_none`). *)
+   (`names_owned`); a run that is not explaining keeps no conflict
+   (`running_keeps_none`); and a task returns to a group's body only
+   where the group has no outcome yet, or has failed: a group's body is
+   one task, which ends where it returns (`bodies_unanswered`). *)
 Fixpoint distinct_paths (l : list (list nat)) : bool :=
   match l with [] => true | x :: rest => negb (existsb (same_path x) rest) && distinct_paths rest end.
 Fixpoint distinct_choices (l : list chosen) : bool :=
@@ -2293,11 +2295,17 @@ Definition running_keeps_none (s : state) : bool :=
   | Running => forallb group_keeps_none (groups s) && forallb aside_keeps_none (aside s)
   | Explaining => true
   end.
+Definition bodies_unanswered (s : state) : bool :=
+  forallb (fun t => match stack t with
+                    | MainOf g :: _ => match find_group s g with
+                                       | Some h => match main h with None | Some Failed => true | Some (Answered _) => false end
+                                       | None => true end
+                    | _ => true end) (tasks s).
 Definition well_formed (s : state) : bool :=
   groups_apart s && ends_after_main s && opened_fresh s && root_without_cycle s && refuted_failed s &&
   parents_held s && chains_reach_root s && tasks_in_groups s && tasks_apart s && waiters_apart s && choices_apart s &&
   root_held s && rounds_standing s && facts_apart s && decisions_name_holes s && decisions_agree s && views_bounded s &&
-  names_owned s && running_keeps_none s.
+  names_owned s && running_keeps_none s && bodies_unanswered s.
 
 (* ------------------------------------------------------------ the step *)
 
