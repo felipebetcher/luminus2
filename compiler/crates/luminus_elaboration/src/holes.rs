@@ -5,7 +5,7 @@
 //! the checker asks of a term that is a hole are answered here, with no
 //! effect.
 //!
-//! - **The description** (`Hole`): what the hole stands for, its scope,
+//! - **The description** (`HoleDescription`): what the hole stands for, its scope,
 //!   and its type, a hole made with it; a type hole, a kind hole, a
 //!   pruned hole's type and the hole of what a binding gives have none,
 //!   since they are compared whole and never applied.
@@ -56,12 +56,12 @@
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Comparison, Count, CountAsked, EntriesWrong, Hold, Infer, Scope, Solution,
+    Asked, Check, Comparison, Count, CountAsked, EntriesWrong, Hold, Infer, Scope, SolutionNode,
     Solved, Source, Standing, Typed, TypingQuestion, Uses, Wrong, held_at, typed_alone, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Cell, Refusal, Value as RuleValue, ValueId, ask, bound, decide, description,
-    hole, post, require, waits,
+    Acting, Action, Datum, Hole, Refusal, ask, bound, decide, description, hole, post, require,
+    waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
@@ -144,11 +144,11 @@ pub enum Stands {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Left {
     /// The binder of this place that the call at the node leaves out.
-    Binder { index: u32, within: Cell },
+    Binder { index: u32, within: Hole },
     /// The key of this place that the call at the node leaves out, or asks
     /// for with `_`: chosen at compile time, the checker computes it, and
     /// it is held at no class (`language/values.md`, Constants and keys).
-    Key { index: u32, within: Cell },
+    Key { index: u32, within: Hole },
     /// The `_` at the node, written where a value goes, or in the place of
     /// a binder that is no key (`language/syntax.md`, Holes, `_` at a
     /// call).
@@ -218,7 +218,7 @@ pub struct Looping {
     pub node: luminus_syntax::Node,
     pub level: u32,
     pub written: Handle<Box<[luminus_syntax::Token]>>,
-    pub value: Cell,
+    pub value: Hole,
 }
 
 /// What the source names each variable of a scope, by level. Interned in
@@ -233,7 +233,7 @@ pub enum Local {
     /// its type where the elaborator made one, over the scope before it.
     Value {
         name: Option<luminus_syntax::Token>,
-        type_: Option<Cell>,
+        type_: Option<Hole>,
     },
     /// A join point (`forms/joins.rs`): the node of the function or the
     /// `loop` whose join point it is, and the name it goes by there, a
@@ -257,15 +257,15 @@ impl Local {
 /// What a hole is, as its maker says: the description it is made with
 /// (`luminus_rules::hole`), which lives and dies with it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Hole {
+pub struct HoleDescription {
     pub stands: Stands,
     /// Where it is read.
     pub scope: Scope,
     /// The hole that is its type; none for a type hole.
-    pub type_: Option<Cell>,
+    pub type_: Option<Hole>,
     /// Where it is the value of a binding of a sequence, the hole of what
     /// the binding gives its name (`Stands::Binding`).
-    pub gives: Option<Cell>,
+    pub gives: Option<Hole>,
     /// The refinements in force where it was made, as the contexts its
     /// pairs are read in hold them: its scope's, or a pruned hole's origin's,
     /// since pruning writes them again over the variables it keeps. A pair
@@ -278,30 +278,17 @@ pub struct Hole {
 /// the hole, the node's place and the member whose work it is, interned in
 /// the world, so a conflict met under it is placed at the node by the log
 /// alone, whether or not the hole's space still stands.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Elaborate {
-    pub(crate) written: Handle<(Cell, SourcePlace, luminus_terms::Member)>,
+    pub(crate) written: Handle<(Hole, SourcePlace, luminus_terms::Member)>,
     /// The form of the node, its subject: the function of the form
     /// performs it.
     pub form: NodeForm,
 }
 
-impl RuleValue for Elaborate {
-    fn id(self) -> ValueId {
-        (self.written, self.form.word()).id()
-    }
-    fn of(id: ValueId) -> Elaborate {
-        let (written, form) = <(Handle<(Cell, SourcePlace, luminus_terms::Member)>, u32)>::of(id);
-        Elaborate {
-            written,
-            form: NodeForm::of_word(form),
-        }
-    }
-}
-
 impl Elaborating<'_> {
     /// The hole an `Elaborate` writes the node of.
-    pub(crate) fn elaborated_hole(&self, action: Elaborate) -> Cell {
+    pub(crate) fn elaborated_hole(&self, action: Elaborate) -> Hole {
         self.elaborations.get(action.written).0
     }
 
@@ -329,20 +316,11 @@ impl Action for Elaborate {
 /// hole (`Stands::Binding`) with the value's hole, or with the variable
 /// itself where it is a new value. Interned in the world: the binding's
 /// hole, the value's, what is given and the member whose work it is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Give(pub(crate) Handle<Giving>);
 
 /// What a `Give` carries.
-pub(crate) type Giving = (Cell, Cell, luminus_checker::Gives, luminus_terms::Member);
-
-impl RuleValue for Give {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Give {
-        Give(Handle::of(id))
-    }
-}
+pub(crate) type Giving = (Hole, Hole, luminus_checker::Gives, luminus_terms::Member);
 
 impl Action for Give {}
 
@@ -372,7 +350,7 @@ pub(crate) fn give<'w, 'b>(
     decide(
         acting,
         gives,
-        checker.solved(Solution::Scoped(term, binding.scope)),
+        checker.solved(SolutionNode::Scoped(term, binding.scope)),
     )
     .await;
     Ok(())
@@ -394,7 +372,7 @@ pub(crate) enum TypeOfHole {
     /// A type hole made with it.
     Made,
     /// A hole made before it.
-    Given(Cell),
+    Given(Hole),
     /// A type hole made with it, which stands for the type of a definition
     /// that writes none, at the place (`Stands::Unwritten`).
     Sorted(luminus_terms::SourcePlace),
@@ -410,19 +388,19 @@ pub(crate) fn made<'w, 'b>(
     stands: Stands,
     (scope, typed): (Scope, TypeOfHole),
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     let under = world.world.scope_refinements(scope);
     made_under(acting, stands, (scope, typed, under), world).await
 }
 
-/// `made`, the hole made under the refinements `under` (`Hole::under`).
+/// `made`, the hole made under the refinements `under` (`HoleDescription::under`).
 #[waits]
 pub(crate) fn made_under<'w, 'b>(
     acting: Acting,
     stands: Stands,
     (scope, typed, under): (Scope, TypeOfHole, luminus_checker::Refinements),
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     let stands = world.made_for(stands);
     let of = || world.stands.intern(stands);
     let type_stands = match typed {
@@ -439,7 +417,7 @@ pub(crate) fn made_under<'w, 'b>(
         (_, Some(stands)) => Some(
             hole(
                 acting,
-                world.described.intern(Hole {
+                world.described.intern(HoleDescription {
                     stands,
                     scope,
                     type_: None,
@@ -453,7 +431,7 @@ pub(crate) fn made_under<'w, 'b>(
     };
     described_made(
         acting,
-        Hole {
+        HoleDescription {
             stands,
             scope,
             type_,
@@ -476,7 +454,7 @@ pub(crate) fn told<'w, 'b>(
     (of, place): (Stands, SourcePlace),
     (scope, term): (Scope, Term),
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     let of = world.stands.intern(of);
     let cell = made(
         acting,
@@ -490,7 +468,12 @@ pub(crate) fn told<'w, 'b>(
     )
     .await?;
     let checker = &world.world;
-    decide(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
+    decide(
+        acting,
+        cell,
+        checker.solved(SolutionNode::Scoped(term, scope)),
+    )
+    .await;
     Ok(cell)
 }
 
@@ -500,9 +483,9 @@ pub(crate) fn told<'w, 'b>(
 #[waits]
 pub(crate) fn renamable<'w, 'b>(
     acting: Acting,
-    hole: Cell,
+    hole: Hole,
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     let described = entry(hole, world).await;
     let Stands::Node {
         statement, node, ..
@@ -538,12 +521,12 @@ pub(crate) fn renamable<'w, 'b>(
 pub(crate) fn made_giving<'w, 'b>(
     acting: Acting,
     stands: Stands,
-    (scope, type_, gives): (Scope, Cell, Cell),
+    (scope, type_, gives): (Scope, Hole, Hole),
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     described_made(
         acting,
-        Hole {
+        HoleDescription {
             stands: world.made_for(stands),
             scope,
             type_: Some(type_),
@@ -560,10 +543,10 @@ pub(crate) fn made_giving<'w, 'b>(
 #[waits]
 fn described_made<'w, 'b>(
     acting: Acting,
-    described: Hole,
+    described: HoleDescription,
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
-    let Hole { stands, scope, .. } = described;
+) -> Result<Hole, Refusal> {
+    let HoleDescription { stands, scope, .. } = described;
     let made = hole(acting, world.described.intern(described)).await;
     if let Stands::Node {
         statement, node, ..
@@ -584,8 +567,8 @@ fn described_made<'w, 'b>(
 
 /// What the maker of `hole` said it is.
 #[waits]
-pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Hole {
-    let described: Handle<Hole> = description(hole).await;
+pub(crate) fn entry<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> HoleDescription {
+    let described: Handle<HoleDescription> = description(hole).await;
     *world.described.get(described)
 }
 
@@ -597,9 +580,9 @@ pub(crate) fn entry<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Hole {
 /// only its settled value gives.
 #[waits]
 pub(crate) fn decided_solution<'w, 'b>(
-    (cell, entry): (Cell, Hole),
+    (cell, entry): (Hole, HoleDescription),
     world: &'w Elaborating<'b>,
-) -> Option<Solution> {
+) -> Option<SolutionNode> {
     let hole = cell.hole()?;
     if !entry.stands.decided_by_its_rule() {
         return None;
@@ -639,7 +622,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     } = hole_read(asked, world).await?;
     if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
         let fits = (asked.context(), type_, expected, Comparison::Fits);
-        require(checker.converts(asked, fits), &[], ()).await;
+        require(checker.converts(asked, fits), ()).await;
         // What the source leaves out, asked for at a type, is decided where
         // its type is a goal (`decided.rs`), else takes a hypothesis where it
         // is a proposition (`hypothesis.rs`).
@@ -655,7 +638,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     // The value of a binding: what the binding gives its name follows from
     // its answer, by the language's rule, and the elaborator writes it.
     if let Some(gives) = entry.gives
-        && let Hole {
+        && let HoleDescription {
             stands: Stands::Binding { mark, .. },
             ..
         } = crate::holes::entry(gives, world).await
@@ -672,8 +655,8 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
 /// node's term with, and the value of its type where it has one.
 #[derive(Clone, Copy)]
 struct Read {
-    cell: Cell,
-    entry: Hole,
+    cell: Hole,
+    entry: HoleDescription,
     read: Asked,
     type_: Option<luminus_checker::Value>,
 }
@@ -756,11 +739,11 @@ pub(crate) fn count_hole<'w, 'b>(
 #[waits]
 fn written_question<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, entry, type_): (Cell, Hole, Option<luminus_checker::Value>),
+    (cell, entry, type_): (Hole, HoleDescription, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<TypingQuestion, Refusal> {
     let checker = &world.world;
-    let Some(Solution::Scoped(term, _)) = decided_solution((cell, entry), world).await else {
+    let Some(SolutionNode::Scoped(term, _)) = decided_solution((cell, entry), world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = read.of_term(term, Source::Written);
@@ -784,7 +767,12 @@ fn written_question<'w, 'b>(
 #[waits]
 fn written_typed<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, entry, place, type_): (Cell, Hole, SourcePlace, Option<luminus_checker::Value>),
+    (cell, entry, place, type_): (
+        Hole,
+        HoleDescription,
+        SourcePlace,
+        Option<luminus_checker::Value>,
+    ),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
@@ -797,7 +785,7 @@ fn written_typed<'w, 'b>(
     if let (Some(type_), None) = (type_, expected) {
         let found = checker.type_found(answered);
         let fits = (asked.context(), found, type_, Comparison::Fits);
-        require(checker.converts(asked, fits), &[], ()).await;
+        require(checker.converts(asked, fits), ()).await;
     }
     Ok(answered)
 }
@@ -807,7 +795,7 @@ fn written_typed<'w, 'b>(
 #[waits]
 fn alone_typed<'w, 'b>(
     asked: Asked,
-    (entry, type_): (Hole, Option<luminus_checker::Value>),
+    (entry, type_): (HoleDescription, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
@@ -849,7 +837,7 @@ fn alone_typed<'w, 'b>(
 #[waits]
 fn left_out_held<'w, 'b>(
     asked: Asked,
-    (entry, typed, standing): (Hole, Typed, Standing),
+    (entry, typed, standing): (HoleDescription, Typed, Standing),
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
@@ -890,7 +878,7 @@ fn left_out_held<'w, 'b>(
 fn mention<'w, 'b>(
     asked: Asked,
     world: &'w Elaborating<'b>,
-) -> Option<(Cell, Hole, Option<Term>, Placed)> {
+) -> Option<(Hole, HoleDescription, Option<Term>, Placed)> {
     let checker = &world.world;
     let written = checker.growing();
     let Form::Unknown {
@@ -976,7 +964,7 @@ impl Elaborating<'_> {
 }
 
 /// The node a hole stands for, where it stands for one.
-pub(crate) fn node_of(entry: Hole) -> Option<SourcePlace> {
+pub(crate) fn node_of(entry: HoleDescription) -> Option<SourcePlace> {
     match entry.stands {
         Stands::Node {
             statement, node, ..

@@ -1,5 +1,6 @@
 //! The forms of a core term, as a reader sees them.
 
+use luminus_rules::Datum;
 use luminus_structures::{Id, Name};
 
 use crate::store::{Node, StatementKind};
@@ -94,7 +95,7 @@ impl Site {
 }
 
 /// A member of a block, by its position among the members.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum)]
 pub struct Member(pub(crate) u32);
 
 impl Member {
@@ -222,7 +223,7 @@ impl Polarities {
 }
 
 /// The kind of a function and of its type: where its body runs.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub enum Kind {
     Runs,
     Erased,

@@ -60,8 +60,8 @@ pub(crate) mod proofs;
 pub(crate) mod stated;
 
 use luminus_rules::{
-    Array, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, ValueId, ask,
-    indices, region, waits,
+    Array, Datum, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, ask, indices,
+    region, waits,
 };
 use luminus_structures::Identity as _;
 use luminus_structures::{Boxed, Handle, Interned};
@@ -271,7 +271,7 @@ impl Property {
 
 /// A property asked of a type, where it is read.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
-pub(crate) struct PropertyAsked {
+pub struct PropertyAsked {
     pub(crate) property: Property,
     pub(crate) type_: Value,
     pub(crate) context: Context,
@@ -354,7 +354,7 @@ impl Fit {
 
 /// That a type fits, where a term asks it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Fitting {
+pub struct Fitting {
     at: Handle<Asked>,
     type_: OfType,
     fit: Fit,
@@ -387,7 +387,7 @@ impl Tables {
 
 /// A property of a type; or, where it says so, of a `type` at its
 /// arguments asked at its key, which answers a cycle by its assumption.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct OfType(Handle<PropertyAsked>, bool, u8);
 
 impl OfType {
@@ -401,40 +401,12 @@ impl OfType {
 }
 
 /// That a class fits where a term asks it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Fits(Handle<Fitting>);
 
 /// The answer of a property, as the property writes it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Answered(pub(crate) u64);
-
-impl luminus_rules::Value for Answered {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Answered {
-        Answered(u64::of(id))
-    }
-}
-
-impl luminus_rules::Value for OfType {
-    fn id(self) -> ValueId {
-        (self.0, u32::from(self.1) | u32::from(self.2) << 1).id()
-    }
-    fn of(id: ValueId) -> OfType {
-        let (asked, more) = <(Handle<_>, u32)>::of(id);
-        OfType(asked, more & 1 == 1, (more >> 1) as u8)
-    }
-}
-
-impl luminus_rules::Value for Fits {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Fits {
-        Fits(Handle::of(id))
-    }
-}
 
 impl Question for OfType {
     type Answer = Answered;
@@ -459,9 +431,6 @@ impl Question for Fits {
     type Answer = ();
     type Owner = Properties;
     const REQUIRED: bool = true;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl World<'_> {

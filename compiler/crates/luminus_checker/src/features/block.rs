@@ -23,8 +23,8 @@
 //! from it, or the fault that refuses it, is the block's answer.
 
 use luminus_rules::{
-    Acting, Array, Feature, Half, Order, Question, Refusal, Value, ValueId, ask, indices, owned,
-    region, waits, whole_value,
+    Acting, Array, Datum, Feature, Half, Order, Question, Refusal, ask, indices, owned, region,
+    waits, whole_value,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member};
@@ -48,23 +48,10 @@ impl Feature for Blocks {}
 /// The block in work, with the order its try takes its steps in, and
 /// whether its try finds the ranks of its levels, for a block written by
 /// hand, or checks those it states (`World::proposing`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct AdmitBlock {
     pub(crate) order: Order,
     pub(crate) proposes: bool,
-}
-
-impl Value for AdmitBlock {
-    fn id(self) -> ValueId {
-        (self.order == Order::Source, self.proposes).id()
-    }
-    fn of(id: ValueId) -> AdmitBlock {
-        let (in_order, proposes) = <(bool, bool)>::of(id);
-        AdmitBlock {
-            order: if in_order { Order::Source } else { Order::Any },
-            proposes,
-        }
-    }
 }
 
 impl Question for AdmitBlock {
@@ -73,9 +60,6 @@ impl Question for AdmitBlock {
     const BLOCK: bool = true;
     fn order(self) -> Order {
         self.order
-    }
-    fn join(self, first: Settled, second: Settled) -> Option<Settled> {
-        (first == second).then_some(first)
     }
 }
 
@@ -105,19 +89,16 @@ impl Question for ElaborateBlock {
     fn order(self) -> Order {
         self.0
     }
-    fn join(self, first: Elaborated, second: Elaborated) -> Option<Elaborated> {
-        (first == second).then_some(first)
-    }
 }
 
 /// What the elaborator's block says of each member, in the order of the
 /// text: that it stands, or its refusal; and the table of its levels.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Elaborated(Handle<ElaboratedBlock>);
 
 /// What `Elaborated` holds, interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct ElaboratedBlock {
+pub struct ElaboratedBlock {
     said: Said,
     levels: Option<Handle<Table>>,
     actions: Handle<Box<[luminus_terms::Acts]>>,
@@ -126,15 +107,6 @@ pub(crate) struct ElaboratedBlock {
 /// Each member's refusal, where it has one, in the order of the text.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Said(Handle<Box<[Option<Refusal>]>>);
-
-impl Value for Elaborated {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Elaborated {
-        Elaborated(Handle::of(id))
-    }
-}
 
 impl World<'_> {
     /// Each member's refusal, where it has one, kept for the answer of
@@ -181,34 +153,25 @@ impl World<'_> {
 }
 
 /// The table of the levels of a block that stands (`table.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Settled(pub(crate) Handle<Table>);
-
-impl Value for Settled {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Settled {
-        Settled(Handle::of(id))
-    }
-}
 
 /// Whether a member's declared type is a type, the member with its
 /// declaration and the source its terms are in: a question names what it
 /// checks, so the elaborator, whose terms are new at each run of a member,
 /// asks it of each.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Declare(Handle<Declaring>);
 
 /// Whether a member's body has its declared type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Define(Handle<Declaring>);
 
 /// A member, its declaration, the source its terms are in, and the clock
 /// its declared type is read at: the member's own, or the block's whole
 /// at its end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Declaring {
+pub struct Declaring {
     pub(crate) member: Member,
     pub(crate) declaration: Declaration,
     pub(crate) source: Source,
@@ -232,24 +195,6 @@ impl Ends {
     /// The block's end, in the rule of a question it asked.
     pub(crate) fn of<Q: AtTheEnd>(_: Q) -> Ends {
         Ends(())
-    }
-}
-
-impl Value for Declare {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Declare {
-        Declare(Handle::of(id))
-    }
-}
-
-impl Value for Define {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Define {
-        Define(Handle::of(id))
     }
 }
 
@@ -352,17 +297,11 @@ impl World<'_> {
 impl Question for Declare {
     type Answer = ();
     type Owner = Blocks;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl Question for Define {
     type Answer = ();
     type Owner = Blocks;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 /// The block in its try, the space where its own facts are told.
@@ -408,28 +347,15 @@ pub(crate) fn admit_block<'w, 'b>(
 /// reaches stands, and that each member that states a name the rules know
 /// has its shape. Each block's rule asks it, then reads its levels whole
 /// (`settle`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct BlockEnds {
     stood: Handle<Box<[Member]>>,
     again: Handle<Box<[Member]>>,
 }
 
-impl Value for BlockEnds {
-    fn id(self) -> ValueId {
-        (self.stood, self.again).id()
-    }
-    fn of(id: ValueId) -> BlockEnds {
-        let (stood, again) = <(Handle<Box<[Member]>>, Handle<Box<[Member]>>)>::of(id);
-        BlockEnds { stood, again }
-    }
-}
-
 impl Question for BlockEnds {
     type Answer = ();
     type Owner = Blocks;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl World<'_> {
@@ -637,7 +563,7 @@ fn declared<'w, 'b>(
         source: Source::Work,
         member,
     };
-    let body = crate::member_facts::MemberFact::Body;
+    let body = crate::member_facts::DeclarationPart::Body;
     crate::member_facts::whole_declaration_of(Clock::whole(ends), global, body, world)
         .await?
         .map_err(|wrong| world.member_fault(member, wrong))?
@@ -673,7 +599,7 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
                 source: Source::Work,
                 member: former,
             };
-            let signature = crate::member_facts::MemberFact::Signature;
+            let signature = crate::member_facts::DeclarationPart::Signature;
             let declared =
                 crate::member_facts::whole_declaration_of(clock, former, signature, world)
                     .await?

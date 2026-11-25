@@ -45,7 +45,6 @@ pub(crate) fn check_by_type<'w, 'b>(
             asked,
             (asked.context, found_type, expected, Comparison::Fits),
         ),
-        &[],
         (),
     )
     .await;
@@ -57,12 +56,7 @@ pub(crate) fn check_by_type<'w, 'b>(
     {
         let read = (asked.context, asked.term);
         let type_ = evaluated(asked, read, world).await?;
-        require(
-            world.fits(asked, type_, asked.context, Fit::Sort(sort)),
-            &[],
-            (),
-        )
-        .await;
+        require(world.fits(asked, type_, asked.context, Fit::Sort(sort)), ()).await;
     }
     let parts = place(asked, (parts, found, Stands::Value), world).await?;
     answer(asked, (parts, expected), world).await
@@ -99,11 +93,11 @@ pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    use crate::holes::Solution;
+    use crate::holes::SolutionNode;
     let apart = || world.block_fault(None, Wrong::Malformed);
     match (world.solution(first), world.solution(second)) {
-        (Solution::Kind(one), Solution::Kind(other)) if one == other => Ok(()),
-        (Solution::Scoped(one, scope), Solution::Scoped(other, other_scope))
+        (SolutionNode::Kind(one), SolutionNode::Kind(other)) if one == other => Ok(()),
+        (SolutionNode::Scoped(one, scope), SolutionNode::Scoped(other, other_scope))
             if scope == other_scope =>
         {
             let at = world.asked_at(scope, one);
@@ -111,7 +105,6 @@ pub fn same_solutions<'w, 'b>(
             let other = value_at(at, other, world).await?;
             require(
                 world.converts(at, (at.context, one, other, Comparison::Same)),
-                &[],
                 (),
             )
             .await;

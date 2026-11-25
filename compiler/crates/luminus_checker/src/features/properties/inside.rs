@@ -9,7 +9,7 @@
 //!
 //! Time: the type of the term, its value, and its class.
 
-use luminus_rules::{Question, Refusal, ValueId, ask, region, require, waits};
+use luminus_rules::{Datum, Question, Refusal, ask, region, require, waits};
 use luminus_structures::Handle;
 use luminus_terms::Class;
 
@@ -20,24 +20,12 @@ use crate::world::{Asked, Wrong};
 
 /// That the mark `Class`, written before the type `Asked` asks of, changes
 /// nothing.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct MarkInside(pub(crate) Handle<(Handle<Asked>, Class)>);
-
-impl luminus_rules::Value for MarkInside {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> MarkInside {
-        MarkInside(Handle::of(id))
-    }
-}
 
 impl Question for MarkInside {
     type Answer = ();
     type Owner = Properties;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl World<'_> {
@@ -66,11 +54,6 @@ pub(crate) fn mark_inside<'w, 'b>(
     })?;
     let type_ = here.evaluate(at.context, at.term).await;
     let type_ = type_.map_err(|wrong| here.refuse(wrong))?;
-    require(
-        world.fits(at, type_, at.context, Fit::Unchanged(mark)),
-        &[],
-        (),
-    )
-    .await;
+    require(world.fits(at, type_, at.context, Fit::Unchanged(mark)), ()).await;
     Ok(())
 }

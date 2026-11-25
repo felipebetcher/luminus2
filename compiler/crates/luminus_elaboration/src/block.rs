@@ -47,12 +47,12 @@
 //! of a member that fails; a term read through once for each fact.
 
 use luminus_checker::{
-    ActionTold, BlockEnds, ElaborateBlock, Elaborated, FoundKind, KindAt, MemberFact, MemberPart,
-    Solution, Solved, Source, Wrong, levels_settled, value_at,
+    ActionTold, BlockEnds, DeclarationPart, ElaborateBlock, Elaborated, FoundKind, KindAt,
+    MemberFact, MemberPart, SolutionNode, Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Cell, Fact, Join, Order, Refusal, Value, ValueId, ask, attempt,
-    attempt_in, final_value, indices, lead, owned, post, require, settled_value, waits,
+    Acting, Action, Array, Datum, Fact, Hole, Order, Refusal, Single, ask, attempt, attempt_in,
+    final_value, indices, lead, owned, post, require, settled_value, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
@@ -89,7 +89,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
     let mut stood = Array::new();
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        let verdict: Handle<Option<Refusal>> = final_value(owned(question, Verdict(member))).await;
+        let Single(verdict) = final_value(owned(question, Verdict(member))).await;
         let refused = *world.verdicts.get(verdict);
         if refused.is_none() {
             stood = stood.with(member, checker);
@@ -117,7 +117,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
             checker.block_ends(stood.read(checker), &asked_again)
         };
         post(EndBlock(world.ends.intern((question, ends, round)))).await;
-        let ended: Handle<Option<Refusal>> = final_value(owned(question, Ended(round))).await;
+        let Single(ended) = final_value(owned(question, Ended(round))).await;
         let Some(refusal) = *world.verdicts.get(ended) else {
             break;
         };
@@ -239,9 +239,15 @@ fn kinds_found<'w, 'b>(
     let members = stood;
     for index in indices(0..members.len()) {
         let member = members.read(checker)[index];
-        let told: luminus_checker::Told =
-            final_value(owned(question, MemberFact::Body(member))).await;
-        let Some(declaration) = checker.told_declaration(told.id()) else {
+        let Single(told) = final_value(owned(
+            question,
+            MemberFact {
+                member,
+                part: DeclarationPart::Body,
+            },
+        ))
+        .await;
+        let Some(declaration) = checker.told_declaration(told) else {
             continue;
         };
         let body = match declaration {
@@ -261,7 +267,7 @@ fn kinds_found<'w, 'b>(
                 (ask(KindAt(site)).await, checker.kind_sites.get(&site))
             {
                 luminus_rules::tells::<KindFound>()
-                    .tell(question, KindFound::at(place), found)
+                    .tell(question, KindFound::at(place), Single(found))
                     .await;
             }
         }
@@ -270,7 +276,7 @@ fn kinds_found<'w, 'b>(
 
 /// The kind found at a site of the block (`KindAt`), by the place of the
 /// function type it is the kind of, told once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct KindFound {
     pub statement: u32,
     pub node: u32,
@@ -285,31 +291,9 @@ impl KindFound {
     }
 }
 
-impl Value for KindFound {
-    fn id(self) -> ValueId {
-        (self.statement, self.node).id()
-    }
-    fn of(id: ValueId) -> KindFound {
-        let (statement, node) = <(u32, u32)>::of(id);
-        KindFound { statement, node }
-    }
-}
-
+/// Told once.
 impl Fact for KindFound {
-    type Holds = FoundKind;
-}
-
-impl<'b> Join<Elaborating<'b>> for KindFound {
-    /// Told once.
-    fn join(self, old: FoundKind, new: FoundKind, _: &Elaborating<'b>) -> Option<FoundKind> {
-        (old == new).then_some(old)
-    }
-    fn is_final(self, _: FoundKind, _: &Elaborating<'b>) -> bool {
-        true
-    }
-    fn holds_a_hole(self, _: FoundKind, _: &Elaborating<'b>) -> bool {
-        false
-    }
+    type Holds = Single<FoundKind>;
 }
 
 /// `said`, with `refusal` for each member of `stood` that `refused` holds.
@@ -341,17 +325,8 @@ fn refused_where(
 /// are asked in an attempt of their own, run again in the order of the
 /// source where it fails, and a conflict there is a refusal, as a member's
 /// is (`faults.rs`). It tells `Ended` of its round.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct EndBlock(pub(crate) Handle<(ElaborateBlock, BlockEnds, u32)>);
-
-impl Value for EndBlock {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> EndBlock {
-        EndBlock(Handle::of(id))
-    }
-}
 
 impl Action for EndBlock {}
 
@@ -369,7 +344,7 @@ pub(crate) fn end_block<'w, 'b>(
             .err(),
     };
     luminus_rules::tells::<Ended>()
-        .tell(block, Ended(round), world.verdicts.intern(refused))
+        .tell(block, Ended(round), Single(world.verdicts.intern(refused)))
         .await;
     Ok(())
 }
@@ -381,97 +356,32 @@ fn ends_stand<'w, 'b>(ends: BlockEnds, _: &'w Elaborating<'b>) -> Result<(), Ref
 }
 
 /// What the ends of a round said: none where they stand, or the refusal.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Ended(pub u32);
 
-impl Value for Ended {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Ended {
-        Ended(u32::of(id))
-    }
-}
-
+/// Told once.
 impl Fact for Ended {
-    type Holds = Handle<Option<Refusal>>;
-}
-
-impl<'b> Join<Elaborating<'b>> for Ended {
-    /// Told once.
-    fn join(
-        self,
-        old: Handle<Option<Refusal>>,
-        new: Handle<Option<Refusal>>,
-        _: &Elaborating<'b>,
-    ) -> Option<Handle<Option<Refusal>>> {
-        (old == new).then_some(old)
-    }
-    fn is_final(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
-        true
-    }
-    fn holds_a_hole(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
-        false
-    }
+    type Holds = Single<Handle<Option<Refusal>>>;
 }
 
 /// Whether a member stands, or its refusal: told by its task once its
 /// body's attempt has ended, and read by the try.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Verdict(pub Member);
 
-impl Value for Verdict {
-    fn id(self) -> ValueId {
-        (self.0.index() as u32).id()
-    }
-    fn of(id: ValueId) -> Verdict {
-        Verdict(Member::of_index(u32::of(id) as usize))
-    }
-}
-
+/// Told once.
 impl Fact for Verdict {
-    type Holds = Handle<Option<Refusal>>;
-}
-
-impl<'b> Join<Elaborating<'b>> for Verdict {
-    /// Told once.
-    fn join(
-        self,
-        old: Handle<Option<Refusal>>,
-        new: Handle<Option<Refusal>>,
-        _: &Elaborating<'b>,
-    ) -> Option<Handle<Option<Refusal>>> {
-        (old == new).then_some(old)
-    }
-    fn is_final(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
-        true
-    }
-    fn holds_a_hole(self, _: Handle<Option<Refusal>>, _: &Elaborating<'b>) -> bool {
-        false
-    }
+    type Holds = Single<Handle<Option<Refusal>>>;
 }
 
 /// The work of a member in the try of its block: its signature, then its
 /// body where its signature stood, each fact told once its attempt has
 /// ended, then its verdict. An action, posted by the block's question:
 /// it opens attempts and makes holes.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct ElaborateMember {
     pub block: ElaborateBlock,
     pub member: Member,
-}
-
-impl Value for ElaborateMember {
-    fn id(self) -> ValueId {
-        (self.block, self.member.index() as u32).id()
-    }
-    fn of(id: ValueId) -> ElaborateMember {
-        let (block, member) = <(ElaborateBlock, u32)>::of(id);
-        ElaborateMember {
-            block,
-            member: Member::of_index(member as usize),
-        }
-    }
 }
 
 impl Action for ElaborateMember {}
@@ -493,7 +403,13 @@ pub(crate) fn elaborate_member<'w, 'b>(
         Err(_) => None,
     };
     checker
-        .tell_member(MemberFact::Signature(member), told)
+        .tell_member(
+            MemberFact {
+                member,
+                part: DeclarationPart::Signature,
+            },
+            told,
+        )
         .await;
     let (told, refused) = match (signature, laid.kind) {
         // Its body was read with its type, which it gave.
@@ -544,9 +460,21 @@ pub(crate) fn elaborate_member<'w, 'b>(
         (Err(refused), _) => (None, Some(refused)),
     };
     let told = told.map(|declaration| (declaration, Source::Written));
-    checker.tell_member(MemberFact::Body(member), told).await;
+    checker
+        .tell_member(
+            MemberFact {
+                member,
+                part: DeclarationPart::Body,
+            },
+            told,
+        )
+        .await;
     luminus_rules::tells::<Verdict>()
-        .tell(block, Verdict(member), world.verdicts.intern(refused))
+        .tell(
+            block,
+            Verdict(member),
+            Single(world.verdicts.intern(refused)),
+        )
         .await;
     Ok(())
 }
@@ -570,7 +498,7 @@ fn settled_through<'w, 'b>(
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
     let written = checker.growing();
-    let mut told: Dictionary<Cell, Solved> = Dictionary::new();
+    let mut told: Dictionary<Hole, Solved> = Dictionary::new();
     let mut pending = Array::of(written.unknowns(term), checker);
     let mut next = 0;
     while next < pending.len() {
@@ -604,14 +532,14 @@ fn settled_through<'w, 'b>(
                 },
             };
             match checker.solution(solved) {
-                Solution::Hole(next) if decided && next.hole().is_some() => {
+                SolutionNode::Hole(next) if decided && next.hole().is_some() => {
                     at = next.hole().expect("a hole");
                 }
                 _ => break solved,
             }
         };
         told = told.insert(cell, solved, checker);
-        if let Solution::Scoped(inner, _) = checker.solution(solved) {
+        if let SolutionNode::Scoped(inner, _) = checker.solution(solved) {
             pending = pending.extended(written.unknowns(inner), checker);
         }
     }
@@ -624,11 +552,11 @@ fn settled_through<'w, 'b>(
             depth,
             term,
             &mut |cell| match solution(cell) {
-                Some(Solution::Scoped(term, _)) => Some(term),
+                Some(SolutionNode::Scoped(term, _)) => Some(term),
                 _ => None,
             },
             &mut |cell| match solution(cell) {
-                Some(Solution::Kind(kind)) => Some(luminus_terms::Kinded::Is(kind)),
+                Some(SolutionNode::Kind(kind)) => Some(luminus_terms::Kinded::Is(kind)),
                 _ if !cell.is_hole() => Some(luminus_terms::Kinded::Waits(cell)),
                 _ => None,
             },
@@ -659,7 +587,7 @@ pub(crate) enum MemberRead {
     /// A type written: the hole of its node, its term, and what the
     /// statement declares besides.
     Signature {
-        hole: Cell,
+        hole: Hole,
         type_: Term,
         declaring: Declaring,
     },
@@ -698,7 +626,7 @@ enum Run {
     /// its type found from it.
     Signature,
     /// Its body, of the type hole `type_`, against its signature as told.
-    Body { type_: Cell, signature: Term },
+    Body { type_: Hole, signature: Term },
     /// Its definition, of the body its signature's attempt read,
     /// `written`, against its signature as told.
     Defined { signature: Term, written: Term },
@@ -1109,7 +1037,6 @@ fn run_of<'w, 'b>(
             let held = value_at(asked, mention(type_), checker).await?;
             require(
                 checker.same_at(asked, (held, checker.type_found(found))),
-                &[],
                 (),
             )
             .await;
@@ -1167,7 +1094,7 @@ fn same_as<'w, 'b>(
     (held, declared): (luminus_checker::Value, luminus_checker::Value),
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    require(world.world.same_at(asked, (held, declared)), &[], ()).await;
+    require(world.world.same_at(asked, (held, declared)), ()).await;
     Ok(())
 }
 
@@ -1175,9 +1102,9 @@ fn same_as<'w, 'b>(
 #[waits]
 fn type_of<'w, 'b>(
     member: Member,
-    hole: Cell,
+    hole: Hole,
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     crate::holes::entry(hole, world)
         .await
         .type_

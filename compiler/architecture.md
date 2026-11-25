@@ -9,10 +9,10 @@ crate depends on one below it.
 | `luminus_rule` | `#[waits]`: a function with `.await` as a call that waits in place on the frame stack of its run; a listed one is a rule, which the engine runs as a run of its own | nothing |
 | `luminus_rules` | what a rule is written against: data, questions, actions and choices, facts and their lattices, the holes' values, the verbs, the listing of a language, the runs computations wait in; and the engine's crossing (`engine`) | rule, structures |
 | `luminus_machine` | the engine that runs any listing of rules (`scratchpad/proof/Engine.v`) | rules, structures |
-| `luminus_terms` | core terms, their constructors, the frozen block, the store of terms that grows | structures |
+| `luminus_terms` | core terms, their constructors, the frozen block, the store of terms that grows | rules, structures |
 | `luminus_kernel` | the rules of the language, once, and the check of a finished block | terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
-| `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
+| `luminus_syntax` | tokens and the tree of the source | diagnostics, rules, structures |
 | `luminus_decide` | the search that decides a hole | terms, kernel, structures |
 | `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
 | `luminus_cache` | what a run keeps for the next | nothing |

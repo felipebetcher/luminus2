@@ -33,9 +33,7 @@
 //! shapes it reaches), once for each member stated, beside evaluation.
 //! Space: the companions of a row.
 
-use luminus_rules::{
-    Feature, InRun, Question, Refusal, Value as RuleValue, ValueId, region, waits,
-};
+use luminus_rules::{Datum, Feature, InRun, Question, Refusal, region, waits};
 use luminus_structures::Interned;
 use luminus_terms::{
     Class, Declaration, Instruction, Judgment, Kind, Known, Member, MemoryFormer, NumberOf,
@@ -56,7 +54,7 @@ impl Feature for KnownNames {}
 
 /// That a member of the block in work has the shape of the name it is
 /// stated to be.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct StatedKnown(Member);
 
 impl StatedKnown {
@@ -68,21 +66,9 @@ impl StatedKnown {
 
 impl crate::features::block::AtTheEnd for StatedKnown {}
 
-impl RuleValue for StatedKnown {
-    fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
-    }
-    fn of(id: ValueId) -> StatedKnown {
-        StatedKnown(Member::of_index(u64::of(id) as usize))
-    }
-}
-
 impl Question for StatedKnown {
     type Answer = ();
     type Owner = KnownNames;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 #[waits]

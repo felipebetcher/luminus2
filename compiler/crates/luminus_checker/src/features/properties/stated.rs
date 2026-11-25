@@ -18,9 +18,7 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
-use luminus_rules::{
-    Array, InRun, Question, Refusal, ValueId, ask, indices, region, require, waits,
-};
+use luminus_rules::{Array, Datum, InRun, Question, Refusal, ask, indices, region, require, waits};
 use luminus_structures::Handle;
 use luminus_structures::Identity as _;
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Table};
@@ -36,24 +34,12 @@ use crate::world::{Asked, Context, Wrong};
 
 /// What the class of a member's declared type must bear out: the
 /// declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Stated(pub(crate) Handle<Declaring>);
-
-impl luminus_rules::Value for Stated {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Stated {
-        Stated(Handle::of(id))
-    }
-}
 
 impl Question for Stated {
     type Answer = ();
     type Owner = Properties;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 #[waits]
@@ -109,12 +95,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
         _ => return Ok(()),
     };
     if let Some(mark) = mark {
-        require(
-            world.fits(at, type_, Context::EMPTY, Fit::Mark(mark)),
-            &[],
-            (),
-        )
-        .await;
+        require(world.fits(at, type_, Context::EMPTY, Fit::Mark(mark)), ()).await;
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.

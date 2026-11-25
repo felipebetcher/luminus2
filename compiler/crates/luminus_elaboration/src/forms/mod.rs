@@ -17,14 +17,15 @@
 
 use std::any::TypeId;
 
-use luminus_checker::{Scope, Solution, Value, Wrong, value_at};
-use luminus_rules::{Acting, Cell, Feature, Refusal, Rules, decide, waits};
+use luminus_checker::{Scope, SolutionNode, Value, Wrong, value_at};
+use luminus_rules::{Acting, Datum, Feature, Hole, Refusal, Rules, decide, waits};
 use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::holes::{
-    Elaborate, Hole, KindOf, Left, Local, Locals, Reading, Stands, TypeOfHole, entry, made,
+    Elaborate, HoleDescription, KindOf, Left, Local, Locals, Reading, Stands, TypeOfHole, entry,
+    made,
 };
 use crate::marks::marking;
 use crate::paths::{Misnamed, Spot};
@@ -41,7 +42,7 @@ pub(crate) mod tuples;
 pub(crate) mod types;
 
 /// The form of a node: its kind, and how it is read.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct NodeForm {
     pub kind: NodeKind,
     pub read: Read,
@@ -49,7 +50,7 @@ pub struct NodeForm {
 
 /// How a form reads its node, which chooses its function: a reading
 /// (`Reading`) with what it carries left out.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub enum Read {
     Value,
     Signature,
@@ -60,15 +61,6 @@ pub enum Read {
 }
 
 impl Read {
-    const ALL: [Read; 6] = [
-        Read::Value,
-        Read::Signature,
-        Read::Rest,
-        Read::Patterned,
-        Read::End,
-        Read::NoValue,
-    ];
-
     /// How a form reads a node read as `reading`: a value whose type is
     /// found from it is a value to its form.
     fn of(reading: Reading) -> Read {
@@ -86,17 +78,6 @@ impl Read {
 }
 
 impl NodeForm {
-    pub(crate) fn word(self) -> u32 {
-        u32::from(self.kind as u8) * Read::ALL.len() as u32 + self.read as u32
-    }
-
-    pub(crate) fn of_word(word: u32) -> NodeForm {
-        NodeForm {
-            kind: NodeKind::ALL[(word / Read::ALL.len() as u32) as usize],
-            read: Read::ALL[(word % Read::ALL.len() as u32) as usize],
-        }
-    }
-
     /// The name a definition counted apart is reported by.
     pub fn name(self) -> &'static str {
         match self.read {
@@ -179,10 +160,10 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<Forms, _>(|forms| {
             forms
                 .perform(unwritten)
-                .perform(entries::defaulted)
-                .perform(crate::table::from_table)
-                .perform(crate::decided::decided)
-                .perform(crate::hypothesis::from_hypothesis)
+                .choose(entries::default_required)
+                .choose(crate::table::from_table)
+                .choose(crate::decided::decided)
+                .choose(crate::hypothesis::from_hypothesis)
         })
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)
@@ -212,14 +193,14 @@ pub(crate) fn unwritten<'w, 'b>(
 /// scope and its type hole.
 #[derive(Clone, Copy)]
 pub(crate) struct At<'b> {
-    pub hole: Cell,
+    pub hole: Hole,
     pub statement: Statement<'b>,
     pub index: u32,
     pub node: Node,
     pub reading: Reading,
     pub locals: Locals,
     pub scope: Scope,
-    pub type_: Option<Cell>,
+    pub type_: Option<Hole>,
 }
 
 impl At<'_> {
@@ -267,7 +248,7 @@ impl At<'_> {
 
     /// The mention of `hole`, a hole of this node's scope, where the node
     /// stands.
-    pub(crate) fn mention(self, world: &Elaborating<'_>, hole: Cell) -> Result<Term, Refusal> {
+    pub(crate) fn mention(self, world: &Elaborating<'_>, hole: Hole) -> Result<Term, Refusal> {
         let depth = world.locals(self.locals).len() as u32;
         let renaming: Vec<u32> = (0..depth).rev().collect();
         world
@@ -366,7 +347,7 @@ pub(crate) fn written<'w, 'b>(
     decide(
         acting,
         at.hole,
-        checker.solved(Solution::Scoped(term, at.scope)),
+        checker.solved(SolutionNode::Scoped(term, at.scope)),
     )
     .await;
     Ok(())
@@ -426,7 +407,7 @@ pub(crate) fn part<'w, 'b>(
     (node, reading): (Node, Reading),
     (scope, locals, typed): (Scope, Locals, TypeOfHole),
     world: &'w Elaborating<'b>,
-) -> Result<(Cell, Term), Refusal> {
+) -> Result<(Hole, Term), Refusal> {
     let stands = Stands::Node {
         statement: at.index,
         node,
@@ -459,8 +440,8 @@ pub(crate) fn binders<'w, 'b>(
 /// it is a value `= e`, each over the scope of the binders before it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BinderHoles {
-    pub type_: Cell,
-    pub default: Option<Cell>,
+    pub type_: Hole,
+    pub default: Option<Hole>,
 }
 
 /// `binders`, with the holes each binder is written of, so that a binder
@@ -573,7 +554,7 @@ fn given_back<'w, 'b>(
     (node, name): (Node, Token),
     scope: Scope,
     world: &'w Elaborating<'b>,
-) -> Result<(Option<luminus_terms::Class>, (Cell, Term)), Refusal> {
+) -> Result<(Option<luminus_terms::Class>, (Hole, Term)), Refusal> {
     let text = at.statement.token_text(name);
     let locals = world.locals(at.locals);
     let innermost = (0..locals.len()).rev().find(|&level| {
@@ -623,8 +604,8 @@ pub(crate) fn kind_hole<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     of: KindOf,
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
-    let kind = Hole {
+) -> Result<Hole, Refusal> {
+    let kind = HoleDescription {
         stands: Stands::Kind {
             statement: at.index,
             node: at.node,

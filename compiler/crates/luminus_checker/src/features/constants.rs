@@ -59,7 +59,7 @@
 //! runs, one class question for each variable of the program it uses, and
 //! the steps of its normal form, one for each node.
 
-use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, region, waits};
+use luminus_rules::{Array, Datum, Feature, Question, Refusal, ask, indices, region, waits};
 use luminus_structures::Handle;
 
 use crate::World;
@@ -71,24 +71,12 @@ pub struct Constants;
 impl Feature for Constants {}
 
 /// That the checker computes the part a question asks of.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Computed(Handle<Asked>);
-
-impl luminus_rules::Value for Computed {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Computed {
-        Computed(Handle::of(id))
-    }
-}
 
 impl Question for Computed {
     type Answer = ();
     type Owner = Constants;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl World<'_> {

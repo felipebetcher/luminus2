@@ -17,3 +17,6 @@ luminus_machine = { workspace = true }
 luminus_checker = { workspace = true }
 luminus_decide = { workspace = true }
 luminus_elaborator = { workspace = true }
+
+[dev-dependencies]
+luminus_rules = { workspace = true, features = ["raw"] }

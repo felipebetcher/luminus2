@@ -6,7 +6,7 @@
 //!
 //! Time: O(1) expected for each handle made or read.
 
-use luminus_rules::{Refusal, Value as _, ValueId};
+use luminus_rules::{Datum, Refusal};
 use luminus_structures::Identity as _;
 use luminus_structures::{
     Filled, Handle, Identified, Interned, InternedSets, Kept, Set, Shareable,
@@ -73,7 +73,7 @@ pub struct World<'b> {
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
     pub(crate) unifies: Interned<crate::features::conversion::Unifying>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
-    pub(crate) solutions: Interned<crate::holes::Solution>,
+    pub(crate) solutions: Interned<crate::holes::SolutionNode>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
     pub(crate) typed: Interned<TypedNode>,
     /// What each answer of typing placed and told (`features/answers.rs`,
@@ -141,7 +141,7 @@ pub struct World<'b> {
     /// it is the kind of, at its scope, and where the type is written:
     /// filled where the elaborator writes the type, before the site is in
     /// any term.
-    pub kind_sites: Filled<luminus_rules::Cell, KindSite>,
+    pub kind_sites: Filled<luminus_rules::Hole, KindSite>,
     /// Who says what the block in work reads in a role where its block
     /// states none: the elaborator, from its names (`Statings`); none for
     /// a block whose terms are all written, which states all it reads.
@@ -165,7 +165,7 @@ pub trait Statings: Shareable + luminus_rules::HoldsNoRegion {
         &self,
         stating: luminus_terms::Stating,
         named: Option<(&std::sync::Arc<Block>, Member)>,
-        written: &luminus_terms::GrowingTerms<luminus_rules::Cell>,
+        written: &luminus_terms::GrowingTerms<luminus_rules::Hole>,
     ) -> Option<Term>;
 }
 
@@ -399,7 +399,7 @@ impl<'b> World<'b> {
 
     /// The store of terms that grows, where the terms that may mention a
     /// hole are written (`Source::Written`).
-    pub fn growing(&self) -> &luminus_terms::GrowingTerms<luminus_rules::Cell> {
+    pub fn growing(&self) -> &luminus_terms::GrowingTerms<luminus_rules::Hole> {
         &self.store.written
     }
 
@@ -596,7 +596,7 @@ impl<'b> World<'b> {
 
     /// The refusal that carries `fault`.
     pub(crate) fn refusal(&self, fault: Fault) -> Refusal {
-        Refusal::Data(self.faults.intern(fault).id())
+        luminus_rules::refusal(self.faults.intern(fault))
     }
 
     /// The fault `wrong` at the term `at` asks of.
@@ -688,10 +688,9 @@ impl<'b> World<'b> {
 
     /// The fault a refusal carries.
     pub fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
-        match refusal {
-            Refusal::Data(id) => Option::of(id).map(|id| *self.faults.get(id)),
-            Refusal::Reason(_) => None,
-        }
+        refusal
+            .data::<Handle<Fault>>()
+            .map(|fault| *self.faults.get(fault))
     }
 
     pub(crate) fn tag(&self, source: crate::values::Source, term: Term) -> luminus_terms::Tag {
@@ -1078,7 +1077,7 @@ pub(crate) enum WholeIs {
 }
 
 /// What a term was found to be.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Typed(pub(crate) Handle<TypedNode>);
 
 /// The type, the share of each analysis of a typing, and what the count
@@ -1095,15 +1094,6 @@ pub struct TypedNode {
     pub(crate) ends: Ends,
     /// What it runs that rule 6 reads (`features/actions.rs`).
     pub(crate) acting: Acting,
-}
-
-impl luminus_rules::Value for Typed {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Typed {
-        Typed(Handle::of(id))
-    }
 }
 
 /// What is wrong with the entries of a call or a constructor, read
@@ -1504,7 +1494,7 @@ impl World<'_> {
         let world = self;
         let region = luminus_rules::region().await;
         let mut levels: luminus_rules::Array<u32> = luminus_rules::Array::new();
-        let mut holes: luminus_rules::Array<(luminus_rules::Cell, Environment)> =
+        let mut holes: luminus_rules::Array<(luminus_rules::Hole, Environment)> =
             luminus_rules::Array::new();
         let mut round: luminus_rules::Array<Value> = luminus_rules::Array::of([value], world);
         let mut next = 0;
@@ -1520,12 +1510,12 @@ impl World<'_> {
                 break;
             };
             next += 1;
-            let lead = crate::holes::Lead::of(
+            let lead: crate::holes::Lead = crate::waiting::read_as(
                 world
                     .reply(region, crate::waiting::Wanted::Hole(cell))
                     .await?,
             );
-            let crate::holes::Solution::Scoped(term, _) = lead.solution(world) else {
+            let crate::holes::SolutionNode::Scoped(term, _) = lead.solution(world) else {
                 return Err(Wrong::Malformed);
             };
             // What the solution mentions of the scope, and each hole it
@@ -1574,7 +1564,7 @@ impl World<'_> {
     fn named_as_written(
         &self,
         values: &[Value],
-    ) -> Result<(Vec<u32>, Vec<(luminus_rules::Cell, Environment)>), Wrong> {
+    ) -> Result<(Vec<u32>, Vec<(luminus_rules::Hole, Environment)>), Wrong> {
         let world = self;
         let store = &world.store;
         let mut levels = Vec::new();

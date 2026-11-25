@@ -24,7 +24,6 @@
 //! Time: past the walk, one visit of each bound for each part that binds
 //! a variable, and the bounds copied at each join.
 
-use luminus_rules::Value as _;
 use luminus_terms::{Class, Declaration, Kind, Known};
 
 use luminus_rules::{FrozenArray, InRun, waits};

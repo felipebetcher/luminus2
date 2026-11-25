@@ -25,7 +25,7 @@
 pub(crate) mod cut;
 
 use luminus_rules::{
-    Array, Feature, InRun, Question, Refusal, ValueId, ask, indices, region, require, waits,
+    Array, Datum, Feature, InRun, Question, Refusal, ask, indices, region, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Term;
@@ -76,7 +76,6 @@ pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         let (context, found, expected) = needed.read(world)[at];
         require(
             world.converts(asked, (context, found, expected, Comparison::Fits)),
-            &[],
             (),
         )
         .await;
@@ -253,7 +252,6 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     }
     require(
         world.converts(asked, (asked.context, array, stated[1], Comparison::Fits)),
-        &[],
         (),
     )
     .await;
@@ -347,7 +345,6 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
     require(
         world.converts(asked, (asked.context, array, list_type, Comparison::Fits)),
-        &[],
         (),
     )
     .await;
@@ -429,38 +426,16 @@ fn sized_stated<'w, 'b>(
 /// The record of a field), its arguments `values`, which the question of
 /// the call asks: the type of the address whose field its `field` is, in
 /// normal form, a `Pointer` of the record.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum)]
 pub struct OuterResult(Handle<Asked>, Values);
 
 /// The type of a value, as a question answers it.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum)]
 pub struct TypeAnswer(pub(crate) Value);
-
-impl luminus_rules::Value for OuterResult {
-    fn id(self) -> ValueId {
-        (self.0, self.1.0).id()
-    }
-    fn of(id: ValueId) -> OuterResult {
-        let (asked, values) = <(Handle<Asked>, Option<Handle<_>>)>::of(id);
-        OuterResult(asked, Values(values))
-    }
-}
-
-impl luminus_rules::Value for TypeAnswer {
-    fn id(self) -> ValueId {
-        self.0.0.id()
-    }
-    fn of(id: ValueId) -> TypeAnswer {
-        TypeAnswer(Value(Handle::of(id)))
-    }
-}
 
 impl Question for OuterResult {
     type Answer = TypeAnswer;
     type Owner = Memory;
-    fn join(self, first: TypeAnswer, second: TypeAnswer) -> Option<TypeAnswer> {
-        (first == second).then_some(first)
-    }
 }
 
 impl World<'_> {

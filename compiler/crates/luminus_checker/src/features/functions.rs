@@ -37,7 +37,7 @@
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use crate::member_facts::whole_declaration_of;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, region, require, waits};
+use luminus_rules::{Array, Datum, Feature, Refusal, ask, indices, region, require, waits};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Kinded, SequenceStatement};
 
@@ -97,7 +97,7 @@ pub(crate) fn infer_function_type<'w, 'b>(
         levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
+            require(world.fits(at, type_, context, Fit::Mark(mark)), ()).await;
         }
         if keyed && binder.constant {
             running.key(here, (binders, index))?;
@@ -188,41 +188,12 @@ pub enum KindRead {
 /// questions, and each assumes the least of itself: the rounds settle at
 /// the least kind that agrees with the classes, as the kernel's
 /// `kinds_owed` does (`../proof/search/`, the holes' programs K1, K2).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct KindAt(pub luminus_rules::Cell);
-
-impl luminus_rules::Value for KindAt {
-    fn id(self) -> luminus_rules::ValueId {
-        self.0.id()
-    }
-    fn of(id: luminus_rules::ValueId) -> KindAt {
-        KindAt(luminus_rules::Cell::of(id))
-    }
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct KindAt(pub luminus_rules::Hole);
 
 /// A kind, as an answer.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct FoundKind(pub Kind);
-
-impl luminus_rules::Value for FoundKind {
-    fn id(self) -> luminus_rules::ValueId {
-        let code: u32 = match self.0 {
-            Kind::Runs => 0,
-            Kind::Erased => 1,
-            Kind::Tracked => 2,
-            Kind::Checked => 3,
-        };
-        code.id()
-    }
-    fn of(id: luminus_rules::ValueId) -> FoundKind {
-        FoundKind(match u32::of(id) {
-            0 => Kind::Runs,
-            1 => Kind::Erased,
-            2 => Kind::Tracked,
-            _ => Kind::Checked,
-        })
-    }
-}
 
 impl luminus_rules::Question for KindAt {
     type Answer = FoundKind;
@@ -296,7 +267,7 @@ fn defaults_stand<'w, 'b>(
     asked: Asked,
     (defaulted, kind, result, context): (
         Array<Defaulted>,
-        Kinded<luminus_rules::Cell>,
+        Kinded<luminus_rules::Hole>,
         Value,
         Context,
     ),
@@ -341,7 +312,7 @@ fn defaults_stand<'w, 'b>(
 #[waits]
 fn kind_told<'w, 'b>(
     asked: Asked,
-    kind: Kinded<luminus_rules::Cell>,
+    kind: Kinded<luminus_rules::Hole>,
     world: &'w World<'b>,
 ) -> Result<Kind, Refusal> {
     if let Kinded::Is(kind) = kind {
@@ -425,7 +396,6 @@ pub(crate) fn check_function<'w, 'b>(
             });
             require(
                 world.converts(asked, (asked.context, waits, found, Comparison::Same)),
-                &[],
                 (),
             )
             .await;
@@ -471,7 +441,6 @@ pub(crate) fn check_function<'w, 'b>(
                 .map_err(|wrong| here.refuse(wrong))?;
             require(
                 world.converts(asked, (context, written, asked_type, Comparison::Same)),
-                &[],
                 (),
             )
             .await;
@@ -487,13 +456,13 @@ pub(crate) fn check_function<'w, 'b>(
         .await?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
+            require(world.fits(at, type_, context, Fit::Mark(mark)), ()).await;
         }
         let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
             let alike = Fit::Alike(binder.mark, asked_mark);
-            require(world.fits(at, type_, context, alike), &[], ()).await;
+            require(world.fits(at, type_, context, alike), ()).await;
         }
         variables = variables.with(world.store.variable(depth), world);
         let variable = Variable {
@@ -637,7 +606,7 @@ pub(crate) fn infer_application<'w, 'b>(
         if let Some(mark) = mark {
             let at = here.part(argument, asked.context, None);
             let fit = Fit::Instance(mark);
-            require(world.fits(at, type_, asked.context, fit), &[], ()).await;
+            require(world.fits(at, type_, asked.context, fit), ()).await;
         }
         // Where the argument stands, and what the checker computes of it,
         // its count reads off its binder (`uses.rs`, `part_standing`).
@@ -701,7 +670,7 @@ pub(crate) fn check_application<'w, 'b>(
         (application_result(asked, world).await?, asked.expected)
     {
         let fits = (asked.context, result, expected, Comparison::Fits);
-        require(world.converts(asked, fits), &[], ()).await;
+        require(world.converts(asked, fits), ()).await;
     }
     crate::features::typing::check_by_type(question, world).await
 }
@@ -780,7 +749,7 @@ fn builds<'w, 'b>(
                 source: global.source,
                 member,
             },
-            crate::member_facts::MemberFact::Signature,
+            crate::member_facts::DeclarationPart::Signature,
             world,
         )
     };

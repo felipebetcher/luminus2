@@ -864,7 +864,7 @@ pub(crate) fn states_equation<'w, 'b>(
 #[waits]
 fn states<'w, 'b>(here: Here<'w, 'b>, context: Context, (stated, own): (Value, Value)) {
     let asked = in_context(here, context).asked;
-    require(here.world.states(asked, (context, stated, own)), &[], ()).await;
+    require(here.world.states(asked, (context, stated, own)), ()).await;
 }
 
 /// Whether `stated`, read in `context`, has the shape of what says that

@@ -39,7 +39,6 @@ use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
 use crate::waiting::Wanted;
 use crate::world::{Context, Wrong};
-use luminus_rules::Value as _;
 use luminus_rules::{FrozenArray, InRun, waits};
 
 /// One answer of a class.
@@ -231,8 +230,8 @@ impl Reader<'_, '_> {
         let question = self
             .world
             .property(super::Property::Class, type_, self.context, self.clock);
-        let answer = self.reply(Wanted::Property(question)).await?;
-        Ok(TypeClass::of_word(Answered::of(answer).0))
+        let answer: Answered = self.reply(Wanted::Property(question)).await?;
+        Ok(TypeClass::of_word(answer.0))
     }
 
     /// The class of `type_` read at this reader's depth, as `class_answer`

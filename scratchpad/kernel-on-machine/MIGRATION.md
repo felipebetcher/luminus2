@@ -218,12 +218,12 @@ use luminus_rules::{Datum, Fact, Handed, Refusal, Single, final_value, owned, wa
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
 pub struct MemberFact {
     pub member: Member,
-    pub part: MemberPart,
+    pub part: DeclarationPart,
 }
 
-/// What a fact of a member holds of it.
+/// The part of a member's declaration a fact of it holds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
-pub enum MemberPart {
+pub enum DeclarationPart {
     /// Its declared type.
     Signature,
     /// Its definition, or its declared type where its body failed.
@@ -260,10 +260,11 @@ impl Fact for MemberFact {
     }
 ```
 Around it:
-- `MemberFact::Signature(member)` becomes `MemberFact { member, part: MemberPart::Signature }`, in an expression and in a pattern.
-- A parameter `fact: fn(Member) -> MemberFact` (`member_facts.rs:306`, `:388`) becomes `part: MemberPart`, and `fact(member)` becomes `MemberFact { member, part }`; its 13 callers pass `MemberPart::Signature` where they passed `MemberFact::Signature` (`MemberFact::(Signature|Body)[,)]`).
+- `MemberFact::Signature(member)` becomes `MemberFact { member, part: DeclarationPart::Signature }`, in an expression and in a pattern.
+- A parameter `fact: fn(Member) -> MemberFact` (`member_facts.rs:306`, `:388`) becomes `part: DeclarationPart`, and `fact(member)` becomes `MemberFact { member, part }`; its 13 callers pass `DeclarationPart::Signature` where they passed `MemberFact::Signature` (`MemberFact::(Signature|Body)[,)]`).
 - A read `let told: Told = final_value(..).await;` becomes `let Single(told) = final_value(..).await;`.
 - `ElaborateBlock(self.order)` is T5's; this example shows it after T5.
+- The flag is `DeclarationPart`, since C names `MemberPart` already (`features/block.rs`: the part of a member a scope is in, which E reads).
 
 **A fact read whole** (C `table.rs:150-163`). The union moves onto the
 value; the fact keeps `Holds` and `Read`.
@@ -365,11 +366,15 @@ fieldless enum as above, and a datum field its own parts. By shape:
 - a structure of no field (`().id()`: `AdmitBlock`, `LevelsTold`, `ActionsTold`, `ActionsStated`, the tests' `Said` and `Ended`): derive;
 - wider than 64 bits: intern the parts in the world and hold the handle. What `Question::join`, `assumption` and `subject` read takes no world, so it stays in the word: such a question is never wider;
 - a type held as a field of a datum and never a datum until now (`Values` in `OuterResult`, `Valued`, which had `Half` by hand): derive it too. `Half` by hand goes.
+- a public datum that holds a handle of a type its crate keeps to itself (`Handle<Declaring>`, `Handle<PropertyAsked>`, `Handle<Laid>`): the derived `Parts` names that type in a public impl, so the type becomes `pub`, its fields as they were. Its module is the crate's own, so nothing outside names it.
+- a datum no code reads or asks (C `Expected`): it goes, with its export.
 
 **`luminus_terms`.** `Member`, `Tag`, `Kind` and every type of
 `luminus_terms` a datum holds derive `Datum`: `luminus_terms` takes
 `luminus_rules` as a dependency, and `compiler/architecture.md` says so
 in its row.
+`luminus_syntax` does the same for `NodeKind`, which `NodeForm` holds
+(the rule for two enums packed in one word).
 
 **`Value` and `RuleValue`.** The engine's trait is `Datum`. Every
 `Value as RuleValue` and `Value as _` of `luminus_rules` goes. The
@@ -391,7 +396,8 @@ checker's own `Value` keeps its name.
 
 **Refusals.** No `Reason` remains.
 - `Refusal::Data(x.id())` becomes `luminus_rules::refusal(x)`; `Refusal::Data(id) => X::of(id)` becomes `refusal.data::<X>()`; an arm `Refusal::Reason(_) => None` goes with its match.
-- `Refusal::Reason(Reason::NoEntry)` given by a rule, and `Reason::AsksItself` matched: bring back.
+- `Reason::AsksItself` matched to read a question met inside itself as an answer (C `waiting.rs`, `Wanted::Layout`: `LaidOut::STUCK`): the question says that answer as its `assumption`, and the arm goes. `ask` then gives the assumption where the question is asked inside itself, and the engine's rounds settle it; `TakenBack`, which also stands for a failed attempt, is passed on as any refusal.
+- `Refusal::Reason(Reason::NoEntry)` given for a case that is never asked: the case leaves the type the rule matches on, so no arm is written for it. C `waiting.rs`: what the renamer wrote (`Renaming`) is kept in a dictionary of its own in the run's state (`Computing::renamings`), not as a `Wanted`; a reply of `Wanted::Hole` needs no check, since what it holds is a `Hole`.
 
 **Renames**, one name for another and nothing else:
 - `luminus_rules::Cell` → `luminus_rules::Hole`; `cell.hole()` on what is now a `Hole` goes. Where the engine's `Hole` meets a crate's own `Hole` in a file (C `reading.rs`), write the engine's as `luminus_rules::Hole`.
@@ -416,9 +422,7 @@ renamer's memo keyed by `ValueId`: T3.
 
 ### To bring back
 - C `features/properties/depth.rs:65-83`: the bounds of `depth` packed into a property's `u64` answer by their handle's word. A property's answer is a number, joined with no world, so the bounds cannot cross as a handle in it: `depth` needs an answer of its own type.
-- `Refusal::Reason(Reason::NoEntry)` (E `forms/functions.rs:158`, C `waiting.rs:371`): neither crate has a fault for it.
-- `Reason::AsksItself` matched (C `waiting.rs:357`): the engine's `TakenBack` also stands for a failed attempt, so matching it is not the same test.
-- `symbol()` (E `forms/functions.rs:559`, which names `KindAt` by a name cell): the engine makes no names.
+- `symbol()` (E `forms/functions.rs:550`), with the `NoEntry` of `kind_at` (E `forms/functions.rs:148`) for a site with no entry: the engine makes no names. A kind site is a name, not a hole: the checker reads `Kinded::Waits` of a name by asking `KindAt` (C `features/functions.rs:373`, `site.is_hole()`), and a frozen block keeps it (E `block.rs:582`), where a hole is read through. With every `Hole` a hole, the site needs a name of the language's own that a term can hold, or a hole the unifier never tells: a question of the design, which spans `luminus_terms`' unknowns and T3's unifier.
 
 ## T2. Places, choices and orders
 
@@ -768,6 +772,8 @@ T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
 
 ### To bring back
 - A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
+- **A term compares in the store of its source.** Every choice reaches the checker's values: `Defaulted` and `FromTable` hold a `CalleeBinders`, whose `Value` is a node of the checker's store, and `Taught` a `Unify`, whose pair is read under a context. A value's closure (C `values.rs`, `Closure { source, term, .. }`) holds a `Term` of the store its `source` names: the store that grows, the block in work or an imported block (`Source::Imported(Handle<Held>)`). A `Term`'s hand order walks one store, and `contents!` names a store by the kind of its handle, so the walk cannot find a frozen block's nodes from the `Term` alone. Either `Closure` writes its order by hand (a second hand order, beside `form.rs`'s), or a `Term` of a frozen block becomes a datum that names its block. Until this is settled, `Term`'s and `Site`'s hand orders in `form.rs` and the derive over the checker's values are not written.
+- **A kind site in what is told of levels** (C `table.rs`, `Told::KindIs`, `Told::KindsOne`). `told_order` compared two sites by the place and scope `kind_sites` gives them. By structure a `Hole` compares by `Contents::holes`, which only the engine hands, and `ToldSet::items` is read by the block's try with `Contents::of(self.stores())`, which has none: two sites would panic there. This is the kind site of T1's `symbol()`, and is settled with it.
 
 ## T3. The unifier on `head`
 
@@ -1835,7 +1841,7 @@ Today (E `measure.rs:410`, `:433`):
 After:
 ```rust
     for (fact, value) in machine.facts() {
-        let Some(MemberFact { member, part: MemberPart::Body }) = fact.form() else {
+        let Some(MemberFact { member, part: DeclarationPart::Body }) = fact.form() else {
             continue;
         };
         let Some(Single(told)) = value.read() else {
