@@ -107,7 +107,8 @@ Proof.
   intros HA TA NB. pose proof (proj1 HA) as G.
   pose proof (beside_start s i t A [] HA TA) as R.
   unfold back_to. rewrite (sources_alike L s A t HA). destruct (stack t) as [|fr rest] eqn:St; [exact (beside_start s i t A _ HA TA)|].
-  destruct fr as [k op nm|g|q a|a b about kept|a|b]; try exact (beside_start s i t A _ HA TA).
+  destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b]; try exact (beside_start s i t A _ HA TA).
+  - destruct (round_end_of L q0 x0 r); exact (beside_start s i t A _ HA TA).
   - replace (find_group A g) with (find_group s g) by (unfold find_group; now rewrite G).
     destruct (find_group s g) as [h|]; [|exact R]. destruct (is_failed h); [exact R|].
     now apply set_group_beside.
@@ -124,7 +125,7 @@ Lemma ret_beside s i t s' A : (exists r, program t = Ret r) ->
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
   intros (r & Hp) HA TA Hs.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _ _); [discriminate|]. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   assert (Go : (forall b rest, stack t <> BlockOf b :: rest) -> Some (back_to L s i t r) = Some s' ->
                exists s'', Some (back_to L A 0 t r) = Some s'' /\ beside s s' s'').
@@ -335,13 +336,14 @@ Proof.
   (* the end of a step from a state whose names are apart and covers [j] *)
   assert (End : forall x, names_apart x -> covered L x j -> s' = x -> covered L (step_ends L s') j).
   { intros x Dx Cx ->. now apply Hends. }
-  unfold step_task in Hs. destruct (waits_for_ever _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Back : (forall b rest, stack t <> BlockOf b :: rest) -> Some (back_to L s i t r) = Some s' ->
                  covered L (step_ends L s') j).
   { intros NB E. assert (E' : s' = back_to L s i t r) by congruence. clear E.
     unfold back_to in E'. destruct (stack t) as [|fr rest] eqn:St; [exact (End (replace s i _) D (Rep _) E')|].
-    destruct fr as [k op nm|g|q a|a b about kept|a|b].
+    destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b].
     - exact (End (replace s i _) D (Rep _) E').
+    - destruct (round_end_of L q0 x0 r); exact (End (replace s i _) D (Rep _) E').
     - destruct (find_group s g) as [h|] eqn:F; [|exact (End (replace s i _) D (Rep _) E')].
       destruct (is_failed h) eqn:Fh; [exact (End (replace s i _) D (Rep _) E')|].
       destruct (Once g rest h St F) as [Mh|Fh']; [|congruence].
