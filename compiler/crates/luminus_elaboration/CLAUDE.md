@@ -227,9 +227,11 @@ nothing.
   none, or a refusal of the levels, is each member's that stood.
 - **The block proposed** (`proposed.rs`): where the block's question
   answers, what each member's facts told is frozen into a block laid as
-  the frame is, and the checker admits it as it admits any. The measure
-  (`measure.rs`) reads what was proposed and compares it with today's
-  block.
+  the frame is, the checker admits it as it admits any, and each lemma of
+  an admitted block that states a rule of computation is asked whether
+  it is one (`luminus_names`, `rules.rs`): LUS2051 at the name of its
+  statement where it is none. The measure (`measure.rs`) reads what was
+  proposed and compares it with today's block.
 
 The tests are unit tests on terms written by hand into the store that
 grows (`tests.rs`).

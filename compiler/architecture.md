@@ -405,7 +405,9 @@ The kernel checks nothing of what keeps conversion a decision: that a
 rule ends, that its critical pairs with the other rules join and that it
 joins the definitions are asked by the elaborator where the lemma is
 declared (`luminus_kernel`, `rule_stands.rs`), with the rules in scope
-and the order of the definitions, which no block holds. The rules of a
+and the order of the definitions, which no block holds. Both elaborators
+ask it through one loop over the block they froze and the checker
+admitted (`luminus_names`, `rules.rs`). The rules of a
 file keep, beside the trees, the statuses under which each of its rules
 ends, so a member has one status in every rule. A set of rules that does
 not end reaches the bound of a check, which refuses.

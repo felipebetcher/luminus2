@@ -1,19 +1,23 @@
 //! The block the core proposes (`scratchpad/kernel-on-machine/design.md`,
 //! The elaborator's core): the core runs the question of the block, and
 //! where it answers, freezes what each member's facts told into a block
-//! laid as the frame is, and the checker admits that block as it admits
-//! any. A member's error is a fault the run placed on it (`faults.rs`).
+//! laid as the frame is, the checker admits that block as it admits any,
+//! and each lemma of an admitted block that states a rule of computation
+//! is asked whether it is one (`luminus_names`, `rules.rs`, LUS2051). A
+//! member's error is a fault the run placed on it (`faults.rs`), or that
+//! it states no rule.
 //!
 //! The run is bounded in steps; one that reaches the bound answers
 //! nothing. It runs in the engine's order, or in one drawn from a seed.
 //!
-//! Time: the run of the core, one walk of each term frozen, and the check
-//! of the block.
+//! Time: the run of the core, one walk of each term frozen, the check of
+//! the block, and one check of each rule it states.
 
 use std::sync::Arc;
 
-use luminus_checker::Fault;
+use luminus_checker::{Fault, TokenPlace};
 use luminus_machine::{Ending, Machine};
+use luminus_names::NoRule;
 use luminus_rules::{Refusal, posed};
 use luminus_terms::{Block, Declaration, Member, Term, TermBuilder, WrittenSites};
 
@@ -61,6 +65,9 @@ pub enum Erred {
     Fault(Fault),
     /// A refusal of the engine, which carries no fault, written out.
     Engine(String),
+    /// A lemma that states no rule of computation (LUS2051), at the name
+    /// of the statement that first writes its member.
+    Rule { no_rule: NoRule, at: TokenPlace },
 }
 
 /// The core's run over the statements `block` laid in `syntax`, bounded
@@ -120,7 +127,7 @@ pub fn propose(
         None => return ended(Ended::Unanswered),
     };
     let refused = elaborated.is_none();
-    let erred: Vec<Option<Erred>> = said
+    let mut erred: Vec<Option<Erred>> = said
         .iter()
         .map(|said| said.map(|refused| erred(&world, refused)))
         .collect();
@@ -136,6 +143,29 @@ pub fn propose(
             (luminus_checker::Verdict::Admitted, _) => Ok(()),
             (_, described) => Err(described),
         });
+    // A lemma of an admitted block that states a rule is asked whether it
+    // is one, under the default limits of a run (`luminus_kernel::Limits`).
+    if let (Some(frozen), Some(Ok(()))) = (&frozen, &admitted) {
+        for (member, stood) in syntax
+            .names
+            .rules_stated(syntax.program, frozen, Default::default())
+        {
+            if let Err(no_rule) = stood {
+                let laid = frame.members[member.index()];
+                let statement = laid.declared.unwrap_or(laid.statement);
+                // A statement that writes a definition has a name; the
+                // first token of the statement stands for it otherwise.
+                let name = crate::frame::name_token(syntax.statements[statement as usize]);
+                erred[member.index()] = Some(Erred::Rule {
+                    no_rule,
+                    at: TokenPlace {
+                        statement,
+                        token: name.map_or(0, luminus_syntax::Token::word),
+                    },
+                });
+            }
+        }
+    }
     ended(Ended::Answered(Answer {
         erred,
         refused,

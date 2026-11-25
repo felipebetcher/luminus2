@@ -23,7 +23,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use luminus_checker::Wrong;
-use luminus_names::{Export, Gives, Names, Program, Stands};
+use luminus_names::{Export, Gives, Names, NoRule, Program, Stands};
 use luminus_syntax::Statement;
 use luminus_terms::{Block, Declaration, Form, Member, Read, Target, Term};
 
@@ -296,6 +296,7 @@ fn conducted(
                 let placed = match erred {
                     Erred::Fault(fault) => (fault.node().map(|place| place.statement))
                         .or_else(|| fault.token().map(|place| place.statement)),
+                    Erred::Rule { at, .. } => Some(at.statement),
                     Erred::Engine(_) => None,
                 };
                 laid.declared.is_some() && placed.unwrap_or(laid.statement) != statement
@@ -404,7 +405,8 @@ impl CoreSaid {
 }
 
 /// What a member's error says: its fault, at the node or token it was
-/// placed at, a field that is not positive at the field. A refusal with
+/// placed at, a field that is not positive at the field; a rule of
+/// computation that is none at the name of its statement. A refusal with
 /// no fault is the engine's.
 fn said_of(erred: &Erred, syntax: Syntax<'_>) -> CoreSaid {
     let token_bytes = |place: luminus_checker::TokenPlace| {
@@ -414,6 +416,16 @@ fn said_of(erred: &Erred, syntax: Syntax<'_>) -> CoreSaid {
     let fault = match erred {
         Erred::Fault(fault) => fault,
         Erred::Engine(refusal) => return CoreSaid::Stopped(refusal.clone()),
+        Erred::Rule { no_rule, at } => {
+            let wrong = match no_rule {
+                NoRule::Refused(refused) => wrong_name(refused),
+                NoRule::HeadElsewhere => wrong_name(no_rule),
+            };
+            return CoreSaid::Refused {
+                wrong,
+                bytes: token_bytes(*at),
+            };
+        }
     };
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
