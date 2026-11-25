@@ -13,10 +13,7 @@
    stated here and not proved. Each rests on the search's check of pairs
    of reached states (`PAIRS=1 sh search/holes.sh`, a tally for each
    case; NECESSARY.md, "What the set rests on", gives the counts). A
-   group's own step breaks there on E2
-   (fixpoint/findings/alike_steps_alike-kept-marks.md): an attempt keeps
-   in one state, and in the other it must first run an equation of its
-   own, which writes what the first state lacks. A proof of any of the
+   proof of any of the
    three needs what every case of a task needs besides its own share
    (AlikeTaskSteps.v): that alike states are free of faults alike, that
    the end of a step keeps them alike, and that a read through the layers

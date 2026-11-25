@@ -283,7 +283,8 @@ proof of `local_of_verbs`-style assemblies, which are no statement of
 their own, keeps its name.
 
 **What revisions 6 and 7 left to re-prove.** They changed `equate` (a
-class that met a conflict takes in what is told of it), `met_conflict`
+class that met a conflict takes in what is told of it; a tell its view
+holds but its own layer does not meets the layer's classes), `met_conflict`
 (a conflict is kept in the block's work, resting on those met before),
 `cleared`, `read` (it names what it read), `decision_of`, `fault_now`,
 `steps` (the explanation takes one order), `make_parts`, the posts (a
@@ -300,6 +301,12 @@ those of its row of `TRACKS.md`:
   write needs a case of its own; `tell_fact_beside`, `decide_beside`
   (fixpoint/lemmas/Heads.v) and `post_alike` (fixpoint/lemmas/Reads.v)
   are those cases for a task's step.
+- classes: `equate_step`, `meets_all` and `equated_meets`
+  (necessary/Classes.v), the case of `reached_met` for the tell. A tell
+  whose two sides the view holds one, but not the group's own layer,
+  now meets the classes of that layer (`class_in (layer_equations s g)`),
+  so the bound on the meeting's fuel counts the layer's classes, not the
+  view's.
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
   `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
@@ -316,7 +323,7 @@ Lemmas left with no user are kept for that work: `some_eq` and
 | `every_order_ends_alike` | moderate from the diamond, by tiling (rules/Tiling.v, Closing.v) | the criterion itself | every program in every order | prove |
 | `every_order_ends` | hard, and the bound refuses where it fails | that a run ends | every run of the search ends or is cut | search: stated assumption (`improves_finitely`, `rounds_rise_finitely`, `finitely_many`) |
 | `head_is_the_imitation` | trivial | the read of a head is canonical | | prove |
-| `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every state of `holes.sh`, with its premises (`reached_met`) | **proved** given `reached_met` (`one_head_parts_one_given_holds`, necessary/Classes.v), whose case for the tell is proved (`equated_meets`) |
+| `one_head_parts_one` | moderate: an invariant of `equate`, `meet` and the inner meetings | a read through any value of the head | every state of `holes.sh`, with its premises (`reached_met`) | **proved** given `reached_met` (`one_head_parts_one_given_holds`, necessary/Classes.v) |
 | `reads_see_the_closure` | moderate: `heads_in`, `canonical` and `least_by` read a list only as a set; a walk down never goes into a class above it, so its fuel is never reached | what a read sees is the closure's | every program ends with one state; TH3 and LP1 | **proved** (necessary/Closure.v) |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |

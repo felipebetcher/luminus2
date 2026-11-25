@@ -198,7 +198,11 @@ A revision removes the entries it resolves.
     around had posted the action first, but not the other way, so which
     runs exist followed the order. A group runs what its own layer posts,
     an action or an equation (`posted_here`), and `alike` compares the
-    actions each layer posted. An equation's run keeps in its frame what
+    actions each layer posted. A tell whose two sides the view holds one
+    but the group's own layer does not is kept in that layer and meets
+    the classes the layer joins (`equate`), so whether a group runs an
+    equation follows what it told, not whether a group around told it
+    first (E2). An equation's run keeps in its frame what
     it would write, tells, holes made and heads read, until it accepts
     (`kept_write`), so a run partway writes nothing; `alike_steps_alike`
     matches its step by a run of the other state.
@@ -216,9 +220,9 @@ A revision removes the entries it resolves.
     attempt runs its own equation was alike one where only the frame
     runs it; accepting writes into the attempt's layer, where the other
     state writes only around. An equation task is held by a task of its
-    group joining the same two classes (`holds_task_here`, which `alike`
-    reads); `covered` still holds a run that accepted by what it joined
-    (`holds_task`).
+    group joining the same two members (`holds_task_here`, which `alike`
+    reads: values by their class, a hole as itself); `covered` still
+    holds a run that accepted by what it joined (`holds_task`).
 28. **A copy set aside compared in its lists' order** (TB1). `alike`
     read the state's groups and tasks with their lists as sets, and what
     a trial set aside with every list in the order told, and a trial
@@ -256,3 +260,21 @@ A revision removes the entries it resolves.
     group holds no fault back (`fault_now`), as a read in one reads
     nothing. The search's pair check now asks of every two alike states
     that they hold the same fault.
+32. **The law read a hole as any member of its class** (WT3).
+    `equation_law` said an equation ends alike for any members of its two
+    classes, a hole among them; a lawful language may read a value's
+    head and wait on a hole, which then ends otherwise than the value the
+    hole is one with. The checker's conversion is such a language: where
+    it requires, it gives a hole at a head to `Unify` unread; where it
+    tests, it reads the hole's head and waits. The first clause speaks of
+    members that are values (`is_value`); an equation with a hole member
+    is that hole told the other side. `alike` holds such a task only by
+    one with the same hole (`same_member`).
+33. **An equation's run read by its top frame** (EQ2, EQ3). A run that
+    asks a question has the question's frames above its `EquationOf`.
+    `keeping` looked through them, but `alike`, the settling of
+    `TwoHeads`, the premise of `one_head_parts_one` and the search's key
+    read the top frame alone, so a run partway through a question was a
+    plain task, which the same run further on did not hold. Every reader
+    finds the run by `equation_run`, through the frames of the questions
+    it asks.

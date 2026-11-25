@@ -186,7 +186,7 @@ fault. It reads `alike` as an equivalence, a class of states each
 compared with the first of its class, and a step as matched where the
 class of its end is among those the other state runs to, so it costs a
 comparison per state and class, not per pair; every named program with
-it, `PAIRS=1 DRAWS=0 ./holes.sh`, takes about 40 seconds.
+it, `PAIRS=1 DRAWS=0 ./holes.sh`, takes about 50 seconds.
 `BREAK=alike_steps_alike` takes the first task out of the end of every
 step, which the other state's runs keep, to show it breaks. The AS
 programs set each case beside an equation through a hole it makes, whose
@@ -245,13 +245,10 @@ expected and alike in every order, every state reaches one end and every
 state is well formed: 78,304 states, and 57,457 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
-`alike_steps_alike` holds on A5, A7 and TH1, and on E2 at every kind of
-step but a group's own, which breaks 48 of 486 pairs
-(`../fixpoint/findings/alike_steps_alike-kept-marks.md`). On WT3 its
-`Ret` case breaks 324 of 18,213, where the search's language breaks
-`equation_law` (`../fixpoint/findings/equation_law-search.md`); on TB1
-its barrier's case breaks 4 of 106
-(`../fixpoint/findings/alike_steps_alike-aside-classes.md`). Each case's
+`alike_steps_alike` holds on every named program but TB1, where its
+barrier's case breaks 4 of 54
+(`../fixpoint/findings/alike_steps_alike-barrier-given-back.md`): 1,010,850
+pairs. Each case's
 count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
