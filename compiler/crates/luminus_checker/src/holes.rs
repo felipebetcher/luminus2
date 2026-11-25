@@ -54,16 +54,17 @@
 //! is mentioned; `mentions_hole` O(1).
 
 use luminus_rules::{Datum, Hole, Shape, waits};
-use luminus_structures::Handle;
+use luminus_structures::{Handle, Identified, Set};
 use luminus_terms::{Form, Kind, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{
-    Closure, Environment, FunctionKind, Head, Instance, Node, ReadUnder, Source, Spine, Value,
+    Closure, Elimination, Environment, FunctionKind, Head, Instance, Node, ReadUnder, Source,
+    Spine, Value, Waiting,
 };
 use crate::waiting::Wanted;
-use crate::world::{Asked, Wrong};
+use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What a hole is told (`scratchpad/kernel-on-machine/design.md`, What a
 /// hole is told): one of three cases, interned in the world, so that it
@@ -208,8 +209,8 @@ impl World<'_> {
         let (under, member) = self.scope_parts(scope);
         let bound = self.bound(under.context, type_);
         let value = self.store.value(Node::Waits {
-            head: Head::Hole {
-                cell: given,
+            head: Waiting::Hole {
+                hole: given,
                 scope: self.environment(bound),
             },
             spine: Spine::NONE,
@@ -384,7 +385,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             store.push(scope, around[index as usize])
         });
         Ok(store.value(Node::Waits {
-            head: Head::Hole { cell, scope },
+            head: Waiting::Hole { hole: cell, scope },
             spine: Spine::NONE,
         }))
     }
@@ -489,6 +490,161 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let value = self.store().value(node);
         self.eliminated(value, spine).await
+    }
+}
+
+impl World<'_> {
+    /// The variables `value` names, by level, read as it stands: nothing is
+    /// computed, so what a value names is what was written into it. A
+    /// hole names what its solution names, read in its scope once it is
+    /// told, and each hole that solution reaches is waited on: a hole
+    /// stands for what it is told, not for every variable it could be
+    /// told. Rounds: the values written are walked, each read once, and
+    /// each hole met is then read through, its solution walked in the
+    /// next round. O(the values reached and the holes they reach).
+    #[luminus_rules::waits]
+    pub fn named<'w>(&'w self, value: Value) -> Result<Vec<u32>, Wrong> {
+        let world = self;
+        let region = luminus_rules::region().await;
+        let mut levels: luminus_rules::Array<u32> = luminus_rules::Array::new();
+        let mut holes: luminus_rules::Array<(luminus_rules::Hole, Environment)> =
+            luminus_rules::Array::new();
+        let mut round: luminus_rules::Array<Value> = luminus_rules::Array::of([value], world);
+        let mut next = 0;
+        loop {
+            let (found, met) = world.named_as_written(round.read(world))?;
+            levels = levels.extended(found, world);
+            for (cell, scope) in met {
+                if !holes.read(world).iter().any(|&(held, _)| held == cell) {
+                    holes = holes.with((cell, scope), world);
+                }
+            }
+            let Some(&(cell, scope)) = holes.read(world).get(next) else {
+                break;
+            };
+            next += 1;
+            let imitation: crate::holes::Solved = crate::waiting::read_as(
+                world
+                    .reply(region, crate::waiting::Wanted::Hole(cell))
+                    .await?,
+            );
+            let crate::holes::SolutionNode::Scoped(term, _) = world.solution(imitation) else {
+                return Err(Wrong::Malformed);
+            };
+            // What the solution mentions of the scope, and each hole it
+            // reaches, told before it is read.
+            let reader = world.reader_in(region, Clock::FINISHED, Context::EMPTY);
+            reader.holes_told(term).await?;
+            let closure = Closure {
+                source: crate::values::Source::Written,
+                instance: crate::values::Instance::OWN,
+                term,
+                environment: scope,
+            };
+            round = luminus_rules::Array::of(world.closure_named(closure, 0)?, world);
+        }
+        let mut named: Vec<u32> = levels.read(world).to_vec();
+        named.sort_unstable();
+        named.dedup();
+        Ok(named)
+    }
+
+    /// The values of `closure`'s environment its term may read, the `before`
+    /// variables it binds first counted.
+    fn closure_named(&self, closure: Closure, before: u32) -> Result<Vec<Value>, Wrong> {
+        let range = self.source(closure.source).free_range(closure.term) + before;
+        (0..range)
+            .map(|index| {
+                self.store
+                    .lookup(closure.environment, index)
+                    .ok_or(Wrong::Malformed)
+            })
+            .collect()
+    }
+
+    /// The variables `values` name as they are written, and the holes they
+    /// meet, each with its scope: a loop over a stack of the values still
+    /// to read, each read once.
+    #[allow(clippy::type_complexity)]
+    fn named_as_written(
+        &self,
+        values: &[Value],
+    ) -> Result<(Vec<u32>, Vec<(luminus_rules::Hole, Environment)>), Wrong> {
+        let world = self;
+        let store = &world.store;
+        let mut levels = Vec::new();
+        let mut holes = Vec::new();
+        let mut seen: Set<Identified<Value>> = Set::default();
+        let mut stack = values.to_vec();
+        let in_closure =
+            |closure: Closure, before: u32, stack: &mut Vec<Value>| -> Result<(), Wrong> {
+                let range = world.source(closure.source).free_range(closure.term) + before;
+                for index in 0..range {
+                    stack.push(
+                        store
+                            .lookup(closure.environment, index)
+                            .ok_or(Wrong::Malformed)?,
+                    );
+                }
+                Ok(())
+            };
+        while let Some(value) = stack.pop() {
+            if !seen.insert(Identified(value)) {
+                continue;
+            }
+            match store.node_as_it_stands(value) {
+                Node::FunctionType { closure, .. }
+                | Node::Function { closure, .. }
+                | Node::TupleType(closure) => in_closure(closure, 0, &mut stack)?,
+                Node::Tuple(values)
+                | Node::Rigid {
+                    arguments: values, ..
+                } => stack.extend_from_slice(store.list(values)),
+                Node::Offset { rest, .. } => stack.push(rest),
+                Node::Allocated { call, .. } => stack.push(call),
+                Node::Waits { head, spine } => {
+                    match head {
+                        Waiting::Head(Head::Variable(level)) => levels.push(level),
+                        Waiting::Head(Head::Global(..)) => {}
+                        Waiting::Head(Head::Join(statement)) => {
+                            let statement = store.statement_closure(statement);
+                            in_closure(statement.closure, statement.before, &mut stack)?;
+                        }
+                        Waiting::Head(Head::Cast(cast)) => {
+                            stack.extend([cast.from, cast.to, cast.value])
+                        }
+                        Waiting::Head(Head::Repeated(closure) | Head::Moved(closure))
+                        | Waiting::KindHole { closure, .. } => {
+                            in_closure(closure, 0, &mut stack)?;
+                        }
+                        // A hole is read through in the next round.
+                        Waiting::Hole { hole, scope } => holes.push((hole, scope)),
+                    }
+                    for elimination in store.eliminations(spine) {
+                        match elimination {
+                            Elimination::Apply(values) => {
+                                stack.extend_from_slice(store.list(values))
+                            }
+                            Elimination::Project(_) | Elimination::Field { .. } => {}
+                            Elimination::Match(closure) => in_closure(closure, 0, &mut stack)?,
+                            Elimination::Take(statement) => {
+                                let statement = store.statement_closure(statement);
+                                in_closure(statement.closure, statement.before, &mut stack)?;
+                            }
+                        }
+                    }
+                }
+                // A sort, a proof, a number and a function no term writes
+                // name nothing that is chosen.
+                Node::Sort { .. }
+                | Node::Proof { .. }
+                | Node::Ap { .. }
+                | Node::Family(_)
+                | Node::Natural { .. }
+                | Node::Word { .. } => {}
+            }
+        }
+        Ok((levels, holes))
     }
 }
 

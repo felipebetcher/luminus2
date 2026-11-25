@@ -452,7 +452,8 @@ fn fields_of<'w, 'b>(
     let value = reader
         .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
         .await?;
-    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(value) else {
+    let Node::FunctionType { closure, .. } = world.store.node(reader.weak_head(value).await?)
+    else {
         return Ok((Vec::new(), value));
     };
     let Form::FunctionType { binders, .. } = world.source(source).form(type_) else {
@@ -494,8 +495,9 @@ fn stated_sort<'w, 'b>(
         .await?;
     let mut depth = 0;
     loop {
-        sort = reader.weak_head(sort).await?.value();
-        match world.store.node_as_it_stands(sort) {
+        let read = reader.weak_head(sort).await?;
+        sort = read.value();
+        match world.store.node(read) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;
                 let variables = reader
@@ -528,7 +530,8 @@ impl<'w> Walk<'w, '_> {
         // The parameter whose variable the type is, at its weak head.
         let mut found = None;
         for at in 0..parameters.len() {
-            if let Some(level) = self.reader.store().variable_level(parameters[at].variable)
+            let parameter = self.reader.holes_read(parameters[at].variable).await?;
+            if let Some(level) = self.reader.store().variable_level(parameter)
                 && self.reader.is_variable(type_, level).await?
             {
                 found = Some(level);

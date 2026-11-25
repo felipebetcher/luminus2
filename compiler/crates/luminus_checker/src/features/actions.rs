@@ -665,7 +665,7 @@ fn called<'w, 'b>(
     let context = asked.context;
     let depth = world.depth(context);
     let head = read_type(asked, callee.type_, world).await?;
-    let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(head) else {
+    let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let kind = here
@@ -678,7 +678,7 @@ fn called<'w, 'b>(
     // A join point is no function value: its call runs what its
     // function mentions.
     if !callee.builds {
-        if callee.join.is_none() && takes_or_gives(asked, (head, context), world).await? {
+        if callee.join.is_none() && takes_or_gives(asked, (head.value(), context), world).await? {
             own.acts = Some(Reason::Own);
             term = false;
         } else {

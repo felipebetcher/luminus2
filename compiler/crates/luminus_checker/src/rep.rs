@@ -68,14 +68,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(rep.0, rep.1).await?;
-        let Node::FunctionType { closure, .. } = self
-            .store()
-            .node_as_it_stands(self.weak_head(declared).await?.value())
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
         else {
             return Ok(None);
         };
         let result = self.result(closure, self.freeze(&[type_, value])).await?;
-        let type_ = self.weak_head(type_).await?.value();
+        let type_ = self.weak_head(type_).await?;
         let applied = self
             .applied(type_)
             .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)));
@@ -121,7 +119,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             (LayoutLink::Scalar, Some(Table::Byte), _) => {
                 // `List(Byte)`: the list of the byte alone.
-                let result = self.weak_head(result).await?.value();
+                let result = self.weak_head(result).await?;
                 let Some((list, instance, items)) = self
                     .rigid_parts(result)
                     .map(|(list, instance, items)| (list, instance, self.freeze(&items)))
@@ -173,13 +171,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let [chain, ..] = *fields else {
                     return Err(Wrong::Malformed);
                 };
-                self.record_rep(rep, type_, value, chain, result).await
+                self.record_rep(rep, type_.value(), value, chain, result)
+                    .await
             }
             (LayoutLink::Tagged | LayoutLink::Untagged | LayoutLink::Niche, _, _) => {
                 let Some(&chain) = fields.first() else {
                     return Err(Wrong::Malformed);
                 };
-                self.choice_rep(rep, type_, value, chain, result).await
+                self.choice_rep(rep, type_.value(), value, chain, result)
+                    .await
             }
             _ => Ok(None),
         }
@@ -209,7 +209,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let Some((closure, given)) = self
-            .record_closure_at(type_, Some(value))
+            .record_closure_at(self.weak_head(type_).await?, Some(value))
             .await?
             .map(|(closure, given)| (closure, FrozenArray::of(self, &given)))
         else {
@@ -235,7 +235,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             match next {
                 Next::End => {
-                    let result = self.weak_head(result).await?.value();
+                    let result = self.weak_head(result).await?;
                     let Some((unit, instance, _)) = self.rigid_parts(result) else {
                         return Ok(None);
                     };
@@ -263,9 +263,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let head = self.rep_at(rep, field_type, field);
                     heads = heads.with(self, head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Node::TupleType(pair) = self
-                        .store()
-                        .node_as_it_stands(self.weak_head(result).await?.value())
+                    let Node::TupleType(pair) = self.store().node(self.weak_head(result).await?)
                     else {
                         return Ok(None);
                     };
@@ -418,9 +416,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let declared = self.declared_type(read, instance).await?;
-        let Node::FunctionType { closure, .. } = self
-            .store()
-            .node_as_it_stands(self.weak_head(declared).await?.value())
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(declared).await?)
         else {
             return Ok(None);
         };

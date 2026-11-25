@@ -100,6 +100,15 @@ impl<Read> Clone for AtItsHead<Read> {
 
 impl<Read> Copy for AtItsHead<Read> {}
 
+impl<Read> luminus_structures::Identity for AtItsHead<Read> {
+    fn identical(&self, other: &Self) -> bool {
+        luminus_structures::Identity::identical(&self.0, &other.0)
+    }
+    fn hash_identity<H: Hasher>(&self, state: &mut H) {
+        luminus_structures::Identity::hash_identity(&self.0, state);
+    }
+}
+
 /// A value read at its weak head: what waits at its head opened, as far
 /// as the clock lets it, and a hole there read through once told
 /// (`Reader::weak_head`).

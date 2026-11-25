@@ -592,7 +592,7 @@ fn record_constructor<'w, 'b>(
         .read_type(type_)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let Node::Rigid { global, .. } = world.store.node_as_it_stands(head) else {
+    let Node::Rigid { global, .. } = world.store.node(head) else {
         return Ok(None);
     };
     let declared = here
@@ -701,7 +701,7 @@ fn opened<'w, 'b>(
         .map_err(|wrong| here.refuse(wrong))?;
     // The binders of the fields, the values read before the first, and
     // the value of a constructor applied to the fields.
-    let (closure, parameters, constructor) = match store.node_as_it_stands(head) {
+    let (closure, parameters, constructor) = match store.node(head) {
         Node::TupleType(closure) => (closure, &[][..], None),
         Node::Rigid {
             global,

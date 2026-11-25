@@ -137,6 +137,26 @@ impl<'w, 'b> Reader<'w, 'b, ()> {
     }
 }
 
+impl<'b> World<'b> {
+    /// The reader in the run of `region`, at `clock`, in `context`.
+    pub(crate) fn reader_in<'w>(
+        &'w self,
+        region: Region<'w>,
+        clock: Clock,
+        context: Context,
+    ) -> Reader<'w, 'b> {
+        Reader {
+            world: self,
+            region,
+            clock,
+            refinements: self.refinements(context),
+            context,
+            depth: self.depth(context),
+            reading: Reading::Opened,
+        }
+    }
+}
+
 impl<'w> InRun<'w> for Reader<'w, '_> {
     fn region(self) -> Region<'w> {
         self.region

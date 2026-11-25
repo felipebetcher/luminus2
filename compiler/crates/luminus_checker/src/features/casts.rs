@@ -151,8 +151,7 @@ fn family_binder<'w, 'b>(
     family_type: Value,
 ) -> Result<(Closure, Value), Wrong> {
     let family_type = reader.read_type(family_type).await?;
-    let Node::FunctionType { closure, .. } = reader.world.store.node_as_it_stands(family_type)
-    else {
+    let Node::FunctionType { closure, .. } = reader.world.store.node(family_type) else {
         return Err(Wrong::Malformed);
     };
     if reader.binders(closure) != 1 {

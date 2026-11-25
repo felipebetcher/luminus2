@@ -159,7 +159,7 @@ pub(crate) fn cell_stands<'w, 'b>(
         .read_type(cell)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let Node::TupleType(closure) = world_node(here, head) else {
+    let Node::TupleType(closure) = world_node(here, head.value()) else {
         return Err(mismatch());
     };
     let Form::TupleType { binders: written } = here.world.source(closure.source).form(closure.term)
@@ -379,7 +379,7 @@ fn cells_proved<'w, 'b>(
         .read_type(statement_type)
         .await
         .map_err(refuse)?;
-    let Node::FunctionType { closure, .. } = world.store.node_as_it_stands(statement_type) else {
+    let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
         return Err(refuse(Wrong::Malformed));
     };
     if reader.binders(closure) != 3 {

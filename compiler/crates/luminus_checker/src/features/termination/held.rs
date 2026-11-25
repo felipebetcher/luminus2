@@ -361,7 +361,7 @@ impl Here<'_, '_> {
             .read_type(type_)
             .await
             .map_err(|wrong| self.refuse(wrong))?;
-        let (source, binders, skip) = match world.store.node_as_it_stands(head) {
+        let (source, binders, skip) = match world.store.node(head) {
             Node::TupleType(closure) => match world.source(closure.source).form(closure.term) {
                 Form::TupleType { binders } => (closure.source, binders, 0),
                 _ => return Ok(None),

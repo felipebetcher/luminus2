@@ -1356,12 +1356,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// one: a call of the `natural` or the `integer` of a word on it.
     #[waits]
     fn number_of(self, atom: Value) -> Result<Option<Value>, Wrong> {
-        let atom = self.weak_head(atom).await?.value();
+        let atom = self.weak_head(atom).await?;
         let store = self.store();
         let Node::Waits {
             head: Head::Global(global, _),
             spine,
-        } = store.node_as_it_stands(atom)
+        } = store.node(atom)
         else {
             return Ok(None);
         };

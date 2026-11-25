@@ -886,7 +886,7 @@ fn as_it_stands<'w, 'b>(reader: Reader<'w, 'b>, left: Value, right: Value) -> Re
 /// binder of its former of type `Part`; none where it has none.
 #[waits]
 fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<usize>, Wrong> {
-    let type_ = reader.weak_head(type_).await?.value();
+    let type_ = reader.weak_head(type_).await?;
     let Some((former, instance, arguments)) = reader
         .applied(type_)
         .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
@@ -894,16 +894,14 @@ fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<
         return Ok(None);
     };
     let declared = reader.declared_type(former, instance).await?;
-    let Node::FunctionType { closure, .. } = reader
-        .store()
-        .node_as_it_stands(reader.weak_head(declared).await?.value())
+    let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(declared).await?)
     else {
         return Ok(None);
     };
     let count = reader.binders(closure).min(arguments.len());
     for at in 0..count {
         let binder = reader.binder_type(closure, &arguments[..at]).await?;
-        let binder = reader.weak_head(binder).await?.value();
+        let binder = reader.weak_head(binder).await?;
         if let Some((global, _, _)) = reader.applied(binder)
             && reader.known(global) == Some(Known::Part)
         {
@@ -939,7 +937,7 @@ fn part_product<'w, 'b>(
 /// `tracked Type` none of whose binders has the sort `tracked Type`.
 #[waits]
 fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wrong> {
-    let type_ = reader.weak_head(type_).await?.value();
+    let type_ = reader.weak_head(type_).await?;
     let Some((former, instance, arguments)) = reader
         .applied(type_)
         .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
@@ -962,9 +960,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
-            } = reader
-                .store()
-                .node_as_it_stands(reader.weak_head(binder).await?.value())
+            } = reader.store().node(reader.weak_head(binder).await?)
             {
                 return Ok(false);
             }

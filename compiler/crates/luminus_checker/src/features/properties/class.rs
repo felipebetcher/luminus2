@@ -357,8 +357,9 @@ impl<'w> Walk<'w, '_> {
                     context = self.world.bind(context, binder, None);
                 }
                 let result = self.reader.result(closure, values.read()).await?;
-                let result = self.reader.weak_head(result).await?.value();
-                if let Node::Rigid { .. } = self.store().node_as_it_stands(result) {
+                let read = self.reader.weak_head(result).await?;
+                let result = read.value();
+                if let Node::Rigid { .. } = self.store().node(read) {
                     TypeClass {
                         proposition: self.known_proposition(result, context).await?,
                         ..kind_class(kind)
@@ -379,9 +380,8 @@ impl<'w> Walk<'w, '_> {
                 if self.is_array(global)
                     && let [items, length] = list
                 {
-                    if let Node::Natural { magnitude, .. } = self
-                        .store()
-                        .node_as_it_stands(self.reader.weak_head(*length).await?.value())
+                    if let Node::Natural { magnitude, .. } =
+                        self.store().node(self.reader.weak_head(*length).await?)
                         && self.store().words(magnitude).is_empty()
                     {
                         return Ok(Next::Answer(TypeClass::FREE.word()));
@@ -525,10 +525,7 @@ impl<'w> Walk<'w, '_> {
             return Err(Wrong::Malformed);
         };
         let declared = self.reader.declared_type(former, instance).await?;
-        let closure = match self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(declared).await?.value())
-        {
+        let closure = match self.store().node(self.reader.weak_head(declared).await?) {
             Node::FunctionType { closure, .. } => closure,
             _ => return Ok(true),
         };
@@ -601,17 +598,11 @@ impl<'w> Walk<'w, '_> {
         closure: crate::values::Closure,
         (left, right): (Value, Value),
     ) -> Result<&'w [Equation], Wrong> {
-        let left = match self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(left).await?.value())
-        {
+        let left = match self.store().node(self.reader.weak_head(left).await?) {
             Node::Rigid { arguments, .. } => self.store().list(arguments),
             _ => return Err(Wrong::Malformed),
         };
-        let right = match self
-            .store()
-            .node_as_it_stands(self.reader.weak_head(right).await?.value())
-        {
+        let right = match self.store().node(self.reader.weak_head(right).await?) {
             Node::Rigid { arguments, .. } => self.store().list(arguments),
             _ => return Err(Wrong::Malformed),
         };

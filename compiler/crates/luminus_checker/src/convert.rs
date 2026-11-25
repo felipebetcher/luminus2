@@ -696,14 +696,14 @@ impl<'w, 'b> Comparing<'w, 'b> {
         }
         // A call held shut is opened one step against a value of another
         // head that is no number (`computation.rs`, `held_shut`).
-        if let Some(held) = reader.held_definition(left.value())
+        if let Some(held) = reader.held_definition(left)
             && let Some(opened) = self.held_step(held, (right.value(), written.1)).await?
         {
             return self
                 .same(needs, rows, depth, (opened, right.value()), comparison)
                 .await;
         }
-        if let Some(held) = reader.held_definition(right.value())
+        if let Some(held) = reader.held_definition(right)
             && let Some(opened) = self.held_step(held, (left.value(), written.0)).await?
         {
             return self

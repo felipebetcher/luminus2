@@ -29,7 +29,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::block::Declaring;
-use crate::values::{Closure, Environment, Instance, Node, Refinements, Value};
+use crate::values::{Closure, Environment, Instance, Node, Refinements, Value, WeakHead};
 use crate::world::{Asked, Context, Wrong};
 
 /// What the class of a member's declared type must bear out: the
@@ -101,19 +101,19 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
     // function type.
     let read = ends_in(reader, type_).await;
     let (head, result) = read.map_err(refuse)?;
-    if let Node::FunctionType { kind, closure } = world.store.node_as_it_stands(head)
+    if let Node::FunctionType { kind, closure } = world.store.node(head)
         && reader.kind(kind).await.map_err(refuse)? == Kind::Runs
     {
         passes_no_opened(at, closure, world).await?;
     }
-    if let Node::Sort { class, .. } = world.store.node_as_it_stands(result) {
+    if let Node::Sort { class, .. } = world.store.node(result.unwrap_or(head)) {
         return if class.is_none() && external {
             Err(refuse(Wrong::BareType))
         } else {
             Ok(())
         };
     }
-    if !result.identical(&head) {
+    if result.is_some() {
         return Ok(());
     }
     let class = ask(world.property(Property::Class, type_, Context::EMPTY, clock))
@@ -225,18 +225,21 @@ fn holds_opened<'w, 'b>(
     Ok(holds.0 != 0)
 }
 
-/// `type_` at its weak head, and the sort or the value it ends in, past
-/// the binders of a function type.
+/// `type_` at its weak head, and, where it is a function type, the sort
+/// or the value it ends in past its binders.
 #[waits]
-fn ends_in<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<(Value, Value), Wrong> {
+fn ends_in<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    type_: Value,
+) -> Result<(WeakHead, Option<WeakHead>), Wrong> {
     let world = reader.world;
     let head = reader.weak_head(type_).await?;
-    let mut result = head;
+    let mut result = None;
     if let Node::FunctionType { closure, .. } = world.store.node(head) {
         let count = reader.binders(closure) as u32;
         let variables = reader.freeze_each((0..count).map(|level| world.store.variable(level)));
         let under = reader.result(closure, variables).await?;
-        result = reader.weak_head(under).await?;
+        result = Some(reader.weak_head(under).await?);
     }
-    Ok((head.value(), result.value()))
+    Ok((head, result))
 }

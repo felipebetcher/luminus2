@@ -653,7 +653,6 @@ impl Here<'_, '_> {
         };
         // Each variable reached, and what each was taken out of: one loop
         // over the variables still to read, each read once.
-        let refinements = world.refinements(self.asked.context);
         let region = self.reader().region;
         let mut reads = FrozenArray::new();
         let mut seen: FrozenMap<(u32, bool, bool), ()> = FrozenMap::new();
@@ -676,10 +675,7 @@ impl Here<'_, '_> {
                     },
                 );
             }
-            let wholes = world
-                .taken_from(region, self.asked.clock, refinements, level)
-                .await
-                .map_err(refuse)?;
+            let wholes = self.reader().taken_from(level).await.map_err(refuse)?;
             for &whole in wholes {
                 stack = match size < stack.len() {
                     true => stack.set(region, size, (whole, true, false)),

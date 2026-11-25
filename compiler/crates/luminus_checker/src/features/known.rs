@@ -1154,9 +1154,8 @@ fn has_shape<'w, 'b, 'a>(
             .await?;
         let mut inside = reader;
         let mut variables: &[Value] = &[];
-        if let Node::FunctionType { closure, .. } = reader
-            .store()
-            .node_as_it_stands(reader.weak_head(type_).await?.value())
+        if let Node::FunctionType { closure, .. } =
+            reader.store().node(reader.weak_head(type_).await?)
         {
             let (under, bound) = reader
                 .under_binders(closure)
@@ -1356,8 +1355,7 @@ fn matches<'w, 'b, 'a>(
         } => {
             let of = companions[usize::from(*companion)];
             let declared = reader.declared_type(of, Instance::OWN).await?;
-            let Node::FunctionType { closure, .. } =
-                store.node_as_it_stands(reader.weak_head(declared).await?.value())
+            let Node::FunctionType { closure, .. } = store.node(reader.weak_head(declared).await?)
             else {
                 return Ok(false);
             };
@@ -1372,7 +1370,7 @@ fn matches<'w, 'b, 'a>(
             let of = companions[usize::from(*companion)];
             let declared = reader.declared_type(of, Instance::OWN).await?;
             // A former of no binder is given no argument.
-            let theirs = match store.node_as_it_stands(reader.weak_head(declared).await?.value()) {
+            let theirs = match store.node(reader.weak_head(declared).await?) {
                 Node::FunctionType { closure, .. } if reader.binders(closure) > 0 => Some(closure),
                 _ => None,
             };
