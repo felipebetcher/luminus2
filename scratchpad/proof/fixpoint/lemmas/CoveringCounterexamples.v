@@ -38,7 +38,7 @@ Proof. unfold conflicting_in, marked, marked_as. cbn -[same_class]. now rewrite 
 
 Lemma kept_wf : wf L two_decisions_kept.
 Proof.
-  unfold wf, well_formed. rewrite !andb_true_iff. repeat split; try reflexivity.
+  unfold wf, well_formed, well_formed_apart_from_tasks, well_formed_tasks. rewrite !andb_true_iff. repeat split; try reflexivity.
   1: unfold root_without_cycle, cycle_in; cbn -[class_of]; unfold opened; rewrite ?shapes, ?andb_false_r; reflexivity.
   all: match goal with |- context [Engine.decisions_agree] => idtac | |- _ => cbn -[decided_side]; rewrite ?x_decided; reflexivity end.
   unfold Engine.decisions_agree. apply forallb_forall. intros h [<-|[]]. apply orb_true_iff; right. cbv zeta.

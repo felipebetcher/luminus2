@@ -73,7 +73,7 @@ Lemma well_formed_parts s1 s2 :
   aside s1 = aside s2 -> mode_of s1 = mode_of s2 ->
   well_formed L s1 = well_formed L s2.
 Proof.
-  intros Hg Ht Ha Hc Hx Hm. unfold well_formed.
+  intros Hg Ht Ha Hc Hx Hm. unfold well_formed, well_formed_apart_from_tasks, well_formed_tasks.
   rewrite (root_without_cycle_groups _ _ Hg), (refuted_failed_groups _ _ Hg), (chains_reach_root_groups _ _ Hg),
     (decisions_agree_groups _ _ Hg), (views_bounded_groups _ _ Hg).
   unfold groups_apart, ends_after_main, opened_fresh, parents_held, tasks_in_groups, tasks_apart, waiters_apart,
@@ -269,7 +269,7 @@ Proof. unfold bodies_unanswered. rewrite forallb_forall. intros H Ht. cbn [tasks
 (* A well-formed state with one of its tasks alone is well formed. *)
 Lemma wf_one_task s t : wf L s -> In t (tasks s) -> wf L (with_tasks s [t]).
 Proof.
-  intros Hwf Ht. unfold wf, well_formed. repeat rewrite andb_true_iff. repeat split;
+  intros Hwf Ht. unfold wf, well_formed, well_formed_apart_from_tasks, well_formed_tasks. repeat rewrite andb_true_iff. repeat split;
   first
     [ exact (wf_groups_apart L s Hwf) | exact (wf_ends_after_main L s Hwf) | exact (wf_parents_held L s Hwf)
     | exact (wf_waiters_apart L s Hwf) | exact (wf_choices_apart L s Hwf) | reflexivity
@@ -417,16 +417,13 @@ Proof.
     - repeat split; try reflexivity. now left. }
   assert (Hroot : In (Group [] [] Root None (map (fun e => (fst e, Told (snd e) [])) (first_each given)) [] [] [] None [] [] [] [] []) (groups st))
     by (simpl; apply in_or_app; right; now left).
-  unfold well_formed. repeat rewrite andb_true_iff. repeat split.
+  unfold well_formed, well_formed_apart_from_tasks, well_formed_tasks. repeat rewrite andb_true_iff. repeat split.
   - unfold groups_apart. simpl. rewrite map_app, map_map. simpl.
     apply distinct_paths_snoc.
     + rewrite <- (map_map fst (fun k => [k])). apply distinct_paths_map; [exact Hnd|].
       intros a b E. simpl in E. rewrite andb_true_r in E. now apply Nat.eqb_eq.
     + apply existsb_none. intros p Hp. apply in_map_iff in Hp as (? & <- & _). reflexivity.
   - unfold ends_after_main. apply forallb_forall. intros h Hh. destruct (Hg h Hh) as (_ & _ & -> & -> & _). reflexivity.
-  - unfold opened_fresh. apply forallb_forall. intros t Ht. simpl in Ht. apply in_map_iff in Ht as (e & <- & _). simpl.
-    apply negb_true_iff, existsb_none. intros h Hh. destruct (Hg h Hh) as (_ & _ & _ & _ & [->|(e' & _ & ->)]); simpl;
-      [reflexivity|]. now rewrite andb_false_r.
   - unfold root_without_cycle. rewrite flat_cycle; [reflexivity|]; intros h Hh; now apply Hg.
   - unfold refuted_failed, refutation. apply forallb_forall. intros h _.
     destruct (same_path (gid h) [] || failed_at st (gid h)); [reflexivity|].
@@ -437,11 +434,6 @@ Proof.
   - unfold chains_reach_root, chain. apply forallb_forall. intros h _.
     replace (length (groups st)) with (S (length bs)) by (simpl; rewrite length_app, length_map; simpl; lia).
     rewrite flat_climb; [apply same_path_refl|]; intros h' Hh'; now apply Hg.
-  - unfold tasks_in_groups. apply forallb_forall. intros t Ht. simpl in Ht. apply in_map_iff in Ht as (e & <- & He).
-    apply existsb_exists. exists (Group [fst e] [] (OfBlock (snd e)) None [] [] [] [] None [] [] [] [] []).
-    split; [simpl; apply in_or_app; left; apply in_map_iff; now exists e|apply same_path_refl].
-  - unfold tasks_apart. simpl. rewrite map_map. simpl. rewrite <- (map_map fst (fun k => [0; k])).
-    apply distinct_paths_map; [exact Hnd|]. intros a b E. simpl in E. rewrite andb_true_r in E. now apply Nat.eqb_eq.
   - unfold root_held. apply existsb_exists. eexists. split; [exact Hroot|reflexivity].
   - unfold rounds_standing. apply forallb_forall. intros h Hh. destruct (Hg h Hh) as (_ & _ & -> & _).
     destruct (kind_of_group h); reflexivity.
@@ -464,11 +456,19 @@ Proof.
     + assert (Hr : climb (length bs) st [] = [[]]) by (destruct (length bs); simpl; [reflexivity|]; rewrite (flat_up st) by (intros h' Hh'; now apply Hg); reflexivity).
       rewrite Hr. simpl. rewrite (Hlf (gid h)) by (intros E'; rewrite E' in E; discriminate E). simpl.
       destruct (assoc fact_eqb (layer_facts st []) f); reflexivity.
-  - unfold names_owned, holders. simpl. rewrite app_nil_r, map_map. simpl.
-    rewrite <- (map_map fst (fun k => [[0; k]])). now apply block_points_apart.
   - unfold running_keeps_none. destruct (mode_of st); [|reflexivity]. rewrite andb_true_r.
     apply forallb_forall. intros h Hh. simpl in Hh. apply in_app_or in Hh as [Hh|[<-|[]]]; [|reflexivity].
     apply in_map_iff in Hh as (e & <- & _). reflexivity.
+  - unfold opened_fresh. apply forallb_forall. intros t Ht. simpl in Ht. apply in_map_iff in Ht as (e & <- & _). simpl.
+    apply negb_true_iff, existsb_none. intros h Hh. destruct (Hg h Hh) as (_ & _ & _ & _ & [->|(e' & _ & ->)]); simpl;
+      [reflexivity|]. now rewrite andb_false_r.
+  - unfold tasks_in_groups. apply forallb_forall. intros t Ht. simpl in Ht. apply in_map_iff in Ht as (e & <- & He).
+    apply existsb_exists. exists (Group [fst e] [] (OfBlock (snd e)) None [] [] [] [] None [] [] [] [] []).
+    split; [simpl; apply in_or_app; left; apply in_map_iff; now exists e|apply same_path_refl].
+  - unfold tasks_apart. simpl. rewrite map_map. simpl. rewrite <- (map_map fst (fun k => [0; k])).
+    apply distinct_paths_map; [exact Hnd|]. intros a b E. simpl in E. rewrite andb_true_r in E. now apply Nat.eqb_eq.
+  - unfold names_owned, holders. simpl. rewrite app_nil_r, map_map. simpl.
+    rewrite <- (map_map fst (fun k => [[0; k]])). now apply block_points_apart.
   - unfold bodies_unanswered. apply forallb_forall. intros t Ht. simpl in Ht. apply in_map_iff in Ht as (e & <- & _). reflexivity.
 Qed.
 

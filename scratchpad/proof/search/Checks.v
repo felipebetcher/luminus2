@@ -82,22 +82,6 @@ Definition fault_free_b (s : state) : bool :=
 Definition running (s : state) : bool := match mode_of s with Running => true | Explaining => false end.
 Definition names_apart_b (s : state) : bool := distinct_paths (map gid (groups s)).
 
-(* `well_formed`, split into the parts that read no task and those that
-   do: a check that reads it of one information with each of its tasks
-   in turn works out the first once. *)
-Definition wf_apart_from_tasks (s : state) : bool :=
-  groups_apart s && ends_after_main s && root_without_cycle L s && refuted_failed L s && parents_held s &&
-  chains_reach_root s && waiters_apart s && choices_apart s && root_held s && rounds_standing s && facts_apart s &&
-  decisions_name_holes L s && decisions_agree L s && views_bounded L s && running_keeps_none s.
-Definition wf_of_tasks (s : state) : bool := opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s && bodies_unanswered s.
-Lemma well_formed_split s : well_formed L s = wf_apart_from_tasks s && wf_of_tasks s.
-Proof.
-  unfold well_formed, wf_apart_from_tasks, wf_of_tasks.
-  generalize (groups_apart s), (ends_after_main s), (opened_fresh s), (root_without_cycle L s), (refuted_failed L s),
-    (parents_held s), (chains_reach_root s), (tasks_in_groups s), (tasks_apart s), (waiters_apart s), (choices_apart s),
-    (root_held s), (rounds_standing s), (facts_apart s), (decisions_name_holes L s), (decisions_agree L s),
-    (views_bounded L s), (names_owned s), (running_keeps_none s), (bodies_unanswered s); intros; btauto.
-Qed.
 (* The parts that read no task are the same with any tasks. *)
 Lemma climb_with_tasks n s ts g : climb n (with_tasks s ts) g = climb n s g.
 Proof. revert g; induction n as [|n IH]; intros g; cbn; [reflexivity|]. now rewrite IH. Qed.
@@ -131,16 +115,16 @@ Proof.
 Qed.
 Lemma conflicting_in_with_tasks s ts : conflicting_in L (with_tasks s ts) = conflicting_in L s.
 Proof. unfold conflicting_in, marked. now rewrite marked_as_with_tasks. Qed.
-Lemma apart_from_tasks_with_tasks s ts : wf_apart_from_tasks (with_tasks s ts) = wf_apart_from_tasks s.
+Lemma apart_from_tasks_with_tasks s ts : well_formed_apart_from_tasks L (with_tasks s ts) = well_formed_apart_from_tasks L s.
 Proof.
-  unfold wf_apart_from_tasks, root_without_cycle, refuted_failed, refutation, chains_reach_root, decisions_agree,
+  unfold well_formed_apart_from_tasks, root_without_cycle, refuted_failed, refutation, chains_reach_root, decisions_agree,
     views_bounded, view_join.
   rewrite ?cycle_in_with_tasks, ?failed_at_with_tasks, ?store_at_with_tasks, ?chain_with_tasks, ?class_of_with_tasks,
     ?marked_as_with_tasks, ?conflicting_in_with_tasks. reflexivity.
 Qed.
 (* [wf_with s] is `well_formed` of [s] with any one task of its own. *)
 Definition wf_with (s : state) : task -> bool :=
-  let apart := wf_apart_from_tasks s in fun t => apart && wf_of_tasks (with_tasks s [t]).
+  let apart := well_formed_apart_from_tasks L s in fun t => apart && well_formed_tasks (with_tasks s [t]).
 
 (* ------------------------------------------------------------ the order *)
 

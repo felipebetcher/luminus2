@@ -117,7 +117,7 @@ Definition wf (s : state) : Prop := well_formed L s = true.
    alone needs. *)
 Definition names_apart (s : state) : Prop := distinct_paths (map gid (groups s)) = true.
 (* Each part of [wf], read alone. *)
-Ltac wf_part := intros H; unfold wf, well_formed in H; repeat rewrite andb_true_iff in H; tauto.
+Ltac wf_part := intros H; unfold wf, well_formed, well_formed_apart_from_tasks, well_formed_tasks in H; repeat rewrite andb_true_iff in H; tauto.
 Lemma wf_groups_apart s : wf s -> groups_apart s = true. Proof. wf_part. Qed.
 Lemma wf_ends_after_main s : wf s -> ends_after_main s = true. Proof. wf_part. Qed.
 Lemma wf_opened_fresh s : wf s -> opened_fresh s = true. Proof. wf_part. Qed.

@@ -2301,11 +2301,17 @@ Definition bodies_unanswered (s : state) : bool :=
                                        | Some h => match main h with None | Some Failed => true | Some (Answered _) => false end
                                        | None => true end
                     | _ => true end) (tasks s).
-Definition well_formed (s : state) : bool :=
-  groups_apart s && ends_after_main s && opened_fresh s && root_without_cycle s && refuted_failed s &&
-  parents_held s && chains_reach_root s && tasks_in_groups s && tasks_apart s && waiters_apart s && choices_apart s &&
-  root_held s && rounds_standing s && facts_apart s && decisions_name_holes s && decisions_agree s && views_bounded s &&
-  names_owned s && running_keeps_none s && bodies_unanswered s.
+(* Its parts in two lists: those that read no task, and those that read
+   the tasks. A check of one state with each of its tasks in turn works
+   out the first once (search/Checks.v), so a part goes in the list of
+   what it reads, and `well_formed` is the two. *)
+Definition well_formed_apart_from_tasks (s : state) : bool :=
+  groups_apart s && ends_after_main s && root_without_cycle s && refuted_failed s && parents_held s &&
+  chains_reach_root s && waiters_apart s && choices_apart s && root_held s && rounds_standing s && facts_apart s &&
+  decisions_name_holes s && decisions_agree s && views_bounded s && running_keeps_none s.
+Definition well_formed_tasks (s : state) : bool :=
+  opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s && bodies_unanswered s.
+Definition well_formed (s : state) : bool := well_formed_apart_from_tasks s && well_formed_tasks s.
 
 (* ------------------------------------------------------------ the step *)
 
