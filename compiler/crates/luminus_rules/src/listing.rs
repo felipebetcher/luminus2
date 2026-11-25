@@ -148,7 +148,7 @@ struct Performing;
 /// A choice, as `Stands` reads it.
 struct Choosing;
 
-impl<W: ?Sized, Q: Question> Stands<W, Q> for Asked {
+impl<W: ?Sized, Q: Question + Placed<W>> Stands<W, Q> for Asked {
     fn declared(question: Q) -> Declared {
         Declared {
             subject: question.subject(),
@@ -159,8 +159,8 @@ impl<W: ?Sized, Q: Question> Stands<W, Q> for Asked {
             },
         }
     }
-    fn place(_: Q, _: &W, _: Descriptions<'_>) -> Option<Place> {
-        None
+    fn place(question: Q, world: &W, descriptions: Descriptions<'_>) -> Option<Place> {
+        question.place(world, descriptions)
     }
     fn compare(_: Q, _: Q, _: &Contents<'_>) -> Ordering {
         panic!(
@@ -644,8 +644,8 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         one: ValueId,
         other: ValueId,
     ) -> Option<FrameRef>;
-    /// Where the run of an action or a choice stands (`Placed`); none for
-    /// a question.
+    /// Where the run of a question, an action or a choice stands
+    /// (`Placed`); none for a question about no node.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
     /// Two choices of one kind, by the order by structure.
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
@@ -699,7 +699,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The language with a function that answers a question no feature
     /// owns, for any subject.
     fn answer<
-        Q: Question<Owner = Unowned>,
+        Q: Question<Owner = Unowned> + Placed<W>,
         C: Listed<'w, Q::Answer>,
         F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
@@ -718,7 +718,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// (`Question::BLOCK`): `body` runs in the block's try, the group
     /// where the block's facts are told.
     fn block<
-        Q: Question<Owner = Unowned>,
+        Q: Question<Owner = Unowned> + Placed<W>,
         C: Listed<'w, Q::Answer> + Frame,
         F: Fn(Q, Acting, &'w W) -> C + Clone + 'w,
     >(
@@ -737,7 +737,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// `K`, which no feature owns.
     fn answer_for<
         K: Kind<Owner = Unowned>,
-        Q: Question,
+        Q: Question + Placed<W>,
         C: Listed<'w, Q::Answer>,
         F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
@@ -755,7 +755,7 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The language with a rule, of a question no feature owns, that
     /// applies where its guard says so.
     fn guarded<
-        Q: Question<Owner = Unowned>,
+        Q: Question<Owner = Unowned> + Placed<W>,
         G: Guard<Q>,
         C: Listed<'w, Q::Answer>,
         F: Fn(Q, &'w W) -> C + Clone + 'w,
@@ -987,6 +987,7 @@ impl<'w, S, W: 'w, C, F: Fn(S, S, Acting, &'w W) -> C> Fn<(Equated<S>, &'w W)> f
 ///     type Answer = u32;
 ///     const BLOCK: bool = true;
 /// }
+/// impl Placed<Kept> for Check { fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> { None } }
 /// #[waits]
 /// fn check(_: Check, _: &Kept) -> Result<u32, Refusal> { Ok(1) }
 /// let _ = Nothing.answer(check);
@@ -1129,7 +1130,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// A function that answers one of the feature's questions, for any
     /// subject.
     pub fn answer<
-        Q: Question<Owner = Ft>,
+        Q: Question<Owner = Ft> + Placed<W>,
         C: Listed<'w, Q::Answer>,
         F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
@@ -1148,7 +1149,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// (`Question::BLOCK`): `body` runs in the block's try, the group
     /// where the block's facts are told.
     pub fn block<
-        Q: Question<Owner = Ft>,
+        Q: Question<Owner = Ft> + Placed<W>,
         C: Listed<'w, Q::Answer> + Frame,
         F: Fn(Q, Acting, &'w W) -> C + Clone + 'w,
     >(
@@ -1167,7 +1168,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
     /// feature's kinds.
     pub fn answer_for<
         K: Kind<Owner = Ft>,
-        Q: Question,
+        Q: Question + Placed<W>,
         C: Listed<'w, Q::Answer>,
         F: Fn(Q, &'w W) -> C + Clone + 'w,
     >(
@@ -1184,7 +1185,7 @@ impl<'w, W: Runs + 'w, Ft: Feature, Rs: Rules<'w, W>> Within<'w, W, Ft, Rs> {
 
     /// A guarded rule of one of the feature's questions.
     pub fn guarded<
-        Q: Question<Owner = Ft>,
+        Q: Question<Owner = Ft> + Placed<W>,
         G: Guard<Q>,
         C: Listed<'w, Q::Answer>,
         F: Fn(Q, &'w W) -> C + Clone + 'w,
@@ -1529,8 +1530,9 @@ where
 /// `K`.
 ///
 /// Refused when the language is compiled: two rules of one key (`once`),
-/// a second equation, and an action with no place (`Placed`): every run
-/// of an action stands somewhere in the source, or after every place.
+/// a second equation, and a question or an action with no place
+/// (`Placed`): every run of one stands somewhere in the source, or after
+/// every place.
 ///
 /// ```
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
@@ -1557,12 +1559,24 @@ where
 /// let _ = Nothing.perform(tick);
 /// ```
 ///
+/// ```compile_fail,E0277
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+/// struct Size(u32);
+/// impl Question for Size { type Answer = u32; }
+/// #[waits]
+/// fn size(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.answer(size);
+/// ```
+///
 /// ```compile_fail,E0080
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
 /// struct Size(u32);
 /// impl Question for Size { type Answer = u32; }
+/// impl Placed<Kept> for Size { fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> { None } }
 /// #[waits]
 /// fn one(_: Size, _: &Kept) -> Result<u32, Refusal> { Ok(1) }
 /// #[waits]
@@ -2432,9 +2446,34 @@ mod tests {
             Some(self.0)
         }
     }
+    impl Placed<Kept> for Size {
+        fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
+            None
+        }
+    }
     #[waits]
     fn size(question: Size, _: &Kept) -> Result<u32, Refusal> {
         Ok(question.0 + 1)
+    }
+
+    /// A question about a node of the source: it stands at the node.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
+    struct Typed(u32);
+    impl Question for Typed {
+        type Answer = u32;
+    }
+    impl Placed<Kept> for Typed {
+        fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
+            Some(Place {
+                statement: self.0,
+                node: 1,
+                within: 0,
+            })
+        }
+    }
+    #[waits]
+    fn typed(question: Typed, _: &Kept) -> Result<u32, Refusal> {
+        Ok(question.0)
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
@@ -2552,6 +2591,7 @@ mod tests {
     fn language<'w>() -> Language<'w, Kept, impl KeySet> {
         Nothing
             .answer(size)
+            .answer(typed)
             .perform(tick)
             .choose(pick)
             .fact::<Seen>()
@@ -2644,7 +2684,21 @@ mod tests {
                 &kept,
                 crate::engine::descriptions(&|_| unreachable!("no hole is read"))
             ),
-            None
+            None,
+            "a question about no node stands at no place"
+        );
+        assert_eq!(
+            language.place(
+                posed_of(Typed(5)),
+                &kept,
+                crate::engine::descriptions(&|_| unreachable!("no hole is read"))
+            ),
+            Some(Place {
+                statement: 5,
+                node: 1,
+                within: 0
+            }),
+            "a question about a node stands at it"
         );
         let contents = Contents::of(&NoStores);
         let (one, other) = (posed_of(Performed(Pick(1))), posed_of(Performed(Pick(2))));

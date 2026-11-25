@@ -22,7 +22,8 @@ crate, `engine`, and a language never names it.
 - What a language declares (`declared.rs`), per kind of thing: a
   `Question` (its answer, how two answers join, what it assumes of
   itself, whether it is a block's, whether it restricts: `REQUIRED`, never
-  asked), a function of thresholds of what it reads; an
+  asked), a function of thresholds of what it reads, with its place
+  (`Placed`), none where it is about no node of the source; an
   `Action` with its place (`Placed`), an effect, posted and run once in
   each group, which keeps no answer; a `Choice`, an action of a later
   stage, taken at a barrier, the least first by stage, place and the
@@ -141,8 +142,8 @@ crate, `engine`, and a language never names it.
 What is refused when a language is compiled, each with a `compile_fail`
 doctest or a program of `tests/refused/`: a feature that gives a rule to
 another's question or choice, names another's kind, or tells another's
-fact; a guard that does more than one read and a test; an action with no
-place; two rules of one question for the same pattern (`once`), and a
+fact; a guard that does more than one read and a test; a question or
+an action with no place; two rules of one question for the same pattern (`once`), and a
 second equation, each read from the keys the listing's type carries; a
 rule of a block's question given otherwise than by `block`; a block's
 fact named by a question that is not a block's; an ask of a question
