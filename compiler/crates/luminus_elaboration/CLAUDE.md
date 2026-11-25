@@ -39,21 +39,26 @@ nothing.
   the value a class settles at, compare by structure (`ContentOrder`): a
   hole by what its maker said it is, a term from its root, a site by
   where it was made, never by a number the order of the steps gave.
-- **Members read each other through facts of the block**: the block's
-  try tells each member's `Signature` and `Body` once its attempt has
-  ended, every hole read through (`block.rs`); the checker's readers wait
-  on them (`luminus_checker`, `member_facts.rs`).
+- **Members read each other through facts of the block**: each
+  member's work tells its `Signature` and `Body` once it has read them,
+  every hole read through (`block.rs`); the checker's readers wait on them
+  (`luminus_checker`, `member_facts.rs`).
 - **What acts is an action**: a member's work (`ElaborateMember`), the
   writing of a node (`Elaborate`), the kind of a function type that
   writes no mark (`FindKind`), unification (`Unify`) and the equation
   make holes, fill them or open attempts, each with the
   `Acting` the engine hands its function; no question of this crate
   acts.
-- **A member's attempts** ask the checker's questions of terms with no
-  hole where they can: a body is defined against its signature as told,
-  and a definition that writes no type has its body inferred in its
-  signature's attempt, then defined as read through (`block.rs`).
-- **A hole** is made inside the attempt that decides it, by `made`, with
+- **A member's work** runs in the block's own work, not in an attempt,
+  and asks the checker's questions of terms with no hole where it can: a
+  body is defined against its signature as told, and a definition that
+  writes no type has its body inferred with its signature, then defined
+  as read through (`block.rs`). A member that goes wrong refuses the
+  block, whose explanation goes on past it, so each member that goes
+  wrong on its own reports its error; one whose work reads what another
+  got wrong reports nothing, the other's error standing for both. A cycle
+  is one block, never split to report.
+- **A hole** is made in the work that decides it, by `made`, with
   what it is (`Hole`) as its description, which the engine keeps beside
   it and reads back (`entry`): it lives and dies with the hole. A type
   hole is made first, and names what the hole it types stands for. A
@@ -187,18 +192,18 @@ nothing.
   that answer: a binder's class, a sort's, a function's kind, a `type`'s
   class (the frame and its forms), and a mark inside a type, which the
   checker's `MarkInside` judges since the term keeps no trace of it.
-- **A member's fault is read off its own work** (`faults.rs`). A member
-  that fails is run again in an attempt in the order of the source, and
-  the engine refuses that attempt with what it met first, which the
-  world says as a fault (`Runs::failed`): its member is the
-  `ElaborateMember` it was met under, whatever a rule wrote; its place
-  the node a rule placed it at while the hole lived (the form's node, the
+- **A member's fault is read off a root of its block's explanation**
+  (`faults.rs`): the engine hands the world each root conflict of a
+  refused block, and the world says it (`Runs::fault`). Its member is the
+  one written at the conflict's least place, else the one its refusal
+  names; its place the node a rule placed it at (the form's node, the
   node of a refused term, for a conflict of `Unify` the node of the hole
   at the head of the pair as its comparison met it, and the hole's node
-  for a conflict of the equation), else the innermost `Elaborate` it was met
-  under. A group stuck on a hole is LUS2002 at the hole's node, passing
-  over a hole one rule alone decides where another is stuck with it. So a
-  member's verdict always carries its fault, and nothing reads the log.
+  for a conflict of the equation), else the conflict's least place, the
+  innermost `Elaborate` it was met under. A group stuck on a hole is
+  LUS2002 at the hole's node, passing over a hole one rule alone decides
+  where another is stuck with it. Of a member's roots, the least by place
+  is its error.
 - **Which members are actions** is found by the try (`actions_found`,
   `block.rs`), since it depends on the bodies of the whole cycle: a
   member's attempt reads each member of the block as no action and tells
@@ -208,9 +213,9 @@ nothing.
   it, which freezing writes into the block it hands in. A member whose
   attempt read as none a member found an action has its questions asked
   again at the end, where the actions are stated.
-- **The block's ends** are asked in an action of their own (`EndBlock`),
-  in an attempt run again in the order of the source: a fault there that
-  names a member is the one error of its statement, and one that names
+- **The block's ends** are asked by the try in rounds: a refusal there
+  that names a member is the one error of its statement, and the ends are
+  asked again over the members of the other statements; one that names
   none, or a refusal of the levels, is each member's that stood.
 
 The tests are unit tests on terms written by hand into the store that

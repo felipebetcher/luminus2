@@ -27,8 +27,9 @@
 //!
 //! A hole of the engine compares by what its maker said of it, which the
 //! engine alone knows: the engine hands its comparison in `Contents`
-//! (`Contents::with_holes`), and an order a rule reads where no hole can
-//! be met is handed none.
+//! (`Contents::with_holes`). An order a rule reads where no hole can be
+//! met is handed none; a set that may hold a hole, a rule reads in order
+//! through the engine (`luminus_rules`, `in_order`).
 //!
 //! Time: the common prefix of the two data, stopping at the first
 //! difference or at the first handle they share; a set, its items sorted,

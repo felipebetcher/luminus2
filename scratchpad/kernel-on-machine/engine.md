@@ -891,7 +891,12 @@ types say, and can be explained in a sentence.
 
 The derive needs one thing of the world: where the content of each kind
 of handle is (`contents!`, one line naming its stores), so it can follow a
-handle. What a handle points to never changes: a node of a store is
+handle. A term or a site is a number of its block alone, each block a
+store of its own, so the datum that holds one names its block in an
+earlier field (`#[store]`, a `Source`), and the fields after it compare
+inside that block: only where the two names were equal, so one block
+serves both sides. A rule that reads in order a set that may hold a hole
+hands it to the engine (`in_order`), which alone compares a hole. What a handle points to never changes: a node of a store is
 interned once and never written again, a site keeps where it was made,
 and a hole is compared by its description, never by what it is told.
 
