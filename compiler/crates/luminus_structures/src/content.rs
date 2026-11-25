@@ -185,7 +185,13 @@ impl<'a> Contents<'a> {
         store.compare(kind, first, second, self)
     }
 
-    fn content<T: 'static>(&self, handle: Handle<T>) -> &T {
+    /// What `handle` points to, in the store the world names for it.
+    ///
+    /// # Panics
+    ///
+    /// Where the world names no store of `T`, or one that is no arena.
+    #[must_use]
+    pub fn get<T: 'static>(&self, handle: Handle<T>) -> &'a T {
         let store = self
             .stores
             .store(TypeId::of::<Handle<T>>())
@@ -269,8 +275,8 @@ impl<T: ContentOrder + 'static> ContentOrder for Handle<T> {
             return Ordering::Equal;
         }
         contents
-            .content(*self)
-            .content_cmp(contents.content(*other), contents)
+            .get(*self)
+            .content_cmp(contents.get(*other), contents)
     }
 }
 
