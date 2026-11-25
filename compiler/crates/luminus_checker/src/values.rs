@@ -945,6 +945,20 @@ impl Store {
         }
     }
 
+    /// The hole `value` waits on at its head as it stands, where it waits
+    /// on one: what the search for tokens reads of an argument of a
+    /// request, which is open where that hole settles at no value
+    /// (`luminus_elaboration`, `tokens.rs`). O(1).
+    pub fn hole_as_it_stands(&self, value: Value) -> Option<luminus_rules::Hole> {
+        match self.node_as_it_stands(value) {
+            Node::Waits {
+                head: Waiting::Hole { hole, .. },
+                ..
+            } => Some(hole),
+            _ => None,
+        }
+    }
+
     /// The level of the variable `read` is, with nothing applied.
     pub fn variable_level<Read>(&self, read: AtItsHead<Read>) -> Option<u32> {
         match self.node(read) {

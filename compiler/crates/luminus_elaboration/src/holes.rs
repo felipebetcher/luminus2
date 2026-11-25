@@ -50,7 +50,8 @@
 //!   where it is held at a class that runs, as the checker holds a value
 //!   of its type where it stands (`held_at`): a written binder that runs
 //!   is never left out, nor is a value of the program written `_`
-//!   (LUS2021), and a token is found by the search for tokens.
+//!   (LUS2021). One held `tracked` is counted as the token the search for
+//!   tokens tells it (`tokens.rs`).
 //!
 //! Time: O(the scope of the hole) for each question, besides what the
 //! questions it asks cost.
@@ -761,9 +762,13 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
     if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
         let fits = (asked.context(), type_, expected, Comparison::Fits);
         require(checker.converts(asked, fits), ()).await;
-        // What the source leaves out, asked for at a type, is decided where
+        // What the source leaves out, asked for at a type, takes a token
+        // where its type is held `tracked` (`tokens.rs`), is decided where
         // its type is a goal (`decided.rs`), else takes a hypothesis where it
         // is a proposition (`hypothesis.rs`).
+        if let Stands::LeftOut { .. } = entry.stands {
+            post(world.token_asked(cell, expected)).await;
+        }
         if let Stands::LeftOut { .. } | Stands::Case { .. } = entry.stands {
             post(crate::decided::Decide(cell)).await;
             post(crate::hypothesis::FromHypothesis(cell)).await;
@@ -816,6 +821,11 @@ fn hole_read<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Read, R
         (Stands::Node { .. }, Placed::Elsewhere) => {
             return Err(checker.fault(asked, Wrong::Malformed));
         }
+        // A token left out is counted as the token it was told, a term of
+        // its scope (`token_counted`).
+        (Stands::LeftOut { .. }, Placed::Under) => {
+            asked.within(checker.asked_at(entry.scope, asked.term()).context())
+        }
         (_, Placed::Under | Placed::Elsewhere) => asked,
     };
     let type_ = match type_term {
@@ -861,8 +871,12 @@ pub(crate) fn count_hole<'w, 'b>(
         type_,
     } = hole_read(asked, world).await?;
     let Some(place) = node_of(entry) else {
-        left_out_held(asked, (entry, typed, standing), world).await?;
-        return Ok(Uses::default());
+        return match left_out_held(asked, (entry, typed, standing), world).await? {
+            // A token left out is told the token the search for tokens takes
+            // (`tokens.rs`).
+            Held::Token => token_counted((cell, entry, read), standing, world).await,
+            Held::Nothing => Ok(Uses::default()),
+        };
     };
     let written = written_question((asked, read), (cell, type_), world).await?;
     // The hole's typing answered what the term written there answers.
@@ -962,17 +976,26 @@ fn alone_typed<'w, 'b>(
     typed_alone(asked, type_, checker).await
 }
 
+/// How a hole no node gives is held where it is counted.
+enum Held {
+    /// It uses nothing.
+    Nothing,
+    /// It is a token the search for tokens found (`tokens.rs`), which is
+    /// used as the token it was told.
+    Token,
+}
+
 /// What is left out, described `entry`, whose typing answered `typed`, is held where
 /// nothing runs, its count asked where it stands at `standing`, where
 /// something is counted: a written binder that runs is never left out,
 /// nor is a value of the program written `_`; and a token left out is
-/// found by the search for tokens alone.
+/// the token the search for tokens found.
 #[waits]
 fn left_out_held<'w, 'b>(
     asked: Asked,
     (entry, typed, standing): (HoleDescription, Typed, Standing),
     world: &'w Elaborating<'b>,
-) -> Result<(), Refusal> {
+) -> Result<Held, Refusal> {
     let checker = &world.world;
     let Stands::LeftOut {
         statement,
@@ -980,7 +1003,7 @@ fn left_out_held<'w, 'b>(
         left,
     } = entry.stands
     else {
-        return Ok(());
+        return Ok(Held::Nothing);
     };
     let type_ = checker.type_found(typed);
     let hold = held_at(asked, (type_, standing), checker).await?;
@@ -993,15 +1016,47 @@ fn left_out_held<'w, 'b>(
         (Hold::Free | Hold::Linear, Left::Hole) => Some(Wrong::HoleWhereItRuns),
         // What a contradiction decides is never computed.
         (_, Left::NoValue) => None,
-        (Hold::Tracked, _) => Some(Wrong::Unwritten("a token left out")),
+        (Hold::Tracked, Left::Binder { .. } | Left::Hole) => return Ok(Held::Token),
     };
     match wrong {
         Some(wrong) => {
             let place = place_of(statement, node);
             Err(checker.node_fault(asked.member(), place, wrong))
         }
-        None => Ok(()),
+        None => Ok(Held::Nothing),
     }
+}
+
+/// The count of a token left out, the hole `cell` described `entry`, read
+/// as `read` says, where it stands at `standing`: the count of the token
+/// it was told (`tokens.rs`), read off the head of its class once told,
+/// at the node it was left out at, which a fault of the count names.
+#[waits]
+fn token_counted<'w, 'b>(
+    (cell, entry, read): (Hole, HoleDescription, Asked),
+    standing: Standing,
+    world: &'w Elaborating<'b>,
+) -> Result<Uses, Refusal> {
+    let checker = &world.world;
+    let Some(place) = world.made_at(entry.stands).1 else {
+        return Err(checker.fault(read, Wrong::Malformed));
+    };
+    if checker.depth_of(read.context()) != checker.scope_depth(entry.scope) {
+        let wrong = Wrong::Unwritten("a token left out mentioned under a renaming");
+        return Err(checker.node_fault(read.member(), place, wrong));
+    }
+    let told: Solved = luminus_rules::head(cell).await;
+    let Some(token) = checker.solution_term(told) else {
+        return Err(checker.fault(read, Wrong::Malformed));
+    };
+    let typing: TypingQuestion = checker.infer(read.of_term(token, Source::Written)).into();
+    let typed = luminus_checker::typed(typing)
+        .await
+        .map_err(|refused| checker.placed_at_node(refused, place))?;
+    let uses = ask(checker.count(typing, typed, standing))
+        .await
+        .map_err(|refused| checker.placed_at_node(refused, place))?;
+    Ok(checker.placed_uses(uses, place))
 }
 
 /// What the hole `asked`'s term mentions is, the mention of its type hole

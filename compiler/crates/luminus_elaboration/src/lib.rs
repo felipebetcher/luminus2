@@ -47,6 +47,7 @@ mod rename;
 mod runs;
 mod stated;
 mod table;
+mod tokens;
 mod unify;
 mod views;
 
@@ -111,6 +112,8 @@ pub struct Elaborating<'b> {
     givings: Interned<holes::Giving>,
     /// What each item of the table of instances carries (`table.rs`).
     table_items: Interned<table::TableItem>,
+    /// What each request of the search for tokens carries (`tokens.rs`).
+    requests: Interned<tokens::Request>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
     term_defaults: Interned<forms::roles::TermDefault>,
@@ -150,6 +153,7 @@ impl<'b> Elaborating<'b> {
             defaults: Interned::new(),
             term_defaults: Interned::new(),
             table_items: Interned::new(),
+            requests: Interned::new(),
             givings: Interned::new(),
             kinds: Interned::new(),
             members_read: Interned::new(),
@@ -198,7 +202,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, term_defaults;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults;
     within: world
 );
 

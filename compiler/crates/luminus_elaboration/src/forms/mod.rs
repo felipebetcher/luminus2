@@ -179,6 +179,8 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<Forms, _>(|forms| {
             forms
                 .perform(unwritten)
+                .perform(crate::tokens::token_asked)
+                .choose(crate::tokens::from_tokens)
                 .choose(entries::default_required)
                 .choose(crate::table::from_table)
                 .choose(crate::decided::decided)

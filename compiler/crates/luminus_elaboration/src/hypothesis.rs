@@ -97,13 +97,8 @@ pub(crate) fn from_hypothesis<'w, 'b>(
 }
 
 /// The hypotheses in scope where `hole` stands, each written there with
-/// its type: each variable of the scope whose type is a proposition, then
-/// its fields at any depth, each a record or a tuple, the innermost
-/// variable first and the fields of one in the order of their paths, each
-/// record met once on a path. A record is a `type` of one constructor and
-/// no index, whose fields a projection reads; any other `type` is no
-/// record, whatever constructor a value of it is. O(the variables and the
-/// fields met), each field's type a question of the checker.
+/// its type: of what is met in scope (`met_in_scope`), what is of a
+/// proposition. O(what is met), each a reading of its type.
 #[waits]
 pub(crate) fn in_scope<'w, 'b>(
     world: &'w Elaborating<'b>,
@@ -112,10 +107,40 @@ pub(crate) fn in_scope<'w, 'b>(
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
     let fault = move |wrong| checker.member_fault(member, wrong);
+    let reader = Reader::of(checker, under).in_run(region().await);
+    let met = met_in_scope(world, hole).await?;
+    let mut found: Array<(Term, CheckerValue)> = Array::new();
+    for at in indices(0..met.len()) {
+        let (term, type_, _) = met.read(world)[at];
+        if reader.is_proposition(type_).await.map_err(fault)? {
+            found = found.with((term, type_), world);
+        }
+    }
+    Ok(found)
+}
+
+/// What is met in scope where `hole` stands, each written there with its
+/// type and the level of the variable it is of: each variable of the
+/// scope, then its fields at any depth, each a record or a tuple, the
+/// innermost variable first and the fields of one in the order of their
+/// paths, each record met once on a path. A record is a `type` of one
+/// constructor and no index, whose fields a projection reads; any other
+/// `type` is no record, whatever constructor a value of it is. The
+/// hypotheses and the tokens in scope are read off it (`tokens.rs`).
+/// O(the variables and the fields met), each field's type a question of
+/// the checker.
+#[waits]
+pub(crate) fn met_in_scope<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    hole: crate::holes::HoleDescription,
+) -> Result<Array<(Term, CheckerValue, u32)>, Refusal> {
+    let checker = &world.world;
+    let (under, member) = checker.scope_parts(hole.scope);
+    let fault = move |wrong| checker.member_fault(member, wrong);
     let depth = checker.scope_depth(hole.scope);
     let reader = Reader::of(checker, under).in_run(region().await);
     let types = reader.region.freeze(&checker.types_of(reader.context));
-    let mut found: Array<(Term, CheckerValue)> = Array::new();
+    let mut found: Array<(Term, CheckerValue, u32)> = Array::new();
     for at in indices(0..depth as usize) {
         let place = depth - 1 - at as u32;
         let variable = checker
@@ -138,9 +163,7 @@ pub(crate) fn in_scope<'w, 'b>(
                     checker.type_found(ask(checker.infer(asked)).await?)
                 }
             };
-            if reader.is_proposition(type_).await.map_err(fault)? {
-                found = found.with((term, type_), world);
-            }
+            found = found.with((term, type_, place), world);
             // A record is a `type` of one constructor and no index, met once
             // on a path; which fields it has is the checker's (`fielded`).
             let head = reader.weak_head(type_).await.map_err(fault)?;

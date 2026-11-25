@@ -8,9 +8,10 @@
 //!
 //! - The node an action stands for or was made at, read off its node
 //!   (`Elaborate`, an item of the table) or off the hole it decides
-//!   (`Give`, a kind found, a goal decided, a hypothesis taken), each hole
-//!   by what its maker said it is; a default at the hole its term is; a
-//!   pair to unify at the first in the source of the holes at its heads.
+//!   (`Give`, a kind found, a token found, a goal decided, a hypothesis
+//!   taken), each hole by what its maker said it is; a default at the hole
+//!   its term is; a pair to unify at the first in the source of the holes
+//!   at its heads.
 //! - An action that names no node (a member's work) stands nowhere
 //!   (`#[derive(PlacedNowhere)]`, beside its type), and after every one
 //!   that does.
@@ -33,6 +34,7 @@ use crate::forms::roles::DefaultTerm;
 use crate::holes::{Elaborate, Give};
 use crate::hypothesis::FromHypothesis;
 use crate::table::FromTable;
+use crate::tokens::{FromTokens, TokenAsked};
 use crate::unify::Taught;
 
 /// A place of the source as the engine compares it: the statement, then
@@ -81,6 +83,18 @@ impl<'b> Placed<Elaborating<'b>> for FindKind {
 impl<'b> Placed<Elaborating<'b>> for Decide {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         world.hole_place(self.0, descriptions)
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for TokenAsked {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.hole_place(world.requests.get(self.0).hole, descriptions)
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for FromTokens {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.hole_place(world.requests.get(self.0).hole, descriptions)
     }
 }
 
