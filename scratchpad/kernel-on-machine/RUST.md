@@ -174,10 +174,11 @@ one crate's tests, one program of the reference. The long checks (the
 whole `compiler/check.sh`, the measure with `--permute`) run at the close
 of a phase, in a worktree of their own, on a fixed commit, one at a time
 behind a lock of the machine. What fails there comes back to its owner
-as a finding; no session waits for them. A run over the library or the
-programs (`cargo test -p luminus_cli`, a count on the library) takes the
-lock too: filtered to one program, one such run took every core and 4 to
-6 GB.
+as a finding; no session waits for them. Every test or program run is
+killed past 4 GB in one process (a watchdog on its footprint, as
+`measure.py`'s cap; macOS does not enforce `ulimit -v`). A run that
+reaches it is a defect of the implementation, found in the code, never
+run again bigger.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
