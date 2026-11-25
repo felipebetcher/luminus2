@@ -177,9 +177,14 @@ as a finding; no session waits for them. Every test or program run goes
 through `compiler/capped.py`, which kills it past 4 GB in one process. A run that
 reaches it is a defect of the implementation, found in the code, never
 run again bigger. Every command a session runs has its limits, and no
-session waits for another: at most five minutes (`capped.py --seconds
-300`, which kills every process under the command; a wrapper's alarm
-stops only the wrapper) and 4 GB in one process.
+session waits for another:
+- a batch of runs, taken whole, at most five minutes: one `capped.py
+  --seconds 300` around the whole script, which kills every process
+  under it (a wrapper's alarm stops only the wrapper); a limit on each
+  definition of a batch is not a limit on the batch;
+- 4 GB in one process;
+- a build on at most three cores (`CARGO_BUILD_JOBS=3`): the Mac has
+  ten, and two sessions build at once at most.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
