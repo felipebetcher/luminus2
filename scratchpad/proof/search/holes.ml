@@ -459,7 +459,7 @@ let fingerprint s =
                      s.faulted))
 
 let fault_text = function
-  | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns" | Twice _ -> "Twice"
+  | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns"
   | Unmeasured _ -> "Unmeasured"
 (* How a run ended: block 0's verdict or the fault; then each other
    block's verdict, each hole Root made settled, and each fact Root
@@ -1372,8 +1372,17 @@ let roots_of s b = List.filter is_root (explanation_of language s b)
 let explaining_keeps_a_root = tally "explaining_keeps_a_root"
 let refused_where_the_run_is = tally "refused_where_the_run_is"
 let answers_where_the_run_does = tally "answers_where_the_run_does"
+let alike_steps_alike_explaining = tally "alike_steps_alike (every list reversed), explaining"
 let () = checks_explaining_hook := (fun s next ->
     commuting s next;
+    (* explaining, the one step taken reads no list's order either: past a
+       conflict the work goes on, so a group inside a group that met it is
+       still compared *)
+    if s.faulted = None then
+      note alike_steps_alike_explaining (prints_of (List.map snd next) = step_prints (reversed s)) (fun () ->
+          show_state s;
+          let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
+          Printf.printf "  its step:\n"; one s; Printf.printf "  reversed, its step:\n"; one (reversed s));
     List.iter (fun c -> c s) !explaining_checks;
     List.iter (fun b ->
         let v = List.assoc_opt b s.verdicts in

@@ -8,6 +8,29 @@
 //! to run a language. The engine reads a language only through
 //! `luminus_rules::engine`.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod classes;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod language;
+#[cfg(test)]
+mod model_states;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod store;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod tell;
+
 use std::marker::PhantomData;
 
 use luminus_rules::engine::{Owned, Posed, Rules};
@@ -51,8 +74,6 @@ pub enum Fault {
     /// A conflict at a hole that two makers side by side each made and
     /// told.
     OneHoleTwoUnknowns(Erased),
-    /// Two decisions of one decided hole that Root's view holds.
-    Twice(Erased),
     /// A value whose parts do not lie below it by the language's measure.
     Unmeasured(Erased),
     /// Two distinct choices the order by structure finds equal.

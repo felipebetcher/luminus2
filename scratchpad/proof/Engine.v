@@ -60,8 +60,7 @@
 
    Faults of the rules end the run, in no order a rule can catch: a
    frozen fact moved (`FedBack`), a class read by head that holds two
-   heads the language took as one (`TwoHeads`), two decisions of one
-   decided hole that Root's view holds (`Twice`), a conflict at a hole that
+   heads the language took as one (`TwoHeads`), a conflict at a hole that
    two makers side by side each made and told (`OneHoleTwoUnknowns`): a
    description that leaves out what tells two unknowns apart; and a value
    whose parts do not lie below it by the language's own measure
@@ -366,7 +365,6 @@ Inductive fault :=
   | FedBack (f : target) (frozen_in : list nat)
   | TwoHeads (x : hole) (h k : head * nat)
   | OneHoleTwoUnknowns (x : hole)
-  | Twice (x : decided)
   | Unmeasured (v : value).
 
 Inductive mode := Running | Explaining.
@@ -1132,12 +1130,12 @@ Definition own_decision (s : state) h (y : hole) : option value :=
   | None => None
   end.
 (* Two decisions of [x] that [g]'s view holds: a conflict of [g], as any
-   other, which fails the attempt around it; at Root, which no attempt is
-   around, the fault `Twice`. *)
+   other, which fails the attempt around it. No decision is taken at Root,
+   which runs no task and is kept no group into: a block leaves Root its
+   facts alone. *)
 Definition two_decisions (s : state) g (x : decided) : state :=
   let y := OfValue (of_hole L (decided_hole x)) in
-  if same_path g [] then with_fault s (Twice x)
-  else met_conflict s g (Conflict Unequal (kept_sources s [ReadOf y])) (Some y).
+  met_conflict s g (Conflict Unequal (kept_sources s [ReadOf y])) (Some y).
 (* A decision of [x] at [v] in [g], its rule's: it reaches [g]'s view and
    the view of every group inside [g]. Where a view it reaches holds
    another decision, the two meet in the innermost group whose view holds
@@ -1225,7 +1223,10 @@ Definition view_join (s : state) g (f : fact) : view_value :=
    layer holds the join, and where it comes from: every tell's, whether
    or not it raised the value. A value told reaches the view of every
    group inside [g] too: where one of them now clashes, the clash is that
-   group's conflict, the innermost whose view holds both, as any. *)
+   group's conflict, the innermost whose view holds both, as any. The
+   groups inside are walked outside-in (`outside_in`), as a meeting walks
+   them: a group inside a group that failed or met the clash already
+   meets it no more, whatever order the groups are listed in. *)
 (* [f] clashed in [g], told [from]. Where the explanation keeps the
    conflict, [g]'s layer gives it what it held of [f], which a read waits
    on for ever: the top of the fact, the same whichever value was told
@@ -1254,7 +1255,7 @@ Definition told_in (s : state) g (f : fact) (v : told) : option state :=
   Some (fold_left (fun s' h => if strictly s1 (gid h) g && negb (failed_at s' (gid h)) && negb (marked s' (gid h) (OfFact f))
                                   && match view_join s1 (gid h) f with Clashed => true | _ => false end
                                then clashed s' (gid h) f (told_by v)
-                               else s') (groups s1) s1).
+                               else s') (outside_in s1 (groups s1)) s1).
 
 (* Where a tell of a block's fact is taken: in the block's try, or, for a
    fact read whole, in a group inside the try. *)

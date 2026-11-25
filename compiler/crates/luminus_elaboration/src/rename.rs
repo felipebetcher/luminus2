@@ -10,15 +10,14 @@
 //!   binders the solution stands under, sorted by level: O(n log n) to
 //!   make, O(log n) to read. A variable bound inside the value, while it
 //!   is renamed, is a binder of the solution past those.
-//! - **A place a binding gives a value is left out** of the inversion
-//!   (`left_out`): the checker reads the name as its value, so the value
-//!   at that place where the hole is mentioned is the binding's, which
-//!   need not be a variable, and a solution names it through the
-//!   variables the value names. The hole's scope says which places these
-//!   are: it binds such a name to the hole of what its binding gives
-//!   (`Stands::Binding`), read through, the variable itself where the
-//!   binding gives a new value. Reading it waits until the binding is
-//!   checked.
+//! - **A place a binding defines is left out** of the inversion
+//!   (`left_out`): where the hole is mentioned, the value at that place
+//!   may be the binding's value, which need not be a variable, and a
+//!   solution names it through the variables the value names. The hole's
+//!   scope says which places these are, by itself: a binding's name is a
+//!   variable of the scopes after it, with its definition beside it
+//!   (form C, `luminus_checker`, `World::scope_given`). Where the mention
+//!   gives a place left out a variable, the inversion maps it as any.
 //! - **What is written is folded**: a definition that waits is written as
 //!   its mention, applied. A closure is read by evaluating its form under
 //!   new variables, binder by binder, and writing what that gives, read as
@@ -57,13 +56,13 @@
 //!   apart, and only once the step's reading has it told (`HolesRead`). A
 //!   hole the run pruned reads as the hole it pruned it to.
 //! - **No hole is read as told** but through `HolesRead`, which the rule
-//!   for `Unify` builds from one read of the holes a pair waits on, all at
-//!   one instant (`luminus_rules::as_they_are`), with the `Absence` the
-//!   engine hands it alone, and from what its run filled: a pair no rule
-//!   fits says each hole that may unblock it (`Unification::Waits`), the
-//!   flexible hole and the hole at the head of each value of a scope or
-//!   spine that is no variable, and the rule reads them, waits on any of
-//!   them where none is told, and reads the pair again.
+//!   for `Unify` builds from the holes it read by their head
+//!   (`luminus_rules::head`), one at a time, and from what its run filled:
+//!   a pair no rule fits says each hole that may unblock it
+//!   (`Unification::Waits`), the flexible hole and the hole at the head of
+//!   each value of a scope or spine that is no variable, and the rule
+//!   reads the first its reading lacks by its head, waiting in place until
+//!   its class has one, and reads the pair again.
 //! - **A level read under an instance** is written at the site of its
 //!   path from the block in work, by the checker's reads of how it
 //!   represents a value (`Reader::sort_written`, `Reader::mention_written`,
@@ -128,6 +127,7 @@ use luminus_terms::{
 };
 
 use crate::Elaborating;
+use crate::holes::entry_in;
 
 /// A hole pruned: a new hole over the variables of its scope that `scope`
 /// keeps, then over the arguments of its spine, one application, that
@@ -224,9 +224,9 @@ pub(crate) struct Unifying<'w, 'b> {
 }
 
 /// What a step of the rule for `Unify` knows of the holes beside their
-/// shape: the told ones among those it read as they are, all at one
-/// instant (`luminus_rules::as_they_are`), what its own run filled, and
-/// the holes its run cannot prune. What a step tells is never read off it:
+/// shape: those it read by their head (`luminus_rules::head`), which have
+/// one in every order, what its own run filled, and the holes its run
+/// cannot prune. What a step tells is never read off it:
 /// a hole at the head of a side is solved, and a hole met is written as its
 /// mention or pruned, told or not. It is read only where no tell fits the
 /// pair as it stands, to go on through a hole there (`opened`), which takes
@@ -234,7 +234,7 @@ pub(crate) struct Unifying<'w, 'b> {
 /// stands would tell.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct HolesRead<'w> {
-    /// The holes read told.
+    /// The holes read by their head: each reads through to its imitation.
     pub(crate) told: &'w [Hole],
     /// The holes the run filled, each with what it told it.
     pub(crate) filled: &'w [(Hole, Solved)],
@@ -243,10 +243,10 @@ pub(crate) struct HolesRead<'w> {
     /// decides. A pair that meets one waits on it, and reads it through
     /// once told.
     pub(crate) waited: &'w [Hole],
-    /// Whether each hole met is told once it is: the walk waits on it and
-    /// reads it through, so what it writes mentions none. A stage that
-    /// writes what it read where the holes it reads are decided
-    /// (`decided.rs`).
+    /// Whether each hole met is read by its head: the walk waits on it and
+    /// reads it through, so what it writes mentions none, and writes a
+    /// variable a binding defines as its definition. A stage that writes
+    /// what it read where the holes it reads are decided (`decided.rs`).
     pub(crate) waiting: bool,
 }
 
@@ -358,11 +358,12 @@ const MENTION: &str = "a mention under a mention that writes no site";
 /// fails. The memory changes no answer.
 #[derive(Default)]
 pub(crate) struct Renamings {
-    /// Each value met in a walk: the walk, the value, the binders inside
-    /// the solution it stands under, by their ids, and whether it is in a
-    /// branch of an unfolding, where nothing is unfolded again: a value that
-    /// escapes there may not where it is unfolded.
-    keys: Interned<(luminus_rules::ValueId, luminus_rules::ValueId, u32, bool)>,
+    /// Where in a walk a value is met: the walk, the binders inside the
+    /// solution it stands under, and whether it is in a branch of an
+    /// unfolding, where nothing is unfolded again: a value that escapes
+    /// there may not where it is unfolded. A value met is kept by the
+    /// handle of where, with the value (`Unifying::renamed`).
+    keys: Interned<(Walk, u32, bool)>,
     /// What each was written as, which the run's state names.
     results: luminus_structures::Arena<Renamed>,
     /// One for each walk begun: its handle names the walk.
@@ -371,6 +372,11 @@ pub(crate) struct Renamings {
 
 /// A walk of the renamer: one renaming, by one reader, of one inversion.
 type Walk = luminus_structures::Handle<()>;
+
+/// A value met in a walk, where it was met (`Renamings::keys`): what the
+/// run keeps what it was written as by.
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, luminus_rules::Datum)]
+struct Met(luminus_structures::Handle<(Walk, u32, bool)>, Value);
 
 impl Renamings {
     /// A walk begun, named new.
@@ -437,6 +443,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let store = self.store();
         let mut levels = Vec::with_capacity(values.len());
         let mut bound = Vec::new();
+        let mut given = Vec::new();
         for (place, &value) in values.iter().enumerate() {
             // A join point's name is no value, so no solution names it.
             let joined = matches!(
@@ -448,6 +455,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
             );
             if left_out.get(place) == Some(&true) {
                 bound.push((place as u32, value));
+                // Where the mention gives a place left out a variable, as a
+                // binding's own variable is, the place is that variable too.
+                if let Some(level) = store.variable_level(value) {
+                    given.push((level, place as u32));
+                }
                 continue;
             }
             if joined {
@@ -459,6 +471,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
         levels.sort_unstable_by_key(|&(level, _)| level);
         if levels.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return None;
+        }
+        for (level, place) in given {
+            if let Err(at) = levels.binary_search_by_key(&level, |&(level, _)| level) {
+                levels.insert(at, (level, place));
+            }
         }
         Some(Inversion {
             levels: self.region.freeze(&levels),
@@ -571,19 +588,22 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// `hole_met` says.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
-        let key = self
+        let met = self
             .renamings
             .keys
-            .intern((inversion.walk.id(), value.id(), inner, self.folded))
-            .id();
+            .intern((inversion.walk, inner, self.folded));
+        let key = luminus_rules::Erased::of(Met(met, value));
         if let Some(renamed) = self.world.renaming_kept(self.region, key) {
-            let renamed: luminus_structures::Handle<Renamed> =
-                luminus_structures::Handle::of(renamed);
+            let renamed: luminus_structures::Handle<Renamed> = renamed
+                .read()
+                .expect("what a renaming kept is the handle of what it was written as");
             return Ok(*self.renamings.results.get(renamed));
         }
-        // A walk that waits on each hole it meets writes none.
+        // A walk that waits on each hole it meets writes none, and writes
+        // a variable a binding defines as its definition: a decider reads
+        // what the name stands for (form C).
         let read = match self.reading.waiting {
-            true => self.through(value).await?,
+            true => self.defined_through(value).await?,
             false => value,
         };
         let renamed = self.renamed_once(read, inversion, inner).await?;
@@ -593,7 +613,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
         // told is read through at the head of a side) and what is told.
         if matches!(renamed, Err(Unrenamed::Escapes | Unrenamed::Occurs)) {
             let kept = self.renamings.results.push(renamed);
-            self.world.renaming_keep(self.region, key, kept.id());
+            self.world
+                .renaming_keep(self.region, key, luminus_rules::Erased::of(kept));
         }
         Ok(renamed)
     }
@@ -1209,7 +1230,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// scope as it is held, `held`, holds there the value of a place the
     /// inversion leaves out, a binding the solution's scope binds too, as
     /// Lean's `checkAssignment` reads a let-variable; none where another
-    /// is no variable. O(the scope, each a search of the inversion).
+    /// is no variable, or waits on a hole at its head: the pair waits on
+    /// that hole (`waiting_on`), and such a value is never taken as bound
+    /// for want of a value. O(the scope, each a search of the inversion).
     fn scope_kept(
         self,
         (held, scope): (Environment, Environment),
@@ -1224,6 +1247,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         for (place, value) in store.environment_values(scope).into_iter().enumerate() {
             let binder = match store.variable_level(value) {
                 Some(level) => binder_of(level, inversion, inner),
+                None if head_hole(store.node_as_it_stands(value)).is_some() => return None,
                 None => {
                     let held = held_values.get_or_insert_with(|| store.environment_values(held));
                     bound_place(place, held.get(place)?, inversion)?
@@ -1370,7 +1394,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let Some(cell) = head_hole(self.store().node_as_it_stands(value)) else {
             return Ok(None);
         };
-        if !self.decided(cell).await {
+        if !self.decided(cell) {
             return Ok(None);
         }
         self.opened(value).await
@@ -1379,8 +1403,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// The value that waits on the hole `cell`, with the values `scope` of
     /// its scope and the eliminations `spine`, opened where the reading has
     /// it told: by what the run told it, where the run filled it, so the
-    /// run reads its own solution and not whichever value was told first,
-    /// else read through.
+    /// run reads its own solution, else read through its imitation.
     #[waits]
     fn opened_hole(
         self,
@@ -1402,14 +1425,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
         Ok(Some(self.hole_opened(cell, scope, spine).await?))
     }
 
-    /// Whether the hole `cell` is decided by its node's form alone: never
-    /// solved or pruned, but waited on and read through once told. Its
-    /// shape, by what its maker said it is.
-    #[waits]
+    /// Whether the hole `cell` is decided by its rule alone: never solved
+    /// or pruned, but waited on and read through once it has a head.
     fn decided(self, cell: Hole) -> bool {
-        let described: luminus_structures::Handle<crate::holes::HoleDescription> =
-            luminus_rules::description(cell).await;
-        self.described.get(described).stands.decided_by_its_rule()
+        cell.decided().is_some()
     }
 }
 
@@ -1584,14 +1603,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let all = self
             .invert((kept, &[]), around, pruning.hole())
             .ok_or(Wrong::Malformed)?;
-        // What the branches around knew of the variables kept, renamed
-        // over them, outermost refinement first.
+        // What the branches around knew of the variables kept, and the
+        // definitions the bindings around give them, renamed over them,
+        // outermost first, each learned as it was.
         let known = self
             .region
             .freeze(&store.refinement_values(self.refinements));
         let mut refinements = Refinements::NONE;
         for index in 0..known.len() {
-            let (level, value) = known[index];
+            let (level, value, learned) = known[index];
             let Some(binder) = binder_of(level, all, 0) else {
                 continue;
             };
@@ -1606,7 +1626,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     term,
                 )
                 .await?;
-            refinements = store.refine(refinements, binder, value);
+            refinements = store.learn(refinements, (binder, value, learned));
         }
         pruned = world.refine(pruned, refinements);
         let type_ = match result {
@@ -1757,8 +1777,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// What the rule for `Unify` is to do with `left` and `right`. What it
     /// tells comes from the pair as it stands, every hole at a head taken
     /// as flexible, told or not (`shaped`): a hole solved that is told meets
-    /// what it was told as an equation (`Equate`), whose values the hole is
-    /// settled at the least of. Only where nothing is told of the pair as it
+    /// what it was told in its class, taken apart by the engine or compared
+    /// by the language's equation. Only where nothing is told of the pair as it
     /// stands (`Unification::Waits`, `Unification::Taught`) does it go on
     /// through the holes at its heads that the reading has told, and then
     /// again from the pair so read; what the pair as it stands waits on is
@@ -1806,7 +1826,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             // Where nothing can be written, a hole its rule decides is read
             // through, its one value; a hole another step solves is not, as
-            // its value told first would be copied with the levels and the
+            // a value told to it would be copied with the levels and the
             // sites of its own place.
             let further = match said {
                 Unification::Unwritten(_) => (
@@ -1927,9 +1947,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 // or the run told it: then the pair waits on it, and goes on
                 // through it.
                 let unsolved = match told {
-                    Some((hole, _)) => {
-                        self.reading.filled(hole).is_some() || self.decided(hole).await
-                    }
+                    Some((hole, _)) => self.reading.filled(hole).is_some() || self.decided(hole),
                     None => false,
                 };
                 Ok(match told {
@@ -1957,7 +1975,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.reading.filled(side.cell).is_some()
             || (self.taught && self.reading.told(side.cell))
             || self.reading.waited.contains(&side.cell)
-            || self.decided(side.cell).await
+            || self.decided(side.cell)
         {
             return None;
         }
@@ -1981,30 +1999,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// The inversion of a flexible side, where it is a pattern.
     #[waits]
     fn pattern(self, side: Flexible) -> Result<Option<Inversion<'w>>, Wrong> {
-        let left_out = self.left_out(side.cell).await?;
+        let left_out = self.left_out(side.cell).await;
         let Some((values, _)) = self.spine_values(side) else {
             return Ok(None);
         };
         Ok(self.invert((&values, left_out), self.depth, side.cell))
     }
 
-    /// Which places of the scope of the hole `cell` its inversion leaves
-    /// out: those a binding gives a value
-    /// (`scratchpad/kernel-on-machine/design.md`, a hole under a binding).
-    /// A place is kept where its value in the hole's scope, the hole of
-    /// what a binding gives read through, is the variable of that place,
-    /// which no binding gives a value; a solution names any other through
-    /// the variables that value names, as the checker reads the name. It
-    /// waits on the hole of each binding until the binding is checked.
-    /// None is left out of a hole the space does not describe. O(the
-    /// scope).
     /// Whether the pair is read under no refinement the scope of `hole`
     /// lacks: what holds where the hole stands.
     #[waits]
     fn sees(self, hole: Hole) -> bool {
-        let described: luminus_structures::Handle<crate::holes::HoleDescription> =
-            luminus_rules::description(hole).await;
-        let own = self.described.get(described).under;
+        let own = entry_in(hole, self.described).await.under;
         self.world.refinements_extend(own, self.reader.refinements)
     }
 
@@ -2013,38 +2019,23 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// force where it was (`HoleDescription::under`).
     #[waits]
     fn made_under(self, inner: Hole, outer: Hole) -> bool {
-        let inner: luminus_structures::Handle<crate::holes::HoleDescription> =
-            luminus_rules::description(inner).await;
-        let outer: luminus_structures::Handle<crate::holes::HoleDescription> =
-            luminus_rules::description(outer).await;
-        let (inner, outer) = (*self.described.get(inner), *self.described.get(outer));
+        let inner = entry_in(inner, self.described).await;
+        let outer = entry_in(outer, self.described).await;
         self.world.scope_depth(inner.scope) >= self.world.scope_depth(outer.scope)
             && self.world.refinements_extend(inner.under, outer.under)
     }
 
+    /// Which places of the scope of `hole` its inversion leaves out: those
+    /// the scope defines, a binding's variable with its definition beside
+    /// it (`luminus_checker`, `World::scope_defined`). Read off the scope
+    /// alone: a place is left out by what the scope says, never by whether
+    /// a hole is told. The inversion maps a place left out to the variable
+    /// the mention gives it there, where it gives one (`invert`). O(the
+    /// scope).
     #[waits]
-    pub(crate) fn left_out(self, cell: Hole) -> Result<&'w [bool], Wrong> {
-        let described: luminus_structures::Handle<crate::holes::HoleDescription> =
-            luminus_rules::description(cell).await;
-        let scope = self.described.get(described).scope;
-        let store = self.store();
-        let values = self
-            .region
-            .freeze(&store.environment_values(self.world.scope_environment(scope)));
-        let mut left_out = Array::new();
-        for place in luminus_rules::indices(0..values.len()) {
-            let mut value = values[place];
-            if let Node::Waits {
-                head: Head::Hole { cell, scope },
-                spine,
-            } = store.node_as_it_stands(value)
-            {
-                value = self.hole_opened(cell, scope, spine).await?;
-            }
-            let kept = store.variable_level(value) == Some(place as u32);
-            left_out = left_out.with(!kept, self.world);
-        }
-        Ok(left_out.read(self.world))
+    pub(crate) fn left_out(self, hole: Hole) -> &'w [bool] {
+        let scope = entry_in(hole, self.described).await.scope;
+        self.region.freeze(&self.world.scope_defined(scope))
     }
 
     /// The flexible side `side` solved as `value`, the holes told read
@@ -2071,7 +2062,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         {
             return Ok(Unification::Waits(Array::of([met], self.world)));
         }
-        let left_out = self.left_out(side.cell).await?;
+        let left_out = self.left_out(side.cell).await;
         let Some((values, scope)) = self.spine_through(side, left_out).await? else {
             return Ok(self.waits(side.cell, &[]));
         };
@@ -2185,6 +2176,21 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let mut at = value;
         loop {
             at = match self.opened(at).await? {
+                Some(opened) => opened,
+                None => return Ok(at),
+            };
+        }
+    }
+
+    /// `value` with each hole at its head read through and each variable a
+    /// binding defines at its head opened to its definition: what a walk
+    /// that waits on each hole writes (`HolesRead::waiting`).
+    #[waits]
+    fn defined_through(self, value: Value) -> Result<Value, Wrong> {
+        let mut at = value;
+        loop {
+            at = self.through(at).await?;
+            at = match self.definition_through(at).await? {
                 Some(opened) => opened,
                 None => return Ok(at),
             };

@@ -71,6 +71,8 @@ pub struct World<'b> {
     pub(crate) unifies: Interned<crate::features::conversion::Unifying>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
     pub(crate) solutions: Interned<crate::holes::SolutionNode>,
+    /// The heads of solutions (`holes.rs`, `SolvedHead`).
+    pub(crate) heads: Interned<crate::holes::HeadOfSolution>,
     pub(crate) scopes: Interned<(crate::values::ReadUnder<()>, Member)>,
     pub(crate) typed: Interned<TypedNode>,
     /// What each answer of typing placed and told (`features/answers.rs`,
@@ -318,6 +320,7 @@ impl<'b> World<'b> {
             compared: Interned::new(),
             unifies: Interned::new(),
             solutions: Interned::new(),
+            heads: Interned::new(),
             scopes: Interned::new(),
             typed: Interned::new(),
             logs: Interned::new(),

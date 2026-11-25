@@ -36,7 +36,7 @@ is a change of this document and of `MIGRATION.md`.
 | `Machine::facts(&self) -> Vec<(Owned, Erased)>` | each fact Root holds, with its value read as its `Holds` | `facts` of Root |
 | `Machine::counts(&self) -> Counts`, `steps_taken` | what the run did, counted; no step reads it | the search's counts |
 | `Ending` | `Done`, `Stopped` (the limit), `Faulted` | |
-| `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Twice`, `Unmeasured`, `Alike` | `fault` |
+| `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Unmeasured`, `Alike` | `fault` |
 | `Counts` | rules run, rounds, rounds again, answered at once, meetings, equation tasks, part holes made, barriers taken | `RUST.md`, what is counted |
 
 ## What the inside reads of a language

@@ -100,7 +100,6 @@ fn fault_name(fault: Fault) -> &'static str {
         Fault::FedBack(_) => "FedBack",
         Fault::TwoHeads { .. } => "TwoHeads",
         Fault::OneHoleTwoUnknowns(_) => "OneHoleTwoUnknowns",
-        Fault::Twice(_) => "Twice",
         Fault::Unmeasured(_) => "Unmeasured",
         Fault::Alike(..) => "Alike",
     }

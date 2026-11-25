@@ -85,28 +85,28 @@ impl Words<'_> {
 }
 
 impl Expression {
-    fn word(&self) -> Result<&str, String> {
+    pub fn word(&self) -> Result<&str, String> {
         match self {
             Expression::Word(word) => Ok(word),
             Expression::List(_) => Err(format!("a word where `{self}` is")),
         }
     }
 
-    fn list(&self) -> Result<&[Expression], String> {
+    pub fn list(&self) -> Result<&[Expression], String> {
         match self {
             Expression::List(items) => Ok(items),
             Expression::Word(word) => Err(format!("a list where `{word}` is")),
         }
     }
 
-    fn number(&self) -> Result<u32, String> {
+    pub fn number(&self) -> Result<u32, String> {
         self.word()?
             .parse()
             .map_err(|_| format!("a number where `{self}` is"))
     }
 
     /// The list's head word and the rest.
-    fn tagged(&self) -> Result<(&str, &[Expression]), String> {
+    pub fn tagged(&self) -> Result<(&str, &[Expression]), String> {
         match self.list()? {
             [head, rest @ ..] => Ok((head.word()?, rest)),
             [] => Err("an empty list".to_string()),
@@ -185,7 +185,7 @@ fn node(head: u32, parts: Vec<Term>) -> Term {
 }
 
 impl Term {
-    fn read(e: &Expression) -> Result<Term, String> {
+    pub fn read(e: &Expression) -> Result<Term, String> {
         Ok(match e {
             Expression::Word(word) => match word.as_str() {
                 "Nat" => Term::Atom(NAT),
@@ -224,7 +224,7 @@ impl Term {
 }
 
 impl HoleName {
-    fn read(e: &Expression) -> Result<HoleName, String> {
+    pub fn read(e: &Expression) -> Result<HoleName, String> {
         match e.tagged()? {
             (tag @ ("hole" | "decided"), [block, description]) => {
                 let (code, arguments) = match description.list()? {

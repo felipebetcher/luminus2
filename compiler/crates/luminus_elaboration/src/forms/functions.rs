@@ -52,8 +52,8 @@ use luminus_checker::{
     FoundKind, KindAt, KindRead, Scope, SolutionNode, Wrong, kind_read, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, Feature, Hole, Refusal, Rules, Within, ask, decide, indices,
-    post, waits,
+    Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Within, ask, decide,
+    indices, post, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
@@ -62,7 +62,7 @@ use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 use crate::Elaborating;
 use crate::forms::{At, at, binders, joins, kind_hole, matches, node_kinds, part, written};
 use crate::holes::{
-    Elaborate, KindOf, Local, Locals, Reading, Stands, TypeOfHole, made, made_giving,
+    Elaborate, KindOf, Local, Locals, Reading, Stands, TypeOfHole, made, made_decided, made_giving,
 };
 use crate::marks::{Marking, marking};
 
@@ -102,7 +102,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
 /// it fills the hole; the checker only reads the classes the rule reads
 /// (`luminus_checker::kind_read`). Interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct FindKind(pub(crate) Handle<(Scope, Term, Hole)>);
+pub struct FindKind(pub(crate) Handle<(Scope, Term, DecidedHole)>);
 
 impl Action for FindKind {
     type Owner = Functions;
@@ -112,7 +112,7 @@ impl Action for FindKind {
 /// `scope`, is found by the language's rule.
 #[waits]
 pub(crate) fn kind_found<'w, 'b>(
-    (scope, term, hole): (Scope, Term, Hole),
+    (scope, term, hole): (Scope, Term, DecidedHole),
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     post(FindKind(world.kinds.intern((scope, term, hole)))).await;
@@ -1041,11 +1041,11 @@ fn bound_as<'w, 'b>(
         mark,
     };
     let bound = checker.scope_bound(scope, type_value, mark);
-    let gives = made(acting, binding, (bound, TypeOfHole::None), world).await?;
+    let gives = made_decided(acting, binding, bound, world).await?;
     let stands = value_stands(at, (value, reading), locals);
     let value_cell = made_giving(acting, stands, (scope, type_cell, gives), world).await?;
     let value = At { locals, ..at }.mention(world, value_cell)?;
-    let after = checker.scope_given(scope, (type_value, mark), gives);
+    let after = checker.scope_given(scope, (type_value, mark), gives.hole());
     Ok(((type_, mark, constant, value), local, after))
 }
 

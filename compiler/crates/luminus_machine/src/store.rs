@@ -1,0 +1,971 @@
+//! The store of a block: its groups, each with a layer of what was told
+//! in it, and the view of each group, the layers of its chain from the
+//! block's group in (`Engine.v`, "groups", "facts" and "the holes").
+//!
+//! A block's store is its own: no view reads another block's store, and a
+//! block reads another only through the facts Root holds once that block
+//! has left, which reach a view as `Facts` given to the read. So blocks run
+//! apart, one store each.
+//!
+//! **Layers.** A layer holds the equations told in it, a set read by its
+//! closure (`own`, the closure of the layer alone, which `equate` reads
+//! where the view joins two values already), the decisions among them,
+//! each fact's join, the holes made in it and those a group kept into it
+//! made (`kept_makers`), the pairs met in it (`equated`), and the holes a
+//! rule read by head in it.
+//!
+//! **Views as chains.** The view of a group is the closure of the layers
+//! of its chain. Each group keeps a forest (`view`) over the roots of the
+//! view around it: a value of its forest is a class of the view around,
+//! and a link is a merge the group's own layer made, so the group's view
+//! is the view around refined. A find reads the forests of the chain from
+//! the block's group in, each at the root the one around gave, and stops
+//! at the first that holds none of the class: a group holds an entry for
+//! a class only where the group around holds one for it (`ensure_entry`),
+//! so no group further in can. Each root keeps the summary of its class in
+//! that view (`Summary`) and the groups just inside that hold an entry on
+//! it (`inside`): what a merge must take to them. A merge of two classes
+//! of a view merges them in every group inside that holds an entry on
+//! either (`join_view`), from the outside in, and in no other: a group that
+//! holds none sees the merge through the view around.
+//!
+//! Time: a find, one lookup per group of the chain that holds the class,
+//! each O(log n) of its forest; a merge, its finds and one summary merge in
+//! the group and in each group inside holding an entry on either class; a
+//! read of a settled value, one find for each class read through. Space:
+//! one entry per value a layer names, and one per class and group that
+//! holds an entry on it.
+
+use luminus_structures::{Map, Set};
+
+use crate::classes::{Forest, Summary};
+use crate::language::{Language, Shape};
+
+/// A group of the block's store, by its place in the store.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct GroupIndex(u32);
+
+impl GroupIndex {
+    fn at(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// What a group is (`Engine.v`, `kind`), as far as the store reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    /// A block's work, under Root.
+    Block,
+    /// A block's try: its facts are told here.
+    Try,
+    /// An attempt.
+    Frame,
+    /// The trial of a choice: seen through, and nothing of its frame is
+    /// made while it is open.
+    Trial,
+    /// A question run until its answer stops moving: seen through, and no
+    /// conflict fails it.
+    Round,
+}
+
+/// Two values one, a hole being a value, in no order; `by_rule` where it
+/// is a decided hole's decision.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Equality<V> {
+    pub(crate) one: V,
+    pub(crate) other: V,
+    pub(crate) by_rule: bool,
+}
+
+/// What a layer decided of a hole: one value, or two that disagree.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Decision<V> {
+    One(V),
+    Disagree,
+}
+
+/// The facts a view reads beside its layers: Root's.
+pub(crate) type Facts<L> = Map<<L as Language>::Fact, <L as Language>::Value>;
+
+/// What a group's layer holds.
+pub(crate) struct Layer<L: Language> {
+    pub(crate) equations: Vec<Equality<L::Value>>,
+    /// The closure of `equations` alone.
+    pub(crate) own: Forest<L::Value, Summary<L>>,
+    pub(crate) decisions: Map<L::Hole, Decision<L::Value>>,
+    /// Each fact's join of what was told of it here.
+    pub(crate) facts: Map<L::Fact, L::Value>,
+    pub(crate) made: Set<L::Hole>,
+    pub(crate) kept_makers: Set<L::Hole>,
+    /// The pairs met here, each in the order by structure.
+    pub(crate) equated: Set<(L::Value, L::Value)>,
+    pub(crate) heads_read: Set<L::Hole>,
+}
+
+impl<L: Language> Clone for Layer<L> {
+    fn clone(&self) -> Self {
+        Layer {
+            equations: self.equations.clone(),
+            own: self.own.clone(),
+            decisions: self.decisions.clone(),
+            facts: self.facts.clone(),
+            made: self.made.clone(),
+            kept_makers: self.kept_makers.clone(),
+            equated: self.equated.clone(),
+            heads_read: self.heads_read.clone(),
+        }
+    }
+}
+
+impl<L: Language> Layer<L> {
+    fn new() -> Self {
+        Layer {
+            equations: Vec::new(),
+            own: Forest::new(),
+            decisions: Map::new(),
+            facts: Map::new(),
+            made: Set::new(),
+            kept_makers: Set::new(),
+            equated: Set::new(),
+            heads_read: Set::new(),
+        }
+    }
+}
+
+/// What a root of a view keeps: its class's summary, and the groups just
+/// inside that hold an entry on it.
+pub(crate) struct ViewRoot<L: Language> {
+    pub(crate) summary: Summary<L>,
+    pub(crate) inside: Vec<GroupIndex>,
+}
+
+impl<L: Language> Clone for ViewRoot<L> {
+    fn clone(&self) -> Self {
+        ViewRoot {
+            summary: self.summary,
+            inside: self.inside.clone(),
+        }
+    }
+}
+
+pub(crate) struct Group<L: Language> {
+    /// The group around; none for the block's group, under Root.
+    pub(crate) up: Option<GroupIndex>,
+    pub(crate) kind: Kind,
+    /// The groups around it and itself, the block's group first.
+    pub(crate) chain: Box<[GroupIndex]>,
+    /// It met a conflict: nothing in it steps but its own end.
+    pub(crate) failed: bool,
+    /// The groups just inside it.
+    pub(crate) children: Vec<GroupIndex>,
+    pub(crate) layer: Layer<L>,
+    /// The view around refined by this group's layer.
+    view: Forest<L::Value, ViewRoot<L>>,
+}
+
+impl<L: Language> Clone for Group<L> {
+    fn clone(&self) -> Self {
+        Group {
+            up: self.up,
+            kind: self.kind,
+            chain: self.chain.clone(),
+            failed: self.failed,
+            children: self.children.clone(),
+            layer: self.layer.clone(),
+            view: self.view.clone(),
+        }
+    }
+}
+
+/// A run of the language's equation of two values, posted in a group
+/// whose own layer had not met them (`Engine.v`, `equation_task`): the two
+/// in the order by structure, and the hole two makers beside each other
+/// met at, where the tell was that meeting.
+pub(crate) struct EquationTask<L: Language> {
+    pub(crate) group: GroupIndex,
+    pub(crate) one: L::Value,
+    pub(crate) other: L::Value,
+    pub(crate) about: Option<L::Hole>,
+}
+
+impl<L: Language> Clone for EquationTask<L> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<L: Language> Copy for EquationTask<L> {}
+
+/// What the store did, counted where it is done; no step reads it.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Work {
+    /// Equations a tell met: its own, and one for each pair of parts taken
+    /// apart.
+    pub(crate) equates: u64,
+    /// Finds in a view.
+    pub(crate) finds: u64,
+    /// Two classes of a view made one, in the group told.
+    pub(crate) unions: u64,
+    /// Two classes met through their canonical members (`meet`).
+    pub(crate) meetings: u64,
+    /// Two values of one head taken apart.
+    pub(crate) taken_apart: u64,
+    /// Runs of the language's equation posted.
+    pub(crate) equation_tasks: u64,
+    /// Holes made as parts of an imitation.
+    pub(crate) part_holes: u64,
+}
+
+/// The store of one block.
+pub(crate) struct Store<L: Language> {
+    /// Each group by its index; none for a group cleared.
+    groups: Vec<Option<Group<L>>>,
+    /// The groups that made each hole.
+    makers: Map<L::Hole, Vec<GroupIndex>>,
+    /// The groups whose own layer decided each hole.
+    deciders: Map<L::Hole, Vec<GroupIndex>>,
+    /// The groups whose own layer holds each fact.
+    holders: Map<L::Fact, Vec<GroupIndex>>,
+    /// The equations posted and not yet taken by a task.
+    pub(crate) tasks: Vec<EquationTask<L>>,
+    pub(crate) work: Work,
+}
+
+impl<L: Language> Clone for Store<L> {
+    fn clone(&self) -> Self {
+        Store {
+            groups: self.groups.clone(),
+            makers: self.makers.clone(),
+            deciders: self.deciders.clone(),
+            holders: self.holders.clone(),
+            tasks: self.tasks.clone(),
+            work: self.work,
+        }
+    }
+}
+
+/// What a view holds of a fact (`Engine.v`, `view_value`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Held<V> {
+    Unheld,
+    At(V),
+    Clashed,
+}
+
+impl<L: Language> Store<L> {
+    /// The store of a block whose group is the only one.
+    pub(crate) fn new() -> Self {
+        Store {
+            groups: vec![Some(Group {
+                up: None,
+                kind: Kind::Block,
+                chain: Box::new([GroupIndex(0)]),
+                failed: false,
+                children: Vec::new(),
+                layer: Layer::new(),
+                view: Forest::new(),
+            })],
+            makers: Map::new(),
+            deciders: Map::new(),
+            holders: Map::new(),
+            tasks: Vec::new(),
+            work: Work::default(),
+        }
+    }
+
+    /// The block's group.
+    pub(crate) fn block(&self) -> GroupIndex {
+        GroupIndex(0)
+    }
+
+    /// A group opened inside `up`, its layer empty.
+    pub(crate) fn open(&mut self, up: GroupIndex, kind: Kind) -> GroupIndex {
+        let index = GroupIndex(u32::try_from(self.groups.len()).expect("fewer than 2^32 groups"));
+        let mut chain = self.group(up).chain.to_vec();
+        chain.push(index);
+        self.group_mut(up).children.push(index);
+        self.groups.push(Some(Group {
+            up: Some(up),
+            kind,
+            chain: chain.into_boxed_slice(),
+            failed: false,
+            children: Vec::new(),
+            layer: Layer::new(),
+            view: Forest::new(),
+        }));
+        index
+    }
+
+    pub(crate) fn group(&self, group: GroupIndex) -> &Group<L> {
+        self.groups[group.at()]
+            .as_ref()
+            .expect("a group of the store")
+    }
+
+    pub(crate) fn group_mut(&mut self, group: GroupIndex) -> &mut Group<L> {
+        self.groups[group.at()]
+            .as_mut()
+            .expect("a group of the store")
+    }
+
+    pub(crate) fn layer(&self, group: GroupIndex) -> &Layer<L> {
+        &self.group(group).layer
+    }
+
+    pub(crate) fn layer_mut(&mut self, group: GroupIndex) -> &mut Layer<L> {
+        &mut self.group_mut(group).layer
+    }
+
+    /// Whether `group` is `around` or inside it.
+    pub(crate) fn within(&self, group: GroupIndex, around: GroupIndex) -> bool {
+        self.group(group).chain.contains(&around)
+    }
+
+    /// Whether `group` is inside `around` and not it.
+    pub(crate) fn strictly(&self, group: GroupIndex, around: GroupIndex) -> bool {
+        group != around && self.within(group, around)
+    }
+
+    /// How many groups `group`'s chain holds.
+    pub(crate) fn depth(&self, group: GroupIndex) -> usize {
+        self.group(group).chain.len()
+    }
+
+    /// The attempt `group` is in: the innermost group of its chain that is
+    /// no round. A conflict fails it.
+    pub(crate) fn attempt_of(&self, group: GroupIndex) -> GroupIndex {
+        let chain = &self.group(group).chain;
+        *chain
+            .iter()
+            .rev()
+            .find(|g| self.group(**g).kind != Kind::Round)
+            .unwrap_or(&chain[0])
+    }
+
+    /// Whether a group of `group`'s chain met a conflict.
+    pub(crate) fn failed_at(&self, group: GroupIndex) -> bool {
+        self.group(group)
+            .chain
+            .iter()
+            .any(|g| self.group(*g).failed)
+    }
+
+    /// A conflict met in `group`, running: it fails the attempt `group` is
+    /// in.
+    pub(crate) fn fail(&mut self, group: GroupIndex) {
+        let attempt = self.attempt_of(group);
+        self.group_mut(attempt).failed = true;
+    }
+
+    // ------------------------------------------------------------ views
+
+    /// The root of `value`'s class in `group`'s view, with the group whose
+    /// forest keeps it, none where the class is `value` alone.
+    fn find_kept(&self, group: GroupIndex, value: L::Value) -> (L::Value, Option<GroupIndex>) {
+        let mut root = value;
+        let mut kept = None;
+        for level in self.group(group).chain.iter() {
+            match self.group(*level).view.root(root) {
+                Some(found) => {
+                    root = found;
+                    kept = Some(*level);
+                }
+                None => break,
+            }
+        }
+        (root, kept)
+    }
+
+    /// The root of `value`'s class in `group`'s view.
+    pub(crate) fn find(&mut self, group: GroupIndex, value: L::Value) -> L::Value {
+        self.work.finds += 1;
+        self.find_kept(group, value).0
+    }
+
+    /// The root of `value`'s class in `group`'s view, read with no count.
+    pub(crate) fn class_root(&self, group: GroupIndex, value: L::Value) -> L::Value {
+        self.find_kept(group, value).0
+    }
+
+    /// Whether `one` and `other` are one in `group`'s view.
+    pub(crate) fn same_class(&self, group: GroupIndex, one: L::Value, other: L::Value) -> bool {
+        self.find_kept(group, one).0 == self.find_kept(group, other).0
+    }
+
+    /// The summary of `value`'s class in `group`'s view.
+    pub(crate) fn summary(&self, language: &L, group: GroupIndex, value: L::Value) -> Summary<L> {
+        match self.find_kept(group, value) {
+            (root, Some(level)) => self.group(level).view.kept(root).summary,
+            (_, None) => Summary::of(language, value, &mut Vec::new()),
+        }
+    }
+
+    /// The groups just inside `group` that hold an entry on the class whose
+    /// root in `group`'s view is `root`.
+    fn inside(&self, group: GroupIndex, root: L::Value) -> &[GroupIndex] {
+        let view = &self.group(group).view;
+        if view.holds(root) {
+            &view.kept(root).inside
+        } else {
+            &[]
+        }
+    }
+
+    /// `root`, a root of `group`'s view, given an entry in `group`'s forest,
+    /// and in every forest around that holds none, each recorded in the
+    /// root of the forest around as a group inside that holds an entry on
+    /// it.
+    fn ensure_entry(&mut self, language: &L, group: GroupIndex, root: L::Value) {
+        if self.group(group).view.holds(root) {
+            return;
+        }
+        let chain = self.group(group).chain.clone();
+        let mut first = chain.len() - 1;
+        while first > 0 && !self.group(chain[first - 1]).view.holds(root) {
+            first -= 1;
+        }
+        let summary = if first > 0 {
+            self.group(chain[first - 1]).view.kept(root).summary
+        } else {
+            Summary::of(language, root, &mut Vec::new())
+        };
+        for at in first..chain.len() {
+            self.group_mut(chain[at]).view.add_root(
+                root,
+                ViewRoot {
+                    summary,
+                    inside: Vec::new(),
+                },
+            );
+            if at > 0 {
+                self.group_mut(chain[at - 1])
+                    .view
+                    .kept_mut(root)
+                    .inside
+                    .push(chain[at]);
+            }
+        }
+    }
+
+    /// The classes of the roots `one` and `other` of `group`'s view made one,
+    /// in `group`'s view and in each view inside that holds an entry on
+    /// either, from the outside in.
+    fn join_view(&mut self, language: &L, group: GroupIndex, one: L::Value, other: L::Value) {
+        self.work.unions += 1;
+        self.ensure_entry(language, group, one);
+        self.ensure_entry(language, group, other);
+        let one_summary = self.group(group).view.kept(one).summary;
+        let other_summary = self.group(group).view.kept(other).summary;
+        // Each entry: a group, two roots of the view around just made one
+        // (or, for `group`, two of its own), and their summaries there
+        // before.
+        let mut todo = vec![(group, one, other, one_summary, other_summary)];
+        while let Some((at, one, other, one_around, other_around)) = todo.pop() {
+            let view = &mut self.group_mut(at).view;
+            for (root, summary) in [(one, one_around), (other, other_around)] {
+                if !view.holds(root) {
+                    view.add_root(
+                        root,
+                        ViewRoot {
+                            summary,
+                            inside: Vec::new(),
+                        },
+                    );
+                }
+            }
+            let (one_root, other_root) = (
+                view.root(one).expect("an entry"),
+                view.root(other).expect("an entry"),
+            );
+            if one_root == other_root {
+                continue;
+            }
+            let (one_kept, other_kept) =
+                (view.kept(one_root).clone(), view.kept(other_root).clone());
+            let mut inside = one_kept.inside.clone();
+            for g in &other_kept.inside {
+                if !inside.contains(g) {
+                    inside.push(*g);
+                }
+            }
+            for g in &inside {
+                todo.push((
+                    *g,
+                    one_root,
+                    other_root,
+                    one_kept.summary,
+                    other_kept.summary,
+                ));
+            }
+            view.join(
+                one_root,
+                other_root,
+                ViewRoot {
+                    summary: Summary::merge(language, &one_kept.summary, &other_kept.summary),
+                    inside,
+                },
+            );
+        }
+    }
+
+    /// The groups inside `group` whose view may hold more of the class of
+    /// `root` than `group`'s: each group just inside holding an entry on it,
+    /// and every group inside one of those.
+    pub(crate) fn holding_inside(
+        &self,
+        group: GroupIndex,
+        root: L::Value,
+        found: &mut Vec<GroupIndex>,
+    ) {
+        let mut todo: Vec<GroupIndex> = self.inside(group, root).to_vec();
+        while let Some(at) = todo.pop() {
+            if found.contains(&at) {
+                continue;
+            }
+            found.push(at);
+            todo.extend_from_slice(&self.group(at).children);
+        }
+    }
+
+    /// `group` and every group inside it, each after the group around it.
+    pub(crate) fn subtree(&self, group: GroupIndex) -> Vec<GroupIndex> {
+        let mut found = vec![group];
+        let mut at = 0;
+        while at < found.len() {
+            found.extend_from_slice(&self.group(found[at]).children);
+            at += 1;
+        }
+        found
+    }
+
+    /// `group` taken from the group around: from its list of the groups
+    /// inside, and from the roots of its view that name `group` as holding
+    /// an entry. Cost: `group`'s entries.
+    fn detach(&mut self, group: GroupIndex) {
+        let Some(up) = self.group(group).up else {
+            return;
+        };
+        self.group_mut(up).children.retain(|g| *g != group);
+        let keys: Vec<L::Value> = self
+            .group(group)
+            .view
+            .members()
+            .map(|(key, _)| key)
+            .collect();
+        let around = &mut self.group_mut(up).view;
+        for key in keys {
+            let root = around.root(key).expect("an entry of the group around");
+            around.kept_mut(root).inside.retain(|g| *g != group);
+        }
+    }
+
+    /// `group` and everything inside it gone, with what the store indexes
+    /// of them. Cost: what they hold.
+    pub(crate) fn clear(&mut self, group: GroupIndex) {
+        let gone = self.subtree(group);
+        self.detach(group);
+        for at in gone {
+            let removed = self.groups[at.at()].take().expect("a group of the store");
+            for hole in removed.layer.made.iter() {
+                if let Some(makers) = self.makers.get_mut(hole) {
+                    makers.retain(|g| *g != at);
+                }
+            }
+            for hole in removed.layer.decisions.keys() {
+                if let Some(deciders) = self.deciders.get_mut(hole) {
+                    deciders.retain(|g| *g != at);
+                }
+            }
+            for fact in removed.layer.facts.keys() {
+                if let Some(holders) = self.holders.get_mut(fact) {
+                    holders.retain(|g| *g != at);
+                }
+            }
+        }
+    }
+
+    /// `group`, and everything inside it, moved inside `up`: each view of
+    /// them built again from its own layer, from the outside in, over the
+    /// view around it now. The meetings what `up` holds more of call for
+    /// are the caller's, as `keep` and a trial's copy given back tell them.
+    /// Cost: the equations of their layers, a find for each side.
+    pub(crate) fn rehome(&mut self, language: &L, group: GroupIndex, up: GroupIndex) {
+        self.detach(group);
+        self.group_mut(up).children.push(group);
+        self.group_mut(group).up = Some(up);
+        for at in self.subtree(group) {
+            let around = self.group(at).up.expect("a group inside another");
+            let mut chain = self.group(around).chain.to_vec();
+            chain.push(at);
+            let here = self.group_mut(at);
+            here.chain = chain.into_boxed_slice();
+            here.view = Forest::new();
+            for index in 0..self.layer(at).equations.len() {
+                let equality = self.layer(at).equations[index];
+                let one = self.class_root(at, equality.one);
+                let other = self.class_root(at, equality.other);
+                if one != other {
+                    self.join_view(language, at, one, other);
+                }
+            }
+        }
+    }
+
+    /// What every store keeps, for the debug net (`engine.md`, section 11):
+    /// each group inside its group around, with the chain of it; each entry
+    /// of a view an entry of the view around; and each root's groups
+    /// inside, the groups just inside that hold an entry on its class.
+    pub(crate) fn well_formed(&self) -> Result<(), String> {
+        for (index, slot) in self.groups.iter().enumerate() {
+            let Some(group) = slot else { continue };
+            let here = GroupIndex(u32::try_from(index).expect("fewer than 2^32 groups"));
+            if group.chain.last() != Some(&here) {
+                return Err(format!("{here:?}: its chain does not end at it"));
+            }
+            for child in &group.children {
+                let Some(inner) = &self.groups[child.at()] else {
+                    return Err(format!("{here:?}: a group inside it was cleared"));
+                };
+                if inner.up != Some(here) || inner.chain[..inner.chain.len() - 1] != *group.chain {
+                    return Err(format!("{child:?}: not inside {here:?} as its chain says"));
+                }
+            }
+            for (key, root) in group.view.members() {
+                if let Some(up) = group.up
+                    && !self.group(up).view.holds(key)
+                {
+                    return Err(format!("{here:?}: an entry the view around holds none of"));
+                }
+                if key != root {
+                    continue;
+                }
+                for inner in &group.view.kept(root).inside {
+                    if !group.children.contains(inner) {
+                        return Err(format!(
+                            "{here:?}: {inner:?} holds an entry on a class and is not inside it"
+                        ));
+                    }
+                    let holds = self
+                        .group(*inner)
+                        .view
+                        .members()
+                        .any(|(key, _)| group.view.root(key) == Some(root));
+                    if !holds {
+                        return Err(format!(
+                            "{here:?}: {inner:?} named as holding an entry it does not hold"
+                        ));
+                    }
+                }
+            }
+            if let Some(up) = group.up {
+                let around = &self.group(up).view;
+                for (key, _) in group.view.members() {
+                    let root = around.root(key).expect("an entry of the view around");
+                    if !around.kept(root).inside.contains(&here) {
+                        return Err(format!(
+                            "{here:?}: an entry its group around does not name it for"
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ layers
+
+    /// `equality` added to `group`'s layer: its closure and its decision.
+    /// The view is the caller's to join.
+    pub(crate) fn add_equation(
+        &mut self,
+        language: &L,
+        group: GroupIndex,
+        equality: Equality<L::Value>,
+    ) {
+        let mut parts = Vec::new();
+        let layer = self.layer_mut(group);
+        layer.equations.push(equality);
+        for value in [equality.one, equality.other] {
+            if !layer.own.holds(value) {
+                layer
+                    .own
+                    .add_root(value, Summary::of(language, value, &mut parts));
+            }
+        }
+        let one = layer.own.root(equality.one).expect("an entry");
+        let other = layer.own.root(equality.other).expect("an entry");
+        if one != other {
+            let merged = Summary::merge(language, layer.own.kept(one), layer.own.kept(other));
+            layer.own.join(one, other, merged);
+        }
+        if equality.by_rule
+            && let Some((hole, value)) = decided_side(language, equality)
+        {
+            let decision = match layer.decisions.get(&hole) {
+                Some(Decision::One(earlier)) if *earlier == value => Decision::One(value),
+                Some(_) => Decision::Disagree,
+                None => Decision::One(value),
+            };
+            layer.decisions.insert(hole, decision);
+            let deciders = self.deciders.entry(hole).or_default();
+            if !deciders.contains(&group) {
+                deciders.push(group);
+            }
+        }
+    }
+
+    /// `equality` added to `group`'s layer and its two sides made one in
+    /// `group`'s view, with no meeting: a store built from the equations of
+    /// a state.
+    pub(crate) fn assume(&mut self, language: &L, group: GroupIndex, equality: Equality<L::Value>) {
+        self.add_equation(language, group, equality);
+        let one = self.find(group, equality.one);
+        let other = self.find(group, equality.other);
+        if one != other {
+            self.join_view(language, group, one, other);
+        }
+    }
+
+    /// Joins the two classes of `group`'s view whose roots are `one` and
+    /// `other`, which differ.
+    pub(crate) fn union(
+        &mut self,
+        language: &L,
+        group: GroupIndex,
+        one: L::Value,
+        other: L::Value,
+    ) {
+        self.join_view(language, group, one, other);
+    }
+
+    /// `hole` made in `group`.
+    pub(crate) fn made_in(&mut self, language: &L, group: GroupIndex, hole: L::Hole) {
+        if self.layer_mut(group).made.insert(hole) {
+            self.makers.entry(hole).or_default().push(group);
+            if !language.opened(hole) && !language.decides(hole) {
+                self.work.part_holes += 1;
+            }
+        }
+    }
+
+    /// Whether a group of `group`'s chain made `hole`.
+    pub(crate) fn made_around(&self, group: GroupIndex, hole: L::Hole) -> bool {
+        self.makers
+            .get(&hole)
+            .is_some_and(|makers| makers.iter().any(|m| self.within(group, *m)))
+    }
+
+    /// Whether `group` or a group inside it made `hole`.
+    pub(crate) fn made_inside(&self, group: GroupIndex, hole: L::Hole) -> bool {
+        self.makers
+            .get(&hole)
+            .is_some_and(|makers| makers.iter().any(|m| self.within(*m, group)))
+    }
+
+    /// The groups that made `hole`.
+    pub(crate) fn makers(&self, hole: L::Hole) -> &[GroupIndex] {
+        self.makers.get(&hole).map_or(&[], Vec::as_slice)
+    }
+
+    /// The groups whose own layer decided `hole`.
+    pub(crate) fn deciders(&self, hole: L::Hole) -> &[GroupIndex] {
+        self.deciders.get(&hole).map_or(&[], Vec::as_slice)
+    }
+
+    /// The groups whose own layer holds `fact`.
+    pub(crate) fn holders(&self, fact: L::Fact) -> &[GroupIndex] {
+        self.holders.get(&fact).map_or(&[], Vec::as_slice)
+    }
+
+    /// `fact` held at `value` in `group`'s own layer.
+    pub(crate) fn hold_fact(&mut self, group: GroupIndex, fact: L::Fact, value: L::Value) {
+        self.layer_mut(group).facts.insert(fact, value);
+        let holders = self.holders.entry(fact).or_default();
+        if !holders.contains(&group) {
+            holders.push(group);
+        }
+    }
+
+    // ------------------------------------------------------------ reads
+
+    /// The one head of `hole`'s class in `group`'s view, with its number
+    /// of parts (`class_head`).
+    pub(crate) fn class_head(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        hole: L::Hole,
+    ) -> Option<(L::Head, u32)> {
+        self.summary(language, group, language.hole_value(hole))
+            .the_head()
+    }
+
+    /// The decision of `hole` in `group`'s view: what the innermost layer
+    /// that decides it decided, where its decisions agree.
+    pub(crate) fn decision_of(&self, group: GroupIndex, hole: L::Hole) -> Option<L::Value> {
+        for level in self.group(group).chain.iter().rev() {
+            match self.layer(*level).decisions.get(&hole) {
+                Some(Decision::One(value)) => return Some(*value),
+                Some(Decision::Disagree) => return None,
+                None => {}
+            }
+        }
+        None
+    }
+
+    /// What `group`'s own layer decided of `hole`.
+    pub(crate) fn own_decision(
+        &self,
+        group: GroupIndex,
+        hole: L::Hole,
+    ) -> Option<Decision<L::Value>> {
+        self.layer(group).decisions.get(&hole).copied()
+    }
+
+    /// What `group`'s view holds of `fact`: Root's value and the layers of
+    /// its chain, joined.
+    pub(crate) fn view_join(
+        &self,
+        language: &L,
+        root: &Facts<L>,
+        group: GroupIndex,
+        fact: L::Fact,
+    ) -> Held<L::Value> {
+        let mut held = root
+            .get(&fact)
+            .map_or(Held::Unheld, |value| Held::At(*value));
+        for level in self.group(group).chain.iter() {
+            if let Some(value) = self.layer(*level).facts.get(&fact) {
+                held = match held {
+                    Held::Unheld => Held::At(*value),
+                    Held::At(earlier) => language
+                        .fact_join(fact, earlier, *value)
+                        .map_or(Held::Clashed, Held::At),
+                    Held::Clashed => Held::Clashed,
+                };
+            }
+        }
+        held
+    }
+
+    /// The value `hole` is settled at in `group`'s view: none where its
+    /// class holds no value (`settled_value`).
+    pub(crate) fn settled_value(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        hole: L::Hole,
+    ) -> Option<L::Value> {
+        let value = language.hole_value(hole);
+        (self.summary(language, group, value).values > 0)
+            .then(|| self.value_settled(language, group, value))
+    }
+
+    /// `value` read through `group`'s classes (`value_settled`): where its
+    /// class has one head, the canonical member with each part read
+    /// through; else its least value; else its least hole. A class met
+    /// again on the way down settles at its canonical member. The walk is
+    /// a loop over a stack of the heads it is inside: it reads each class
+    /// on a way down once, and ends on the language's measure, each part
+    /// lying below its value.
+    pub(crate) fn value_settled(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        value: L::Value,
+    ) -> L::Value {
+        struct Inside<V, H> {
+            head: H,
+            root: V,
+            parts: Vec<V>,
+            settled: Vec<V>,
+        }
+        let mut path: Vec<Inside<L::Value, L::Head>> = Vec::new();
+        let mut roots: Set<L::Value> = Set::new();
+        let mut next = value;
+        loop {
+            // what `next` settles at, or the head it opens
+            let (root, kept) = self.find_kept(group, next);
+            let summary = match kept {
+                Some(level) => self.group(level).view.kept(root).summary,
+                None => Summary::of(language, next, &mut Vec::new()),
+            };
+            let mut done = match summary.canonical() {
+                None => summary.least_hole.unwrap_or(next),
+                Some(canonical) => {
+                    let mut parts = Vec::new();
+                    match (summary.the_head(), language.shape(canonical, &mut parts)) {
+                        (Some((head, _)), Shape::Head(_))
+                            if !roots.contains(&root) && !parts.is_empty() =>
+                        {
+                            roots.insert(root);
+                            next = parts[0];
+                            path.push(Inside {
+                                head,
+                                root,
+                                parts,
+                                settled: Vec::new(),
+                            });
+                            continue;
+                        }
+                        _ => canonical,
+                    }
+                }
+            };
+            // `done` settles the part the innermost head waits for
+            loop {
+                let Some(inside) = path.last_mut() else {
+                    return done;
+                };
+                inside.settled.push(done);
+                if inside.settled.len() < inside.parts.len() {
+                    next = inside.parts[inside.settled.len()];
+                    break;
+                }
+                let inside = path.pop().expect("a head");
+                roots.remove(&inside.root);
+                done = language.with_parts(inside.head, &inside.settled);
+            }
+        }
+    }
+}
+
+/// The holes `value` names, down its parts (`holes_in`); none where a part
+/// does not lie below its value by the language's measure, which only a
+/// value the fault `Unmeasured` names makes. A loop over a stack of the
+/// parts left: the language's measure bounds its depth.
+pub(crate) fn holes_in<L: Language>(language: &L, value: L::Value) -> Option<Vec<L::Hole>> {
+    let mut holes = Vec::new();
+    let mut todo = vec![value];
+    let mut parts = Vec::new();
+    while let Some(at) = todo.pop() {
+        parts.clear();
+        match language.shape(at, &mut parts) {
+            Shape::Hole(hole) => holes.push(hole),
+            Shape::Head(_) => {
+                let depth = language.depth(at);
+                if parts.iter().any(|part| language.depth(*part) >= depth) {
+                    return None;
+                }
+                todo.extend(parts.iter().rev());
+            }
+            Shape::Other | Shape::Waits => {}
+        }
+    }
+    Some(holes)
+}
+
+/// The hole a decision is of, and its value: the hole is on either side.
+pub(crate) fn decided_side<L: Language>(
+    language: &L,
+    equality: Equality<L::Value>,
+) -> Option<(L::Hole, L::Value)> {
+    let mut parts = Vec::new();
+    if let Shape::Hole(hole) = language.shape(equality.one, &mut parts) {
+        return Some((hole, equality.other));
+    }
+    if let Shape::Hole(hole) = language.shape(equality.other, &mut parts) {
+        return Some((hole, equality.one));
+    }
+    None
+}
