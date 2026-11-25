@@ -30,6 +30,7 @@
 
 mod attributes;
 mod block;
+mod blocked;
 mod cases;
 mod closure;
 mod decided;

@@ -121,6 +121,8 @@ use luminus_checker::{
     Waiting, Wrong, branchings, passed,
 };
 use luminus_rules::{Array, Hole, indices, region, waits};
+
+use crate::blocked::Blocked;
 use luminus_structures::{Identity as _, Interned};
 use luminus_terms::{
     Binder, Branch, Declaration, Default, Form, Kind, Kinded, Target, Term, Unwritten,
@@ -396,7 +398,7 @@ pub(crate) enum Unrenamed {
     /// it, the hole at the head of each value of its scope that is no
     /// variable, and each hole of an argument of its spine that holds one
     /// where that argument is not written.
-    Waits(Array<Hole>),
+    Waits(Blocked),
     /// A form the store that grows does not write yet, by its name: no
     /// fault of the program, so the rule for `Unify` counts it apart
     /// (`Unification::Unwritten`).
@@ -539,7 +541,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             return match self.opened(opened).await? {
                 Some(through) => self.widened_at(through, inversion, inner).await,
-                None => Ok(Err(Unrenamed::Waits(Array::of([cell], self.world)))),
+                None => Ok(Err(Unrenamed::Waits(Blocked::met(
+                    cell,
+                    Array::new(),
+                    self.world,
+                )))),
             };
         }
         let (global, held, arguments) = match store.node_as_it_stands(opened) {
@@ -1202,13 +1208,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     (Some(_), _) if waited => Err(Unrenamed::Waits(self.waiting_on(cell, scope))),
                     (Some(pruning), _) => Err(Unrenamed::Pruned(self.prune(pruning))),
                     (None, Spined::Written(term)) => return Ok(Ok(term)),
-                    (None, Spined::Waits(waits)) => {
-                        let mut holes = self.waiting_on(cell, scope);
-                        for &hole in waits.read(self.world) {
-                            holes = holes.with(hole, self.world);
-                        }
-                        Err(Unrenamed::Waits(holes))
-                    }
+                    (None, Spined::Waits(waits)) => Err(Unrenamed::Waits(
+                        self.waiting_on(cell, scope).then(waits, self.world),
+                    )),
                     (None, Spined::Kept(_)) => unreachable!("a spine kept whole is written"),
                 }
             }
@@ -1290,7 +1292,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if eliminations.iter().any(|elimination| {
             !matches!(elimination, Elimination::Apply(_) | Elimination::Project(_))
         }) {
-            return Ok(Spined::Waits(Array::new()));
+            return Ok(Spined::Waits(Blocked::default()));
         }
         let [Elimination::Apply(arguments)] = eliminations[..] else {
             return Ok(
@@ -1301,17 +1303,21 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     Ok(term) => Spined::Written(term),
                     Err(Unrenamed::Unwritable(form)) => Spined::Unwritable(form),
                     Err(Unrenamed::Waits(holes)) => Spined::Waits(holes),
-                    Err(Unrenamed::Pruned(prune)) => {
-                        Spined::Waits(Array::of([self.prunings.get(prune.0).hole()], self.world))
+                    Err(Unrenamed::Pruned(prune)) => Spined::Waits(Blocked::met(
+                        self.prunings.get(prune.0).hole(),
+                        Array::new(),
+                        self.world,
+                    )),
+                    Err(Unrenamed::Escapes | Unrenamed::Occurs) => {
+                        Spined::Waits(Blocked::default())
                     }
-                    Err(Unrenamed::Escapes | Unrenamed::Occurs) => Spined::Waits(Array::new()),
                 },
             );
         };
         let arguments = store.list(arguments);
         let mut terms = Array::new();
         let mut kept = Array::new();
-        let mut waits: Option<Array<Hole>> = None;
+        let mut waits: Option<Blocked> = None;
         for &argument in arguments {
             let mut keeps = true;
             match self.renamed(argument, inversion, inner).await? {
@@ -1322,15 +1328,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 // argument.
                 Err(Unrenamed::Escapes) => keeps = false,
                 Err(Unrenamed::Waits(holes)) => {
-                    let mut all = waits.unwrap_or_default();
-                    for &hole in holes.read(self.world) {
-                        all = all.with(hole, self.world);
-                    }
-                    waits = Some(all);
+                    waits = Some(waits.unwrap_or_default().then(holes, self.world));
                 }
                 Err(Unrenamed::Pruned(prune)) => {
                     let hole = self.prunings.get(prune.0).hole();
-                    waits = Some(waits.unwrap_or_default().with(hole, self.world));
+                    let met = Blocked::met(hole, Array::new(), self.world);
+                    waits = Some(waits.unwrap_or_default().then(met, self.world));
                 }
                 Err(Unrenamed::Occurs) => waits = Some(waits.unwrap_or_default()),
             }
@@ -1353,13 +1356,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// The holes a hole met with the values `scope` of its scope waits
     /// on: it, and the hole at the head of each of those values that is
     /// no variable.
-    fn waiting_on(self, cell: Hole, scope: Environment) -> Array<Hole> {
+    fn waiting_on(self, cell: Hole, scope: Environment) -> Blocked {
         let values = self.store().environment_values(scope);
-        let mut holes = Array::of([cell], self.world);
-        for &hole in self.heads(&values).read(self.world) {
-            holes = holes.with(hole, self.world);
-        }
-        holes
+        Blocked::met(cell, self.heads(&values), self.world)
     }
 
     /// The hole at the head of each of `values` that is no variable.
@@ -1486,7 +1485,7 @@ enum Spined<'w> {
     /// Which arguments of its one application to keep: some argument holds
     /// rigidly a variable the inversion lacks.
     Kept(&'w [bool]),
-    Waits(Array<Hole>),
+    Waits(Blocked),
     Unwritable(&'static str),
 }
 
@@ -1675,7 +1674,7 @@ pub enum Unification {
     /// and the hole at the head of each value of a scope or a spine that
     /// is no variable. Once any is told, the pair is read again with it
     /// read through.
-    Waits(Array<Hole>),
+    Waits(Blocked),
     /// The hole solved has no solution: a variable escapes, or it occurs
     /// in what it would be.
     Conflict,
@@ -1817,11 +1816,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
                         .collect();
                     if !untold.is_empty() {
                         return Ok(Step {
-                            said: Unification::Waits(Array::of(untold, self.world)),
+                            said: Unification::Waits(Blocked::at_heads(Array::of(
+                                untold, self.world,
+                            ))),
                             standing: standing.unwrap_or_default(),
                         });
                     }
-                    Unification::Waits(Array::of(holes, self.world))
+                    Unification::Waits(Blocked::at_heads(Array::of(holes, self.world)))
                 }
             };
             let standing_now = standing.unwrap_or_default();
@@ -1857,7 +1858,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             if standing.is_none()
                 && let Unification::Waits(holes) = said
             {
-                standing = Some(holes);
+                standing = Some(holes.holes());
             }
             left = further.0.unwrap_or(left);
             right = further.1.unwrap_or(right);
@@ -1952,7 +1953,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             // mention stays a mention where nothing below it must open.
             (Some(one), None) => self.solve(one, right, comparison).await,
             (None, Some(other)) => self.solve(other, left, comparison).await,
-            (None, None) if !waits.is_empty() => Ok(Unification::Waits(waits)),
+            (None, None) if !waits.is_empty() => Ok(Unification::Waits(Blocked::at_heads(waits))),
             (None, None) => {
                 let told = met;
                 // A hole met with a kind at a site of the block is told the
@@ -1965,7 +1966,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 };
                 Ok(match told {
                     Some((hole, _)) if unsolved => {
-                        Unification::Waits(Array::of([hole], self.world))
+                        Unification::Waits(Blocked::at_heads(Array::of([hole], self.world)))
                     }
                     Some((hole, kind)) => Unification::Kind {
                         hole,
@@ -2073,7 +2074,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
             && let Some(opened) = self.opened(value).await?
             && head_hole(self.store().node_as_it_stands(opened)) == Some(side.cell)
         {
-            return Ok(Unification::Waits(Array::of([met], self.world)));
+            return Ok(Unification::Waits(Blocked::at_heads(Array::of(
+                [met],
+                self.world,
+            ))));
         }
         let left_out = self.left_out(side.cell).await;
         let Some((values, scope)) = self.spine_through(side, left_out).await? else {
@@ -2098,16 +2102,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Ok(body) => body,
             // What a branch taught waits on the hole met alone.
             Err(Unrenamed::Waits(holes)) if self.taught => {
-                let met = holes.read(self.world)[0];
-                return Ok(Unification::Waits(Array::of([met], self.world)));
+                return Ok(Unification::Waits(holes.first(self.world)));
             }
-            Err(Unrenamed::Waits(holes)) => {
-                let mut waits = Array::of([side.cell], self.world);
-                for &hole in holes.read(self.world) {
-                    waits = waits.with(hole, self.world);
-                }
-                return Ok(Unification::Waits(waits));
-            }
+            // What the walk met and could not go past: the hole solved is
+            // none of it (`blocked.rs`).
+            Err(Unrenamed::Waits(holes)) => return Ok(Unification::Waits(holes)),
             Err(Unrenamed::Pruned(prune)) => {
                 return Ok(Unification::Prune {
                     prune,
@@ -2213,18 +2212,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// What waits on `solved`: it, and the hole at the head of each of
     /// `values` that is no variable.
     fn waits(self, solved: Hole, values: &[Value]) -> Unification {
-        let store = self.store();
-        let mut holes = Array::new().with(solved, self.world);
-        for &value in values {
-            if let Node::Waits {
-                head: Waiting::Hole { hole: cell, .. } | Waiting::KindHole { hole: cell, .. },
-                ..
-            } = store.node_as_it_stands(value)
-            {
-                holes = holes.with(cell, self.world);
-            }
-        }
-        Unification::Waits(holes)
+        Unification::Waits(Blocked::postponed(solved, self.heads(values), self.world))
     }
 
     /// One hole met with two spines: pruned to the places where the two
@@ -2378,7 +2366,7 @@ mod tests {
                 Ok(term) => Said::Written(term),
                 Err(Unrenamed::Escapes) => Said::Escapes,
                 Err(Unrenamed::Occurs) => Said::Occurs,
-                Err(Unrenamed::Waits(holes)) => Said::Waits(holes.read(self.world)[0]),
+                Err(Unrenamed::Waits(holes)) => Said::Waits(holes.holes().read(self.world)[0]),
                 Err(Unrenamed::Unwritable(form)) => Said::Unwritable(form),
                 Err(Unrenamed::Pruned(_)) => Said::Pruned,
             })

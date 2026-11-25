@@ -315,6 +315,7 @@ fn unified<'w, 'b>(
             // In the trial of what a branch taught, each hole met is read
             // once it has a head, and the pair again.
             Unification::Waits(holes) if taught => {
+                let holes = holes.holes();
                 for index in indices(0..holes.read(checker).len()) {
                     let hole = holes.read(checker)[index];
                     let _: Solved = head(hole).await;
@@ -322,7 +323,7 @@ fn unified<'w, 'b>(
                 }
             }
             Unification::Waits(holes) => {
-                told = read_told((holes, told), world).await;
+                told = read_told((holes.holes(), told), world).await;
             }
             Unification::Conflict => {
                 return Err(conflict(question, met_at(question, world).await, world));
