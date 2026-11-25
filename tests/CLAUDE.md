@@ -265,6 +265,31 @@ itself:
   suite and read each failure once;
 - take out of `waits.txt` the lines that name the phase, by fixing them.
 
+## The core against the marks
+
+The elaborator's core is checked against the same marks, with nothing of
+today's elaborator or kernel run: the library is checked once by the core,
+each program over it, each block proposed by the core and admitted by the
+checker, and each block given the names the core gave the blocks before
+it (`luminus_cli::Elaborator::Core`, `luminus_elaboration::elaborate`).
+
+```text
+cd compiler
+cargo test -p luminus_cli --test programs -- net=core
+cargo test -p luminus_cli --test programs -- net=core matching/
+```
+
+A program passes where the core reports exactly what its marks say. A
+fault is said under the code the language gives its kind
+(`luminus_elaboration`, `said.rs`, `code_of`); a kind no one code says, a
+form no rule of the core reads yet, and a run with no verdict are said
+apart, never under a code. The net writes the programs that pass in each
+folder, then each way the others fail, with the programs that fail so: a
+code reported and not marked, marked and not reported, or with other
+data, and what is said apart, `library:` where it is a definition of the
+library the program rests on. Its fixes and tunings are not checked. The
+count is how far the core is from the compiler.
+
 ## The run that closes a phase
 
 Before each commit `compiler/check.sh` runs the three nets over every
