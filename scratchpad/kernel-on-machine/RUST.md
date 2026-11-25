@@ -173,9 +173,8 @@ sooner, is a second mechanism.
 one crate's tests, one program of the reference. The long checks (the
 whole `compiler/check.sh`, the measure with `--permute`) run at the close
 of a phase, in a worktree of their own, on a fixed commit. What fails there comes back to its owner
-as a finding; no session waits for them. Every test or program run is
-killed past 4 GB in one process (a watchdog on its footprint, as
-`measure.py`'s cap; macOS does not enforce `ulimit -v`). A run that
+as a finding; no session waits for them. Every test or program run goes
+through `compiler/capped.py`, which kills it past 4 GB in one process. A run that
 reaches it is a defect of the implementation, found in the code, never
 run again bigger.
 

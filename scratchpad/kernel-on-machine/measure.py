@@ -84,6 +84,7 @@ import collections
 import ctypes
 import fcntl
 import hashlib
+import importlib.util
 import os
 import re
 import subprocess
@@ -100,7 +101,11 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 # a run reads.
 BASE = "origin/explore/one-store"
 READ = ["compiler", "tests", "library"]
-LIBPROC = ctypes.CDLL("libproc.dylib")
+# The kernel's account of a process, read as `compiler/capped.py` reads it.
+CAPPED = importlib.util.module_from_spec(importlib.util.spec_from_file_location(
+    "capped", os.path.join(REPOSITORY, "compiler", "capped.py")))
+CAPPED.__spec__.loader.exec_module(CAPPED)
+usage = CAPPED.usage
 LIBC = ctypes.CDLL(None, use_errno=True)
 # Of <sys/wait.h>, as on macOS.
 P_PID, WNOHANG, WEXITED, WNOWAIT = 1, 0x01, 0x04, 0x20
@@ -154,27 +159,6 @@ def programs_under(directory, under=""):
         elif name.endswith(".lus"):
             found.append(name)
     return found
-
-
-class RusageInfo(ctypes.Structure):
-    """`rusage_info_v4` of <sys/resource.h>, read by `proc_pid_rusage`."""
-    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(name, ctypes.c_uint64) for name in (
-        "user_time", "system_time", "pkg_idle_wkups", "interrupt_wkups", "pageins",
-        "wired_size", "resident_size", "phys_footprint", "proc_start_abstime",
-        "proc_exit_abstime", "child_user_time", "child_system_time", "child_pkg_idle_wkups",
-        "child_interrupt_wkups", "child_pageins", "child_elapsed_abstime", "diskio_bytesread",
-        "diskio_byteswritten", "cpu_time_qos_default", "cpu_time_qos_maintenance",
-        "cpu_time_qos_background", "cpu_time_qos_utility", "cpu_time_qos_legacy",
-        "cpu_time_qos_user_initiated", "cpu_time_qos_user_interactive", "billed_system_time",
-        "serviced_system_time", "logical_writes", "lifetime_max_phys_footprint", "instructions",
-        "cycles", "billed_energy", "serviced_energy", "interval_max_phys_footprint",
-        "runnable_time")]
-
-
-def usage(pid):
-    """The kernel's account of a process, or None where it has none."""
-    info = RusageInfo()
-    return info if LIBPROC.proc_pid_rusage(pid, 4, ctypes.byref(info)) == 0 else None
 
 
 def ended(pid):
