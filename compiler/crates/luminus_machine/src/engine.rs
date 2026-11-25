@@ -752,6 +752,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
         };
         let Some(chosen) = chosen else {
+            debug_assert!(
+                self.task_ids().iter().all(|id| self.plan(*id).is_none()),
+                "a task able to step that no change it waited on woke (`waits_on_is_enough`)"
+            );
             return false;
         };
         self.take(chosen);
